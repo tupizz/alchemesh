@@ -114,6 +114,9 @@ The opt-in native Rust addon [`sculta-verify`](../../crates/sculta-verify/README
 It reports lost pivots, changed axes and new mesh sharing, which `inspect` and the `eval` diff do not show.
 `load_scene` followed by an export currently loses mesh pivots, so expect that route to be rejected when the original parts have their own pivots.
 
+To move one node without that loss, use the opt-in addon [`sculta-edit`](../../crates/sculta-edit/README.md) (`cargo build --release -p sculta-edit`).
+It changes the translation of the node in a copy of the original GLB and saves the copy only if `sculta-verify` approves it.
+
 ## Lint codes
 
 `sculta lint`, `eval --critique`, MCP `inspect({ lint: true })` and JS `session.lint()` report these codes.
