@@ -24,9 +24,12 @@ enum Order {
     Once,
 }
 
-/// The last reader composes everything in `f64` and only hands the result over in `f32`.
-const READERS: usize = 4;
-const ORDERS: [Order; READERS - 1] = [Order::Pairs, Order::Steps, Order::Once];
+/// The last two readers compose everything in `f64` and only hand the result over in `f32`.
+/// One normalizes rotations first, as Blender does. The other takes them as written, as
+/// three.js does.
+const READERS: usize = 5;
+const ORDERS: [Order; READERS - 2] = [Order::Pairs, Order::Steps, Order::Once];
+const AS_WRITTEN: usize = READERS - 1;
 
 /// How many `f32` steps a number of a turned matrix can be off, per matrix on the way.
 const TURN_DOUBT: f64 = 2.0;
@@ -174,7 +177,12 @@ impl Sight {
             let above = node.parent.map(|p| out[p]);
             out.push(Seen(std::array::from_fn(|i| {
                 let Some(order) = ORDERS.get(i) else {
-                    return Placement::of(&node.world, true);
+                    let world = if i == AS_WRITTEN {
+                        &node.as_written
+                    } else {
+                        &node.world
+                    };
+                    return Placement::of(world, true);
                 };
                 let own = Placement::of(&node.local, false);
                 above.map_or(own, |above| above.0[i].then(&own, *order))
@@ -206,25 +214,52 @@ impl Sight {
     }
 }
 
+/// What the reader farthest from the request shows.
+#[derive(Clone, Copy)]
+pub(crate) struct Worst {
+    /// Error of the displacement, with the doubt.
+    pub off: f64,
+    pub step: V3,
+    /// It is the one that takes rotations as written.
+    pub as_written: bool,
+}
+
+impl Worst {
+    fn none(by: V3) -> Self {
+        Self {
+            off: 0.0,
+            step: by,
+            as_written: false,
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        if other.off > self.off {
+            other
+        } else {
+            self
+        }
+    }
+}
+
 impl Moved<'_> {
-    /// The largest error of the displacement `by` of the pivot, over all readers, and the
-    /// displacement the worst of them shows.
-    pub fn pivot(&self, by: V3) -> (f64, V3) {
+    /// The largest error of the displacement `by` of the pivot, over all readers.
+    pub fn pivot(&self, by: V3) -> Worst {
         if self.from == self.to && by == [0.0; 3] {
-            return (0.0, by);
+            return Worst::none(by);
         }
         let seen = |i: usize| (self.from.0[i].origin, self.to.0[i].origin);
         farthest(seen, &self.above, by)
     }
 
     /// The same for vertices, given in the space of the node before and after.
-    pub fn vertices(&self, corners: impl Iterator<Item = (V3, V3)>, by: V3) -> f64 {
+    pub fn vertices(&self, corners: impl Iterator<Item = (V3, V3)>, by: V3) -> Worst {
         let same = self.from == self.to && by == [0.0; 3];
         let mut above = self.above;
         if self.from != self.to {
             add_doubt(&mut above, self.from, self.to);
         }
-        corners.fold(0.0, |worst, (was, is)| {
+        corners.fold(Worst::none(by), |worst, (was, is)| {
             if same && was == is {
                 return worst;
             }
@@ -238,7 +273,7 @@ impl Moved<'_> {
                 let (from, to) = (&self.from.0[i], &self.to.0[i]);
                 (from.point(was, order), to.point(is, order))
             };
-            worst.max(farthest(seen, &above, by).0)
+            worst.or(farthest(seen, &above, by))
         })
     }
 }
@@ -247,8 +282,8 @@ fn farthest(
     seen: impl Fn(usize) -> ([Spot; 3], [Spot; 3]),
     above: &[V3; READERS],
     by: V3,
-) -> (f64, V3) {
-    let mut worst = (0.0, by);
+) -> Worst {
+    let mut worst = Worst::none(by);
     for (i, above) in above.iter().enumerate() {
         let (from, to) = seen(i);
         let step = [0, 1, 2].map(|i| f64::from(to[i].at) - f64::from(from[i].at));
@@ -256,10 +291,12 @@ fn farthest(
             let doubt = from[i].doubt.max(to[i].doubt).max(above[i]);
             (step[i] - by[i]).abs() + doubt
         }));
-        // Written so that a reader that overflows counts as the worst.
-        if off.is_nan() || off > worst.0 {
-            worst = (if off.is_nan() { f64::INFINITY } else { off }, step);
-        }
+        // A reader that overflows counts as the worst.
+        worst = worst.or(Worst {
+            off: if off.is_nan() { f64::INFINITY } else { off },
+            step,
+            as_written: i == AS_WRITTEN,
+        });
     }
     worst
 }

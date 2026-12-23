@@ -558,7 +558,7 @@ fn assert_untouched(dir: &Folder, code: i32, what: &str, act: impl Fn() -> Outco
 #[test]
 fn refuses_unclear_requests_and_files_without_writing() {
     type Change = fn(&mut Value);
-    let cases: [(&str, Change); 27] = [
+    let cases: [(&str, Change); 28] = [
         ("nobody has the name", |d| {
             d["nodes"][2]["name"] = json!("Other")
         }),
@@ -613,6 +613,10 @@ fn refuses_unclear_requests_and_files_without_writing() {
         ("rotation that is not a unit quaternion", |d| {
             d["nodes"][1]["rotation"] = json!([0, 0.7, 0, 0.2]);
         }),
+        (
+            "rotation typed with three decimals, which readers resolve differently",
+            |d| d["nodes"][1]["rotation"] = json!([0.707, 0, 0, 0.707]),
+        ),
         ("zero rotation", |d| {
             d["nodes"][1]["rotation"] = json!([0, 0, 0, 0])
         }),

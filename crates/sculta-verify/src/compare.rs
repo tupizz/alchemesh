@@ -1,6 +1,6 @@
 use crate::glb::{add, cross, dot, length, reach, sub, Affine, Document, Mesh, Node, Triangle, V3};
 use crate::report::{Check, Comparison, Status};
-use crate::single::{Moved, Sight};
+use crate::single::{Moved, Sight, Worst};
 use crate::Request;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -325,11 +325,11 @@ impl Pair<'_> {
         let pivot = self.pivot(&name, a, b, by);
         // Only a file that says the right thing leaves the reader to blame.
         if pivot.status == Status::Verified {
-            let (off, step) = moved.pivot(by);
+            let worst = moved.pivot(by);
             found.push(Check {
                 expected: json!(self.vector(by)),
-                actual: json!(self.vector(step)),
-                ..self.in_single(&name, "pivot in single precision", off)
+                actual: json!(self.vector(worst.step)),
+                ..self.as_read(&name, "pivot", worst)
             });
         }
         found.push(pivot);
@@ -398,28 +398,33 @@ impl Pair<'_> {
         }
     }
 
-    /// How far a reader in single precision sees something from where the request puts it.
-    fn in_single(&self, name: &str, property: &str, off: f64) -> Check {
-        let metres = self.units.unit.metres();
-        let near = off <= self.units.tolerance_m();
+    /// How far from the request the worst reader sees something.
+    fn as_read(&self, name: &str, what: &str, worst: Worst) -> Check {
+        let near = worst.off <= self.units.tolerance_m();
+        let (reading, note) = if worst.as_written && !near {
+            (
+                "with rotations as written",
+                "a rotation here is not exactly a unit quaternion, and programs that do not \
+                 normalize it, such as three.js, show this far from where the others do",
+            )
+        } else {
+            (
+                "in single precision",
+                "the file is right, and programs that keep f32 numbers, such as Blender, may \
+                 show the move this far off",
+            )
+        };
+        let status = if near {
+            Status::Verified
+        } else {
+            Status::Inconclusive
+        };
         Check {
-            deviation: Some(round(off / metres)),
+            deviation: Some(round(worst.off / self.units.unit.metres())),
             unit: Some(self.units.unit.name()),
             tolerance: Some(self.units.tolerance),
-            note: (!near).then(|| {
-                "the file is right, and programs that keep f32 numbers, such as Blender, may \
-                 show the move this far off"
-                    .into()
-            }),
-            ..blank(
-                name,
-                property,
-                if near {
-                    Status::Verified
-                } else {
-                    Status::Inconclusive
-                },
-            )
+            note: (!near).then(|| note.into()),
+            ..blank(name, &format!("{what} {reading}"), status)
         }
     }
 
@@ -469,8 +474,7 @@ impl Pair<'_> {
                     let (was, is) = (one.corners(p.a), two.corners(p.b));
                     (0..3).map(move |c| (was[c], is[(c + p.turn) % 3]))
                 });
-                let off = moved.vertices(corners, by);
-                found.push(self.in_single(name, "geometry in single precision", off));
+                found.push(self.as_read(name, "geometry", moved.vertices(corners, by)));
             }
             found.extend(attributes(name, &one, &two, &pairs));
             found.push(self.material(name, &one, &two, &pairs));

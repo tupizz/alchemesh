@@ -762,6 +762,92 @@ fn leaves_open_a_move_that_only_some_readers_would_misplace() {
     assert_eq!((r.code, r.failures()), (VERIFIED, vec![]));
 }
 
+/// A quarter turn typed with three decimals. It is not quite a unit quaternion. Blender
+/// normalizes it, and three.js builds the matrix from the numbers as they are.
+const TYPED_TURN: [f64; 4] = [0.0, 0.707, 0.0, 0.707];
+
+fn turned(mut g: Glb, node: &str, rotation: [f64; 4]) -> Glb {
+    g.node(node)["rotation"] = json!(rotation);
+    g
+}
+
+#[test]
+fn leaves_open_a_move_that_readers_resolve_differently_under_a_rough_rotation() {
+    let original = turned(scene(), "Panel", TYPED_TURN);
+    let mut candidate = original.clone();
+    // Local +Z is world +X. Taken as written, the matrix holds 2 * 0.707^2 = 0.999698 where
+    // the turn needs 1 and 0.000302 where it needs 0, so 120 mm end up 0.0512 mm off.
+    candidate.shift("LeftKnob", [0.0, 0.0, 0.12]);
+    let by = ["--node", "LeftKnob", "--move", "120,0,0"];
+    let r = run(&original, &candidate, &by);
+    assert_eq!(r.code, INCONCLUSIVE, "{:?}", r.failures());
+    let target = "Bench/Panel/LeftKnob";
+    let check = r.check(target, "pivot with rotations as written");
+    let off = check["deviation"].as_f64().expect("deviation");
+    assert!((off - 0.0512).abs() < 1e-3, "{check}");
+    let note = check["note"].as_str().expect("note");
+    assert!(note.contains("unit quaternion"), "{note}");
+    // The file itself is right, and so is every object that did not move.
+    assert_eq!(r.check(target, "pivot")["status"], "verified");
+    assert!(
+        r.failures().iter().all(|f| f.starts_with(target)),
+        "{:?}",
+        r.failures()
+    );
+    let wider = run(
+        &original,
+        &candidate,
+        &[&by[..], &["--tolerance", "0.1"]].concat(),
+    );
+    assert_eq!((wider.code, wider.failures()), (VERIFIED, vec![]));
+}
+
+#[test]
+fn a_rough_rotation_only_matters_where_it_changes_the_result() {
+    // A turn around the vertical does nothing to a vertical move.
+    let typed = |g| turned(g, "Panel", TYPED_TURN);
+    let r = run(&typed(scene()), &typed(raised()), &RAISE_LEFT);
+    assert_eq!((r.code, r.failures()), (VERIFIED, vec![]));
+    // 10 mm sideways are 0.004 mm off, inside the tolerance.
+    let mut candidate = typed(scene());
+    candidate.shift("LeftKnob", [0.0, 0.0, 0.01]);
+    let by = ["--node", "LeftKnob", "--move", "10,0,0"];
+    let r = run(&typed(scene()), &candidate, &by);
+    assert_eq!((r.code, r.failures()), (VERIFIED, vec![]));
+    // The rough rotation belongs to an object that has nothing to do with the move.
+    let mut candidate = scene();
+    candidate.shift("LeftKnob", [0.0, 0.0, 0.12]);
+    let by = ["--node", "LeftKnob", "--move", "120,0,0"];
+    let hinge = |g| turned(g, "Hinge", TYPED_TURN);
+    let r = run(&hinge(scene()), &hinge(candidate), &by);
+    assert_eq!((r.code, r.failures()), (VERIFIED, vec![]));
+}
+
+#[test]
+fn leaves_open_protected_objects_whose_rotation_was_rewritten() {
+    // An editor that normalizes on export keeps the scene for Blender and shifts it for three.js.
+    let r = run(
+        &turned(scene(), "Panel", TYPED_TURN),
+        &raised(),
+        &RAISE_LEFT,
+    );
+    assert_eq!(r.code, INCONCLUSIVE, "{:?}", r.failures());
+    r.check("Bench/Panel/RightKnob", "pivot with rotations as written");
+    // Its own pivot stays, and the far end of the 0.4 m leaf does not.
+    let r = run(
+        &turned(scene(), "Hinge", TYPED_TURN),
+        &turned(raised(), "Hinge", QUARTER_TURN),
+        &RAISE_LEFT,
+    );
+    assert_eq!(
+        (r.code, r.failures()),
+        (
+            INCONCLUSIVE,
+            vec!["Bench/Hinge: geometry with rotations as written".to_owned()]
+        )
+    );
+}
+
 #[test]
 fn leaves_open_a_move_under_a_skewed_matrix() {
     // glTF only allows matrices that split into translation, rotation and scale. Blender

@@ -17,11 +17,6 @@ pub(crate) struct Affine {
 }
 
 impl Affine {
-    const IDENTITY: Self = Self {
-        cols: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        origin: [0.0; 3],
-    };
-
     pub fn vector(&self, v: V3) -> V3 {
         [0, 1, 2].map(|i| (0..3).map(|c| self.cols[c][i] * v[c]).sum())
     }
@@ -86,6 +81,8 @@ pub(crate) struct Node {
     /// Relative to the parent.
     pub local: Affine,
     pub world: Affine,
+    /// `world` for a reader that does not normalize rotations first.
+    pub as_written: Affine,
     /// Its `matrix` is skewed, which glTF does not allow and readers resolve differently.
     pub skewed: bool,
     /// Largest coordinate that took part in placing this node, for the `f32` error bound.
@@ -203,16 +200,19 @@ fn chunks(bytes: &[u8]) -> Result<(Value, Vec<u8>), String> {
     Ok((json, bin.map_or_else(Vec::new, |(_, data)| data.to_vec())))
 }
 
-fn local_transform(node: &Value) -> Result<Affine, String> {
+/// The transform of a node, and the same one with its rotation taken as written. They differ
+/// when the rotation is not exactly a unit quaternion, which files with rounded numbers have.
+fn local_transform(node: &Value) -> Result<[Affine; 2], String> {
     if !node["matrix"].is_null() {
         let m: [f64; 16] = numbers(&node["matrix"], [0.0; 16])?;
         if [m[3], m[7], m[11], m[15]] != [0.0, 0.0, 0.0, 1.0] {
             return Err("matrix is not affine".into());
         }
-        return Ok(Affine {
+        let matrix = Affine {
             cols: [0, 4, 8].map(|c| [m[c], m[c + 1], m[c + 2]]),
             origin: [m[12], m[13], m[14]],
-        });
+        };
+        return Ok([matrix; 2]);
     }
     let q: [f64; 4] = numbers(&node["rotation"], [0.0, 0.0, 0.0, 1.0])?;
     let scale: V3 = numbers(&node["scale"], [1.0; 3])?;
@@ -220,8 +220,19 @@ fn local_transform(node: &Value) -> Result<Affine, String> {
     if (norm - 1.0).abs() > 1e-3 {
         return Err("rotation is not a unit quaternion".into());
     }
-    let [x, y, z, w] = q.map(|v| v / norm);
-    let rotation = [
+    let origin = numbers(&node["translation"], [0.0; 3])?;
+    Ok([q.map(|v| v / norm), q].map(|q| {
+        let turn = rotation(q);
+        Affine {
+            cols: [0, 1, 2].map(|c| turn[c].map(|v| v * scale[c])),
+            origin,
+        }
+    }))
+}
+
+/// Columns of the matrix of a quaternion, with the formula that is exact for unit ones.
+fn rotation([x, y, z, w]: [f64; 4]) -> [V3; 3] {
+    [
         [
             1.0 - 2.0 * (y * y + z * z),
             2.0 * (x * y + z * w),
@@ -237,11 +248,7 @@ fn local_transform(node: &Value) -> Result<Affine, String> {
             2.0 * (y * z - x * w),
             1.0 - 2.0 * (x * x + y * y),
         ],
-    ];
-    Ok(Affine {
-        cols: [0, 1, 2].map(|c| rotation[c].map(|v| v * scale[c])),
-        origin: numbers(&node["translation"], [0.0; 3])?,
-    })
+    ]
 }
 
 impl Document {
@@ -586,15 +593,16 @@ fn is_skewed(m: &Affine) -> bool {
 }
 
 fn read_node(source: &Value, parent: Option<(usize, &Node)>) -> Result<Node, String> {
-    let local = local_transform(source)?;
+    let [local, written] = local_transform(source)?;
     let name = source["name"]
         .as_str()
         .filter(|n| !n.is_empty())
         .map(str::to_owned);
-    let (world, path, above) = match parent {
-        None => (Affine::IDENTITY.then(&local), name.clone(), 0.0),
+    let (world, as_written, path, above) = match parent {
+        None => (local, written, name.clone(), 0.0),
         Some((_, p)) => (
             p.world.then(&local),
+            p.as_written.then(&written),
             p.path
                 .as_ref()
                 .zip(name.as_ref())
@@ -622,6 +630,7 @@ fn read_node(source: &Value, parent: Option<(usize, &Node)>) -> Result<Node, Str
         parent: parent.map(|(i, _)| i),
         reach: above.max(reach(world.origin)),
         world,
+        as_written,
         skewed: !source["matrix"].is_null() && is_skewed(&local),
         local,
         mesh: optional_index(&source["mesh"], "mesh")?,
