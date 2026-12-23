@@ -86,6 +86,8 @@ pub(crate) struct Node {
     /// Relative to the parent.
     pub local: Affine,
     pub world: Affine,
+    /// Its `matrix` is skewed, which glTF does not allow and readers resolve differently.
+    pub skewed: bool,
     /// Largest coordinate that took part in placing this node, for the `f32` error bound.
     pub reach: f64,
     pub mesh: Option<usize>,
@@ -574,6 +576,15 @@ pub(crate) fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
+/// Whether two axes are out of square by more than `f32` noise, so that no translation,
+/// rotation and scale give this transform.
+fn is_skewed(m: &Affine) -> bool {
+    (0..3).any(|i| {
+        let (a, b) = (m.cols[i], m.cols[(i + 1) % 3]);
+        dot(a, b).abs() > 1e-6 * length(a) * length(b)
+    })
+}
+
 fn read_node(source: &Value, parent: Option<(usize, &Node)>) -> Result<Node, String> {
     let local = local_transform(source)?;
     let name = source["name"]
@@ -611,6 +622,7 @@ fn read_node(source: &Value, parent: Option<(usize, &Node)>) -> Result<Node, Str
         parent: parent.map(|(i, _)| i),
         reach: above.max(reach(world.origin)),
         world,
+        skewed: !source["matrix"].is_null() && is_skewed(&local),
         local,
         mesh: optional_index(&source["mesh"], "mesh")?,
         camera: source["camera"].clone(),

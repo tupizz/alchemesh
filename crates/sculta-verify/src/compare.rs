@@ -253,6 +253,11 @@ impl Pair<'_> {
             [_] if length(by) <= 2.0 * request.tolerance_m() => {
                 "the move is too small to tell apart from no move at this tolerance".to_owned()
             }
+            [node] if self.under_skew(*node) => {
+                "a parent has a skewed matrix, which glTF does not allow and readers place \
+                 differently"
+                    .to_owned()
+            }
             [node] => {
                 self.target = Some(Target { node: *node, by });
                 return;
@@ -268,6 +273,17 @@ impl Pair<'_> {
             note: Some(problem),
             ..blank(&request.node, "target", Status::Inconclusive)
         });
+    }
+
+    fn under_skew(&self, at: usize) -> bool {
+        let mut above = self.a.nodes[at].parent;
+        while let Some(parent) = above {
+            if self.a.nodes[parent].skewed {
+                return true;
+            }
+            above = self.a.nodes[parent].parent;
+        }
+        false
     }
 
     fn role(&self, at: usize) -> &'static str {

@@ -68,6 +68,7 @@ It is not a promise about every program.
 
 - One translation of one node per run, in a static GLB. A scaled node is fine.
 - Objects are matched by name. Unnamed objects and repeated paths are inconclusive.
+- A target under a skewed `matrix` is inconclusive. glTF does not allow the skew, and Blender drops it and moves the object elsewhere.
 - Also inconclusive: animation, skins, morph targets, sparse accessors, compressed or external buffers, GPU instances, several scenes, primitives other than triangle lists, and node or mesh extensions such as punctual lights.
 - An attribute that only the candidate has is inconclusive. That includes the tangents Sculta adds on export.
 - The same surface split into other triangles is inconclusive.

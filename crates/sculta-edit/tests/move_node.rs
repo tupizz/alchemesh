@@ -333,6 +333,10 @@ fn hard_scenes() -> Vec<(&'static str, Value)> {
     let matrix = json!([
         0.9, 0.2, -0.1, 0.0, -0.35, 1.4, 0.25, 0.0, 0.3, 0.1, 0.6, 0.0, 0.3, -0.2, 0.1, 1.0
     ]);
+    // The same without the shear, as glTF requires above a node: a turn and an uneven scale.
+    // Two of them in a row still shear what hangs from them.
+    let turned =
+        json!([0.6, -0.6, 0.3, 0.0, 1.0, 0.5, -1.0, 0.0, 0.2, 0.4, 0.4, 0.0, 0.3, -0.2, 0.1, 1.0]);
     let change = |edit: &dyn Fn(&mut Value)| {
         let mut doc = scene();
         edit(&mut doc);
@@ -373,7 +377,7 @@ fn hard_scenes() -> Vec<(&'static str, Value)> {
                     let node = d["nodes"][i].as_object_mut().expect("node");
                     node.remove("translation");
                     node.remove("rotation");
-                    node.insert("matrix".into(), matrix.clone());
+                    node.insert("matrix".into(), turned.clone());
                 }
             }),
         ),
@@ -554,7 +558,7 @@ fn assert_untouched(dir: &Folder, code: i32, what: &str, act: impl Fn() -> Outco
 #[test]
 fn refuses_unclear_requests_and_files_without_writing() {
     type Change = fn(&mut Value);
-    let cases: [(&str, Change); 26] = [
+    let cases: [(&str, Change); 27] = [
         ("nobody has the name", |d| {
             d["nodes"][2]["name"] = json!("Other")
         }),
@@ -579,6 +583,18 @@ fn refuses_unclear_requests_and_files_without_writing() {
                 json!([1, 2, 3, 0, 2, 4, 6, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
             );
         }),
+        (
+            "skewed parent matrix, which Blender reads without the skew",
+            |d| {
+                let node = d["nodes"][1].as_object_mut().expect("node");
+                node.remove("rotation");
+                node.remove("translation");
+                node.insert(
+                    "matrix".into(),
+                    json!([1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+                );
+            },
+        ),
         ("matrix and translation in the target", |d| {
             d["nodes"][2]["matrix"] = json!([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
         }),

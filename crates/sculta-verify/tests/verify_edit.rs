@@ -763,6 +763,45 @@ fn leaves_open_a_move_that_only_some_readers_would_misplace() {
 }
 
 #[test]
+fn leaves_open_a_move_under_a_skewed_matrix() {
+    // glTF only allows matrices that split into translation, rotation and scale. Blender
+    // splits a skewed one anyway, drops the skew and puts the object somewhere else.
+    let matrix = |mut g: Glb, name: &str, matrix: [f64; 9]| {
+        let node = g.node(name).as_object_mut().expect("node");
+        let t = node.remove("translation").expect("translation");
+        node.remove("rotation");
+        node.remove("scale");
+        let [a, b, c, d, e, f, g_, h, i] = matrix;
+        node.insert(
+            "matrix".into(),
+            json!([a, b, c, 0, d, e, f, 0, g_, h, i, 0, t[0], t[1], t[2], 1]),
+        );
+        g
+    };
+    let skewed = [1.0, 0.0, 0.0, 0.25, 1.0, 0.0, 0.0, 0.0, 1.0];
+    // A quarter turn with uneven scale, and the same with one axis mirrored.
+    let turned = [0.0, 0.0, -2.0, 0.0, 0.5, 0.0, 1.5, 0.0, 0.0];
+    let mirrored = [0.0, 0.0, -2.0, 0.0, -0.5, 0.0, 1.5, 0.0, 0.0];
+    let up = |m: [f64; 9], z: f64| [-m[3] / m[4] * z, z / m[4], 0.0];
+    for (what, m, code) in [
+        ("skewed", skewed, INCONCLUSIVE),
+        ("turned", turned, VERIFIED),
+        ("mirrored", mirrored, VERIFIED),
+    ] {
+        let original = matrix(scene(), "Panel", m);
+        let mut candidate = original.clone();
+        candidate.shift("LeftKnob", up(m, 0.12));
+        let r = run(&original, &candidate, &RAISE_LEFT);
+        assert_eq!(r.code, code, "{what}: {:?}", r.failures());
+    }
+    // Skew that is not above the target does not change where the target goes.
+    let original = matrix(scene(), "Spare", skewed);
+    let mut candidate = original.clone();
+    candidate.shift("LeftKnob", [0.0, 0.12, 0.0]);
+    assert_eq!(run(&original, &candidate, &RAISE_LEFT).code, VERIFIED);
+}
+
+#[test]
 fn never_approves_what_it_cannot_read() {
     type Feature = fn(&mut Glb);
     let cases: [(&str, Feature); 9] = [
