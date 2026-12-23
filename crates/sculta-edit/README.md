@@ -20,12 +20,50 @@ What hangs from the node moves with it.
 Nodes stored as a `matrix` are fine.
 
 To edit again, pass the new file as the next `--input`.
+`--expect-input <sha256>` refuses any other version of it.
+
+## With a pause for review
+
+```bash
+sculta-edit prepare --input cabinet.glb --output cabinet-2.glb \
+  --node Left/HandleLeft --move 0,0,120 --unit mm      # prints a folder and an id
+sculta-edit review  --proposal <folder>                # checks it again, writes nothing
+sculta-edit confirm --proposal <folder> --id <id>      # creates cabinet-2.glb
+sculta-edit discard --proposal <folder>                # instead of confirming
+```
+
+`prepare` writes a folder named `.sculta-proposal-...` next to the output, with the finished candidate and a record of the request, both paths and the SHA-256 of the input and of the candidate.
+Open `candidate.glb` in any viewer before you decide.
+The id is the SHA-256 of the record, so it stands for one edit of one version of the input, with one result and one destination.
+
+`confirm` trusts nothing it wrote earlier.
+It reads the input, the record and the candidate from the disk, compares all three with the id, and repeats the whole verification.
+It refuses if any of them changed or if the output exists by then.
+Another process can confirm or discard what the first one prepared, also after a crash.
+
+`discard` works before a confirmation and only removes the proposal.
+It is no undo for a saved file: the way back from one is the input, which is never modified.
+
+## As an MCP server
+
+```bash
+sculta-edit --mcp --root /path/to/models
+```
+
+This is a JSON-RPC server over stdio with one tool, `edit_glb`, and the same four actions.
+It runs the same code as the terminal, and a proposal from one can be confirmed in the other.
+It is separate from `sculta-mcp`, whose four tools stay as they are.
+
+`--root` limits every path to that folder, links included, and can be repeated.
+`SCULTA_MCP_ROOT` does the same.
+Without either there is no limit, as in the other Sculta servers.
 
 ## What gets saved
 
 The new file is written under a temporary name in the output folder, read back from the disk and checked with [`sculta-verify`](../sculta-verify/README.md) against the input.
 It gets its final name only if every check passes.
 The check reads both files with its own code. It shares the request with the edit, and no reading or placement code.
+The input is read once more right before that, and a version that changed meanwhile is refused.
 
 An existing file is never replaced, whether it is the input, a link to it or anything else at the output path.
 There is no fallback to the export route when an edit is refused.
@@ -38,8 +76,17 @@ There is no fallback to the export route when an edit is refused.
 | `2` | Invalid arguments. |
 | `3` | The edited file failed the check. |
 | `4` | The edit cannot be done or confirmed safely. |
+| `5` | The input or the proposal is not the expected version. |
 
 Nothing is saved unless the exit code is `0`.
+
+What this relies on, and where it ends:
+
+- The final name appears in one step, as a hard link to a file that is already complete and synced. If two confirmations want the same output, one wins and the other is refused.
+- A program that saves over the input between the last read and that step is not noticed. The output is then still a verified edit of the version you reviewed.
+- Folders can be swapped for links between the check of `--root` and the write. `--root` limits what a client can ask for. It does not contain another program that can write in the same folders.
+- After a power cut the new name can be missing. The content is synced first.
+- A process that is killed can leave a `.sculta-proposal-...` folder or a `.sculta-edit-....tmp` file. Discard the first. Delete the second without opening it for writing: it can be a second name of a finished output.
 
 ## Limits
 
