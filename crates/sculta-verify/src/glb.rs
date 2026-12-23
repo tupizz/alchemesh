@@ -41,14 +41,15 @@ impl Affine {
         dot(self.cols[0], cross(self.cols[1], self.cols[2]))
     }
 
-    /// Transforms a surface normal. Its length is not preserved.
+    /// Transforms a surface normal. Its length is not preserved, and a mirroring transform
+    /// turns it around.
     pub fn normal(&self, n: V3) -> V3 {
         let [x, y, z] = self.cols;
         let cofactors = Self {
             cols: [cross(y, z), cross(z, x), cross(x, y)],
             origin: [0.0; 3],
         };
-        cofactors.vector(n).map(|v| v * self.determinant().signum())
+        cofactors.vector(n)
     }
 }
 

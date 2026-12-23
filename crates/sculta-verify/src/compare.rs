@@ -645,8 +645,6 @@ struct Placed<'a> {
     mesh: &'a Mesh,
     world: &'a Affine,
     triangles: Vec<[V3; 3]>,
-    /// Vertex indices of each triangle, in the order of `triangles`.
-    corners: Vec<[usize; 3]>,
     low: V3,
     high: V3,
     area: f64,
@@ -655,23 +653,20 @@ struct Placed<'a> {
 
 impl<'a> Placed<'a> {
     fn new(mesh: &'a Mesh, world: &'a Affine, by: V3) -> Self {
-        let mirrored = world.determinant() < 0.0;
         let mut out = Self {
             mesh,
             world,
             triangles: Vec::with_capacity(mesh.triangles.len()),
-            corners: Vec::with_capacity(mesh.triangles.len()),
             low: [f64::INFINITY; 3],
             high: [f64::NEG_INFINITY; 3],
             area: 0.0,
             reach: 0.0,
         };
         for triangle in &mesh.triangles {
-            let [i, j, k] = triangle.corners;
-            // glTF flips the front side when the transform mirrors.
-            let corners = if mirrored { [i, k, j] } else { [i, j, k] };
+            // A mirroring transform also flips the front side. Both files are read the same
+            // way here, and a mirror in only one of them fails the axes check.
             let positions = &mesh.primitives[triangle.primitive].positions;
-            let points = corners.map(|c| {
+            let points = triangle.corners.map(|c| {
                 let offset = world.vector(positions[c]);
                 let point = add(add(offset, world.origin), by);
                 out.reach = out.reach.max(reach(offset)).max(reach(point));
@@ -684,7 +679,6 @@ impl<'a> Placed<'a> {
             let [p, q, r] = points;
             out.area += length(cross(sub(q, p), sub(r, p))) / 2.0;
             out.triangles.push(points);
-            out.corners.push(corners);
         }
         out
     }
@@ -783,20 +777,20 @@ fn attributes(name: &str, one: &Placed, two: &Placed, pairs: &[Match]) -> Vec<Ch
     let mut seen: BTreeMap<&str, Seen> = BTreeMap::new();
     for pair in pairs {
         let (from, to) = (one.mesh.triangles[pair.a], two.mesh.triangles[pair.b]);
-        let from = &one.mesh.primitives[from.primitive].attributes;
-        let to = &two.mesh.primitives[to.primitive].attributes;
-        for key in to.keys().filter(|key| !from.contains_key(*key)) {
+        let old = &one.mesh.primitives[from.primitive].attributes;
+        let new = &two.mesh.primitives[to.primitive].attributes;
+        for key in new.keys().filter(|key| !old.contains_key(*key)) {
             seen.entry(key).or_default().gained = true;
         }
-        for (key, before) in from {
+        for (key, before) in old {
             let entry = seen.entry(key).or_default();
-            let Some(after) = to.get(key) else {
+            let Some(after) = new.get(key) else {
                 entry.lost = true;
                 continue;
             };
             for c in 0..3 {
-                let x = before[one.corners[pair.a][c]];
-                let y = after[two.corners[pair.b][(c + pair.turn) % 3]];
+                let x = before[from.corners[c]];
+                let y = after[to.corners[(c + pair.turn) % 3]];
                 let off = match key.as_str() {
                     "NORMAL" => angle(
                         one.world.normal([x[0], x[1], x[2]]),
