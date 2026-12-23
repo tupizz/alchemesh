@@ -176,8 +176,9 @@ impl Bvh4 {
         }
         let mut indices: Vec<u32> = (0..len as u32).collect();
         let mut nodes: Vec<BvhNode4> = Vec::with_capacity(len / 8 + 2);
+        let mut keys = vec![0.0f64; len];
         let (_, root_aabb) =
-            Self::build_rec(&mut nodes, &mut indices, 0, len, aabbs, centers);
+            Self::build_rec(&mut nodes, &mut indices, 0, len, aabbs, centers, &mut keys);
         let f32_dist_safe = aabb_fits_f32(&root_aabb);
         Self {
             nodes,
@@ -192,6 +193,7 @@ impl Bvh4 {
         start: usize,
         end: usize,
         centers: &[Vec3],
+        keys: &mut [f64],
     ) -> usize {
         let mut cmin = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
         let mut cmax = Vec3::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -209,15 +211,17 @@ impl Bvh4 {
             2
         };
         let mid = start + (end - start) / 2;
-        indices[start..end].select_nth_unstable_by(mid - start, |&a, &b| {
-            let ca = centers[a as usize];
-            let cb = centers[b as usize];
-            let (va, vb) = match axis {
-                0 => (ca.x, cb.x),
-                1 => (ca.y, cb.y),
-                _ => (ca.z, cb.z),
+        // One dense key per primitive for the chosen axis keeps the comparator to two loads.
+        for &idx in &indices[start..end] {
+            let c = centers[idx as usize];
+            keys[idx as usize] = match axis {
+                0 => c.x,
+                1 => c.y,
+                _ => c.z,
             };
-            va.total_cmp(&vb).then_with(|| a.cmp(&b))
+        }
+        indices[start..end].select_nth_unstable_by(mid - start, |&a, &b| {
+            keys[a as usize].total_cmp(&keys[b as usize]).then_with(|| a.cmp(&b))
         });
         mid
     }
@@ -239,6 +243,7 @@ impl Bvh4 {
         end: usize,
         aabbs: &[Aabb],
         centers: &[Vec3],
+        keys: &mut [f64],
     ) -> (u32, Aabb) {
         let node_idx = nodes.len() as u32;
         nodes.push(BvhNode4::EMPTY);
@@ -250,16 +255,16 @@ impl Bvh4 {
                 ranges.push((start + k, start + k + 1));
             }
         } else {
-            let mid = Self::partition_2way(indices, start, end, centers);
+            let mid = Self::partition_2way(indices, start, end, centers, keys);
             if mid - start >= 2 {
-                let lm = Self::partition_2way(indices, start, mid, centers);
+                let lm = Self::partition_2way(indices, start, mid, centers, keys);
                 ranges.push((start, lm));
                 ranges.push((lm, mid));
             } else {
                 ranges.push((start, mid));
             }
             if end - mid >= 2 {
-                let rm = Self::partition_2way(indices, mid, end, centers);
+                let rm = Self::partition_2way(indices, mid, end, centers, keys);
                 ranges.push((mid, rm));
                 ranges.push((rm, end));
             } else {
@@ -277,7 +282,7 @@ impl Bvh4 {
                 Self::range_aabb(indices, lo, hi, aabbs)
             } else {
                 let (c_idx, c_bb) =
-                    Self::build_rec(nodes, indices, lo, hi, aabbs, centers);
+                    Self::build_rec(nodes, indices, lo, hi, aabbs, centers, keys);
                 node.child[lane] = c_idx;
                 node.count[lane] = 0;
                 c_bb
@@ -544,34 +549,44 @@ impl Bvh4 {
             child: u32,
             count: u32,
         }
-        #[inline]
-        fn load_lane(node: &BvhNode4, lane: usize) -> LaneBox {
+        // On f32-safe trees one padding, widened to absorb the rounding of the f32 subtraction,
+        // replaces six f64 round trips per tested lane. It can only admit extra leaf pairs.
+        let rb = &self.root_aabb;
+        let max_abs = [rb.min.x, rb.min.y, rb.min.z, rb.max.x, rb.max.y, rb.max.z]
+            .iter()
+            .fold(1.0f64, |m, v| m.max(v.abs()));
+        let fast_pad = (self.f32_dist_safe && eps.is_finite() && eps >= 0.0)
+            .then(|| f64_to_f32_up(eps + 4.0 * f64::from(f32::EPSILON) * (max_abs + eps)));
+        // Bounds of one lane, already padded by `eps`.
+        let load_lane = |node: &BvhNode4, lane: usize| -> LaneBox {
+            let lo = |v: f32| match fast_pad {
+                Some(p) => v - p,
+                None => f64_to_f32_down(f64::from(v) - eps),
+            };
+            let hi = |v: f32| match fast_pad {
+                Some(p) => v + p,
+                None => f64_to_f32_up(f64::from(v) + eps),
+            };
             LaneBox {
-                min_x: node.min_x[lane],
-                max_x: node.max_x[lane],
-                min_y: node.min_y[lane],
-                max_y: node.max_y[lane],
-                min_z: node.min_z[lane],
-                max_z: node.max_z[lane],
+                min_x: lo(node.min_x[lane]),
+                max_x: hi(node.max_x[lane]),
+                min_y: lo(node.min_y[lane]),
+                max_y: hi(node.max_y[lane]),
+                min_z: lo(node.min_z[lane]),
+                max_z: hi(node.max_z[lane]),
                 child: node.child[lane],
                 count: node.count[lane],
             }
-        }
+        };
         #[inline]
-        fn lane_overlap_mask(a: LaneBox, node_b: &BvhNode4, eps: f64) -> u8 {
-            let qmin_x = F32x4::splat(f64_to_f32_down(a.min_x as f64 - eps));
-            let qmax_x = F32x4::splat(f64_to_f32_up(a.max_x as f64 + eps));
-            let qmin_y = F32x4::splat(f64_to_f32_down(a.min_y as f64 - eps));
-            let qmax_y = F32x4::splat(f64_to_f32_up(a.max_y as f64 + eps));
-            let qmin_z = F32x4::splat(f64_to_f32_down(a.min_z as f64 - eps));
-            let qmax_z = F32x4::splat(f64_to_f32_up(a.max_z as f64 + eps));
+        fn lane_overlap_mask(a: &LaneBox, node_b: &BvhNode4) -> u8 {
             F32x4::load_slice(&node_b.max_x)
-                .ge(qmin_x)
-                .and(qmax_x.ge(F32x4::load_slice(&node_b.min_x)))
-                .and(F32x4::load_slice(&node_b.max_y).ge(qmin_y))
-                .and(qmax_y.ge(F32x4::load_slice(&node_b.min_y)))
-                .and(F32x4::load_slice(&node_b.max_z).ge(qmin_z))
-                .and(qmax_z.ge(F32x4::load_slice(&node_b.min_z)))
+                .ge(F32x4::splat(a.min_x))
+                .and(F32x4::splat(a.max_x).ge(F32x4::load_slice(&node_b.min_x)))
+                .and(F32x4::load_slice(&node_b.max_y).ge(F32x4::splat(a.min_y)))
+                .and(F32x4::splat(a.max_y).ge(F32x4::load_slice(&node_b.min_y)))
+                .and(F32x4::load_slice(&node_b.max_z).ge(F32x4::splat(a.min_z)))
+                .and(F32x4::splat(a.max_z).ge(F32x4::load_slice(&node_b.min_z)))
                 .bitmask()
         }
         enum Task {
@@ -599,7 +614,7 @@ impl Bvh4 {
                         } else {
                             stack.push(Task::Same(la.child));
                         }
-                        let mut mask = lane_overlap_mask(la, node, eps) & (!((1u8 << (a + 1)) - 1));
+                        let mut mask = lane_overlap_mask(&la, node) & (!((1u8 << (a + 1)) - 1));
                         while mask != 0 {
                             let b = mask.trailing_zeros() as usize;
                             mask &= mask - 1;
@@ -621,7 +636,7 @@ impl Bvh4 {
                     }
                     (true, false) => {
                         let nb = &self.nodes[b.child as usize];
-                        let mut mask = lane_overlap_mask(a, nb, eps);
+                        let mut mask = lane_overlap_mask(&a, nb);
                         while mask != 0 {
                             let j = mask.trailing_zeros() as usize;
                             mask &= mask - 1;
@@ -632,7 +647,7 @@ impl Bvh4 {
                     }
                     (false, true) => {
                         let na = &self.nodes[a.child as usize];
-                        let mut mask = lane_overlap_mask(b, na, eps);
+                        let mut mask = lane_overlap_mask(&b, na);
                         while mask != 0 {
                             let i = mask.trailing_zeros() as usize;
                             mask &= mask - 1;
@@ -649,7 +664,7 @@ impl Bvh4 {
                                 continue;
                             }
                             let la = load_lane(na, i);
-                            let mut mask = lane_overlap_mask(la, nb, eps);
+                            let mut mask = lane_overlap_mask(&la, nb);
                             while mask != 0 {
                                 let j = mask.trailing_zeros() as usize;
                                 mask &= mask - 1;
@@ -1173,5 +1188,51 @@ mod tests {
             (bvh_best - exact_best).abs() <= 1e-12,
             "bvh_best={bvh_best} exact_best={exact_best}"
         );
+    }
+
+    #[test]
+    fn self_overlap_walk_finds_every_brute_force_pair_once() {
+        // Neighbours along z are 5e-5 apart: only the `eps` padding makes them overlap.
+        let eps = 1e-4;
+        // The last offset is past `F32_DIST_SAFE_LIMIT` and takes the exact f64 padding path.
+        for offset in [0.0, 5.0e4, 4.0 * F32_DIST_SAFE_LIMIT] {
+            let boxes: Vec<Aabb> = (0..131)
+                .map(|i| {
+                    let min = Vec3::new(
+                        offset + ((i * 29) % 19) as f64 * 0.35,
+                        ((i * 43) % 17) as f64 * 0.35 - 2.5,
+                        ((i * 61) % 13) as f64 * 0.35 - 2.0,
+                    );
+                    Aabb { min, max: min + Vec3::new(0.52, 0.48, 0.35 - 5e-5) }
+                })
+                .collect();
+            let bvh = Bvh4::build(boxes.len(), |i| boxes[i], |i| boxes[i].min + boxes[i].max);
+            assert_eq!(bvh.f32_dist_safe, offset < F32_DIST_SAFE_LIMIT);
+
+            let mut seen = std::collections::BTreeSet::new();
+            let completed = bvh.for_each_self_overlap_leaf_pair(eps, |la, lb, same_leaf| {
+                for (p, &a) in la.iter().enumerate() {
+                    for &b in &lb[if same_leaf { p + 1 } else { 0 }..] {
+                        assert!(seen.insert((a.min(b), a.max(b))), "pair ({a}, {b}) visited twice");
+                    }
+                }
+                true
+            });
+            assert!(completed);
+            for i in 0..boxes.len() {
+                for j in i + 1..boxes.len() {
+                    if boxes[i].overlaps(&boxes[j], eps) {
+                        assert!(seen.contains(&(i as u32, j as u32)), "offset {offset}: missed ({i}, {j})");
+                    }
+                }
+            }
+
+            let mut visits = 0;
+            assert!(!bvh.for_each_self_overlap_leaf_pair(eps, |_, _, _| {
+                visits += 1;
+                false
+            }));
+            assert_eq!(visits, 1);
+        }
     }
 }
