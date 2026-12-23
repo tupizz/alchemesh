@@ -1,5 +1,7 @@
 //! `sculta-edit`: move one node of a GLB into a new file that was checked before it appeared.
+mod mcp;
 
+use sculta_core::fs_roots::{parse_mcp_root_args, ROOT_ENV};
 use sculta_edit::proposal::{
     confirm, discard, prepare, request, review, save, Edit, Failure, Problem, Proposal, Roots,
 };
@@ -31,6 +33,9 @@ IN TWO STEPS, with time to look at the result:
   sculta-edit review  --proposal <folder>             checks it again, writes nothing
   sculta-edit confirm --proposal <folder> --id <id>   saves the output
   sculta-edit discard --proposal <folder>             drops it, before a confirmation
+
+AS AN MCP SERVER over stdio:
+  sculta-edit --mcp [--root <folder>]...              limits every path to the folders
 
 Only the translation of that node changes. Everything else in the file is copied as it is.
 The new file is read back and checked with sculta-verify, and gets its name only if every
@@ -236,6 +241,19 @@ fn main() -> ExitCode {
         ["--version" | "-V"] => {
             say(out, concat!("sculta-edit ", env!("CARGO_PKG_VERSION")));
             return ExitCode::SUCCESS;
+        }
+        ["--mcp", ..] => {
+            let roots = match parse_mcp_root_args(&args[1..], std::env::var(ROOT_ENV).ok()) {
+                Ok(roots) => roots,
+                Err(why) => return wrong(&why),
+            };
+            return match mcp::serve(&roots) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    say(err, &format!("error: {e}"));
+                    ExitCode::FAILURE
+                }
+            };
         }
         _ => {}
     }
