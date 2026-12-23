@@ -1,5 +1,5 @@
 use crate::{glb, Request};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
@@ -102,14 +102,14 @@ impl Comparison {
 }
 
 /// Identifies the exact bytes that were compared.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileId {
     pub bytes: usize,
     pub sha256: String,
 }
 
 impl FileId {
-    pub(crate) fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         Self {
             bytes: bytes.len(),
             sha256: glb::sha256(bytes),
@@ -177,6 +177,11 @@ impl Report {
     /// Original to candidate, the comparison that decides.
     pub fn decisive(&self) -> &Comparison {
         &self.comparisons.original_to_candidate
+    }
+
+    /// What an approval says nothing about.
+    pub fn not_checked(&self) -> &[&'static str] {
+        &self.not_checked
     }
 }
 

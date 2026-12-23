@@ -15,10 +15,10 @@ pub use report::{Check, Comparison, FileId, Files, Report, Source, Status};
 
 use compare::Edit;
 use glb::{Document, V3};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Length unit of a request and of the numbers in its report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Unit {
     M,
@@ -68,7 +68,7 @@ impl Unit {
 }
 
 /// Which axis of the request points up. glTF files always use Y.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Up {
     /// Blender and Sculta: `(x, y, z)` is glTF `(x, z, -y)`.
@@ -77,7 +77,7 @@ pub enum Up {
 }
 
 /// "Move this node by this much in world space."
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Request {
     /// A node name, or enough of its path (`Door/Handle`) to single it out.
     pub node: String,
