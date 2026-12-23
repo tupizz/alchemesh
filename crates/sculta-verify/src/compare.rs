@@ -1,5 +1,6 @@
-use crate::glb::{add, cross, dot, length, reach, sub, Affine, Document, Mesh, Node, V3};
+use crate::glb::{add, cross, dot, length, reach, sub, Affine, Document, Mesh, Node, Triangle, V3};
 use crate::report::{Check, Comparison, Status};
+use crate::single::{Moved, Sight};
 use crate::Request;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -35,6 +36,7 @@ pub(crate) fn compare(units: &Request, a: &Parsed, b: &Parsed, edit: Edit) -> Co
         units,
         a,
         b,
+        sight: [Sight::of(&a.nodes), Sight::of(&b.nodes)],
         matches: Vec::new(),
         target: None,
         checks: Vec::new(),
@@ -114,6 +116,8 @@ struct Pair<'a> {
     units: &'a Request,
     a: &'a Document,
     b: &'a Document,
+    /// The nodes of each file as readers in single precision place them.
+    sight: [Sight; 2],
     /// For each node of `a`, the same object in `b`.
     matches: Vec<Option<usize>>,
     target: Option<Target>,
@@ -301,10 +305,21 @@ impl Pair<'_> {
             }
         }
         found.push(self.parent(&name, a, b));
-        found.push(self.pivot(&name, a, b, by));
+        let moved = self.sight[0].moved(at, &self.sight[1], to);
+        let pivot = self.pivot(&name, a, b, by);
+        // Only a file that says the right thing leaves the reader to blame.
+        if pivot.status == Status::Verified {
+            let (off, step) = moved.pivot(by);
+            found.push(Check {
+                expected: json!(self.vector(by)),
+                actual: json!(self.vector(step)),
+                ..self.in_single(&name, "pivot in single precision", off)
+            });
+        }
+        found.push(pivot);
         found.extend(axes_and_scale(&name, &a.world, &b.world));
         found.extend(extras_and_camera(&name, a, b));
-        self.geometry(&name, a, b, by, &mut found);
+        self.geometry(&name, (a, b), &moved, by, &mut found);
         for check in &mut found {
             check.role = role;
         }
@@ -367,7 +382,39 @@ impl Pair<'_> {
         }
     }
 
-    fn geometry(&self, name: &str, a: &Node, b: &Node, by: V3, found: &mut Vec<Check>) {
+    /// How far a reader in single precision sees something from where the request puts it.
+    fn in_single(&self, name: &str, property: &str, off: f64) -> Check {
+        let metres = self.units.unit.metres();
+        let near = off <= self.units.tolerance_m();
+        Check {
+            deviation: Some(round(off / metres)),
+            unit: Some(self.units.unit.name()),
+            tolerance: Some(self.units.tolerance),
+            note: (!near).then(|| {
+                "the file is right, and programs that keep f32 numbers, such as Blender, may \
+                 show the move this far off"
+                    .into()
+            }),
+            ..blank(
+                name,
+                property,
+                if near {
+                    Status::Verified
+                } else {
+                    Status::Inconclusive
+                },
+            )
+        }
+    }
+
+    fn geometry(
+        &self,
+        name: &str,
+        (a, b): (&Node, &Node),
+        moved: &Moved,
+        by: V3,
+        found: &mut Vec<Check>,
+    ) {
         let (one, two) = match (a.mesh, b.mesh) {
             (None, None) => return,
             (Some(one), Some(two)) => (&self.a.meshes[one], &self.b.meshes[two]),
@@ -398,8 +445,17 @@ impl Pair<'_> {
             .into_iter()
             .fold(0.0, f64::max);
         let (check, pairs) = self.surface(name, &one, &two, magnitude);
+        let right = check.status == Status::Verified;
         found.push(check);
         if let Some(pairs) = pairs {
+            if right {
+                let corners = pairs.iter().flat_map(|p| {
+                    let (was, is) = (one.corners(p.a), two.corners(p.b));
+                    (0..3).map(move |c| (was[c], is[(c + p.turn) % 3]))
+                });
+                let off = moved.vertices(corners, by);
+                found.push(self.in_single(name, "geometry in single precision", off));
+            }
             found.extend(attributes(name, &one, &two, &pairs));
             found.push(self.material(name, &one, &two, &pairs));
         }
@@ -681,6 +737,12 @@ impl<'a> Placed<'a> {
             out.triangles.push(points);
         }
         out
+    }
+
+    /// The corners of a triangle in the space of the node.
+    fn corners(&self, triangle: usize) -> [V3; 3] {
+        let Triangle { primitive, corners } = self.mesh.triangles[triangle];
+        corners.map(|c| self.mesh.primitives[primitive].positions[c])
     }
 
     fn material(&self, triangle: usize) -> Option<usize> {

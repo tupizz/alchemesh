@@ -619,6 +619,149 @@ fn leaves_open_what_single_precision_cannot_resolve() {
     );
 }
 
+/// `node` moved by `local` metres in the space of its parent, in a scene whose root is `away`.
+fn moved_far_away(away: [f64; 3], node: &str, local: [f64; 3]) -> (Glb, Glb) {
+    let mut original = scene();
+    original.shift("Bench", away);
+    let mut candidate = original.clone();
+    candidate.shift(node, local);
+    (original, candidate)
+}
+
+#[test]
+fn leaves_open_a_move_that_single_precision_readers_see_elsewhere() {
+    // Five kilometres out, f32 values are 1/2048 m = 0.48828125 mm apart. A step of 70 mm is
+    // 143.36 of them, so such a reader is off by at least 0.17 mm and by less than one step.
+    // The numbers in the file are exact, and only the reader rounds them.
+    let turned = [0.0, 0.0, 0.07];
+    let cases = [
+        ("east", [5000.0, 0.0, 0.0], "LeftKnob", turned, "70,0,0"),
+        ("west", [-5000.0, 0.0, 0.0], "LeftKnob", turned, "70,0,0"),
+        (
+            "above",
+            [0.0, 5000.0, 0.0],
+            "Hinge",
+            [0.0, 0.07, 0.0],
+            "0,0,70",
+        ),
+        (
+            "all axes",
+            [5000.0, -5000.0, 5000.0],
+            "Hinge",
+            [0.07, 0.07, -0.07],
+            "70,70,70",
+        ),
+    ];
+    for (what, away, node, local, by) in cases {
+        let (original, candidate) = moved_far_away(away, node, local);
+        let ask = |tolerance: &str| {
+            let args = ["--node", node, "--move", by, "--tolerance", tolerance];
+            run(&original, &candidate, &args)
+        };
+        let strict = ask("0.01");
+        assert_eq!(strict.code, INCONCLUSIVE, "{what}: {:?}", strict.failures());
+        let object = strict.failures()[0].split(':').next().map(str::to_owned);
+        let object = object.expect("an object");
+        // The file itself is right, and the report keeps the two readings apart.
+        assert_eq!(
+            strict.check(&object, "pivot")["status"],
+            "verified",
+            "{what}"
+        );
+        let seen = strict.check(&object, "pivot in single precision");
+        assert_eq!(seen["status"], "inconclusive", "{what}");
+        let off = seen["deviation"].as_f64().expect("deviation");
+        assert!((0.17..0.9).contains(&off), "{what}: {off}");
+        let wide = ask("1");
+        assert_eq!((wide.code, wide.failures()), (VERIFIED, vec![]), "{what}");
+    }
+}
+
+#[test]
+fn approves_far_moves_that_single_precision_holds_exactly() {
+    // 246 whole f32 steps at five kilometres, to both sides, and a move along an axis that
+    // is still near zero. The distance alone decides nothing.
+    let step = 246.0 / 2048.0;
+    let cases = [
+        (5000.0, [step, 0.0, 0.0], "120.1171875,0,0"),
+        (-5000.0, [-step, 0.0, 0.0], "-120.1171875,0,0"),
+        (5000.0, [0.0, 0.07, 0.0], "0,0,70"),
+    ];
+    for (away, local, by) in cases {
+        let (original, candidate) = moved_far_away([away, 0.0, 0.0], "Hinge", local);
+        let r = run(&original, &candidate, &["--node", "Hinge", "--move", by]);
+        assert_eq!((r.code, r.failures()), (VERIFIED, vec![]), "{away} {by}");
+    }
+    // Half a step more, and every f32 reader has to miss by a quarter of a millimetre.
+    let half = [246.5 / 2048.0, 0.0, 0.0];
+    let (original, candidate) = moved_far_away([5000.0, 0.0, 0.0], "Hinge", half);
+    let by = ["--node", "Hinge", "--move", "120.361328125,0,0"];
+    assert_eq!(run(&original, &candidate, &by).code, INCONCLUSIVE);
+}
+
+#[test]
+fn single_precision_counts_every_number_on_the_way_and_not_only_the_result() {
+    // The object ends up near the origin, because its own position cancels its parent's.
+    let cancelled = |mut g: Glb| {
+        g.shift("Bench", [5000.0, 0.0, 0.0]);
+        g.shift("Hinge", [-5000.0, 0.0, 0.0]);
+        g
+    };
+    let (original, mut candidate) = (cancelled(scene()), cancelled(scene()));
+    candidate.shift("Hinge", [0.07, 0.0, 0.0]);
+    let r = run(
+        &original,
+        &candidate,
+        &["--node", "Hinge", "--move", "70,0,0"],
+    );
+    assert_eq!(r.code, INCONCLUSIVE, "{:?}", r.failures());
+
+    // The pivot is near the origin and the surface is five kilometres from it.
+    let mut original = scene();
+    let far = original.add_box([5000.0, 0.0, 0.0], [0.4, 0.6, 0.02], false);
+    original.node("Hinge")["mesh"] = json!(far);
+    let mut candidate = original.clone();
+    candidate.shift("Hinge", [0.07, 0.0, 0.0]);
+    let r = run(
+        &original,
+        &candidate,
+        &["--node", "Hinge", "--move", "70,0,0"],
+    );
+    assert_eq!(r.code, INCONCLUSIVE);
+    assert_eq!(r.failures(), ["Bench/Hinge: geometry in single precision"]);
+}
+
+#[test]
+fn leaves_open_a_move_that_only_some_readers_would_misplace() {
+    // Under turned parents each reader builds slightly different matrices, and far from the
+    // origin that decides which f32 value is the nearest. Blender 5.2 shows this move 0.0169 mm
+    // off, while plain f32 arithmetic lands within the tolerance.
+    let mut original = scene();
+    let mesh = original.node("RightKnob")["mesh"].clone();
+    original.json["nodes"] = json!([
+        {"name": "Site", "children": [1],
+            "translation": [27.41090136862612, -147.60348863602192, 178.52920680952178],
+            "rotation": [-0.49132694314181824, 0.2226040813513135, 0.7591347173061886, 0.36436209859027235],
+            "scale": [0.7030135756520095, 0.38610022018967005, 0.6797103938142756]},
+        {"name": "Room", "children": [2],
+            "translation": [-0.6789088284036258, 0.5933963424749786, 0.300582064194026]},
+        {"name": "Door", "children": [3],
+            "translation": [0.6454964639668272, 0.9112087338544697, -0.04348251427128513],
+            "rotation": [-0.5770293848731979, -0.4276114841607858, 0.07706992110778103, 0.6915531323529013]},
+        {"name": "Handle", "mesh": mesh,
+            "translation": [-0.7422534809940089, 0.43972288457006137, 0.19586273537018073],
+            "scale": [2.056199321407614, 1.9203453296994462, 2.7376893308345176]},
+    ]);
+    let mut candidate = original.clone();
+    candidate.node("Handle")["translation"] =
+        json!([-0.5091377477693134, 0.4187863662102963, 0.5612612317078133]);
+    let by = ["--node", "Handle", "--move", "-148.744,-103.301,-66.031"];
+    assert_eq!(run(&original, &candidate, &by).code, INCONCLUSIVE);
+    let wider = [&by[..], &["--tolerance", "0.1"]].concat();
+    let r = run(&original, &candidate, &wider);
+    assert_eq!((r.code, r.failures()), (VERIFIED, vec![]));
+}
+
 #[test]
 fn never_approves_what_it_cannot_read() {
     type Feature = fn(&mut Glb);

@@ -37,12 +37,32 @@ Everything else must stay.
 | Property | Accepted difference |
 | --- | --- |
 | World position of the pivot, corners of every triangle | `--tolerance`, 0.01 mm by default |
+| The same two, as a reader that keeps `f32` numbers sees them | `--tolerance`, otherwise inconclusive |
 | Direction of the local axes | 0.001 degree |
 | Normals and tangents | 0.1 degree |
 | Scale (as a ratio), UVs, vertex colours, custom attributes, material factors | 0.00001 |
 | Names, parents, node `extras` (added keys are fine), cameras, texture bytes, which objects share a mesh or a material | none |
 
 A distance above the tolerance that `f32` cannot resolve that far from the origin is inconclusive.
+
+### Two readings of every position
+
+The first reading adds up the numbers of the file in `f64`.
+It tells whether the file says the right thing, and a wrong number there is a rejection.
+
+The second repeats the sums as Blender, engines and shaders do, rounding to `f32` after each step.
+It compares the displacement such a reader shows, before against after, with the requested one.
+When that is off by more than the tolerance, the result is inconclusive: the file is right, and the program that opens it next may still put the object somewhere else.
+The report lists it as `pivot in single precision` or `geometry in single precision`, with the distance.
+
+No distance from the origin is refused by itself.
+At five kilometres `f32` values are 0.49 mm apart, so a move of 70 mm along that axis cannot be approved at 0.01 mm.
+A move of a whole number of those steps can, and so can a move along another axis or one with `--tolerance 1`.
+Under turned parents every reader builds slightly different matrices, so both neighbours of a rounded number count.
+That makes the check strict there: from about 20 m on it can leave open a move that Blender would show correctly.
+
+The second reading repeats three orders of those sums, with the one Blender uses among them, and a reader that rounds only the final result.
+It is not a promise about every program.
 
 ## Limits
 

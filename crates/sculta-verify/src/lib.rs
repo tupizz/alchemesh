@@ -9,6 +9,7 @@
 mod compare;
 mod glb;
 mod report;
+mod single;
 
 pub use report::{Check, Comparison, FileId, Files, Report, Source, Status};
 

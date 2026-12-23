@@ -83,6 +83,8 @@ pub(crate) struct Node {
     /// Names from the root, joined with `/`. `None` when any of them is missing.
     pub path: Option<String>,
     pub parent: Option<usize>,
+    /// Relative to the parent.
+    pub local: Affine,
     pub world: Affine,
     /// Largest coordinate that took part in placing this node, for the `f32` error bound.
     pub reach: f64,
@@ -609,6 +611,7 @@ fn read_node(source: &Value, parent: Option<(usize, &Node)>) -> Result<Node, Str
         parent: parent.map(|(i, _)| i),
         reach: above.max(reach(world.origin)),
         world,
+        local,
         mesh: optional_index(&source["mesh"], "mesh")?,
         camera: source["camera"].clone(),
         extras: source["extras"].clone(),

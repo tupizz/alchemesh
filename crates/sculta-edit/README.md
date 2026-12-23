@@ -46,7 +46,7 @@ Nothing is saved unless the exit code is `0`.
 - One translation of one node per run. No rotation, scale or geometry edits.
 - Everything `sculta-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
 - Also refused: parents that flatten the node, a node with both a `matrix` and a translation, rotation or scale, and fields given twice.
-- Positions are stored in single precision, as most readers keep them. A few hundred metres from the origin that can be coarser than the default tolerance of 0.01 mm. The edit is then refused, and a larger `--tolerance` accepts the coarser result.
+- Positions are stored in single precision, as most readers keep them. Tens to hundreds of metres from the origin that can be coarser than the default tolerance of 0.01 mm. The edit is then refused, and a larger `--tolerance` accepts the coarser result. [`sculta-verify`](../sculta-verify/README.md#two-readings-of-every-position) explains when.
 - Contact and intersection between objects are not checked. A move can be verified and still push a handle into a door.
 - Extensions at the root of the file are copied without being understood.
 - The output folder has to support hard links. exFAT does not, and the edit is refused there.
