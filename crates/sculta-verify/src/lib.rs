@@ -8,10 +8,12 @@
 //! the edit, only tells whether a loss comes from the export or from the edit.
 mod compare;
 mod glb;
+mod outline;
 mod report;
 mod single;
 
-pub use report::{Check, Comparison, FileId, Files, Report, Source, Status};
+pub use outline::{outline, Object, Outline};
+pub use report::{Check, Comparison, FileId, Files, Moved, Report, Source, Status};
 
 use compare::Edit;
 use glb::{Document, V3};
@@ -64,6 +66,27 @@ impl Unit {
             Self::In => 0.0254,
             Self::Ft => 0.3048,
         }
+    }
+
+    /// A distance for people: down to a micrometre, without trailing zeros.
+    fn number(self, v: f64) -> String {
+        let decimals = match self {
+            Self::M | Self::Ft => 6,
+            Self::In => 5,
+            Self::Cm => 4,
+            Self::Mm => 3,
+            Self::Um => 0,
+        };
+        let text = format!("{v:.decimals$}");
+        let text = match text.contains('.') {
+            true => text.trim_end_matches('0').trim_end_matches('.'),
+            false => &text,
+        };
+        if text == "-0" { "0" } else { text }.to_owned()
+    }
+
+    fn point(self, v: V3) -> String {
+        format!("({})", v.map(|c| self.number(c)).join(", "))
     }
 }
 

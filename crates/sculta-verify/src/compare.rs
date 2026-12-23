@@ -93,7 +93,7 @@ fn pass(ok: bool) -> Status {
 }
 
 /// Six decimals keep the report readable. Adding zero turns -0 into 0.
-fn round(v: f64) -> f64 {
+pub(crate) fn round(v: f64) -> f64 {
     (v * 1e6).round() / 1e6 + 0.0
 }
 
@@ -138,7 +138,7 @@ fn index_by<'a>(
     out
 }
 
-fn label(nodes: &[Node], at: usize) -> String {
+pub(crate) fn label(nodes: &[Node], at: usize) -> String {
     let node = &nodes[at];
     node.path.clone().unwrap_or_else(|| {
         let name = node.name.as_deref().unwrap_or("(unnamed)");

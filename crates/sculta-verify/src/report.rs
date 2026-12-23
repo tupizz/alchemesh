@@ -1,3 +1,4 @@
+use crate::compare::round;
 use crate::{glb, Request};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -144,6 +145,27 @@ pub struct Report {
     not_checked: [&'static str; 6],
 }
 
+/// What an approved file moved, as measured in it. Lengths are in the unit of the request.
+#[derive(Clone, Debug, Serialize)]
+pub struct Moved<'a> {
+    pub object: &'a str,
+    pub from: [f64; 3],
+    pub to: [f64; 3],
+    /// What hangs from the object and went with it, named from there.
+    pub with: Vec<&'a str>,
+    /// How many other objects are where they were.
+    pub stayed: usize,
+}
+
+/// A name from a file, unable to start a line or to control the terminal.
+pub(crate) fn plain(name: &str) -> String {
+    let shown = name.chars().map(|c| match c.is_control() {
+        true => c.escape_default().to_string(),
+        false => c.to_string(),
+    });
+    shown.collect()
+}
+
 const NOT_CHECKED: [&str; 6] = [
     "contact or intersection between objects",
     "rendered appearance",
@@ -179,6 +201,32 @@ impl Report {
         &self.comparisons.original_to_candidate
     }
 
+    /// What moved and what stayed. Only an approval can tell.
+    pub fn moved(&self) -> Option<Moved<'_>> {
+        if self.verdict != Status::Verified {
+            return None;
+        }
+        // Every object has one check of its pivot, with the place it was found at.
+        let of = |role: &'static str| {
+            let checks = self.decisive().checks.iter();
+            checks.filter(move |c| c.role == role && c.property == "pivot")
+        };
+        let target = of("target").next()?;
+        let place = |v: &Value| -> Option<[f64; 3]> { serde_json::from_value(v.clone()).ok() };
+        let (wanted, to) = (place(&target.expected)?, place(&target.actual)?);
+        let by = self.request.translation;
+        let below = target.object.len() + 1;
+        Some(Moved {
+            object: &target.object,
+            from: [0, 1, 2].map(|i| round(wanted[i] - by[i])),
+            to,
+            with: of("follows target")
+                .map(|c| c.object.get(below..).unwrap_or(&c.object))
+                .collect(),
+            stayed: of("protected").count(),
+        })
+    }
+
     /// What an approval says nothing about.
     pub fn not_checked(&self) -> &[&'static str] {
         &self.not_checked
@@ -186,7 +234,9 @@ impl Report {
 }
 
 /// How many failures the text report spells out before pointing to `--json`.
-const LISTED: usize = 60;
+pub(crate) const LISTED: usize = 60;
+/// How many of the objects that went along the text names.
+const NAMED: usize = 12;
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -196,7 +246,7 @@ impl fmt::Display for Report {
         writeln!(
             f,
             "{verdict}: move '{}' by ({x}, {y}, {z}) {} in world space, {:?} up, tolerance {} {}",
-            r.node,
+            plain(&r.node),
             r.unit.name(),
             r.up,
             r.tolerance,
@@ -215,6 +265,20 @@ impl fmt::Display for Report {
                     c.verified, c.rejected, c.inconclusive
                 )?;
             }
+        }
+        if let Some(moved) = self.moved() {
+            let (from, to) = (r.unit.point(moved.from), r.unit.point(moved.to));
+            let (object, unit) = (plain(moved.object), r.unit.name());
+            writeln!(f, "moves {object} from {from} to {to} {unit}")?;
+            let names: Vec<String> = moved.with.iter().take(NAMED).map(|n| plain(n)).collect();
+            match moved.with.len() {
+                0 => writeln!(f, "with it: nothing")?,
+                n if n > NAMED => {
+                    writeln!(f, "with it: {} and {} more", names.join(", "), n - NAMED)?;
+                }
+                _ => writeln!(f, "with it: {}", names.join(", "))?,
+            }
+            writeln!(f, "stays: {} other objects", moved.stayed)?;
         }
         let mut failures: Vec<&Check> = self
             .decisive()
@@ -248,7 +312,9 @@ impl Report {
         write!(
             f,
             "{mark} {} [{}] {}",
-            check.object, check.role, check.property
+            plain(&check.object),
+            check.role,
+            check.property
         )?;
         if !check.expected.is_null() || !check.actual.is_null() {
             write!(f, ": expected {}, found {}", check.expected, check.actual)?;
