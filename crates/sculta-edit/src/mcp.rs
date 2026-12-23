@@ -2,24 +2,29 @@
 //!
 //! A server of its own, so that the four tools of `sculta-mcp` keep their size and meaning.
 use sculta_edit::proposal::{
-    confirm, discard, prepare, request, review, Edit, Failure, Proposal, Roots,
+    axes, confirm, discard, list, prepare, request, review, Edit, Failure, Proposal, Roots,
 };
-use sculta_verify::Status;
+use sculta_verify::{Outline, Status};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 
 const TOOL: &str = "edit_glb";
+const ACTIONS: &str = "'action' must be list, prepare, review, confirm or discard";
+const MOST_OBJECTS: usize = 100;
+const MOST_FAILURES: usize = 8;
+const MOST_NAMES: usize = 12;
 
 fn tools() -> Value {
     json!([{
         "name": TOOL,
-        "description": "Move one node of a static GLB into a new file, everything else kept. prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks it again. Existing files are never replaced. Collisions are not checked.",
+        "description": "Move one node of a static GLB into a new file, everything else kept. list(input,find) shows names, positions and what blocks an edit; prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks it again. Existing files are never replaced. Collisions are not checked.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["prepare", "review", "confirm", "discard"]},
+                "action": {"type": "string", "enum": ["list", "prepare", "review", "confirm", "discard"]},
                 "input": {"type": "string"},
+                "find": {"type": "string", "description": "part of a name"},
                 "output": {"type": "string", "description": "new .glb"},
                 "node": {"type": "string", "description": "name or path, Door/Handle"},
                 "move": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "world space"},
@@ -100,6 +105,12 @@ fn summary(status: &str, proposal: &Proposal) -> Value {
         "output_sha256": files.candidate.sha256, "verdict": report.verdict,
         "checks": report.decisive().verified, "not_checked": report.not_checked(),
     });
+    if let Some(mut moved) = report.moved() {
+        let count = moved.with.len();
+        moved.with.truncate(MOST_NAMES);
+        out["moved"] = json!(moved);
+        out["moved"]["with_count"] = json!(count);
+    }
     if status != "saved" {
         out["proposal"] = json!(proposal.folder);
         out["id"] = json!(proposal.id);
@@ -120,7 +131,21 @@ fn refusal(failure: &Failure) -> Value {
             json!({"object": c.object, "property": c.property, "off": c.deviation,
                 "unit": c.unit, "note": c.note})
         });
-        out["failures"] = brief.take(8).collect();
+        out["failures"] = brief.take(MOST_FAILURES).collect();
+    }
+    out
+}
+
+/// The objects of a file, cut where a long answer would only cost the caller tokens.
+fn objects(mut found: Outline) -> Value {
+    let more = found.objects.len().saturating_sub(MOST_OBJECTS);
+    found.objects.truncate(MOST_OBJECTS);
+    found.blocked.truncate(MOST_FAILURES);
+    let mut out = json!(found);
+    out["status"] = json!("listed");
+    if more > 0 {
+        out["more"] = json!(more);
+        out["hint"] = json!("narrow it with find");
     }
     out
 }
@@ -136,22 +161,26 @@ fn call(arguments: Value, roots: Roots) -> Result<Value, Value> {
     };
     let action = match fields.remove("action") {
         Some(Value::String(action)) => action,
-        _ => {
-            return Err(bad_arguments(
-                "'action' must be prepare, review, confirm or discard",
-            ))
-        }
+        _ => return Err(bad_arguments(ACTIONS)),
     };
     let mut arguments = Arguments(fields, &action);
+    if action == "list" {
+        let input = arguments.need("input").map_err(bad)?;
+        let unit = arguments.text("unit").map_err(bad)?;
+        let up = arguments.text("up").map_err(bad)?;
+        let find = arguments.text("find").map_err(bad)?;
+        arguments.finish().map_err(bad)?;
+        let axes = axes(unit.as_deref().unwrap_or("mm"), up.as_deref()).map_err(bad)?;
+        let found = list(Path::new(&input), axes, find.as_deref(), roots);
+        return found.map(objects).map_err(|f| refusal(&f));
+    }
     if action == "prepare" {
         let edit = arguments.edit().map_err(bad)?;
         let proposal = prepare(&edit, roots).map_err(|f| refusal(&f))?;
         return Ok(summary("prepared", &proposal));
     }
     if !["review", "confirm", "discard"].contains(&action.as_str()) {
-        return Err(bad_arguments(
-            "'action' must be prepare, review, confirm or discard",
-        ));
+        return Err(bad_arguments(ACTIONS));
     }
     let folder = arguments.need("proposal").map_err(bad)?;
     let id = match action.as_str() {

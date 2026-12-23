@@ -154,7 +154,9 @@ impl<'a> Scene<'a> {
             }
         }
         match hits.as_slice() {
-            [] => Err(format!("no object is called '{wanted}'")),
+            [] => Err(format!(
+                "no object is called '{wanted}', and list shows the names in this file"
+            )),
             [(node, _)] => Ok(*node),
             several => {
                 let paths: Vec<&str> = several.iter().map(|(_, path)| path.as_str()).collect();

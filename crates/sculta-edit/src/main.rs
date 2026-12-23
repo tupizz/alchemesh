@@ -3,7 +3,8 @@ mod mcp;
 
 use sculta_core::fs_roots::{parse_mcp_root_args, ROOT_ENV};
 use sculta_edit::proposal::{
-    confirm, discard, prepare, request, review, save, Edit, Failure, Problem, Proposal, Roots,
+    axes, confirm, discard, list, prepare, request, review, save, Edit, Failure, Problem, Proposal,
+    Roots, CANDIDATE,
 };
 use sculta_verify::Report;
 use serde_json::{json, Value};
@@ -27,6 +28,9 @@ USAGE:
   --tolerance     largest accepted distance error in --unit (default 0.01 mm)
   --expect-input  refuse any other version of the input
   --json          one JSON object with the outcome and the full verification
+
+WHAT IS IN A FILE, and whether it can be edited:
+  sculta-edit list --input <a.glb> [--find <text>] [--unit <mm>] [--up <z|y>] [--json]
 
 IN TWO STEPS, with time to look at the result:
   sculta-edit prepare <the same arguments>            prints a proposal and its id
@@ -129,18 +133,19 @@ fn describe(status: &str, proposal: &Proposal) -> Done {
         output,
         report,
     } = proposal;
-    let folder = folder.display();
+    let candidate = folder.join(CANDIDATE);
+    let (folder, candidate) = (folder.display(), candidate.display());
     Done {
         text: if status == "saved" {
             saved_text(output, report)
         } else {
             format!(
-                "PREPARED, nothing saved yet\nproposal {folder}\nid {id}\ninput {input}\noutput {output}\n{report}\n\
+                "PREPARED, nothing saved yet\nproposal {folder}\nid {id}\ninput {input}\noutput {output}\ncandidate {candidate}\n{report}\n\
                  To save it: sculta-edit confirm --proposal '{folder}' --id {id}"
             )
         },
         json: json!({"status": status, "proposal": folder.to_string(), "id": id, "input": input,
-            "output": output, "verification": report}),
+            "output": output, "moved": report.moved(), "verification": report}),
     }
 }
 
@@ -177,6 +182,18 @@ fn run(args: &[String]) -> Result<Ran, String> {
     let rest = args.get(1..).unwrap_or_default();
     let place = |flag: Option<&String>| flag.map(PathBuf::from).ok_or("--proposal is required");
     Ok(match args.first().map(String::as_str) {
+        Some("list") => {
+            let ([input, find, unit, up], json) =
+                values(rest, ["--input", "--find", "--unit", "--up"])?;
+            let input = input.ok_or("--input is required")?;
+            let axes = axes(unit.map_or("mm", String::as_str), up.map(String::as_str))?;
+            let found = list(input.as_ref(), axes, find.map(String::as_str), free);
+            let done = |found| Done {
+                text: format!("{found}"),
+                json: json!(found),
+            };
+            steps(found.map(done), json)
+        }
         Some("prepare") => {
             let (edit, json) = edit(rest)?;
             steps(prepare(&edit, free).map(|p| describe("prepared", &p)), json)
@@ -234,7 +251,8 @@ fn main() -> ExitCode {
         ExitCode::from(2)
     };
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--help" | "-h" | "help"] => {
+        ["--help" | "-h" | "help"]
+        | ["list" | "prepare" | "review" | "confirm" | "discard", "--help" | "-h"] => {
             say(out, HELP);
             return ExitCode::SUCCESS;
         }

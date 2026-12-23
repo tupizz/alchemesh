@@ -12,7 +12,9 @@
 use crate::save::{taken, write_new, Pending};
 use crate::{move_node, Request};
 use sculta_core::fs_roots::{canonical_path, check_inside_roots};
-use sculta_verify::{verify, FileId, Report, Status, Unit, Up, DEFAULT_TOLERANCE_M};
+use sculta_verify::{
+    outline, verify, FileId, Outline, Report, Status, Unit, Up, DEFAULT_TOLERANCE_M,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
@@ -20,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 const PREFIX: &str = ".sculta-proposal-";
 const RECORD: &str = "proposal.json";
-const CANDIDATE: &str = "candidate.glb";
+pub const CANDIDATE: &str = "candidate.glb";
 
 /// Why nothing was saved.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +74,17 @@ fn changed(reason: impl Into<String>) -> Failure {
     fail(Problem::Changed, reason)
 }
 
+/// The unit and the up axis from the names both interfaces receive.
+pub fn axes(unit: &str, up: Option<&str>) -> Result<(Unit, Up), String> {
+    let unit = Unit::parse(unit).ok_or(format!("the unit must be one of {}", Unit::NAMES))?;
+    let up = match up {
+        None | Some("z") => Up::Z,
+        Some("y") => Up::Y,
+        Some(other) => return Err(format!("the up axis must be z or y, not '{other}'")),
+    };
+    Ok((unit, up))
+}
+
 /// Builds a request from the values both interfaces receive.
 pub fn request(
     node: &str,
@@ -86,12 +99,7 @@ pub fn request(
     if translation.iter().any(|v| !v.is_finite()) {
         return Err("the move must be three finite numbers".into());
     }
-    let unit = Unit::parse(unit).ok_or(format!("the unit must be one of {}", Unit::NAMES))?;
-    let up = match up {
-        None | Some("z") => Up::Z,
-        Some("y") => Up::Y,
-        Some(other) => return Err(format!("the up axis must be z or y, not '{other}'")),
-    };
+    let (unit, up) = axes(unit, up)?;
     let tolerance = tolerance.unwrap_or(DEFAULT_TOLERANCE_M / unit.metres());
     if !(tolerance.is_finite() && tolerance > 0.0) {
         return Err("the tolerance must be a positive number".into());
@@ -154,6 +162,25 @@ impl Roots<'_> {
         let real = self.resolve(path, "input path")?;
         fs::read(real).map_err(|e| file(format!("cannot read '{}': {e}", path.display())))
     }
+}
+
+/// The objects of a file, or those with `find` somewhere in their path, in any case.
+/// Writes nothing.
+pub fn list(
+    input: &Path,
+    (unit, up): (Unit, Up),
+    find: Option<&str>,
+    roots: Roots,
+) -> Result<Outline, Failure> {
+    let bytes = roots.read_input(input)?;
+    let mut found = outline(&bytes, unit, up)
+        .map_err(|why| fail(Problem::Unsafe, format!("'{}': {why}", input.display())))?;
+    if let Some(part) = find.map(str::to_lowercase) {
+        found
+            .objects
+            .retain(|o| o.path.to_lowercase().contains(&part));
+    }
+    Ok(found)
 }
 
 fn is_taken(output: &Path) -> bool {
