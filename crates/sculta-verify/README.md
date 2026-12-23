@@ -37,7 +37,7 @@ Everything else must stay.
 | Property | Accepted difference |
 | --- | --- |
 | World position of the pivot, corners of every triangle | `--tolerance`, 0.01 mm by default |
-| The same two, as a reader that keeps `f32` numbers sees them | `--tolerance`, otherwise inconclusive |
+| The same two, as a reader that keeps `f32` numbers or does not normalize rotations sees them | `--tolerance`, otherwise inconclusive |
 | Direction of the local axes | 0.001 degree |
 | Normals and tangents | 0.1 degree |
 | Scale (as a ratio), UVs, vertex colours, custom attributes, material factors | 0.00001 |
@@ -62,6 +62,13 @@ Under turned parents every reader builds slightly different matrices, so both ne
 That makes the check strict there: from about 20 m on it can leave open a move that Blender would show correctly.
 
 The second reading repeats three orders of those sums, with the one Blender uses among them, and a reader that rounds only the final result.
+
+It also covers readers that use a `rotation` as written.
+A file with rounded numbers can hold a rotation that is not exactly a unit quaternion, such as `[0, 0.707, 0, 0.707]`.
+Blender normalizes it and three.js does not, so under that parent a move of 120 mm can differ by 0.05 mm between them.
+The report lists it as `pivot with rotations as written`, or `geometry`, and only when it exceeds the tolerance.
+Write the rotation with full precision, or pass a `--tolerance` that covers the difference.
+
 It is not a promise about every program.
 
 ## Limits
