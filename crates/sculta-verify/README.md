@@ -27,6 +27,8 @@ It names the step behind each loss and never excuses one.
 | `3` | Rejected. At least one property is wrong. |
 | `4` | Inconclusive. Nothing is known to be wrong, and something could not be checked. |
 
+An approval also names the object that moved, where it was and where it is, what went with it and how many objects stayed.
+
 Only `0` is an approval, so a script can write `sculta-verify ... && mv edited.glb cabinet.glb`.
 
 ## What it compares

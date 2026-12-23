@@ -9,10 +9,19 @@ It rewrites the numbers of one translation and copies everything else, so the ge
 ```bash
 cargo build --release -p sculta-edit
 
+target/release/sculta-edit list --input cabinet.glb        # names, places and sizes
 target/release/sculta-edit \
   --input cabinet.glb --output cabinet-2.glb \
   --node Left/HandleLeft --move 0,0,120 --unit mm
 ```
+
+[How to change one object in a GLB you already have](../../docs/how-to/edit-existing-glb.md) goes through a first edit step by step.
+
+`list` prints the path of every object, its pivot and its size, in millimetres with Z up unless you pass `--unit` or `--up`.
+Those are the axes of `--move`, and any path it prints works as `--node`.
+`--find handle` keeps the paths with that text in them, in any case.
+When a file holds something that no edit can be verified with, `list` says so and names it.
+An empty answer there is no promise, because each edit is still checked on its own.
 
 `--move` is a world-space translation, Z up unless you pass `--up y`.
 The step is converted to the space of the parent with the full inverse, so parents can have rotation, uneven scale, shear or mirroring.
@@ -34,6 +43,19 @@ sculta-edit discard --proposal <folder>                # instead of confirming
 
 `prepare` writes a folder named `.sculta-proposal-...` next to the output, with the finished candidate and a record of the request, both paths and the SHA-256 of the input and of the candidate.
 Open `candidate.glb` in any viewer before you decide.
+
+`prepare` and `review` also say what the candidate moves, as measured in the file:
+
+```text
+moves Cabinet/Left/HandleLeft from (120, -30, 900) to (120, -30, 1020) mm
+with it: Screw
+stays: 7 other objects
+```
+
+Read these lines before you confirm.
+The check proves that the file holds the move you asked for.
+It cannot know that you meant another object or another unit.
+
 The id is the SHA-256 of the record, so it stands for one edit of one version of the input, with one result and one destination.
 
 `confirm` trusts nothing it wrote earlier.
@@ -50,7 +72,8 @@ It is no undo for a saved file: the way back from one is the input, which is nev
 sculta-edit --mcp --root /path/to/models
 ```
 
-This is a JSON-RPC server over stdio with one tool, `edit_glb`, and the same four actions.
+This is a JSON-RPC server over stdio with one tool, `edit_glb`, and the same actions: `list`, `prepare`, `review`, `confirm` and `discard`.
+`list` returns at most 100 objects and says how many it left out, so narrow it with `find` in a large scene.
 It runs the same code as the terminal, and a proposal from one can be confirmed in the other.
 It is separate from `sculta-mcp`, whose four tools stay as they are.
 

@@ -284,6 +284,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 | Embed `sculta` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed sculta in JS, Edge, and Browsers](docs/how-to/embed-wasm-js.md) |
 | Deploy `sculta-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy Sculta (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
 | Author in `mm`/`in` or heal & decimate existing meshes | [How to work with units and process existing meshes](docs/how-to/units-and-mesh-processing.md) |
+| Move one object in a `.glb` you already have, with a review before saving | [How to change one object in a GLB you already have](docs/how-to/edit-existing-glb.md) |
 | CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`sculta` and `sculta`)](docs/reference/cli.md) |
 | `Sculta-Pipe`, `Sculta-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
 | MCP schemas, JS/TS/Edge API, and HTTP endpoints & limits | [Reference: MCP, JS/TS/Edge, and HTTP APIs](docs/reference/apis.md) |

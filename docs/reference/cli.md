@@ -116,7 +116,8 @@ It reports lost pivots, changed axes and new mesh sharing, which `inspect` and t
 
 To move one node without that loss, use the opt-in addon [`sculta-edit`](../../crates/sculta-edit/README.md) (`cargo build --release -p sculta-edit`).
 It changes the translation of the node in a copy of the original GLB and saves the copy only if `sculta-verify` approves it.
-`prepare`, `review`, `confirm` and `discard` split that into steps, and `sculta-edit --mcp` offers the same steps as one tool in an MCP server of its own.
+`list` shows the objects of a file, `prepare`, `review`, `confirm` and `discard` split the edit into steps, and `sculta-edit --mcp` offers the same as one tool in an MCP server of its own.
+See [how to change one object in a GLB you already have](../how-to/edit-existing-glb.md).
 
 ## Lint codes
 

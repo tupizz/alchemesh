@@ -69,6 +69,11 @@ diff: +flange (vol=2.576)
 query: section(part, z=0.000): loops=6 area=6.4393 perim=21.4096 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
 ```
 
+### Move one object in a GLB that already exists
+
+Do not `load` and re-export the file: that rebuilds the scene and loses pivots.
+Use the opt-in [`sculta-edit`](docs/how-to/edit-existing-glb.md) instead.
+
 ### Export two named parts in one GLB
 
 The pin sits on the base. Use `--scene` to export both parts together.
