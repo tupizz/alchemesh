@@ -2,7 +2,28 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Part of a name that no other run and no other call of this one uses.
+pub(crate) fn unique() -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    format!(
+        "{}-{}-{}",
+        std::process::id(),
+        now.as_nanos(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Writes a file that must not exist yet and waits until the disk has it.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes).and_then(|()| file.sync_all())
+}
 
 /// A complete file next to its destination, under a temporary name. Removed when dropped.
 pub(crate) struct Pending(PathBuf);
@@ -13,21 +34,9 @@ impl Pending {
             Some(folder) if folder != Path::new("") => folder,
             _ => Path::new("."),
         };
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let name = format!(".sculta-edit-{}-{}.tmp", std::process::id(), now.as_nanos());
-        let path = folder.join(name);
-        let fail = |e: io::Error| format!("cannot write in '{}': {e}", folder.display());
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(fail)?;
-        let pending = Self(path);
-        file.write_all(bytes)
-            .and_then(|()| file.sync_all())
-            .map_err(fail)?;
+        let pending = Self(folder.join(format!(".sculta-edit-{}.tmp", unique())));
+        write_new(&pending.0, bytes)
+            .map_err(|e| format!("cannot write in '{}': {e}", folder.display()))?;
         Ok(pending)
     }
 

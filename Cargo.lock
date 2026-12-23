@@ -127,6 +127,7 @@ dependencies = [
 name = "sculta-edit"
 version = "0.1.0"
 dependencies = [
+ "sculta-core",
  "sculta-verify",
  "serde",
  "serde_json",

@@ -1,8 +1,10 @@
 //! `sculta-edit`: move one node of a GLB into a new file that was checked before it appeared.
-mod save;
 
-use save::{taken, Pending};
-use sculta_verify::{verify, Report, Request, Status, Unit, Up, DEFAULT_TOLERANCE_M};
+use sculta_edit::proposal::{
+    confirm, discard, prepare, request, review, save, Edit, Failure, Problem, Proposal, Roots,
+};
+use sculta_verify::Report;
+use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,43 +15,39 @@ Move one node of a GLB and save the result as a new file.
 USAGE:
   sculta-edit --input <a.glb> --output <new.glb>
               --node <name> --move <x,y,z> --unit <m|cm|mm|um|in|ft>
-              [--up <z|y>] [--tolerance <distance>] [--json]
+              [--up <z|y>] [--tolerance <distance>] [--expect-input <sha256>] [--json]
 
-  --input       the file to start from, never modified
-  --output      a name that does not exist yet
-  --node        node name, or enough of its path to be unique (Door/Handle)
-  --move        world-space translation in --unit
-  --up          up axis of --move: z (default, as in Blender) or y (glTF)
-  --tolerance   largest accepted distance error in --unit (default 0.01 mm)
-  --json        one JSON object with the outcome and the full verification
+  --input         the file to start from, never modified
+  --output        a name that does not exist yet
+  --node          node name, or enough of its path to be unique (Door/Handle)
+  --move          world-space translation in --unit
+  --up            up axis of --move: z (default, as in Blender) or y (glTF)
+  --tolerance     largest accepted distance error in --unit (default 0.01 mm)
+  --expect-input  refuse any other version of the input
+  --json          one JSON object with the outcome and the full verification
+
+IN TWO STEPS, with time to look at the result:
+  sculta-edit prepare <the same arguments>            prints a proposal and its id
+  sculta-edit review  --proposal <folder>             checks it again, writes nothing
+  sculta-edit confirm --proposal <folder> --id <id>   saves the output
+  sculta-edit discard --proposal <folder>             drops it, before a confirmation
 
 Only the translation of that node changes. Everything else in the file is copied as it is.
 The new file is read back and checked with sculta-verify, and gets its name only if every
 check passes. Contact and intersection between objects are not checked.
 
 EXIT CODES:
-  0 saved   1 file error, or the output exists   2 invalid arguments
+  0 done   1 file error, or the output exists   2 invalid arguments
   3 the result failed the check   4 cannot be done or confirmed safely
+  5 the input or the proposal is not the expected version
 Unless the exit code is 0, nothing was saved.";
 
-struct Args {
-    request: Request,
-    input: PathBuf,
-    output: PathBuf,
-    json: bool,
-}
-
-fn parse(args: &[String]) -> Result<Args, String> {
-    const FLAGS: [&str; 7] = [
-        "--input",
-        "--output",
-        "--node",
-        "--move",
-        "--unit",
-        "--up",
-        "--tolerance",
-    ];
-    let mut values: [Option<&String>; FLAGS.len()] = [None; FLAGS.len()];
+/// The values of these flags, in the same order, and whether `--json` was given.
+fn values<'a, const N: usize>(
+    args: &'a [String],
+    flags: [&str; N],
+) -> Result<([Option<&'a String>; N], bool), String> {
+    let mut values = [None; N];
     let mut json = false;
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -57,7 +55,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             json = true;
             continue;
         }
-        let at = FLAGS
+        let at = flags
             .iter()
             .position(|flag| flag == arg)
             .ok_or(format!("unknown argument '{arg}'"))?;
@@ -69,83 +67,149 @@ fn parse(args: &[String]) -> Result<Args, String> {
             return Err(format!("{arg} was given twice"));
         }
     }
-    let need = |at: usize| values[at].ok_or(format!("{} is required", FLAGS[at]));
-    let unit = Unit::parse(need(4)?).ok_or(format!("--unit must be one of {}", Unit::NAMES))?;
-    let translation = need(3)?
+    Ok((values, json))
+}
+
+fn edit(args: &[String]) -> Result<(Edit, bool), String> {
+    let ([input, output, node, by, unit, up, tolerance, expect_input], json) = values(
+        args,
+        [
+            "--input",
+            "--output",
+            "--node",
+            "--move",
+            "--unit",
+            "--up",
+            "--tolerance",
+            "--expect-input",
+        ],
+    )?;
+    let need =
+        |value: Option<&'_ String>, flag: &str| value.cloned().ok_or(format!("{flag} is required"));
+    let translation = need(by, "--move")?
         .split(',')
-        .map(|part| part.trim().parse().ok().filter(|v: &f64| v.is_finite()))
+        .map(|part| part.trim().parse().ok())
         .collect::<Option<Vec<f64>>>()
         .and_then(|v| v.try_into().ok())
         .ok_or("--move must be three numbers, as in 0,0,120")?;
-    let up = match values[5].map(String::as_str) {
-        None | Some("z") => Up::Z,
-        Some("y") => Up::Y,
-        Some(other) => return Err(format!("--up must be z or y, not '{other}'")),
-    };
-    let tolerance = match values[6] {
-        None => DEFAULT_TOLERANCE_M / unit.metres(),
-        Some(text) => text
-            .parse()
-            .ok()
-            .filter(|v: &f64| v.is_finite() && *v > 0.0)
-            .ok_or("--tolerance must be a positive number")?,
-    };
-    Ok(Args {
-        input: need(0)?.into(),
-        output: need(1)?.into(),
-        request: Request {
-            node: need(2)?.clone(),
+    let tolerance = tolerance
+        .map(|text| text.parse().map_err(|_| "--tolerance must be a number"))
+        .transpose()?;
+    let edit = Edit {
+        input: need(input, "--input")?.into(),
+        output: need(output, "--output")?.into(),
+        request: request(
+            &need(node, "--node")?,
             translation,
-            unit,
-            up,
+            &need(unit, "--unit")?,
+            up.map(String::as_str),
             tolerance,
-        },
-        json,
-    })
-}
-
-/// Why nothing was saved.
-struct Failure {
-    code: u8,
-    reason: String,
-    report: Option<Box<Report>>,
-}
-
-fn file_error(reason: String) -> Failure {
-    Failure {
-        code: 1,
-        reason,
-        report: None,
-    }
-}
-
-fn run(args: &Args) -> Result<Report, Failure> {
-    let original = std::fs::read(&args.input)
-        .map_err(|e| file_error(format!("cannot read '{}': {e}", args.input.display())))?;
-    // Only spares the work. What protects an existing file is how the new one is published.
-    if args.output.symlink_metadata().is_ok() {
-        return Err(file_error(taken(&args.output)));
-    }
-    let candidate = sculta_edit::move_node(&args.request, &original).map_err(|reason| Failure {
-        code: 4,
-        reason,
-        report: None,
-    })?;
-    let pending = Pending::write(&candidate, &args.output).map_err(file_error)?;
-    let on_disk = pending.read().map_err(file_error)?;
-    let report = verify(&args.request, &original, &on_disk, None);
-    let (code, reason) = match report.verdict {
-        Status::Verified => {
-            pending.publish(&args.output).map_err(file_error)?;
-            return Ok(report);
-        }
-        Status::Rejected => (3, "the edited file failed the check"),
-        Status::Inconclusive => (4, "the edited file could not be confirmed"),
+        )?,
+        expect_input: expect_input.cloned(),
     };
-    Err(Failure {
-        code,
-        reason: reason.into(),
-        report: Some(Box::new(report)),
+    Ok((edit, json))
+}
+
+/// What a finished command says: for people and for `--json`.
+struct Done {
+    text: String,
+    json: Value,
+}
+
+fn describe(status: &str, proposal: &Proposal) -> Done {
+    let Proposal {
+        folder,
+        id,
+        input,
+        output,
+        report,
+    } = proposal;
+    let folder = folder.display();
+    Done {
+        text: if status == "saved" {
+            saved_text(output, report)
+        } else {
+            format!(
+                "PREPARED, nothing saved yet\nproposal {folder}\nid {id}\ninput {input}\noutput {output}\n{report}\n\
+                 To save it: sculta-edit confirm --proposal '{folder}' --id {id}"
+            )
+        },
+        json: json!({"status": status, "proposal": folder.to_string(), "id": id, "input": input,
+            "output": output, "verification": report}),
+    }
+}
+
+fn saved_text(output: &str, report: &Report) -> String {
+    let sha256 = &report.files.candidate.sha256;
+    format!("SAVED {output}\nsha256 {sha256}\n{report}")
+}
+
+/// What `--json` says when nothing was saved.
+fn refused(failure: &Failure) -> Value {
+    let mut out = json!({"status": "refused", "problem": failure.problem.name(),
+        "reason": failure.reason, "verification": failure.report});
+    if let Some(id) = &failure.id {
+        out["id"] = json!(id);
+    }
+    out
+}
+
+struct Ran {
+    outcome: Result<Done, Failure>,
+    json: bool,
+    /// The output of an edit in one step, which reports a failure in its own way.
+    single: Option<String>,
+}
+
+/// Runs one command. An error here is about the arguments.
+fn run(args: &[String]) -> Result<Ran, String> {
+    let steps = |outcome, json| Ran {
+        outcome,
+        json,
+        single: None,
+    };
+    let free = Roots(&[]);
+    let rest = args.get(1..).unwrap_or_default();
+    let place = |flag: Option<&String>| flag.map(PathBuf::from).ok_or("--proposal is required");
+    Ok(match args.first().map(String::as_str) {
+        Some("prepare") => {
+            let (edit, json) = edit(rest)?;
+            steps(prepare(&edit, free).map(|p| describe("prepared", &p)), json)
+        }
+        Some("review") => {
+            let ([folder], json) = values(rest, ["--proposal"])?;
+            let checked = review(&place(folder)?, free);
+            steps(checked.map(|p| describe("prepared", &p)), json)
+        }
+        Some("confirm") => {
+            let ([folder, id], json) = values(rest, ["--proposal", "--id"])?;
+            let id = id.ok_or("--id is required, as printed by prepare")?;
+            let saved = confirm(&place(folder)?, id, free);
+            steps(saved.map(|p| describe("saved", &p)), json)
+        }
+        Some("discard") => {
+            let ([folder], json) = values(rest, ["--proposal"])?;
+            let gone = discard(&place(folder)?, free);
+            let done = |()| Done {
+                text: "DISCARDED, nothing was saved".into(),
+                json: json!({"status": "discarded"}),
+            };
+            steps(gone.map(done), json)
+        }
+        _ => {
+            let (edit, json) = edit(args)?;
+            let output = edit.output.to_string_lossy();
+            let done = |report: Report| Done {
+                text: saved_text(&output, &report),
+                json: json!({"saved": true, "output": output, "reason": null, "verification": report}),
+            };
+            let outcome = save(&edit, free).map(done);
+            Ran {
+                outcome,
+                json,
+                single: Some(output.into_owned()),
+            }
+        }
     })
 }
 
@@ -157,6 +221,13 @@ fn say(mut to: impl Write, text: &str) {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (out, err) = (std::io::stdout(), std::io::stderr());
+    let wrong = |why: &str| {
+        say(
+            std::io::stderr(),
+            &format!("error: {why}\nTry 'sculta-edit --help'."),
+        );
+        ExitCode::from(2)
+    };
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--help" | "-h" | "help"] => {
             say(out, HELP);
@@ -168,47 +239,45 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
-    let args = match parse(&args) {
-        Ok(args) => args,
-        Err(why) => {
-            say(err, &format!("error: {why}\nTry 'sculta-edit --help'."));
-            return ExitCode::from(2);
-        }
+    let Ran {
+        outcome,
+        json,
+        single,
+    } = match run(&args) {
+        Ok(ran) => ran,
+        Err(why) => return wrong(&why),
     };
-    let result = run(&args);
-    if args.json {
-        let (reason, report) = match &result {
-            Ok(report) => (None, Some(report)),
-            Err(failure) => (Some(&failure.reason), failure.report.as_deref()),
+    let failure = match outcome {
+        Ok(done) => {
+            let text = if json {
+                format!("{:#}", done.json)
+            } else {
+                done.text
+            };
+            say(out, &text);
+            return ExitCode::SUCCESS;
+        }
+        Err(failure) => failure,
+    };
+    if json {
+        let refused = match single {
+            Some(output) => json!({"saved": false, "output": output, "reason": failure.reason,
+                "verification": failure.report}),
+            None => refused(&failure),
         };
-        let outcome = serde_json::json!({"saved": result.is_ok(), "output": args.output.to_string_lossy(),
-            "reason": reason, "verification": report});
-        say(&out, &format!("{outcome:#}"));
+        say(out, &format!("{refused:#}"));
     }
-    match result {
-        Ok(report) => {
-            if !args.json {
-                say(
-                    out,
-                    &format!(
-                        "SAVED {}\nsha256 {}\n{report}",
-                        args.output.display(),
-                        report.files.candidate.sha256
-                    ),
-                );
-            }
-            ExitCode::SUCCESS
-        }
-        Err(Failure {
-            code,
-            reason,
-            report,
-        }) => {
-            say(&err, &format!("error: {reason}. Nothing was saved."));
-            if let Some(report) = report.filter(|_| !args.json) {
-                say(err, &report.to_string());
-            }
-            ExitCode::from(code)
-        }
+    say(
+        &err,
+        &format!("error: {}. Nothing was saved.", failure.reason),
+    );
+    if let Some(report) = failure.report.filter(|_| !json) {
+        say(&err, &report.to_string());
     }
+    ExitCode::from(match failure.problem {
+        Problem::File => 1,
+        Problem::Rejected => 3,
+        Problem::Unsafe => 4,
+        Problem::Changed => 5,
+    })
 }
