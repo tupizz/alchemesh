@@ -1339,12 +1339,15 @@ fn render_framebuffer(
         return Err("cannot render empty mesh".into());
     }
 
-    // Pre-extract indexed triangles with face + corner normals & base colors (avoids re-projecting shared verts per face)
+    // Pre-extract indexed triangles with base colors (avoids re-projecting shared verts per face).
+    // Normals stay in `face_normals` / `corner_normals` and are looked up by index, so dense
+    // meshes do not hold a second full-precision copy per triangle.
     struct RenderTri {
-        verts: [usize; 3],
-        blend_slot: usize,
-        face_n: Vec3,
-        corner_n: [Vec3; 3],
+        verts: [u32; 3],
+        blend_slot: u32,
+        face: u32,
+        /// Indices into `corner_normals`, only meaningful when `is_smooth`.
+        corners: [u32; 3],
         is_smooth: bool,
         is_section_cap: bool,
         /// Base colour at each corner, so vertex colours blend across the triangle.
@@ -1354,10 +1357,10 @@ fn render_framebuffer(
         double_sided: bool,
     }
 
-    let corner_normals = if mesh.has_any_smooth() {
-        Some(mesh.compute_corner_normals_flat())
+    let (corner_normals, corner_offsets) = if mesh.has_any_smooth() {
+        mesh.compute_corner_normals_flat()
     } else {
-        None
+        (Vec::new(), Vec::new())
     };
 
     let mut tris: Vec<RenderTri> = Vec::with_capacity(mesh.faces.len() * 2);
@@ -1426,25 +1429,23 @@ fn render_framebuffer(
         if n.len_sq() <= 1e-18 {
             continue;
         }
-        let blend_slot = translucent_faces.len();
+        let blend_slot = translucent_faces.len() as u32;
         if is_trans {
             translucent_faces.push(fi);
         }
         // Keep the original corner index for each attribute, even when a vertex is reused.
-        if has_colors || corner_normals.is_some() {
-            let normals = corner_normals.as_ref().map(|(all, offsets)| {
-                &all[offsets[fi]..offsets[fi + 1]]
-            });
+        if has_colors || !corner_offsets.is_empty() {
+            let base = corner_offsets.get(fi).copied();
             for corners in mesh.triangulate_face_corners(fi) {
-                let [n0, n1, n2] = normals.map_or([n; 3], |cn| corners.map(|i| cn[i]));
+                let [n0, n1, n2] = base.map_or([n; 3], |b| corners.map(|i| corner_normals[b + i]));
                 let is_smooth = (n0 - n1).len_sq() > 1e-6
                     || (n0 - n2).len_sq() > 1e-6
                     || (n0 - n).len_sq() > 1e-6;
                 tris.push(RenderTri {
-                    verts: corners.map(|i| f.verts[i]),
+                    verts: corners.map(|i| f.verts[i] as u32),
                     blend_slot,
-                    face_n: n,
-                    corner_n: [n0, n1, n2],
+                    face: fi as u32,
+                    corners: corners.map(|i| (base.unwrap_or(0) + i) as u32),
                     is_smooth,
                     is_section_cap,
                     base: corners.map(corner_rgb),
@@ -1456,10 +1457,10 @@ fn render_framebuffer(
         } else {
             for tri in mesh.triangulate_face(fi) {
                 tris.push(RenderTri {
-                    verts: tri,
+                    verts: tri.map(|v| v as u32),
                     blend_slot,
-                    face_n: n,
-                    corner_n: [n, n, n],
+                    face: fi as u32,
+                    corners: [0; 3],
                     is_smooth: false,
                     is_section_cap,
                     base: [base_rgb; 3],
@@ -1654,21 +1655,21 @@ fn render_framebuffer(
             for (ti, t) in tris.iter().enumerate() {
                 // Backface cull on outward-wound solids unless double_sided (cam.fwd points into scene)
                 let view_dir = match frame {
-                    Some(f) if f.perspective => (mesh.verts[t.verts[0]] - f.eye).normalized(),
+                    Some(f) if f.perspective => (mesh.verts[t.verts[0] as usize] - f.eye).normalized(),
                     _ => cam.fwd,
                 };
-                let back_facing = t.face_n.dot(view_dir) > 0.05;
+                let back_facing = face_normals[t.face as usize].dot(view_dir) > 0.05;
                 if back_facing && !t.double_sided {
                     continue;
                 }
                 if t.alpha < 0.995 {
-                    let group = blend_faces[t.blend_slot].group;
+                    let group = blend_faces[t.blend_slot as usize].group;
                     translucent_indices.push((depths[group] as f32, group, ti, back_facing));
                     continue;
                 }
-                let p0 = proj_verts[t.verts[0]];
-                let p1 = proj_verts[t.verts[1]];
-                let p2 = proj_verts[t.verts[2]];
+                let p0 = proj_verts[t.verts[0] as usize];
+                let p1 = proj_verts[t.verts[1] as usize];
+                let p2 = proj_verts[t.verts[2] as usize];
                 let flip = if back_facing { -1.0 } else { 1.0 };
                 if t.is_section_cap {
                     fb.raster_tri_hatched(p0, p1, p2, [238, 146, 108], [72, 38, 30], vp);
@@ -1685,18 +1686,19 @@ fn render_framebuffer(
                             ((base[2] * lum + t.emissive[2]) * 255.0).clamp(0.0, 255.0),
                         ]
                     };
+                    let n = t.corners.map(|c| corner_normals[c as usize]);
                     fb.raster_tri_gouraud(
                         paint_frame(t),
                         p0,
                         p1,
                         p2,
-                        shade(t.corner_n[0], t.base[0]),
-                        shade(t.corner_n[1], t.base[1]),
-                        shade(t.corner_n[2], t.base[2]),
+                        shade(n[0], t.base[0]),
+                        shade(n[1], t.base[1]),
+                        shade(n[2], t.base[2]),
                         vp,
                     );
                 } else {
-                    let n = t.face_n * flip;
+                    let n = face_normals[t.face as usize] * flip;
                     let ndotk = n.dot(key_dir).max(0.0);
                     let ndotf = n.dot(fill_dir).max(0.0);
                     let hemi = 0.5 + 0.5 * n.z;
@@ -1752,9 +1754,9 @@ fn render_framebuffer(
                 for &(_, _, ti, back_facing) in &translucent_indices {
                     let t = &tris[ti];
                     let flip = if back_facing { -1.0 } else { 1.0 };
-                    let p0 = proj_verts[t.verts[0]];
-                    let p1 = proj_verts[t.verts[1]];
-                    let p2 = proj_verts[t.verts[2]];
+                    let p0 = proj_verts[t.verts[0] as usize];
+                    let p1 = proj_verts[t.verts[1] as usize];
+                    let p2 = proj_verts[t.verts[2] as usize];
                     let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
                         let nv = nv * flip;
                         let ndotk = nv.dot(key_dir).max(0.0);
@@ -1767,7 +1769,11 @@ fn render_framebuffer(
                             ((base[2] * lum + t.emissive[2]) * 255.0).clamp(0.0, 255.0),
                         ]
                     };
-                    let n = if t.is_smooth { t.corner_n } else { [t.face_n; 3] };
+                    let n = if t.is_smooth {
+                        t.corners.map(|c| corner_normals[c as usize])
+                    } else {
+                        [face_normals[t.face as usize]; 3]
+                    };
                     let (c0, c1, c2) = (shade(n[0], t.base[0]), shade(n[1], t.base[1]), shade(n[2], t.base[2]));
                     fb.raster_tri_blend(paint_frame(t), p0, p1, p2, c0, c1, c2, t.alpha, vp);
                 }
