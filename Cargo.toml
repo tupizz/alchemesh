@@ -55,14 +55,19 @@ wildcard_imports = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
+# Size first for parsing, CLI, MCP and export glue; the geometry kernel stays at full speed.
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
+[profile.release.package.sculta-core]
+opt-level = 3
+
 [profile.ci]
 inherits = "release"
+opt-level = 3
 lto = false
 codegen-units = 16
 
@@ -73,6 +78,10 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Overrides the kernel's `opt-level = 3` inherited from `release`.
+[profile.wasm-release.package.sculta-core]
+opt-level = "z"
 
 [profile.static-release]
 inherits = "release"
