@@ -11,6 +11,7 @@ members = [
     "crates/sculta-cad",
     "crates/sculta-sheet",
     "crates/sculta-fem",
+    "crates/sculta-verify",
 ]
 default-members = [
     "crates/sculta-core",
