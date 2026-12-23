@@ -108,6 +108,12 @@ Convert 3D/2D assets and `.sculta` scripts across 20 formats:
 | `2` | Invalid CLI argument, missing required flag value, or unknown subcommand. |
 | `3` | Strict manifold/invariant check failed (`--strict` auto-rollback or `obs.ok == false`, e.g. `WT!=ok`, `NM>0`, self-intersection). |
 
+## Checking an edited GLB
+
+The opt-in native Rust addon [`sculta-verify`](../../crates/sculta-verify/README.md) (`cargo build --release -p sculta-verify`, separate from the `sculta-3d` npm package) opens a saved GLB and checks one requested node move against the original file.
+It reports lost pivots, changed axes and new mesh sharing, which `inspect` and the `eval` diff do not show.
+`load_scene` followed by an export currently loses mesh pivots, so expect that route to be rejected when the original parts have their own pivots.
+
 ## Lint codes
 
 `sculta lint`, `eval --critique`, MCP `inspect({ lint: true })` and JS `session.lint()` report these codes.
