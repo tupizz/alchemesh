@@ -12,6 +12,7 @@ members = [
     "crates/sculta-sheet",
     "crates/sculta-fem",
     "crates/sculta-verify",
+    "crates/sculta-edit",
 ]
 default-members = [
     "crates/sculta-core",

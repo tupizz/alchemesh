@@ -1,0 +1,20 @@
+[package]
+name = "sculta-edit"
+version = "0.1.0"
+edition = "2021"
+rust-version.workspace = true
+license = "GPL-3.0-or-later"
+repository.workspace = true
+description = "Opt-in node move for GLB files: writes a new file, changes one translation and keeps every other byte of content"
+
+[[bin]]
+name = "sculta-edit"
+path = "src/main.rs"
+
+[dependencies]
+sculta-verify = { path = "../sculta-verify" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+
+[lints]
+workspace = true
