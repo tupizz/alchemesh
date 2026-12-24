@@ -1,6 +1,6 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_core::{LintOptions, LintProfile, MeshInvariants, Scene, Unit};
+use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, Scene, Unit};
 use alchemesh_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
 };
@@ -43,7 +43,10 @@ fn command_usage(cmd: &str) -> Option<String> {
         "draw" => format!(
             "{SCRIPT_OPTIONS} (--out|-o|--draw) SVG {DRAW_OPTIONS} [--render PNG] {PREVIEW_OPTIONS} [file|-]"
         ),
-        "inspect" => "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.(glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg)>".into(),
+        "inspect" => format!(
+            "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.({})>",
+            Format::IMPORT_EXTENSIONS.join("|")
+        ),
         "convert" => "[--from FMT] [--to FMT] [--dialect|-d pipe|compact] [--from-unit UNIT] [--to-unit|--unit|-u UNIT] [--from-up auto|y|z] [--to-up auto|y|z] [--merge] [--repair] [--ascii|--binary] [--extrude DEPTH] [--section Z] [--voxel-res N] [--pivot origin|center|base] [--smooth DEG] [--size PX] [--view quad|front|back|right|left|top|iso] [--json] [--out|-o FILE]... <input> [output]".into(),
         "ledger" => "[--json] [--schema-tokens N] [--skill-file FILE]... [--transcript FILE]... [--vision-tokens-per-image N] [session.jsonl|-]".into(),
         "spec" => "[--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]".into(),
@@ -526,116 +529,34 @@ fn main() {
                 }
             }
             let Some(path_str) = mesh_file else {
-                eprintln!("ERR: `alchemesh inspect` requires a mesh or 2D file (.glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, or .svg)");
+                eprintln!(
+                    "ERR: `alchemesh inspect` requires a mesh or 2D file (.{})",
+                    Format::IMPORT_EXTENSIONS.join(", .")
+                );
                 process::exit(2);
             };
             let path = PathBuf::from(&path_str);
             let t0 = std::time::Instant::now();
             let mut scene = Scene::new();
             scene.unit = unit;
-            // Multi-part GLB/glTF/3MF/OBJ files are welded per part so touching parts keep
-            // separate vertices and each part is reported individually.
-            let ext_lower = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(str::to_ascii_lowercase)
-                .unwrap_or_default();
-            let collect_parts = |parts: Vec<(String, alchemesh_core::PolyMesh)>| {
-                let mut iter = parts.into_iter();
-                let (name, mut mesh) = iter
-                    .next()
-                    .expect("successful multi-part import has a mesh");
+            // Files with several parts are welded per part, so touching parts keep separate vertices
+            // and each part is reported individually.
+            let loaded = scene.load_asset_parts(&path_str, yup).map(|parts| {
+                let named = parts.len() > 1;
+                let mut mesh = alchemesh_core::PolyMesh::new();
                 let mut invs = Vec::new();
-                if !iter.as_slice().is_empty() {
-                    invs.push((name, MeshInvariants::compute(&mesh)));
-                    for (name, part) in iter {
+                for (name, part) in parts {
+                    if named {
                         invs.push((name, MeshInvariants::compute(&part)));
+                    }
+                    if mesh.verts.is_empty() {
+                        mesh = part;
+                    } else {
                         mesh.append_mesh(&part);
                     }
                 }
                 (mesh, invs)
-            };
-            let scale_parts = |src_unit: Unit, parts: Vec<(String, alchemesh_core::PolyMesh)>| {
-                let scale = src_unit.meters_per_unit() / unit.meters_per_unit();
-                let scaled = parts
-                    .into_iter()
-                    .map(|(n, mut m)| {
-                        if (scale - 1.0).abs() > 1e-12 {
-                            m.scale(alchemesh_core::math::Vec3::new(scale, scale, scale));
-                        }
-                        (n, m)
-                    })
-                    .collect();
-                collect_parts(scaled)
-            };
-            let loaded = match ext_lower.as_str() {
-                "glb" => match scene.load_glb_parts(&path_str, yup) {
-                    Ok(parts) => Ok(collect_parts(parts)),
-                    // Helper-only GLBs have no visual nodes. Keep the original mesh import for them.
-                    Err(_) => scene
-                        .load_asset_mesh_with_opts(&path_str, yup)
-                        .map(|mesh| (mesh, Vec::new())),
-                },
-                "blend" => alchemesh_core::export::read_blend_to_glb_bytes(&path)
-                    .and_then(|glb| alchemesh_core::import::read_glb_parts(&glb, yup))
-                    .map(|parts| scale_parts(Unit::Meter, parts)),
-                "gltf" => match alchemesh_core::import::read_gltf_parts_with_groups_file(&path, yup) {
-                    Ok(parts) => Ok(scale_parts(
-                        Unit::Meter,
-                        parts.into_iter().map(|(n, _, m)| (n, m)).collect(),
-                    )),
-                    Err(_) => scene
-                        .load_asset_mesh_with_opts(&path_str, yup)
-                        .map(|mesh| (mesh, Vec::new())),
-                },
-                "3mf" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_3mf_parts(&bytes))
-                    .map(|(src_unit, parts)| scale_parts(src_unit, parts)),
-                "usda" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_usda_parts(&bytes))
-                    .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
-                "usdz" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_usdz_parts(&bytes))
-                    .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
-                "dae" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_dae_parts(&bytes))
-                    .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
-                "amf" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_amf_parts(&bytes))
-                    .map(|(src_unit, parts)| scale_parts(src_unit, parts)),
-                "x3d" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| {
-                        alchemesh_core::import::read_x3d_parts(&bytes, yup.unwrap_or(true))
-                    })
-                    .map(collect_parts),
-                "wrl" | "vrml" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| {
-                        alchemesh_core::import::read_wrl_parts(&bytes, yup.unwrap_or(true))
-                    })
-                    .map(collect_parts),
-                "fbx" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_fbx_parts(&bytes))
-                    .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
-                "vox" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_vox_parts(&bytes))
-                    .map(collect_parts),
-                "obj" => std::fs::read(&path)
-                    .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| alchemesh_core::import::read_obj_parts_with_opts(&bytes, yup))
-                    .map(collect_parts),
-                _ => scene
-                    .load_asset_mesh_with_opts(&path_str, yup)
-                    .map(|mesh| (mesh, Vec::new())),
-            };
+            });
             match loaded {
                 Ok((mesh, part_invs)) => {
                     let inv = MeshInvariants::compute(&mesh);

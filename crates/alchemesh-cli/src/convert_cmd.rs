@@ -35,7 +35,10 @@ pub(crate) fn run(args: &[String]) {
             }
             "--from" => {
                 let Some(val) = option_value(args, i) else {
-                    eprintln!("ERR: --from requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg|blend|alchemesh)");
+                    eprintln!(
+                        "ERR: --from requires a format ({}|alchemesh)",
+                        Format::IMPORT_EXTENSIONS.join("|")
+                    );
                     process::exit(2);
                 };
                 from_fmt_raw = Some(val.trim().trim_start_matches('.').to_ascii_lowercase());
@@ -44,7 +47,8 @@ pub(crate) fn run(args: &[String]) {
             "--to" => {
                 let Some(val) = option_value(args, i) else {
                     eprintln!(
-                        "ERR: --to requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|pdf|step|svg|png|blend|fbx)"
+                        "ERR: --to requires a format ({})",
+                        Format::EXPORT_EXTENSIONS.join("|")
                     );
                     process::exit(2);
                 };

@@ -177,3 +177,28 @@ fn an_empty_part_gets_the_same_answer_for_a_mesh_a_drawing_and_a_preview() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_help_of_inspect_and_convert_names_what_they_accept() {
+    let dir = folder("help");
+    let message = |args: &[&str]| {
+        let output = run(&dir, "no-blender", args, "").expect("run");
+        String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned()
+    };
+    let refusal = message(&["convert", "part.glb", "x.xyz"]);
+    let (inputs, outputs) = (listed(&refusal, "import: "), listed(&refusal, "export: "));
+    let inputs = inputs.join("|");
+    // The list of inputs ends where the list of outputs starts.
+    let inputs = inputs.split(';').next().unwrap_or_default();
+    assert!(inputs.contains("|blend") && outputs.len() > 20, "{refusal}");
+
+    let help = message(&["help", "inspect"]);
+    assert!(help.contains(&format!("<file.({inputs})>")), "{help}");
+    let missing = message(&["inspect"]);
+    assert!(missing.contains(&inputs.replace('|', ", .")), "{missing}");
+    let from = message(&["convert", "--from"]);
+    assert!(from.contains(&format!("({inputs}|alchemesh)")), "{from}");
+    let to = message(&["convert", "--to"]);
+    assert!(to.contains(&format!("({})", outputs.join("|"))), "{to}");
+    let _ = std::fs::remove_dir_all(dir);
+}
