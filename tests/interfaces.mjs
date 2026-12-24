@@ -32,9 +32,15 @@ const CONVERTERS = NATIVE ? { alchemesh: [join(NATIVE, "alchemesh")], "alchemesh
 /** A new interface is one line here: its name and how to talk to it. */
 const INTERFACES = {
   "npm package": inProcess,
-  ...(NATIVE && { "alchemesh-server": http(join(NATIVE, "alchemesh-server")) }),
+  ...(NATIVE && { "alchemesh-server": http }),
   ...Object.fromEntries(Object.entries(COMMAND_LINES).map(([who, program]) => [who, commandLine(...program)])),
   ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, mcp(...program)])),
+};
+
+/** The interfaces that take a JSON object, whose options can have any name and type. */
+const JSON_INTERFACES = {
+  ...(NATIVE && { "alchemesh-server": async (args) => (await postEval(args)).json() }),
+  ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, callEval(...program)])),
 };
 
 const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
@@ -95,6 +101,15 @@ const REQUESTS = {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
     expect: { refusal: "supported: .glb" },
   },
+};
+
+/** Options added to `{ code: "p = box(1, 2, 3)" }`, and what the refusal says. */
+const REFUSED_OPTIONS = {
+  "a text is not a boolean": [{ strict: "false" }, "'strict' must be a boolean, got \"false\""],
+  "a text is not a number": [{ size: "big" }, "'size' must be an integer, got \"big\""],
+  "a number is not a text": [{ part: 3 }, "'part' must be a string, got 3"],
+  "a misspelt option": [{ stirct: false }, "unknown argument 'stirct'"],
+  "an unknown mode": [{ mode: "xray" }, "unknown render mode 'xray'"],
 };
 
 /**
@@ -178,14 +193,22 @@ function commandLine(command, ...first) {
   };
 }
 
-function mcp(command, ...first) {
-  return async ({ code, strict, scene, out }, cwd) => {
-    const params = { name: "eval", arguments: { code, strict, scene, ...(out && { out: [out] }) } };
+/** The answer of the MCP tool `eval` in a new server. */
+function callEval(command, ...first) {
+  return async (args, cwd) => {
+    const params = { name: "eval", arguments: args };
     const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }) + "\n";
     const { stdout } = await run(command, first, { cwd, input });
     const { content, isError } = JSON.parse(stdout).result;
     const { text } = content[0];
-    return { text, error: isError ? text : undefined, file: written(cwd, out), leftOut: omitted(text) };
+    return { text, error: isError ? text : undefined };
+  };
+}
+
+function mcp(...program) {
+  return async ({ code, strict, scene, out }, cwd) => {
+    const answer = await callEval(...program)({ code, strict, scene, ...(out && { out: [out] }) }, cwd);
+    return { ...answer, file: written(cwd, out), leftOut: omitted(answer.text) };
   };
 }
 
@@ -205,37 +228,38 @@ async function inProcess({ code, strict, scene, out, files }) {
   }
 }
 
-function http(command) {
-  let address;
-  const start = async () => {
-    const port = await new Promise((done) => {
-      const probe = createServer().listen(0, "127.0.0.1", () => {
-        const { port } = probe.address();
-        probe.close(() => done(port));
-      });
+let address;
+async function startServer() {
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
     });
-    const server = spawn(command, ["--bind", `127.0.0.1:${port}`], { stdio: "ignore" });
-    server.unref(); // the test ends when its last request does
-    process.on("exit", () => server.kill());
-    for (let i = 0; i < 200; i++) {
-      if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${port}`;
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    throw new Error("alchemesh-server did not start");
-  };
-  return async ({ code, strict, scene, out, files }) => {
-    address ??= start();
-    const url = `${await address}/v1/eval`;
-    const assets = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
-    const post = (format) =>
-      fetch(url, { method: "POST", body: JSON.stringify({ code, strict, assets, format, ...(scene && { scene }) }) });
-    const { text, error } = await (await post("json")).json();
-    if (error || !out) return { text, error, leftOut: 0 };
-    const answer = await post(extname(out).slice(1));
-    const body = Buffer.from(await answer.arrayBuffer());
-    if (!answer.ok) return { error: JSON.parse(body).error };
-    return { text, file: body, leftOut: Number(answer.headers.get("x-alchemesh-omitted-parts")) };
-  };
+  });
+  const server = spawn(join(NATIVE, "alchemesh-server"), ["--bind", `127.0.0.1:${port}`], { stdio: "ignore" });
+  server.unref(); // the test ends when its last request does
+  process.on("exit", () => server.kill());
+  for (let i = 0; i < 200; i++) {
+    if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${port}`;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("alchemesh-server did not start");
+}
+
+async function postEval(request) {
+  address ??= startServer();
+  return fetch(`${await address}/v1/eval`, { method: "POST", body: JSON.stringify(request) });
+}
+
+async function http({ code, strict, scene, out, files }) {
+  const assets = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
+  const post = (format) => postEval({ code, strict, assets, format, ...(scene && { scene }) });
+  const { text, error } = await (await post("json")).json();
+  if (error || !out) return { text, error, leftOut: 0 };
+  const answer = await post(extname(out).slice(1));
+  const body = Buffer.from(await answer.arrayBuffer());
+  if (!answer.ok) return { error: JSON.parse(body).error };
+  return { text, file: body, leftOut: Number(answer.headers.get("x-alchemesh-omitted-parts")) };
 }
 
 let failures = 0;
@@ -267,6 +291,17 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
           assert.equal(got.error, undefined);
           assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...expect });
         }
+      })
+    )
+  );
+}
+
+for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
+  await Promise.all(
+    Object.entries(JSON_INTERFACES).map(([who, ask]) =>
+      check(name, who, async (cwd) => {
+        const { text, error } = await ask({ code: "p = box(1, 2, 3)", ...options }, cwd);
+        assert.ok(error?.includes(refusal), `expected a refusal with "${refusal}", got: ${error ?? text}`);
       })
     )
   );
@@ -305,4 +340,5 @@ if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-console.log(`OK ${Object.keys(REQUESTS).length} requests, ${Object.keys(COMMANDS).length + Object.keys(CONVERSIONS).length} commands and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
+const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS].map((table) => Object.keys(table).length);
+console.log(`OK ${rows.reduce((a, b) => a + b)} rows agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

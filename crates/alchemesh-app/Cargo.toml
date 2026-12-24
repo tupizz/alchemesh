@@ -9,6 +9,7 @@ description = "What the Alchemesh interfaces share between a request and its ans
 
 [dependencies]
 alchemesh-core = { path = "../alchemesh-core" }
+serde_json = "1"
 
 [lints]
 workspace = true

@@ -97,8 +97,10 @@ Binary built with `cargo build --profile static-release -p alchemesh-server` (ex
 | --- | --- | --- |
 | `GET /health` | None | `200 OK` JSON: `{"status":"ok","version":"0.4.7","workers":N}` |
 | `GET /spec` | Optional query `gbnf=1`, `dialect=compact`, or `topic=<name>` | `200 OK` `text/plain; charset=utf-8` |
-| `POST /v1/eval` | JSON `{ code, strict?, dialect?, format?, size?, part?, unit?, assets? }` | `format="json"` (default) returns JSON (`ok`, `elapsed_ms`, `text`, `parts`, `diff`, `warnings`); `format="text"` returns `text/plain`; any other output format of `alchemesh convert`, except `blend` and `fbx`, returns the file with its MIME type + `X-Alchemesh-*` headers. |
+| `POST /v1/eval` | JSON `{ code, strict?, dialect?, format?, part?, scene?, size?, view?, mode?, unit?, assets? }` | `part`, `scene`, `size`, `view` and `mode` mean the same as in the MCP tool `export`. `format="json"` (default) returns JSON (`ok`, `elapsed_ms`, `text`, `parts`, `diff`, `warnings`); `format="text"` returns `text/plain`; any other output format of `alchemesh convert`, except `blend` and `fbx`, returns the file with its MIME type + `X-Alchemesh-*` headers. |
 | `POST /v1/process` | JSON `{ asset_base64, input_format?, output_format?, size?, yup?, scale?, center_z0?, decimate?, target_faces?, unit? }` | `scale` accepts a uniform number or `[sx, sy, sz]`; `target_faces` works with or without `decimate`. An input that declares its unit keeps its real size in `unit` (default `m`); the others are read as model units. Returns binary mesh/render (`output_format` defaults to `"glb"`) + `X-Alchemesh-*` headers. |
+
+Both `POST` endpoints refuse an option with another name or type with `400 Bad Request`, and the answer names the option. A `null` option counts as absent.
 
 ### Binary response headers
 

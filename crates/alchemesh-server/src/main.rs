@@ -10,11 +10,12 @@
 //!   POST /v1/eval                             -> Evaluate Alchemesh-Pipe with optional base64 `assets` and `unit` (default m)
 //!   POST /v1/process                          -> Direct asset processor (import -> scale/center_z0/decimate -> export; optional `unit`)
 
-use alchemesh_app::{export_bytes, Preview, Selection};
-use alchemesh_core::{Format, MeshInvariants, PreviewOptions};
+use alchemesh_app::{arguments, export_bytes, Selection};
+use alchemesh_core::{Format, MeshInvariants, Unit};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -215,89 +216,109 @@ fn content_type_for(fmt: &str) -> &'static str {
     Format::from_extension(fmt).map_or("application/octet-stream", Format::mime_type)
 }
 
-fn handle_eval(body: &[u8]) -> HttpResponse {
+/// A request that is written wrong. The same request will never work.
+fn bad_request(error: impl Display) -> HttpResponse {
+    HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": error.to_string() }))
+}
+
+/// A request that is written right, for a script or a file that does not work.
+fn unprocessable(error: impl Display) -> HttpResponse {
+    HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": error.to_string() }))
+}
+
+/// Read a JSON body that may only have the options in `valid`.
+fn read_request(body: &[u8], valid: &[&str]) -> Result<Value, HttpResponse> {
+    let request = serde_json::from_slice(body).map_err(|e| bad_request(format!("invalid JSON: {e}")))?;
+    arguments::check_known(&request, valid).map_err(bad_request)?;
+    Ok(request)
+}
+
+fn read_text<'a>(request: &'a Value, key: &str) -> Result<Option<&'a str>, HttpResponse> {
+    arguments::optional(request, key, "a string", Value::as_str).map_err(bad_request)
+}
+
+fn read_unit(request: &Value) -> Result<Unit, HttpResponse> {
+    read_text(request, "unit")?.map_or(Ok(Unit::default()), Unit::parse).map_err(bad_request)
+}
+
+fn read_format(request: &Value, key: &str, default: &str) -> Result<String, HttpResponse> {
+    Ok(read_text(request, key)?.unwrap_or(default).trim_start_matches('.').to_lowercase())
+}
+
+fn milliseconds(since: Instant) -> f64 {
+    since.elapsed().as_secs_f64() * 1000.0
+}
+
+/// A file, with what the client needs to know about its geometry in the headers.
+fn file_response(bytes: Vec<u8>, format: &str, geometry: &MeshInvariants, since: Instant) -> HttpResponse {
+    HttpResponse {
+        status: 200,
+        reason: "OK",
+        content_type: content_type_for(format),
+        headers: vec![
+            ("X-Alchemesh-Exec-Ms".into(), format!("{:.2}", milliseconds(since))),
+            ("X-Alchemesh-Watertight".into(), geometry.watertight.to_string()),
+            ("X-Alchemesh-NonManifold".into(), geometry.non_manifold_edges.to_string()),
+            ("X-Alchemesh-Verts".into(), geometry.verts.to_string()),
+            ("X-Alchemesh-Faces".into(), geometry.faces.to_string()),
+        ],
+        body: bytes,
+    }
+}
+
+/// The options of `POST /v1/eval`.
+const EVAL_OPTIONS: &[&str] = &[
+    "assets", "code", "dialect", "format", "mode", "part", "scene", "size", "strict", "unit", "view",
+];
+
+fn handle_eval(body: &[u8]) -> Result<HttpResponse, HttpResponse> {
     let t0 = Instant::now();
-    let req: Value = match serde_json::from_slice(body) {
-        Ok(v) => v,
-        Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": format!("invalid JSON: {e}") })),
-    };
-    let Some(code) = req.get("code").and_then(|v| v.as_str()) else {
-        return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": "missing 'code' string" }));
-    };
-    let strict = req.get("strict").and_then(|v| v.as_bool()).unwrap_or(true);
-    let dialect_s = req.get("dialect").and_then(|v| v.as_str()).unwrap_or("pipe");
-    let dialect = match Dialect::parse_name(dialect_s) {
-        Ok(d) => d,
-        Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-    };
-    let format = req
-        .get("format")
-        .and_then(|v| v.as_str())
-        .unwrap_or("json")
-        .trim_start_matches('.')
-        .to_lowercase();
-    let size = req.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as usize;
-    let part = req.get("part").and_then(|v| v.as_str());
+    let req = read_request(body, EVAL_OPTIONS)?;
+    let code = arguments::code(&req).map_err(bad_request)?;
+    let dialect = Dialect::parse_name(read_text(&req, "dialect")?.unwrap_or("pipe")).map_err(bad_request)?;
+    let format = read_format(&req, "format", "json")?;
+    let exports = !matches!(format.as_str(), "json" | "text");
+    let (what, preview) = arguments::output(&req, exports, format == "png").map_err(bad_request)?;
 
     let mut scene = alchemesh_app::sandboxed_scene(); // the server is multi-tenant
-    scene.strict_manifold = strict;
-    if let Some(u) = req.get("unit").and_then(|v| v.as_str()) {
-        match alchemesh_core::Unit::parse(u) {
-            Ok(unit) => scene.unit = unit,
-            Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-        }
-    }
+    scene.strict_manifold = arguments::boolean(&req, "strict").map_err(bad_request)?.unwrap_or(true);
+    scene.unit = read_unit(&req)?;
     scene.max_statements = 1_024;
 
     // Attach any uploaded in-memory base64 assets (for `load("item.glb")` inside scripts)
-    if let Some(assets) = req.get("assets").and_then(|v| v.as_object()) {
-        for (k, v) in assets {
-            if let Some(b64) = v.as_str() {
-                match base64_decode(b64) {
-                    Ok(bytes) => scene.insert_asset(k.clone(), bytes),
-                    Err(e) => {
-                        return HttpResponse::json(
-                            400,
-                            "Bad Request",
-                            json!({ "ok": false, "error": format!("asset '{k}' base64 decode: {e}") }),
-                        )
-                    }
-                }
-            }
-        }
+    let assets = arguments::optional(&req, "assets", "an object", Value::as_object).map_err(bad_request)?;
+    for (name, content) in assets.into_iter().flatten() {
+        let content = content.as_str().ok_or_else(|| bad_request(format!("asset '{name}' must be a base64 string")))?;
+        let bytes = base64_decode(content).map_err(|e| bad_request(format!("asset '{name}' base64 decode: {e}")))?;
+        scene.insert_asset(name.clone(), bytes);
     }
 
-    let obs = match eval_script(&mut scene, dialect, code) {
-        Ok(o) => o,
-        Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
-    };
-    let ms = t0.elapsed().as_secs_f64() * 1000.0;
-
-    if format == "text" {
-        let mut resp = HttpResponse::text(200, "OK", obs.text);
+    let obs = eval_script(&mut scene, dialect, code).map_err(unprocessable)?;
+    let ms = milliseconds(t0);
+    if !exports {
+        let mut resp = if format == "text" {
+            HttpResponse::text(200, "OK", obs.text)
+        } else {
+            HttpResponse::json(
+                200,
+                "OK",
+                json!({
+                    "ok": obs.ok,
+                    "boolean_approximate": obs.boolean_approximate,
+                    "elapsed_ms": (ms * 100.0).round() / 100.0,
+                    "text": obs.text,
+                    "parts": obs.parts,
+                    "diff": obs.diff,
+                    "warnings": obs.warnings,
+                }),
+            )
+        };
         resp.headers.push(("X-Alchemesh-Exec-Ms".into(), format!("{ms:.2}")));
-        return resp;
-    }
-    if format == "json" {
-        let mut resp = HttpResponse::json(
-            200,
-            "OK",
-            json!({
-                "ok": obs.ok,
-                "boolean_approximate": obs.boolean_approximate,
-                "elapsed_ms": (ms * 100.0).round() / 100.0,
-                "text": obs.text,
-                "parts": obs.parts,
-                "diff": obs.diff,
-                "warnings": obs.warnings,
-            }),
-        );
-        resp.headers.push(("X-Alchemesh-Exec-Ms".into(), format!("{ms:.2}")));
-        return resp;
+        return Ok(resp);
     }
 
     if obs.boolean_approximate {
-        return HttpResponse::json(
+        return Err(HttpResponse::json(
             422,
             "Unprocessable Entity",
             json!({
@@ -305,72 +326,39 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
                 "error": "ALCHEMESH_BOOLEAN_APPROXIMATE: request format=json to review the shifted Boolean before exporting",
                 "warnings": obs.warnings,
             }),
-        );
+        ));
     }
-    let mesh = match scene.merged_mesh(part) {
-        Ok(m) => m,
-        Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e.to_string() })),
+    let geometry = MeshInvariants::compute(&what.mesh(&scene).map_err(unprocessable)?);
+    let bytes = match what {
+        // This endpoint has never written the part name into a GLB.
+        Selection::Part(name) if format == "glb" => {
+            scene.merged_mesh(name).map_err(|e| e.to_string()).and_then(|mesh| scene.export_mesh_bytes(&mesh, "glb"))
+        }
+        _ => export_bytes(&mut scene, &format, what, &preview),
     };
-    let inv = MeshInvariants::compute(&mesh);
-    // This endpoint has never written the part name into a GLB.
-    let out_bytes = if format == "glb" {
-        scene.export_mesh_bytes(&mesh, "glb")
-    } else {
-        let preview = Preview { size, view: "quad", options: PreviewOptions::default() };
-        export_bytes(&mut scene, &format, Selection::Part(part), &preview)
-    };
-    match out_bytes {
-        Ok(bytes) => HttpResponse {
-            status: 200,
-            reason: "OK",
-            content_type: content_type_for(&format),
-            headers: vec![
-                ("X-Alchemesh-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
-                ("X-Alchemesh-Watertight".into(), inv.watertight.to_string()),
-                ("X-Alchemesh-NonManifold".into(), inv.non_manifold_edges.to_string()),
-                ("X-Alchemesh-Verts".into(), inv.verts.to_string()),
-                ("X-Alchemesh-Faces".into(), inv.faces.to_string()),
-            ],
-            body: bytes,
-        },
-        Err(e) => HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-    }
+    Ok(file_response(bytes.map_err(bad_request)?, &format, &geometry, t0))
 }
 
-fn handle_process(body: &[u8]) -> HttpResponse {
-    let t0 = Instant::now();
-    let req: Value = match serde_json::from_slice(body) {
-        Ok(v) => v,
-        Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": format!("invalid JSON: {e}") })),
-    };
-    let Some(b64) = req.get("asset_base64").and_then(|v| v.as_str()) else {
-        return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": "missing 'asset_base64'" }));
-    };
-    let in_fmt = req.get("input_format").and_then(|v| v.as_str()).unwrap_or("glb");
-    let out_fmt = req
-        .get("output_format")
-        .and_then(|v| v.as_str())
-        .unwrap_or("glb")
-        .trim_start_matches('.')
-        .to_lowercase();
-    let size = req.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as usize;
+/// The options of `POST /v1/process`.
+const PROCESS_OPTIONS: &[&str] = &[
+    "asset_base64", "center_z0", "decimate", "input_format", "output_format", "scale", "size", "target_faces", "unit",
+    "yup",
+];
 
-    let raw = match base64_decode(b64) {
-        Ok(b) => b,
-        Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-    };
-    let yup = req.get("yup").and_then(|v| v.as_bool());
-    let (mut mesh, file_unit) = match alchemesh_core::import::import_mesh_bytes_with_unit(&raw, in_fmt, yup) {
-        Ok(read) => read,
-        Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
-    };
-    let out_unit = match req.get("unit").and_then(|v| v.as_str()) {
-        Some(u) => match alchemesh_core::Unit::parse(u) {
-            Ok(unit) => unit,
-            Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-        },
-        None => alchemesh_core::Unit::default(),
-    };
+fn handle_process(body: &[u8]) -> Result<HttpResponse, HttpResponse> {
+    let t0 = Instant::now();
+    let req = read_request(body, PROCESS_OPTIONS)?;
+    let whole = |key| arguments::optional(&req, key, "a non-negative integer", Value::as_u64).map_err(bad_request);
+    let yes_no = |key| arguments::boolean(&req, key).map_err(bad_request);
+    let asset = read_text(&req, "asset_base64")?.ok_or_else(|| bad_request("missing 'asset_base64'"))?;
+    let in_fmt = read_text(&req, "input_format")?.unwrap_or("glb");
+    let out_fmt = read_format(&req, "output_format", "glb")?;
+    let size = whole("size")?.unwrap_or(512) as usize;
+    let out_unit = read_unit(&req)?;
+
+    let raw = base64_decode(asset).map_err(bad_request)?;
+    let (mut mesh, file_unit) =
+        alchemesh_core::import::import_mesh_bytes_with_unit(&raw, in_fmt, yes_no("yup")?).map_err(unprocessable)?;
     // A file that declares its unit keeps its real size in the requested one, like `load()`. The others
     // (`.obj`, `.stl`, ...) are read as model units, matching their export.
     let k = file_unit.map_or(1.0, |unit| unit.meters_per_unit() / out_unit.meters_per_unit());
@@ -390,34 +378,23 @@ fn handle_process(body: &[u8]) -> HttpResponse {
             None
         };
         let Some((sx, sy, sz)) = scale_vec else {
-            return HttpResponse::json(
-                400,
-                "Bad Request",
-                json!({ "ok": false, "error": "'scale' must be a non-zero number or 3-element array [sx, sy, sz]" }),
-            );
+            return Err(bad_request("'scale' must be a non-zero number or 3-element array [sx, sy, sz]"));
         };
         if !sx.is_finite() || !sy.is_finite() || !sz.is_finite() || sx.abs() <= 1e-9 || sy.abs() <= 1e-9 || sz.abs() <= 1e-9 {
-            return HttpResponse::json(
-                400,
-                "Bad Request",
-                json!({ "ok": false, "error": "'scale' values must be finite and non-zero" }),
-            );
+            return Err(bad_request("'scale' values must be finite and non-zero"));
         }
         mesh.scale(alchemesh_core::math::Vec3::new(sx, sy, sz));
     }
-    if req.get("center_z0").and_then(|v| v.as_bool()).unwrap_or(false) {
+    if yes_no("center_z0")?.unwrap_or(false) {
         let bb = mesh.aabb();
         let c = bb.center();
         mesh.translate(alchemesh_core::math::Vec3::new(-c.x, -c.y, -bb.min.z));
     }
-    let decimate_ratio = req.get("decimate").and_then(|v| v.as_f64());
-    let target_faces = req.get("target_faces").and_then(|v| v.as_u64()).map(|n| n as usize);
+    let decimate_ratio = arguments::optional(&req, "decimate", "a number", Value::as_f64).map_err(bad_request)?;
+    let target_faces = whole("target_faces")?.map(|n| n as usize);
     if decimate_ratio.is_some() || target_faces.is_some() {
         let ratio = decimate_ratio.unwrap_or(1.0);
-        mesh = match alchemesh_core::ops::decimate_mesh(&mesh, ratio, target_faces, 1) {
-            Ok(m) => m,
-            Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
-        };
+        mesh = alchemesh_core::ops::decimate_mesh(&mesh, ratio, target_faces, 1).map_err(unprocessable)?;
     }
 
     let inv = MeshInvariants::compute(&mesh);
@@ -427,22 +404,7 @@ fn handle_process(body: &[u8]) -> HttpResponse {
             .map(|s| s.into_bytes()),
         other => alchemesh_core::export::export_mesh_bytes_with_unit(&mesh, other, out_unit),
     };
-    match out_bytes {
-        Ok(bytes) => HttpResponse {
-            status: 200,
-            reason: "OK",
-            content_type: content_type_for(&out_fmt),
-            headers: vec![
-                ("X-Alchemesh-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
-                ("X-Alchemesh-Watertight".into(), inv.watertight.to_string()),
-                ("X-Alchemesh-NonManifold".into(), inv.non_manifold_edges.to_string()),
-                ("X-Alchemesh-Verts".into(), inv.verts.to_string()),
-                ("X-Alchemesh-Faces".into(), inv.faces.to_string()),
-            ],
-            body: bytes,
-        },
-        Err(e) => HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
-    }
+    Ok(file_response(out_bytes.map_err(bad_request)?, &out_fmt, &inv, t0))
 }
 
 fn send_read_line_error(err: ReadLineError, is_header: bool, stream: &mut TcpStream) {
@@ -619,8 +581,8 @@ fn handle_connection(mut stream: TcpStream, workers: usize) {
                 HttpResponse::text(200, "OK", SPEC_PIPE.to_string())
             }
         }
-        ("POST", "/v1/eval") => handle_eval(&body),
-        ("POST", "/v1/process") => handle_process(&body),
+        ("POST", "/v1/eval") => handle_eval(&body).unwrap_or_else(|refusal| refusal),
+        ("POST", "/v1/process") => handle_process(&body).unwrap_or_else(|refusal| refusal),
         _ => HttpResponse::json(
             404,
             "Not Found",
@@ -700,6 +662,10 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn eval(request: &Value) -> HttpResponse {
+        handle_eval(request.to_string().as_bytes()).unwrap_or_else(|refusal| refusal)
+    }
+
     #[test]
     fn issue_490_http_reports_perturbed_boolean() {
         let code = "p=box(2,2,2)|add(box(1,1,1)|rot(0,0,0.0000001),at=(1.499999,1,1.5))";
@@ -711,7 +677,7 @@ mod tests {
             (false, "glb", 422),
         ] {
             let request = json!({"code":code, "strict":strict, "format":format});
-            let response = handle_eval(request.to_string().as_bytes());
+            let response = eval(&request);
             assert_eq!(response.status, expected);
             let payload: Value = serde_json::from_slice(&response.body).expect("JSON");
             assert!(payload.to_string().contains("ALCHEMESH_BOOLEAN_APPROXIMATE"), "{payload}");
@@ -722,7 +688,7 @@ mod tests {
             }
         }
         let exact = json!({"code":"p=box(2,2,2)|add(box(2,2,2),at=(1,0,0))","strict":true,"format":"json"});
-        let payload: Value = serde_json::from_slice(&handle_eval(exact.to_string().as_bytes()).body).expect("JSON");
+        let payload: Value = serde_json::from_slice(&eval(&exact).body).expect("JSON");
         assert_eq!(payload["boolean_approximate"], json!(false));
     }
 
@@ -732,7 +698,7 @@ mod tests {
         let mut client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
         let (mut server, _) = listener.accept().expect("accept");
         let request = json!({"code": "p=box(1,1,1)", "format": "stl"});
-        handle_eval(request.to_string().as_bytes()).write_to(&mut server);
+        eval(&request).write_to(&mut server);
         drop(server);
         let mut reply = Vec::new();
         client.read_to_end(&mut reply).expect("reply");
@@ -803,7 +769,7 @@ mod tests {
                 "output_format": out_fmt,
                 "unit": unit,
             });
-            let resp = handle_process(body.to_string().as_bytes());
+            let resp = handle_process(body.to_string().as_bytes()).unwrap_or_else(|refusal| refusal);
             assert_eq!(resp.status, 200, "{in_fmt}->{out_fmt} unit={unit}");
             alchemesh_core::import::import_mesh_bytes(&resp.body, out_fmt).unwrap().aabb().size()
         };

@@ -7,6 +7,8 @@ use alchemesh_core::render::{render_blueprint_svg_string_with_unit, render_view_
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::path::Path;
 
+pub mod arguments;
+
 /// A scene for a script from someone else: it cannot read this machine's files.
 pub fn sandboxed_scene() -> Scene {
     let mut scene = Scene::new();

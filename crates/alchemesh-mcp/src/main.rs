@@ -6,11 +6,12 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
-use alchemesh_app::{omitted_parts, Omitted, Preview, Selection, Written};
+use alchemesh_app::{arguments, has_extension, omitted_parts, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
-use alchemesh_core::{Format, PreviewOptions, RenderMode, Scene};
+use alchemesh_core::{Format, RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
+use std::fmt::Display;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -374,58 +375,17 @@ fn collect_export_paths(args: &Value) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// An optional argument: absent or `null` is `None`; any other value must be readable by `read`,
-/// so `"scene": "true"` is an error instead of quietly meaning the default.
-fn opt_arg<'a, T>(
-    args: &'a Value,
-    key: &str,
-    kind: &str,
-    read: impl FnOnce(&'a Value) -> Option<T>,
-) -> Result<Option<T>, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => read(v).map(Some).ok_or_else(|| format!("ERR: '{key}' must be {kind}, got {v}")),
-    }
-}
-
-fn opt_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
-    opt_arg(args, key, "a boolean", Value::as_bool)
-}
-
-/// A non-empty trimmed string, or `None`.
-fn opt_str<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
-    Ok(opt_arg(args, key, "a string", Value::as_str)?
-        .map(str::trim)
-        .filter(|s| !s.is_empty()))
+/// How a tool says that it did nothing.
+fn refused(error: impl Display) -> String {
+    format!("ERR: {error}")
 }
 
 // Validate even fused export options before eval can change the scene.
 fn export_options<'a>(args: &'a Value, paths: &[String]) -> Result<ExportOptions<'a>, String> {
-    let part = opt_str(args, "part")?;
-    let is_scene = opt_bool(args, "scene")?.unwrap_or(false);
-    let inline = opt_bool(args, "inline")?.unwrap_or(true);
-    if !paths.is_empty() && part.is_some() && is_scene {
-        return Err("ERR: Choose 'part' or 'scene=true' for export, not both".into());
-    }
-    // JSON numbers like 256.0 are integers too. Only PNG output uses the u32 size.
-    let size = opt_arg(args, "size", "an integer", |v| v.as_f64().filter(|n| n.fract() == 0.0))?
-        .unwrap_or(512.0);
-    let view = opt_arg(args, "view", "a string", Value::as_str)?.unwrap_or("quad").trim();
-    let mode_raw = opt_arg(args, "mode", "a string", Value::as_str)?.unwrap_or("shaded").trim();
-    let mode = alchemesh_core::RenderMode::parse(mode_raw).map_err(|e| format!("ERR: {e}"))?;
-    if paths.iter().any(|p| Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))) {
-        if !(0.0..=u32::MAX as f64).contains(&size) {
-            return Err(format!("ERR: 'size' must be a non-negative 32-bit integer, got {size}"));
-        }
-        if !matches!(view.to_ascii_lowercase().as_str(),
-            "quad" | "all" | "front" | "f" | "back" | "b" | "right" | "r" | "left" | "l" | "top" | "t" | "iso" | "hero"
-        ) {
-            return Err("ERR: 'view' must name a preview angle: quad, front, back, right, left, top, or iso".into());
-        }
-    }
-    let what = if is_scene { Selection::Scene } else { Selection::Part(part) };
-    let options = PreviewOptions { mode, ..Default::default() };
-    Ok(ExportOptions { what, preview: Preview { size: size as usize, view, options }, inline })
+    let draws_png = paths.iter().any(|p| has_extension(Path::new(p), "png"));
+    let (what, preview) = arguments::output(args, !paths.is_empty(), draws_png).map_err(refused)?;
+    let inline = arguments::boolean(args, "inline").map_err(refused)?.unwrap_or(true);
+    Ok(ExportOptions { what, preview, inline })
 }
 
 fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -584,39 +544,20 @@ const TOOL_ARGUMENTS: &[(&str, &[&str])] = &[
     ("export", &["inline", "mode", "part", "path", "paths", "scene", "size", "view"]),
 ];
 
-/// Refuse an argument the tool does not declare, so a typo (`stirct`) or an option the tool
-/// does not have (`camera`) is an error instead of being ignored.
-fn check_known_arguments(name: &str, args: &Value) -> Result<(), String> {
-    let (Some(given), Some((_, valid))) = (
-        args.as_object(),
-        TOOL_ARGUMENTS.iter().find(|(tool, _)| *tool == name),
-    ) else {
-        return Ok(());
-    };
-    match given.keys().find(|k| !valid.contains(&k.as_str())) {
-        Some(unknown) => Err(format!(
-            "ERR: {name}: unknown argument '{unknown}' (valid: {})",
-            valid.join(", ")
-        )),
-        None => Ok(()),
-    }
-}
-
 fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Result<ToolOk, String> {
     if !args.is_object() && !args.is_null() {
         return Err("ERR: tool arguments must be an object".into());
     }
-    check_known_arguments(name, args)?;
+    if let Some((_, valid)) = TOOL_ARGUMENTS.iter().find(|(tool, _)| *tool == name) {
+        arguments::check_known(args, valid).map_err(|e| format!("ERR: {name}: {e}"))?;
+    }
     match name {
         "eval" => {
-            let code = args
-                .get("code")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| "ERR: missing 'code' string".to_string())?;
+            let code = arguments::code(args).map_err(refused)?;
             let out_paths = collect_eval_out_paths(args)?;
             check_out_paths(&out_paths)?;
             let options = export_options(args, &out_paths)?;
-            scene.strict_manifold = opt_bool(args, "strict")?.unwrap_or(true);
+            scene.strict_manifold = arguments::boolean(args, "strict").map_err(refused)?.unwrap_or(true);
             let obs = eval_script(scene, Dialect::Pipe, code).map_err(|e| format!("ERR: {e}"))?;
             let mut lines = vec![obs.text];
             if let Some(crit) = scene.lint(alchemesh_core::LintOptions::default()).critique_text() {
@@ -628,9 +569,9 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             export_paths(scene, &out_paths, options, lines)
         }
         "inspect" => {
-            let topic = opt_str(args, "topic")?;
-            let lint = opt_bool(args, "lint")?.unwrap_or(false);
-            let part = opt_str(args, "part")?;
+            let topic = arguments::text(args, "topic").map_err(refused)?;
+            let lint = arguments::boolean(args, "lint").map_err(refused)?.unwrap_or(false);
+            let part = arguments::text(args, "part").map_err(refused)?;
             if let Some(topic) = topic {
                 spec_topic(topic)
                     .map(ToolOk::text)
@@ -650,8 +591,8 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             }
         }
         "tx" => {
-            let action = opt_arg(args, "action", "a string", Value::as_str)?.unwrap_or("");
-            let tag_opt = opt_str(args, "tag")?;
+            let action = arguments::optional(args, "action", "a string", Value::as_str).map_err(refused)?.unwrap_or("");
+            let tag_opt = arguments::text(args, "tag").map_err(refused)?;
             alchemesh_app::transaction(scene, action, tag_opt)
                 .map(ToolOk::text)
                 .map_err(|e| format!("ERR: {e}"))
@@ -1106,7 +1047,7 @@ mod tests {
             &mut scene,
             "part.xyz",
             Selection::Part(None),
-            &Preview { size: 64, view: "quad", options: PreviewOptions::default() },
+            &Preview { size: 64, view: "quad", options: alchemesh_core::PreviewOptions::default() },
         )
         .expect_err("not a format");
         let list = refusal.split("supported: ").nth(1).and_then(|s| s.split(')').next()).expect("a list");
