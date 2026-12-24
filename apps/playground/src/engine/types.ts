@@ -1,0 +1,86 @@
+/**
+ * The boundary between the interface and the engine.
+ *
+ * The interface knows these types and the `Engine` class. What computes them can change without
+ * touching a panel or the 3D view.
+ */
+export type Vec3 = [number, number, number];
+
+/** Colours are linear RGB, as glTF stores them. */
+export interface Material {
+  name: string;
+  color: Vec3;
+  opacity: number;
+  metallic: number;
+  roughness: number;
+  emissive: Vec3;
+  transmission: number;
+  doubleSided: boolean;
+}
+
+export interface Geometry {
+  /** Two geometries with the same content have the same id. */
+  id: string;
+  positions: Float32Array;
+  normals: Float32Array;
+  indices: Uint32Array;
+  /** Linear RGBA per vertex. */
+  colors: Float32Array | null;
+  /** Ranges of `indices`, each drawn with one entry of `materials`. */
+  groups: { start: number; count: number; material: number }[];
+  materials: Material[];
+}
+
+export interface Measures {
+  size: Vec3;
+  volume: number;
+  area: number;
+  triangles: number;
+  watertight: boolean;
+}
+
+export interface Part {
+  name: string;
+  geometry: string;
+  /** Column-major matrices to the scene, which is Z-up and in the unit of the script. One per copy. */
+  matrices: number[][];
+  /** Absent for the copies that `inst()` makes. */
+  measures: Measures | null;
+}
+
+export interface Scene {
+  ok: true;
+  unit: string;
+  parts: Part[];
+  /** Only the geometries that the previous scene did not have. */
+  geometries: Geometry[];
+  warnings: string[];
+  /** The engine's own summary, written for agents. */
+  report: string;
+  ms: number;
+}
+
+export interface ScriptError {
+  ok: false;
+  line: number | null;
+  message: string;
+}
+
+export type RunResult = Scene | ScriptError;
+
+export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
+
+export type Request =
+  | { kind: "run"; script: string }
+  | { kind: "reference" }
+  | { kind: "look"; view: View; size: number }
+  | { kind: "check"; part: string };
+
+export interface Replies {
+  run: RunResult;
+  reference: string;
+  look: Uint8Array<ArrayBuffer>;
+  check: string;
+}
+
+export type Reply = { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
