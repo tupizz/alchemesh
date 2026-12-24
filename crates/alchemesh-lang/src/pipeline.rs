@@ -2040,6 +2040,26 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Moves past the conditional expression after an `else` that is not evaluated: a value, and
+    /// for each `if` in the chain its `else` and the next value. An `if` without its `else` stays
+    /// for the caller to report, as when this side is evaluated.
+    fn skip_ternary(&mut self) -> Result<(), String> {
+        loop {
+            self.skip_operand(&["if", "else", "for"])?;
+            let if_pos = self.pos;
+            if !matches!(self.peek(), Tok::Ident(s) if s == "if") {
+                return Ok(());
+            }
+            self.pos += 1;
+            self.skip_operand(&["if", "else", "for"])?;
+            if !matches!(self.peek(), Tok::Ident(s) if s == "else") {
+                self.pos = if_pos;
+                return Ok(());
+            }
+            self.pos += 1;
+        }
+    }
+
     /// Moves to the first token outside brackets for which `ends` is true, to the bracket that
     /// closes the enclosing expression, or to the end of the script.
     fn skip_until(&mut self, ends: impl Fn(&Tok) -> bool) -> Result<(), String> {
@@ -2091,7 +2111,7 @@ impl<'a> Parser<'a> {
                         ));
                     }
                     self.pos = else_pos + 1;
-                    self.skip_operand(&["for", "else"])?;
+                    self.skip_ternary()?;
                     Ok(then_res)
                 } else {
                     self.pos = else_pos + 1;
