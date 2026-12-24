@@ -11,6 +11,8 @@ export const LIMITS = {
   /** Bytes of one message. */
   message: 512_000,
   daysUnused: 30,
+  /** For a room that nobody changed since it was made. */
+  daysUnchanged: 1,
 };
 
 /** The page asks for a room with its first message, so that the code is never part of an address. */
@@ -31,6 +33,8 @@ export const Kind = {
   Change: 1,
   /** Where people are and what they point at. */
   Presence: 2,
+  /** The sender wants the room to be deleted, for everyone. */
+  Delete: 4,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -54,6 +58,10 @@ export const Closed = {
   Full: 4409,
   TooLong: 4413,
   TooFast: 4429,
+  /** Someone who can edit deleted the room. */
+  Deleted: 4410,
+  /** The store cannot keep what is new in the room. */
+  NoSpace: 4507,
   Garbled: 4400,
   Lost: 4503,
 } as const;

@@ -78,6 +78,11 @@ export class Visitor {
     this.say(Kind.Presence, encodeAwarenessUpdate(this.presence, [this.doc.clientID]));
   }
 
+  /** Deletes the room for everyone. */
+  delete(): void {
+    this.say(Kind.Delete, new Uint8Array());
+  }
+
   say(kind: number, body: Uint8Array): void {
     this.sayRaw(pack(kind, body));
   }
@@ -108,7 +113,7 @@ export class Visitor {
 }
 
 export async function makeRoom(hub: Hub, key: Key, script: string): Promise<void> {
-  await hub.store.create(await roomOf(key), firstState(script));
+  if (!(await hub.store.create(await roomOf(key), firstState(script)))) throw new Error("There is no space for this room.");
 }
 
 /** A presence message about anyone, true or not. */

@@ -1,19 +1,65 @@
 import { Redis } from "ioredis";
-import { mergeUpdates } from "yjs";
+import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { LIMITS } from "../protocol.ts";
-import type { Listener, RoomStore } from "./store.ts";
+import { type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
 
-const LIFE_SECONDS = LIMITS.daysUnused * 86_400;
-/** More changes than this become one, so that a room stays small and opens fast. */
+const DAY_SECONDS = 86_400;
+/** More changes than this become one, so that a room opens fast. */
 const MOST_CHANGES = 100;
+/** Bytes that a room may grow by before anyone measures it again. */
+const SLACK = 16_000;
+/** What Redis needs for a room besides its bytes: the names of its keys and its lines in the ledger. */
+const OVERHEAD = 500;
 
-/** Puts one change in the place of the oldest ones, unless another server just did the same. */
+/**
+ * Redis does not say how much the rooms take, so a ledger does: for each room the bytes that it may
+ * take and when its time is over, and the sum. A room asks for more before it grows. Deleted keys
+ * cannot tell the ledger, so whoever writes in it first removes the rooms whose time is over.
+ *
+ * Returns 1, or 0 when the sum would pass the limit, or -1 when there is no such room.
+ */
+const HOLD = `
+local changes, version, ends, bytes, sum = unpack(KEYS)
+local room, now, life, wanted, limit, state = unpack(ARGV)
+local function leave(name)
+  redis.call("DECRBY", sum, redis.call("HGET", bytes, name) or 0)
+  redis.call("HDEL", bytes, name)
+  redis.call("ZREM", ends, name)
+end
+for _, name in ipairs(redis.call("ZRANGEBYSCORE", ends, "-inf", now, "LIMIT", 0, 20)) do leave(name) end
+if wanted == "0" then
+  redis.call("DEL", changes, version)
+  leave(room)
+  return 1
+end
+local more = wanted - (redis.call("HGET", bytes, room) or 0)
+if more > 0 and (redis.call("GET", sum) or 0) + more > tonumber(limit) then return 0 end
+if state then redis.call("RPUSH", changes, state) end
+if redis.call("EXPIRE", changes, life) == 0 then return -1 end
+redis.call("INCRBY", sum, more)
+redis.call("HSET", bytes, room, wanted)
+redis.call("ZADD", ends, now + life * 1000, room)
+return 1`;
+
+/**
+ * Puts one change in the place of the oldest ones, unless another server just did the same. A list
+ * that was empty for a moment has no end of life any more, so it gets one again. The version also
+ * tells that someone changed the room, because a new one has none.
+ */
 const COMPACT = `
-if redis.call("GET", KEYS[2]) ~= ARGV[1] then return 0 end
+if (redis.call("GET", KEYS[2]) or "0") ~= ARGV[1] then return 0 end
 redis.call("LTRIM", KEYS[1], ARGV[2], -1)
 redis.call("LPUSH", KEYS[1], ARGV[3])
-redis.call("INCR", KEYS[2])
+redis.call("EXPIRE", KEYS[1], ARGV[4])
+redis.call("SET", KEYS[2], ARGV[1] + 1, "EX", ARGV[4])
 return 1`;
+
+export interface RedisOptions {
+  mostChanges?: number;
+  space?: Space;
+  /** Rooms with the same ledger share their space, also the ones of another environment. */
+  ledger?: string;
+}
 
 /** For many servers. Any Redis works. */
 export class RedisStore implements RoomStore {
@@ -23,30 +69,48 @@ export class RedisStore implements RoomStore {
   #listeners = new Map<string, Listener>();
   #prefix: string;
   #mostChanges: number;
+  #space: Space;
+  #ledger: [ends: string, bytes: string, sum: string];
+  /** The bytes that this server may still add to each room before it measures it. */
+  #left = new Map<string, number>();
 
-  constructor(url: string, environment: string, mostChanges = MOST_CHANGES) {
+  constructor(url: string, environment: string, { mostChanges = MOST_CHANGES, space = SPACE, ledger = "rooms" }: RedisOptions = {}) {
     this.#prefix = `${environment}:room`;
     this.#mostChanges = mostChanges;
+    this.#space = space;
+    this.#ledger = [`${ledger}:until`, `${ledger}:bytes`, `${ledger}:sum`];
     // Without `ready` checks: they are commands too. Without a queue, a store out of reach is an error at once.
     this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: 1, connectTimeout: 5_000, lazyConnect: true });
     this.#redis.on("error", report);
   }
 
-  async create(room: string, state: Uint8Array): Promise<void> {
-    const [changes, version] = this.#keys(room);
-    await all(this.#redis.multi().del(changes).rpush(changes, buffer(state)).expire(changes, LIFE_SECONDS).set(version, crypto.getRandomValues(new Uint32Array(1))[0], "EX", LIFE_SECONDS));
+  async create(room: string, state: Uint8Array): Promise<boolean> {
+    return (await this.#hold(room, LIMITS.daysUnchanged, OVERHEAD + state.length, this.#space.toMake, state)) === "kept";
   }
 
   async load(room: string): Promise<Uint8Array[] | null> {
     const [changes, version] = this.#keys(room);
-    const [kept] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).expire(changes, LIFE_SECONDS).expire(version, LIFE_SECONDS));
-    return (kept as Buffer[]).length ? (kept as Buffer[]) : null;
+    const [kept, isChanged] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).exists(version));
+    if (!(kept as Buffer[]).length) return null;
+    const life = (isChanged ? LIMITS.daysUnused : LIMITS.daysUnchanged) * DAY_SECONDS;
+    await all(this.#redis.multi().expire(changes, life).expire(version, life).zadd(this.#ledger[0], "XX", Date.now() + life * 1000, this.#nameOf(room)));
+    return kept as Buffer[];
   }
 
-  async append(room: string, change: Uint8Array): Promise<boolean> {
+  async append(room: string, change: Uint8Array): Promise<Kept> {
+    if (change.length > (this.#left.get(room) ?? 0)) {
+      const kept = await this.#measure(room, change.length);
+      if (kept !== "kept") return kept;
+    }
     const length = await this.#redis.rpushx(this.#keys(room)[0], buffer(change));
-    if (length > this.#mostChanges) await this.#compact(room);
-    return length > 0;
+    if (!length) return "missing";
+    this.#left.set(room, length > this.#mostChanges ? 0 : this.#left.get(room)! - change.length);
+    return "kept";
+  }
+
+  async delete(room: string): Promise<void> {
+    this.#left.delete(room);
+    await this.#hold(room, 0, 0, 0);
   }
 
   async listen(room: string, listener: Listener): Promise<() => Promise<void>> {
@@ -55,6 +119,7 @@ export class RedisStore implements RoomStore {
     const ears = (this.#ears ??= this.#listenAll());
     await ears.subscribe(channel);
     return async () => {
+      this.#left.delete(room);
       this.#listeners.delete(channel);
       await ears.unsubscribe(channel);
     };
@@ -75,15 +140,32 @@ export class RedisStore implements RoomStore {
     this.#ears?.disconnect();
   }
 
-  #keys(room: string): [changes: string, version: string] {
-    return [`${this.#prefix}:${room}:changes`, `${this.#prefix}:${room}:version`];
+  #nameOf(room: string): string {
+    return `${this.#prefix}:${room}`;
   }
 
-  async #compact(room: string): Promise<void> {
+  #keys(room: string): [changes: string, version: string] {
+    return [`${this.#nameOf(room)}:changes`, `${this.#nameOf(room)}:version`];
+  }
+
+  /** Writes in the ledger that the room may take these bytes, and lets it live for these days from now. */
+  async #hold(room: string, days: number, bytes: number, limit: number, state?: Uint8Array): Promise<Kept> {
+    const answer = await this.#redis.eval(HOLD, 5, ...this.#keys(room), ...this.#ledger, this.#nameOf(room), Date.now(), days * DAY_SECONDS, bytes, limit, ...(state ? [buffer(state)] : []));
+    return answer === 1 ? "kept" : answer === 0 ? "full" : "missing";
+  }
+
+  /** Makes the room as small as it can be, and asks for the space that it needs to grow by `more`. */
+  async #measure(room: string, more: number): Promise<Kept> {
     const [changes, version] = this.#keys(room);
     const [kept, seen] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).get(version));
-    const merged = mergeUpdates(kept as Buffer[]);
-    await this.#redis.eval(COMPACT, 2, changes, version, seen as string, (kept as Buffer[]).length, buffer(merged));
+    if (!(kept as Buffer[]).length) return "missing";
+    const state = compact(kept as Buffer[]);
+    const slack = Math.max(SLACK, state.length, more);
+    const answer = await this.#hold(room, LIMITS.daysUnused, OVERHEAD + state.length + slack, this.#space.toWrite);
+    if (answer !== "kept") return answer;
+    await this.#redis.eval(COMPACT, 2, changes, version, (seen as string | null) ?? "0", (kept as Buffer[]).length, buffer(state), LIMITS.daysUnused * DAY_SECONDS);
+    this.#left.set(room, slack);
+    return "kept";
   }
 
   /** Whoever asks what they missed must be listening already, or the answer is lost too. */
@@ -103,6 +185,15 @@ export class RedisStore implements RoomStore {
     });
     return ears;
   }
+}
+
+/** One change that does the same. A doc forgets the text that was deleted, and merging alone does not. */
+function compact(changes: Uint8Array[]): Uint8Array {
+  const doc = new Doc();
+  applyUpdate(doc, mergeUpdates(changes));
+  const state = encodeStateAsUpdate(doc);
+  doc.destroy();
+  return state;
 }
 
 const buffer = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

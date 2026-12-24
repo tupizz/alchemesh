@@ -252,6 +252,33 @@ describe("on one server", () => {
     assert.equal((await Visitor.enter(new Hub(store), key)).text, "still a seat\n");
   });
 
+  test("a room that cannot be deleted stays, and nobody is told that it went", async () => {
+    const { hub, key, store } = await room();
+    store.delete = async () => {
+      throw new Error("out of reach");
+    };
+    const ana = await Visitor.enter(hub, key);
+    ana.delete();
+    await settle();
+    assert.equal(ana.closed, null);
+    assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
+  });
+
+  test("people learn that their changes cannot be kept any more, instead of losing them later", async () => {
+    const store = new MemoryStore({ space: { toMake: 1_000, toWrite: 2_000 } });
+    const hub = new Hub(store);
+    const key = newKey();
+    await makeRoom(hub, key, "seat\n");
+    const ana = await Visitor.enter(hub, key);
+    ana.write(0, "x".repeat(3000));
+    const open = (await hub.open(await roomOf(key)))!;
+    await open.save();
+    assert.equal(ana.closed, Closed.NoSpace);
+    await hub.release(open);
+    await ana.drop();
+    assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
+  });
+
   test("a store that is out of reach says so instead of an empty room", async () => {
     const { hub, key, store } = await room();
     store.load = async () => {
@@ -320,8 +347,8 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       const ana = await Visitor.enter(one, key);
       const leo = await Visitor.enter(two, key);
       // The server of Ana never saves.
-      const dead = Promise.withResolvers<boolean>();
-      t.after(() => dead.resolve(true));
+      const dead = Promise.withResolvers<"kept">();
+      t.after(() => dead.resolve("kept"));
       pair.one.append = () => dead.promise;
       ana.write(0, "a ");
       await until(() => leo.text === "a seat\n", "the text of Ana");
@@ -330,6 +357,21 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       leo.write(0, "still ");
       await leo.drop(LEFT);
       assert.equal((await Visitor.enter(new Hub(pair.two), key)).text, "still a seat\n");
+    });
+
+    test("whoever can edit deletes the room for everyone, on every server", async (t) => {
+      const { one, two, key } = (await world(t)) ?? {};
+      if (!one || !two || !key) return;
+      const [ana, leo, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key), await Visitor.enter(two, await toView(key))];
+      eva.delete();
+      assert.equal(eva.closed, Closed.ReadOnly);
+      leo.write(0, "late ");
+      ana.delete();
+      await until(() => ana.closed !== null && leo.closed !== null, "both to be out");
+      assert.deepEqual([ana.closed, leo.closed], [Closed.Deleted, Closed.Deleted]);
+      await leave(ana, leo);
+      assert.equal((await Visitor.enter(one, key)).closed, Closed.Missing);
+      assert.equal((await Visitor.enter(two, key)).closed, Closed.Missing);
     });
 
     test("a person who is alone costs nothing while they look around", async (t) => {
@@ -349,7 +391,7 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
 
 betweenServers("on two servers with one memory", () => {
   const store = new MemoryStore();
-  const view = () => Object.assign(Object.create(null), Object.fromEntries((["create", "load", "append", "listen", "tell", "count"] as const).map((name) => [name, store[name].bind(store)]))) as RoomStore;
+  const view = () => Object.assign(Object.create(null), Object.fromEntries((["create", "load", "append", "delete", "listen", "tell", "count"] as const).map((name) => [name, store[name].bind(store)]))) as RoomStore;
   return { one: view(), two: view() };
 });
 
@@ -376,7 +418,7 @@ test("two servers that stop hearing each other end with the same text, whoever h
   const ears = new Map<string, { deaf: boolean; listener: Listener }>();
   const hubOf = (name: string) => {
     const store: RoomStore = Object.create(memory);
-    for (const method of ["create", "load", "append", "tell"] as const) store[method] = memory[method].bind(memory) as never;
+    for (const method of ["create", "load", "append", "delete", "tell"] as const) store[method] = memory[method].bind(memory) as never;
     store.listen = (room, listener) => {
       const ear = { deaf: false, listener };
       ears.set(name, ear);
@@ -462,6 +504,15 @@ describe("making a room", () => {
     const made = await Promise.all(Array.from({ length: 600 }, (_, i) => createRoom(from(i), store)));
     assert.ok(made.every(({ status }) => status === 200));
     assert.equal((await createRoom(from(600), store)).status, 429);
+  });
+
+  test("when the space for rooms is used up the answer says so, and what else to do", async () => {
+    const store = new MemoryStore({ space: { toMake: 3_000, toWrite: 5_000 } });
+    const script = "x".repeat(1000);
+    const statuses = [];
+    for (let i = 0; i < 3; i++) statuses.push(await createRoom(ask({ script }), store));
+    assert.deepEqual(statuses.map(({ status }) => status), [200, 200, 507]);
+    assert.match(((await statuses[2].json()) as { message: string }).message, /no space.*Copy link/);
   });
 
   test("a store that is out of reach is an answer, not a crash", async () => {
