@@ -2,6 +2,7 @@
  * The 3D view. It takes the parts of a scene and knows nothing about scripts, panels or React.
  */
 import {
+  AmbientLight,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -85,7 +86,7 @@ export class Viewer {
   #overlay = new ThreeScene();
   #materials = new Materials();
   #environment: Texture;
-  #sun = new DirectionalLight(0xffffff, 1.3);
+  #sun = new DirectionalLight(0xffffff, 0.6);
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -120,7 +121,10 @@ export class Viewer {
     pmrem.dispose();
     this.#scene.background = new Color("#3b3b3b");
     this.#scene.environment = this.#environment;
-    this.#scene.environmentIntensity = 0.95;
+    // A lit face has the colour of the script: together the lights add up to about one.
+    // The room alone would light the front three times as much as the right.
+    this.#scene.environmentIntensity = 0.4;
+    this.#scene.add(new AmbientLight(0xffffff, 0.35 * Math.PI));
     // The room is Y-up and the scene is Z-up.
     this.#scene.environmentRotation.set(Math.PI / 2, 0, 0);
     this.#sun.castShadow = true;
