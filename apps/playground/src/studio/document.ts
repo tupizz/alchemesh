@@ -144,7 +144,8 @@ export class ScriptDocument {
     this.view.dispatch({
       changes: { from, to: old.length - end, insert },
       annotations: turn.of(id),
-      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48, xMargin: 16 }) : [],
+      // Asking for the start of the line at the right edge scrolls all the way to the left.
+      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48, x: "end" }) : [],
     });
   }
 

@@ -93,3 +93,14 @@ test("the demo builds a scene and asks Anthropic for nothing", async ({ playgrou
   await expect(playground.partNames).toHaveText(["base", "collar", "pad", "plate", "post", "saddle"]);
   expect(claude.received).toHaveLength(0);
 });
+
+test("the start of the lines stays in sight after Claude writes a long one", async ({ playground, page, claude }) => {
+  const points = Array.from({ length: 40 }, (_, i) => `(${i}, ${i % 2 ? 9 : 5})`).join(", ");
+  const script = `units("mm")\nplate = box(80, 80, 2, z0=0)\nwave = extrude2d([(0, 0), ${points}, (39, 0)], 0, 4)\n  | move(0, 0, 10)\n`;
+  claude.willAnswer(write(script), say("A wave."));
+  await playground.ask("A wave");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A wave.");
+  await expect(playground.partNames).toHaveText(["plate", "wave"]);
+  expect(await page.locator(".cm-scroller").evaluate((element) => element.scrollLeft)).toBe(0);
+});
