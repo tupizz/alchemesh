@@ -2493,19 +2493,37 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn skip_expr_tokens(&mut self) {
-        let mut depth = 0usize;
-        while self.pos < self.toks.len() {
-            match &self.toks[self.pos].0 {
-                Tok::LParen | Tok::LBracket => depth += 1,
+    /// Moves past an operand that is not evaluated, up to the delimiter or the word that ends it.
+    fn skip_operand(&mut self, words: &[&str]) -> Result<(), String> {
+        self.skip_until(|t| match t {
+            Tok::Comma | Tok::Colon | Tok::Newline => true,
+            Tok::Ident(s) => words.contains(&s.as_str()),
+            _ => false,
+        })
+    }
+
+    /// Moves to the first token outside brackets for which `ends` is true, to the bracket that
+    /// closes the enclosing expression, or to the end of the script.
+    fn skip_until(&mut self, ends: impl Fn(&Tok) -> bool) -> Result<(), String> {
+        let mut open = Vec::new();
+        loop {
+            match self.peek() {
+                Tok::LParen | Tok::LBracket => open.push(self.pos),
                 Tok::RParen | Tok::RBracket => {
-                    if depth == 0 {
-                        break;
+                    if open.pop().is_none() {
+                        return Ok(());
                     }
-                    depth -= 1;
                 }
-                Tok::Comma | Tok::Colon | Tok::Newline | Tok::Eof if depth == 0 => break,
-                Tok::Ident(s) if depth == 0 && matches!(s.as_str(), "for" | "else") => break,
+                Tok::Eof => {
+                    return match open.last() {
+                        Some(&at) => {
+                            let (bracket, line) = &self.toks[at];
+                            Err(format!("line {line}: {} is never closed", bracket.describe()))
+                        }
+                        None => Ok(()),
+                    };
+                }
+                t if open.is_empty() && ends(t) => return Ok(()),
                 _ => {}
             }
             self.pos += 1;
@@ -2535,7 +2553,7 @@ impl<'a> Parser<'a> {
                         ));
                     }
                     self.pos = else_pos + 1;
-                    self.skip_expr_tokens();
+                    self.skip_operand(&["for", "else"])?;
                     Ok(then_res)
                 } else {
                     self.pos = else_pos + 1;
@@ -2553,7 +2571,7 @@ impl<'a> Parser<'a> {
         while matches!(self.peek(), Tok::Ident(s) if s == "or") {
             self.bump();
             if val_is_truthy(&lhs.0) {
-                self.skip_bool_rhs(false);
+                self.skip_operand(&["if", "else", "for"])?;
                 lhs = (Val::Bool(true), None, (None, None));
             } else {
                 let (rhs, _, _) = self.parse_and_certified()?;
@@ -2568,7 +2586,7 @@ impl<'a> Parser<'a> {
         while matches!(self.peek(), Tok::Ident(s) if s == "and") {
             self.bump();
             if !val_is_truthy(&lhs.0) {
-                self.skip_bool_rhs(true);
+                self.skip_operand(&["if", "else", "for", "or"])?;
                 lhs = (Val::Bool(false), None, (None, None));
             } else {
                 let (rhs, _, _) = self.parse_not_certified()?;
@@ -2576,31 +2594,6 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(lhs)
-    }
-
-    fn skip_bool_rhs(&mut self, stop_on_or: bool) {
-        let mut depth = 0usize;
-        while self.pos < self.toks.len() {
-            match &self.toks[self.pos].0 {
-                Tok::LParen | Tok::LBracket => depth += 1,
-                Tok::RParen | Tok::RBracket => {
-                    if depth == 0 {
-                        break;
-                    }
-                    depth -= 1;
-                }
-                Tok::Comma | Tok::Colon | Tok::Newline | Tok::Eof if depth == 0 => break,
-                Tok::Ident(s)
-                    if depth == 0
-                        && (matches!(s.as_str(), "if" | "else" | "for")
-                            || (stop_on_or && s == "or")) =>
-                {
-                    break;
-                }
-                _ => {}
-            }
-            self.pos += 1;
-        }
     }
 
     fn parse_not_certified(&mut self) -> Result<PipeVal, String> {
@@ -2956,15 +2949,7 @@ impl<'a> Parser<'a> {
                 // Check for inline lambda `(p, n) -> expr` or `(p) -> expr` (#167).
                 if let Some((params, after_arrow)) = self.try_peek_paren_lambda() {
                     self.pos = after_arrow;
-                    let body_start = self.pos;
-                    let body_end = self.scan_lambda_body_end();
-                    self.pos = body_end;
-                    return Ok(Val::Lambda(LambdaDef {
-                        params,
-                        toks: Arc::clone(&self.toks),
-                        body_start,
-                        body_end,
-                    }));
+                    return self.parse_lambda_body(params);
                 }
                 if matches!(self.peek(), Tok::RParen) {
                     self.bump();
@@ -3007,15 +2992,7 @@ impl<'a> Parser<'a> {
                 // Single-parameter inline lambda `p -> expr` (#167).
                 if matches!(self.peek(), Tok::Arrow) {
                     self.bump(); // '->'
-                    let body_start = self.pos;
-                    let body_end = self.scan_lambda_body_end();
-                    self.pos = body_end;
-                    return Ok(Val::Lambda(LambdaDef {
-                        params: vec![id],
-                        toks: Arc::clone(&self.toks),
-                        body_start,
-                        body_end,
-                    }));
+                    return self.parse_lambda_body(vec![id]);
                 }
                 if matches!(self.peek(), Tok::LParen) {
                     let is_bool = is_boolean_op(&id) || is_smooth_boolean_op(&id);
@@ -3326,7 +3303,7 @@ impl<'a> Parser<'a> {
         let starts_value = |t: &Tok| matches!(t, Tok::Ident(_) | Tok::Num(_) | Tok::Str(_));
         let ends_value = |t: &Tok| starts_value(t) || matches!(t, Tok::RParen | Tok::RBracket);
         self.pos = start;
-        self.skip_expr_tokens();
+        self.skip_operand(&["for", "else"])?;
         let body = &self.toks[start..for_pos];
         let after_value = body.windows(2).position(|w| {
             let call_on_value = matches!(w[1].0, Tok::LParen) && !matches!(w[0].0, Tok::Ident(_));
@@ -3520,30 +3497,16 @@ impl<'a> Parser<'a> {
         None
     }
 
-    /// Scan tokens of an inline lambda body until the enclosing call/list/pipe delimiter at depth 0.
-    fn scan_lambda_body_end(&self) -> usize {
-        let mut p = self.pos;
-        let mut depth = 0i32;
-        while let Some((tok, _)) = self.toks.get(p) {
-            match tok {
-                Tok::LParen | Tok::LBracket => {
-                    depth += 1;
-                    p += 1;
-                }
-                Tok::RParen | Tok::RBracket => {
-                    if depth == 0 {
-                        break;
-                    }
-                    depth -= 1;
-                    p += 1;
-                }
-                Tok::Comma | Tok::Pipe | Tok::Newline | Tok::Eof if depth == 0 => {
-                    break;
-                }
-                _ => p += 1,
-            }
-        }
-        p
+    /// Reads `params -> body` with the parser on the first token of the body.
+    fn parse_lambda_body(&mut self, params: Vec<String>) -> Result<Val, String> {
+        let body_start = self.pos;
+        self.skip_until(|t| matches!(t, Tok::Comma | Tok::Pipe | Tok::Newline))?;
+        Ok(Val::Lambda(LambdaDef {
+            params,
+            toks: Arc::clone(&self.toks),
+            body_start,
+            body_end: self.pos,
+        }))
     }
 
     fn resolve_callable(&self, val: &Val, ctx: &str) -> Result<LambdaDef, String> {
