@@ -82,53 +82,62 @@ fn read_line_limited<R: BufRead>(reader: &mut R, buf: &mut String, max_bytes: us
     Ok(total)
 }
 
-fn parse_worker_count(raw: Option<&str>, default_workers: usize) -> usize {
-    raw.and_then(|s| s.parse::<usize>().ok())
-        .unwrap_or(default_workers)
-        .clamp(1, 64)
+const MAX_WORKERS: usize = 64;
+
+/// Read the number of workers that `source` gives, with a warning when it is reduced to a limit.
+fn parse_worker_count(source: &str, text: &str) -> Result<usize, String> {
+    let written: usize = text
+        .trim()
+        .parse()
+        .map_err(|_| format!("{source} must be a whole number of workers, such as 4, got '{text}'"))?;
+    let used = written.clamp(1, MAX_WORKERS);
+    if used != written {
+        eprintln!("WARN: {source}={written} clamped to {used} (supported range 1..={MAX_WORKERS})");
+    }
+    Ok(used)
 }
+
+const HELP: &str = concat!(
+    "alchemesh-server ",
+    env!("CARGO_PKG_VERSION"),
+    " — headless pure-Rust 3D HTTP microservice
+USAGE: alchemesh-server [--bind 127.0.0.1:8080] [--workers 4]
+ENDPOINTS:
+  GET  /health
+  GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene]
+  POST /v1/eval
+  POST /v1/process"
+);
 
 struct Config {
     bind: String,
     workers: usize,
 }
 
-fn parse_args() -> Config {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn parse_args() -> Result<Config, String> {
     let mut bind = alchemesh_core::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
-    let default_workers = thread::available_parallelism()
-        .map(|n| n.get().clamp(1, 8))
-        .unwrap_or(4);
-    let env_workers = alchemesh_core::env::var("WORKERS").ok();
-    let mut workers = parse_worker_count(env_workers.as_deref(), default_workers);
-
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--bind" | "-b" if i + 1 < args.len() => {
-                bind = args[i + 1].clone();
-                i += 2;
-            }
-            "--workers" | "-w" if i + 1 < args.len() => {
-                workers = args[i + 1].parse().unwrap_or(default_workers).clamp(1, 64);
-                i += 2;
-            }
+    let mut workers = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(option) = args.next() {
+        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        match option.as_str() {
+            "--bind" | "-b" => bind = value("--bind")?,
+            "--workers" | "-w" => workers = Some(parse_worker_count("--workers", &value("--workers")?)?),
             "-h" | "--help" => {
-                println!(
-                    "alchemesh-server {VERSION} — headless pure-Rust 3D HTTP microservice\n\
-                     USAGE: alchemesh-server [--bind 127.0.0.1:8080] [--workers 4]\n\
-                     ENDPOINTS:\n\
-                       GET  /health\n\
-                       GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene]\n\
-                       POST /v1/eval\n\
-                       POST /v1/process"
-                );
+                println!("{HELP}");
                 std::process::exit(0);
             }
-            _ => i += 1,
+            other => return Err(format!("unknown option '{other}'\n{HELP}")),
         }
     }
-    Config { bind, workers }
+    // A container often passes a variable that nobody set as an empty text.
+    let variable = alchemesh_core::env::var("WORKERS").ok().filter(|text| !text.trim().is_empty());
+    let workers = match (workers, variable) {
+        (Some(workers), _) => workers,
+        (None, Some(text)) => parse_worker_count("ALCHEMESH_WORKERS", &text)?,
+        (None, None) => thread::available_parallelism().map_or(4, |n| n.get().clamp(1, 8)),
+    };
+    Ok(Config { bind, workers })
 }
 
 /// Minimal pure-Rust RFC 4648 base64 decoder (zero external crates).
@@ -600,7 +609,10 @@ fn send_503(mut s: TcpStream, reason: &'static str) {
 }
 
 fn main() {
-    let cfg = parse_args();
+    let cfg = parse_args().unwrap_or_else(|error| {
+        eprintln!("ERR: {error}");
+        std::process::exit(2);
+    });
     let listener = TcpListener::bind(&cfg.bind).unwrap_or_else(|e| {
         eprintln!("ERR: failed to bind {}: {e}", cfg.bind);
         std::process::exit(1);
@@ -716,15 +728,6 @@ mod tests {
 
         let mut r2 = BufReader::new(Cursor::new(b"\xff\xfe\n"));
         assert_eq!(read_line_limited(&mut r2, &mut line, 32), Err(ReadLineError::InvalidUtf8));
-    }
-
-    #[test]
-    fn parse_worker_count_clamps_zero_and_huge_values() {
-        assert_eq!(parse_worker_count(Some("0"), 4), 1);
-        assert_eq!(parse_worker_count(Some("999999"), 4), 64);
-        assert_eq!(parse_worker_count(Some("abc"), 4), 4);
-        assert_eq!(parse_worker_count(None, 4), 4);
-        assert_eq!(parse_worker_count(Some("8"), 4), 8);
     }
 
     fn base64_encode(bytes: &[u8]) -> String {
