@@ -6,15 +6,14 @@
 
 use super::{
     glb_to_gltf_bytes, read_3mf_parts, read_amf_parts, read_dae_parts, read_dxf_extruded,
-    read_fbx_parts, read_obj_parts_with_opts, read_off_bytes, read_ply_bytes, read_svg_extruded,
-    read_usda_parts, read_usdz_parts, read_vox_parts, read_wrl_parts, read_x3d_parts,
-    write_amf_bytes_with_unit, write_dae_bytes_with_unit, write_dxf_mesh_bytes,
-    write_dxf_section_bytes, write_off_bytes, write_ply_ascii_bytes, write_ply_bytes,
-    write_scene_amf_bytes_with_unit, write_scene_dae_bytes_with_unit,
-    write_scene_usda_bytes_with_unit, write_scene_usdz_bytes_with_unit, write_scene_wrl_bytes,
-    write_scene_x3d_bytes, write_stl_ascii_bytes, write_svg_section_bytes,
-    write_usda_bytes_with_unit, write_usdz_bytes_with_unit, write_vox_bytes, write_wrl_bytes,
-    write_x3d_bytes, NamedParts,
+    read_fbx_parts, read_obj_parts_with_opts, read_ply_bytes, read_svg_extruded, read_usda_parts,
+    read_usdz_parts, read_vox_parts, read_wrl_parts, read_x3d_parts, write_amf_bytes_with_unit,
+    write_dae_bytes_with_unit, write_dxf_mesh_bytes, write_dxf_section_bytes,
+    write_ply_ascii_bytes, write_ply_bytes, write_scene_amf_bytes_with_unit,
+    write_scene_dae_bytes_with_unit, write_scene_usda_bytes_with_unit,
+    write_scene_usdz_bytes_with_unit, write_scene_wrl_bytes, write_scene_x3d_bytes,
+    write_stl_ascii_bytes, write_svg_section_bytes, write_usda_bytes_with_unit,
+    write_usdz_bytes_with_unit, write_vox_bytes, write_wrl_bytes, write_x3d_bytes, NamedParts,
 };
 use crate::convert::{ConvertOptions, Encoding};
 use crate::export::{
@@ -208,7 +207,7 @@ format_table! {
     #[serde(rename = "3mf")]
     ThreeMf = THREE_MF,
     Ply = PLY,
-    Off = OFF,
+    Off = super::off::PLUGIN,
     Usda = USDA,
     Usdz = USDZ,
     Dae = DAE,
@@ -471,14 +470,6 @@ const PLY: FormatPlugin = FormatPlugin {
             Encoding::Auto | Encoding::Binary => write_ply_bytes(mesh),
         })
     }),
-    ..NOTHING
-};
-
-const OFF: FormatPlugin = FormatPlugin {
-    names: &["off"],
-    read: Some(|input| Ok(Loaded::one(input, read_off_bytes(input.bytes)?))),
-    write_part: Some(|input| write_off_bytes(input.mesh)),
-    write_scene: Some(|input| write_merged(&input.turned(), write_off_bytes)),
     ..NOTHING
 };
 
