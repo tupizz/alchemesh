@@ -221,7 +221,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
-Alchemesh-Pipe allows 512 items per `range()`, 8,192 comprehension steps and 2,048 macro calls per evaluation. The default statement limit is 4,096 (1,024 on the server). Macro calls can nest 16 deep. The parser allows 128 levels, or about 63 nested brackets or calls.
+Alchemesh-Pipe allows 2,048 items per `range()` or list in a comprehension, 32,768 comprehension steps and 8,192 macro calls per evaluation. The default statement limit is 4,096 (1,024 on the server). Macro calls can nest 16 deep. The parser allows 128 levels, or about 63 nested brackets or calls.
 
 A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 512 placed tools per call. For example, split a two-tool cut into calls with at most 256 placements each.
 

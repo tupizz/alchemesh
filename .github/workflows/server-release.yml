@@ -60,14 +60,14 @@ jobs:
           install -m 0755 "$out/alchemesh" "$deb_root/usr/bin/alchemesh"
           install -m 0755 "$out/alchemesh-mcp" "$deb_root/usr/bin/alchemesh-mcp"
           cat > "$deb_root/DEBIAN/control" <<EOF
-Package: alchemesh
-Version: ${pkg_ver}
-Section: graphics
-Priority: optional
-Architecture: ${{ matrix.deb_arch }}
-Maintainer: Alchemesh Maintainers <https://github.com/tupizz/alchemesh>
-Description: Pure-Rust headless 3D polyhedral modeling engine and MCP server
-EOF
+          Package: alchemesh
+          Version: ${pkg_ver}
+          Section: graphics
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: Alchemesh Maintainers <https://github.com/tupizz/alchemesh>
+          Description: Pure-Rust headless 3D polyhedral modeling engine and MCP server
+          EOF
           dpkg-deb --build "$deb_root" "alchemesh_${pkg_ver}_${{ matrix.deb_arch }}.deb"
 
           sha256sum alchemesh-*.tar.gz alchemesh-sandbox-*.zip alchemesh_*.deb > "alchemesh-linux-${{ matrix.arch }}-musl.sha256"

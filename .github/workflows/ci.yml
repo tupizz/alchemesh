@@ -14,6 +14,8 @@ jobs:
   rust-tests:
     name: Rust tests
     runs-on: ubuntu-latest
+    # Only a hang reaches this. The tests themselves have no time limits.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -24,8 +26,7 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Run Rust workspace test suite
         run: >
-          cargo test --locked --profile ci
-          -p alchemesh-core -p alchemesh-lang -p alchemesh-cli -p alchemesh-mcp -p alchemesh-server -p alchemesh-print -p alchemesh-cad -p alchemesh-verify -p alchemesh-edit
+          cargo test --locked --profile ci --workspace --no-fail-fast
           -- --skip test_10000_fuzzed_modeling_operations_zero_crashes_zero_nans
 
   wasm-npm-smoke:
@@ -46,6 +47,18 @@ jobs:
         run: npm run build:wasm && npm test
       - name: Check WASM size budget
         run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm
+
+  workflow-files:
+    name: Workflow files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # GitHub skips a workflow that it cannot parse, and says nothing until the day it is needed.
+      - name: Check that every workflow parses
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          # The syntax and the schema only: findings inside shell scripts are a separate subject.
+          args: -color -shellcheck= -pyflakes=
 
   local-path-guard:
     name: Local path guard

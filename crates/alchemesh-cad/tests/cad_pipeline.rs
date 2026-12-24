@@ -311,7 +311,19 @@ fn mcp_jsonrpc_lists_tools_and_executes_cad_calls() {
     let tools = list_resp["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 6);
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    for expected in [
+        "cad_inspect_step",
+        "cad_import_step",
+        "cad_cnc_check",
+        "cad_iso_fit",
+        "cad_params",
+        "cad_probe",
+        "cad_solve_sketch",
+        "cad_resolve_workplane",
+    ] {
+        assert!(names.contains(&expected), "{expected} is not listed: {names:?}");
+    }
 
     let fit_req = json!({
         "jsonrpc": "2.0",

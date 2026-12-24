@@ -142,7 +142,6 @@ assert a == 512
 assert b == -4
 assert c == 0.25
 label = text3d("Café! 100% (ß/æ/œ)", height=1.0, depth=0.2)
-arr = box(0.2, 0.2, 0.2) | array(300, (1, 0, 0), union=false) | move(0, 10, 0)
 sm = box(1, 1, 1, at=(0, 20, 0)) | smooth(999)
 dc = sphere(1, at=(0, 30, 0)) | decimate(faces=1)
 units("mm")
@@ -150,10 +149,6 @@ units("mm")
     )
     .expect("eval #760/#761 features");
     assert!(obs.parts["label"].watertight);
-    assert!(obs
-        .warnings
-        .iter()
-        .any(|w| w.contains("array: count=300 clamped to 256")));
     assert!(obs
         .warnings
         .iter()
@@ -172,4 +167,35 @@ units("mm")
     let err = eval_script(&mut s_cjk, Dialect::Pipe, "p = text3d(\"A你\", height=1, depth=0.2)")
         .unwrap_err();
     assert!(err.contains("unsupported character") && err.contains("transliterate"));
+}
+
+#[test]
+fn array_and_radial_refuse_more_copies_than_the_limit_and_name_inst() {
+    for op in [
+        "array(300, (2, 0, 0))",
+        "array(300, (2, 0, 0), union=false)",
+        "radial(300, r=200)",
+        "radial(300, r=200, union=false)",
+    ] {
+        let mut s = Scene::new();
+        eval_script(&mut s, Dialect::Pipe, "keep = box(1, 1, 1)").expect("valid script");
+        let err = eval_script(&mut s, Dialect::Pipe, &format!("a = 1\np = box(1, 1, 1) | {op}"))
+            .expect_err(op);
+        assert!(err.contains("line 2") && err.contains("300 exceeds limit (256)"), "{op}: {err}");
+        assert!(err.contains("inst(proto, at=[...]"), "{op}: {err}");
+        assert_eq!(s.part_names(), ["keep"], "{op} left something behind");
+    }
+
+    // The limit itself is allowed, and inst() goes past it.
+    let mut s = Scene::new();
+    eval_script(
+        &mut s,
+        Dialect::Pipe,
+        "row = box(1, 1, 1) | array(256, (2, 0, 0), union=false)\n\
+         _peg = box(1, 1, 1)\n\
+         pegs = inst(_peg, at=[(2 * i, 5, 0) for i in range(300)])",
+    )
+    .expect("256 copies and 300 instances are allowed");
+    assert_eq!(s.get_invariants("row").expect("row exists").components, 256);
+    assert_eq!(s.total_instance_count(), 300);
 }

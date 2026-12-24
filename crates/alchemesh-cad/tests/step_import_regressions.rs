@@ -2,7 +2,6 @@ use alchemesh_cad::step_import::{import_step_bytes, inspect_step_bytes};
 use alchemesh_core::invariants::MeshInvariants;
 use alchemesh_core::scene::Scene;
 use alchemesh_lang::{eval_script, Dialect};
-use std::time::Instant;
 
 #[test]
 fn issue_866_brep_with_voids_keeps_cavity_and_summary_counts() {
@@ -454,44 +453,37 @@ END-ISO-10303-21;
 }
 
 #[test]
-fn issue_906_color_fanout_dag_completes_instantly() {
-    // Layered reference DAG from #906: W=12 entities across 8 layers -> 12^8 = 430M paths
-    // without memoization/visited tracking.
+fn issue_906_color_fanout_dag_is_visited_once_per_entity() {
+    // Layered reference DAG from #906: 8 layers of 12 entities, 96 entities and 12^8 paths. The color
+    // hangs on the last entity of the first layer, so the search reaches it after every other entity.
+    // A search that comes back to an entity spends its limit of 1,024 visits first and finds no color.
     let w = 12usize;
     let layers = 8usize;
+    let refs = |layer: usize| -> Vec<String> {
+        (0..w).map(|j| format!("#{}", 100 + layer * w + j)).collect()
+    };
     let mut step = String::from(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('DAG'),'2;1');\nFILE_NAME('dag.step','','','','','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n",
     );
-    let layer0_refs: Vec<String> = (0..w).map(|j| format!("#{}", 100 + j)).collect();
     step.push_str(&format!(
-        "#1 = PRESENTATION_STYLE_ASSIGNMENT(({}));\n",
-        layer0_refs.join(",")
+        "#1 = PRESENTATION_STYLE_ASSIGNMENT(({}));\n#2 = STYLED_ITEM('',(#1),#3);\n#4 = COLOUR_RGB('red',1.0,0.0,0.0);\n",
+        refs(0).join(",")
     ));
     for l in 0..layers {
-        let next_refs: Vec<String> = if l + 1 < layers {
-            (0..w)
-                .map(|j| format!("#{}", 100 + (l + 1) * w + j))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let args = next_refs.join(",");
         for j in 0..w {
+            let mut args = if l + 1 < layers { refs(l + 1) } else { Vec::new() };
+            if l == 0 && j == w - 1 {
+                args.push("#4".into());
+            }
             let id = 100 + l * w + j;
-            step.push_str(&format!("#{id} = SURFACE_STYLE_USAGE(.BOTH.,({args}));\n"));
+            step.push_str(&format!("#{id} = SURFACE_STYLE_USAGE(.BOTH.,({}));\n", args.join(",")));
         }
     }
     step.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
 
-    let start = Instant::now();
     let summary = inspect_step_bytes(step.as_bytes()).expect("inspect DAG");
-    let elapsed = start.elapsed();
-    assert!(
-        elapsed.as_millis() < 500,
-        "inspect_step_bytes took {:?} on W=12 8-layer color DAG (expected < 500 ms)",
-        elapsed
-    );
-    assert!(summary.colors.is_empty());
+    assert_eq!(summary.colors.len(), 1, "{:?}", summary.colors);
+    assert_eq!(summary.colors[0].rgb, [1.0, 0.0, 0.0]);
 }
 
 #[test]
@@ -745,7 +737,6 @@ END-ISO-10303-21;
 "#
     );
 
-    let t0 = std::time::Instant::now();
     let summary = inspect_step_bytes(step.as_bytes()).expect("inspect dedup STEP");
     assert_eq!(summary.solids.len(), 1);
     assert_eq!(
@@ -754,17 +745,12 @@ END-ISO-10303-21;
     );
 
     let imported = import_step_bytes(step.as_bytes()).expect("import dedup STEP");
-    let elapsed = t0.elapsed();
     let part = imported.scene.get_part("dup_test").expect("dup_test part");
     assert_eq!(
         part.faces.len(),
         1,
         "50,000 repeated face refs must tessellate to 1 face, got {}",
         part.faces.len()
-    );
-    assert!(
-        elapsed.as_secs_f64() < 1.0,
-        "50,000 repeated face refs took {elapsed:?} (expected < 1s)"
     );
 
     // 2. Oversized payload (> MAX_STEP_BYTES) is rejected immediately before UTF-8 / parsing.

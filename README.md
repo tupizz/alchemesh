@@ -433,10 +433,7 @@ Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 
 The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
 
-Known problems in this release:
-
-- 11 tests fail, and the same 11 fail on Sculta `88c2e18c`. They expect older limits, messages or tool counts.
-- The static Linux x86_64 `alchemesh` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
+Known problem in this release: the static Linux x86_64 `alchemesh` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
 
 ---
 

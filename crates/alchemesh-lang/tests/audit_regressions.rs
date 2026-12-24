@@ -10,7 +10,6 @@ use alchemesh_core::spatial::clearance;
 use alchemesh_core::uv::unwrap_lscm;
 use alchemesh_core::{Material, Scene, Unit};
 use alchemesh_lang::{eval_script, Dialect};
-use std::time::Instant;
 
 fn make_glb(json_str: &str, bin: &[u8]) -> Vec<u8> {
     let mut jb = json_str.as_bytes().to_vec();
@@ -80,15 +79,12 @@ fn uv_unwrap_terminates_for_over_400_charts_and_nan_margin() {
 }
 
 #[test]
-fn glb_cyclic_and_diamond_dag_return_err_quickly() {
+fn glb_with_a_node_cycle_is_rejected() {
     let cyclic = make_glb(
         r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"children":[0,0]}],"meshes":[],"accessors":[],"bufferViews":[]}"#,
         &[],
     );
-    let t0 = Instant::now();
-    let res = read_glb_bytes(&cyclic);
-    assert!(res.is_err(), "cyclic GLB must be rejected");
-    assert!(t0.elapsed().as_secs_f64() < 2.0);
+    assert!(read_glb_bytes(&cyclic).is_err(), "cyclic GLB must be rejected");
 }
 
 #[test]
@@ -136,13 +132,13 @@ fn remesh_voxel_handles_huge_and_infinite_voxel_size() {
 }
 
 #[test]
-fn lexer_handles_many_newlines_in_linear_time() {
-    let mut src = "\n".repeat(40_000);
+fn lexer_handles_a_million_newlines() {
+    // Work that grows with the square of the input would take many minutes here instead of milliseconds.
+    let mut src = "\n".repeat(1_000_000);
     src.push_str("p = box(1, 1, 1)\n");
     let mut s = Scene::new();
-    let t0 = Instant::now();
-    eval_script(&mut s, Dialect::Pipe, &src).expect("linear-time lexing");
-    assert!(t0.elapsed().as_secs_f64() < 2.0);
+    eval_script(&mut s, Dialect::Pipe, &src).expect("valid script");
+    assert!(s.get_part("p").is_ok());
 }
 
 #[test]

@@ -1,4 +1,4 @@
-use alchemesh_core::boolean::has_overlapping_components;
+use alchemesh_core::boolean::{check_overlapping_components, has_overlapping_components, OverlapCheck};
 use alchemesh_core::export::{write_glb_bytes, write_scene_glb_bytes};
 use alchemesh_core::import::read_glb_bytes;
 use alchemesh_core::math::Vec3;
@@ -7,7 +7,6 @@ use alchemesh_core::primitives::{make_box, make_cylinder};
 use alchemesh_core::render::{render_blueprint_svg_string, render_quad_png_bytes, render_view_png_bytes};
 use alchemesh_core::uv::unwrap_lscm;
 use std::sync::Arc;
-use std::time::Instant;
 
 fn parse_glb(bytes: &[u8]) -> (serde_json::Value, &[u8]) {
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().expect("4-byte json len")) as usize;
@@ -232,7 +231,7 @@ fn test_renderer_per_view_tight_framing_on_elongated_prop() {
 }
 
 #[test]
-fn test_sweep_and_prune_many_disjoint_shells_fast_and_accurate() {
+fn test_sweep_and_prune_many_disjoint_shells_is_accurate() {
     // 10 x 10 x 10 = 1,000 disjoint shells verified via sweep-and-prune broadphase.
     let mut grid = PolyMesh::new();
     let unit = make_box(0.5, 0.5, 0.5, 1);
@@ -245,15 +244,8 @@ fn test_sweep_and_prune_many_disjoint_shells_fast_and_accurate() {
             }
         }
     }
-    let t0 = Instant::now();
-    let ov = has_overlapping_components(&grid);
-    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    assert!(!ov, "disjoint 1,000-shell grid must not report overlap");
-    let max_ms = if cfg!(debug_assertions) { 2000.0 } else { 250.0 };
-    assert!(
-        elapsed_ms < max_ms,
-        "1,000-shell overlap check took too long: {elapsed_ms:.2} ms (limit {max_ms:.0} ms)"
-    );
+    // Clear, and not Unverified: the check finished inside its work budget.
+    assert_eq!(check_overlapping_components(&grid), OverlapCheck::Clear);
 
     // Inject one overlapping shell into the grid -> must return true
     let mut collider = make_box(0.6, 0.6, 0.6, 2);

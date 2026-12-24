@@ -564,8 +564,8 @@ impl Val {
     }
 }
 
-const MAX_PARSE_DEPTH: usize = 128;
-const MAX_BATCH_POINTS: usize = 512;
+const MAX_PARSE_DEPTH: usize = limit!(parse_depth);
+const MAX_BATCH_POINTS: usize = limit!(batch);
 
 /// Every item of a non-empty list as a mesh (a list piped or passed where a mesh is expected).
 fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
@@ -590,10 +590,18 @@ fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
 }
 // Keep repeated string joins bounded across loops and macro calls in one evaluation.
 const MAX_JOIN_BYTES: usize = 16 * 1024 * 1024;
-const MAX_COMP_ITERS: usize = 2048;
-const MAX_TOTAL_COMP_STEPS: usize = 32_768;
-const MAX_MACRO_DEPTH: usize = 16;
-const MAX_MACRO_CALLS: usize = 8192;
+const MAX_COMP_ITERS: usize = limit!(range);
+const MAX_TOTAL_COMP_STEPS: usize = limit!(comp_steps);
+const MAX_MACRO_DEPTH: usize = limit!(macro_depth);
+const MAX_MACRO_CALLS: usize = limit!(macro_calls);
+/// The limits text states these as plain words. Change the text in `lib.rs` when this stops compiling.
+const _: () = {
+    assert!(MAX_PARSE_DEPTH / 2 - 1 == 63);
+    assert!(MAX_JOIN_BYTES == 16 * 1024 * 1024);
+    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_FACES == 200_000);
+    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_BYTES == 32 * 1024 * 1024);
+    assert!(alchemesh_core::primitives::MAX_ICOSPHERE_SUBDIV == 5);
+};
 const MAX_LAMBDA_EVALS: usize = 262_144;
 
 /// Count-like arguments must be whole non-negative integers.
@@ -1213,8 +1221,8 @@ const PIPE_OP_NAMES: &[&str] = &[
 const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
 ];
-const RENDER_SCENE_HINT: &str = " (frame a preview with the native CLI `alchemesh render --camera frame.json --out preview.png scene.alchemesh`. \
-     Add lights in a renderer such as Jolteon)";
+const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y,z)) or camera(eye=(x,y,z), target=(x,y,z)) on its own line; \
+     the .glb of the scene carries them. To frame a preview, use `alchemesh render --camera frame.json --out preview.png scene.alchemesh`)";
 
 /// " — did you mean 'x'?" for the closest known name, plus the full list of accepted names.
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
@@ -3294,9 +3302,52 @@ impl<'a> Parser<'a> {
 
         let mut out = Vec::new();
         let eval_res = eval_clauses(self, &clauses, 0, body_start, for_pos, &ctx, &mut out);
+        if eval_res.is_ok() && out.is_empty() {
+            self.check_unevaluated_body(body_start, for_pos)?;
+        }
         self.pos = after_bracket;
         eval_res?;
         Ok(Val::List(out))
+    }
+
+    /// Parsing and evaluating are one step here, so the body of a comprehension over an empty
+    /// list is never parsed. Refuse only what would fail for every item: a token after the end of
+    /// the expression, two values with no operator between them, and an expression that stops at an
+    /// operator. The tokens show that only when the evaluator reads each of them. A lambda and the
+    /// words below can make it skip code, so a body that has one is accepted without a check.
+    fn check_unevaluated_body(&mut self, start: usize, for_pos: usize) -> Result<(), String> {
+        let may_skip_code = |t: &Tok| {
+            matches!(t, Tok::Arrow)
+                || matches!(t, Tok::Ident(s) if matches!(s.as_str(), "if" | "else" | "and" | "or" | "not" | "for"))
+        };
+        if self.toks[start..for_pos].iter().any(|(t, _)| may_skip_code(t)) {
+            return Ok(());
+        }
+        let starts_value = |t: &Tok| matches!(t, Tok::Ident(_) | Tok::Num(_) | Tok::Str(_));
+        let ends_value = |t: &Tok| starts_value(t) || matches!(t, Tok::RParen | Tok::RBracket);
+        self.pos = start;
+        self.skip_expr_tokens();
+        let body = &self.toks[start..for_pos];
+        let after_value = body.windows(2).position(|w| {
+            let call_on_value = matches!(w[1].0, Tok::LParen) && !matches!(w[0].0, Tok::Ident(_));
+            ends_value(&w[0].0) && (starts_value(&w[1].0) || call_on_value)
+        });
+        let stray = after_value.map_or(self.pos, |i| self.pos.min(start + i + 1));
+        if stray < for_pos {
+            let (tok, line) = &self.toks[stray];
+            return Err(format!(
+                "line {line}: unexpected {} before 'for' in list comprehension",
+                tok.describe()
+            ));
+        }
+        let (last, line) = &self.toks[for_pos - 1];
+        if !ends_value(last) {
+            return Err(format!(
+                "line {line}: expected a value after {} in list comprehension",
+                last.describe()
+            ));
+        }
+        Ok(())
     }
 
     /// Loop targets after `for`: `x`, `x, z`, `(x, z)`, `(x, z,)` or `(x,)`.
@@ -7087,14 +7138,9 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                if cnt > 256 {
-                    self.scene.push_warning(format!(
-                        "array: count={cnt} clamped to 256 (supported range 1..=256)"
-                    ));
-                }
                 alchemesh_core::ops::array_linear_bounded(
                     &mesh,
-                    cnt.min(256),
+                    cnt,
                     step,
                     u,
                     self.scene.max_faces_per_part,
@@ -7126,14 +7172,9 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                if cnt > 256 {
-                    self.scene.push_warning(format!(
-                        "radial: count={cnt} clamped to 256 (supported range 1..=256)"
-                    ));
-                }
                 alchemesh_core::ops::array_radial_ex_bounded(
                     &mesh,
-                    cnt.min(256),
+                    cnt,
                     radius,
                     axis,
                     u,
