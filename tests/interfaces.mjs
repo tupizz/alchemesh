@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+/**
+ * The same requests through every interface. Each one must give the answer that the row expects.
+ *
+ * node tests/interfaces.mjs             the npm package and its two programs
+ * node tests/interfaces.mjs target/ci   also the native programs in that folder
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadAlchemesh } from "../lib/index.mjs";
+
+const REPO = fileURLToPath(new URL("..", import.meta.url));
+const NODE = process.execPath;
+const NATIVE = process.argv[2] && resolve(process.argv[2]);
+
+/** A new interface is one line here: its name and how to talk to it. */
+const INTERFACES = {
+  "npm package": inProcess,
+  "npm alchemesh": commandLine(NODE, join(REPO, "bin/alchemesh.mjs")),
+  "npm alchemesh-mcp": mcp(NODE, join(REPO, "bin/alchemesh-mcp.mjs")),
+  ...(NATIVE && {
+    alchemesh: commandLine(join(NATIVE, "alchemesh")),
+    "alchemesh-mcp": mcp(join(NATIVE, "alchemesh-mcp")),
+    "alchemesh-server": http(join(NATIVE, "alchemesh-server")),
+  }),
+};
+
+const THREE_PARTS = 'units("mm")\nbase = box(4, 3, 2)\npin = box(1, 1, 6)\nlid_7 = box(2, 2, 1)\n';
+const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
+const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
+
+/**
+ * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
+ * expect:  { volumes } or { refusal }, then
+ *          inFile    the parts whose name is in the file that was written
+ *          leftOut   how many parts the answer says it left out
+ */
+const REQUESTS = {
+  "a box has the volume of its sides": {
+    request: { code: "p = box(1, 2, 3)" },
+    expect: { volumes: { p: 6 } },
+  },
+  "a misspelt name is refused with a suggestion": {
+    request: { code: "p = bxo(1, 2, 3)", out: "a.stl" },
+    expect: { refusal: "did you mean 'box'" },
+  },
+  "strict refuses an open surface": {
+    request: { code: OPEN_SHEET, out: "a.stl" },
+    expect: { refusal: "invariant violation on 'p'" },
+  },
+  "without strict an open surface is kept": {
+    request: { code: OPEN_SHEET, strict: false },
+    expect: { volumes: { p: 0 } },
+  },
+  "strict refuses a Boolean that moved its tool": {
+    request: { code: "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))", out: "a.stl" },
+    expect: { refusal: "ALCHEMESH_BOOLEAN_APPROXIMATE" },
+  },
+  "a file is read from beside the script": {
+    request: { code: 'm = load("cube.obj")', files: { "cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "an unknown format is refused with the list": {
+    request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
+    expect: { refusal: "supported: .glb" },
+  },
+};
+
+function summary({ text = "", error, file, leftOut }, partNames) {
+  const volumes = {};
+  for (const [, name, volume] of text.matchAll(/^- (\S+): .* vol=(\S+)/gm)) volumes[name] = Number(volume);
+  return { volumes, error, inFile: partNames.filter((name) => file?.includes(name)), leftOut };
+}
+
+function run(command, args, { cwd, input = "", env = {} }) {
+  return new Promise((done, fail) => {
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ALCHEMESH|SCULTA)_/.test(k)));
+    const child = spawn(command, args, { cwd, env: { ...clean, ...env } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.stdin.on("error", () => {}); // a program that refuses its options does not read the input
+    child.on("error", fail);
+    child.on("close", (status) => done({ status, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+/** How many names a note such as `(omitted: a, b)` lists. */
+const omitted = (note) => /omitted: ([^)\]]*)/.exec(note)?.[1].split(", ").length ?? 0;
+const written = (cwd, out) => (out && existsSync(join(cwd, out)) ? readFileSync(join(cwd, out)) : undefined);
+
+function commandLine(command, ...first) {
+  return async ({ code, strict, scene, out }, cwd) => {
+    const args = [...first, "eval", "-", "--json", strict ? "--strict" : "--no-strict"];
+    if (scene) args.push("--scene");
+    if (out) args.push("--out", out);
+    const { stdout, stderr } = await run(command, args, { cwd, input: code });
+    const { text, error } = JSON.parse(stdout);
+    return { text, error, file: written(cwd, out), leftOut: omitted(stderr) };
+  };
+}
+
+function mcp(command, ...first) {
+  return async ({ code, strict, scene, out }, cwd) => {
+    const params = { name: "eval", arguments: { code, strict, scene, ...(out && { out: [out] }) } };
+    const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }) + "\n";
+    const { stdout } = await run(command, first, { cwd, input });
+    const { content, isError } = JSON.parse(stdout).result;
+    const { text } = content[0];
+    return { text, error: isError ? text : undefined, file: written(cwd, out), leftOut: omitted(text) };
+  };
+}
+
+async function inProcess({ code, strict, scene, out, files }) {
+  const session = (await loadAlchemesh()).createSession();
+  try {
+    for (const [name, content] of Object.entries(files)) session.insertAsset(name, Buffer.from(content));
+    const { text } = session.eval(code, { strict });
+    if (!out) return { text, leftOut: 0 };
+    const format = extname(out).slice(1);
+    const file = Buffer.from(scene ? session.exportSceneBytes(format) : session.exportBytes(format));
+    return { text, file, leftOut: scene ? 0 : session.syncStatus().omitted_count };
+  } catch (e) {
+    return { error: e.message };
+  } finally {
+    session.free();
+  }
+}
+
+function http(command) {
+  let address;
+  const start = async () => {
+    const port = await new Promise((done) => {
+      const probe = createServer().listen(0, "127.0.0.1", () => {
+        const { port } = probe.address();
+        probe.close(() => done(port));
+      });
+    });
+    const server = spawn(command, ["--bind", `127.0.0.1:${port}`], { stdio: "ignore" });
+    server.unref(); // the test ends when its last request does
+    process.on("exit", () => server.kill());
+    for (let i = 0; i < 200; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${port}`;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("alchemesh-server did not start");
+  };
+  return async ({ code, strict, scene, out, files }) => {
+    address ??= start();
+    const url = `${await address}/v1/eval`;
+    const assets = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
+    const post = (format) =>
+      fetch(url, { method: "POST", body: JSON.stringify({ code, strict, assets, format, ...(scene && { scene }) }) });
+    const { text, error } = await (await post("json")).json();
+    if (error || !out) return { text, error, leftOut: 0 };
+    const answer = await post(extname(out).slice(1));
+    const body = Buffer.from(await answer.arrayBuffer());
+    if (!answer.ok) return { error: JSON.parse(body).error };
+    return { text, file: body, leftOut: Number(answer.headers.get("x-alchemesh-omitted-parts")) };
+  };
+}
+
+let failures = 0;
+async function check(name, who, test) {
+  const cwd = mkdtempSync(join(tmpdir(), "alchemesh-interfaces-"));
+  try {
+    await test(cwd);
+  } catch (e) {
+    failures++;
+    console.error(`FAIL ${who}: ${name}\n     ${e.message.replaceAll("\n", "\n     ")}`);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
+  const full = { strict: true, scene: false, files: {}, ...request };
+  const partNames = [...full.code.matchAll(/^(\w+) = /gm)].map((m) => m[1]);
+  await Promise.all(
+    Object.entries(INTERFACES).map(([who, ask]) =>
+      check(name, who, async (cwd) => {
+        for (const [file, content] of Object.entries(full.files)) writeFileSync(join(cwd, file), content);
+        const answer = await ask(full, cwd);
+        const got = summary(answer, partNames);
+        if (expect.refusal) {
+          assert.ok(got.error?.includes(expect.refusal), `expected a refusal with "${expect.refusal}", got: ${got.error ?? answer.text}`);
+          assert.equal(answer.file, undefined, "a refused request writes no file");
+        } else {
+          assert.equal(got.error, undefined);
+          assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...expect });
+        }
+      })
+    )
+  );
+}
+
+if (failures > 0) {
+  console.error(`${failures} answers differ`);
+  process.exit(1);
+}
+console.log(`OK ${Object.keys(REQUESTS).length} requests agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

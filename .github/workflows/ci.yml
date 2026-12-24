@@ -28,6 +28,11 @@ jobs:
         run: >
           cargo test --locked --profile ci --workspace --no-fail-fast
           -- --skip test_10000_fuzzed_modeling_operations_zero_crashes_zero_nans
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the answers of every interface
+        run: node tests/interfaces.mjs target/ci
 
   wasm-npm-smoke:
     name: WASM & npm smoke
