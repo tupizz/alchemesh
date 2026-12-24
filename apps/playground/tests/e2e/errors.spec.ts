@@ -32,8 +32,8 @@ test("Claude is asked again when its tool call is not JSON", async ({ playground
 });
 
 for (const { name, answer, words, action } of [
-  { name: "a wrong key", answer: { status: 401, type: "authentication_error", message: "invalid x-api-key" }, words: "did not accept this key", action: "Change key" },
-  { name: "a key without credit", answer: { status: 402, type: "billing_error", message: "no credit" }, words: "no credit left", action: "Change key" },
+  { name: "a wrong key", answer: { status: 401, type: "authentication_error", message: "invalid x-api-key" }, words: "did not accept this key", action: "Anthropic API key" },
+  { name: "a key without credit", answer: { status: 402, type: "billing_error", message: "no credit" }, words: "no credit left", action: "Anthropic API key" },
   { name: "a rate limit", answer: { status: 429, type: "rate_limit_error", message: "slow down", headers: { "retry-after": "30" } }, words: "Try again in 30 seconds", action: "Try again" },
   { name: "an overload", answer: { status: 529, type: "overloaded_error", message: "Overloaded" }, words: "overloaded", action: "Try again" },
 ]) {
@@ -43,12 +43,12 @@ for (const { name, answer, words, action } of [
     await playground.giveKey("sk-ant-first");
     await expect(playground.conversation.getByRole("alert")).toContainText(words);
 
-    await page.getByRole("button", { name: action }).click();
-    if (action === "Change key") await playground.giveKey("sk-ant-second");
+    if (action === "Try again") await page.getByRole("button", { name: action }).click();
+    else await playground.giveKey("sk-ant-second");
 
     await expect(playground.conversation).toContainText("Here I am.");
     const [, second] = claude.received;
-    expect(second.key).toBe(action === "Change key" ? "sk-ant-second" : "sk-ant-first");
+    expect(second.key).toBe(action === "Try again" ? "sk-ant-first" : "sk-ant-second");
     expect(second.body.messages).toHaveLength(1);
   });
 }

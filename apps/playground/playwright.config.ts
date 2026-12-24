@@ -1,6 +1,21 @@
 import { defineConfig } from "@playwright/test";
 
 const PORT = 4174;
+/** The same page with the free trial on. */
+export const TRIAL_PORT = 4175;
+const SERVICES_PORT = 4176;
+
+const TRIAL = {
+  NEXT_PUBLIC_FREE_TRIAL: "on",
+  FREE_TRIAL_PER_PERSON: "3",
+  VERCEL_OIDC_TOKEN: "site-token",
+  KV_REST_API_URL: `http://127.0.0.1:${SERVICES_PORT}/store`,
+  KV_REST_API_TOKEN: "store-token",
+  AI_GATEWAY_URL: `http://127.0.0.1:${SERVICES_PORT}/gateway`,
+};
+
+// Never an old server: it would serve the page of an earlier build.
+const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
 /** Runs against the production build, because the security policy only exists there. */
 export default defineConfig({
@@ -19,6 +34,9 @@ export default defineConfig({
     // Dozens of steps each, which a machine without a graphics card draws one by one.
     { name: "undo", testMatch: "undo.spec.ts", timeout: 180_000 },
   ],
-  // Never an old server: it would serve the page of an earlier build.
-  webServer: { command: `npx next start -p ${PORT}`, url: `http://localhost:${PORT}`, reuseExistingServer: false },
+  webServer: [
+    server(`npx next start -p ${PORT}`, PORT),
+    server(`npx next start -p ${TRIAL_PORT}`, TRIAL_PORT, TRIAL),
+    server("node tests/fakes/services.ts", SERVICES_PORT, { PORT: String(SERVICES_PORT) }),
+  ],
 });

@@ -12,7 +12,7 @@ import { INITIAL, type State, Studio } from "./studio.ts";
 import { TopBar } from "./TopBar.tsx";
 import { Viewport } from "./Viewport.tsx";
 
-const TABS = ["Claude", "Script", "Parts"] as const;
+const TABS = ["Chat", "Script", "Parts"] as const;
 const nothing = () => () => {};
 
 export function Editor() {
@@ -37,7 +37,7 @@ export function Editor() {
     if (!studio) return;
     const keys = (event: KeyboardEvent) => {
       // An open menu has the keys to itself.
-      if (document.querySelector(":popover-open")) return;
+      if (document.querySelector(":popover-open, dialog[open]")) return;
       const writes = (event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]");
       if (!writes && !event.defaultPrevented && press(studio, event)) event.preventDefault();
     };
@@ -51,7 +51,7 @@ export function Editor() {
     };
   }, [studio]);
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Claude");
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Chat");
   const root = useRef<HTMLDivElement>(null);
 
   return (

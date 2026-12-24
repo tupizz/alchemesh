@@ -508,19 +508,19 @@ h2 {
   white-space: pre-wrap;
 }
 
-.claude {
+.answer {
   white-space: pre-wrap;
   text-wrap: pretty;
 }
 
-.claude code {
+.answer code {
   font: 11.5px var(--font-mono), monospace;
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--field);
 }
 
-.claude b {
+.answer b {
   font-weight: 600;
 }
 
@@ -582,6 +582,7 @@ h2 {
 
 .problem {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -591,7 +592,7 @@ h2 {
   color: #ffc4b8;
 }
 
-.problem button,
+.problem > button,
 .primary,
 .quiet {
   flex: none;
@@ -693,28 +694,79 @@ h2 {
   color: #8a8a8a;
 }
 
-.composer.key {
-  padding: 10px 12px 8px;
+.connect {
+  width: min(360px, calc(100vw - 32px));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #101010;
+  border-radius: 10px;
+  background: #1f1f1f;
+  color: var(--text);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
 }
 
-.key > label {
+.connect::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.sheet {
+  display: grid;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+
+.title {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  margin-right: -6px;
+}
+
+.title h2 {
+  padding: 0;
+  font-size: 13px;
   font-weight: 600;
 }
 
-.key > label a {
-  font-weight: 400;
+.sheet > .quiet {
+  justify-self: start;
+  margin-left: -10px;
+}
+
+.ways {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.way {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--widget);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.connected {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 14px;
+}
+
+.key a {
   color: #8db4ee;
 }
 
 .key input[type="password"] {
   width: 100%;
-  height: 30px;
-  margin: 6px 0;
-  padding: 0 8px;
+  height: 36px;
+  margin: 0 0 8px;
+  padding: 0 10px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: 6px;
   background: #141414;
   font-family: var(--font-mono), monospace;
 }
@@ -1006,7 +1058,8 @@ dd.material {
 
   .segments button:not([aria-checked="true"]):hover,
   .round:hover,
-  .problem button:hover {
+  .problem > button:hover,
+  .way:hover {
     background: var(--widget-hover);
     color: #fff;
   }
@@ -1055,7 +1108,7 @@ dd.material {
   }
 
   [data-tab="Script"] .code,
-  [data-tab="Claude"] .chat,
+  [data-tab="Chat"] .chat,
   [data-tab="Parts"] .parts {
     visibility: visible;
   }

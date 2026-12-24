@@ -32,8 +32,17 @@ Written before the code. Each line names the test that covers it.
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
 | The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
-| Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions, and each person and each day have a limit | `unit/trial` |
+| Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
+| Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
+| The free messages end in the middle of a conversation | The page says so and shows how to connect. The message goes out after that | `e2e/trial` |
+| The site has no free trial | The first message asks for a connection, and nothing is lost | `e2e/key`, `e2e/connect` |
+| Connecting OpenRouter loses the scene, or the browser blocks its window | The scene never leaves the page, and the button is also a link | `e2e/connect` |
+| Someone else's code connects this page | A code without the state of this page is ignored | `e2e/connect` |
+| The key of OpenRouter is stored | It lives in the memory of the page. A reload forgets it | `e2e/connect` |
+| OpenRouter refuses the headers of the Anthropic client | They are not sent. The fake server allows what the real one allows | `e2e/connect` |
+| GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 
-The Claude API is simulated in these tests.
-A local HTTPS server stands in for `api.anthropic.com` and sends the event stream in pieces, with delays.
+The models are simulated in these tests.
+A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.
+Another one stands in for the store and the AI Gateway of the free trial.
 The browser, the page, its security policy, the worker and the engine are the real ones.

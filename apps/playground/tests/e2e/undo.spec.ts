@@ -129,7 +129,7 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
     const input = { old_text: line, new_text: line.replace(/cyl\([^,]+/, `cyl(${whole(4, 40)}.${whole(100, 999)}`) };
     claude.willAnswer({ blocks: [{ tool: "edit_script", input }] }, { blocks: [{ text: `Done ${whole(1000, 9999)}.` }] });
     await playground.ask("Another pin");
-    if (await page.getByLabel("Anthropic API key").isVisible()) await playground.giveKey();
+    if (!(await page.getByLabel("Model").isVisible())) await playground.giveKey();
     await expect.poll(() => claude.received.length).toBe(2);
     await expect(playground.send).toBeVisible();
   },

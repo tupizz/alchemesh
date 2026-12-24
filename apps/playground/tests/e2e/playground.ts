@@ -35,7 +35,7 @@ export class Playground {
     return this.page.getByRole("log");
   }
   get message() {
-    return this.page.getByRole("textbox", { name: "Message to Claude" });
+    return this.page.getByRole("textbox", { name: "Message" });
   }
   get stop() {
     return this.page.getByRole("button", { name: "Stop" });
@@ -84,8 +84,13 @@ export class Playground {
     await this.message.press("Enter");
   }
 
+  get connect() {
+    return this.page.getByRole("dialog");
+  }
+
   async giveKey(key = "sk-ant-test", { keep = false } = {}): Promise<void> {
-    await this.page.getByLabel("Anthropic API key").fill(key);
+    await this.page.getByRole("button", { name: "Anthropic API key" }).click();
+    await this.connect.getByLabel("Anthropic API key", { exact: true }).fill(key);
     if (keep) await this.page.getByLabel("Keep in this browser").check();
     await this.page.getByRole("button", { name: "Use key" }).click();
   }
@@ -100,10 +105,10 @@ export const test = base.extend<{ playground: Playground }, { claude: FakeClaude
     },
     { scope: "worker" },
   ],
-  // The browser believes that the local server is api.anthropic.com. The page does not know.
+  // The browser believes that the local server is api.anthropic.com and openrouter.ai. The page does not know.
   launchOptions: [
     async ({ claude }, use) => {
-      await use({ args: [`--host-resolver-rules=MAP api.anthropic.com:443 127.0.0.1:${claude.port}`] });
+      await use({ args: [`--host-resolver-rules=${["api.anthropic.com", "openrouter.ai"].map((host) => `MAP ${host}:443 127.0.0.1:${claude.port}`).join(",")}`] });
     },
     { scope: "worker" },
   ],

@@ -26,7 +26,7 @@ test("the key goes to Anthropic, and stays out of storage, the console and the p
 
   await playground.open();
   await playground.ask("Hello again");
-  await expect(page.getByLabel("Anthropic API key")).toBeVisible();
+  await expect(playground.connect).toBeVisible();
 });
 
 test("a kept key is there after a reload, until the person removes it", async ({ playground, page, claude }) => {
@@ -39,8 +39,9 @@ test("a kept key is there after a reload, until the person removes it", async ({
   await playground.ask("Two");
   await expect(playground.conversation).toContainText("Second.");
 
-  await page.getByRole("button", { name: "API key" }).click();
-  await page.getByRole("button", { name: "Remove key" }).click();
+  await page.getByRole("button", { name: "Connection" }).click();
+  await page.getByRole("button", { name: "Disconnect Anthropic" }).click();
+  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
   expect(await stored(page)).not.toContain(KEY);
 });
 
