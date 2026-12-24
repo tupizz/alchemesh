@@ -283,3 +283,21 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn convert_says_what_the_file_loses() {
+    let dir = temp_dir("losses");
+    let (input, output) = (dir.join("part.obj"), dir.join("part.stl"));
+    std::fs::write(&input, "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl steel\nf 1 2 3\nl 1 2\n").expect("write the part");
+    let run = |more: &[&str]| {
+        Command::new(alchemesh_bin()).arg("convert").args([&input, &output]).args(more).output().expect("run convert")
+    };
+    let loss = "OBJ features not kept on import: materials, lines and points";
+
+    let text = run(&[]);
+    let json = run(&["--json"]);
+
+    assert!(String::from_utf8_lossy(&text.stderr).contains(&format!("WARN: {loss}")), "{text:?}");
+    let answer: serde_json::Value = serde_json::from_slice(&json.stdout).expect("a JSON answer");
+    assert_eq!(answer["warnings"], serde_json::json!([loss]), "{answer}");
+}

@@ -1,0 +1,305 @@
+//! An import says what the file has and the part does not, in every format.
+
+use alchemesh_core::import::GlbImportWarnings;
+use alchemesh_core::Scene;
+
+/// Load a file with [`Scene::load_asset_mesh_with_warnings`], as `load()` does.
+fn left_out(ext: &str, file: &[u8]) -> Option<String> {
+    let mut scene = Scene::new();
+    let name = format!("part.{ext}");
+    scene.insert_asset(&name, file.to_vec());
+    let mut warnings = GlbImportWarnings::default();
+    let mesh = scene.load_asset_mesh_with_warnings(&name, None, &mut warnings);
+    assert!(!mesh.expect("a file with a part").faces.is_empty(), "{ext}");
+    warnings.message()
+}
+
+/// A file with one triangle, and additions that the reader leaves out. An addition is a text of the
+/// file, the text that goes in front of it, and what the message says.
+struct Case {
+    ext: &'static str,
+    file: &'static str,
+    additions: &'static [(&'static str, &'static str, &'static str)],
+}
+
+const CASES: &[Case] = &[
+    Case {
+        ext: "gltf",
+        // The positions are (0 0 0), (1 0 0) and (0 1 0).
+        file: r##"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+"nodes":[{"mesh":0}],
+"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+"bufferViews":[{"buffer":0,"byteLength":36}],
+"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}]}"##,
+        additions: &[
+            ("\"mesh\":0", "\"camera\":0,", "cameras"),
+            ("\"mesh\":0", "\"extensions\":{\"KHR_lights_punctual\":{\"light\":0}},", "lights"),
+            ("\"mesh\":0", "\"skin\":0,", "skeletons and skin weights"),
+            ("\"attributes\"", "\"targets\":[{\"POSITION\":0}],", "morph targets"),
+            ("\"nodes\":[{", "\"animations\":[{\"channels\":[],\"samplers\":[]}],", "animations"),
+            ("{\"attributes\"", "{\"mode\":1,\"attributes\":{\"POSITION\":0}},", "lines and points"),
+        ],
+    },
+    Case {
+        ext: "dae",
+        file: r##"<COLLADA><library_geometries><geometry id="g"><mesh>
+<source id="c"><float_array>0 0 0 1 0 0 0 1 0</float_array></source>
+<vertices id="v"><input semantic="POSITION" source="#c"/></vertices>
+<triangles material="red"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 2</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene><node><instance_geometry url="#g"/></node></visual_scene></library_visual_scenes>
+</COLLADA>"##,
+        additions: &[
+            ("<instance_geometry", "<instance_camera url=\"#k\"/>", "cameras"),
+            ("<instance_geometry", "<instance_light url=\"#k\"/>", "lights"),
+            ("<instance_geometry", "<instance_controller url=\"#k\"/>", "skinned and morphed meshes"),
+            ("<instance_geometry", "<instance_node url=\"#k\"/>", "library nodes"),
+            ("<instance_geometry", "<skew>30 0 1 0 1 0 0</skew>", "skew and lookat transforms"),
+            ("</mesh>", "<lines count=\"1\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 1</p></lines>", "lines and points"),
+            ("</mesh>", "<triangles material=\"blue\"><input semantic=\"VERTEX\" source=\"#v\" offset=\"0\"/><p>0 2 1</p></triangles>", "all materials of a geometry but the first"),
+            ("<p>", "<input semantic=\"COLOR\" source=\"#c\" offset=\"0\"/>", "vertex colors"),
+            ("<p>", "<input semantic=\"TEXCOORD\" source=\"#c\" offset=\"0\"/>", "UV coordinates"),
+            ("<library_geometries>", "<library_effects><effect id=\"e\"><diffuse><texture texture=\"t\"/></diffuse></effect></library_effects>", "images"),
+            ("<library_geometries>", "<library_animations><animation/></library_animations>", "animations"),
+        ],
+    },
+    Case {
+        ext: "x3d",
+        file: r##"<X3D><Scene><Transform><Shape><Appearance><Material diffuseColor="1 0 0"/></Appearance>
+<IndexedFaceSet coordIndex="0 1 2 -1"><Coordinate point="0 0 0 1 0 0 0 1 0"/></IndexedFaceSet></Shape></Transform></Scene></X3D>"##,
+        additions: &[
+            ("<Transform>", "<Viewpoint position=\"0 0 9\"/>", "cameras"),
+            ("<Transform>", "<PointLight/>", "lights"),
+            ("<Transform>", "<Shape><Sphere radius=\"2\"/></Shape>", "shapes other than face sets"),
+            ("<Transform>", "<Shape><IndexedLineSet coordIndex=\"0 1 -1\"/></Shape>", "lines and points"),
+            ("<Transform>", "<Shape USE=\"other\"/>", "nodes repeated with USE"),
+            ("<Transform>", "<Inline url=\"other.x3d\"/>", "files named by Inline"),
+            ("<Coordinate", "<Color color=\"1 0 0 0 1 0 0 0 1\"/>", "vertex colors"),
+            ("<Coordinate", "<TextureCoordinate point=\"0 0 1 0 0 1\"/>", "UV coordinates"),
+            ("<Material", "<ImageTexture url=\"wood.png\"/>", "images"),
+            ("<Transform>", "<PositionInterpolator/>", "animations"),
+        ],
+    },
+    Case {
+        ext: "wrl",
+        file: "#VRML V2.0 utf8\nTransform { children [ Shape { appearance Appearance { material Material { diffuseColor 1 0 0 } }\n\
+geometry IndexedFaceSet { coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0 ] } coordIndex [ 0 1 2 -1 ] } } ] }\n",
+        additions: &[
+            ("Transform", "Viewpoint { position 0 0 9 }\n", "cameras"),
+            ("Transform", "DirectionalLight { direction 0 0 -1 }\n", "lights"),
+            ("Shape", "Shape { geometry Box { size 1 1 1 } }\n", "shapes other than face sets"),
+            ("Shape", "Shape { geometry PointSet { coord Coordinate { point [ 0 0 0 ] } } }\n", "lines and points"),
+            ("Shape", "USE other\n", "nodes repeated with USE"),
+            ("coord ", "color Color { color [ 1 0 0, 0 1 0, 0 0 1 ] } ", "vertex colors"),
+            ("material", "texture ImageTexture { url \"wood.png\" } ", "images"),
+        ],
+    },
+    Case {
+        ext: "usda",
+        file: r##"#usda 1.0
+(
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+def Xform "root"
+{
+    def Mesh "part"
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    }
+}
+"##,
+        additions: &[
+            ("def Mesh", "def Camera \"eye\"\n{\n}\n", "cameras"),
+            ("def Mesh", "def SphereLight \"lamp\"\n{\n}\n", "lights"),
+            ("def Mesh", "def Cube \"block\"\n{\ndouble size = 2\n}\n", "shapes other than Mesh"),
+            ("def Mesh", "def BasisCurves \"wire\"\n{\n}\n", "lines and points"),
+            ("def Mesh", "def PointInstancer \"trees\"\n{\n}\n", "instances"),
+            ("def Mesh", "def Skeleton \"bones\"\n{\n}\n", "skeletons and skin weights"),
+            ("def Mesh", "def \"door\" (\n    references = @door.usda@\n)\n{\n}\n", "referenced files"),
+            ("def Mesh", "quatf xformOp:orient = (0, 1, 0, 0)\nuniform token[] xformOpOrder = [\"xformOp:orient\"]\n", "some transforms"),
+            ("int[] faceVertexCounts", "rel material:binding = </steel>\n", "materials"),
+            ("int[] faceVertexCounts", "color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1)]\n", "vertex colors"),
+            ("int[] faceVertexCounts", "texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)]\n", "UV coordinates"),
+        ],
+    },
+    Case {
+        ext: "fbx",
+        file: r##"; FBX 7.4.0 project file
+Objects:  {
+	Geometry: 10, "Geometry::part", "Mesh" {
+		Vertices: *9 { a: 0,0,0,1,0,0,0,1,0 }
+		PolygonVertexIndex: *3 { a: 0,1,-3 }
+	}
+	Model: 20, "Model::part", "Mesh" {
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A",1,2,3
+		}
+	}
+	Material: 30, "Material::red", "" {
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A",1,0,0
+		}
+	}
+}
+Connections:  {
+	C: "OO",10,20
+	C: "OO",30,20
+}
+"##,
+        additions: &[
+            ("\tModel: 20", "\tModel: 40, \"Model::eye\", \"Camera\" {\n\t}\n", "cameras"),
+            ("\tModel: 20", "\tModel: 40, \"Model::lamp\", \"Light\" {\n\t}\n", "lights"),
+            ("\tModel: 20", "\tDeformer: 40, \"Deformer::skin\", \"Skin\" {\n\t}\n", "skeletons and skin weights"),
+            ("\tModel: 20", "\tDeformer: 40, \"Deformer::face\", \"BlendShape\" {\n\t}\n", "morph targets"),
+            ("\tModel: 20", "\tGeometry: 40, \"Geometry::patch\", \"NurbsSurface\" {\n\t}\n", "surfaces other than meshes"),
+            ("\tModel: 20", "\tTexture: 40, \"Texture::wood\", \"\" {\n\t}\n", "images"),
+            ("\tModel: 20", "\tAnimationCurve: 40, \"AnimCurve::\", \"\" {\n\t}\n", "animations"),
+            ("\t\tVertices", "\t\tLayerElementColor: 0 {\n\t\t}\n", "vertex colors"),
+            ("\t\tVertices", "\t\tLayerElementUV: 0 {\n\t\t}\n", "UV coordinates"),
+            ("\t\t\tP: \"Lcl", "\t\t\tP: \"GeometricTranslation\", \"Vector3D\", \"Vector\", \"\",0,0,5\n", "some transforms"),
+            ("\tC: \"OO\",30", "\tC: \"OO\",30,20\n", "all materials of a model but the first"),
+        ],
+    },
+    Case {
+        ext: "amf",
+        file: r##"<amf unit="meter"><object id="1"><mesh><vertices>
+<vertex><coordinates><x>0</x><y>0</y><z>0</z></coordinates></vertex><vertex><coordinates><x>1</x><y>0</y><z>0</z></coordinates></vertex><vertex><coordinates><x>0</x><y>1</y><z>0</z></coordinates></vertex></vertices>
+<volume materialid="2"><triangle><v1>0</v1><v2>1</v2><v3>2</v3></triangle></volume></mesh></object></amf>"##,
+        additions: &[
+            ("</amf>", "<constellation id=\"9\"><instance objectid=\"1\"><deltax>5</deltax></instance></constellation>", "constellations"),
+            ("</amf>", "<texture id=\"9\" width=\"1\" height=\"1\" depth=\"1\" type=\"grayscale\">AA==</texture>", "images"),
+            ("<v1>", "<color><r>1</r><g>0</g><b>0</b></color>", "vertex and triangle colors"),
+            ("</mesh>", "<volume materialid=\"3\"><triangle><v1>0</v1><v2>2</v2><v3>1</v3></triangle></volume>", "all materials of an object but the first"),
+        ],
+    },
+    Case {
+        ext: "obj",
+        file: "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n",
+        additions: &[
+            ("f 1", "usemtl steel\n", "materials"),
+            ("f 1", "vt 0 0\n", "UV coordinates"),
+            ("f 1", "l 1 2\n", "lines and points"),
+            ("f 1", "curv 0 1 1 2 3\n", "free-form curves and surfaces"),
+            ("f 1", "v 0 0 1 1 0 0\n", "vertex colors"),
+        ],
+    },
+    Case {
+        ext: "ply",
+        file: "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\n\
+property list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n",
+        additions: &[
+            ("element vertex", "comment TextureFile wood.png\n", "images"),
+            ("end_header", "element edge 0\nproperty int vertex1\n", ""),
+        ],
+    },
+    Case {
+        ext: "dxf",
+        file: "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n0\n20\n0\n40\n5\n0\nENDSEC\n0\nEOF\n",
+        additions: &[
+            ("0\nCIRCLE", "0\nSPLINE\n70\n8\n", "splines and ellipses"),
+            ("0\nCIRCLE", "0\nELLIPSE\n10\n0\n", "splines and ellipses"),
+            ("0\nCIRCLE", "0\nINSERT\n2\nbolt\n", "blocks"),
+            ("0\nCIRCLE", "0\nTEXT\n1\nhello\n", "texts and dimensions"),
+            ("0\nCIRCLE", "0\n3DFACE\n10\n0\n", "3D faces and solids"),
+            ("0\nCIRCLE", "0\nLINE\n10\n0\n20\n9\n11\n5\n21\n9\n", "open contours"),
+        ],
+    },
+    Case {
+        ext: "svg",
+        file: r##"<svg xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="5" height="5"/></svg>"##,
+        additions: &[
+            ("<rect", "<text x=\"1\" y=\"1\">hello</text>", "texts"),
+            ("<rect", "<image href=\"wood.png\"/>", "images"),
+            ("<rect", "<use href=\"#other\"/>", "shapes repeated with use"),
+            ("<rect", "<line x1=\"0\" y1=\"0\" x2=\"5\" y2=\"5\"/>", "lines"),
+            ("x=\"0\"", "rx=\"1\" ", "rounded corners of rectangles"),
+        ],
+    },
+];
+
+#[test]
+fn a_message_names_what_the_file_has_and_the_part_does_not() {
+    let mut wrong = Vec::new();
+    for Case { ext, file, additions } in CASES {
+        assert_eq!(left_out(ext, file.as_bytes()), None, "the plain .{ext}");
+        // glTF has two containers, and the message calls both GLB.
+        let from = if *ext == "gltf" { "GLB".to_string() } else { ext.to_uppercase() };
+        for (before, addition, name) in *additions {
+            assert_eq!(file.matches(before).count().min(1), 1, "'{before}' is in the .{ext}");
+            let whole = file.replacen(before, &format!("{addition}{before}"), 1);
+
+            let message = left_out(ext, whole.as_bytes());
+
+            let expected = (!name.is_empty()).then(|| format!("{from} features not kept on import: {name}"));
+            if message != expected {
+                wrong.push(format!(".{ext} with {name}: {message:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A chunk of a `.vox` without children.
+fn vox_chunk(id: &[u8; 4], content: &[u8]) -> Vec<u8> {
+    let size = (content.len() as u32).to_le_bytes();
+    [&id[..], &size, &[0; 4], content].concat()
+}
+
+#[test]
+fn a_vox_says_that_its_models_lose_their_places() {
+    // One voxel at (0, 0, 0) with color 1, and a transform node.
+    let model = vox_chunk(b"XYZI", &[1, 0, 0, 0, 0, 0, 0, 1]);
+    let place = vox_chunk(b"nTRN", &[0; 28]);
+    let file = |chunks: &[&[u8]]| {
+        let children = chunks.concat();
+        let sizes = [0, children.len() as u32].map(u32::to_le_bytes).concat();
+        [&b"VOX \x96\0\0\0MAIN"[..], &sizes, &children].concat()
+    };
+
+    let alone = left_out("vox", &file(&[&model, &place]));
+    let several = left_out("vox", &file(&[&model, &model, &place]));
+
+    assert_eq!(alone, None);
+    assert_eq!(several.as_deref(), Some("VOX features not kept on import: places of the models"));
+}
+
+/// A `.zip` with one file, without compression.
+fn zip_of(name: &str, data: &[u8]) -> Vec<u8> {
+    let crc = !data.iter().fold(!0u32, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| if c & 1 == 1 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 })
+    });
+    let size = (data.len() as u32).to_le_bytes();
+    let length = (name.len() as u16).to_le_bytes();
+    // From the version to the length of the extra field, which both headers have.
+    let about = [&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0][..], &crc.to_le_bytes(), &size, &size, &length, &[0; 2]].concat();
+    let local = [b"PK\x03\x04", &about[..], name.as_bytes(), data].concat();
+    let central = [b"PK\x01\x02\x14\0", &about[..], &[0; 14], name.as_bytes()].concat();
+    let ends = [central.len() as u32, local.len() as u32].map(u32::to_le_bytes).concat();
+    [&local[..], &central, b"PK\x05\x06\0\0\0\0\x01\0\x01\0", &ends, &[0; 2]].concat()
+}
+
+#[test]
+fn a_3mf_says_what_it_leaves_out() {
+    let plain = r##"<model unit="meter"><resources><object id="1" pid="5" pindex="0"><mesh><vertices>
+<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
+<triangles><triangle v1="0" v2="1" v3="2" p1="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>"##;
+    let message = |xml: &str| left_out("3mf", &zip_of("3D/3dmodel.model", xml.as_bytes()));
+    assert_eq!(message(plain), None);
+    assert_eq!(message(&plain.replace("p1=\"0\"", "p1=\"0\" p2=\"0\" p3=\"0\"")), None);
+
+    for (before, addition, name) in [
+        ("<object", "<m:texture2d id=\"7\" path=\"/wood.png\" contenttype=\"image/png\"/>", "images"),
+        ("<object", "<m:compositematerials id=\"7\" matid=\"5\" matindices=\"0 1\"/>", "composite and multiple materials"),
+        ("</mesh>", "<b:beamlattice radius=\"1\" minlength=\"1\"/>", "beam lattices"),
+        ("p1=", "p2=\"1\" p3=\"2\" ", "vertex colors"),
+    ] {
+        let xml = plain.replacen(before, &format!("{addition}{before}"), 1);
+
+        let expected = format!("3MF features not kept on import: {name}");
+        assert_eq!(message(&xml), Some(expected));
+    }
+}

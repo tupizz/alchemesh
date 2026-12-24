@@ -5,9 +5,9 @@
 //! this folder, declare the file in `mod.rs`, and add one line to `format_table!` below.
 
 use super::{
-    glb_to_gltf_bytes, read_3mf_parts, read_amf_parts, read_dae_parts, read_dxf_extruded,
-    read_fbx_parts, read_obj_parts_with_opts, read_ply_bytes, read_svg_extruded, read_usda_parts,
-    read_usdz_parts, read_vox_parts, read_wrl_parts, read_x3d_parts, write_amf_bytes_with_unit,
+    glb_to_gltf_bytes, obj_left_out, ply_left_out, read_3mf, read_amf, read_dae, read_dxf,
+    read_fbx, read_obj_parts_with_opts, read_ply_bytes, read_svg, read_usda, read_usdz, read_vox,
+    read_wrl, read_x3d, write_amf_bytes_with_unit,
     write_dae_bytes_with_unit, write_dxf_mesh_bytes, write_dxf_section_bytes,
     write_ply_ascii_bytes, write_ply_bytes, write_scene_amf_bytes_with_unit,
     write_scene_dae_bytes_with_unit, write_scene_usda_bytes_with_unit,
@@ -156,6 +156,12 @@ impl Loaded {
             yup,
             warnings: GlbImportWarnings::default(),
         }
+    }
+
+    /// Say what the reader left out of the file.
+    pub(super) fn without(mut self, left_out: GlbImportWarnings) -> Self {
+        self.warnings = left_out;
+        self
     }
 
     /// All parts as one mesh.
@@ -464,7 +470,9 @@ const OBJ: FormatPlugin = FormatPlugin {
             let mesh = read_obj_bytes_with_opts(input.bytes, Some(yup))?;
             vec![(input.name.to_string(), mesh)]
         };
-        Ok(Loaded::named(parts, None, yup))
+        let mut left_out = GlbImportWarnings::of("OBJ");
+        obj_left_out(input.bytes, &mut left_out);
+        Ok(Loaded::named(parts, None, yup).without(left_out))
     }),
     write_part: Some(|input| match input.options {
         Some(options) => write_obj_bytes_with_settings(input.mesh, false, &options.settings),
@@ -508,8 +516,9 @@ const THREE_MF: FormatPlugin = FormatPlugin {
     mime: "model/3mf",
     many_parts: true,
     read: Some(|input| {
-        let (unit, parts) = read_3mf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), false))
+        let mut left_out = GlbImportWarnings::of("3MF");
+        let (unit, parts) = read_3mf(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), false).without(left_out))
     }),
     write_part: Some(|input| write_3mf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -522,7 +531,12 @@ const THREE_MF: FormatPlugin = FormatPlugin {
 
 const PLY: FormatPlugin = FormatPlugin {
     names: &["ply"],
-    read: Some(|input| Ok(Loaded::one(input, read_ply_bytes(input.bytes)?))),
+    read: Some(|input| {
+        let mesh = read_ply_bytes(input.bytes)?;
+        let mut left_out = GlbImportWarnings::of("PLY");
+        ply_left_out(input.bytes, &mut left_out);
+        Ok(Loaded::one(input, mesh).without(left_out))
+    }),
     write_part: Some(|input| write_ply_bytes(input.mesh)),
     write_scene: Some(|input| {
         write_merged(&input.turned(), |mesh| match input.options.encoding {
@@ -539,8 +553,9 @@ const USDA: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let (unit, file_yup, parts) = read_usda_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), file_yup))
+        let mut left_out = GlbImportWarnings::of("USDA");
+        let (unit, file_yup, parts) = read_usda(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), file_yup).without(left_out))
     }),
     write_part: Some(|input| write_usda_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -557,8 +572,9 @@ const USDZ: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let (unit, file_yup, parts) = read_usdz_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), file_yup))
+        let mut left_out = GlbImportWarnings::of("USDZ");
+        let (unit, file_yup, parts) = read_usdz(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), file_yup).without(left_out))
     }),
     write_part: Some(|input| write_usdz_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -574,8 +590,9 @@ const DAE: FormatPlugin = FormatPlugin {
     mime: "model/vnd.collada+xml",
     many_parts: true,
     read: Some(|input| {
-        let (unit, file_yup, parts) = read_dae_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), file_yup))
+        let mut left_out = GlbImportWarnings::of("DAE");
+        let (unit, file_yup, parts) = read_dae(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), file_yup).without(left_out))
     }),
     write_part: Some(|input| write_dae_bytes_with_unit(input.mesh, input.unit, false)),
     write_scene: Some(|input| {
@@ -590,8 +607,9 @@ const AMF: FormatPlugin = FormatPlugin {
     names: &["amf"],
     many_parts: true,
     read: Some(|input| {
-        let (unit, parts) = read_amf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), false))
+        let mut left_out = GlbImportWarnings::of("AMF");
+        let (unit, parts) = read_amf(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), false).without(left_out))
     }),
     write_part: Some(|input| write_amf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -609,7 +627,9 @@ const X3D: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let yup = input.yup.unwrap_or(true);
-        Ok(Loaded::named(read_x3d_parts(input.bytes, yup)?, None, yup))
+        let mut left_out = GlbImportWarnings::of("X3D");
+        let parts = read_x3d(input.bytes, yup, &mut left_out)?;
+        Ok(Loaded::named(parts, None, yup).without(left_out))
     }),
     write_part: Some(|input| write_x3d_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -626,7 +646,9 @@ const WRL: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let yup = input.yup.unwrap_or(true);
-        Ok(Loaded::named(read_wrl_parts(input.bytes, yup)?, None, yup))
+        let mut left_out = GlbImportWarnings::of("WRL");
+        let parts = read_wrl(input.bytes, yup, &mut left_out)?;
+        Ok(Loaded::named(parts, None, yup).without(left_out))
     }),
     write_part: Some(|input| write_wrl_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -652,8 +674,9 @@ const FBX: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let (unit, file_yup, parts) = read_fbx_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), file_yup))
+        let mut left_out = GlbImportWarnings::of("FBX");
+        let (unit, file_yup, parts) = read_fbx(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, Some(unit), file_yup).without(left_out))
     }),
     #[cfg(not(target_arch = "wasm32"))]
     blender: Some(Blender {
@@ -666,8 +689,9 @@ const FBX: FormatPlugin = FormatPlugin {
 const VOX: FormatPlugin = FormatPlugin {
     names: &["vox"],
     read: Some(|input| {
-        let parts = read_vox_parts(input.bytes)?;
-        Ok(Loaded::named(parts, None, false))
+        let mut left_out = GlbImportWarnings::of("VOX");
+        let parts = read_vox(input.bytes, &mut left_out)?;
+        Ok(Loaded::named(parts, None, false).without(left_out))
     }),
     write_part: Some(|input| write_vox_bytes(input.mesh, 32)),
     write_scene: Some(|input| {
@@ -683,8 +707,9 @@ const DXF: FormatPlugin = FormatPlugin {
     mime: "image/vnd.dxf",
     many_parts: true,
     read: Some(|input| {
-        let mesh = read_dxf_extruded(input.bytes, input.extrude_depth)?;
-        Ok(Loaded::one(input, mesh))
+        let mut left_out = GlbImportWarnings::of("DXF");
+        let mesh = read_dxf(input.bytes, input.extrude_depth, &mut left_out)?;
+        Ok(Loaded::one(input, mesh).without(left_out))
     }),
     write_part: Some(|input| write_dxf_mesh_bytes(&[(input.name.unwrap_or("mesh"), input.mesh)])),
     write_scene: Some(|input| match input.options.section_z {
@@ -747,8 +772,9 @@ const SVG: FormatPlugin = FormatPlugin {
     mime: "image/svg+xml",
     many_parts: true,
     read: Some(|input| {
-        let mesh = read_svg_extruded(input.bytes, input.extrude_depth)?;
-        Ok(Loaded::one(input, mesh))
+        let mut left_out = GlbImportWarnings::of("SVG");
+        let mesh = read_svg(input.bytes, input.extrude_depth, &mut left_out)?;
+        Ok(Loaded::one(input, mesh).without(left_out))
     }),
     write_part: Some(|input| {
         let title = input.name.unwrap_or("sculta_part");

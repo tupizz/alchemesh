@@ -1458,14 +1458,32 @@ fn rigid_frame(m: [[f64; 4]; 4], yup: bool) -> Option<crate::instancing::Trs> {
     Some(frame)
 }
 
-/// Distinct texture losses from the primitives actually loaded, in encounter order.
+/// Names that a format gives to what its reader leaves out, each with the kind that the message says.
+pub(crate) type LeftOut = [(&'static str, &'static str)];
+
+/// What a file has and its import does not, each kind once and in encounter order.
 #[derive(Default)]
-pub struct GlbImportWarnings(Vec<&'static str>);
+pub struct GlbImportWarnings {
+    /// Such as `DAE`. Empty stands for `GLB`.
+    format: &'static str,
+    kinds: Vec<&'static str>,
+}
 
 impl GlbImportWarnings {
-    fn record(&mut self, kind: &'static str) {
-        if !self.0.contains(&kind) {
-            self.0.push(kind);
+    pub(crate) const fn of(format: &'static str) -> Self {
+        Self { format, kinds: Vec::new() }
+    }
+
+    pub(crate) fn record(&mut self, kind: &'static str) {
+        if !self.kinds.contains(&kind) {
+            self.kinds.push(kind);
+        }
+    }
+
+    /// Record the kind of `name` when the reader leaves it out.
+    pub(crate) fn seen(&mut self, name: &str, left_out: &LeftOut) {
+        if let Some((_, kind)) = left_out.iter().find(|(left, _)| *left == name) {
+            self.record(kind);
         }
     }
 
@@ -1494,8 +1512,9 @@ impl GlbImportWarnings {
 
     /// Format one diagnostic after a successful import.
     pub fn message(&self) -> Option<String> {
-        (!self.0.is_empty())
-            .then(|| format!("GLB features not kept on import: {}", self.0.join(", ")))
+        let format = if self.format.is_empty() { "GLB" } else { self.format };
+        (!self.kinds.is_empty())
+            .then(|| format!("{format} features not kept on import: {}", self.kinds.join(", ")))
     }
 }
 
@@ -1766,6 +1785,10 @@ fn read_gltf_document(
         .ok_or("GLB missing meshes")?;
     let mats_arr = gltf.get("materials").and_then(|v| v.as_array());
 
+    if gltf["animations"].as_array().is_some_and(|all| !all.is_empty()) {
+        warnings.record("animations");
+    }
+
     // Build node world transforms -> (mesh_idx, world_matrix) starting from active scene roots
     let mut mesh_instances = Vec::new();
     // Share parent links across siblings and GPU instances. Only build a path
@@ -1835,6 +1858,15 @@ fn read_gltf_document(
                     .is_some()
             {
                 return Err("frames=true does not support GPU instancing".into());
+            }
+            if nodes[ni].get("camera").is_some() {
+                warnings.record("cameras");
+            }
+            if nodes[ni].get("skin").is_some() {
+                warnings.record("skeletons and skin weights");
+            }
+            if nodes[ni]["extensions"].get("KHR_lights_punctual").is_some() {
+                warnings.record("lights");
             }
             let local = node_local_matrix(&nodes[ni]);
             let world = mat4_mul(&parent_m, &local);
@@ -1952,7 +1984,11 @@ fn read_gltf_document(
             // TRIANGLES (default) or TRIANGLE_STRIP.
             let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
             if !matches!(mode, 4 | 5) {
+                warnings.record(if mode == 6 { "triangle fans" } else { "lines and points" });
                 continue;
+            }
+            if prim["targets"].as_array().is_some_and(|all| !all.is_empty()) {
+                warnings.record("morph targets");
             }
             let Some(pos_acc_i) = prim
                 .get("attributes")

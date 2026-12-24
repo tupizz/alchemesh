@@ -7,6 +7,7 @@
 
 use super::{fmt_coord, scan_xml_events, XmlEvent, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
+use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::primitives::make_extrude_2d;
@@ -530,10 +531,12 @@ fn expand_bulge_polyline(verts: &[((f64, f64), f64)], closed: bool) -> Vec<(f64,
 
 type Seg2 = ((f64, f64), (f64, f64));
 
-fn chain_segments_into_loops(segs: &[Seg2]) -> Vec<Vec<(f64, f64)>> {
+/// The closed loops, and whether some segments close none.
+fn chain_segments_into_loops(segs: &[Seg2]) -> (Vec<Vec<(f64, f64)>>, bool) {
     if segs.is_empty() {
-        return Vec::new();
+        return (Vec::new(), false);
     }
+    let mut open = false;
     let tol = 1e-4;
     let tol2 = tol * tol;
     let mut used = vec![false; segs.len()];
@@ -573,20 +576,48 @@ fn chain_segments_into_loops(segs: &[Seg2]) -> Vec<Vec<(f64, f64)>> {
                 cur = next_pt;
                 pts.push(cur);
             } else {
+                open = true;
                 break;
             }
         }
     }
-    loops
+    (loops, open)
 }
 
 // ===========================================================================
 // 4. 2D DXF importer -> 3D extruded solid
 // ===========================================================================
 
+const DXF_LEFT_OUT: &LeftOut = &[
+    ("SPLINE", "splines and ellipses"),
+    ("ELLIPSE", "splines and ellipses"),
+    ("INSERT", "blocks"),
+    ("TEXT", "texts and dimensions"),
+    ("MTEXT", "texts and dimensions"),
+    ("DIMENSION", "texts and dimensions"),
+    ("LEADER", "texts and dimensions"),
+    ("HATCH", "filled areas"),
+    ("SOLID", "filled areas"),
+    ("3DFACE", "3D faces and solids"),
+    ("MESH", "3D faces and solids"),
+    ("3DSOLID", "3D faces and solids"),
+];
+
+const SVG_LEFT_OUT: &LeftOut = &[
+    ("text", "texts"),
+    ("image", "images"),
+    ("use", "shapes repeated with use"),
+    ("line", "lines"),
+];
+
 /// Import 2D contours from an ASCII `.dxf` (`LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC`)
 /// and extrude them along Z by `depth` into a watertight 3D `PolyMesh`.
 pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
+    read_dxf(bytes, depth, &mut GlbImportWarnings::default())
+}
+
+/// [`read_dxf_extruded`], which also says what it leaves out.
+pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DXF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -626,6 +657,7 @@ pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
         }
 
         let entity = val.to_ascii_uppercase();
+        left_out.seen(&entity, DXF_LEFT_OUT);
         idx += 1;
         let start = idx;
         while idx < pairs.len() && pairs[idx].0 != 0 {
@@ -795,7 +827,11 @@ pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
         }
     }
 
-    loops.extend(chain_segments_into_loops(&open_segs));
+    let (closed, open) = chain_segments_into_loops(&open_segs);
+    if open {
+        left_out.record("open contours");
+    }
+    loops.extend(closed);
     extrude_2d_loops(loops, depth)
 }
 
@@ -1332,6 +1368,11 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
 /// including `<g transform="...">` hierarchies and `A`/`S`/`T` path commands) and extrude them along Z
 /// by `depth` into a watertight 3D `PolyMesh`.
 pub fn read_svg_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
+    read_svg(bytes, depth, &mut GlbImportWarnings::default())
+}
+
+/// [`read_svg_extruded`], which also says what it leaves out.
+pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("SVG exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -1356,6 +1397,7 @@ pub fn read_svg_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
             .unwrap_or(SVG_XF_ID);
         let cur_xf = svg_xf_mul(parent_xf, local_xf);
 
+        left_out.seen(local, SVG_LEFT_OUT);
         match local {
             "g" | "svg" => {
                 if !tag.is_self_closing {
@@ -1363,6 +1405,10 @@ pub fn read_svg_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
                 }
             }
             "rect" => {
+                let round = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).is_some_and(|r| r > 0.0);
+                if round("rx") || round("ry") {
+                    left_out.record("rounded corners of rectangles");
+                }
                 let x = tag
                     .attr("x")
                     .and_then(|v| v.parse::<f64>().ok())

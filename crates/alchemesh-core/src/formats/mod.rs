@@ -32,7 +32,15 @@ pub use xml_formats::{
     write_scene_dae_bytes_with_unit, write_scene_x3d_bytes, write_x3d_bytes,
 };
 
+use cad2d::{read_dxf, read_svg};
+use fbx::read_fbx;
+use usd::{read_usda, read_usdz};
+use vox::read_vox;
+use wrl::read_wrl;
+use xml_formats::{read_amf, read_dae, read_x3d};
+
 use crate::codecs::{base64_encode, read_zip_entries};
+use crate::import::{GlbImportWarnings, LeftOut};
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
@@ -254,6 +262,28 @@ pub fn glb_to_gltf_bytes(glb: &[u8]) -> Result<Vec<u8>, String> {
 
 fn obj_line_strip_comment(line: &str) -> &str {
     line.split('#').next().unwrap_or("").trim()
+}
+
+const OBJ_LEFT_OUT: &LeftOut = &[
+    ("usemtl", "materials"),
+    ("vt", "UV coordinates"),
+    ("l", "lines and points"),
+    ("p", "lines and points"),
+    ("curv", "free-form curves and surfaces"),
+    ("surf", "free-form curves and surfaces"),
+];
+
+/// What the OBJ readers leave out.
+pub(super) fn obj_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
+    for line in crate::import::obj_lines(&String::from_utf8_lossy(bytes)) {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            // Some programs write a color after x, y and z.
+            Some("v") if words.nth(5).is_some_and(|word| word.parse::<f64>().is_ok()) => left_out.record("vertex colors"),
+            Some(tag) => left_out.seen(tag, OBJ_LEFT_OUT),
+            None => {}
+        }
+    }
 }
 
 /// Import a Wavefront `.obj` file as separate named parts split by `o <name>` (or `g <name>`).
@@ -823,7 +853,15 @@ fn parse_3mf_unit(s: &str) -> Unit {
     }
 }
 
-fn parse_3mf_model_xml(xml: &str) -> Result<ThreeMfModel, String> {
+const THREE_MF_LEFT_OUT: &LeftOut = &[
+    ("texture2d", "images"),
+    ("compositematerials", "composite and multiple materials"),
+    ("multiproperties", "composite and multiple materials"),
+    ("beamlattice", "beam lattices"),
+    ("slicestack", "slices"),
+];
+
+fn parse_3mf_model_xml(xml: &str, left_out: &mut GlbImportWarnings) -> Result<ThreeMfModel, String> {
     let tags = scan_xml_tags(xml)?;
     let mut unit = Unit::Millimeter;
     let mut materials: HashMap<u32, Vec<(String, [f32; 4])>> = HashMap::new();
@@ -851,6 +889,7 @@ fn parse_3mf_model_xml(xml: &str) -> Result<ThreeMfModel, String> {
             }
             continue;
         }
+        left_out.seen(local, THREE_MF_LEFT_OUT);
         match local {
             "model" => {
                 if let Some(u) = tag.attr("unit") {
@@ -961,6 +1000,10 @@ fn parse_3mf_model_xml(xml: &str) -> Result<ThreeMfModel, String> {
                         .map_err(|e| format!("3MF triangle v3: {e}"))?;
                     let pid = tag.attr("pid").and_then(|v| v.parse::<u32>().ok());
                     let p1 = tag.attr("p1").and_then(|v| v.parse::<usize>().ok());
+                    // A triangle has one color when it names only the first, or the same three times.
+                    if ["p2", "p3"].iter().any(|p| tag.attr(p).is_some_and(|p| Some(p) != tag.attr("p1"))) {
+                        left_out.record("vertex colors");
+                    }
                     obj.tris.push(ThreeMfTriangle {
                         verts: [v1, v2, v3],
                         pid,
@@ -1193,6 +1236,11 @@ fn find_3mf_primary_model_path(entries: &[(String, Vec<u8>)]) -> Option<String> 
 ///
 /// Coordinates are returned in the 3MF archive's declared unit (default `Unit::Millimeter`).
 pub fn read_3mf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
+    read_3mf(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_3mf_parts`], which also says what it leaves out.
+pub(super) fn read_3mf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("3MF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -1206,7 +1254,7 @@ pub fn read_3mf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
         if lower.ends_with(".model") || lower == primary_key {
             let xml = std::str::from_utf8(data)
                 .map_err(|e| format!("3MF model '{name}' invalid UTF-8: {e}"))?;
-            models.insert(lower, parse_3mf_model_xml(xml)?);
+            models.insert(lower, parse_3mf_model_xml(xml, left_out)?);
         }
     }
 
@@ -1443,6 +1491,24 @@ fn find_ply_header_end(bytes: &[u8]) -> Option<(usize, usize)> {
         start = end + 1;
     }
     None
+}
+
+/// What the PLY reader leaves out, from the header.
+pub(super) fn ply_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
+    let header = find_ply_header_end(bytes).map_or(&[][..], |(end, _)| &bytes[..end]);
+    for line in String::from_utf8_lossy(header).lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        match words[..] {
+            ["comment", "TextureFile", ..] => left_out.record("images"),
+            ["element", name, count] if !matches!(name, "vertex" | "face") && count != "0" => {
+                left_out.record("elements other than vertices and faces");
+            }
+            ["property", .., "s" | "t" | "u" | "v" | "texture_u" | "texture_v" | "texcoord"] => {
+                left_out.record("UV coordinates");
+            }
+            _ => {}
+        }
+    }
 }
 
 fn normalize_ply_color(val: f64, ty: PlyType) -> f32 {

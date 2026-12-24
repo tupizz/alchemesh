@@ -10,6 +10,7 @@ use super::{
     ensure_outward_winding_if_closed, exact_position_key, representative_color, MAX_IMPORT_BYTES,
     MAX_IMPORT_FACES,
 };
+use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use smallvec::SmallVec;
@@ -39,6 +40,11 @@ fn default_vox_palette() -> [[u8; 4]; 256] {
 
 /// Import a MagicaVoxel `.vox` binary file as named voxel-model parts.
 pub fn read_vox_parts(bytes: &[u8]) -> Result<Vec<(String, PolyMesh)>, String> {
+    read_vox(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_vox_parts`], which also says what it leaves out.
+pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<Vec<(String, PolyMesh)>, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("VOX exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -124,6 +130,10 @@ pub fn read_vox_parts(bytes: &[u8]) -> Result<Vec<(String, PolyMesh)>, String> {
     }
 
     parse_chunks(bytes, 8, bytes.len(), &mut models, &mut palette, 0)?;
+    // `nTRN` chunks say where each model goes. One model alone is at the origin anyway.
+    if models.len() > 1 && bytes.windows(4).any(|id| id == b"nTRN") {
+        left_out.record("places of the models");
+    }
 
     let mut parts = Vec::new();
     let mut total_faces = 0usize;
