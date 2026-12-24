@@ -276,3 +276,24 @@ fn the_axis_that_the_caller_gives_wins_over_the_header_of_an_obj() {
 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_dxf_of_one_part_names_its_layer_after_the_part() {
+    let scene = plate_with_pin();
+    let dir = folder("dxf_layer");
+    let path = dir.join("part.dxf");
+
+    scene.export(&path, Some("plate")).expect("write the DXF");
+
+    let text = std::fs::read_to_string(&path).expect("read the DXF");
+    let _ = std::fs::remove_dir_all(dir);
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    // Group code 8 holds the layer of an entity.
+    let mut layers: Vec<&str> = lines
+        .chunks(2)
+        .filter(|pair| pair[0] == "8")
+        .map(|pair| pair[1])
+        .collect();
+    layers.dedup();
+    assert_eq!(layers, ["plate"]);
+}
