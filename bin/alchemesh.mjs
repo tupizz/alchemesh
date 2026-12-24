@@ -24,7 +24,7 @@ const commandUsage = new Map([
   ["draw", `alchemesh draw ${scriptOptions} (--out|-o|--draw) SVG [--render PNG] ${previewOptions} [file|-]`],
   ["inspect", "alchemesh inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
   ["spec", "alchemesh spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
-  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE]"],
+  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE] [--max-faces N] [--max-import-bytes N]"],
   ["version", "alchemesh version | alchemesh --version | alchemesh -V"],
 ]);
 

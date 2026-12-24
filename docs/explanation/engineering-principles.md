@@ -88,9 +88,10 @@ Loading plugins at run time becomes worth discussing when people ask to extend A
 ```mermaid
 flowchart TB
   I["Interfaces: CLI, MCP, HTTP, WebAssembly"] --> L["alchemesh-lang: syntax, names, evaluation"]
-  I --> A["alchemesh-app: exports, transactions, inspection"]
+  I --> A["alchemesh-app: requests, exports, transactions, inspection"]
   D["Optional crates: print, cad"] --> L
   L --> C["alchemesh-core: scene, geometry, files"]
+  A --> L
   A --> C
   E["Optional crates: sheet, fem, edit"] --> C
 ```
