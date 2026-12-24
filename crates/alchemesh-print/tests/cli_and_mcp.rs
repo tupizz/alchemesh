@@ -1716,3 +1716,33 @@ fn test_mcp_root_limits_reads_writes_and_load() {
     assert_eq!(typo.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&typo.stderr).contains("--root"));
 }
+
+/// PLA is the default, so a request for ABS that is ignored is an answer about another material.
+#[test]
+fn an_mcp_argument_with_a_wrong_name_or_two_names_is_refused() {
+    let part = json!("units(\"mm\")\np = box(20, 20, 5, z0=0)");
+    let with = |extra: &[(&str, &str)]| {
+        let mut args = json!({ "input": part });
+        for (name, value) in extra {
+            args[*name] = json!(value);
+        }
+        args
+    };
+    let calls = [
+        ("print_check", with(&[("materail", "ABS")])),
+        ("print_check", with(&[("material", "PLA"), ("filament", "ABS")])),
+        ("print_prep", with(&[("detail", "full")])),
+        ("print_profiles", json!({ "technology": "fdm", "tehc": "sla" })),
+        ("print_check", with(&[("filament", "ABS")])),
+        ("print_profiles", json!({ "technology": "fdm" })),
+    ];
+
+    let answers = run_mcp_calls(&[], &calls);
+
+    let refusals = [vec!["'materail'", "material"], vec!["'material'", "'filament'"], vec!["'detail'"], vec!["'tehc'", "tech"]];
+    for ((failed, text), names) in answers.iter().zip(refusals) {
+        assert!(*failed && names.iter().all(|name| text.contains(name)), "{names:?}: {text}");
+    }
+    assert!(!answers[4].0 && answers[4].1.contains("\"material_id\":\"ABS\""), "{}", answers[4].1);
+    assert!(!answers[5].0, "{}", answers[5].1);
+}

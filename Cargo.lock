@@ -85,6 +85,7 @@ dependencies = [
 name = "alchemesh-print"
 version = "0.4.2"
 dependencies = [
+ "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
  "serde",

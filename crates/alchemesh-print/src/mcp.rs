@@ -1,5 +1,6 @@
 //! Opt-in JSON-RPC 2.0 stdio MCP server for `alchemesh-print` (`391` `o200k` tokens).
 
+use alchemesh_app::arguments::{boolean, check_known, optional};
 use alchemesh_core::written::json_number;
 use crate::calibration::{resolve_bore_fit, BoreOrientation, FitCalibrationProfile};
 use crate::dfm::{
@@ -182,16 +183,42 @@ struct McpExportOutput {
     size_mm: [f64; 3],
 }
 
-fn opt_str_arg<'a>(args: &'a Value, keys: &[&str]) -> std::result::Result<Option<&'a str>, String> {
-    for &k in keys {
-        if let Some(v) = args.get(k) {
-            if v.is_null() {
-                continue;
-            }
-            let s = v
-                .as_str()
-                .ok_or_else(|| format!("'{k}' must be a string"))?;
-            return Ok(Some(s));
+/// The other names that an argument can have. The schema of a tool shows the first one.
+const OTHER_NAMES: [(&str, &[&str]); 6] = [
+    ("input", &["path", "file", "code", "script"]),
+    ("printer", &["printer_id", "profile"]),
+    ("material", &["material_id", "filament"]),
+    ("unit", &["units"]),
+    ("out", &["output", "out_path"]),
+    ("tech", &["technology"]),
+];
+
+fn names_of(name: &str) -> impl Iterator<Item = &str> {
+    let others = OTHER_NAMES.iter().find(|(first, _)| *first == name).map_or(&[][..], |(_, others)| others);
+    std::iter::once(name).chain(others.iter().copied())
+}
+
+/// Refuse an argument that `tool` does not have, and two names of the same one.
+fn check_names(tool: &str, args: &Value) -> std::result::Result<(), String> {
+    let tools = tools_list_json();
+    let declared = tools.as_array().into_iter().flatten().find(|declared| declared["name"] == tool);
+    let Some(properties) = declared.and_then(|tool| tool["inputSchema"]["properties"].as_object()) else {
+        return Err(format!("unknown tool '{tool}'"));
+    };
+    for name in properties.keys() {
+        let given: Vec<&str> = names_of(name).filter(|name| args.get(name).is_some_and(|value| !value.is_null())).collect();
+        if let [first, second, ..] = given[..] {
+            return Err(format!("'{first}' and '{second}' set the same value, give only one of them"));
+        }
+    }
+    let valid: Vec<&str> = properties.keys().flat_map(|name| names_of(name)).collect();
+    check_known(args, &valid)
+}
+
+fn opt_str_arg<'a>(args: &'a Value, name: &str) -> std::result::Result<Option<&'a str>, String> {
+    for name in names_of(name) {
+        if let Some(text) = optional(args, name, "a string", Value::as_str)? {
+            return Ok(Some(text));
         }
     }
     Ok(None)
@@ -199,37 +226,16 @@ fn opt_str_arg<'a>(args: &'a Value, keys: &[&str]) -> std::result::Result<Option
 
 fn opt_nonempty_str_arg<'a>(
     args: &'a Value,
-    keys: &[&str],
-    field_name: &str,
+    name: &str,
 ) -> std::result::Result<Option<&'a str>, String> {
-    match opt_str_arg(args, keys)? {
-        Some(s) if s.trim().is_empty() => Err(format!("'{field_name}' must not be empty")),
+    match opt_str_arg(args, name)? {
+        Some(s) if s.trim().is_empty() => Err(format!("'{name}' must not be empty")),
         other => Ok(other),
     }
 }
 
 fn opt_f64_arg(args: &Value, key: &str) -> std::result::Result<Option<f64>, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => {
-            let n = v
-                .as_f64()
-                .ok_or_else(|| format!("'{key}' must be a positive finite number"))?;
-            if !n.is_finite() || n <= 0.0 {
-                return Err(format!("'{key}' must be finite and > 0, got {n}"));
-            }
-            Ok(Some(n))
-        }
-    }
-}
-
-fn opt_bool_arg(args: &Value, key: &str, default: bool) -> std::result::Result<bool, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(v) => v
-            .as_bool()
-            .ok_or_else(|| format!("'{key}' must be a boolean")),
-    }
+    optional(args, key, "a number above 0", |value| value.as_f64().filter(|n| n.is_finite() && *n > 0.0))
 }
 
 struct CommonResolved {
@@ -240,17 +246,17 @@ struct CommonResolved {
 }
 
 fn resolve_common(args: &Value, roots: &[PathBuf]) -> std::result::Result<CommonResolved, String> {
-    let input = opt_str_arg(args, &["input", "path", "file", "code", "script"])?
+    let input = opt_str_arg(args, "input")?
         .ok_or_else(|| "missing 'input' string".to_string())?;
-    let printer_id = opt_str_arg(args, &["printer", "printer_id", "profile"])?.unwrap_or(DEFAULT_PRINTER_ID);
+    let printer_id = opt_str_arg(args, "printer")?.unwrap_or(DEFAULT_PRINTER_ID);
     let printer = get_printer(printer_id)
         .ok_or_else(|| PrintError::UnknownPrinter(printer_id.to_string()).to_string())?;
-    let material = match opt_str_arg(args, &["material", "material_id", "filament"])? {
+    let material = match opt_str_arg(args, "material")? {
         Some(mid) => get_material(mid)
             .ok_or_else(|| PrintError::UnknownMaterial(mid.to_string()).to_string())?,
         None => default_material_for_printer(printer),
     };
-    let unit_mode = match opt_str_arg(args, &["unit", "units"])? {
+    let unit_mode = match opt_str_arg(args, "unit")? {
         Some(u) => UnitMode::parse(u).map_err(|e| e.to_string())?,
         None => UnitMode::Auto,
     };
@@ -324,9 +330,9 @@ fn handle_print_check(
     args: &Value,
     roots: &[PathBuf],
 ) -> std::result::Result<(String, Option<Vec<u8>>), String> {
-    let heatmap_out = opt_nonempty_str_arg(args, &["heatmap_out"], "heatmap_out")?.map(str::to_string);
+    let heatmap_out = opt_nonempty_str_arg(args, "heatmap_out")?.map(str::to_string);
     check_out_paths(roots, &[heatmap_out.as_ref()])?;
-    let placement = match opt_str_arg(args, &["placement"])? {
+    let placement = match opt_str_arg(args, "placement")? {
         Some(p) => PlacementMode::parse(p)?,
         None => PlacementMode::Auto,
     };
@@ -381,8 +387,8 @@ fn handle_print_prep(
     args: &Value,
     roots: &[PathBuf],
 ) -> std::result::Result<(String, Option<Vec<u8>>), String> {
-    let out_path = opt_nonempty_str_arg(args, &["out", "output", "out_path"], "out")?.map(str::to_string);
-    let heatmap_out = opt_nonempty_str_arg(args, &["heatmap_out"], "heatmap_out")?.map(str::to_string);
+    let out_path = opt_nonempty_str_arg(args, "out")?.map(str::to_string);
+    let heatmap_out = opt_nonempty_str_arg(args, "heatmap_out")?.map(str::to_string);
     check_out_paths(roots, &[out_path.as_ref(), heatmap_out.as_ref()])?;
     let resolved = resolve_common(args, roots)?;
 
@@ -444,12 +450,12 @@ fn handle_print_prep(
 }
 
 fn handle_print_export(args: &Value, roots: &[PathBuf]) -> std::result::Result<String, String> {
-    let out_path = opt_nonempty_str_arg(args, &["out", "output", "out_path"], "out")?
+    let out_path = opt_nonempty_str_arg(args, "out")?
         .ok_or_else(|| "missing 'out' path".to_string())?
         .to_string();
     check_out_paths(roots, &[Some(&out_path)])?;
-    let orient = opt_bool_arg(args, "orient", false)?;
-    let placement = match opt_str_arg(args, &["placement"])? {
+    let orient = boolean(args, "orient")?.unwrap_or(false);
+    let placement = match opt_str_arg(args, "placement")? {
         Some(p) => PlacementMode::parse(p)?,
         None => PlacementMode::Fixed,
     };
@@ -552,10 +558,10 @@ fn handle_print_profiles(args: &Value, roots: &[PathBuf]) -> std::result::Result
             .as_object()
             .ok_or_else(|| "'fit' must be an object".to_string())?;
         let printer_id =
-            opt_str_arg(args, &["printer", "printer_id"])?.unwrap_or(DEFAULT_PRINTER_ID);
+            opt_str_arg(args, "printer")?.unwrap_or(DEFAULT_PRINTER_ID);
         let printer = get_printer(printer_id)
             .ok_or_else(|| PrintError::UnknownPrinter(printer_id.to_string()).to_string())?;
-        let material = match opt_str_arg(args, &["material", "material_id"])? {
+        let material = match opt_str_arg(args, "material")? {
             Some(mid) => get_material(mid)
                 .ok_or_else(|| PrintError::UnknownMaterial(mid.to_string()).to_string())?,
             None => default_material_for_printer(printer),
@@ -567,7 +573,7 @@ fn handle_print_profiles(args: &Value, roots: &[PathBuf]) -> std::result::Result
         }
         let shaft = fit_millimetres(fit_obj, SHAFT)?;
         let clearance = fit_millimetres(fit_obj, CLEARANCE)?;
-        let orient_str = opt_str_arg(fit_obj, &["orientation"])
+        let orient_str = opt_str_arg(fit_obj, "orientation")
             .map_err(|e| format!("{e} (vertical, horizontal, or angled), got {}", fit_obj["orientation"]))?
             .unwrap_or("vertical");
         let orientation = BoreOrientation::parse(orient_str)?;
@@ -584,13 +590,13 @@ fn handle_print_profiles(args: &Value, roots: &[PathBuf]) -> std::result::Result
         return serde_json::to_string(&res)
             .map_err(|e| format!("json serialization failed: {e}"));
     }
-    let tech = match opt_str_arg(args, &["tech", "technology"])? {
+    let tech = match opt_str_arg(args, "tech")? {
         Some(t) => Some(parse_tech(t).map_err(|e| e.to_string())?),
         None => None,
     };
-    let printer_filter = opt_nonempty_str_arg(args, &["printer", "printer_id"], "printer")?;
-    let material_filter = opt_nonempty_str_arg(args, &["material", "material_id"], "material")?;
-    let detail = opt_str_arg(args, &["detail"])?.unwrap_or("summary");
+    let printer_filter = opt_nonempty_str_arg(args, "printer")?;
+    let material_filter = opt_nonempty_str_arg(args, "material")?;
+    let detail = opt_str_arg(args, "detail")?.unwrap_or("summary");
     let full = match detail.trim().to_ascii_lowercase().as_str() {
         "summary" => false,
         "full" => true,
@@ -679,6 +685,7 @@ fn handle_tool_call(
     if !args.is_object() {
         return Err("'arguments' must be an object".into());
     }
+    check_names(name, args)?;
     match name {
         "print_check" => handle_print_check(args, roots),
         "print_prep" => handle_print_prep(args, roots),
