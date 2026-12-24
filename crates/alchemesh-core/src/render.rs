@@ -3544,7 +3544,7 @@ fn clip_edges_hlr(
     cam: &OrthoCam,
     edges: &[(Vec3, Vec3)],
 ) -> (EdgeSegments, EdgeSegments) {
-    if edges.is_empty() || mesh.faces.is_empty() || mesh.faces.len() > 100_000 {
+    if edges.is_empty() || mesh.faces.is_empty() {
         return (edges.to_vec(), Vec::new());
     }
     // The part is measured at size 1, so that every tolerance below is a share of the part.
