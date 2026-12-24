@@ -1,6 +1,6 @@
 ---
 name: alchemesh
-description: Create, modify, inspect, convert, render, and export watertight 3D polyhedral models in milliseconds using Alchemesh (a pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, gears, enclosures, brackets, threads, lofts, pipes, booleans, 20-format 3D/2D conversion, .glb/analytic B-Rep .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
+description: Create, modify, inspect, convert, render, and export watertight 3D polyhedral models in milliseconds using Alchemesh (a pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, gears, enclosures, brackets, threads, lofts, pipes, booleans, 21-format 3D/2D conversion, .glb/analytic B-Rep .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
 ---
 
 # Alchemesh — Headless 3D Modeling Skill

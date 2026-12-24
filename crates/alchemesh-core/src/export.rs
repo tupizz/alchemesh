@@ -1,4 +1,4 @@
-//! Pure-Rust exporters across 20 formats: glTF 2.0 (`.glb`/`.gltf`), Wavefront (`.obj`),
+//! Pure-Rust exporters across 21 formats: glTF 2.0 (`.glb`/`.gltf`), Wavefront (`.obj`),
 //! binary/ASCII `.stl`, `.3mf`, binary/ASCII `.ply`, `.off`, OpenUSD (`.usda`/`.usdz`),
 //! Collada (`.dae`), `.amf`, `.x3d`, VRML 2.0 (`.wrl`), MagicaVoxel (`.vox`), 3D/2D `.dxf`/`.svg`,
 //! analytic B-Rep `.step`/`.stp`, and optional Blender CLI bridge (`.blend`/`.fbx`).
@@ -3601,15 +3601,6 @@ pub fn export_mesh_bytes_with_unit(
     ext: &str,
     unit: Unit,
 ) -> Result<Vec<u8>, String> {
-    // The blueprint sheet is not in the format table: only this function writes it.
-    if ext.trim_start_matches('.').eq_ignore_ascii_case("pdf") {
-        return crate::render::render_blueprint_pdf_bytes_with_options(
-            mesh,
-            "sculta_part",
-            unit,
-            &crate::render::BlueprintOptions::default(),
-        );
-    }
     write_part_bytes(
         ext,
         &PartInput {
@@ -3979,10 +3970,9 @@ pub fn read_blend_to_glb_bytes(blend_path: &Path) -> Result<Vec<u8>, String> {
 
 /// Extensions accepted when writing to a file, in the order that error messages show them.
 ///
-/// `pdf` is listed although the writers refuse it, and the order for scenes differs from the table.
-/// Both are kept as they were, so that messages change in a change of their own.
+/// Scenes have an order of their own: the formats that keep parts apart come first.
 pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
-    let mut names = if scene {
+    if scene {
         let mut names = List::SceneFile.names::<{ List::SceneFile.len() }>().to_vec();
         names.sort_by_key(|name| match *name {
             "glb" | "gltf" => 0,
@@ -3995,10 +3985,7 @@ pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
         names
     } else {
         List::PartFile.names::<{ List::PartFile.len() }>().to_vec()
-    };
-    let after_dxf = names.iter().position(|name| *name == "dxf").map_or(0, |i| i + 1);
-    names.insert(after_dxf, "pdf");
-    names
+    }
 }
 
 /// Check a native mesh or scene file extension without opening the output path.

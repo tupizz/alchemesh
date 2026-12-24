@@ -30,6 +30,7 @@ use crate::import::{
 };
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
+use crate::render::{render_blueprint_pdf_bytes_with_options, BlueprintOptions};
 use crate::scene::{Scene, SceneError};
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
@@ -218,6 +219,7 @@ format_table! {
     Fbx = FBX,
     Vox = VOX,
     Dxf = DXF,
+    Pdf = PDF,
     Step = STEP,
     Svg = SVG,
     Png = PNG,
@@ -626,6 +628,33 @@ const DXF: FormatPlugin = FormatPlugin {
     write_scene: Some(|input| match input.options.section_z {
         Some(z) => write_merged(input.scene, |mesh| write_dxf_section_bytes(mesh, z)),
         None => write_parts(&input.turned(), write_dxf_mesh_bytes),
+    }),
+    ..NOTHING
+};
+
+/// The drawing that `--draw` makes, on an A4 page.
+const PDF: FormatPlugin = FormatPlugin {
+    names: &["pdf"],
+    many_parts: true,
+    write_part: Some(|input| {
+        let title = input.name.unwrap_or("sculta_part");
+        render_blueprint_pdf_bytes_with_options(
+            input.mesh,
+            title,
+            input.unit,
+            &BlueprintOptions::default(),
+        )
+    }),
+    write_scene: Some(|input| {
+        let scene = input.turned();
+        write_merged(&scene, |mesh| {
+            render_blueprint_pdf_bytes_with_options(
+                mesh,
+                "sculta_scene",
+                scene.unit,
+                &BlueprintOptions::default(),
+            )
+        })
     }),
     ..NOTHING
 };

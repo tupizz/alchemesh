@@ -44,7 +44,7 @@ pub(crate) fn run(args: &[String]) {
             "--to" => {
                 let Some(val) = option_value(args, i) else {
                     eprintln!(
-                        "ERR: --to requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|step|svg|png|blend|fbx)"
+                        "ERR: --to requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|vox|dxf|pdf|step|svg|png|blend|fbx)"
                     );
                     process::exit(2);
                 };

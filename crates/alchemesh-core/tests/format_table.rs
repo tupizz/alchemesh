@@ -6,6 +6,7 @@ use alchemesh_core::math::Vec3;
 use alchemesh_core::primitives::make_box;
 use alchemesh_core::scene::Scene;
 use alchemesh_core::units::Unit;
+use std::path::PathBuf;
 
 /// A 40 x 30 x 5 mm plate with a 6 x 6 x 10 mm pin standing on it.
 fn plate_with_pin() -> Scene {
@@ -20,6 +21,14 @@ fn plate_with_pin() -> Scene {
         .expect("a box is a valid part");
     scene.set_part("pin", pin).expect("a box is a valid part");
     scene
+}
+
+/// A new folder for the files of one test.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("alchemesh_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create a temporary folder");
+    dir
 }
 
 fn write_and_read_back(scene: &Scene, ext: &str) -> Scene {
@@ -170,4 +179,20 @@ fn every_spelling_of_a_format_leads_back_to_it() {
             assert_eq!(found, format, ".{name} belongs to two formats");
         }
     }
+}
+
+#[test]
+fn a_pdf_drawing_is_written_for_a_part_and_for_a_scene() {
+    let scene = plate_with_pin();
+    let dir = folder("pdf");
+    let (part, all) = (dir.join("part.pdf"), dir.join("all.pdf"));
+
+    scene.export(&part, Some("plate")).expect("draw the part");
+    scene.export_scene_path(&all).expect("draw the scene");
+
+    let read = |path| std::fs::read(path).expect("read the drawing");
+    let (part, all) = (read(&part), read(&all));
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(part.starts_with(b"%PDF-") && all.starts_with(b"%PDF-"));
+    assert_ne!(part, all, "the scene also shows the pin");
 }

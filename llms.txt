@@ -10,7 +10,7 @@
 - [README.md](README.md): Overview, quickstart, npm/CLI/MCP usage, and full 12-model / 9-lab benchmarks
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
 - [grammar/alchemesh_pipe.gbnf](grammar/alchemesh_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
-- [crates/alchemesh-core](crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 20-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
+- [crates/alchemesh-core](crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
 - [crates/alchemesh-lang](crates/alchemesh-lang): `Alchemesh-Pipe` declarative modeling language evaluator
 - [crates/alchemesh-cli](crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
 - [crates/alchemesh-mcp](crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 721 o200k tokens)
@@ -36,7 +36,7 @@ cargo build --release
 # Evaluate an Alchemesh-Pipe script, verify watertightness, export .glb/.step/.3mf/.stl/.obj/.blend, render 4-view .png, draw .svg blueprint (add --scene for multi-part assemblies)
 ./target/release/alchemesh eval --strict --out part.glb --render preview.png --draw blueprint.svg script.alchemesh
 
-# Convert 3D/2D files or .alchemesh scripts across 20 formats (units, axes, --extrude, --section, --voxel-res, --ascii)
+# Convert 3D/2D files or .alchemesh scripts across 21 formats (units, axes, --extrude, --section, --voxel-res, --ascii)
 ./target/release/alchemesh convert in.fbx -o out.glb,out.usdz,out.step,preview.png
 ./target/release/alchemesh-cad convert part.step -o part.glb,part.3mf,cut.dxf --section 0
 
