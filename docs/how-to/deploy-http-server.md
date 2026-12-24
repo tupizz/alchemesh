@@ -118,7 +118,7 @@ curl -sS http://127.0.0.1:8080/v1/process \
 
 ## Handle concurrency and backpressure in production
 
-- Worker count defaults to `available_parallelism().clamp(1, 8)` and can be tuned up to `64` via `--workers` or `ALCHEMESH_WORKERS`.
+- Worker count defaults to `available_parallelism().clamp(1, 8)` and can be tuned up to `64` via `--workers` or `ALCHEMESH_WORKERS`. A value that is not a whole number stops the server with exit code 2, and so does an unknown option.
 - The request queue is bounded to `workers * 8` pending jobs. When saturated, `alchemesh-server` immediately returns `503 Service Unavailable` with JSON error `"worker queue saturated"` so an upstream load balancer can shed load or retry.
 - Do not send `Transfer-Encoding: chunked` requests; `alchemesh-server` requires `Content-Length` and returns `501 Not Implemented` for chunked bodies.
 - Place `alchemesh-server` behind a TLS-terminating reverse proxy (such as Caddy, nginx, or Envoy) when exposing it beyond loopback.
