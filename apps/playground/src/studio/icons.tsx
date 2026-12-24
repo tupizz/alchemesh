@@ -43,6 +43,12 @@ export const Play = () => (
     <path d="M5.5 3.7v8.6c0 .4.4.6.7.4l6.7-4.3c.3-.2.3-.6 0-.8L6.2 3.3c-.3-.2-.7 0-.7.4Z" fill="currentColor" stroke="none" />
   </Icon>
 );
+export const Invite = () => (
+  <Icon>
+    <circle cx="6.25" cy="5.25" r="2.5" />
+    <path d="M1.75 13c.3-2.5 2-4 4.5-4s4.2 1.5 4.5 4M12.75 5v4M10.75 7h4" />
+  </Icon>
+);
 export const Key = () => (
   <Icon>
     <circle cx="5.25" cy="10.75" r="2.75" />

@@ -1,0 +1,126 @@
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { copy } from "./clipboard.ts";
+import { Check, Invite, Link } from "./icons.tsx";
+import { PrivacyLink } from "./PrivacyLink.tsx";
+import type { State, Studio } from "./studio.ts";
+import type { RoomState, Somebody } from "./together.ts";
+
+/** More faces than this become a number. */
+const MOST_FACES = 4;
+
+/** Who is in the scene, and the way to bring more. */
+export function People({ studio, state }: { studio: Studio | null; state: State }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const [copied, setCopied] = useState<"edit" | "view" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [waits, setWaits] = useState(false);
+  const { room } = state;
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 2400);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  if (!studio || (!room && !state.canInvite)) return null;
+
+  const copyLink = async (which: "edit" | "view", link: Promise<string>) => {
+    if (await copy(link)) setCopied(which);
+  };
+  const invite = async () => {
+    if (room) return menu.current?.togglePopover();
+    setProblem(null);
+    setWaits(true);
+    try {
+      await copyLink("edit", studio.invite());
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+    setWaits(false);
+    menu.current?.showPopover();
+  };
+
+  return (
+    <>
+      {room && !room.isLive && (
+        <p className="away" role="status">
+          Reconnecting
+        </p>
+      )}
+      {room && <Faces studio={studio} room={room} />}
+      <button type="button" className="wide invite" aria-label="Invite" disabled={waits || !state.ready} onPointerDown={(event) => room && event.preventDefault()} onClick={() => void invite()}>
+        <Invite />
+        <span>Invite</span>
+      </button>
+      <div id="invite" ref={menu} popover="auto" role="dialog" aria-label="Invite">
+        {room && (
+          <>
+            {room.links.edit && <LinkRow name="Can edit" copied={copied === "edit"} copy={() => void copyLink("edit", Promise.resolve(room.links.edit!))} />}
+            <LinkRow name="Can view" copied={copied === "view"} copy={() => void copyLink("view", Promise.resolve(room.links.view))} />
+            <NameField key={room.me.name} me={room.me} rename={(name) => studio.rename(name)} />
+            <div className="leave">
+              <button type="button" className="quiet" popoverTarget="invite" onClick={() => studio.leaveRoom()}>
+                Leave
+              </button>
+              <PrivacyLink />
+            </div>
+          </>
+        )}
+        {problem && <p role="alert">{problem}</p>}
+      </div>
+    </>
+  );
+}
+
+function Faces({ studio, room: { people, following } }: { studio: Studio; room: RoomState }) {
+  const shown = people.length > MOST_FACES ? people.slice(0, MOST_FACES - 1) : people;
+  return (
+    <ul className="faces" aria-label="People">
+      {shown.map(({ id, name, color }) => (
+        <li key={id}>
+          <button type="button" aria-label={`Follow ${name}`} title={name} aria-pressed={following === id} style={{ "--person": color } as CSSProperties} onClick={() => studio.follow(id)}>
+            {initials(name)}
+          </button>
+        </li>
+      ))}
+      {shown.length < people.length && <li className="more">+{people.length - shown.length}</li>}
+    </ul>
+  );
+}
+
+function LinkRow({ name, copied, copy }: { name: string; copied: boolean; copy: () => void }) {
+  return (
+    <div className="link-row">
+      <span>{name}</span>
+      <button type="button" className="way" aria-label={copied ? "Copied" : `Copy link, ${name.toLowerCase()}`} onClick={copy}>
+        {copied ? <Check /> : <Link />}
+        {copied ? "Copied" : "Copy link"}
+      </button>
+    </div>
+  );
+}
+
+function NameField({ me, rename }: { me: Omit<Somebody, "id">; rename: (name: string) => void }) {
+  return (
+    <label className="me" style={{ "--person": me.color } as CSSProperties}>
+      <i />
+      <input
+        aria-label="Your name"
+        defaultValue={me.name}
+        maxLength={24}
+        autoComplete="off"
+        spellCheck={false}
+        onBlur={(event) => event.target.value !== me.name && rename(event.target.value)}
+        onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+      />
+    </label>
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => [...word][0])
+    .join("")
+    .toUpperCase();

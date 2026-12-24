@@ -1,5 +1,5 @@
 /** Counts what the free trial gives away. Whoever cannot be counted is not answered. */
-import { createHash } from "node:crypto";
+import { visitor } from "../visitor.ts";
 
 export interface Limits {
   perPerson: number;
@@ -38,9 +38,9 @@ export class Meter {
   }
 
   /** Reserves the most that a request can cost, so that many at once cannot pass the ceiling together. */
-  async admit(address: string, reserve: number): Promise<Admission | Refusal> {
+  async admit(address: string | null, reserve: number): Promise<Admission | Refusal> {
     const today = new Date().toISOString().slice(0, 10);
-    const person = createHash("sha256").update(`${today} ${this.#token} ${home(address)}`).digest("hex").slice(0, 32);
+    const person = visitor(address, today, this.#token);
     const busy = `${this.#prefix}:busy:${person}`;
     const [free] = await this.#run([["SET", busy, 1, "NX", "EX", BUSY_SECONDS]]);
     if (free !== "OK") return "busy";
@@ -81,13 +81,4 @@ export class Meter {
     if (answers.some(({ error }) => error)) throw new Error("The counter refused a command.");
     return answers.map(({ result }) => result);
   }
-}
-
-/** A home has one IPv4 address, or a whole /64 of IPv6 ones. */
-function home(address: string): string {
-  if (!address.includes(":")) return address;
-  const [head, tail] = address.split("::");
-  const groups = head.split(":");
-  if (tail !== undefined) while (groups.length + (tail ? tail.split(":").length : 0) < 8) groups.push("0");
-  return groups.slice(0, 4).join(":");
 }

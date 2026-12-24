@@ -1,0 +1,422 @@
+/** Two people, each in a browser of their own, in the same scene. */
+import { get } from "node:http";
+import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
+import { TRIAL_PORT } from "../../playwright.config.ts";
+import { expect, Playground, test } from "./playground.ts";
+
+const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
+
+/** Someone in a room, with the wire of their connection in the hands of the test. */
+class Guest extends Playground {
+  /** Every address that the page asked for, and where it said it came from. */
+  readonly addresses: string[] = [];
+  readonly #context: BrowserContext;
+  #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
+  #isCut = false;
+  connections = 0;
+
+  static async arrive(browser: Browser, link: string, size?: { width: number; height: number }): Promise<Guest> {
+    const guest = await Guest.outside(browser, size);
+    await guest.page.goto(link);
+    return guest;
+  }
+
+  static async outside(browser: Browser, size = { width: 1280, height: 800 }): Promise<Guest> {
+    const context = await browser.newContext({ viewport: size, permissions: ["clipboard-read", "clipboard-write"] });
+    const guest = new Guest(await context.newPage(), context);
+    await guest.#listen();
+    return guest;
+  }
+
+  private constructor(page: Page, context: BrowserContext) {
+    super(page);
+    this.#context = context;
+  }
+
+  async #listen(): Promise<void> {
+    this.page.on("request", (request) => this.addresses.push(request.url(), request.headers().referer ?? ""));
+    await this.page.routeWebSocket(/./, (page) => {
+      this.addresses.push(page.url());
+      this.connections++;
+      if (this.#isCut) return void page.close({ code: 1001 });
+      const server = page.connectToServer();
+      this.#wire = { page, server };
+    });
+  }
+
+  /** The network goes away. Nobody says goodbye. */
+  async cut(): Promise<void> {
+    this.#isCut = true;
+    await this.#wire!.server.close({ code: 1001 });
+    await this.#wire!.page.close({ code: 1001 });
+  }
+
+  mend(): void {
+    this.#isCut = false;
+  }
+
+  /** The connection looks open, and nothing goes through it any more. */
+  mute(): void {
+    this.#wire!.page.onMessage(() => {});
+    this.#wire!.server.onMessage(() => {});
+  }
+
+  get inviteButton() {
+    return this.page.getByRole("button", { name: "Invite" });
+  }
+  get invitation() {
+    return this.page.getByRole("dialog", { name: "Invite" });
+  }
+  get faces() {
+    return this.page.getByRole("list", { name: "People" }).getByRole("button");
+  }
+  /** The names of the others in the script, at their carets. */
+  get carets() {
+    return this.page.locator(".caret");
+  }
+  /** The arrows of the others over the parts. */
+  get arrows() {
+    return this.page.locator(".others div");
+  }
+  get undo() {
+    return this.page.getByRole("button", { name: "Undo" });
+  }
+
+  async invite(): Promise<string> {
+    await this.inviteButton.click();
+    await expect(this.invitation).toBeVisible();
+    return this.page.evaluate(() => navigator.clipboard.readText());
+  }
+
+  async copy(which: "edit" | "view"): Promise<string> {
+    await this.invitation.getByRole("button", { name: `Copy link, can ${which}` }).click();
+    const copied = () => this.page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(copied).toContain(`#${which}=`);
+    return copied();
+  }
+
+  /** The script as it is, not as the editor draws it. */
+  get text(): Promise<string> {
+    return this.page.locator(".cm-line").evaluateAll((lines) =>
+      lines
+        .map((line) => {
+          const copy = line.cloneNode(true) as Element;
+          for (const caret of copy.querySelectorAll(".caret")) caret.remove();
+          return copy.textContent;
+        })
+        .join("\n"),
+    );
+  }
+
+  async writeAtEndOf(line: string, text: string): Promise<void> {
+    await this.page.locator(".cm-line", { hasText: line }).click();
+    await this.page.keyboard.press("End");
+    await this.page.keyboard.type(text);
+  }
+
+  async leave(): Promise<void> {
+    await this.#context.close();
+  }
+}
+
+/** Ana makes a room with the table, and Bo opens her link. */
+async function together(browser: Browser): Promise<{ ana: Guest; bo: Guest; link: string }> {
+  const ana = await Guest.arrive(browser, "/");
+  await ana.parts.first().waitFor();
+  await ana.replaceScript(TABLE);
+  await expect(ana.partNames).toHaveText(["leg", "top"]);
+  const link = await ana.invite();
+  await ana.page.keyboard.press("Escape");
+  const bo = await Guest.arrive(browser, link);
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
+  await expect(ana.faces).toHaveCount(1);
+  await expect(bo.faces).toHaveCount(1);
+  return { ana, bo, link };
+}
+
+const same = (ana: Guest, bo: Guest) => expect(async () => expect(await bo.text).toBe(await ana.text)).toPass();
+
+test("a friend opens the link, both change the scene, and each sees the other", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo, link } = await together(browser);
+  expect(new URL(link).pathname).toBe("/");
+
+  await ana.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await expect(bo.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
+  await bo.parts.getByRole("button", { name: "leg", exact: true }).click();
+  await expect(bo.properties.getByLabel("move x")).toHaveValue("40");
+
+  // Where the other one writes, what they chose, and where they point.
+  await expect(bo.carets).toHaveCount(1);
+  // The keys of the view do nothing while the script has the focus.
+  await ana.parts.getByRole("button", { name: "top", exact: true }).click();
+  await bo.fit("7");
+  await ana.fit("7");
+  const { x, y } = await bo.middle();
+  await bo.page.mouse.move(x, y);
+  await bo.page.mouse.move(x + 120, y - 90, { steps: 6 });
+  await expect(ana.arrows).toHaveCount(1);
+  // The same place in the scene, where the pointer stopped.
+  await expect(async () => {
+    const arrow = (await ana.arrows.boundingBox())!;
+    expect(Math.hypot(arrow.x - x - 120, arrow.y - y + 90)).toBeLessThan(3);
+  }).toPass({ timeout: 5000 });
+  const name = await ana.faces.getAttribute("title");
+  await expect(ana.arrows).toHaveText(name!);
+
+  await bo.leave();
+  await expect(ana.faces).toHaveCount(0);
+  await expect(ana.arrows).toHaveCount(0);
+  await ana.leave();
+});
+
+test("both write at the same moment, and each undo takes back only their own", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await Promise.all([ana.writeAtEndOf("top = box", ' | mat("oak", color=(0.6, 0.4, 0.2))'), bo.writeAtEndOf("leg = cyl", " | move(30, 10, 0)")]);
+  await expect(ana.script).toContainText("move(30, 10, 0)");
+  await expect(bo.script).toContainText('mat("oak", color=(0.6, 0.4, 0.2))');
+  await same(ana, bo);
+
+  while (await bo.undo.isEnabled()) await bo.undo.click();
+  await expect(ana.script).not.toContainText("move");
+  await expect(ana.script).toContainText('mat("oak", color=(0.6, 0.4, 0.2))');
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("what a friend writes stays when a gesture is taken back", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.parts.getByRole("button", { name: "leg", exact: true }).click();
+  const { x, y } = await ana.middle();
+  await ana.page.mouse.move(x, y);
+  for (const key of ["g", "x", "2", "5"]) await ana.page.keyboard.press(key);
+  await expect(bo.script).toContainText("move(25, 0, 0)");
+
+  await bo.writeAtEndOf("top = box", ' | mat("oak")');
+  await expect(ana.script).toContainText('mat("oak")');
+  await ana.page.keyboard.press("Escape");
+  await expect(bo.script).not.toContainText("move");
+  expect((await ana.text).trim()).toBe(TABLE.replace("60))", '60)) | mat("oak")').trim());
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a friend watches Claude build, and can write in the meantime", async ({ browser, claude }) => {
+  claude.willAnswer(
+    { blocks: [{ tool: "edit_script", input: { old_text: "leg = cyl(5, 57)\n", new_text: "leg = cyl(5, 57)\nfoot = cyl(9, 3)\ncap = cyl(7, 2, z0=57)\n" } }], holdAfter: "cap = cyl(7" },
+    { blocks: [{ text: "Feet and caps." }] },
+  );
+  const { ana, bo } = await together(browser);
+  await ana.ask("Feet and caps");
+  await ana.giveKey();
+  await claude.held;
+
+  // The finished line is a part for both, before Claude is done.
+  await expect(bo.partNames).toHaveText(["foot", "leg", "top"]);
+  await expect(bo.scriptError).toBeHidden();
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 9)");
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+
+  claude.resume();
+  await expect(ana.conversation).toContainText("Feet and caps.");
+  await expect(bo.partNames).toHaveText(["cap", "foot", "leg", "top"]);
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+  await same(ana, bo);
+
+  await ana.undo.click();
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
+  await expect(bo.script).toContainText("move(0, 0, 9)");
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a click on a person looks through their eyes, until the camera moves by hand", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.faces.click();
+  await expect(bo.faces).toHaveAttribute("aria-pressed", "true");
+
+  const look = (guest: Guest) => guest.page.locator("canvas").screenshot();
+  const before = await look(bo);
+  const { x, y } = await ana.middle();
+  await ana.page.mouse.move(x, y);
+  await ana.fit("7");
+  await expect(async () => expect(before.equals(await look(bo))).toBe(false)).toPass();
+
+  const there = await bo.middle();
+  await bo.page.mouse.move(there.x, there.y);
+  await bo.page.mouse.wheel(0, 200);
+  await expect(bo.faces).toHaveAttribute("aria-pressed", "false");
+  await ana.leave();
+  await bo.leave();
+});
+
+test("the link to look shows every change and lets nobody write", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  const link = await ana.copy("view");
+  await ana.page.keyboard.press("Escape");
+  const cy = await Guest.arrive(browser, link);
+  await expect(cy.partNames).toHaveText(["leg", "top"]);
+  await expect(cy.faces).toHaveCount(2);
+
+  await cy.script.click();
+  await cy.page.keyboard.type("nothing");
+  await expect(cy.message).toHaveCount(0);
+  await cy.parts.getByRole("button", { name: "leg", exact: true }).click();
+  await expect(cy.properties.getByRole("spinbutton")).toHaveCount(0);
+  await cy.inviteButton.click();
+  await expect(cy.invitation.getByRole("button", { name: "Copy link, can edit" })).toHaveCount(0);
+  await cy.page.keyboard.press("Escape");
+  await ana.writeAtEndOf("leg = cyl", " | move(1, 2, 3)");
+  await expect(cy.script).toContainText("move(1, 2, 3)");
+  await expect(ana.script).not.toContainText("nothing");
+
+  // A copy is their own, and the others never see what happens to it.
+  await cy.page.getByRole("button", { name: "Edit a copy" }).click();
+  await expect(cy.faces).toHaveCount(0);
+  expect(new URL(cy.page.url()).hash).toBe("");
+  await cy.writeAtEndOf("leg = cyl", " | scale(2)");
+  await expect(cy.script).toContainText("scale(2)");
+  await expect(ana.faces).toHaveCount(1);
+  await expect(ana.script).not.toContainText("scale");
+  await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
+});
+
+for (const how of ["drops", "goes silent"] as const) {
+  test(`when the connection ${how}, nothing that anyone wrote is lost`, async ({ browser, claude }) => {
+    claude.willAnswer();
+    const { ana, bo } = await together(browser);
+    if (how === "drops") await bo.cut();
+    else bo.mute();
+    await bo.writeAtEndOf("leg = cyl", " | move(7, 7, 7)");
+    await ana.writeAtEndOf("top = box", ' | mat("oak")');
+    await expect(bo.script).toContainText("move(7, 7, 7)");
+    bo.mend();
+    await expect(ana.script).toContainText("move(7, 7, 7)");
+    await expect(bo.script).toContainText('mat("oak")');
+    await same(ana, bo);
+    await expect(ana.faces).toHaveCount(1);
+    expect(bo.connections).toBeGreaterThan(1);
+    await ana.leave();
+    await bo.leave();
+  });
+}
+
+test("a reload comes back to the same scene, also when nobody was left in it", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.writeAtEndOf("leg = cyl", " | move(8, 8, 8)");
+  await expect(bo.script).toContainText("move(8, 8, 8)");
+  await bo.leave();
+  await ana.page.reload();
+  await expect(ana.script).toContainText("move(8, 8, 8)");
+  await expect(ana.partNames).toHaveText(["leg", "top"]);
+  await expect(ana.faces).toHaveCount(0);
+  await ana.leave();
+});
+
+test("the code of the scene is in no address that leaves the browser", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo, link } = await together(browser);
+  const code = new URL(link).hash.split("=")[1]!;
+  expect(code).toMatch(/^[\w-]{22}$/);
+  await bo.page.reload();
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
+  for (const guest of [ana, bo]) {
+    expect(guest.addresses.some((address) => address.endsWith("/api/rooms/live"))).toBe(true);
+    expect(guest.addresses.filter((address) => address.includes(code))).toEqual([]);
+  }
+  await ana.leave();
+  await bo.leave();
+});
+
+test("no other site can open a connection to the rooms", async ({ baseURL }) => {
+  const open = (origin?: string) =>
+    new Promise<number | undefined>((resolve, reject) => {
+      const headers = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "AAAAAAAAAAAAAAAAAAAAAA==", ...(origin && { origin }) };
+      get(`${baseURL}/api/rooms/live`, { headers }, ({ statusCode }) => resolve(statusCode))
+        .on("upgrade", (_, socket) => (socket.destroy(), resolve(101)))
+        .on("error", reject);
+    });
+  expect(await open(baseURL)).toBe(101);
+  expect(await open("https://example.com")).toBe(403);
+  expect(await open()).toBe(403);
+});
+
+test("a tab that nobody looks at leaves the scene, and has everything when the person is back", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.page.clock.install();
+  const look = (isHidden: boolean) =>
+    bo.page.evaluate((isHidden) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: isHidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, isHidden);
+  await look(true);
+  await bo.page.clock.fastForward(19_000);
+  await expect(ana.faces).toHaveCount(1);
+  await bo.page.clock.fastForward(2_000);
+  await expect(ana.faces).toHaveCount(0);
+  await ana.writeAtEndOf("leg = cyl", " | move(9, 9, 9)");
+  await expect(bo.script).not.toContainText("move(9, 9, 9)");
+  await look(false);
+  await expect(bo.script).toContainText("move(9, 9, 9)");
+  await expect(ana.faces).toHaveCount(1);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a link to a scene that does not exist says so, and the page works", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const guest = await Guest.arrive(browser, `/#edit=${"A".repeat(22)}`);
+  await expect(guest.conversation.getByRole("alert")).toHaveText("This shared scene does not exist.");
+  await expect(guest.parts).toHaveCount(5);
+  await guest.replaceScript(TABLE);
+  await expect(guest.partNames).toHaveText(["leg", "top"]);
+  await guest.leave();
+});
+
+test("a person chooses a name, and keeps it", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.inviteButton.click();
+  await bo.invitation.getByLabel("Your name").fill("Bo Li");
+  await bo.page.keyboard.press("Enter");
+  await expect(ana.faces).toHaveAttribute("title", "Bo Li");
+  await expect(ana.faces).toHaveText("BL");
+  await bo.page.reload();
+  await expect(ana.faces).toHaveAttribute("title", "Bo Li");
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a phone has the invitation and the people", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, link } = await together(browser);
+  const phone = await Guest.arrive(browser, link, { width: 390, height: 844 });
+  await expect(phone.faces).toHaveCount(2);
+  await phone.inviteButton.click();
+  await expect(phone.invitation.getByLabel("Your name")).toBeInViewport();
+  expect(await phone.page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await phone.invitation.evaluate((menu) => [...menu.querySelectorAll("*")].filter((piece) => piece.scrollWidth > piece.clientWidth && piece.clientWidth > 0).length)).toBe(0);
+  await ana.leave();
+  await phone.leave();
+});
+
+test("a site without shared scenes offers no invitation", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const guest = await Guest.outside(browser);
+  const asked = guest.page.waitForResponse(/\/api\/rooms$/);
+  await guest.page.goto(`http://localhost:${TRIAL_PORT}/`);
+  await (await asked).finished();
+  await expect(guest.parts).toHaveCount(5);
+  await expect(guest.inviteButton).toHaveCount(0);
+  await expect(guest.page.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await guest.leave();
+});

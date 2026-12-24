@@ -1,0 +1,63 @@
+/** What the page and the server say to each other. */
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+
+export const LIMITS = {
+  people: 12,
+  /** Characters of the script. */
+  script: 100_000,
+  /** From one person. The page sends fewer than this whatever the person does. */
+  messagesPerSecond: 30,
+  /** Bytes of one message. */
+  message: 512_000,
+  daysUnused: 30,
+};
+
+/** The page asks for a room with its first message, so that the code is never part of an address. */
+export interface Join {
+  access: "edit" | "view";
+  code: string;
+  /** The number of the person in this room. Everyone sees it. */
+  person: number;
+  /** Only this page knows it. It proves that a new connection is the same person who was here before. */
+  secret: string;
+}
+
+/** After that, every message is one of these, in bytes. */
+export const Kind = {
+  /** The state of the sender, who wants what is missing from it. */
+  Ask: 0,
+  /** Changes of the script. */
+  Change: 1,
+  /** Where people are and what they point at. */
+  Presence: 2,
+} as const;
+export type Kind = (typeof Kind)[keyof typeof Kind];
+
+export function pack(kind: number, body: Uint8Array): Uint8Array<ArrayBuffer> {
+  return encoding.encode((encoder) => {
+    encoding.writeVarUint(encoder, kind);
+    encoding.writeUint8Array(encoder, body);
+  }) as Uint8Array<ArrayBuffer>;
+}
+
+export function unpack(message: Uint8Array): { kind: number; body: Uint8Array } {
+  const decoder = decoding.createDecoder(message);
+  return { kind: decoding.readVarUint(decoder), body: decoding.readTailAsUint8Array(decoder) };
+}
+
+/** Why the server ended a connection. Only `Lost` is worth another try. */
+export const Closed = {
+  Missing: 4404,
+  /** Somebody who can only look sent a change. */
+  ReadOnly: 4403,
+  Full: 4409,
+  TooLong: 4413,
+  TooFast: 4429,
+  Garbled: 4400,
+  Lost: 4503,
+} as const;
+export type Closed = (typeof Closed)[keyof typeof Closed];
+
+/** The person closed the page or looked away. Everyone else sees them go at once. */
+export const LEFT = 4000;

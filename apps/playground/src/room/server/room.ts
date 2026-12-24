@@ -1,0 +1,312 @@
+/** One room on this server: its script, and the people who are connected here. */
+import * as decoding from "lib0/decoding";
+import * as encoding from "lib0/encoding";
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
+import { Closed, Kind, LIMITS, pack } from "../protocol.ts";
+import { scriptOf } from "../script.ts";
+import type { RoomStore } from "./store.ts";
+
+/** Someone in the room who is connected to this server. */
+export interface Member {
+  person: number;
+  secret: string;
+  canEdit: boolean;
+  hear(message: Uint8Array): void;
+  /** The room does not want them any more. */
+  end(why: Closed): void;
+}
+
+/** What it takes to keep a deleted text, so that people who were away can still catch up. */
+const MOST_STATE = 1_000_000;
+const MEASURE_EVERY = 64_000;
+/** The pages still have what was not saved, and send it again when they come back. */
+const SAVE_MS = 3000;
+const SAVE_AGAIN_MS = 5000;
+/** Other servers hear everything that happened in this time as one message. */
+const TELL_MS = 200;
+/** Each message to the other servers costs. A room may send this many at once, and gets one more every `SLOW_TELL_MS`. */
+const MOST_TELLS = 300;
+const SLOW_TELL_MS = 1000;
+const ANSWER_MS = 1000;
+
+/** Between servers. After `Kind`, which means the same there. */
+const Hello = 3;
+/** Bytes of a change that changes nothing. */
+const NOTHING = 2;
+/** Marks what came from the store or from another server, and must not go back there. */
+const FAR = Symbol("far");
+
+export class Room {
+  readonly name: string;
+  readonly doc = new Doc();
+  readonly presence = new Awareness(this.doc);
+  /** Takes every change first, so that one that breaks a limit never reaches the others. */
+  #draft = new Doc();
+  #unmeasured = 0;
+  #members = new Set<Member>();
+  /** Which connection speaks for each person. Someone who comes back has a new one. */
+  #voices = new Map<number, Member>();
+  /** How many people are connected to each of the other servers. */
+  #others = new Map<string, number>();
+  #store: RoomStore;
+  #server: string;
+  #stopListening: (() => Promise<void>) | null = null;
+  #unsaved: Uint8Array[] = [];
+  #untold: { changes: Uint8Array[]; moved: Set<number> } = { changes: [], moved: new Set() };
+  #saveTimer: ReturnType<typeof setTimeout> | null = null;
+  #tellTimer: ReturnType<typeof setTimeout> | null = null;
+  #tells = { left: MOST_TELLS, at: performance.now() };
+  #saving: Promise<void> = Promise.resolve();
+  /** Another server said something that it may not have saved. */
+  #borrowed = false;
+  #answered: (() => void) | null = null;
+
+  private constructor(name: string, store: RoomStore, server: string) {
+    this.name = name;
+    this.#store = store;
+    this.#server = server;
+    this.presence.setLocalState(null);
+    this.doc.on("update", (change: Uint8Array, from: unknown) => {
+      this.#spread(pack(Kind.Change, change), from);
+      if (from === FAR) return;
+      this.#unsaved.push(change);
+      this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_MS);
+      this.#untold.changes.push(change);
+      this.#tellSoon();
+    });
+    this.presence.on("update", ({ added, updated, removed }: Record<string, number[]>, from: unknown) => {
+      const moved = [...added, ...updated, ...removed];
+      this.#spread(pack(Kind.Presence, encodeAwarenessUpdate(this.presence, moved)), from);
+      if (from === FAR) return;
+      for (const id of moved) this.#untold.moved.add(id);
+      this.#tellSoon();
+    });
+  }
+
+  /** `null` when there is no such room. */
+  static async open(name: string, store: RoomStore, server: string): Promise<Room | null> {
+    const room = new Room(name, store, server);
+    // Listening first: what happens while the room loads is heard, or is already in what loads.
+    room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void room.#catchUp().catch(report) });
+    let exists = false;
+    try {
+      exists = await room.#catchUp();
+    } finally {
+      if (!exists) await room.#leave();
+    }
+    return exists ? room : null;
+  }
+
+  get people(): number {
+    return this.#members.size + [...this.#others.values()].reduce((sum, count) => sum + count, 0);
+  }
+
+  enter(member: Member): Closed | null {
+    const before = this.#voices.get(member.person);
+    if (before && before.secret !== member.secret) return Closed.Garbled;
+    const isHere = before && this.#members.has(before);
+    if (!isHere && this.people >= LIMITS.people) return Closed.Full;
+    this.#voices.set(member.person, member);
+    // The server may not know yet that the old connection is dead.
+    if (isHere) before.end(Closed.Lost);
+    this.#members.add(member);
+    this.#sayCount();
+    member.hear(pack(Kind.Change, encodeStateAsUpdate(this.doc)));
+    member.hear(pack(Kind.Presence, encodeAwarenessUpdate(this.presence, [...this.presence.states.keys()])));
+    // Someone who comes back may have written in the meantime.
+    if (member.canEdit) member.hear(pack(Kind.Ask, encodeStateVector(this.doc)));
+    return null;
+  }
+
+  exit(member: Member): void {
+    if (this.#members.delete(member)) this.#sayCount();
+  }
+
+  /** What `vector` does not have yet. */
+  since(vector: Uint8Array): Uint8Array {
+    return encodeStateAsUpdate(this.doc, vector);
+  }
+
+  /** Returns what is wrong with the change, and then nobody else sees it. */
+  change(member: Member, change: Uint8Array): Closed | null {
+    if (!member.canEdit) return Closed.ReadOnly;
+    try {
+      applyUpdate(this.#draft, change);
+    } catch {
+      return this.#discard(Closed.Garbled);
+    }
+    const script = scriptOf(this.#draft);
+    if (script.length > LIMITS.script) return this.#discard(Closed.TooLong);
+    // Anything but plain lines would count differently in the editors, and their texts would drift apart.
+    const text = script.toString();
+    if (text.length !== script.length || text.includes("\r")) return this.#discard(Closed.Garbled);
+    this.#unmeasured += change.length;
+    if (this.#unmeasured > MEASURE_EVERY) {
+      this.#unmeasured = 0;
+      if (encodeStateAsUpdate(this.#draft).length > MOST_STATE) return this.#discard(Closed.TooLong);
+    }
+    applyUpdate(this.doc, change, member);
+    return null;
+  }
+
+  move(member: Member, update: Uint8Array): void {
+    applyAwarenessUpdate(this.presence, update, member);
+  }
+
+  /** The person is gone, unless they came back with another connection. */
+  forget(member: Member): void {
+    if (this.#voices.get(member.person) !== member) return;
+    this.#voices.delete(member.person);
+    removeAwarenessStates(this.presence, [member.person], null);
+  }
+
+  /** Writes what is new to the store. What fails stays for the next time. */
+  save(): Promise<void> {
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#saveTimer = null;
+    return (this.#saving = this.#saving.then(async () => {
+      const changes = this.#unsaved;
+      if (!changes.length) return;
+      this.#unsaved = [];
+      try {
+        if (!(await this.#store.append(this.name, mergeUpdates(changes)))) await this.#store.create(this.name, encodeStateAsUpdate(this.doc));
+      } catch (error) {
+        this.#unsaved = [...changes, ...this.#unsaved];
+        this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_AGAIN_MS);
+        report(error);
+      }
+    }));
+  }
+
+  /** Nobody is here any more. */
+  async close(): Promise<void> {
+    if (this.#borrowed) this.#unsaved.push(encodeStateAsUpdate(this.doc));
+    await this.save();
+    if (this.#others.size) {
+      await this.#tell();
+      await this.#hello(false);
+    }
+    await this.#leave();
+  }
+
+  async #leave(): Promise<void> {
+    if (this.#tellTimer) clearTimeout(this.#tellTimer);
+    if (this.#saveTimer) clearTimeout(this.#saveTimer);
+    this.#others.clear();
+    await this.#stopListening?.();
+    this.doc.destroy();
+    this.#draft.destroy();
+  }
+
+  /** The text of the others goes back to what everyone has. */
+  #discard(why: Closed): Closed {
+    this.#draft.destroy();
+    this.#draft = new Doc();
+    applyUpdate(this.#draft, encodeStateAsUpdate(this.doc));
+    return why;
+  }
+
+  #spread(message: Uint8Array, from: unknown): void {
+    for (const member of this.#members) if (member !== from) member.hear(message);
+  }
+
+  // The other servers
+
+  async #catchUp(): Promise<boolean> {
+    const changes = await this.#store.load(this.name);
+    if (!changes) return false;
+    this.#far(mergeUpdates(changes));
+    this.#others.clear();
+    const answered = new Promise<void>((resolve) => (this.#answered = resolve));
+    // One listener is this server itself.
+    if ((await this.#hello(true)) > 1) await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
+    return true;
+  }
+
+  #far(change: Uint8Array): void {
+    applyUpdate(this.#draft, change, FAR);
+    applyUpdate(this.doc, change, FAR);
+  }
+
+  /** Says who is here and what this server has. */
+  #hello(wantsAnswer: boolean): Promise<number> {
+    return this.#send((encoder) => {
+      encoding.writeVarUint(encoder, Hello);
+      encoding.writeVarUint(encoder, this.#members.size);
+      encoding.writeUint8(encoder, wantsAnswer ? 1 : 0);
+      encoding.writeVarUint8Array(encoder, encodeStateVector(this.doc));
+    });
+  }
+
+  #sayCount(): void {
+    if (this.#others.size) void this.#hello(false).catch(report);
+  }
+
+  #tellSoon(): void {
+    if (this.#others.size) this.#tellTimer ??= setTimeout(() => void this.#tell().catch(report), this.#pace());
+    else this.#untold = { changes: [], moved: new Set() };
+  }
+
+  /** How long to wait before the next message to the other servers. */
+  #pace(): number {
+    const now = performance.now();
+    const left = Math.min(MOST_TELLS, this.#tells.left + (now - this.#tells.at) / SLOW_TELL_MS);
+    this.#tells = { left: left - 1, at: now };
+    return left < 1 ? SLOW_TELL_MS : TELL_MS;
+  }
+
+  async #tell(): Promise<void> {
+    if (this.#tellTimer) clearTimeout(this.#tellTimer);
+    this.#tellTimer = null;
+    const { changes, moved } = this.#untold;
+    this.#untold = { changes: [], moved: new Set() };
+    if (!changes.length && !moved.size) return;
+    const listeners = await this.#send((encoder) => {
+      encoding.writeVarUint(encoder, Kind.Change);
+      encoding.writeVarUint8Array(encoder, changes.length ? mergeUpdates(changes) : new Uint8Array());
+      encoding.writeVarUint8Array(encoder, encodeAwarenessUpdate(this.presence, [...moved]));
+    });
+    // The others stopped without a word.
+    if (listeners <= 1) this.#others.clear();
+  }
+
+  #send(write: (encoder: encoding.Encoder) => void): Promise<number> {
+    return this.#store.tell(
+      this.name,
+      encoding.encode((encoder) => {
+        encoding.writeVarString(encoder, this.#server);
+        write(encoder);
+      }),
+    );
+  }
+
+  #heard(message: Uint8Array): void {
+    const decoder = decoding.createDecoder(message);
+    const server = decoding.readVarString(decoder);
+    if (server === this.#server) return;
+    if (decoding.readVarUint(decoder) === Kind.Change) {
+      const change = decoding.readVarUint8Array(decoder);
+      if (change.length) {
+        this.#borrowed = true;
+        this.#far(change);
+      }
+      applyAwarenessUpdate(this.presence, decoding.readVarUint8Array(decoder), FAR);
+      return;
+    }
+    const people = decoding.readVarUint(decoder);
+    const wantsAnswer = decoding.readUint8(decoder) === 1;
+    const vector = decoding.readVarUint8Array(decoder);
+    if (people || wantsAnswer) this.#others.set(server, people);
+    else this.#others.delete(server);
+    this.#answered?.();
+    const missing = this.since(vector);
+    if (missing.length > NOTHING) this.#untold.changes.push(missing);
+    if (wantsAnswer) for (const id of this.presence.states.keys()) this.#untold.moved.add(id);
+    void this.#tell()
+      .then(() => (wantsAnswer ? this.#hello(false) : 0))
+      .catch(report);
+  }
+}
+
+export const report = (error: unknown) => console.error("rooms:", (error as Error).name);

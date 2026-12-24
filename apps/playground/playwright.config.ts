@@ -35,7 +35,7 @@ export default defineConfig({
     { name: "undo", testMatch: "undo.spec.ts", timeout: 180_000 },
   ],
   webServer: [
-    server(`npx next start -p ${PORT}`, PORT),
+    server(`node scripts/serve.mjs -p ${PORT}`, PORT),
     server(`npx next start -p ${TRIAL_PORT}`, TRIAL_PORT, TRIAL),
     server("node tests/fakes/services.ts", SERVICES_PORT, { PORT: String(SERVICES_PORT) }),
   ],

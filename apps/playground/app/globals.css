@@ -158,7 +158,130 @@ h1 {
   text-align: left;
 }
 
-header a {
+.faces {
+  display: flex;
+  gap: 4px;
+  margin-right: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.faces button,
+.faces .more {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--person, var(--widget));
+  color: #14161a;
+  font-size: 10px;
+  font-weight: 700;
+  position: relative;
+}
+
+.faces .more {
+  color: var(--text);
+}
+
+.faces button::after {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+
+.faces button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--gap), 0 0 0 4px var(--person);
+}
+
+/* A connection that comes back at once is nobody's business. */
+.away {
+  margin-right: 10px;
+  color: var(--text-quiet);
+  animation: appear 0.2s 2s backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+#invite {
+  position: fixed;
+  inset: 38px 8px auto auto;
+  width: min(264px, calc(100vw - 16px));
+  padding: 8px;
+  border: 1px solid #101010;
+  border-radius: 10px;
+  background: #1f1f1f;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+#invite > p {
+  padding: 4px;
+}
+
+#invite > .leave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-left: -4px;
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding-left: 6px;
+}
+
+.link-row .way {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 108px;
+  height: 28px;
+  border-radius: 4px;
+}
+
+.me {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 6px 0;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #141414;
+}
+
+.me i {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--person);
+}
+
+.me input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+}
+
+.me:focus-within {
+  outline: 2px solid var(--select-hover);
+  outline-offset: 1px;
+}
+
+.actions > a {
   display: grid;
   place-items: center;
   width: 28px;
@@ -193,6 +316,43 @@ h2 {
 .canvas {
   position: absolute;
   inset: 0;
+}
+
+.others {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.others div {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.others div[hidden] {
+  display: none;
+}
+
+.others path {
+  fill: var(--person);
+  stroke: rgb(0 0 0 / 0.55);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+
+.others span {
+  margin: 13px 0 0 -3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--person);
+  color: #14161a;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .stats {
@@ -937,6 +1097,73 @@ summary.line > svg:last-child {
   font-size: 14px;
 }
 
+.privacy {
+  height: 100%;
+  overflow: auto;
+}
+
+.privacy article {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 24px 72px;
+  color: #cfcfcf;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.privacy h1,
+.privacy h2,
+.privacy b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.privacy h1 {
+  margin-bottom: 16px;
+  font-size: 24px;
+}
+
+.privacy h2 {
+  margin: 32px 0 8px;
+  padding: 0;
+  font-size: 16px;
+}
+
+.privacy p + p,
+.privacy li + li {
+  margin-top: 10px;
+}
+
+.privacy ul {
+  margin-top: 10px;
+  padding-left: 18px;
+}
+
+.privacy a {
+  color: #8db4ee;
+}
+
+.privacy-link {
+  justify-self: start;
+  align-self: flex-start;
+  padding: 4px 6px;
+  border-radius: 4px;
+  color: var(--text-quiet);
+  text-decoration: none;
+}
+
+.start > .privacy-link {
+  margin-left: 6px;
+}
+
+.sheet > .privacy-link {
+  margin: -4px 0 -4px -6px;
+}
+
+.leave > .privacy-link {
+  align-self: center;
+}
+
 .key a {
   color: #8db4ee;
 }
@@ -1220,11 +1447,52 @@ dd.material {
   display: none;
 }
 
+.looks {
+  display: grid;
+  place-items: center;
+}
+
+.looks .way {
+  padding: 0 16px;
+}
+
+.caret {
+  position: relative;
+  border-left: 2px solid var(--person);
+  margin: 0 -1px;
+}
+
+.caret::after {
+  content: attr(data-name);
+  position: absolute;
+  z-index: 1;
+  left: -2px;
+  bottom: 100%;
+  padding: 0 5px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--person);
+  color: #14161a;
+  font: 600 10px / 15px var(--font-sans), sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cm-line:first-child .caret::after {
+  top: 100%;
+  bottom: auto;
+  border-radius: 0 3px 3px 3px;
+}
+
+.others-selection {
+  background: color-mix(in srgb, var(--person) 28%, transparent);
+}
+
 @media (hover: hover) and (pointer: fine) {
-  header a:hover,
+  .actions > a:hover,
   .actions > button:not(:disabled):hover,
   .icon:hover,
-  .quiet:hover {
+  .quiet:hover,
+  .privacy-link:hover {
     background: rgb(255 255 255 / 0.08);
     color: var(--text);
   }
@@ -1319,6 +1587,22 @@ dd.material {
     display: none;
   }
 
+  #invite {
+    top: 44px;
+  }
+
+  .link-row {
+    height: 48px;
+  }
+
+  .link-row .way {
+    height: 40px;
+  }
+
+  .me {
+    height: 40px;
+  }
+
   .actions > button,
   .actions > .wide {
     min-width: 40px;
@@ -1366,6 +1650,7 @@ dd.material {
   /* Safari zooms the page into a field with smaller text. */
   .composer textarea,
   .key input[type="password"],
+  .me input,
   .cm-editor {
     font-size: 16px;
   }

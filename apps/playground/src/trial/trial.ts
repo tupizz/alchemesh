@@ -73,7 +73,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
 
   try {
     const meter = new Meter({ url, token: secret, environment }, limits(env), fetch);
-    const admission = await meter.admit(request.headers.get("x-real-ip") ?? "unknown", mostExpensive.dollars);
+    const admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars);
     if (typeof admission === "string") return REFUSALS[admission]();
 
     let answer: Response;

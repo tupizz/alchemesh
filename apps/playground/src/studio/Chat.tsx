@@ -6,6 +6,7 @@ import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
 import { Cross, Key, Part, Play, Send, Stop } from "./icons.tsx";
 import { Log } from "./Log.tsx";
+import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State, Studio } from "./studio.ts";
 
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
@@ -29,6 +30,15 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
     send(draft);
   };
 
+  if (state.room && !state.room.canEdit) {
+    return (
+      <section className="area chat looks" aria-label="Chat">
+        <button type="button" className="way" onClick={() => studio?.leaveRoom()}>
+          Edit a copy
+        </button>
+      </section>
+    );
+  }
   return (
     <section className="area chat" aria-label="Chat">
       {state.scripted && <p className="scripted">Scripted demo, not written by Claude</p>}
@@ -41,10 +51,13 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               {prompt}
             </button>
           ))}
-          <button type="button" className="prompt demo" onClick={() => void studio?.play(DEMO_REQUEST, DEMO)}>
-            <Play />
-            Watch a scripted demo
-          </button>
+          {!state.room && (
+            <button type="button" className="prompt demo" onClick={() => void studio?.play(DEMO_REQUEST, DEMO)}>
+              <Play />
+              Watch a scripted demo
+            </button>
+          )}
+          <PrivacyLink />
         </div>
       )}
       <form
