@@ -558,12 +558,18 @@ const FBX_TYPES_LEFT_OUT: &LeftOut = &[
 ];
 const OTHER_SURFACES: &str = "surfaces other than meshes";
 
+/// The axes of each `RotationOrder`, by its number. The first one turns first.
+const ROTATION_ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 2, 0], [1, 0, 2], [2, 0, 1], [2, 1, 0]];
+/// An order of `RotationOrder` that turns around the axes at the same time.
+const SPHERIC_XYZ: i64 = 6;
+
 fn parse_model_local_xf(node: &FbxNode, left_out: &mut GlbImportWarnings) -> [[f64; 4]; 4] {
     let mut trans = [0.0f64; 3];
     let mut pre_rot = [0.0f64; 3];
     let mut rot = [0.0f64; 3];
     let mut scale = [1.0f64; 3];
     let (mut moved, mut pivoted) = (false, false);
+    let (mut order, mut order_active) = (0, false);
 
     if let Some(p70) = node
         .child("Properties70")
@@ -574,6 +580,11 @@ fn parse_model_local_xf(node: &FbxNode, left_out: &mut GlbImportWarnings) -> [[f
                 continue;
             }
             let Some(pname) = p.prop_str(0) else { continue };
+            match pname {
+                "RotationOrder" => order = p.prop_i64(4).unwrap_or(0),
+                "RotationActive" => order_active = p.prop_i64(4).is_some_and(|active| active != 0),
+                _ => {}
+            }
             let (Some(x), Some(y), Some(z)) = (p.prop_f64(4), p.prop_f64(5), p.prop_f64(6)) else {
                 continue;
             };
@@ -591,24 +602,31 @@ fn parse_model_local_xf(node: &FbxNode, left_out: &mut GlbImportWarnings) -> [[f
             }
         }
     }
+    // The FBX SDK ignores an order that is not active.
+    if !order_active {
+        order = 0;
+    }
+    moved |= order == SPHERIC_XYZ && rot != [0.0; 3];
     // A pivot matters only to a part that turns or changes size.
     if moved || pivoted && (rot != [0.0; 3] || pre_rot != [0.0; 3] || scale != [1.0; 3]) {
         left_out.record("some transforms");
     }
 
-    let euler_xyz = |deg: [f64; 3]| -> [[f64; 4]; 4] {
-        let rx = mat4_from_axis_angle(Vec3::X, deg[0].to_radians());
-        let ry = mat4_from_axis_angle(Vec3::Y, deg[1].to_radians());
-        let rz = mat4_from_axis_angle(Vec3::Z, deg[2].to_radians());
-        mat4_mul(rz, mat4_mul(ry, rx))
+    let euler = |deg: [f64; 3], axes: [usize; 3]| {
+        axes.into_iter().fold(mat4_identity(), |turned, axis| {
+            let turn = mat4_from_axis_angle([Vec3::X, Vec3::Y, Vec3::Z][axis], deg[axis].to_radians());
+            mat4_mul(turn, turned)
+        })
     };
+    let xyz = ROTATION_ORDERS[0];
+    let axes = usize::try_from(order).ok().and_then(|order| ROTATION_ORDERS.get(order));
 
     let mut tr = mat4_identity();
     tr[0][3] = trans[0];
     tr[1][3] = trans[1];
     tr[2][3] = trans[2];
-    let r_pre = euler_xyz(pre_rot);
-    let r_lcl = euler_xyz(rot);
+    let r_pre = euler(pre_rot, xyz);
+    let r_lcl = euler(rot, *axes.unwrap_or(&xyz));
     let mut sc = mat4_identity();
     sc[0][0] = scale[0];
     sc[1][1] = scale[1];

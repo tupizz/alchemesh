@@ -95,3 +95,74 @@ fn a_usd_prim_applies_every_operation_of_its_order() {
         assert!(near, "{operations:?}: {seen:?}, not {expected:?}");
     }
 }
+
+/// The point (3 2 1), and two others near it, of an ASCII `.fbx` that is Z-up and turns its model by
+/// 90 degrees around x and around z. `properties` are the other ones of the model.
+fn turned_fbx(properties: &str) -> [f64; 3] {
+    let file = format!(
+        r#"; FBX 7.4.0 project file
+GlobalSettings: {{
+    Properties70: {{
+        P: "UpAxis", "int", "Integer", "", 2
+        P: "UnitScaleFactor", "double", "Number", "", 100
+    }}
+}}
+Objects: {{
+    Geometry: 1, "Geometry::part", "Mesh" {{
+        Vertices: *9 {{ a: 3,2,1, 3.001,2,1, 3,2.001,1 }}
+        PolygonVertexIndex: *3 {{ a: 0,1,-3 }}
+    }}
+    Model: 2, "Model::part", "Mesh" {{
+        Properties70: {{
+{properties}
+            P: "Lcl Rotation", "Lcl Rotation", "", "A",90,0,90
+        }}
+    }}
+}}
+Connections: {{
+    C: "OO",1,2
+}}
+"#
+    );
+    MeshInvariants::compute(&import_mesh_bytes(file.as_bytes(), "fbx").expect("a triangle")).bbox_min
+}
+
+fn assert_place(seen: [f64; 3], expected: [f64; 3], case: &str) {
+    let near = (0..3).all(|axis| (seen[axis] - expected[axis]).abs() < 0.01);
+    assert!(near, "{case}: at {seen:?}, not {expected:?}");
+}
+
+#[test]
+fn an_fbx_model_turns_in_the_order_that_it_declares() {
+    // Around x and then z, (3 2 1) goes to (3 -1 2) and to (1 3 2).
+    // Around z and then x, it goes to (-2 3 1) and to (-2 -1 3).
+    let (x_first, z_first) = ([1.0, 3.0, 2.0], [-2.0, -1.0, 3.0]);
+    // The numbers of the FBX SDK: EulerXYZ, XZY, YZX, YXZ, ZXY and ZYX. The first letter turns first.
+    for (order, expected) in [(0, x_first), (1, x_first), (2, z_first), (3, x_first), (4, z_first), (5, z_first)] {
+        let seen = turned_fbx(&format!(
+            "P: \"RotationOrder\", \"enum\", \"\", \"\",{order}\nP: \"RotationActive\", \"bool\", \"\", \"\",1"
+        ));
+
+        assert_place(seen, expected, &format!("RotationOrder {order}"));
+    }
+}
+
+#[test]
+fn an_fbx_model_ignores_an_order_that_is_not_active() {
+    // The FBX SDK reads RotationOrder only when RotationActive is on, and it is off by default.
+    let order = "P: \"RotationOrder\", \"enum\", \"\", \"\",5";
+    for properties in [order.to_string(), format!("{order}\nP: \"RotationActive\", \"bool\", \"\", \"\",0")] {
+        assert_place(turned_fbx(&properties), [1.0, 3.0, 2.0], &properties);
+    }
+}
+
+#[test]
+fn the_order_of_an_fbx_model_does_not_change_its_pre_rotation() {
+    // The pre-rotation always goes x, y, z, and after the rotation of the model.
+    // ZYX takes (3 2 1) to (-2 -1 3), and then x takes it to (-2 -3 -1) and z to (3 -2 -1).
+    let seen = turned_fbx(
+        "P: \"RotationOrder\", \"enum\", \"\", \"\",5\nP: \"RotationActive\", \"bool\", \"\", \"\",1\nP: \"PreRotation\", \"Vector3D\", \"Vector\", \"\",90,0,90",
+    );
+
+    assert_place(seen, [3.0, -2.0, -1.0], "ZYX after a pre-rotation");
+}

@@ -161,6 +161,7 @@ Connections:  {
             ("\t\tVertices", "\t\tLayerElementColor: 0 {\n\t\t}\n", "vertex colors"),
             ("\t\tVertices", "\t\tLayerElementUV: 0 {\n\t\t}\n", "UV coordinates"),
             ("\t\t\tP: \"Lcl", "\t\t\tP: \"GeometricTranslation\", \"Vector3D\", \"Vector\", \"\",0,0,5\n", "some transforms"),
+            ("\t\t\tP: \"Lcl", "\t\t\tP: \"RotationOrder\", \"enum\", \"\", \"\",6\n\t\t\tP: \"RotationActive\", \"bool\", \"\", \"\",1\n\t\t\tP: \"Lcl Rotation\", \"Lcl Rotation\", \"\", \"A\",90,0,90\n", "some transforms"),
             ("\tC: \"OO\",30", "\tC: \"OO\",30,20\n", "all materials of a model but the first"),
         ],
     },
