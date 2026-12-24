@@ -65,14 +65,15 @@ wildcard_imports = "warn"
 dbg_macro = "warn"
 todo = "warn"
 
-# Size first for parsing, CLI, MCP and export glue; the geometry kernel stays at full speed.
 # Without optimisation one nested bracket takes 35 KB of stack, and the 63 that a script can nest do
 # not fit in the 2 MB of a test thread.
 [profile.dev.package.alchemesh-lang]
 opt-level = 1
 
+# Size first. The crates whose loops go through triangles and pixels override it below, and
+# docs/explanation/architecture.md says what belongs in them.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
@@ -84,13 +85,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.alchemesh-surface]
-opt-level = 3
-
-[profile.release.package.alchemesh-modeling]
-opt-level = 3
-
-[profile.release.package.alchemesh-core]
-opt-level = 3
+opt-level = "s"
 
 [profile.ci]
 inherits = "release"
@@ -106,7 +101,7 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# Overrides the kernel's `opt-level = 3` inherited from `release`.
+# These override the faster levels inherited from `release`.
 [profile.wasm-release.package.alchemesh-geometry]
 opt-level = "z"
 
@@ -114,12 +109,6 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.wasm-release.package.alchemesh-surface]
-opt-level = "z"
-
-[profile.wasm-release.package.alchemesh-modeling]
-opt-level = "z"
-
-[profile.wasm-release.package.alchemesh-core]
 opt-level = "z"
 
 [profile.static-release]
