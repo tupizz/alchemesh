@@ -12,5 +12,6 @@ export default defineConfig({
   reporter: [["list"]],
   // The full browser draws WebGL as a visitor sees it. The headless shell does not have the same graphics.
   use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
-  webServer: { command: `npx next start -p ${PORT}`, url: `http://localhost:${PORT}`, reuseExistingServer: !process.env.CI },
+  // Never an old server: it would serve the page of an earlier build.
+  webServer: { command: `npx next start -p ${PORT}`, url: `http://localhost:${PORT}`, reuseExistingServer: false },
 });
