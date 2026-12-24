@@ -36,6 +36,8 @@ export function Editor() {
   useEffect(() => {
     if (!studio) return;
     const keys = (event: KeyboardEvent) => {
+      // An open menu has the keys to itself.
+      if (document.querySelector(":popover-open")) return;
       const writes = (event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]");
       if (!writes && !event.defaultPrevented && press(studio, event)) event.preventDefault();
     };

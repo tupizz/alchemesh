@@ -182,6 +182,7 @@ export class Studio {
   change(change: Change, moment: "preview" | "keep"): void {
     const { selected, busy } = this.#state;
     if (!selected || busy) return;
+    this.#viewer?.stay();
     const before = (this.#before ??= this.document.text);
     const script = edit(before, selected, change);
     if (script === null) return this.cancelChange();

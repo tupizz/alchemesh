@@ -253,6 +253,11 @@ export class Viewer {
     this.#follows = true;
   }
 
+  /** Keeps the camera where it is, because a person is working on what they see. */
+  stay(): void {
+    this.#follows = false;
+  }
+
   dispose(): void {
     this.#stop();
     cancelAnimationFrame(this.#frame);

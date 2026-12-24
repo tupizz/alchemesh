@@ -116,3 +116,27 @@ test("Claude's change and the person's change are undone one by one", async ({ p
   await undo.click();
   await expect(playground.script).toContainText("Desk lamp");
 });
+
+test("the view stays still when a person moves a part far away", async ({ playground, page }) => {
+  await playground.work(`${PLATE}pin = cyl(3, 10) | move(0, 40, 0)\n`, "plate");
+  await page.waitForTimeout(400);
+  const { x, y } = await playground.middle();
+  const place = { x: x - 20, y: y + 20 };
+  await playground.parts.getByRole("button", { name: "pin", exact: true }).click();
+  await page.mouse.move(x, y);
+  for (const key of ["g", "x", "5", "0", "0", "Enter"]) await page.keyboard.press(key);
+  await expect(playground.script).toContainText("move(500, 40, 0)");
+  await page.waitForTimeout(600);
+
+  await page.mouse.click(place.x, place.y);
+  await expect(playground.properties).toContainText("30 × 20 × 4 mm");
+});
+
+test("Escape closes the download menu and keeps the part selected", async ({ playground, page }) => {
+  await playground.work(PLATE, "plate");
+  await page.getByRole("button", { name: "Download" }).click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(playground.properties).toBeVisible();
+});
