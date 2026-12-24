@@ -506,18 +506,14 @@ fn load_scene_internal(
         base_dir,
         name: default_part_name,
         split: preserve,
-        // The OBJ reader turns the file by itself, and so does the code below. Known defect: a file
-        // whose header says Y-up is still turned twice by `--from-up y`.
-        yup: yup.filter(|_| format != Format::Obj),
+        yup,
         extrude_depth: opts.extrude_depth,
     })
     .map_err(ConvertError::Import)?;
     let mut warnings: Vec<String> = loaded.warnings.message().into_iter().collect();
     let intrinsic_unit = loaded.unit;
     let mut parts = loaded.parts;
-    if let Some(file_yup) = loaded.file_yup {
-        apply_axis_override_if_needed(&mut parts, file_yup, opts.from_up);
-    }
+    apply_axis_override_if_needed(&mut parts, loaded.yup, opts.from_up);
 
     if parts.is_empty() {
         return Err(ConvertError::EmptyScene);
@@ -597,14 +593,12 @@ fn load_scene_internal(
         }
     }
 
-    let source_yup = yup.or(loaded.file_yup).unwrap_or(format.is_yup_by_default());
-
     Ok(LoadedConversion {
         scene,
         input_format_label: format.extension().to_string(),
         source_unit,
         target_unit,
-        source_up: if source_yup { "y" } else { "z" }.to_string(),
+        source_up: if yup.unwrap_or(loaded.yup) { "y" } else { "z" }.to_string(),
         warnings,
     })
 }

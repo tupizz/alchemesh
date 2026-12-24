@@ -25,7 +25,7 @@ use crate::export_opts::{
     smoothed_for_export, write_glb_bytes_opts_named, write_obj_bytes_with_settings, GlbOptions,
 };
 use crate::import::{
-    read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
+    detect_obj_yup_header, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
     GlbImportWarnings,
 };
 use crate::math::Vec3;
@@ -77,7 +77,8 @@ pub(crate) struct ReadInput<'a> {
     pub name: &'a str,
     /// Keep the parts of the file apart.
     pub split: bool,
-    /// Axis asked for by the caller. A reader that ignores it reports [`Loaded::file_yup`].
+    /// Axis asked for by the caller, which wins over what the file says. A reader may ignore it,
+    /// because the caller corrects the result from [`Loaded::yup`].
     pub yup: Option<bool>,
     /// Thickness given to a 2D drawing.
     pub extrude_depth: f64,
@@ -89,8 +90,8 @@ pub(crate) struct Loaded {
     pub parts: Vec<(String, String, PolyMesh)>,
     /// Unit the file declares.
     pub unit: Option<Unit>,
-    /// Whether the reader found a Y-up file. `None` when it followed [`ReadInput::yup`].
-    pub file_yup: Option<bool>,
+    /// Whether the reader took the coordinates of the file as Y-up.
+    pub yup: bool,
     pub warnings: GlbImportWarnings,
 }
 
@@ -113,17 +114,17 @@ pub(crate) struct SceneInput<'a> {
 
 impl Loaded {
     pub(super) fn one(input: &ReadInput, mesh: PolyMesh) -> Self {
-        Self::named(vec![(input.name.to_string(), mesh)], None, Some(false))
+        Self::named(vec![(input.name.to_string(), mesh)], None, false)
     }
 
-    pub(super) fn named(parts: NamedParts, unit: Option<Unit>, file_yup: Option<bool>) -> Self {
+    pub(super) fn named(parts: NamedParts, unit: Option<Unit>, yup: bool) -> Self {
         Self {
             parts: parts
                 .into_iter()
                 .map(|(name, mesh)| (name, String::new(), mesh))
                 .collect(),
             unit,
-            file_yup,
+            yup,
             warnings: GlbImportWarnings::default(),
         }
     }
@@ -364,7 +365,7 @@ fn read_gltf_family(
     Ok(Loaded {
         parts: parts?,
         unit: Some(Unit::Meter),
-        file_yup: None,
+        yup: input.yup.unwrap_or(true),
         warnings,
     })
 }
@@ -385,14 +386,15 @@ const OBJ: FormatPlugin = FormatPlugin {
     names: &["obj"],
     many_parts: true,
     read: Some(|input| {
-        if input.split {
-            let parts = read_obj_parts_with_opts(input.bytes, input.yup)?;
-            return Ok(Loaded::named(parts, None, Some(false)));
-        }
-        Ok(Loaded::one(
-            input,
-            read_obj_bytes_with_opts(input.bytes, input.yup)?,
-        ))
+        let header = || detect_obj_yup_header(std::str::from_utf8(input.bytes).ok()?);
+        let yup = input.yup.or_else(header).unwrap_or(false);
+        let parts = if input.split {
+            read_obj_parts_with_opts(input.bytes, Some(yup))?
+        } else {
+            let mesh = read_obj_bytes_with_opts(input.bytes, Some(yup))?;
+            vec![(input.name.to_string(), mesh)]
+        };
+        Ok(Loaded::named(parts, None, yup))
     }),
     write_part: Some(|input| match input.options {
         Some(options) => write_obj_bytes_with_settings(input.mesh, false, &options.settings),
@@ -435,7 +437,7 @@ const THREE_MF: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, parts) = read_3mf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(false)))
+        Ok(Loaded::named(parts, Some(unit), false))
     }),
     write_part: Some(|input| write_3mf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -465,7 +467,7 @@ const USDA: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_usda_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_usda_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -482,7 +484,7 @@ const USDZ: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_usdz_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_usdz_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -498,7 +500,7 @@ const DAE: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_dae_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_dae_bytes_with_unit(input.mesh, input.unit, false)),
     write_scene: Some(|input| {
@@ -514,7 +516,7 @@ const AMF: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, parts) = read_amf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(false)))
+        Ok(Loaded::named(parts, Some(unit), false))
     }),
     write_part: Some(|input| write_amf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -530,8 +532,8 @@ const X3D: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let parts = read_x3d_parts(input.bytes, input.yup.unwrap_or(true))?;
-        Ok(Loaded::named(parts, None, None))
+        let yup = input.yup.unwrap_or(true);
+        Ok(Loaded::named(read_x3d_parts(input.bytes, yup)?, None, yup))
     }),
     write_part: Some(|input| write_x3d_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -546,8 +548,8 @@ const WRL: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let parts = read_wrl_parts(input.bytes, input.yup.unwrap_or(true))?;
-        Ok(Loaded::named(parts, None, None))
+        let yup = input.yup.unwrap_or(true);
+        Ok(Loaded::named(read_wrl_parts(input.bytes, yup)?, None, yup))
     }),
     write_part: Some(|input| write_wrl_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -574,7 +576,7 @@ const FBX: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_fbx_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     #[cfg(not(target_arch = "wasm32"))]
     blender: Some(Blender {
@@ -588,7 +590,7 @@ const VOX: FormatPlugin = FormatPlugin {
     names: &["vox"],
     read: Some(|input| {
         let parts = read_vox_parts(input.bytes)?;
-        Ok(Loaded::named(parts, None, Some(false)))
+        Ok(Loaded::named(parts, None, false))
     }),
     write_part: Some(|input| write_vox_bytes(input.mesh, 32)),
     write_scene: Some(|input| {

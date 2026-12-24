@@ -1,7 +1,9 @@
 //! What holds for every file format, whichever ones the build has. A new format is covered here
 //! as soon as it appears in the public lists.
 
-use alchemesh_core::convert::{load_scene_from_bytes, ConvertOptions, Format};
+use alchemesh_core::convert::{
+    convert_bytes, load_scene_from_bytes, ConvertOptions, Format, PartMode, UpAxis,
+};
 use alchemesh_core::math::Vec3;
 use alchemesh_core::primitives::make_box;
 use alchemesh_core::scene::Scene;
@@ -231,4 +233,46 @@ fn a_part_and_a_scene_are_written_under_every_spelling_of_a_format() {
 
     let _ = std::fs::remove_dir_all(dir);
     assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+#[test]
+fn the_axis_that_the_caller_gives_wins_over_the_header_of_an_obj() {
+    // 1 wide, 2 along the second axis of the file, 1 along the third.
+    let shape = "v 0 0 0\nv 1 0 0\nv 0 0 1\nv 0 2 0\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 1 3 4\n";
+    let (standing, lying) = (Vec3::new(1.0, 1.0, 2.0), Vec3::new(1.0, 2.0, 1.0));
+    let cases = [
+        ("", UpAxis::Auto, "z", lying),
+        ("", UpAxis::YUp, "y", standing),
+        ("", UpAxis::ZUp, "z", lying),
+        ("# up: Y\n", UpAxis::Auto, "y", standing),
+        ("# up: Y\n", UpAxis::YUp, "y", standing),
+        ("# up: Y\n", UpAxis::ZUp, "z", lying),
+        ("# up: Z\n", UpAxis::Auto, "z", lying),
+        ("# up: Z\n", UpAxis::YUp, "y", standing),
+        ("# up: Z\n", UpAxis::ZUp, "z", lying),
+    ];
+
+    let mut wrong = Vec::new();
+    for parts in [PartMode::Preserve, PartMode::Merge] {
+        for (header, from_up, axis, size) in cases {
+            let opts = ConvertOptions {
+                from_up,
+                parts,
+                ..ConvertOptions::default()
+            };
+
+            let obj = format!("{header}{shape}");
+            let (_, report) = convert_bytes(obj.as_bytes(), Format::Obj, Format::Stl, &opts)
+                .expect("convert the OBJ");
+
+            if report.size != [size.x, size.y, size.z] || report.source_up != axis {
+                wrong.push(format!(
+                    "{header:?} from {from_up}: {:?}, up {}",
+                    report.size, report.source_up
+                ));
+            }
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
