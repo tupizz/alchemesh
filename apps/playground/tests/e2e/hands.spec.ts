@@ -17,7 +17,7 @@ test("G, an axis and a number move the part, and one undo takes it back", async 
 test("a drag of an arrow writes the move while it happens, and only along that arrow", async ({ playground, page }) => {
   await playground.work(PLATE, "plate");
   await page.keyboard.press("1");
-  await page.waitForTimeout(500);
+  await playground.cameraStops();
   const { x, y, height } = await playground.middle();
   await page.mouse.move(x + height * 0.12, y);
   await page.mouse.down();
@@ -119,14 +119,14 @@ test("Claude's change and the person's change are undone one by one", async ({ p
 
 test("the view stays still when a person moves a part far away", async ({ playground, page }) => {
   await playground.work(`${PLATE}pin = cyl(3, 10) | move(0, 40, 0)\n`, "plate");
-  await page.waitForTimeout(400);
+  await playground.cameraStops();
   const { x, y } = await playground.middle();
   const place = { x: x - 20, y: y + 20 };
   await playground.parts.getByRole("button", { name: "pin", exact: true }).click();
   await page.mouse.move(x, y);
   for (const key of ["g", "x", "5", "0", "0", "Enter"]) await page.keyboard.press(key);
   await expect(playground.script).toContainText("move(500, 40, 0)");
-  await page.waitForTimeout(600);
+  await playground.cameraStops();
 
   await page.mouse.click(place.x, place.y);
   await expect(playground.properties).toContainText("30 × 20 × 4 mm");

@@ -65,7 +65,13 @@ export class Playground {
   async fit(view?: "7" | "1" | "3"): Promise<void> {
     if (view) await this.page.keyboard.press(view);
     await this.page.keyboard.press("Home");
+    await this.cameraStops();
+  }
+
+  /** The camera takes a third of a second, and is there in the frame after it. That frame can be late. */
+  async cameraStops(): Promise<void> {
     await this.page.waitForTimeout(500);
+    await this.page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
   }
 
   async middle(): Promise<{ x: number; y: number; height: number }> {

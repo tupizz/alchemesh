@@ -80,7 +80,7 @@ test("a part that gets smaller by hand looks smaller, because the camera stays",
   await playground.replaceScript('units("mm")\nplate = box(6, 6, 4)\n');
   await playground.parts.getByRole("button", { name: "plate", exact: true }).click();
   await expect(playground.properties).toContainText("6 × 6 × 4 mm");
-  await page.waitForTimeout(500);
+  await playground.cameraStops();
   await page.mouse.click(x + height * 0.2, y);
   await expect(playground.properties).toBeHidden();
 });

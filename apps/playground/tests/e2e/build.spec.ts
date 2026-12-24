@@ -123,14 +123,14 @@ test("the camera goes with Claude only when a part leaves the view", async ({ pl
   await playground.giveKey();
   await expect(playground.conversation).toContainText("Smaller.");
   await expect(playground.send).toBeVisible();
-  await page.waitForTimeout(500);
+  await playground.cameraStops();
   await page.mouse.click(x + height * 0.2, y);
   await expect(playground.properties).toBeHidden();
 
   await playground.ask("Move it away");
   await expect(playground.conversation).toContainText("Moved.");
   await expect(playground.send).toBeVisible();
-  await page.waitForTimeout(500);
+  await playground.cameraStops();
   await page.mouse.click(x, y);
   await expect(playground.properties).toContainText("6 × 6 × 4 mm");
 });

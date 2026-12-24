@@ -9,9 +9,9 @@ plate = box(wide, 20, 4)
   | mat("oak", color=(0.2, 0.4, 0.6), roughness=0.4)
 pin = cyl(3, 10) | move(0, 40, 0)
 `;
-test.describe.configure({ mode: "parallel" });
 // The editor only draws the lines near the ones in sight, and these tests read all of them.
-test.use({ viewport: { width: 1280, height: 2000 } });
+// They read text and not colours, so the view is drawn with a quarter of the pixels.
+test.use({ viewport: { width: 1280, height: 2000 }, deviceScaleFactor: 0.5 });
 
 /** Longer than the pause that ends a step of typing. */
 const PAUSE = 600;
@@ -76,7 +76,7 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
     const { playground, page } = hands;
     await select(hands, hands.one(["plate", "pin"]));
     for (const key of ["1", "."]) await page.keyboard.press(key);
-    await page.waitForTimeout(500);
+    await playground.cameraStops();
     const { x, y, height } = await playground.middle();
     await page.mouse.move(x + height * 0.12, y);
     await page.mouse.down();
