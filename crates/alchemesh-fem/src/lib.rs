@@ -364,15 +364,13 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
 
     let max_cells = opts.max_grid_cells.clamp(4, 48);
     let min_cells = opts.min_grid_cells.clamp(2, 8);
-    let nx = ((sz.x / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
-    let ny = ((sz.y / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
-    let nz = ((sz.z / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
+    // Half a cell rounds up even when the text of a file leaves the size a little short of it,
+    // so a part gets the same grid in every unit.
+    let cells = |side: f64| {
+        let exact = side / max_dim * (max_cells as f64);
+        (exact + 1e-3).round().max(min_cells as f64) as usize
+    };
+    let (nx, ny, nz) = (cells(sz.x), cells(sz.y), cells(sz.z));
     let hx = sz.x / (nx as f64);
     let hy = sz.y / (ny as f64);
     let hz = sz.z / (nz as f64);

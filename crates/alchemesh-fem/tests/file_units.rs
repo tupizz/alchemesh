@@ -115,6 +115,24 @@ fn check_finds_the_same_part_in_every_format_and_unit() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_plate_gets_the_same_grid_in_feet_as_in_millimetres() {
+    // 15 of 40 mm on 20 cells is 7.5 cells. The last digit that the file stores must not decide.
+    let dir = folder("grid");
+    let grid = |unit: Unit| {
+        let mm = 0.001 / unit.meters_per_unit();
+        let mut scene = Scene::new();
+        scene.unit = unit;
+        let plate = make_box(40.0 * mm, 30.0 * mm, 15.0 * mm, 1);
+        scene.set_part("plate", plate).expect("a solid part");
+        let file = dir.join(format!("{}.3mf", unit.symbol()));
+        std::fs::write(&file, scene.export_scene_bytes("3mf").expect("write .3mf")).expect("save");
+        fem_check(&[arguments(&file)])[0]["grid_dims"].clone()
+    };
+    assert_eq!(grid(Unit::Foot), grid(Unit::Millimeter));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The answers of the MCP server to `fem_check`, one for each set of arguments.
 fn fem_check(calls: &[Value]) -> Vec<Value> {
     let mut server = Command::new(env!("CARGO_BIN_EXE_alchemesh-fem"))
