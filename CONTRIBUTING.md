@@ -55,10 +55,12 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 ## Budgets
 
 CI enforces these through `scripts/check_budgets.py`, which is where the numbers live.
+The static Linux programs have their numbers in `.github/workflows/server-release.yml`, which checks them when it builds a release.
 
 | Budget | Ceiling |
 | --- | --- |
 | Native `alchemesh` binary, release build | 4.5 MB |
+| Each static Linux program of a release | 4.9 MB on x86_64, 3.9 MB on arm64 |
 | WebAssembly module after `wasm-opt` | 3.2 MB |
 | MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
 
