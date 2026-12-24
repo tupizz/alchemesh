@@ -429,15 +429,15 @@ impl LoadedConversion {
     }
 }
 
-fn yup_to_zup(v: Vec3) -> Vec3 {
+pub(crate) fn yup_to_zup(v: Vec3) -> Vec3 {
     Vec3::new(v.x, -v.z, v.y)
 }
 
-fn zup_to_yup(v: Vec3) -> Vec3 {
+pub(crate) fn zup_to_yup(v: Vec3) -> Vec3 {
     Vec3::new(v.x, v.z, -v.y)
 }
 
-fn transform_mesh_verts(mesh: &mut PolyMesh, f: impl Fn(Vec3) -> Vec3) {
+pub(crate) fn transform_mesh_verts(mesh: &mut PolyMesh, f: impl Fn(Vec3) -> Vec3) {
     for v in &mut mesh.verts {
         *v = f(*v);
     }
@@ -466,28 +466,6 @@ fn ensure_can_export(format: Format) -> Result<(), ConvertError> {
     }
 }
 
-fn apply_axis_override_if_needed(
-    parts: &mut [(String, String, PolyMesh)],
-    file_already_yup_converted: bool,
-    from_up: UpAxis,
-) {
-    // Importers that already converted Y-up -> Z-up (like USDA/DAE/FBX) need to undo that
-    // if the caller explicitly forced `--from-up z`, or apply it if `--from-up y` on a Z-up file.
-    match (file_already_yup_converted, from_up) {
-        (true, UpAxis::ZUp) => {
-            for (_, _, m) in parts {
-                transform_mesh_verts(m, zup_to_yup);
-            }
-        }
-        (false, UpAxis::YUp) => {
-            for (_, _, m) in parts {
-                transform_mesh_verts(m, yup_to_zup);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn load_scene_internal(
     input: &[u8],
     format: Format,
@@ -497,30 +475,29 @@ fn load_scene_internal(
 ) -> Result<LoadedConversion, ConvertError> {
     ensure_can_import(format)?;
 
-    let Some(read) = format.plugin().read else {
-        return Err(ConvertError::Import(format!(
-            ".{format} import requires a filesystem path (use convert_file or load_scene_from_file)"
-        )));
-    };
     let preserve = opts.parts == PartMode::Preserve;
     let yup = match opts.from_up {
         UpAxis::Auto => None,
         UpAxis::YUp => Some(true),
         UpAxis::ZUp => Some(false),
     };
-    let loaded = read(&ReadInput {
+    let input = ReadInput {
         bytes: input,
         base_dir,
         name: default_part_name,
         split: preserve,
         yup,
         extrude_depth: opts.extrude_depth,
-    })
-    .map_err(ConvertError::Import)?;
+    };
+    let Some(loaded) = format.plugin().load(&input) else {
+        return Err(ConvertError::Import(format!(
+            ".{format} import requires a filesystem path (use convert_file or load_scene_from_file)"
+        )));
+    };
+    let loaded = loaded.map_err(ConvertError::Import)?;
     let mut warnings: Vec<String> = loaded.warnings.message().into_iter().collect();
     let intrinsic_unit = loaded.unit;
     let mut parts = loaded.parts;
-    apply_axis_override_if_needed(&mut parts, loaded.yup, opts.from_up);
 
     if parts.is_empty() {
         return Err(ConvertError::EmptyScene);
@@ -605,7 +582,7 @@ fn load_scene_internal(
         input_format_label: format.extension().to_string(),
         source_unit,
         target_unit,
-        source_up: if yup.unwrap_or(loaded.yup) { "y" } else { "z" }.to_string(),
+        source_up: if loaded.yup { "y" } else { "z" }.to_string(),
         warnings,
     })
 }

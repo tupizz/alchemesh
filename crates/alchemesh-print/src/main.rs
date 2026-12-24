@@ -1,6 +1,7 @@
 //! alchemesh-print: CLI and opt-in MCP binary for 3D printing DFM audit,
 //! orientation, diagnostic heatmaps, and slicer-ready .3mf / .step export.
 
+use alchemesh_core::Format;
 use alchemesh_print::{
     compute_checked_pose, default_material_for_printer, get_material, get_printer,
     list_heat_inserts, list_materials, list_printers, load_input_path, mcp, parse_tech,
@@ -71,8 +72,13 @@ fn print_help() {
            alchemesh-print profiles [--tech fdm|sla|msla|sls] [--json]\n\
            alchemesh-print --mcp [--root DIR]... [--log FILE]  limit MCP file access / write JSONL session journal\n\
            alchemesh-print --version\n\
-           alchemesh-print --help",
-        env!("CARGO_PKG_VERSION")
+           alchemesh-print --help\n\
+         \n\
+         INPUT:\n\
+           A file: .alchemesh, .{}\n\
+           -       A script, .stl, .obj or .glb from stdin",
+        env!("CARGO_PKG_VERSION"),
+        Format::LOAD_EXTENSIONS.join(", .")
     );
 }
 

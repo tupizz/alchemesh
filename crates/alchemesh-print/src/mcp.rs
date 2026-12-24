@@ -28,7 +28,7 @@ pub fn tools_list_json() -> Value {
     json!([
         {
             "name": "print_check",
-            "description": "Audit 3D printability (9 DFM checks) on .alchemesh/.stl/.obj/.glb or Alchemesh-Pipe script; optional heatmap PNG.",
+            "description": "Audit 3D printability (9 DFM checks) on an Alchemesh-Pipe script or a mesh file, at the size that the file declares; optional heatmap PNG.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

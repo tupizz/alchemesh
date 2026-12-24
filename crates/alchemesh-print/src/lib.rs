@@ -48,9 +48,9 @@ pub use units::{
 use alchemesh_core::export::{
     export_mesh_bytes, write_glb_bytes_with_unit, write_scene_glb_bytes_with_options,
 };
-use alchemesh_core::import::import_mesh_bytes_with_opts;
+use alchemesh_core::import::{import_mesh_bytes_with_unit, import_mesh_with_unit};
 use alchemesh_core::math::{Aabb, Vec3};
-use alchemesh_core::{PolyMesh, Scene, Unit};
+use alchemesh_core::{Format, PolyMesh, Scene, Unit};
 use alchemesh_lang::{eval_script, Dialect};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -698,19 +698,27 @@ fn validate_obj_bytes(bytes: &[u8]) -> Result<()> {
 }
 
 pub fn load_mesh_bytes(bytes: &[u8], ext: &str, label: &str) -> Result<LoadedInput> {
-    let ext_low = ext.trim_start_matches('.').to_ascii_lowercase();
-    if ext_low == "glb" {
-        validate_glb_bytes(bytes)?;
-    } else if ext_low == "obj" {
-        validate_obj_bytes(bytes)?;
+    validate_mesh_bytes(bytes, ext)?;
+    let read = import_mesh_bytes_with_unit(bytes, ext, None).map_err(PrintError::InvalidMesh)?;
+    Ok(loaded_mesh(read, label))
+}
+
+fn validate_mesh_bytes(bytes: &[u8], ext: &str) -> Result<()> {
+    match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "glb" => validate_glb_bytes(bytes),
+        "obj" => validate_obj_bytes(bytes),
+        _ => Ok(()),
     }
-    let mesh = import_mesh_bytes_with_opts(bytes, ext, None).map_err(PrintError::InvalidMesh)?;
-    Ok(LoadedInput {
+}
+
+/// A mesh and the unit that its file declares.
+fn loaded_mesh((mesh, mesh_unit): (PolyMesh, Option<Unit>), label: &str) -> LoadedInput {
+    LoadedInput {
         source_label: label.into(),
         is_alchemesh_source: false,
-        mesh_unit: (ext_low == "glb").then_some(Unit::Meter),
+        mesh_unit,
         geometry: LoadedGeometry::Mesh(mesh),
-    })
+    }
 }
 
 fn looks_like_binary_stl(buf: &[u8]) -> bool {
@@ -792,10 +800,8 @@ fn looks_like_file_path(input: &str) -> bool {
         return false;
     }
     if let Some(ext) = Path::new(trimmed).extension().and_then(|s| s.to_str()) {
-        if matches!(
-            ext.to_ascii_lowercase().as_str(),
-            "alchemesh" | "sculta" | "stl" | "obj" | "glb" | "3mf" | "step" | "stp"
-        ) {
+        let script = ["alchemesh", "sculta"].iter().any(|name| ext.eq_ignore_ascii_case(name));
+        if script || Format::from_extension(ext).is_ok() {
             return true;
         }
     }
@@ -830,8 +836,18 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
         if buf.starts_with(b"glTF") {
             return load_mesh_bytes(&buf, "glb", "stdin");
         }
+        // Nothing in the stream names its format, so what is left is read as STL or as a script.
+        let no_name = |error: String| {
+            format!("{error} (stdin takes a script, .stl, .obj, .glb; pass any other format as a file)")
+        };
+        let read_stl = || {
+            load_mesh_bytes(&buf, "stl", "stdin").map_err(|error| match error {
+                PrintError::InvalidMesh(error) => PrintError::InvalidMesh(no_name(error)),
+                other => other,
+            })
+        };
         if buf.contains(&0) || looks_like_binary_stl(&buf) {
-            return load_mesh_bytes(&buf, "stl", "stdin");
+            return read_stl();
         }
         if let Ok(text) = std::str::from_utf8(&buf) {
             if looks_like_ascii_stl(text) {
@@ -840,9 +856,12 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
             if looks_like_obj(text) {
                 return load_mesh_bytes(&buf, "obj", "stdin");
             }
-            return load_alchemesh_script_with_roots(text, "stdin", roots);
+            return load_alchemesh_script_with_roots(text, "stdin", roots).map_err(|error| match error {
+                PrintError::Lang(error) => PrintError::Lang(no_name(error)),
+                other => other,
+            });
         }
-        return load_mesh_bytes(&buf, "stl", "stdin");
+        return read_stl();
     }
     check_root(roots, path_or_stdin, "input path")?;
 
@@ -863,16 +882,18 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
             let src = std::fs::read_to_string(path)?;
             load_alchemesh_script_with_roots(&src, stem, roots)
         }
-        "stl" | "obj" | "glb" => {
-            let bytes = std::fs::read(path)?;
-            load_mesh_bytes(&bytes, &ext, stem)
+        ext if Format::LOAD_EXTENSIONS.contains(&ext) => {
+            validate_mesh_bytes(&std::fs::read(path)?, ext)?;
+            let read = import_mesh_with_unit(path, None).map_err(PrintError::InvalidMesh)?;
+            Ok(loaded_mesh(read, stem))
         }
         _ => {
             if !path.exists() {
                 std::fs::metadata(path)?;
             }
             Err(PrintError::Export(format!(
-                "unsupported input format '{path_or_stdin}' (supported: .alchemesh, .stl, .obj, .glb)"
+                "unsupported input format '{path_or_stdin}' (supported: .alchemesh, .{})",
+                Format::LOAD_EXTENSIONS.join(", .")
             )))
         }
     }

@@ -194,6 +194,8 @@ fn default_sf() -> f64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FemReport {
     pub material: String,
+    /// Bounding box of the part that was checked.
+    pub size_mm: [f64; 3],
     pub grid_dims: [usize; 3],
     pub active_elements: usize,
     pub active_nodes: usize,
@@ -362,15 +364,13 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
 
     let max_cells = opts.max_grid_cells.clamp(4, 48);
     let min_cells = opts.min_grid_cells.clamp(2, 8);
-    let nx = ((sz.x / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
-    let ny = ((sz.y / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
-    let nz = ((sz.z / max_dim) * (max_cells as f64))
-        .round()
-        .max(min_cells as f64) as usize;
+    // Half a cell rounds up even when the text of a file leaves the size a little short of it,
+    // so a part gets the same grid in every unit.
+    let cells = |side: f64| {
+        let exact = side / max_dim * (max_cells as f64);
+        (exact + 1e-3).round().max(min_cells as f64) as usize
+    };
+    let (nx, ny, nz) = (cells(sz.x), cells(sz.y), cells(sz.z));
     let hx = sz.x / (nx as f64);
     let hy = sz.y / (ny as f64);
     let hz = sz.z / (nz as f64);
@@ -640,6 +640,7 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
 
     Ok(FemReport {
         material: mat.id.to_string(),
+        size_mm: [sz.x, sz.y, sz.z],
         grid_dims: [nx, ny, nz],
         active_elements: elements.len(),
         active_nodes: n_nodes,
