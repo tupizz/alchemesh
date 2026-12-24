@@ -599,6 +599,9 @@ fn find_call(line: &str, name: &str) -> Option<(usize, usize, usize)> {
 }
 
 fn rename_calls(line: &str, from: &str, to: &str) -> Option<String> {
+    if from == to {
+        return None;
+    }
     let mut out = line.to_string();
     let mut changed = false;
     while let Some((start, _, _)) = find_call(&out, from) {
@@ -889,5 +892,12 @@ mod tests {
             2
         );
         assert_eq!(split_binary_plus_minus("-2 * x").len(), 1);
+    }
+
+    #[test]
+    fn a_name_is_not_replaced_with_itself() {
+        // The table can offer a name that no code runs, while somebody is adding an operation.
+        let error = "line 1: | box(): unknown pipeline op 'box' (did you mean 'box'?)";
+        assert!(unknown_name("p = a | box()", error).is_none());
     }
 }
