@@ -6,7 +6,7 @@
  * named `view`, single-part `inspect(part=...)`, staleness tracking, and `--log`/`ALCHEMESH_MCP_LOG`.
  */
 
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -244,19 +244,30 @@ function buildToolsSchema(specPipe, exportExtensions) {
   ];
 }
 
+/**
+ * The real folders of `--root DIR` and `ALCHEMESH_MCP_ROOT`, read as the native server does.
+ * A value that names no folder is an error: dropping it would start the server with no limit.
+ */
 function parseRoots(argv, envRoot) {
-  const roots = [];
+  const given = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--root" && i + 1 < argv.length) {
-      roots.push(argv[++i]);
+    if (argv[i] === "--root") {
+      if (i + 1 === argv.length) throw new Error("--root needs a folder");
+      given.push(argv[++i]);
     } else if (argv[i].startsWith("--root=")) {
-      roots.push(argv[i].slice("--root=".length));
+      given.push(argv[i].slice("--root=".length));
     }
   }
-  if (typeof envRoot === "string") roots.push(...envRoot.split(delimiter));
-  const given = roots.map((r) => r.trim()).filter(Boolean);
-  // A root that cannot be resolved allows nothing, as in the native server.
-  return { limited: given.length > 0, dirs: given.map((r) => realPath(r)).filter((r) => r !== null) };
+  if (envRoot) given.push(...envRoot.split(delimiter));
+  return given.map((value) => {
+    const dir = value.trim();
+    if (!dir || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`--root '${dir}' is not a folder`);
+    }
+    const real = realPath(dir);
+    if (real === null) throw new Error(`--root '${dir}' cannot be resolved`);
+    return real;
+  });
 }
 
 /** Most symlinks followed while resolving one path, as Linux's own limit. */
@@ -324,22 +335,30 @@ function setting(name) {
   return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
 }
 
+/** Options that cannot be understood stop the server before it answers anything. */
+function startOrExit(read) {
+  try {
+    return read();
+  } catch (err) {
+    process.stderr.write(`ERR: ${err.message}\n`);
+    process.exit(2);
+  }
+}
+
 // Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 // Empty = unrestricted (previous behaviour).
-const ROOTS = parseRoots(process.argv.slice(2), setting("MCP_ROOT"));
+const ROOTS = startOrExit(() => parseRoots(process.argv.slice(2), setting("MCP_ROOT")));
 
 function insideRoots(real) {
   return (
     real !== null &&
-    ROOTS.dirs.some((root) => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep))
+    ROOTS.some((root) => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep))
   );
 }
 
 function assertInsideRoots(p, what) {
-  if (!ROOTS.limited) return;
-  if (insideRoots(realPath(p))) return;
-  if (ROOTS.dirs.length === 0) throw new Error(`${what} '${p}' refused: no --root folder could be resolved`);
-  throw new Error(`${what} '${p}' is outside the allowed --root folder(s): ${ROOTS.dirs.join(", ")}`);
+  if (ROOTS.length === 0 || insideRoots(realPath(p))) return;
+  throw new Error(`${what} '${p}' is outside the allowed --root folder(s): ${ROOTS.join(", ")}`);
 }
 
 function parseLogPath(argv, envLog) {
@@ -793,15 +812,10 @@ async function appendJournal(logPath, recSeq, tool, args, session, isError, text
 
 async function runServer() {
   let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
-  if (ROOTS.dirs.length > 0 && !insideRoots(realPath(process.cwd()))) {
+  if (ROOTS.length > 0 && !insideRoots(realPath(process.cwd()))) {
     // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
     if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;
-    try {
-      process.chdir(ROOTS.dirs[0]);
-    } catch (err) {
-      process.stderr.write(`ERR: cannot enter --root '${ROOTS.dirs[0]}': ${err.message}\n`);
-      process.exit(2);
-    }
+    startOrExit(() => process.chdir(ROOTS[0]));
   }
   let engine = await loadAlchemesh();
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });

@@ -7,10 +7,10 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { delimiter, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAlchemesh } from "../lib/index.mjs";
 
@@ -18,16 +18,20 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
 const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
+const MCP_SERVERS = {
+  "npm alchemesh-mcp": [NODE, join(REPO, "bin/alchemesh-mcp.mjs")],
+  ...(NATIVE && { "alchemesh-mcp": [join(NATIVE, "alchemesh-mcp")] }),
+};
+
 /** A new interface is one line here: its name and how to talk to it. */
 const INTERFACES = {
   "npm package": inProcess,
   "npm alchemesh": commandLine(NODE, join(REPO, "bin/alchemesh.mjs")),
-  "npm alchemesh-mcp": mcp(NODE, join(REPO, "bin/alchemesh-mcp.mjs")),
   ...(NATIVE && {
     alchemesh: commandLine(join(NATIVE, "alchemesh")),
-    "alchemesh-mcp": mcp(join(NATIVE, "alchemesh-mcp")),
     "alchemesh-server": http(join(NATIVE, "alchemesh-server")),
   }),
+  ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, mcp(...program)])),
 };
 
 const THREE_PARTS = 'units("mm")\nbase = box(4, 3, 2)\npin = box(1, 1, 6)\nlid_7 = box(2, 2, 1)\n';
@@ -68,6 +72,28 @@ const REQUESTS = {
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
     expect: { refusal: "supported: .glb" },
+  },
+};
+
+/**
+ * How an MCP server starts, in a folder that has a subfolder named `inside`.
+ * A limit that cannot be understood stops the server: starting without it would open every folder.
+ */
+const STARTS = {
+  "no limit": { args: [], starts: true },
+  "a root": { args: ["--root", "inside"], starts: true },
+  "a root in the environment": { env: { ALCHEMESH_MCP_ROOT: "inside" }, starts: true },
+  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" }, starts: true },
+  "a blank root": { args: ["--root", " "], says: "--root '' is not a folder" },
+  "an empty --root=": { args: ["--root="], says: "--root '' is not a folder" },
+  "a bare --root": { args: ["--root"], says: "--root needs a folder" },
+  "a flag instead of the root": { args: ["--root", "--log", "x.jsonl"], says: "--root '--log' is not a folder" },
+  "a root that does not exist": { args: ["--root", "typo"], says: "--root 'typo' is not a folder" },
+  "one good root and one blank": { args: ["--root", "inside", "--root="], says: "--root '' is not a folder" },
+  "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, says: "--root '' is not a folder" },
+  "a trailing separator in the environment": {
+    env: { ALCHEMESH_MCP_ROOT: `inside${delimiter}` },
+    says: "--root '' is not a folder",
   },
 };
 
@@ -201,8 +227,21 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
   );
 }
 
+for (const [name, { args = [], env, starts = false, says = "" }] of Object.entries(STARTS)) {
+  await Promise.all(
+    Object.entries(MCP_SERVERS).map(([who, [command, ...first]]) =>
+      check(`start with ${name}`, who, async (cwd) => {
+        mkdirSync(join(cwd, "inside"));
+        const { status, stderr } = await run(command, [...first, ...args], { cwd, env });
+        assert.equal(status, starts ? 0 : 2, `exit code, with stderr: ${stderr}`);
+        assert.ok(stderr.includes(says), `expected "${says}", got: ${stderr}`);
+      })
+    )
+  );
+}
+
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-console.log(`OK ${Object.keys(REQUESTS).length} requests agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
+console.log(`OK ${Object.keys(REQUESTS).length} requests and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
