@@ -48,7 +48,8 @@ pub use workplane::{
     ReferenceStatus, Workplane,
 };
 
-use alchemesh_core::import::import_mesh_bytes;
+use alchemesh_core::import::import_mesh_bytes_with_unit;
+use alchemesh_core::Format;
 use alchemesh_core::{PolyMesh, Scene};
 use alchemesh_lang::{eval_script, Dialect};
 use std::path::{Path, PathBuf};
@@ -102,7 +103,7 @@ pub fn load_cad_path_with_roots(path: &Path, roots: &[PathBuf]) -> Result<Loaded
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let bytes = if matches!(ext.as_str(), "step" | "stp") {
+    let bytes = if matches!(Reader::of(&ext), Some(Reader::Step)) {
         read_step_file_bounded(path)?
     } else {
         std::fs::read(path)?
@@ -121,27 +122,65 @@ pub fn load_cad_bytes_with_roots(
     ext: &str,
     roots: &[PathBuf],
 ) -> Result<LoadedCadInput> {
-    match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
-        "step" | "stp" => {
+    match Reader::of(ext) {
+        Some(Reader::Step) => {
             let text = std::str::from_utf8(bytes)
                 .map_err(|e| CadError::StepParse(format!("non-UTF8 STEP file: {e}")))?;
             let imported = import_step_bytes(text.as_bytes())?;
             Ok(LoadedCadInput::Scene(imported.scene))
         }
-        "glb" | "gltf" | "obj" | "stl" | "3mf" | "ply" | "off" | "usda" | "usdz" | "dae"
-        | "amf" | "x3d" | "wrl" | "fbx" | "vox" | "dxf" | "svg" => {
-            let mesh = import_mesh_bytes(bytes, ext).map_err(CadError::InvalidGeometry)?;
-            Ok(LoadedCadInput::Mesh(mesh))
+        Some(Reader::Core) => {
+            let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+            let refused = match Format::LOAD_EXTENSIONS.contains(&ext.as_str()) {
+                true => CadError::InvalidGeometry,
+                false => CadError::InvalidOption, // a usage error, such as `.blend`
+            };
+            let (mesh, unit) = import_mesh_bytes_with_unit(bytes, &ext, None).map_err(refused)?;
+            let Some(unit) = unit else {
+                return Ok(LoadedCadInput::Mesh(mesh));
+            };
+            // Only a scene can say the unit of its coordinates.
+            let mut scene = Scene::new();
+            scene.strict_manifold = false;
+            scene.unit = unit;
+            scene.set_part("part", mesh)?;
+            Ok(LoadedCadInput::Scene(scene))
         }
-        "alchemesh" | "sculta" | "" => {
+        Some(Reader::Script) => {
             let src = std::str::from_utf8(bytes)
                 .map_err(|e| CadError::Lang(format!("non-UTF8 Alchemesh script: {e}")))?;
             eval_alchemesh_scene(src, roots)
         }
-        other => Err(CadError::InvalidOption(format!(
-            "unsupported input extension '.{other}' (supported: .alchemesh, .step, .stp, .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg)"
+        None => Err(CadError::InvalidOption(format!(
+            "unsupported input extension '.{}' (supported: .{})",
+            ext.trim_start_matches('.').to_ascii_lowercase(),
+            input_extensions(Format::LOAD_EXTENSIONS).join(", .")
         ))),
     }
+}
+
+/// Who reads an input. This crate adds STEP and scripts to the formats of the core.
+enum Reader {
+    Step,
+    Script,
+    Core,
+}
+
+impl Reader {
+    fn of(ext: &str) -> Option<Self> {
+        match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
+            "alchemesh" | "sculta" | "" => Some(Self::Script),
+            ext => match Format::from_extension(ext).ok()? {
+                Format::Step => Some(Self::Step),
+                _ => Some(Self::Core),
+            },
+        }
+    }
+}
+
+/// Extensions that this crate reads, given those that the core reads.
+pub fn input_extensions(core: &[&'static str]) -> Vec<&'static str> {
+    [&["alchemesh"], Format::Step.extensions(), core].concat()
 }
 
 /// Load either a file path on disk or an inline Alchemesh-Pipe script string (for MCP tools).
@@ -202,14 +241,14 @@ pub fn load_cad_conversion(
                 .unwrap_or("")
                 .to_ascii_lowercase()
         });
-    match ext.as_str() {
-        "step" | "stp" => {
+    match Reader::of(&ext) {
+        Some(Reader::Step) => {
             let bytes = read_step_file_bounded(input)?;
             let imported = import_step_bytes(&bytes)?;
             alchemesh_core::convert::LoadedConversion::from_scene(imported.scene, "step", opts)
                 .map_err(|e| CadError::InvalidGeometry(e.to_string()))
         }
-        "alchemesh" | "sculta" => {
+        Some(Reader::Script) if !ext.is_empty() => {
             let src = std::fs::read_to_string(input)?;
             let mut scene = Scene::new();
             scene.strict_manifold = false;
@@ -234,7 +273,7 @@ pub fn load_cad_conversion(
     }
 }
 
-/// Convert a CAD or 3D file (including `.step`/`.stp`, `.alchemesh`, and all core formats)
+/// Convert a CAD or 3D file (a STEP file, a script, or any format of the core)
 /// to any supported output format using Alchemesh's universal converter pipeline.
 pub fn convert_cad_file(
     input: &Path,
@@ -249,26 +288,9 @@ pub fn convert_cad_file(
 /// Export a [`Scene`] to any supported mesh, CAD, blueprint, or preview format.
 /// Returns the number of bytes written.
 pub fn export_scene_to_path(scene: &Scene, out: &Path, view: &str, size: usize) -> Result<usize> {
-    let ext = out
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "png" => {
-            scene.render_preview_scene_view(out, size, view)?;
-            Ok(std::fs::metadata(out)?.len() as usize)
-        }
-        "svg" => {
-            scene.export_blueprint_svg_scene(out)?;
-            Ok(std::fs::metadata(out)?.len() as usize)
-        }
-        "glb" | "gltf" | "step" | "stp" | "3mf" | "stl" | "obj" | "ply" | "off" | "usda"
-        | "usdz" | "dae" | "amf" | "x3d" | "wrl" | "vox" | "dxf" | "blend" => {
-            Ok(scene.export_scene_path(out)?)
-        }
-        other => Err(CadError::Export(format!(
-            "unsupported export extension '.{other}' (supported: .glb, .gltf, .step, .stp, .3mf, .stl, .obj, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .svg, .png, .blend)"
-        ))),
+    if Format::from_path(out).is_ok_and(|format| format == Format::Png) {
+        scene.render_preview_scene_view(out, size, view)?;
+        return Ok(std::fs::metadata(out)?.len() as usize);
     }
+    Ok(scene.export_scene_path(out)?)
 }
