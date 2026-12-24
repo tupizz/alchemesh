@@ -534,6 +534,26 @@ fn the_results_stay_inside_the_memory_of_the_session() {
     assert!(most > budget / 4 && most <= budget / 2, "{most} bytes");
 }
 
+/// The scene holds its meshes anyway, so keeping them takes no more memory. If they counted, a scene
+/// larger than the limit would calculate everything in every run.
+#[test]
+fn a_scene_that_is_larger_than_the_limit_still_changes_one_part_at_a_time() {
+    let script = |moved: usize| {
+        let place = |i: usize| i * 3 + usize::from(i == 4) * moved;
+        (0..12).map(|i| format!("p{i} = sphere(1, segs={}) | move({}, 0, 0)\n", 64 + i, place(i))).collect::<String>()
+    };
+    let mut session = Session::new(scene(false), 1_000_000);
+    session.run(&script(0)).expect("a good script");
+    for moved in 1..5 {
+        session.run(&script(moved)).expect("a good script");
+        assert_eq!(session.work().calculated, 1, "move {moved}");
+    }
+    // A mistake for a moment, while someone writes, does not make it forget the scene.
+    session.run(&format!("p0 = nothing\n{}", script(4))).expect_err("a name that is not there");
+    session.run(&script(5)).expect("a good script");
+    assert_eq!(session.work().calculated, 1, "after a mistake");
+}
+
 /// A Boolean reserves room for more faces than it leaves, and that room is memory too.
 #[test]
 fn the_room_that_a_mesh_reserves_counts() {
