@@ -609,6 +609,10 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("image", "images"),
     ("use", "shapes repeated with use"),
     ("line", "lines"),
+    ("clipPath", "clips and masks"),
+    ("mask", "clips and masks"),
+    ("pattern", "patterns"),
+    ("marker", "markers"),
 ];
 
 /// Metres in each unit of `$INSUNITS`, by its code in the DXF reference. The code 0 has no unit.
@@ -1422,6 +1426,10 @@ fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
     [side("width", 2), side("height", 3)].into_iter().flatten().min_by(|a, b| meters(*a).total_cmp(&meters(*b)))
 }
 
+/// Elements with shapes that SVG uses for something else and never draws where they are.
+/// `defs` and `symbol` are not here: without them, a drawing made of `use` would come in empty.
+const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
+
 /// [`read_svg_extruded`], which also gives the unit that the file declares and says what it leaves out.
 pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
@@ -1432,10 +1440,24 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
 
     let mut xf_stack: Vec<SvgXf> = vec![SVG_XF_ID];
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
+    // How many elements of `SVG_NOT_DRAWN` are open.
+    let mut not_drawn = 0usize;
     let mut page = None;
     for ev in events {
         let XmlEvent::Tag(tag) = ev else { continue };
         let local = tag.local_name();
+        if SVG_NOT_DRAWN.contains(&local) {
+            left_out.seen(local, SVG_LEFT_OUT);
+            if tag.is_end {
+                not_drawn = not_drawn.saturating_sub(1);
+            } else if !tag.is_self_closing {
+                not_drawn += 1;
+            }
+            continue;
+        }
+        if not_drawn > 0 {
+            continue;
+        }
         if local == "svg" && page.is_none() {
             page = Some(svg_page_unit(&tag));
         }

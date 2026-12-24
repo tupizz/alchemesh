@@ -142,3 +142,37 @@ fn a_conversion_uses_the_unit_of_the_drawing_unless_told_otherwise() {
     assert_eq!(unit, "cm");
     assert_size(&inches, size, [20.0, 10.0, 5.0]);
 }
+
+/// A plate of 20 x 10 with a round hole of radius 2, and `extra` in front of it or after it.
+fn plate_with_hole(before: &str, after: &str) -> MeshInvariants {
+    load(
+        "plate.svg",
+        &format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:x=\"urn:x\">{before}<g transform=\"translate(3 4)\"><rect width=\"20\" height=\"10\"/><circle cx=\"10\" cy=\"5\" r=\"2\"/></g>{after}</svg>"
+        ),
+    )
+}
+
+#[test]
+fn a_shape_that_svg_never_draws_does_not_become_solid() {
+    let plain = plate_with_hole("", "");
+    assert_eq!(plain.genus, 1);
+
+    // As large as the page, crossing the plate, and inside it.
+    let shapes = "<rect width=\"100\" height=\"100\"/><path d=\"M 5 5 H 50 V 9 H 5 Z\"/><g transform=\"scale(2)\"><circle cx=\"4\" cy=\"4\" r=\"1\"/></g>";
+    for name in ["clipPath", "mask", "pattern", "marker", "svg:clipPath"] {
+        let definition = format!("<{name} id=\"a\" transform=\"translate(1 1)\">{shapes}</{name}>");
+        for (before, after) in [
+            (definition.clone(), String::new()),
+            (String::new(), definition.clone()),
+            (format!("<defs>{definition}</defs>"), String::new()),
+            // One inside another, and one without content.
+            (format!("<mask id=\"b\"><{name}/>{definition}{shapes}</mask>"), String::new()),
+        ] {
+            let seen = plate_with_hole(&before, &after);
+
+            assert_eq!((seen.bbox_min, seen.bbox_max), (plain.bbox_min, plain.bbox_max), "{before}{after}");
+            assert_eq!((seen.genus, seen.volume), (plain.genus, plain.volume), "{before}{after}");
+        }
+    }
+}
