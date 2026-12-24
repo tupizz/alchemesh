@@ -4,6 +4,7 @@
 use crate::fasthash::FastMap;
 use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
+use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Material, PolyMesh, Texture};
 use crate::units::Unit;
@@ -184,7 +185,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
             continued.push_str(l);
             l = &continued;
         }
-        let mut parts = l.split_whitespace();
+        let mut parts = words(l);
         let Some(tag) = parts.next() else { continue };
         if tag == "v" {
             let x: f64 = parts

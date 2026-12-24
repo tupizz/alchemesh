@@ -11,6 +11,7 @@ pub(crate) mod table;
 mod usd;
 mod vox;
 pub(crate) mod weld;
+pub(crate) mod words;
 mod wrl;
 mod xml_formats;
 
@@ -39,6 +40,7 @@ use usd::{read_usda, read_usdz};
 use vox::read_vox;
 use wrl::read_wrl;
 use weld::VertexWeld;
+use words::words;
 use xml_formats::{read_amf, read_dae, read_x3d};
 
 use crate::codecs::{base64_encode, read_zip_entries};
@@ -273,7 +275,7 @@ const OBJ_LEFT_OUT: &LeftOut = &[
 /// What the OBJ readers leave out.
 pub(super) fn obj_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
     for line in crate::import::obj_lines(&String::from_utf8_lossy(bytes)) {
-        let mut words = line.split_whitespace();
+        let mut words = words(line);
         match words.next() {
             // Some programs write a color after x, y and z.
             Some("v") if words.nth(5).is_some_and(|word| word.parse::<f64>().is_ok()) => left_out.record("vertex colors"),
@@ -329,7 +331,7 @@ pub fn read_obj_parts_with_opts(
             continued.push_str(l);
             l = &continued;
         }
-        let mut tokens = l.split_whitespace();
+        let mut tokens = words(l);
         let Some(tag) = tokens.next() else {
             continue;
         };
@@ -1621,7 +1623,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     }
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY vertex data")?;
-                        let mut toks = line.split_whitespace();
+                        let mut toks = words(line);
                         let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
                         let mut col = [1.0f32; 4];
                         for prop in &elem.props {
@@ -1673,7 +1675,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     raw_faces.reserve(elem.count);
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY face data")?;
-                        let mut toks = line.split_whitespace();
+                        let mut toks = words(line);
                         let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                         let mut fcol = [1.0f32; 4];
                         for prop in &elem.props {

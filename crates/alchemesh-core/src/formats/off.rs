@@ -6,6 +6,7 @@ use super::{
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use super::weld::VertexWeld;
+use super::words::words;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use smallvec::SmallVec;
@@ -81,7 +82,7 @@ pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
     for _ in 0..num_verts {
         let line = lines.next().ok_or("truncated OFF vertex list")?;
-        let toks: Vec<&str> = line.split_whitespace().collect();
+        let toks: Vec<&str> = words(line).collect();
         let min_coords = if is_4d { 4 } else { 3 };
         if toks.len() < min_coords {
             return Err("OFF vertex line has fewer than 3 coordinates".into());
@@ -116,7 +117,7 @@ pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     let imported_tag = [crate::mesh::Tag::from("imported")];
     for _ in 0..num_faces {
         let line = lines.next().ok_or("truncated OFF face list")?;
-        let toks: Vec<&str> = line.split_whitespace().collect();
+        let toks: Vec<&str> = words(line).collect();
         if toks.is_empty() {
             continue;
         }
