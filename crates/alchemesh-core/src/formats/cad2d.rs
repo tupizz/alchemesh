@@ -5,12 +5,13 @@
 //! - 2D `.dxf` (`LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC`) → 3D watertight extrude
 //! - 2D `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`) → 3D watertight extrude
 
-use super::{fmt_coord, scan_xml_events, XmlEvent, MAX_IMPORT_BYTES};
+use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::primitives::make_extrude_2d;
+use crate::units::Unit;
 use std::f64::consts::PI;
 use std::fmt::Write;
 
@@ -610,14 +611,24 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("line", "lines"),
 ];
 
+/// Metres in each unit of `$INSUNITS`, by its code in the DXF reference. The code 0 has no unit.
+const DXF_UNITS_IN_METERS: [f64; 25] = [
+    0.0, 0.0254, 0.3048, 1609.344, 0.001, 0.01, 1.0, 1000.0, // none, in, ft, mi, mm, cm, m, km
+    2.54e-8, 2.54e-5, 0.9144, 1e-10, 1e-9, 1e-6, 0.1, 10.0, // microinch, mil, yd, angstrom, nm, um, dm, dam
+    100.0, 1e9, 1.495978707e11, 9.4607304725808e15, 3.0857e16, // hm, Gm, au, light year, parsec
+    1200.0 / 3937.0, 100.0 / 3937.0, 3600.0 / 3937.0, 6336000.0 / 3937.0, // US survey foot, inch, yard, mile
+];
+
 /// Import 2D contours from an ASCII `.dxf` (`LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC`)
 /// and extrude them along Z by `depth` into a watertight 3D `PolyMesh`.
+///
+/// The coordinates and `depth` are in the unit of the file. Metres replace a unit that [`Unit`] does not have.
 pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
-    read_dxf(bytes, depth, &mut GlbImportWarnings::default())
+    Ok(read_dxf(bytes, depth, &mut GlbImportWarnings::default())?.1)
 }
 
-/// [`read_dxf_extruded`], which also says what it leaves out.
-pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+/// [`read_dxf_extruded`], which also gives the unit that the file declares and says what it leaves out.
+pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DXF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -832,7 +843,16 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         left_out.record("open contours");
     }
     loops.extend(closed);
-    extrude_2d_loops(loops, depth)
+    let mut mesh = extrude_2d_loops(loops, depth)?;
+    let code = pairs.windows(2).find(|pair| pair[0] == (9, "$INSUNITS")).and_then(|pair| pair[1].1.parse::<usize>().ok());
+    let meters = code.and_then(|code| DXF_UNITS_IN_METERS.get(code)).filter(|meters| **meters > 0.0);
+    let Some((unit, scale)) = meters.map(|meters| unit_from_meters(*meters)) else {
+        return Ok((None, mesh));
+    };
+    if scale != 1.0 {
+        mesh.scale(Vec3::new(scale, scale, scale));
+    }
+    Ok((Some(unit), mesh))
 }
 
 // ===========================================================================
@@ -1367,12 +1387,43 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
 /// Import 2D shapes from an `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`,
 /// including `<g transform="...">` hierarchies and `A`/`S`/`T` path commands) and extrude them along Z
 /// by `depth` into a watertight 3D `PolyMesh`.
+///
+/// The coordinates and `depth` are in the unit of the page, when its `width` or `height` has one.
 pub fn read_svg_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
-    read_svg(bytes, depth, &mut GlbImportWarnings::default())
+    Ok(read_svg(bytes, depth, &mut GlbImportWarnings::default())?.1)
 }
 
-/// [`read_svg_extruded`], which also says what it leaves out.
-pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+/// The unit of a page with a size on paper, and the scale that takes the drawing to it.
+fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
+    let view_box = page.attr("viewBox").map(parse_svg_f64_list);
+    let side = |name, at: usize| {
+        let text = page.attr(name)?.trim().to_ascii_lowercase();
+        // The unit is what comes after the last digit.
+        let unit_start = text.rfind(|c: char| c.is_ascii_digit() || c == '.')? + 1;
+        let (unit, in_unit) = match &text[unit_start..] {
+            "mm" => (Unit::Millimeter, 1.0),
+            "q" => (Unit::Millimeter, 0.25),
+            "cm" => (Unit::Centimeter, 1.0),
+            "in" => (Unit::Inch, 1.0),
+            "pc" => (Unit::Inch, 1.0 / 6.0),
+            "pt" => (Unit::Inch, 1.0 / 72.0),
+            _ => return None,
+        };
+        let length = text[..unit_start].parse::<f64>().ok()? * in_unit;
+        let scale = match &view_box {
+            Some(view_box) => length / view_box.get(at)?,
+            // Without a view box, the drawing is in CSS pixels, and 96 of them are an inch.
+            None => Unit::Inch.meters_per_unit() / unit.meters_per_unit() / 96.0,
+        };
+        (length > 0.0 && scale > 0.0 && scale.is_finite()).then_some((unit, scale))
+    };
+    let meters = |(unit, scale): (Unit, f64)| unit.meters_per_unit() * scale;
+    // The drawing keeps its proportions, so the side that leaves less room decides.
+    [side("width", 2), side("height", 3)].into_iter().flatten().min_by(|a, b| meters(*a).total_cmp(&meters(*b)))
+}
+
+/// [`read_svg_extruded`], which also gives the unit that the file declares and says what it leaves out.
+pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("SVG exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -1381,9 +1432,13 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
 
     let mut xf_stack: Vec<SvgXf> = vec![SVG_XF_ID];
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut page = None;
     for ev in events {
         let XmlEvent::Tag(tag) = ev else { continue };
         let local = tag.local_name();
+        if local == "svg" && page.is_none() {
+            page = Some(svg_page_unit(&tag));
+        }
         if tag.is_end {
             if matches!(local, "g" | "svg") && xf_stack.len() > 1 {
                 xf_stack.pop();
@@ -1508,5 +1563,11 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             _ => {}
         }
     }
-    extrude_2d_loops(loops, depth)
+    let Some((unit, scale)) = page.flatten() else {
+        return Ok((None, extrude_2d_loops(loops, depth)?));
+    };
+    for (x, y) in loops.iter_mut().flatten() {
+        (*x, *y) = (*x * scale, *y * scale);
+    }
+    Ok((Some(unit), extrude_2d_loops(loops, depth)?))
 }

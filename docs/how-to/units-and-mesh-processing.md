@@ -49,10 +49,15 @@ alchemesh eval --strict --out clean.glb --render preview.png cleanup.alchemesh
 ### Load a file at its real size
 
 `load()` reads the unit that the file declares and converts it to the unit of your script.
-This holds for `.glb`, `.gltf`, `.3mf`, `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`.
+This holds for `.glb`, `.gltf`, `.3mf`, `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`, and for a `.dxf` or `.svg` that declares its unit.
 A 40 mm part loads as `40` after `units("mm")` and as `0.04` in a script in metres.
 
-`.obj`, `.stl`, `.ply`, `.off`, `.x3d`, `.wrl`, `.vox`, `.dxf` and `.svg` are read in the unit of your script.
+A `.dxf` declares it in `$INSUNITS`.
+An `.svg` declares it in the `width` or `height` of the page, such as `width="210mm"`, and its `viewBox` says how many units of the drawing fit in that size.
+`load()` makes a drawing 1 thick in the unit that the file declares: 1 mm for a page in millimetres, 1 inch for one in inches, points or picas.
+
+`.obj`, `.stl`, `.ply`, `.off`, `.x3d`, `.wrl` and `.vox` are read in the unit of your script.
+So is a `.dxf` without a unit, and an `.svg` whose page has no size or has it in pixels or percent.
 
 `alchemesh-fem check` follows the same rule and works in millimetres, so a file without a unit is read in millimetres. It exits with code 3 when the part does not pass.
 Its report gives the size of the part in `size_mm`.
@@ -65,6 +70,9 @@ units("mm")
 part = load("part.usda") | scale(1000)   # before: a file in metres came in 1000 times too small
 part = load("part.usda")                 # now
 ```
+
+Versions up to 0.4.8 ignored the unit of `.dxf` and `.svg`, and the same applies to them.
+For a drawing with a wrong unit, pass the right one to `alchemesh convert --from-unit`.
 
 ### Load a file that has the other axis up
 

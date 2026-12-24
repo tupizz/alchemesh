@@ -86,12 +86,12 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 - Options:
   - `--from <fmt>` / `--to <fmt>`: explicit format override (inferred from file extensions by default; accepts `alchemesh` for scripts).
   - `--dialect <pipe|compact>`: script dialect when converting `.alchemesh` inputs (default `pipe`).
-  - `--from-unit <m|cm|mm|um|in|ft>` and `--to-unit` / `--unit` / `-u <m|cm|mm|um|in|ft>`: unit scaling and metadata tagging (defaults to file unit for `.glb`/`.gltf`, `.3mf`, `.usda`/`.usdz`, `.dae`, `.amf`, `.fbx`, and `.step`).
+  - `--from-unit <m|cm|mm|um|in|ft>` and `--to-unit` / `--unit` / `-u <m|cm|mm|um|in|ft>`: unit scaling and metadata tagging (defaults to file unit for `.glb`/`.gltf`, `.3mf`, `.usda`/`.usdz`, `.dae`, `.amf`, `.fbx`, and `.step`, and for a `.dxf` or `.svg` that declares it).
   - `--from-up <auto|y|z>` and `--to-up <auto|y|z>`: coordinate up-axis conversion (`auto` follows Y-up for glTF/GLB/USD/X3D/VRML/FBX/Blend and Z-up for CAD/mesh formats).
   - `--merge`: merge multi-part inputs into a single mesh (default preserves named parts and groups).
   - `--repair`: run topology-preserving mesh healing (`repair_mesh` — vertex welding, degenerate/duplicate cleanup, boundary T-junction splitting, non-manifold pruning, winding propagation & hole capping) on imported meshes before exporting.
   - `--ascii` / `--binary`: select ASCII or binary encoding for `.stl` and `.ply` outputs (default binary).
-  - `--extrude <depth>`: extrusion height along Z when importing 2D `.dxf` or `.svg` profiles (default `1.0`, automatic hole nesting).
+  - `--extrude <depth>`: extrusion height along Z when importing 2D `.dxf` or `.svg` profiles, in the unit of the file (default `1.0`, automatic hole nesting).
   - `--section <z>`: slice 3D mesh at elevation `z` and write 2D cross-section cut paths to `.dxf` (`LWPOLYLINE`) or `.svg`.
   - `--voxel-res <4..=128>`: longest-axis voxel resolution when exporting `.vox` (default `32`).
   - `--pivot <origin|center|base>` and `--smooth <deg>`: glTF/GLB/Blend/FBX node pivot and auto-smooth angle (`0` = flat).

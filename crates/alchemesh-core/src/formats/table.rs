@@ -84,7 +84,7 @@ pub(crate) struct ReadInput<'a> {
     /// Axis asked for by the caller, which wins over what the file says. A reader may ignore it,
     /// because [`FormatPlugin::load`] corrects the result from [`Loaded::yup`].
     pub yup: Option<bool>,
-    /// Thickness given to a 2D drawing.
+    /// Thickness given to a 2D drawing, in the unit of the file.
     pub extrude_depth: f64,
 }
 
@@ -708,8 +708,8 @@ const DXF: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let mut left_out = GlbImportWarnings::of("DXF");
-        let mesh = read_dxf(input.bytes, input.extrude_depth, &mut left_out)?;
-        Ok(Loaded::one(input, mesh).without(left_out))
+        let (unit, mesh) = read_dxf(input.bytes, input.extrude_depth, &mut left_out)?;
+        Ok(Loaded { unit, ..Loaded::one(input, mesh) }.without(left_out))
     }),
     write_part: Some(|input| write_dxf_mesh_bytes(&[(input.name.unwrap_or("mesh"), input.mesh)])),
     write_scene: Some(|input| match input.options.section_z {
@@ -773,8 +773,8 @@ const SVG: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let mut left_out = GlbImportWarnings::of("SVG");
-        let mesh = read_svg(input.bytes, input.extrude_depth, &mut left_out)?;
-        Ok(Loaded::one(input, mesh).without(left_out))
+        let (unit, mesh) = read_svg(input.bytes, input.extrude_depth, &mut left_out)?;
+        Ok(Loaded { unit, ..Loaded::one(input, mesh) }.without(left_out))
     }),
     write_part: Some(|input| {
         let title = input.name.unwrap_or("sculta_part");
