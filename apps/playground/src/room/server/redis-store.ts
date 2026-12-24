@@ -44,9 +44,11 @@ return 1`;
 /**
  * Puts one change in the place of the oldest ones, unless another server just did the same. A list
  * that was empty for a moment has no end of life any more, so it gets one again. The version also
- * tells that someone changed the room, because a new one has none.
+ * tells that someone changed the room, because a new one has none. A room that is gone stays gone:
+ * someone deleted it after this server read it.
  */
 const COMPACT = `
+if redis.call("EXISTS", KEYS[1]) == 0 then return 0 end
 if (redis.call("GET", KEYS[2]) or "0") ~= ARGV[1] then return 0 end
 redis.call("LTRIM", KEYS[1], ARGV[2], -1)
 redis.call("LPUSH", KEYS[1], ARGV[3])
@@ -104,7 +106,8 @@ export class RedisStore implements RoomStore {
     }
     const length = await this.#redis.rpushx(this.#keys(room)[0], buffer(change));
     if (!length) return "missing";
-    this.#left.set(room, length > this.#mostChanges ? 0 : this.#left.get(room)! - change.length);
+    // A delete that failed meanwhile forgot what was left. With nothing left, the next change measures.
+    this.#left.set(room, length > this.#mostChanges ? 0 : (this.#left.get(room) ?? 0) - change.length);
     return "kept";
   }
 

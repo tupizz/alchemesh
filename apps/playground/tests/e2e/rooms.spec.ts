@@ -320,6 +320,8 @@ test("whoever can edit deletes the scene for everyone, after a second click, and
   await bo.inviteButton.click();
   await bo.invitation.getByRole("button", { name: "Delete" }).click();
   await expect(ana.faces).toHaveCount(2);
+  // On its own, not as the second half of a double click.
+  await bo.page.waitForTimeout(600);
   await bo.invitation.getByRole("button", { name: "Delete for everyone" }).click();
 
   for (const person of [ana, bo, eva]) {
@@ -335,6 +337,25 @@ test("whoever can edit deletes the scene for everyone, after a second click, and
   const late = await Guest.arrive(browser, link);
   await expect(late.conversation).toContainText("This shared scene does not exist.");
   for (const person of [ana, bo, eva, late]) await person.leave();
+});
+
+test("a double click on Delete deletes nothing, and the keyboard can delete", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  await ana.invitation.getByRole("button", { name: "Delete" }).dblclick();
+  await expect(ana.invitation.getByRole("button", { name: "Delete for everyone" })).toBeEnabled();
+  await ana.page.waitForTimeout(1000);
+  await expect(bo.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+
+  await ana.inviteButton.click();
+  await ana.invitation.getByRole("button", { name: "Delete" }).focus();
+  await ana.page.keyboard.press("Enter");
+  await expect(ana.invitation.getByRole("button", { name: "Delete for everyone" })).toBeFocused();
+  await ana.page.keyboard.press("Enter");
+  await expect(bo.conversation).toContainText("The shared scene was deleted.");
+  for (const person of [ana, bo]) await person.leave();
 });
 
 test("someone who can only look has no way to delete the scene", async ({ browser, claude }) => {
@@ -354,6 +375,7 @@ test("a scene that could not be deleted says so, and is still there", async ({ b
   ana.mute();
   await ana.inviteButton.click();
   await ana.invitation.getByRole("button", { name: "Delete" }).click();
+  await ana.page.waitForTimeout(600);
   await ana.invitation.getByRole("button", { name: "Delete for everyone" }).click();
   await expect(ana.invitation.getByRole("alert")).toHaveText("The scene was not deleted. Try again.");
   await expect(bo.partNames).toHaveText(["leg", "top"]);

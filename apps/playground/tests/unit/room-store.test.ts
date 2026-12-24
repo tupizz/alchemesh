@@ -234,6 +234,58 @@ test("a room that Redis deleted by itself gives its space back", async (t) => {
   assert.equal(await small.create(crypto.randomUUID(), start), true);
 });
 
+test("a room that is deleted while another server makes it small does not come back", async (t) => {
+  if (!redis || !pair) return t.skip("There is no Redis here.");
+  const { Redis } = await import("ioredis");
+  const look = new Redis(redis.url);
+  t.after(() => look.disconnect());
+  const ledger = crypto.randomUUID();
+  const [one, two] = [openStore({ ledger }), openStore({ ledger })];
+  const id = crypto.randomUUID();
+  const start = firstState("a");
+  await one.create(id, start);
+  const send = Redis.prototype.eval;
+  let wasDeleted = false;
+  t.mock.method(Redis.prototype, "eval", async function (this: InstanceType<typeof Redis>, ...args: Parameters<typeof send>) {
+    // The second server has its space, and has not written yet.
+    if (!wasDeleted && String(args[0]).includes("LTRIM")) {
+      wasDeleted = true;
+      await one.delete(id);
+    }
+    return send.apply(this, args);
+  } as typeof send);
+  assert.equal(await two.append(id, writer(start)("b")), "missing");
+  assert.ok(wasDeleted);
+  assert.deepEqual(await look.keys(`test:room:${id}:*`), []);
+  assert.equal(await look.get(`${ledger}:sum`), "0");
+  assert.equal(await one.load(id), null);
+});
+
+test("a room is still measured after a delete that failed in the middle of a write", async (t) => {
+  if (!redis || !pair) return t.skip("There is no Redis here.");
+  const { Redis } = await import("ioredis");
+  const small = openStore({ ledger: crypto.randomUUID(), space: SMALL });
+  const id = crypto.randomUUID();
+  const start = firstState("");
+  await small.create(id, start);
+  const write = writer(start);
+  assert.equal(await small.append(id, write("a")), "kept");
+  const push = Redis.prototype.rpushx;
+  const during = t.mock.method(Redis.prototype, "rpushx", async function (this: InstanceType<typeof Redis>, ...args: Parameters<typeof push>) {
+    const fails = t.mock.method(Redis.prototype, "eval", async () => {
+      throw new Error("out of reach");
+    });
+    await assert.rejects(small.delete(id));
+    fails.mock.restore();
+    return push.apply(this, args);
+  } as typeof push);
+  assert.equal(await small.append(id, write("b")), "kept");
+  during.mock.restore();
+  const answers = [];
+  for (let i = 0; i < 60; i++) answers.push(await small.append(id, write("x".repeat(1000))));
+  assert.equal(answers.at(-1), "full");
+});
+
 test("text that was deleted does not stay in Redis when the room is made small again", async (t) => {
   if (!redis || !pair) return t.skip("There is no Redis here.");
   const id = crypto.randomUUID();

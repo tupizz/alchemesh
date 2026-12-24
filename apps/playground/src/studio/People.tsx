@@ -42,8 +42,10 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     menu.current?.showPopover();
   };
 
-  const remove = async () => {
+  /** The second click of a double click is not an answer: the question was not there when it began. */
+  const remove = async (clicks: number) => {
     if (!asks) return setAsks(true);
+    if (clicks > 1) return;
     setProblem(null);
     setWaits(true);
     const isDeleted = await studio.deleteRoom();
@@ -79,7 +81,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
                 Leave
               </button>
               {room.canEdit && (
-                <button type="button" className="quiet" data-asks={asks} disabled={waits} onClick={() => void remove()}>
+                <button type="button" className="quiet" data-asks={asks} disabled={waits} onClick={(event) => void remove(event.detail)}>
                   {asks ? "Delete for everyone" : "Delete"}
                 </button>
               )}
