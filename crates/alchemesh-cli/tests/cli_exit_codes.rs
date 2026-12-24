@@ -362,17 +362,18 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
     assert_eq!(ep["ok"], true);
     assert_eq!(ep["node"]["present"], false);
 
-    // 3. Nonexistent ALCHEMESH_MCP_ROOT fails with exit 1.
-    let missing_dir = dir.join("does-not-exist");
-    let bad_root = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
-        .args(["doctor", "--json"])
-        .env("ALCHEMESH_MCP_ROOT", &missing_dir)
-        .output()
-        .unwrap();
-    assert_eq!(bad_root.status.code(), Some(1));
-    let br: serde_json::Value = serde_json::from_slice(&bad_root.stdout).unwrap();
-    assert_eq!(br["ok"], false);
-    assert_eq!(br["mcp_root"]["status"], "error");
+    // 3. An ALCHEMESH_MCP_ROOT that stops the servers fails with exit 1.
+    for bad in [dir.join("does-not-exist"), std::path::PathBuf::new()] {
+        let bad_root = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
+            .args(["doctor", "--json"])
+            .env("ALCHEMESH_MCP_ROOT", &bad)
+            .output()
+            .unwrap();
+        assert_eq!(bad_root.status.code(), Some(1), "ALCHEMESH_MCP_ROOT={bad:?}");
+        let br: serde_json::Value = serde_json::from_slice(&bad_root.stdout).unwrap();
+        assert_eq!(br["ok"], false);
+        assert_eq!(br["mcp_root"]["status"], "error");
+    }
 
     // 4. Unknown flag exits 2.
     let (code, _, stderr) = run_alchemesh(&["doctor", "--bogus"], "");

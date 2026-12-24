@@ -8,7 +8,7 @@ export function launch(cwd: string, args: string[], calls: [string, object][], e
   const native = process.env.ALCHEMESH_TEST_MCP;
   return new Promise<{ stderr: string; ok: boolean }>((resolve, reject) => {
     const child = execFile(native || "node", native ? args : [cli, ...args], {
-      cwd, env: { ...process.env, ALCHEMESH_MCP_LOG: "", ALCHEMESH_MCP_ROOT: "", ...env },
+      cwd, env: { ...process.env, ALCHEMESH_MCP_LOG: "", ALCHEMESH_MCP_ROOT: undefined, ...env },
       timeout: 10000,
     }, (error, stdout, stderr) => {
       if (error) return reject(error);

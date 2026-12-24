@@ -40,6 +40,9 @@ fn bad_roots_exit_2() {
         (vec![], Some(sep), "--root '' is not a folder"),
         (vec![], Some(&trailing), "--root '' is not a folder"),
         (vec!["--root", &dir, "--root="], None, "--root '' is not a folder"),
+        // What `docker run -e ALCHEMESH_MCP_ROOT=$FOLDER` gives when FOLDER is not set.
+        (vec![], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
+        (vec!["--root", &dir], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
     ];
     for (args, env, message) in cases {
         let out = run(&args, env);
@@ -48,11 +51,10 @@ fn bad_roots_exit_2() {
         assert!(stderr.contains(message), "{args:?} env={env:?}: {stderr}");
     }
 
-    // Still accepted: a real folder, no root at all, and an empty ALCHEMESH_MCP_ROOT.
+    // Still accepted: a real folder, and no root at all.
     for (args, env) in [
         (vec!["--root", dir.as_str()], None),
         (vec![], None),
-        (vec![], Some("")),
         (vec![], Some(dir.as_str())),
     ] {
         let out = run(&args, env);

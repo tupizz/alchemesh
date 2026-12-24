@@ -1374,7 +1374,7 @@ section(flange, 0.0)
     cwd: outsideDir,
     input: relReqs.map((r) => JSON.stringify(r)).join("\n") + "\n",
     encoding: "utf-8",
-    env: { ...process.env, ALCHEMESH_MCP_ROOT: "", ALCHEMESH_MCP_LOG: "" },
+    env: { ...process.env, ALCHEMESH_MCP_ROOT: undefined, ALCHEMESH_MCP_LOG: "" },
   });
   assert.equal(relRun.status, 0, relRun.stderr);
   const relResps = relRun.stdout.trim().split("\n").map((l) => JSON.parse(l));
@@ -1425,7 +1425,7 @@ section(flange, 0.0)
   const prRun = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
     input: prReqs.map((r) => JSON.stringify(r)).join("\n") + "\n",
     encoding: "utf-8",
-    env: { ...process.env, ALCHEMESH_MCP_ROOT: "", ALCHEMESH_MCP_LOG: "" },
+    env: { ...process.env, ALCHEMESH_MCP_ROOT: undefined, ALCHEMESH_MCP_LOG: "" },
   });
   assert.equal(prRun.status, 0, prRun.stderr);
   const prResps = prRun.stdout.trim().split("\n").map((l) => JSON.parse(l));

@@ -13,18 +13,21 @@ fn sheet(arguments: &[&str]) -> Output {
 
 /// The answer of an MCP tool, and if it is an error.
 fn call(tool: &str, arguments: &Value) -> (String, bool) {
-    call_within("", tool, arguments)
+    ask(server(None), tool, arguments)
 }
 
-/// The same, from a server that may only write inside `root`.
-fn call_within(root: &str, tool: &str, arguments: &Value) -> (String, bool) {
-    let mut server = Command::new(env!("CARGO_BIN_EXE_alchemesh-sheet"))
-        .arg("mcp")
-        .env("ALCHEMESH_MCP_ROOT", root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("start the server");
+/// The MCP server, with `root` in ALCHEMESH_MCP_ROOT or without the variable.
+fn server(root: Option<&str>) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_alchemesh-sheet"));
+    command.arg("mcp").env_remove("ALCHEMESH_MCP_ROOT").stdin(Stdio::piped()).stdout(Stdio::piped());
+    if let Some(root) = root {
+        command.env("ALCHEMESH_MCP_ROOT", root);
+    }
+    command
+}
+
+fn ask(mut server: Command, tool: &str, arguments: &Value) -> (String, bool) {
+    let mut server = server.spawn().expect("start the server");
     let params = json!({ "name": tool, "arguments": arguments });
     let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     writeln!(server.stdin.take().expect("its input"), "{request}").expect("send");
@@ -123,7 +126,7 @@ fn the_fold_tool_writes_the_file_it_was_asked_for() {
     assert!(step.starts_with("ISO-10303-21"), "{step}");
 
     let outside = json!({ "part": part, "out": file("outside.step") });
-    let (answer, is_error) = call_within(&file("allowed"), "sheet_fold", &outside);
+    let (answer, is_error) = ask(server(Some(&file("allowed"))), "sheet_fold", &outside);
     assert!(is_error, "{answer}");
     assert!(!dir.join("outside.step").exists(), "{answer}");
 
@@ -132,4 +135,12 @@ fn the_fold_tool_writes_the_file_it_was_asked_for() {
     let (answer, is_error) = call("sheet_unfold", &json!({ "part": part, "out": file("plate.dxf") }));
     assert!(is_error, "{answer}");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_empty_root_variable_stops_the_server() {
+    let output = server(Some("")).stdin(Stdio::null()).output().expect("start the server");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{message}");
+    assert!(message.contains("ALCHEMESH_MCP_ROOT is empty"), "{message}");
 }
