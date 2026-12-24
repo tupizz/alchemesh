@@ -22,7 +22,7 @@ use crate::mesh::{edge_key, Face, PolyMesh, Tag};
 use crate::primitives::make_extrude_2d;
 use crate::selector::{EdgeSelector, FaceSelector};
 use smallvec::{smallvec, SmallVec};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::PI;
 
 /// Extrude selected faces along their average normal (or explicit offset vector),
@@ -4866,7 +4866,8 @@ pub fn extract_mesh_imprint_segments(mesh: &PolyMesh) -> Result<Vec<Seg2D>, Stri
         return Err("imprint: source mesh has no horizontal cap faces to project".into());
     }
 
-    let mut dir_counts: HashMap<(usize, usize), i32> = HashMap::new();
+    // Ordered, because the order of the segments decides the triangles of the imprint.
+    let mut dir_counts: BTreeMap<(usize, usize), i32> = BTreeMap::new();
     for fi in cap_faces {
         let fv = &mesh.faces[fi].verts;
         let k = fv.len();
@@ -6169,9 +6170,13 @@ pub fn convex_hull_points(points: &[Vec3], op_id: u32) -> Result<PolyMesh, Strin
             *edge_counts.entry((c, a)).or_insert(0) += 1;
         }
         let mut horizon: Vec<(usize, usize)> = Vec::new();
-        for (&(u, v), &cnt) in &edge_counts {
-            if cnt == 1 && !edge_counts.contains_key(&(v, u)) {
-                horizon.push((u, v));
+        // Walk the faces, not the table: the order of the horizon is the order of the new faces.
+        for &fi in &visible {
+            let [a, b, c] = faces[fi].0;
+            for (u, v) in [(a, b), (b, c), (c, a)] {
+                if edge_counts[&(u, v)] == 1 && !edge_counts.contains_key(&(v, u)) {
+                    horizon.push((u, v));
+                }
             }
         }
         if horizon.is_empty() {

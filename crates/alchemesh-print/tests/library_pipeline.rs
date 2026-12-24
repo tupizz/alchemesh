@@ -720,3 +720,24 @@ fn sculta_scripts_load_like_alchemesh_scripts() {
     };
     assert!(step("part.sculta") == step("part.alchemesh"));
 }
+
+#[test]
+fn the_report_points_to_the_same_floating_island_every_time() {
+    let islands = load_alchemesh_script(
+        "units(\"mm\")\nbase = box(20, 20, 2, z0=0)\na = box(3, 3, 3, at=(-5, 0, 10))\n\
+         b = box(3, 3, 3, at=(5, 0, 12))\nc = box(3, 3, 3, at=(0, 6, 14))",
+        "islands",
+    )
+    .unwrap();
+    let (printer, material) = (get_printer("bambu_x1c").unwrap(), get_material("PLA").unwrap());
+    let place = || {
+        let report = islands.audit(printer, material, &DfmOptions::default());
+        let issue = report.issues.iter().find(|issue| issue.check == "floating_islands");
+        issue.expect("three islands").location_mm
+    };
+    let first = place();
+    assert!(first.is_some());
+    for _ in 1..8 {
+        assert_eq!(place(), first);
+    }
+}

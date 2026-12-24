@@ -9,6 +9,7 @@ use alchemesh_cad::{
     probe_mesh_surface, probe_scene_surface, CadError, CncCheckStatus, CncMachine, CncMaterial,
     CncOptions, LoadedCadInput, ProbedSurfaceKind,
 };
+use alchemesh_core::invariants::point_text;
 use alchemesh_core::Format;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -988,7 +989,7 @@ fn cmd_convert(args: &[String]) -> Result<ExitCode, CliErr> {
         for (out, rep) in &reports {
             let wt = if rep.watertight { "ok" } else { "OPEN" };
             println!(
-                "OK {} -> {} ({} -> {}) parts={} V={} F={} WT={wt} size=[{:.2},{:.2},{:.2}] -> {} ({} B)",
+                "OK {} -> {} ({} -> {}) parts={} V={} F={} WT={wt} size={} -> {} ({} B)",
                 rep.input_format,
                 rep.output_format,
                 rep.source_unit,
@@ -996,9 +997,7 @@ fn cmd_convert(args: &[String]) -> Result<ExitCode, CliErr> {
                 rep.parts,
                 rep.verts,
                 rep.faces,
-                rep.size[0],
-                rep.size[1],
-                rep.size[2],
+                point_text(&rep.size, &rep.size),
                 out.display(),
                 rep.bytes_written
             );

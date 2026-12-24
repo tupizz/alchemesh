@@ -16,7 +16,7 @@ use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, SceneInput, NO_FACES};
 use crate::import::{read_format, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
-use crate::invariants::{DisplayVolume, MeshInvariants};
+use crate::invariants::{point_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
@@ -3636,13 +3636,9 @@ impl Scene {
                             || (cur.bbox_max[k] - old.bbox_max[k]).abs() > 1e-5
                     }) {
                         diff_parts.push(format!(
-                            "{name}: bbox=[{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}]",
-                            cur.bbox_min[0],
-                            cur.bbox_min[1],
-                            cur.bbox_min[2],
-                            cur.bbox_max[0],
-                            cur.bbox_max[1],
-                            cur.bbox_max[2],
+                            "{name}: bbox={}..{}",
+                            point_text(&cur.bbox_min, &cur.size),
+                            point_text(&cur.bbox_max, &cur.size),
                         ));
                     }
                 } else {

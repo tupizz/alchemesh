@@ -431,6 +431,11 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
             }
         }
 
+        // Where two holes touch, a vertex has several ways out. Take them in a fixed order.
+        for ways_out in cap_next.values_mut() {
+            ways_out.sort_unstable();
+        }
+
         let mut used_he: HashSet<(usize, usize)> = HashSet::new();
         let mut start_keys: Vec<usize> = cap_next.keys().copied().collect();
         start_keys.sort_unstable();

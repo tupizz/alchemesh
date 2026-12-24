@@ -518,7 +518,7 @@ impl ParsedStep {
         &self,
         msb_id: usize,
         shells: &[(usize, bool)],
-        item_colors: &HashMap<usize, StepColor>,
+        item_colors: &BTreeMap<usize, StepColor>,
         skipped_faces: &mut BTreeMap<String, usize>,
         prior_faces: usize,
         prior_verts: usize,
@@ -712,7 +712,8 @@ impl ParsedStep {
         Ok(mesh)
     }
 
-    fn extract_item_colors(&self) -> HashMap<usize, StepColor> {
+    /// The colour of each styled item, in the order of the file.
+    fn extract_item_colors(&self) -> BTreeMap<usize, StepColor> {
         let mut colour_rgb: HashMap<usize, StepColor> = HashMap::new();
         for (&id, ent) in &self.entities {
             if ent.kind == "COLOUR_RGB" {
@@ -748,7 +749,7 @@ impl ParsedStep {
             }
         }
 
-        let mut out = HashMap::new();
+        let mut out = BTreeMap::new();
         for ent in self.entities.values() {
             if ent.kind == "STYLED_ITEM" {
                 let parts = split_top_level(&ent.args);

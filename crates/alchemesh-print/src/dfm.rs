@@ -1201,10 +1201,16 @@ pub fn audit_mesh(
                 dsu_union(&mut dsu, u, v);
             }
         }
-        let mut plateau_verts: HashMap<usize, Vec<usize>> = HashMap::new();
+        // Ordered by their first vertex, because the report shows where the first island is.
+        let mut plateaus: Vec<Vec<usize>> = Vec::new();
+        let mut plateau_of_root: HashMap<usize, usize> = HashMap::new();
         for vi in 0..n_verts {
             let root = dsu_find(&mut dsu, vi);
-            plateau_verts.entry(root).or_default().push(vi);
+            let plateau = *plateau_of_root.entry(root).or_insert(plateaus.len());
+            if plateau == plateaus.len() {
+                plateaus.push(Vec::new());
+            }
+            plateaus[plateau].push(vi);
         }
 
         // Build vertex->neighbors adjacency from edge keys
@@ -1224,7 +1230,7 @@ pub fn audit_mesh(
             }
         }
 
-        for p_verts in plateau_verts.values() {
+        for p_verts in &plateaus {
             let z_p = p_verts
                 .iter()
                 .map(|&vi| mesh.verts[vi].z)

@@ -4,6 +4,7 @@ use alchemesh_core::convert::{
     export_loaded_to_file, load_scene_from_file, ConvertError, ConvertOptions, Encoding, Format,
     LoadedConversion, PartMode, UpAxis,
 };
+use alchemesh_core::invariants::point_text;
 use alchemesh_core::{Pivot, Scene, Unit};
 use alchemesh_lang::{eval_script_typed, Dialect};
 use std::path::PathBuf;
@@ -408,7 +409,7 @@ pub(crate) fn run(args: &[String]) {
                 "  ".to_string()
             };
             write_stdout_line(&format!(
-                "{prefix} {} -> {} ({} -> {}, up {} -> {}) parts={} V={} F={} WT={wt} NM={} B={} size=[{:.2},{:.2},{:.2}] -> {} ({} B)",
+                "{prefix} {} -> {} ({} -> {}, up {} -> {}) parts={} V={} F={} WT={wt} NM={} B={} size={} -> {} ({} B)",
                 rep.input_format,
                 rep.output_format,
                 rep.source_unit,
@@ -420,9 +421,7 @@ pub(crate) fn run(args: &[String]) {
                 rep.faces,
                 rep.non_manifold_edges,
                 rep.boundary_edges,
-                rep.size[0],
-                rep.size[1],
-                rep.size[2],
+                point_text(&rep.size, &rep.size),
                 out_path.display(),
                 rep.bytes_written,
             ));
