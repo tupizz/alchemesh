@@ -24,6 +24,7 @@ pkg-url = "{ repo }/releases/download/v{ version }/alchemesh-windows-{ target-ar
 pkg-fmt = "zip"
 
 [dependencies]
+alchemesh-app = { path = "../alchemesh-app" }
 alchemesh-core = { path = "../alchemesh-core" }
 alchemesh-lang = { path = "../alchemesh-lang" }
 serde_json = "1.0"

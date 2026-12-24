@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "alchemesh-app"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+]
+
+[[package]]
 name = "alchemesh-cad"
 version = "0.1.0"
 dependencies = [
@@ -65,6 +72,7 @@ dependencies = [
 name = "alchemesh-mcp"
 version = "0.4.8-dev"
 dependencies = [
+ "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
  "serde_json",
