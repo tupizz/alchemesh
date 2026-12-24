@@ -6,7 +6,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { cost, modelOf } from "../agent/models.ts";
 import { systemPrompt } from "../agent/prompt.ts";
 import { messageRequest } from "../agent/request.ts";
-import { MOST_IMAGES, MOST_TEXT, readConversation } from "./conversation.ts";
+import { readConversation } from "./conversation.ts";
+import { LIMITS } from "./limits.ts";
 import { type Limits, Meter, type Refusal } from "./meter.ts";
 import { TRIAL_MODEL } from "./model.ts";
 import { metered } from "./usage.ts";
@@ -43,7 +44,7 @@ export const INSTRUCTIONS = 20_000;
 const IMAGE_TOKENS = 4_784;
 
 /** Every byte counts as a token, although about three make one. */
-const mostTokens = INSTRUCTIONS + MOST_TEXT + MOST_IMAGES * IMAGE_TOKENS;
+const mostTokens = INSTRUCTIONS + LIMITS.text + LIMITS.images * IMAGE_TOKENS;
 export const mostExpensive = {
   tokens: mostTokens,
   dollars: cost(TRIAL_MODEL, { input_tokens: 0, cache_creation_input_tokens: mostTokens, cache_read_input_tokens: 0, output_tokens: MOST_OUTPUT }),
@@ -63,8 +64,11 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
   if (!token || !url || !secret) return closed();
 
   const read = readConversation(await request.text());
-  if ("refused" in read) {
-    return read.refused === "size" ? refuse(413, "trial_too_long", "This conversation is too long for the free trial.") : refuse(400, "invalid_request_error", "This is not a conversation.");
+  if (read === "not a conversation") return refuse(400, "invalid_request_error", "This is not a conversation.");
+  if ("size" in read) {
+    // Only numbers: what people write is theirs.
+    console.warn("free trial: too long", JSON.stringify(read.size), "of", JSON.stringify(LIMITS));
+    return refuse(413, "trial_too_long", "This conversation is too long for the free trial.");
   }
 
   try {

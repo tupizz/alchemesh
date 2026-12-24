@@ -1,0 +1,156 @@
+/**
+ * The real agent talks to the real server of the free trial, with the real engine. Only the model is
+ * a script. Its answers weigh what Haiku 5.5 sent on 2026-12-24 for the same four messages.
+ */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { before, test } from "node:test";
+import Anthropic from "@anthropic-ai/sdk";
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
+import { Session } from "../../src/engine/session.ts";
+import { replaceOnce } from "../../src/language/replace.ts";
+import { LIMITS } from "../../src/trial/limits.ts";
+import { trial } from "../../src/trial/trial.ts";
+import { FakeStore } from "../fakes/store.ts";
+
+let session: Session;
+before(async () => {
+  session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
+});
+
+type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
+
+/** A person at the page. The model gives the answers in order. */
+function visit(answers: Answer[], { most = 1e9, script = "" } = {}) {
+  const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
+  const store = new FakeStore();
+  const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
+  const server: typeof fetch = async (url, init) => {
+    if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
+    return model(url, init);
+  };
+  const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: "100" };
+  const client = new Anthropic({
+    apiKey: "free-trial",
+    maxRetries: 0,
+    fetch: async (_, init) => {
+      const request = new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: init!.body });
+      const { messages } = JSON.parse(String(init!.body));
+      const refuses = JSON.stringify(messages).length > most;
+      const response = refuses
+        ? Response.json({ type: "error", error: { type: "request_too_large", message: "Too large." } }, { status: 413 })
+        : await trial(request, env, { token: "site-token", reference: async () => "", after: () => {}, fetch: server });
+      page.statuses.push(response.status);
+      page.sent.push(messages);
+      return response;
+    },
+  });
+  const run = async (text: string) => {
+    page.script = text;
+    const result = session.run(text);
+    return result.ok ? { ok: true, report: result.report } : { ok: false, report: result.message };
+  };
+  const agent = new Agent(
+    {
+      script: () => page.script,
+      selected: () => null,
+      reference: async () => "",
+      writing: () => {},
+      editing: () => {},
+      interrupted: () => {},
+      write: run,
+      edit: async (from, to) => {
+        const edited = replaceOnce(page.script, from, to);
+        return "error" in edited ? { ok: false, report: edited.error } : run(edited.script);
+      },
+      look: async () => ({ type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }),
+      check: async (part) => session.check(part),
+    },
+    (event) => page.events.push(event),
+  );
+  const ask = (text: string) => agent.send({ client, name: (id) => id, limits: LIMITS }, "claude-haiku-5-5", text, new AbortController().signal);
+  return { page, ask };
+}
+
+const scene = (name: string, parts: number) =>
+  ['units("m")', ...Array.from({ length: parts }, (_, i) => `${name}_${i} = box(1, 2, 3) | move(${i * 2}, 0, 1.5) | mat("${name}", color=(0.5, 0.4, 0.3), roughness=0.8)`)].join("\n");
+const think = (bytes: number): Block => ({ thinking: "Planning.", signature: "s".repeat(bytes) });
+const write = (script: string, thinking = 5_000): Answer => ({ blocks: [think(thinking), { tool: "write_script", input: { script } }] });
+const look = (thinking = 2_000): Answer => ({ blocks: [think(thinking), { tool: "look", input: { view: "iso" } }] });
+const edit = (old_text: string, new_text: string): Answer => ({ blocks: [{ tool: "edit_script", input: { old_text, new_text } }] });
+const say = (text: string): Answer => ({ blocks: [{ text }] });
+const words = (messages: Message[]) => JSON.stringify(messages);
+
+const FOUR = ["A chess rook, 45 mm tall", "a house with trees", "the house is too simple make it more realistic", "a super realistic 3d scene with a house car moving and trees, make realistic as possible"];
+const ANSWERS = [
+  ...[write(scene("rook", 6)), look(), say("A rook.")],
+  ...[write(scene("cabin", 14)), look(), write(scene("house", 14)), look(), say("A house with three trees.")],
+  ...[write(scene("villa", 40), 31_000), look(), say("Two floors, a porch and a chimney.")],
+  ...[write(scene("street", 75), 22_000), look()],
+  ...[0, 1, 2, 3, 4].map((i) => edit(`street_${i} = box(1, 2, 3)`, `street_${i} = box(1, 2, 4)`)),
+  ...[look(), say("A street with a red car.")],
+];
+
+test("a person improves a scene again and again, and the free trial never refuses the conversation", async () => {
+  const { page, ask } = visit(ANSWERS);
+  for (const message of FOUR) await ask(message);
+  assert.deepEqual([...new Set(page.statuses)], [200]);
+  assert.equal(page.statuses.length, ANSWERS.length);
+  assert.match(page.script, /street_4 = box\(1, 2, 4\)/);
+
+  // Whatever was let go, the model still knows what was asked, what it answered and what is there now.
+  const last = words(page.sent.at(-1)!);
+  for (const known of [...FOUR, "A house with three trees.", "Two floors, a porch and a chimney.", "street_74 = box"]) assert.ok(last.includes(known), known);
+  assert.ok(!last.includes("cabin_0"));
+  assert.ok(last.split('"type":"image"').length - 1 <= 2);
+});
+
+test("a conversation only grows, or starts again without the thinking of before", async () => {
+  const { page, ask } = visit(ANSWERS);
+  for (const message of FOUR) await ask(message);
+  let restarts = 0;
+  for (const [i, messages] of page.sent.entries()) {
+    const before = page.sent[i - 1] ?? [];
+    if (words(messages.slice(0, before.length)) === words(before)) continue;
+    restarts++;
+    assert.equal(messages.length, 1);
+    assert.doesNotMatch(words(messages), /"thinking"|tool_use/);
+  }
+  // Each one gives up what the prompt cache has.
+  assert.ok(restarts >= 1 && restarts <= 4, String(restarts));
+});
+
+test("when it starts again in the middle of the work, the model knows what it did and what the engine said", async () => {
+  const { page, ask } = visit([write(scene("wall", 60), 40_000), edit("wall_0 = box(1, 2, 3)", "wall_0 = nothing(1)"), edit("wall_0 = nothing(1)", "wall_0 = box(9, 9, 9)"), say("Done.")]);
+  await ask("A wall");
+  const again = page.sent.find((messages, i) => i > 0 && messages.length === 1)!;
+  assert.ok(again, "it never started again");
+  const text = words(again);
+  assert.match(text, /A wall/);
+  assert.match(text, /already started/);
+  assert.match(text, /wall_59/);
+  assert.match(page.script, /wall_0 = box\(9, 9, 9\)/);
+});
+
+test("a server that takes less than it says gets the short conversation, and the person sees nothing", async () => {
+  const { page, ask } = visit([write(scene("shed", 10)), look(), say("A shed."), say("A door.")], { most: 22_000 });
+  await ask("A shed");
+  await ask("With a door");
+  assert.ok(page.statuses.includes(413));
+  assert.equal(page.statuses.at(-1), 200);
+  assert.match(words(page.sent.at(-1)!), /With a door/);
+});
+
+test("a scene that does not fit alone is refused once, and the conversation stays as it was", async () => {
+  const { page, ask } = visit([say("Fine.")], { script: scene("city", 700) });
+  await assert.rejects(ask("Add a tree"), { status: 413 });
+  assert.deepEqual(page.statuses, [413]);
+  page.script = scene("village", 3);
+  await ask("Add a tree");
+  const messages = page.sent.at(-1)!;
+  assert.equal(messages.length, 1);
+  assert.equal(words(messages).split("Add a tree").length - 1, 1);
+  assert.match(words(messages), /village_2/);
+});

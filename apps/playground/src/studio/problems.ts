@@ -27,7 +27,7 @@ const TRIAL: Record<string, Problem> = {
   trial_month_used_up: { text: "The free messages of this month are used up.", fix: "connect" },
   trial_closed: { text: "The free trial is closed right now.", fix: "connect" },
   trial_busy: { text: "Your last message is still being answered.", fix: "retry" },
-  trial_too_long: { text: "This conversation got too long for the free trial. The next one starts from your script.", fix: "retry" },
+  trial_too_long: { text: "This scene is too big for the free trial.", fix: "connect" },
 };
 
 /** Turns an error from the API into words. `null` means that the person stopped it. */

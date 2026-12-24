@@ -184,8 +184,9 @@ test("the server decides everything except the conversation", async () => {
 const image = (data = "AAAA") => ({ type: "image", source: { type: "base64", media_type: "image/webp", data } });
 const results = (count: number, data?: string) => say([{ type: "tool_result", tool_use_id: "t", content: Array.from({ length: count }, () => image(data)) }]);
 
-test("a conversation that is too big, or is not one, is refused before it is counted", async () => {
+test("a conversation that is too big, or is not one, is refused before it is counted", async (t) => {
   const { services, asked, store } = world();
+  const warned = t.mock.method(console, "warn", () => {});
   const bodies: [unknown, number][] = [
     [{ messages: "hello" }, 400],
     [{ messages: [] }, 400],
@@ -201,6 +202,12 @@ test("a conversation that is too big, or is not one, is refused before it is cou
   for (const [body, status] of bodies) assert.equal((await trial(ask("203.0.113.1", { body }), ON, services)).status, status, JSON.stringify(body).slice(0, 90));
   assert.equal(asked.length, 0);
   assert.equal(store.commands.length, 0);
+  // The log says which limit it was, and nothing that anyone wrote.
+  const lines = warned.mock.calls.map(({ arguments: words }) => words.join(" "));
+  assert.equal(lines.length, 4);
+  assert.match(lines[0], /"text":56\d\d\d,"images":0.* of .*"text":55000/);
+  assert.match(lines[2], /"images":6.* of .*"images":5/);
+  assert.doesNotMatch(lines.join(), /xx|éé|AAAA/);
   assert.equal((await trial(ask("203.0.113.1", { body: { messages: results(5, "A".repeat(20_000)) } }), ON, services)).status, 200);
 });
 

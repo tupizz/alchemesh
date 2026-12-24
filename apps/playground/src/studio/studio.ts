@@ -357,7 +357,6 @@ export class Studio {
       nobody = hasNoTrial(error);
       const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
       if (problem) this.#log({ kind: "problem", ...problem });
-      if (isTrialTooLong(error)) this.#agent = this.#newAgent();
     }
     if (this.#disposed) return;
     this.#set({
@@ -536,5 +535,4 @@ export class Studio {
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));
 
 const errorType = (error: unknown) => (error as { type?: unknown } | null)?.type;
-const isTrialTooLong = (error: unknown) => errorType(error) === "trial_too_long";
 const hasNoTrial = (error: unknown) => errorType(error) === "trial_closed" && (error as { status?: number }).status === 404;

@@ -1,14 +1,11 @@
 /** What a visitor may send to the free trial: a conversation, and nothing that costs more than one. */
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
+import { fits, type Size, sizeOf } from "../agent/size.ts";
+import { LIMITS } from "./limits.ts";
 
-/**
- * The text of a conversation in bytes, which is never less than its tokens, and its images. With the
- * instructions, they stay under the 100,000 tokens where the price is five times as high.
- */
-export const MOST_TEXT = 55_000;
-export const MOST_IMAGES = 5;
-const MOST_BYTES = 200_000;
+/** The page sends its own instructions along, which the server does not read. */
+const MOST_BODY = LIMITS.bytes + 40_000;
 
 const text = z.object({ type: z.literal("text"), text: z.string() });
 const image = z.object({
@@ -38,26 +35,21 @@ const conversation = z.object({
     .min(1),
 });
 
-export type Read = { messages: Anthropic.MessageParam[] } | { refused: "size" | "shape" };
+/** The conversation, or its size when it is too long. */
+export type Read = { messages: Anthropic.MessageParam[] } | { size: Partial<Size> } | "not a conversation";
 
 export function readConversation(body: string): Read {
   const bytes = Buffer.byteLength(body);
-  if (bytes > MOST_BYTES) return { refused: "size" };
+  if (bytes > MOST_BODY) return { size: { bytes } };
   let json: unknown;
   try {
     json = JSON.parse(body);
   } catch {
-    return { refused: "shape" };
+    return "not a conversation";
   }
   const read = conversation.safeParse(json);
-  if (!read.success) return { refused: "shape" };
-  const { messages } = read.data;
-  let images = 0;
-  const words = JSON.stringify(messages, (key, value) => {
-    if (value?.type !== "image") return value;
-    images++;
-    return key;
-  });
-  if (images > MOST_IMAGES || Buffer.byteLength(words) > MOST_TEXT) return { refused: "size" };
-  return { messages: messages as Anthropic.MessageParam[] };
+  if (!read.success) return "not a conversation";
+  const messages = read.data.messages as Anthropic.MessageParam[];
+  const size = sizeOf(messages);
+  return fits(size, LIMITS) ? { messages } : { size };
 }

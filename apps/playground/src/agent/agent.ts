@@ -3,7 +3,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Picture, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId, modelOf } from "./models.ts";
-import { systemPrompt, userMessage } from "./prompt.ts";
+import { Conversation } from "./conversation.ts";
+import { systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { messageRequest } from "./request.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
@@ -45,12 +46,8 @@ const MAX_REQUESTS = 24;
 const MAX_BROKEN_INPUTS = 2;
 
 export class Agent {
-  #messages: Anthropic.MessageParam[] = [];
+  #conversation = new Conversation();
   #system: string | null = null;
-  /** The script as the model last saw it. */
-  #seen = "";
-  /** Whose thinking the conversation carries. */
-  #maker: string | null = null;
   #workspace: Workspace;
   #emit: (event: AgentEvent) => void;
 
@@ -60,18 +57,10 @@ export class Agent {
   }
 
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
-    const { maker } = modelOf(model);
-    // Nobody can read the thinking of another maker, and it comes back signed by them.
-    if (this.#maker && this.#maker !== maker) this.#messages = withoutThinking(this.#messages);
-    this.#maker = maker;
+    const { limits } = line;
+    const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
     this.#system ??= systemPrompt(await this.#workspace.reference());
-    const script = this.#workspace.script();
-    const seen = this.#seen;
-    this.#messages.push({
-      role: "user",
-      content: userMessage(text, script === this.#seen ? null : script, this.#workspace.selected()),
-    });
-    this.#seen = script;
+    const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
 
     for (let request = 0; request < MAX_REQUESTS; request++) {
       let message: Anthropic.Message;
@@ -81,21 +70,21 @@ export class Agent {
         if (message.stop_reason === "refusal") throw new AgentError("refusal");
         if (message.stop_reason === "max_tokens") throw new AgentError("length");
       } catch (error) {
-        // Nobody answered this message, so asking again must not send it twice.
-        if (request === 0) {
-          this.#messages.pop();
-          this.#seen = seen;
+        if (isTooLong(error) && !this.#conversation.isFresh) {
+          this.#conversation.startAgain(page());
+          continue;
         }
+        // Nobody answered this message, so asking again must not send it twice.
+        if (request === 0 || this.#conversation.isFresh) takeBack();
         throw error;
       }
-      this.#messages.push({ role: "assistant", content: message.content });
+      this.#conversation.answer(message.content);
       if (message.stop_reason !== "tool_use") return;
 
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block));
-      this.#seen = this.#workspace.script();
       // The results go in even after a stop: the history must stay complete.
-      this.#messages.push({ role: "user", content: results });
+      this.#conversation.report(results, page(), limits);
       signal.throwIfAborted();
     }
     throw new AgentError("steps");
@@ -108,7 +97,7 @@ export class Agent {
       let writes = false;
       try {
         const stream = client.messages.stream(
-          messageRequest(name(model), this.#system!, this.#messages, 64_000),
+          messageRequest(name(model), this.#system!, this.#conversation.messages, 64_000),
           { signal },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));
@@ -182,13 +171,8 @@ export class Agent {
   }
 }
 
-function withoutThinking(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
-  return messages.flatMap((message) => {
-    if (typeof message.content === "string") return [message];
-    const content = message.content.filter(({ type }) => type !== "thinking" && type !== "redacted_thinking");
-    return content.length ? [{ ...message, content } as Anthropic.MessageParam] : [];
-  });
-}
+/** Every service says it with this number, and each one with other words. */
+const isTooLong = (error: unknown) => (error as { status?: number } | null)?.status === 413;
 
 function base64(bytes: Uint8Array): string {
   let binary = "";
