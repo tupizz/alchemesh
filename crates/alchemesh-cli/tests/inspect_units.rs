@@ -43,3 +43,21 @@ fn inspect_reports_geometry_in_the_requested_unit() {
         );
     }
 }
+
+#[test]
+fn inspect_says_what_the_file_loses() {
+    let path = std::env::temp_dir().join(format!("alchemesh-inspect-losses-{}.obj", std::process::id()));
+    std::fs::write(&path, "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl steel\nf 1 2 3\nl 1 2\n").unwrap();
+    let run = |more: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_alchemesh")).arg("inspect").arg(&path).args(more).output().unwrap()
+    };
+    let loss = "OBJ features not kept on import: materials, lines and points";
+
+    let text = run(&[]);
+    let json = run(&["--json"]);
+    std::fs::remove_file(&path).unwrap();
+
+    assert!(String::from_utf8_lossy(&text.stderr).contains(&format!("WARN: {loss}")), "{text:?}");
+    let answer: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(answer["warnings"], serde_json::json!([loss]), "{answer}");
+}

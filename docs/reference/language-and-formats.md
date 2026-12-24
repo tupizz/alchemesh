@@ -208,7 +208,7 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 
 ### What an import leaves out
 
-`load()`, `load_scene()`, `load_solid()` and `alchemesh convert` give one warning with everything that the file has and the part does not, such as `DAE features not kept on import: cameras, images`.
+`load()`, `load_scene()`, `load_solid()`, `alchemesh inspect` and `alchemesh convert` give one warning with everything that the file has and the part does not, such as `DAE features not kept on import: cameras, images`.
 The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV coordinates, lines and points, shapes that the reader does not know, and, in formats that read one material for each part, the other materials.
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
 Normals are always computed again, without a warning.
