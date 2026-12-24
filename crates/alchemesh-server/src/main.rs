@@ -10,7 +10,8 @@
 //!   POST /v1/eval                             -> Evaluate Alchemesh-Pipe with optional base64 `assets` and `unit` (default m)
 //!   POST /v1/process                          -> Direct asset processor (import -> scale/center_z0/decimate -> export; optional `unit`)
 
-use alchemesh_core::{Format, MeshInvariants, Scene};
+use alchemesh_app::{export_bytes, Preview, Selection};
+use alchemesh_core::{Format, MeshInvariants, PreviewOptions};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -238,7 +239,7 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
     let size = req.get("size").and_then(|v| v.as_u64()).unwrap_or(512) as usize;
     let part = req.get("part").and_then(|v| v.as_str());
 
-    let mut scene = Scene::new();
+    let mut scene = alchemesh_app::sandboxed_scene(); // the server is multi-tenant
     scene.strict_manifold = strict;
     if let Some(u) = req.get("unit").and_then(|v| v.as_str()) {
         match alchemesh_core::Unit::parse(u) {
@@ -246,7 +247,6 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
             Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
         }
     }
-    scene.allow_fs_import = false; // Zero host filesystem access in multi-tenant server!
     scene.max_statements = 1_024;
 
     // Attach any uploaded in-memory base64 assets (for `load("item.glb")` inside scripts)
@@ -312,11 +312,12 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
         Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e.to_string() })),
     };
     let inv = MeshInvariants::compute(&mesh);
-    let out_bytes = match format.as_str() {
-        "png" => alchemesh_core::render::render_quad_png_bytes(&mesh, size),
-        "svg" => alchemesh_core::render::render_blueprint_svg_string_with_unit(&mesh, part.unwrap_or("ALCHEMESH PART"), scene.unit)
-            .map(|s| s.into_bytes()),
-        other => scene.export_mesh_bytes(&mesh, other),
+    // This endpoint has never written the part name into a GLB.
+    let out_bytes = if format == "glb" {
+        scene.export_mesh_bytes(&mesh, "glb")
+    } else {
+        let preview = Preview { size, view: "quad", options: PreviewOptions::default() };
+        export_bytes(&mut scene, &format, Selection::Part(part), &preview)
     };
     match out_bytes {
         Ok(bytes) => HttpResponse {

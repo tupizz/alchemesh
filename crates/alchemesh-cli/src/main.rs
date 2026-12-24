@@ -1,6 +1,7 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, Scene, Unit};
+use alchemesh_app::{export_file, has_extension, omitted_parts, Omitted, Preview, Selection};
+use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
 };
@@ -1027,19 +1028,10 @@ fn main() {
             let wrote_any =
                 !out_paths.is_empty() || !render_paths.is_empty() || !draw_paths.is_empty();
             if !export_scene && wrote_any {
-                if let Some((last, omitted, total_omitted)) = scene.implicit_single_export_omitted() {
-                    let total_objs = 1 + total_omitted;
-                    let omitted_str = if total_omitted > omitted.len() {
-                        format!(
-                            "{}, ... (+{} more)",
-                            omitted.join(", "),
-                            total_omitted - omitted.len()
-                        )
-                    } else {
-                        omitted.join(", ")
-                    };
+                if let Some(Omitted { exported, count, names }) = omitted_parts(&scene) {
+                    let total = 1 + count;
                     let note = format!(
-                        "scene has {total_objs} objects, but exported/rendered only the last part ('{last}') because --scene was not set (omitted: {omitted_str}). Pass --scene to export/render all {total_objs} objects together."
+                        "scene has {total} objects, but exported/rendered only the last part ('{exported}') because --scene was not set (omitted: {names}). Pass --scene to export/render all {total} objects together."
                     );
                     eprintln!("NOTE: {note}");
                     // A caller that reads only the JSON on stdout must see it too.
@@ -1078,10 +1070,7 @@ fn main() {
             // Reject an unsupported later format before replacing any earlier output.
             if out_paths.len() > 1 {
                 for out in &out_paths {
-                    if out
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-                    {
+                    if has_extension(out, "png") {
                         continue; // CLI previews use the renderer, even for single parts.
                     }
                     if let Err(err) = alchemesh_core::export::validate_export_path(out, export_scene) {
@@ -1089,6 +1078,7 @@ fn main() {
                     }
                 }
             }
+            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
             if let Some(frames) = turntable_frames {
                 let target_dir = out_paths
                     .first()
@@ -1096,50 +1086,28 @@ fn main() {
                     .cloned()
                     .unwrap_or_else(|| PathBuf::from("frames"));
                 if let Err(e) =
-                    camera::render_turntable(&scene, export_scene, frames, render_size, &target_dir)
+                    camera::render_turntable(&scene, what, frames, render_size, &target_dir)
                 {
                     fail_output(format!("turntable render failed: {e}"));
                 }
                 out_paths.clear();
                 render_paths.clear();
             }
+            let options = PreviewOptions { mode: render_mode, aa: render_aa, ..Default::default() };
+            let preview = Preview { size: render_size, view: &render_view, options };
             for out in out_paths.iter().chain(render_paths.iter()) {
-                if out
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-                {
-                    let preview_opts = alchemesh_core::render::PreviewOptions {
-                        mode: render_mode,
-                        aa: render_aa,
-                        ..Default::default()
+                let is_png = has_extension(out, "png");
+                let res = match &camera_path {
+                    Some(camera) if is_png => camera::render(&scene, what, camera, out).map_err(|e| e.to_string()),
+                    _ => export_file(&mut scene, out, what, &preview).map(|_| ()).map_err(|e| e.to_string()),
+                };
+                if let Err(e) = res {
+                    let step = match what {
+                        _ if is_png => "render",
+                        Selection::Scene => "scene export",
+                        Selection::Part(_) => "export",
                     };
-                    let res = if let Some(ref path) = camera_path {
-                        camera::render(&scene, export_scene, path, out)
-                    } else if export_scene {
-                        scene.render_preview_scene_view_with_options(
-                            out,
-                            render_size,
-                            &render_view,
-                            preview_opts,
-                        )
-                    } else {
-                        scene.render_preview_view_with_options(
-                            out,
-                            None,
-                            render_size,
-                            &render_view,
-                            preview_opts,
-                        )
-                    };
-                    if let Err(e) = res {
-                        fail_output(format!("render failed: {e}"));
-                    }
-                } else if export_scene {
-                    if let Err(e) = scene.export_scene_path(out) {
-                        fail_output(format!("scene export failed: {e}"));
-                    }
-                } else if let Err(e) = scene.export(out, None) {
-                    fail_output(format!("export failed: {e}"));
+                    fail_output(format!("{step} failed: {e}"));
                 }
             }
             for draw_path in &draw_paths {
@@ -1250,10 +1218,7 @@ fn main() {
 /// Exit with a usage error unless `path` ends in `.{ext}` (any case): the render path always
 /// gets PNG bytes and the draw path always gets SVG, whatever the file is called.
 fn require_extension(flag: &str, path: &Path, ext: &str) {
-    if !path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
-    {
+    if !has_extension(path, ext) {
         eprintln!(
             "ERR: {flag} expects a .{ext} path (got '{}')",
             path.display()

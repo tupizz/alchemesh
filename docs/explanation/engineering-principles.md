@@ -88,13 +88,15 @@ Loading plugins at run time becomes worth discussing when people ask to extend A
 ```mermaid
 flowchart TB
   I["Interfaces: CLI, MCP, HTTP, WebAssembly"] --> L["alchemesh-lang: syntax, names, evaluation"]
+  I --> A["alchemesh-app: exports, transactions, inspection"]
   D["Optional crates: print, cad"] --> L
   L --> C["alchemesh-core: scene, geometry, files"]
+  A --> C
   E["Optional crates: sheet, fem, edit"] --> C
 ```
 
 - Arrows only point down. The core knows nothing about an interface.
-- An interface translates a request and a response. A rule about geometry, units or formats that you are about to write in an interface belongs lower down.
+- An interface translates a request and a response. A rule about geometry, units or formats that you are about to write in an interface belongs lower down. What two interfaces do with a scene, such as choosing a part and exporting it, belongs in `alchemesh-app`.
 - A new dependency needs a reason in the pull request. The core stays pure Rust.
 
 ## Names from Sculta that stay

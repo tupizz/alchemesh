@@ -81,5 +81,5 @@ cargo test -p alchemesh-core --test feature_extraction   # one file, while you w
 cargo test -p alchemesh-core                             # the crate you changed
 ```
 
-`cargo test` with no arguments covers only the four default crates.
+`cargo test` with no arguments covers only the five default crates.
 The commands that CI runs are in `.github/workflows/ci.yml`; run those once before you open the pull request.

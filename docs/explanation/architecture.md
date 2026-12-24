@@ -2,9 +2,9 @@
 
 Alchemesh is organized as a single pure-Rust geometry and language core surrounded by four thin runtime surfaces: a native CLI, a stdio MCP server, a universal WebAssembly npm package (`alchemesh` for Node, Cloudflare Workers, Edge, and browsers), and an opt-in HTTP microservice (`alchemesh-server`). Every surface delegates parsing, execution, invariant verification, rendering, and export to the same underlying crates so a modeling script produces identical geometry regardless of where it runs.
 
-## Twelve crates, two membership tiers
+## Thirteen crates, two membership tiers
 
-The Cargo workspace splits twelve crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
+The Cargo workspace splits thirteen crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
 The diagram shows the core and the crates that ship it in another form; the domain crates are in the table below it.
 
 ```mermaid
@@ -18,20 +18,27 @@ flowchart LR
   subgraph Core["default-members (Core)"]
     CLI["alchemesh-cli (alchemesh)"]
     MCP["alchemesh-mcp (stdio MCP)"]
+    APP["alchemesh-app (exports, transactions, inspection)"]
     LANG["alchemesh-lang (Pipe / DSL / GBNF)"]
     CORE["alchemesh-core (f64 PolyMesh + Invariants)"]
     CLI --> LANG
+    CLI --> APP
     MCP --> LANG
+    MCP --> APP
     LANG --> CORE
+    APP --> CORE
   end
   W -. "wasm-release" .-> LANG
+  W -. "wasm-release" .-> APP
   SRV -. "static-release" .-> LANG
+  SRV -. "static-release" .-> APP
 ```
 
 ### Default core (`default-members`)
 
 - **`alchemesh-core`**: The double-precision (`f64`) polyhedral modeling kernel. It owns `PolyMesh` storage, semantic face/edge selectors, BVH-localized tolerance-guided CSG booleans with coplanar tie-breaking and perturbation retry, subdivision and bevel/shell/deform/curve/UV/remesh modifiers, the `Scene` transaction manager, `MeshInvariants`, the pure-Rust software PNG rasterizer and SVG orthographic drafter, the `Unit` model, and all native exporters/importers.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
+- **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It holds no flags, JSON or status codes: each interface words its own answer.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).
 - **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the [MCP budget](../../CONTRIBUTING.md#budgets).
 

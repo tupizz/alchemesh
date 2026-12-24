@@ -6,8 +6,9 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
+use alchemesh_app::{omitted_parts, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
-use alchemesh_core::{Format, Scene, SceneError};
+use alchemesh_core::{Format, PreviewOptions, RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -35,11 +36,8 @@ fn check_out_paths(paths: &[String]) -> Result<(), String> {
 }
 
 struct ExportOptions<'a> {
-    part: Option<&'a str>,
-    is_scene: bool,
-    size: usize,
-    view: &'a str,
-    mode: alchemesh_core::RenderMode,
+    what: Selection<'a>,
+    preview: Preview<'a>,
     inline: bool,
 }
 
@@ -425,7 +423,9 @@ fn export_options<'a>(args: &'a Value, paths: &[String]) -> Result<ExportOptions
             return Err("ERR: 'view' must name a preview angle: quad, front, back, right, left, top, or iso".into());
         }
     }
-    Ok(ExportOptions { part, is_scene, size: size as usize, view, mode, inline })
+    let what = if is_scene { Selection::Scene } else { Selection::Part(part) };
+    let options = PreviewOptions { mode, ..Default::default() };
+    Ok(ExportOptions { what, preview: Preview { size: size as usize, view, options }, inline })
 }
 
 fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -440,154 +440,65 @@ fn png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 fn export_single_path(
     scene: &mut Scene,
     p: &str,
-    part: Option<&str>,
-    is_scene: bool,
-    size: usize,
-    view: &str,
-    mode: alchemesh_core::RenderMode,
+    what: Selection<'_>,
+    preview: &Preview<'_>,
 ) -> Result<(String, Option<Vec<u8>>), String> {
-    let path = PathBuf::from(p);
+    let path = Path::new(p);
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("ERR: {e}"))?;
     }
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_lowercase())
-        .unwrap_or_default();
-
-    if is_scene {
-        if ext == "png" {
-            let t0 = Instant::now();
-            let bytes = scene
-                .render_preview_scene_view_bytes_with_mode(size, view, mode)
-                .and_then(|bytes| {
-                    std::fs::write(&path, &bytes)
-                        .map(|()| bytes)
-                        .map_err(|e| SceneError::OpFailed(e.to_string()))
-                })
-                .map_err(|e| format!("ERR: {e}"))?;
-            scene.mark_rendered();
-            let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-            let mode_tag = if mode == alchemesh_core::RenderMode::Shaded {
-                String::new()
-            } else {
-                format!(" [{}]", mode.as_str())
-            };
-            let msg = format!(
-                "OK rendered {w}x{h} scene {view}{mode_tag} preview '{p}' (parts={}) [{:.2}ms]",
-                scene.part_names().len(),
-                t0.elapsed().as_secs_f64() * 1000.0
-            );
-            Ok((msg, Some(bytes)))
-        } else if ext == "svg" {
-            let t0 = Instant::now();
-            scene
-                .export_blueprint_svg_scene(&path)
-                .map_err(|e| format!("ERR: {e}"))?;
-            scene.mark_exported();
-            let msg = format!(
-                "OK drew scene engineering blueprint '{p}' (parts={}) [{:.2}ms]",
-                scene.part_names().len(),
-                t0.elapsed().as_secs_f64() * 1000.0
-            );
-            Ok((msg, None))
-        } else {
-            let byte_len = scene
-                .export_scene_path(&path)
-                .map_err(|e| format!("ERR: {e}"))?;
-            scene.mark_exported();
-            let msg = format!(
-                "OK exported multi-node scene '{p}' ({byte_len} bytes, parts={})",
-                scene.part_names().len()
-            );
-            Ok((msg, None))
-        }
-    } else if ext == "png" {
-        let t0 = Instant::now();
-        let bytes = scene
-            .render_preview_view_bytes_with_mode(part, size, view, mode)
-            .and_then(|bytes| {
-                std::fs::write(&path, &bytes)
-                    .map(|()| bytes)
-                    .map_err(|e| SceneError::OpFailed(e.to_string()))
-            })
-            .map_err(|e| format!("ERR: {e}"))?;
-        scene.mark_rendered();
-        let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-        let mode_tag = if mode == alchemesh_core::RenderMode::Shaded {
-            String::new()
-        } else {
-            format!(" [{}]", mode.as_str())
-        };
-        let msg = format!(
-            "OK rendered {w}x{h} {view}{mode_tag} preview '{p}' [{:.2}ms]",
-            t0.elapsed().as_secs_f64() * 1000.0
-        );
-        Ok((msg, Some(bytes)))
-    } else if ext == "svg" {
-        let t0 = Instant::now();
-        scene
-            .export_blueprint_svg(&path, part)
-            .map_err(|e| format!("ERR: {e}"))?;
-        scene.mark_exported();
-        let msg = format!(
-            "OK drew engineering blueprint '{p}' [{:.2}ms]",
-            t0.elapsed().as_secs_f64() * 1000.0
-        );
-        Ok((msg, None))
-    } else {
-        let inv = scene.export(&path, part).map_err(|e| format!("ERR: {e}"))?;
-        scene.mark_exported();
-        let msg = format!(
-            "OK exported '{p}' V={} F={} WT={} NM={} vol={}",
-            inv.verts,
-            inv.faces,
-            if inv.watertight { "ok" } else { "BAD" },
-            inv.non_manifold_edges,
-            DisplayVolume(inv.volume)
-        );
-        Ok((msg, None))
-    }
-}
-
-fn format_omitted_list(omitted: &[String], total_omitted: usize) -> String {
-    if total_omitted > omitted.len() {
-        format!(
-            "{}, ... (+{} more)",
-            omitted.join(", "),
-            total_omitted - omitted.len()
-        )
-    } else {
-        omitted.join(", ")
-    }
-}
-
-fn multi_part_single_export_note(scene: &Scene, part: Option<&str>, is_scene: bool) -> Option<String> {
-    if is_scene || part.is_some() {
-        return None;
-    }
-    let (last, omitted, total_omitted) = scene.implicit_single_export_omitted()?;
+    let t0 = Instant::now();
+    let written = alchemesh_app::export_file(scene, path, what, preview).map_err(|e| format!("ERR: {e}"))?;
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
     let parts = scene.part_names().len();
-    let insts = scene.total_instance_count();
-    let omitted_str = format_omitted_list(&omitted, total_omitted);
-    if insts == 0 {
-        Some(format!(
-            "NOTE: exported last part '{last}' only (parts={parts}); pass scene=true for all parts [omitted: {omitted_str}]"
-        ))
-    } else {
-        Some(format!(
-            "NOTE: exported last part '{last}' only (parts={parts}, instances={insts}); pass scene=true for all parts [omitted: {omitted_str}]"
-        ))
-    }
+    let (kind, count) = match what {
+        Selection::Scene => ("scene ", format!(" (parts={parts})")),
+        Selection::Part(_) => ("", String::new()),
+    };
+    Ok(match written {
+        Written::Preview(bytes) => {
+            let Preview { size, view, options } = *preview;
+            let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
+            let mode = match options.mode {
+                RenderMode::Shaded => String::new(),
+                mode => format!(" [{}]", mode.as_str()),
+            };
+            (format!("OK rendered {w}x{h} {kind}{view}{mode} preview '{p}'{count} [{ms:.2}ms]"), Some(bytes))
+        }
+        Written::Drawing => (format!("OK drew {kind}engineering blueprint '{p}'{count} [{ms:.2}ms]"), None),
+        Written::Scene(bytes) => (format!("OK exported multi-node scene '{p}' ({bytes} bytes, parts={parts})"), None),
+        Written::Part(inv) => (
+            format!(
+                "OK exported '{p}' V={} F={} WT={} NM={} vol={}",
+                inv.verts,
+                inv.faces,
+                if inv.watertight { "ok" } else { "BAD" },
+                inv.non_manifold_edges,
+                DisplayVolume(inv.volume)
+            ),
+            None,
+        ),
+    })
 }
 
-fn consumed_helper_export_note(scene: &Scene, is_scene: bool) -> Option<String> {
-    if !is_scene {
+fn multi_part_single_export_note(scene: &Scene, what: Selection<'_>) -> Option<String> {
+    if what != Selection::Part(None) {
         return None;
     }
+    let Omitted { exported, names, .. } = omitted_parts(scene)?;
+    let parts = scene.part_names().len();
+    let instances = match scene.total_instance_count() {
+        0 => String::new(),
+        n => format!(", instances={n}"),
+    };
+    Some(format!(
+        "NOTE: exported last part '{exported}' only (parts={parts}{instances}); pass scene=true for all parts [omitted: {names}]"
+    ))
+}
+
+fn consumed_helper_export_note(scene: &Scene, what: Selection<'_>) -> Option<String> {
     let helpers = scene.consumed_helper_names();
-    if helpers.is_empty() {
+    if what != Selection::Scene || helpers.is_empty() {
         return None;
     }
     Some(format!(
@@ -632,10 +543,10 @@ fn export_paths(
     mut lines: Vec<String>,
 ) -> Result<ToolOk, String> {
     let after_eval = !lines.is_empty();
-    let ExportOptions { part, is_scene, size, view, mode, inline } = options;
+    let ExportOptions { what, preview, inline } = options;
     let mut pngs = Vec::new();
     for p in paths {
-        match export_single_path(scene, p, part, is_scene, size, view, mode) {
+        match export_single_path(scene, p, what, &preview) {
             Ok((msg, maybe_png)) => {
                 lines.push(msg);
                 if inline {
@@ -656,10 +567,10 @@ fn export_paths(
             }
         }
     }
-    if let Some(note) = multi_part_single_export_note(scene, part, is_scene) {
+    if let Some(note) = multi_part_single_export_note(scene, what) {
         lines.push(note);
     }
-    if let Some(note) = consumed_helper_export_note(scene, is_scene) {
+    if let Some(note) = consumed_helper_export_note(scene, what) {
         lines.push(note);
     }
     Ok(ToolOk::with_pngs(lines.join("\n"), pngs))
@@ -735,58 +646,15 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
                 }
                 Ok(ToolOk::text(text))
             } else {
-                let mut text = scene.observe(0.0, None).text;
-                if !text.contains("\nsync: ") {
-                    if let Some(sync) = scene.sync_status(false) {
-                        text.push('\n');
-                        text.push_str(&sync);
-                    }
-                }
-                Ok(ToolOk::text(text))
+                Ok(ToolOk::text(alchemesh_app::inspect(scene).text))
             }
         }
         "tx" => {
             let action = opt_arg(args, "action", "a string", Value::as_str)?.unwrap_or("");
             let tag_opt = opt_str(args, "tag")?;
-            let msg = match action {
-                "checkpoint" => {
-                    let tag = tag_opt.unwrap_or("default");
-                    scene.checkpoint(tag);
-                    format!(
-                        "OK checkpoint '{tag}' saved (parts={}, rev=r{})",
-                        scene.part_names().len(),
-                        scene.revision()
-                    )
-                }
-                "rollback" => {
-                    let rolled = match tag_opt {
-                        Some(tag) => scene.rollback(tag).map(|()| tag.to_string()),
-                        None => scene.rollback_latest(),
-                    };
-                    rolled
-                        .map(|tag| format!("OK rolled back to '{tag}'\n{}", scene.observe(0.0, None).text))
-                        .map_err(|e| format!("ERR: {e}"))?
-                }
-                "undo" => scene
-                    .undo()
-                    .map(|_| format!("OK undo\n{}", scene.observe(0.0, None).text))
-                    .map_err(|e| format!("ERR: {e}"))?,
-                "reset" => {
-                    // A fresh scene keeps the --root limit on load()/import().
-                    let roots = scene.fs_import_roots().to_vec();
-                    let allow = scene.allow_fs_import;
-                    *scene = scene.fresh_with_same_cache();
-                    scene.set_fs_import_roots(roots);
-                    scene.allow_fs_import = allow;
-                    "OK scene reset".into()
-                }
-                _ => {
-                    return Err(format!(
-                        "ERR: unknown tx action '{action}' (valid: checkpoint, rollback, undo, reset)"
-                    ))
-                }
-            };
-            Ok(ToolOk::text(msg))
+            alchemesh_app::transaction(scene, action, tag_opt)
+                .map(ToolOk::text)
+                .map_err(|e| format!("ERR: {e}"))
         }
         "export" => {
             let paths = collect_export_paths(args)?;
@@ -1235,7 +1103,10 @@ mod tests {
         let mut scene = Scene::new();
         eval_script(&mut scene, Dialect::Pipe, "part = box(1, 1, 1)").expect("a part");
         let refusal = export_single_path(
-            &mut scene, "part.xyz", None, false, 64, "quad", alchemesh_core::RenderMode::Shaded,
+            &mut scene,
+            "part.xyz",
+            Selection::Part(None),
+            &Preview { size: 64, view: "quad", options: PreviewOptions::default() },
         )
         .expect_err("not a format");
         let list = refusal.split("supported: ").nth(1).and_then(|s| s.split(')').next()).expect("a list");
