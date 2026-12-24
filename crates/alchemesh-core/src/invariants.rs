@@ -893,7 +893,8 @@ impl LintReport {
                 .iter()
                 .map(|c| {
                     if c.min_distance > 0.0 {
-                        format!("{}<->{}={}({:.4})", c.a, c.b, c.kind.as_str(), c.min_distance)
+                        let gap = length_text(c.min_distance, c.min_distance, 4);
+                        format!("{}<->{}={}({gap})", c.a, c.b, c.kind.as_str())
                     } else {
                         format!("{}<->{}={}", c.a, c.b, c.kind.as_str())
                     }

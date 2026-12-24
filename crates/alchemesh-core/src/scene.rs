@@ -16,7 +16,7 @@ use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
 use crate::import::{read_format, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
-use crate::invariants::{point_text, DisplayVolume, MeshInvariants};
+use crate::invariants::{length_text, point_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
@@ -3998,6 +3998,7 @@ impl Scene {
                     }
                 }
                 ContactKind::NearGap => {
+                    let gap = length_text(dist, dist, 5);
                     let intended = a.source.intents.contains("reveal")
                         || b.source.intents.contains("reveal");
                     if intended {
@@ -4005,7 +4006,7 @@ impl Scene {
                             severity: LintSeverity::Info,
                             code: "GRAZING_GAP".into(),
                             part: format!("{}<->{}", a.name, b.name),
-                            message: format!("micro-gap (min_dist={dist:.5}; intended: reveal)"),
+                            message: format!("micro-gap (min_dist={gap}; intended: reveal)"),
                         });
                     } else {
                         findings.push(LintFinding {
@@ -4013,7 +4014,7 @@ impl Scene {
                             code: "GRAZING_GAP".into(),
                             part: format!("{}<->{}", a.name, b.name),
                             message: format!(
-                                "unintended micro-gap (min_dist={dist:.5}); seat flush with on()/align() or widen clearance"
+                                "unintended micro-gap (min_dist={gap}); seat flush with on()/align() or widen clearance"
                             ),
                         });
                     }

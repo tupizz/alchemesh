@@ -58,28 +58,22 @@ pub struct AnalyticClearanceReport {
 impl AnalyticClearanceReport {
     pub fn summary(&self, a_name: &str, b_name: &str) -> String {
         let tag = self.source.as_str();
-        let analytic_detail = match (self.radius_diff, self.axis_offset) {
-            (Some(rd), Some(ao)) => format!(" radius_diff={rd:.4} axis_offset={ao:.4}"),
+        let fit = match (self.radius_diff, self.axis_offset) {
+            (Some(rd), Some(ao)) => {
+                let whole = self.bore_radius.unwrap_or(rd);
+                format!(" radius_diff={} axis_offset={}", length_text(rd, whole, 4), length_text(ao, whole, 4))
+            }
             _ => String::new(),
         };
-        if self.intersecting {
-            format!(
-                "clearance({a_name}, {b_name}) [{tag}]: INTERSECTING (min_dist=0.0000{analytic_detail}, aabb_gap=[{:.3},{:.3},{:.3}])",
-                self.aabb_gap[0], self.aabb_gap[1], self.aabb_gap[2]
-            )
-        } else if self.flush_contact {
-            format!(
-                "clearance({a_name}, {b_name}) [{tag}]: CONTACT (min_dist=0.0000{analytic_detail}, aabb_gap=[{:.3},{:.3},{:.3}])",
-                self.aabb_gap[0], self.aabb_gap[1], self.aabb_gap[2]
-            )
-        } else {
-            format!(
-                "clearance({a_name}, {b_name}) [{tag}]: CLEAR min_dist={:.4}{analytic_detail} closest_a=[{:.3},{:.3},{:.3}] closest_b=[{:.3},{:.3},{:.3}]",
-                self.min_distance,
-                self.closest_a[0], self.closest_a[1], self.closest_a[2],
-                self.closest_b[0], self.closest_b[1], self.closest_b[2],
-            )
-        }
+        let mesh = ClearanceReport {
+            min_distance: self.min_distance,
+            intersecting: self.intersecting,
+            flush_contact: self.flush_contact,
+            closest_a: self.closest_a,
+            closest_b: self.closest_b,
+            aabb_gap: self.aabb_gap,
+        };
+        format!("clearance({a_name}, {b_name}) [{tag}]: {}", mesh.result_text(&fit))
     }
 }
 
@@ -96,25 +90,34 @@ pub struct ClearanceReport {
 
 impl ClearanceReport {
     pub fn summary(&self, a_name: &str, b_name: &str) -> String {
-        if self.intersecting {
-            format!(
-                "clearance({a_name}, {b_name}): INTERSECTING (min_dist=0.0000, aabb_gap=[{:.3},{:.3},{:.3}])",
-                self.aabb_gap[0], self.aabb_gap[1], self.aabb_gap[2]
-            )
-        } else if self.flush_contact {
-            format!(
-                "clearance({a_name}, {b_name}): CONTACT (min_dist=0.0000, aabb_gap=[{:.3},{:.3},{:.3}])",
-                self.aabb_gap[0], self.aabb_gap[1], self.aabb_gap[2]
-            )
-        } else {
-            format!(
-                "clearance({a_name}, {b_name}): CLEAR min_dist={:.4} closest_a=[{:.3},{:.3},{:.3}] closest_b=[{:.3},{:.3},{:.3}]",
-                self.min_distance,
-                self.closest_a[0], self.closest_a[1], self.closest_a[2],
-                self.closest_b[0], self.closest_b[1], self.closest_b[2],
-            )
-        }
+        format!("clearance({a_name}, {b_name}): {}", self.result_text(""))
     }
+
+    /// The result, with `fit` after the distance.
+    fn result_text(&self, fit: &str) -> String {
+        let point = |p: [f64; 3], whole: f64| {
+            let [x, y, z] = p.map(|value| length_text(value, whole, 3));
+            format!("[{x},{y},{z}]")
+        };
+        let largest = |values: &[f64]| values.iter().fold(0.0_f64, |most, v| most.max(v.abs()));
+        if self.intersecting || self.flush_contact {
+            let kind = if self.intersecting { "INTERSECTING" } else { "CONTACT" };
+            let gap = point(self.aabb_gap, largest(&self.aabb_gap));
+            return format!("{kind} (min_dist=0.0000{fit}, aabb_gap={gap})");
+        }
+        let whole = largest(&[self.closest_a, self.closest_b].concat());
+        format!(
+            "CLEAR min_dist={}{fit} closest_a={} closest_b={}",
+            clear_distance_text(self.min_distance),
+            point(self.closest_a, whole),
+            point(self.closest_b, whole),
+        )
+    }
+}
+
+/// The distance between two parts that do not touch. However small, it is a real one.
+fn clear_distance_text(distance: f64) -> String {
+    length_text(distance, distance, 4)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1517,8 +1520,8 @@ impl SweepClearanceReport {
             )
         } else {
             format!(
-                "{kind}({moving}, {obstacle}): CLEAR min_dist={:.4} at {:.2}{unit} (samples={})",
-                self.min_clearance, self.worst_param, self.samples_tested,
+                "{kind}({moving}, {obstacle}): CLEAR min_dist={} at {:.2}{unit} (samples={})",
+                clear_distance_text(self.min_clearance), self.worst_param, self.samples_tested,
             )
         }
     }
