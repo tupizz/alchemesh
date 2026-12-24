@@ -18,6 +18,10 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
 const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
+const COMMAND_LINES = {
+  "npm alchemesh": [NODE, join(REPO, "bin/alchemesh.mjs")],
+  ...(NATIVE && { alchemesh: [join(NATIVE, "alchemesh")] }),
+};
 const MCP_SERVERS = {
   "npm alchemesh-mcp": [NODE, join(REPO, "bin/alchemesh-mcp.mjs")],
   ...(NATIVE && { "alchemesh-mcp": [join(NATIVE, "alchemesh-mcp")] }),
@@ -26,15 +30,11 @@ const MCP_SERVERS = {
 /** A new interface is one line here: its name and how to talk to it. */
 const INTERFACES = {
   "npm package": inProcess,
-  "npm alchemesh": commandLine(NODE, join(REPO, "bin/alchemesh.mjs")),
-  ...(NATIVE && {
-    alchemesh: commandLine(join(NATIVE, "alchemesh")),
-    "alchemesh-server": http(join(NATIVE, "alchemesh-server")),
-  }),
+  ...(NATIVE && { "alchemesh-server": http(join(NATIVE, "alchemesh-server")) }),
+  ...Object.fromEntries(Object.entries(COMMAND_LINES).map(([who, program]) => [who, commandLine(...program)])),
   ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, mcp(...program)])),
 };
 
-const THREE_PARTS = 'units("mm")\nbase = box(4, 3, 2)\npin = box(1, 1, 6)\nlid_7 = box(2, 2, 1)\n';
 const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
 const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
 
@@ -69,6 +69,26 @@ const REQUESTS = {
     request: { code: 'm = load("cube.obj")', files: { "cube.obj": CUBE } },
     expect: { volumes: { m: 1 } },
   },
+  "a file name can come from a variable": {
+    request: { code: 'folder = "parts_"\nm = load(folder + "cube.obj")', files: { "parts_cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "the options of load can come before the file": {
+    request: { code: 'm = load(yup=false, path="cube.obj")', files: { "cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a backslash in a file name is not an escape": {
+    request: { code: 'm = load("new\\cube.obj")', files: { "new\\cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a file name can have an apostrophe": {
+    request: { code: 'm = load("ana\'s.obj")', files: { "ana's.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a missing file is refused by its name": {
+    request: { code: 'm = load("nothing.obj")' },
+    expect: { refusal: "nothing.obj" },
+  },
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
     expect: { refusal: "supported: .glb" },
@@ -76,24 +96,42 @@ const REQUESTS = {
 };
 
 /**
- * How an MCP server starts, in a folder that has a subfolder named `inside`.
+ * { args, env, status = 0, out, err }: the exit code, and what stdout and stderr must contain.
+ * The folder has `part.alchemesh`, `inside/main.alchemesh`, which includes a file beside it, and `cube.obj`.
+ */
+const COMMANDS = {
+  "include reads beside the script": { args: ["eval", "inside/main.alchemesh"], out: "vol=8.000" },
+  "a missing file says so": {
+    args: ["eval", "missing.alchemesh"],
+    status: 1,
+    err: /load\(\): .*nothing\.obj.*no such file or directory/i,
+  },
+  "a missing include says so": {
+    args: ["eval", "lost.alchemesh"],
+    status: 1,
+    err: /include\(\): .*nothing\.alchemesh.*no such file or directory/i,
+  },
+};
+
+/**
+ * How an MCP server starts, with the fields and the folder of `COMMANDS`.
  * A limit that cannot be understood stops the server: starting without it would open every folder.
  */
 const STARTS = {
-  "no limit": { args: [], starts: true },
-  "a root": { args: ["--root", "inside"], starts: true },
-  "a root in the environment": { env: { ALCHEMESH_MCP_ROOT: "inside" }, starts: true },
-  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" }, starts: true },
-  "a blank root": { args: ["--root", " "], says: "--root '' is not a folder" },
-  "an empty --root=": { args: ["--root="], says: "--root '' is not a folder" },
-  "a bare --root": { args: ["--root"], says: "--root needs a folder" },
-  "a flag instead of the root": { args: ["--root", "--log", "x.jsonl"], says: "--root '--log' is not a folder" },
-  "a root that does not exist": { args: ["--root", "typo"], says: "--root 'typo' is not a folder" },
-  "one good root and one blank": { args: ["--root", "inside", "--root="], says: "--root '' is not a folder" },
-  "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, says: "--root '' is not a folder" },
+  "no limit": { args: [] },
+  "a root": { args: ["--root", "inside"] },
+  "a root in the environment": { env: { ALCHEMESH_MCP_ROOT: "inside" } },
+  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" } },
+  "a blank root": { args: ["--root", " "], status: 2, err: "--root '' is not a folder" },
+  "an empty --root=": { args: ["--root="], status: 2, err: "--root '' is not a folder" },
+  "a bare --root": { args: ["--root"], status: 2, err: "--root needs a folder" },
+  "a flag instead of the root": { args: ["--root", "--log", "x.jsonl"], status: 2, err: "--root '--log' is not a folder" },
+  "a root that does not exist": { args: ["--root", "typo"], status: 2, err: "--root 'typo' is not a folder" },
+  "one good root and one blank": { args: ["--root", "inside", "--root="], status: 2, err: "--root '' is not a folder" },
+  "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, status: 2, err: "--root '' is not a folder" },
   "a trailing separator in the environment": {
     env: { ALCHEMESH_MCP_ROOT: `inside${delimiter}` },
-    says: "--root '' is not a folder",
+    status: 2, err: "--root '' is not a folder",
   },
 };
 
@@ -227,21 +265,36 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
   );
 }
 
-for (const [name, { args = [], env, starts = false, says = "" }] of Object.entries(STARTS)) {
-  await Promise.all(
-    Object.entries(MCP_SERVERS).map(([who, [command, ...first]]) =>
-      check(`start with ${name}`, who, async (cwd) => {
-        mkdirSync(join(cwd, "inside"));
-        const { status, stderr } = await run(command, [...first, ...args], { cwd, env });
-        assert.equal(status, starts ? 0 : 2, `exit code, with stderr: ${stderr}`);
-        assert.ok(stderr.includes(says), `expected "${says}", got: ${stderr}`);
-      })
-    )
-  );
+const FOLDER = {
+  "cube.obj": CUBE,
+  "part.alchemesh": "p = box(1, 2, 3)\n",
+  "missing.alchemesh": 'm = load("nothing.obj")\n',
+  "lost.alchemesh": 'include("nothing.alchemesh")\n',
+  "inside/main.alchemesh": 'include("lib.alchemesh")\nm = cube(2)\n',
+  "inside/lib.alchemesh": "def cube(s) = box(s, s, s)\n",
+};
+
+async function runEach(rows, programs) {
+  for (const [name, { args = [], env, status = 0, out = "", err = "" }] of Object.entries(rows)) {
+    await Promise.all(
+      Object.entries(programs).map(([who, [command, ...first]]) =>
+        check(name, who, async (cwd) => {
+          mkdirSync(join(cwd, "inside"));
+          for (const [file, content] of Object.entries(FOLDER)) writeFileSync(join(cwd, file), content);
+          const got = await run(command, [...first, ...args], { cwd, env });
+          assert.equal(got.status, status, `exit code ${got.status}, expected ${status}: ${got.stderr}`);
+          assert.ok(got.stdout.search(out) >= 0, `stdout has no ${out}: ${got.stdout}`);
+          assert.ok(got.stderr.search(err) >= 0, `stderr has no ${err}: ${got.stderr}`);
+        })
+      )
+    );
+  }
 }
+await runEach(COMMANDS, COMMAND_LINES);
+await runEach(STARTS, MCP_SERVERS);
 
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-console.log(`OK ${Object.keys(REQUESTS).length} requests and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
+console.log(`OK ${Object.keys(REQUESTS).length} requests, ${Object.keys(COMMANDS).length} commands and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

@@ -7,12 +7,13 @@
  */
 
 import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
+import { evalWithFiles } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -567,59 +568,6 @@ function consumedHelperExportNote(session, isScene) {
   return `note: scene includes ${helpers.length} consumed helper(s) [${helpers.join(", ")}]; prefix with '_' or del() to omit`;
 }
 
-const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
-
-function stripPipeComments(code) {
-  let out = "";
-  let quote = null;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < code.length) {
-        out += code[++i];
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      out += ch;
-    } else if (ch === "#") {
-      while (i < code.length && code[i] !== "\n") i++;
-      if (i < code.length) out += "\n";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
-async function preloadLocalAssets(session, code, seen = new Set(), depth = 0) {
-  if (depth > 8) return;
-  const cleaned = stripPipeComments(code);
-  const re = /\b(load|import|load_scene|load_solid|include)\s*\(\s*(?:(?:path|file)\s*=\s*)?["']([^"']+)["']/g;
-  for (const m of cleaned.matchAll(re)) {
-    const fnName = m[1];
-    const key = m[2].trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    assertInsideRoots(key, `${fnName}() path`);
-    try {
-      const info = await stat(key);
-      if (!info.isFile() || info.size > MAX_IMPORT_BYTES) continue;
-      const bytes = await readFile(key);
-      session.insertAsset(key, bytes);
-      if (fnName === "include") {
-        await preloadLocalAssets(session, bytes.toString("utf-8"), seen, depth + 1);
-      }
-    } catch {
-      // Let Alchemesh's own load()/include() report missing/invalid files cleanly
-    }
-  }
-}
-
 const renderViews = new Set(["quad", "all", "front", "f", "back", "b", "right", "r", "left", "l", "top", "t", "iso", "hero"]);
 const renderModes = new Map([
   ["shaded", "shaded"], ["default", "shaded"], ["studio", "shaded"],
@@ -674,8 +622,8 @@ async function handleToolCall(engine, session, name, args) {
       for (const p of outPaths) assertInsideRoots(p, "output path");
       const { part, isScene, size, view, mode, inline } = exportOptions(args, outPaths);
       const strict = optArg(args, "strict", "boolean") ?? true;
-      await preloadLocalAssets(session, args.code);
-      const obs = session.eval(args.code, { strict });
+      const allow = (path) => assertInsideRoots(path, "filesystem import path");
+      const obs = await evalWithFiles(engine, session, args.code, { strict }, { allow });
       const lines = [obs.text];
       const critique = session.lint().critique;
       if (typeof critique === "string" && critique.length > 0) {
