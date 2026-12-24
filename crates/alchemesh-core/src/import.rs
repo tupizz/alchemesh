@@ -1981,10 +1981,10 @@ fn read_gltf_document(
         let parsed_surfs = parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup);
         let mut surf_id_map: Vec<Option<u32>> = vec![None; parsed_surfs.len()];
         for prim in prims {
-            // TRIANGLES (default) or TRIANGLE_STRIP.
+            // TRIANGLES (default), TRIANGLE_STRIP or TRIANGLE_FAN.
             let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
-            if !matches!(mode, 4 | 5) {
-                warnings.record(if mode == 6 { "triangle fans" } else { "lines and points" });
+            if !matches!(mode, 4..=6) {
+                warnings.record("lines and points");
                 continue;
             }
             if prim["targets"].as_array().is_some_and(|all| !all.is_empty()) {
@@ -2454,6 +2454,11 @@ fn read_gltf_document(
                 v
             } else {
                 (0..local_v.len()).collect()
+            };
+
+            let local_indices = match local_indices.split_first() {
+                Some((&hub, rim)) if mode == 6 => rim.windows(2).flat_map(|edge| [hub, edge[0], edge[1]]).collect(),
+                _ => local_indices,
             };
 
             // Strip parity advances even across degenerate connector triangles.

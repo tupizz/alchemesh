@@ -429,15 +429,30 @@ fn eval_usd_xform_op(own_body: &str, op: &str) -> Option<[[f64; 4]; 4]> {
             tr[2][3] = nums[2];
             return Some(tr);
         }
-    } else if op == "xformOp:rotateXYZ" || op.starts_with("xformOp:rotateXYZ:") {
-        let r = extract_paren_attr(own_body, op)?;
-        let nums = parse_numbers(r);
-        if nums.len() >= 3 {
-            let rx = mat4_from_axis_angle(Vec3::X, nums[0].to_radians());
-            let ry = mat4_from_axis_angle(Vec3::Y, nums[1].to_radians());
-            let rz = mat4_from_axis_angle(Vec3::Z, nums[2].to_radians());
-            return Some(mat4_mul(rz, mat4_mul(ry, rx)));
+    } else if let Some(order) = op.strip_prefix("xformOp:rotate").and_then(|rest| rest.split(':').next()).filter(|axes| axes.len() == 3) {
+        let nums = parse_numbers(extract_paren_attr(own_body, op)?);
+        // The first letter of the name turns first.
+        return order.chars().try_fold(mat4_identity(), |turned, axis| {
+            let (axis, degrees) = match axis {
+                'X' => (Vec3::X, nums.first()),
+                'Y' => (Vec3::Y, nums.get(1)),
+                'Z' => (Vec3::Z, nums.get(2)),
+                _ => return None,
+            };
+            Some(mat4_mul(mat4_from_axis_angle(axis, degrees?.to_radians()), turned))
+        });
+    } else if op == "xformOp:orient" || op.starts_with("xformOp:orient:") {
+        // A quaternion with its real part first.
+        if let [w, x, y, z] = parse_numbers(extract_paren_attr(own_body, op)?)[..] {
+            let axis = Vec3::new(x, y, z);
+            return Some(mat4_from_axis_angle(axis, 2.0 * axis.len().atan2(w)));
         }
+    } else if let Some(pivot) = op.strip_prefix("!invert!").filter(|op| op.starts_with("xformOp:translate")) {
+        let mut back = eval_usd_xform_op(own_body, pivot)?;
+        for row in &mut back[..3] {
+            row[3] = -row[3];
+        }
+        return Some(back);
     } else if op == "xformOp:rotateX" || op.starts_with("xformOp:rotateX:") {
         let deg = extract_scalar_attr(own_body, op)?;
         return Some(mat4_from_axis_angle(Vec3::X, deg.to_radians()));

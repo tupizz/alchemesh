@@ -2,10 +2,10 @@
 
 use super::{
     ensure_outward_winding_if_closed, exact_position_key, fmt_coord, mat4_apply, mat4_det3,
-    mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
+    mat4_identity, mat4_mul, push_unique_name, representative_color,
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
-use super::xml_formats::{REPEATED_NODES, VRML_LEFT_OUT};
+use super::xml_formats::{VrmlTransform, REPEATED_NODES, VRML_LEFT_OUT};
 use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
@@ -328,37 +328,23 @@ impl WrlParser {
 
     fn parse_transform(&mut self, parent_xf: [[f64; 4]; 4], depth: usize) -> Result<(), String> {
         self.pos += 1; // '{'
-        let mut trans = [0.0f64; 3];
-        let mut rot = [0.0f64, 0.0, 1.0, 0.0];
-        let mut scale = [1.0f64; 3];
+        let mut placed = VrmlTransform::default();
         let mut child_starts: Vec<usize> = Vec::new();
 
         while let Some(tok) = self.next() {
             match tok {
                 WrlTok::RBrace => break,
                 WrlTok::Word(w) => match w.as_str() {
-                    "translation" => {
-                        if let (Some(x), Some(y), Some(z)) =
-                            (self.next_f64(), self.next_f64(), self.next_f64())
-                        {
-                            trans = [x, y, z];
+                    "translation" | "center" | "scale" => {
+                        if let (Some(x), Some(y), Some(z)) = (self.next_f64(), self.next_f64(), self.next_f64()) {
+                            placed.set(&w, &[x, y, z]);
                         }
                     }
-                    "rotation" => {
-                        if let (Some(x), Some(y), Some(z), Some(a)) = (
-                            self.next_f64(),
-                            self.next_f64(),
-                            self.next_f64(),
-                            self.next_f64(),
-                        ) {
-                            rot = [x, y, z, a];
-                        }
-                    }
-                    "scale" => {
-                        if let (Some(x), Some(y), Some(z)) =
-                            (self.next_f64(), self.next_f64(), self.next_f64())
+                    "rotation" | "scaleOrientation" => {
+                        if let (Some(x), Some(y), Some(z), Some(angle)) =
+                            (self.next_f64(), self.next_f64(), self.next_f64(), self.next_f64())
                         {
-                            scale = [x, y, z];
+                            placed.set(&w, &[x, y, z, angle]);
                         }
                     }
                     "children" => {
@@ -395,16 +381,7 @@ impl WrlParser {
         }
         let end_pos = self.pos;
 
-        let mut tr = mat4_identity();
-        tr[0][3] = trans[0];
-        tr[1][3] = trans[1];
-        tr[2][3] = trans[2];
-        let rmat = mat4_from_axis_angle(Vec3::new(rot[0], rot[1], rot[2]), rot[3]);
-        let mut sc = mat4_identity();
-        sc[0][0] = scale[0];
-        sc[1][1] = scale[1];
-        sc[2][2] = scale[2];
-        let world_xf = mat4_mul(parent_xf, mat4_mul(tr, mat4_mul(rmat, sc)));
+        let world_xf = mat4_mul(parent_xf, placed.matrix());
 
         for start in child_starts {
             self.pos = start;

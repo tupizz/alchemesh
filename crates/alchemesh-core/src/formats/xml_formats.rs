@@ -260,6 +260,63 @@ pub(super) const VRML_LEFT_OUT: &LeftOut = &[
 const OTHER_SHAPES: &str = "shapes other than face sets";
 pub(super) const REPEATED_NODES: &str = "nodes repeated with USE";
 
+/// The fields of a `Transform` node of X3D and VRML.
+pub(super) struct VrmlTransform {
+    translation: [f64; 3],
+    center: [f64; 3],
+    /// Axis and radians.
+    rotation: [f64; 4],
+    scale: [f64; 3],
+    scale_orientation: [f64; 4],
+}
+
+impl Default for VrmlTransform {
+    fn default() -> Self {
+        Self {
+            translation: [0.0; 3],
+            center: [0.0; 3],
+            rotation: [0.0, 0.0, 1.0, 0.0],
+            scale: [1.0; 3],
+            scale_orientation: [0.0, 0.0, 1.0, 0.0],
+        }
+    }
+}
+
+impl VrmlTransform {
+    /// Set a field by its name. A list that is too short leaves it as it is.
+    pub fn set(&mut self, field: &str, values: &[f64]) {
+        let target: &mut [f64] = match field {
+            "translation" => &mut self.translation,
+            "center" => &mut self.center,
+            "rotation" => &mut self.rotation,
+            "scale" => &mut self.scale,
+            "scaleOrientation" => &mut self.scale_orientation,
+            _ => return,
+        };
+        if let Some(values) = values.get(..target.len()) {
+            target.copy_from_slice(values);
+        }
+    }
+
+    /// Turn and scale around the center, and then move: `T C R O S O' C'`, where `'` undoes.
+    pub fn matrix(&self) -> [[f64; 4]; 4] {
+        let shift = |[x, y, z]: [f64; 3]| [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]];
+        let turn = |[x, y, z, angle]: [f64; 4], sign: f64| mat4_from_axis_angle(Vec3::new(x, y, z), sign * angle);
+        let [sx, sy, sz] = self.scale;
+        let scale = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, sz, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        [
+            shift(self.center),
+            turn(self.rotation, 1.0),
+            turn(self.scale_orientation, 1.0),
+            scale,
+            turn(self.scale_orientation, -1.0),
+            shift(self.center.map(|c| -c)),
+        ]
+        .into_iter()
+        .fold(shift(self.translation), mat4_mul)
+    }
+}
+
 /// Sum, over the polygons with holes of a file, of the corners to the third power, which is how the
 /// time to cut them into triangles grows. This is about two seconds, or one polygon of 3,684 corners.
 const MAX_HOLE_WORK: u64 = 50_000_000_000;
@@ -1591,34 +1648,14 @@ pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImport
         }
         match local {
             "Transform" if !tag.is_self_closing => {
-                let mut m = *xf_stack.last().unwrap_or(&mat4_identity());
-                if let Some(t) = tag.attr("translation") {
-                    let v = parse_f64_list(t);
-                    if v.len() >= 3 {
-                        let mut tr = mat4_identity();
-                        tr[0][3] = v[0];
-                        tr[1][3] = v[1];
-                        tr[2][3] = v[2];
-                        m = mat4_mul(m, tr);
+                let mut placed = VrmlTransform::default();
+                for field in ["translation", "center", "rotation", "scale", "scaleOrientation"] {
+                    if let Some(values) = tag.attr(field) {
+                        placed.set(field, &parse_f64_list(values));
                     }
                 }
-                if let Some(r) = tag.attr("rotation") {
-                    let v = parse_f64_list(r);
-                    if v.len() >= 4 {
-                        m = mat4_mul(m, mat4_from_axis_angle(Vec3::new(v[0], v[1], v[2]), v[3]));
-                    }
-                }
-                if let Some(s) = tag.attr("scale") {
-                    let v = parse_f64_list(s);
-                    if v.len() >= 3 {
-                        let mut sc = mat4_identity();
-                        sc[0][0] = v[0];
-                        sc[1][1] = v[1];
-                        sc[2][2] = v[2];
-                        m = mat4_mul(m, sc);
-                    }
-                }
-                xf_stack.push(m);
+                let parent = *xf_stack.last().unwrap_or(&mat4_identity());
+                xf_stack.push(mat4_mul(parent, placed.matrix()));
                 name_stack.push(tag.attr("DEF").unwrap_or("").to_string());
             }
             "Group" if !tag.is_self_closing => {

@@ -120,7 +120,7 @@ def Xform "root"
             ("def Mesh", "def PointInstancer \"trees\"\n{\n}\n", "instances"),
             ("def Mesh", "def Skeleton \"bones\"\n{\n}\n", "skeletons and skin weights"),
             ("def Mesh", "def \"door\" (\n    references = @door.usda@\n)\n{\n}\n", "referenced files"),
-            ("def Mesh", "quatf xformOp:orient = (0, 1, 0, 0)\nuniform token[] xformOpOrder = [\"xformOp:orient\"]\n", "some transforms"),
+            ("def Mesh", "uniform token[] xformOpOrder = [\"!resetXformStack!\"]\n", "some transforms"),
             ("int[] faceVertexCounts", "rel material:binding = </steel>\n", "materials"),
             ("int[] faceVertexCounts", "color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1)]\n", "vertex colors"),
             ("int[] faceVertexCounts", "texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)]\n", "UV coordinates"),
