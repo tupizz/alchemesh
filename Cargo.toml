@@ -58,6 +58,11 @@ dbg_macro = "warn"
 todo = "warn"
 
 # Size first for parsing, CLI, MCP and export glue; the geometry kernel stays at full speed.
+# Without optimisation one nested bracket takes 35 KB of stack, and the 63 that a script can nest do
+# not fit in the 2 MB of a test thread.
+[profile.dev.package.alchemesh-lang]
+opt-level = 1
+
 [profile.release]
 opt-level = "s"
 lto = "fat"
