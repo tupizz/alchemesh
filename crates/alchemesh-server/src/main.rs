@@ -656,7 +656,9 @@ fn main() {
         eprintln!("ERR: failed to bind {}: {e}", cfg.bind);
         std::process::exit(1);
     });
-    eprintln!("alchemesh-server {VERSION} listening on http://{} (workers={})", cfg.bind, cfg.workers);
+    // With port 0 the system chooses one, so say the address that it gave.
+    let address = listener.local_addr().map_or(cfg.bind, |address| address.to_string());
+    eprintln!("alchemesh-server {VERSION} listening on http://{address} (workers={})", cfg.workers);
 
     // Bounded worker pool using standard library channels (zero external crates)
     let (tx, rx) = mpsc::sync_channel::<TcpStream>(cfg.workers * 8);
