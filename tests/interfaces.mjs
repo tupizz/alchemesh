@@ -151,6 +151,10 @@ const COMMANDS = {
   "an unknown dialect is a usage error": {
     args: ["eval", "part.alchemesh", "--dialect", "klingon"], status: 2, err: "unknown dialect 'klingon'",
   },
+  "every file can have the other name of its format": {
+    args: ["eval", "part.alchemesh", "--out", "a.stl", "--out", "b.vrml"],
+    out: "parts=1",
+  },
   "a preview that is too large is made smaller, and the answer says so": {
     args: ["eval", "part.alchemesh", "--size", "9999", "--out", "a.png"],
     err: /WARN: --size 9999 clamped to 2048 \(supported range 128\.\.=2048\)/,
@@ -174,6 +178,10 @@ const COMMANDS = {
 const LOAD_CUBE = toolCall("eval", { code: 'm = load("cube.obj")' });
 const TOO_MANY_FACES = /exceeds max face budget \(5\)/;
 const CALLS = {
+  "every file can have the other name of its format": {
+    input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.vrml"] })}`,
+    out: "exported 'b.vrml'",
+  },
   "a face limit": { args: ["--max-faces", "5"], input: LOAD_CUBE, out: TOO_MANY_FACES },
   "a face limit in the environment": { env: { ALCHEMESH_MAX_FACES: "5" }, input: LOAD_CUBE, out: TOO_MANY_FACES },
   "an option wins over the environment": {
