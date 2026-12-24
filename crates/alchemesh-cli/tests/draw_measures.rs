@@ -227,6 +227,19 @@ fn equal_holes_still_share_one_callout() {
 }
 
 #[test]
+fn a_drawing_counts_every_hole() {
+    for holes in [32, 36, 120] {
+        let script = format!(
+            "a = box({{210}}, {{70}}, {{4}}) | cut(cyl({{1}}, {{10}}, segs=16), at=[({{-100}} + {{10}}*(i % 20), {{-28}} + {{10}}*floor(i/20) + {{0.5}}*(i % 2), 0) for i in range({holes})])\n"
+        );
+
+        let svg = draw_svg(&in_unit(&script, "mm", 1.0), &["--callouts"]).expect("a drawing");
+
+        assert_eq!(hole_callouts(&svg), [format!("{holes} × Ø2")]);
+    }
+}
+
+#[test]
 fn a_fit_goes_to_the_hole_of_its_diameter_only() {
     let script = "a = box({90}, {60}, {10})
   | cut(cyl({5}, {20}) | move({-30}, 0, 0))
@@ -237,6 +250,41 @@ fn a_fit_goes_to_the_hole_of_its_diameter_only() {
     let svg = draw_svg(&in_unit(script, "m", 1000.0), &["--fit", "0.01=H7"]).expect("a drawing");
 
     assert_eq!(hole_callouts(&svg), ["Ø0.02", "Ø0.01005", "Ø0.01 H7"]);
+}
+
+#[test]
+fn a_hole_at_an_angle_to_every_view_has_a_callout() {
+    let script = "units(\"mm\")
+a = box(60, 60, 10) | cut(cyl(3, 40, at=(-15, 0, 0)))
+  | cut(cyl(2, 40, rot=(30, 0, 0), at=(15, 12, 0))) | cut(cyl(2, 40, rot=(30, 0, 0), at=(15, -12, 0)))
+";
+
+    let svg = draw_svg(script, &["--fit", "4=H7"]).expect("a drawing");
+
+    assert_eq!(hole_callouts(&svg), ["Ø6", "2 × Ø4 H7 oblique"]);
+}
+
+#[test]
+fn a_fit_without_a_hole_is_refused_with_the_diameters_that_exist() {
+    let plate = "units(\"mm\")
+a = box(90, 60, 10) | cut(cyl(1, 20), at=[(-30, 0, 0), (-20, 5, 0)]) | cut(cyl(2.5, 20))
+";
+    let ring = "units(\"mm\")
+a = box(90, 90, 10) | cut(cyl(3, 20), at=[(30, 0, 0), (0, 30, 0), (-30, 0, 0)])
+";
+    // The part, the fits, and what the message has to say.
+    let cases: [(&str, &[&str], &[&str]); 5] = [
+        (plate, &["--fit", "9=H7"], &["fit 9=H7", "Ø5, Ø2"]),
+        (plate, &["--fit", "5=H7", "--fit", "9=H7"], &["fit 9=H7", "Ø5, Ø2"]),
+        (plate, &["--fit", "5=H7", "--fit", "5=G6"], &["fit 5=G6", "Ø5", "H7"]),
+        (ring, &["--fit", "H7"], &["fit H7", "Ø6"]),
+        ("a = box(1, 1, 1)\n", &["--fit", "H7"], &["fit H7", "no holes"]),
+    ];
+    for (part, options, words) in cases {
+        let error = draw(part, options, "svg").expect_err("a fit that would be left out");
+
+        assert!(words.iter().all(|word| error.contains(word)), "{options:?}: {error}");
+    }
 }
 
 #[test]
@@ -260,7 +308,10 @@ fn text_box(tag: &str, text: &str) -> Option<[f64; 4]> {
     let (x, y) = (attribute(tag, "x")?, attribute(tag, "y")?);
     let size = attribute(tag, "font-size").unwrap_or(12.0);
     let width = 0.6 * size * text.chars().count() as f64;
-    let before = if tag.contains("text-anchor=\"middle\"") { 0.5 * width } else { 0.0 };
+    let before = [("middle", 0.5), ("end", 1.0)]
+        .iter()
+        .find(|(anchor, _)| tag.contains(&format!("text-anchor=\"{anchor}\"")))
+        .map_or(0.0, |(_, share)| share * width);
     // `rotate(-90 x y)` reads from the bottom to the top.
     Some(if tag.contains("rotate(-90 ") {
         [x - size, y + before - width, x, y + before]
@@ -323,4 +374,72 @@ fn the_pdf_turns_the_same_text_as_the_svg() {
     let page = String::from_utf8_lossy(&pdf);
     let turned = page.lines().filter(|l| l.contains(" 0 1 -1 0 ") && l.contains(" Tm (")).count();
     assert_eq!(turned, 3, "one height for each of the three views");
+}
+
+/// `holes` holes of different diameters, from 2 mm on, in rows of `per_row`, `step` mm apart.
+fn plate_with_diameters(holes: usize, per_row: usize, step: usize) -> String {
+    let rows = holes.div_ceil(per_row);
+    let (x0, y0) = ((per_row - 1) * step, (rows - 1) * step);
+    format!(
+        "units(\"mm\")\na = box({}, {}, 6) | cut([cyl(1 + 0.025*i, 20, segs=24, at=(-{x0}/2 + {step}*(i % {per_row}), -{y0}/2 + {step}*floor(i/{per_row}), 0)) for i in range({holes})])\n",
+        per_row * step, rows * step
+    )
+}
+
+#[test]
+fn every_diameter_has_a_place_on_the_page() {
+    // Up to 8 callouts, then a table, then a table that takes two sheets.
+    for (holes, per_row, step) in [(8, 10, 22), (9, 10, 22), (24, 24, 15), (60, 10, 22), (200, 20, 12)] {
+        let svg = draw_svg(&plate_with_diameters(holes, per_row, step), &["--callouts"]).expect("a drawing");
+
+        let mut written: Vec<f64> = hole_callouts(&svg).iter().flat_map(|text| numbers(text)).collect();
+        written.sort_by(f64::total_cmp);
+        let expected: Vec<f64> = (0..holes).map(|i| 2.0 + 0.05 * i as f64).collect();
+        let same = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
+        assert!(written.len() == holes && written.iter().zip(&expected).all(same), "{holes}: {written:?}");
+
+        let boxes: Vec<_> = texts(&svg)
+            .into_iter()
+            .map(|(tag, text)| (text, text_box(tag, text).expect("a text with a place")))
+            .collect();
+        for (i, &(text, [left, top, right, bottom])) in boxes.iter().enumerate() {
+            // Each sheet is 900 high, with a frame at 20 from its border.
+            let sheet = 900.0 * (bottom / 900.0).floor();
+            let inside = left > 20.0 && right < 1180.0 && top > sheet + 20.0 && bottom < sheet + 880.0;
+            assert!(inside, "{holes}: '{text}' at {left:.0},{top:.0} to {right:.0},{bottom:.0}");
+            let over = boxes[i + 1..].iter().find(|(_, [l, t, r, b])| left < *r && *l < right && top < *b && *t < bottom);
+            assert!(over.is_none(), "{holes}: '{text}' is written over {over:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hole_has_the_number_of_its_row_in_the_table() {
+    let (holes, per_row, step) = (60, 10, 22);
+
+    let svg = draw_svg(&plate_with_diameters(holes, per_row, step), &["--callouts"]).expect("a drawing");
+
+    let [outline, _] = lines(&svg);
+    let top_view: Vec<[f64; 2]> =
+        outline.iter().flat_map(|l| [[l[0], l[1]], [l[2], l[3]]]).filter(|p| p[0] < 600.0 && p[1] > 450.0).collect();
+    let left = top_view.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let right = top_view.iter().map(|p| p[0]).fold(0.0, f64::max);
+    let bottom = top_view.iter().map(|p| p[1]).fold(0.0, f64::max);
+    let mm = (right - left) / (per_row * step) as f64;
+    let placed: Vec<([f64; 2], &str)> = texts(&svg)
+        .into_iter()
+        .filter_map(|(tag, text)| Some(([attribute(tag, "x")?, attribute(tag, "y")?], text)))
+        .collect();
+    for i in 0..holes {
+        let half = 0.5 * step as f64;
+        let x = left + mm * (half + (step * (i % per_row)) as f64);
+        let y = bottom - mm * (half + (step * (i / per_row)) as f64);
+        let near = |p: [f64; 2]| (p[0] - x).hypot(p[1] - y) < mm * half;
+        let number = placed.iter().find(|(p, text)| near(*p) && text.parse::<u32>().is_ok()).expect("a number at the hole").1;
+        // The row of that number, on the second sheet.
+        let row = placed.iter().find(|(p, text)| p[1] > 900.0 && *text == number).expect("a row with the number").0;
+        let same_row = |p: [f64; 2]| p[1] == row[1] && p[0] > row[0] && p[0] < row[0] + 300.0;
+        let size = placed.iter().find(|(p, text)| same_row(*p) && text.contains('Ø')).expect("a diameter in the row").1;
+        assert!((numbers(size)[0] - (2.0 + 0.05 * i as f64)).abs() < 1e-6, "hole {i} has the number {number}, {size}");
+    }
 }

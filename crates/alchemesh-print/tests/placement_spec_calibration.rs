@@ -463,3 +463,21 @@ fn a_fit_value_that_cannot_be_read_is_refused() {
         assert!(text.contains(written), "{changes}: {text}");
     }
 }
+
+#[test]
+fn a_required_small_hole_is_found_among_many_wide_ones() {
+    let script = "units(\"mm\")
+part = box(200, 60, 6, z0=0) | cut(cyl(3, 20), at=[(-90 + 15*(i % 12), -20 + 15*floor(i/12), 0) for i in range(36)]) | cut(cyl(1.5, 20, at=(0, 25, 0)))
+";
+    let mut scene = Scene::new();
+    eval_script(&mut scene, Dialect::Pipe, script).expect("a drilled plate");
+    let spec = SpecContract::from_json_str(
+        r#"{"units": "mm", "bores": [{"id": "pin", "axis": "z", "center_mm": [0.0, 25.0], "pos_tol_mm": 0.05,
+            "diameter_mm": 3.0, "diameter_tol_mm": 0.05, "kind": "through", "required": true}]}"#,
+    )
+    .expect("valid spec");
+
+    let report = verify_spec_on_mesh(scene.get_part("part").expect("the part"), &spec, None);
+
+    assert!(report.passed, "{:?}", report.features);
+}

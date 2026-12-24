@@ -129,7 +129,9 @@ export interface AlchemeshMeshFeatures {
   surface_area: number;
   symmetry: [boolean, boolean, boolean];
   wall_thickness: AlchemeshWallThickness | null;
+  /** The 16 largest flat sides. `plane_count` is the total. */
   planes: AlchemeshPlanarRegion[];
+  plane_count: number;
   cylinders: AlchemeshCylindricalFeature[];
 }
 
