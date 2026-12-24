@@ -3,12 +3,12 @@
 //! - Non-linear deformers: `deform_simple` (bend, twist, taper), `deform_curve`, `deform_lattice`
 //!   with automatic edge pre-subdivision so coarse primitives deform smoothly!
 
+use alchemesh_geometry::fasthash::{map_with_capacity, FastMap};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::analytic::SurfaceRef;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
 use smallvec::{smallvec, SmallVec};
-use std::collections::HashMap;
 
 fn triangulate_for_deform(mesh: &PolyMesh, op_id: u32) -> PolyMesh {
     let mut cur = PolyMesh::new();
@@ -60,7 +60,7 @@ pub fn subdivide_for_deform(mesh: &PolyMesh, axis: char, steps: usize, op_id: u3
         next.smooth_angle_deg = cur.smooth_angle_deg;
         next.weighted_normals = cur.weighted_normals;
         next.pivot = cur.pivot;
-        let mut mid_cache: HashMap<(usize, usize), usize> = HashMap::with_capacity(cur.faces.len() * 2);
+        let mut mid_cache: FastMap<(usize, usize), usize> = map_with_capacity(cur.faces.len() * 2);
         let mut get_mid = |a: usize, b: usize, verts: &mut Vec<Vec3>| -> usize {
             let k = edge_key(a, b);
             *mid_cache.entry(k).or_insert_with(|| {
@@ -165,7 +165,7 @@ fn subdivide_triangulated_at_planes(
     out.weighted_normals = cur.weighted_normals;
     out.pivot = cur.pivot;
     // The cut points of an edge are consecutive vertices, in rising axis coordinate; keep the first.
-    let mut first_cut: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut first_cut: FastMap<(usize, usize), usize> = FastMap::default();
     let mut ring: Vec<(usize, f64)> = Vec::new();
     let mut bounds: Vec<f64> = Vec::new();
     let mut piece: Vec<usize> = Vec::new();

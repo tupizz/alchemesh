@@ -9,13 +9,13 @@
 //! 5. Connected-component BFS winding propagation & outward orientation
 //! 6. Newell-plane ear-clipping boundary hole filling
 
+use alchemesh_geometry::fasthash::{FastMap, FastSet};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::PolyMesh;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
-use std::collections::{HashMap, HashSet};
 
 /// Configuration for [`repair_mesh`].
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
     // Stage 1 & 2: Weld finite vertices via 3D spatial hash and sanitize/dedup faces.
     let mut new_verts: Vec<Vec3> = Vec::with_capacity(mesh.verts.len());
     let mut v_remap: Vec<Option<usize>> = vec![None; mesh.verts.len()];
-    let mut grid: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
+    let mut grid: FastMap<(i64, i64, i64), Vec<usize>> = FastMap::default();
 
     for (vi, &p) in mesh.verts.iter().enumerate() {
         if !p.x.is_finite() || !p.y.is_finite() || !p.z.is_finite() {
@@ -198,7 +198,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
     out.weighted_normals = mesh.weighted_normals;
 
     let area_eps = (diag * diag * 1e-14).max(1e-18);
-    let mut seen_faces: HashSet<SmallVec<[usize; 4]>> = HashSet::new();
+    let mut seen_faces: FastSet<SmallVec<[usize; 4]>> = FastSet::default();
 
     for f in &mesh.faces {
         let mut mapped: SmallVec<[usize; 4]> = SmallVec::with_capacity(f.verts.len());
@@ -239,7 +239,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
 
     // Stage 3: T-junction splitting on open boundary edges.
     let tj_tol = (tol * 4.0).max(diag * 1e-5);
-    let mut edge_counts: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut edge_counts: FastMap<(usize, usize), usize> = FastMap::default();
     for f in &out.faces {
         let n = f.verts.len();
         for i in 0..n {
@@ -309,7 +309,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
 
     // Stage 4: Prune excess faces on non-manifold edges (degree > 2), preferring to drop
     // smallest-area fin/interior faces while keeping the outer surface intact.
-    let mut edge_faces: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut edge_faces: FastMap<(usize, usize), Vec<usize>> = FastMap::default();
     for (fi, f) in out.faces.iter().enumerate() {
         let n = f.verts.len();
         for i in 0..n {
@@ -401,7 +401,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
 
     // Stage 6: Trace open boundary loops and fill with Newell-projected ear-clipping triangles.
     if opts.fill_holes && !out.faces.is_empty() {
-        let mut he_counts: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut he_counts: FastMap<(usize, usize), usize> = FastMap::default();
         for f in &out.faces {
             let n = f.verts.len();
             for i in 0..n {
@@ -410,9 +410,9 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
                 *he_counts.entry((u, v)).or_insert(0) += 1;
             }
         }
-        let mut blocked_edges: HashSet<(usize, usize)> = HashSet::new();
+        let mut blocked_edges: FastSet<(usize, usize)> = FastSet::default();
         {
-            let mut undir_cnt: HashMap<(usize, usize), usize> = HashMap::new();
+            let mut undir_cnt: FastMap<(usize, usize), usize> = FastMap::default();
             for (&(u, v), &cnt) in &he_counts {
                 *undir_cnt.entry(undir_edge(u, v)).or_insert(0) += cnt;
             }
@@ -424,7 +424,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
         }
         // Boundary half-edge `(u -> v)` exists without opposite `(v -> u)`.
         // Cap faces must traverse `(v -> u)` so every edge gets opposite half-edges!
-        let mut cap_next: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut cap_next: FastMap<usize, Vec<usize>> = FastMap::default();
         for (&(u, v), &cnt) in &he_counts {
             if cnt == 1 && !he_counts.contains_key(&(v, u)) {
                 cap_next.entry(v).or_default().push(u);
@@ -436,7 +436,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
             ways_out.sort_unstable();
         }
 
-        let mut used_he: HashSet<(usize, usize)> = HashSet::new();
+        let mut used_he: FastSet<(usize, usize)> = FastSet::default();
         let mut start_keys: Vec<usize> = cap_next.keys().copied().collect();
         start_keys.sort_unstable();
 
@@ -526,7 +526,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
 fn ear_clip_hole_3d(
     verts: &[Vec3],
     loop_vs: &[usize],
-    blocked_edges: &HashSet<(usize, usize)>,
+    blocked_edges: &FastSet<(usize, usize)>,
 ) -> Vec<[usize; 3]> {
     let n = loop_vs.len();
     if n < 3 {

@@ -2,6 +2,7 @@
 //! Includes: extrude, inset, bevel (exact circular/chamfer fillets + general polyhedral bevel),
 //! Catmull-Clark subdivision, shell/hollow, mirror, linear/radial/grid arrays, and relational placement.
 
+use alchemesh_geometry::fasthash::{map_with_capacity, set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::analytic::{AnalyticSurface, SurfaceRef};
 pub use crate::bevel_pro::{
@@ -27,7 +28,7 @@ use alchemesh_geometry::polygon2d::{
 };
 use alchemesh_geometry::selector::{EdgeSelector, FaceSelector};
 use smallvec::{smallvec, SmallVec};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 /// Extrude selected faces along their average normal (or explicit offset vector),
@@ -45,7 +46,7 @@ pub fn extrude_faces(
     if sorted_selected.is_empty() {
         return Err("extrude: face selector matched 0 faces".into());
     }
-    let selected: HashSet<usize> = sorted_selected.iter().copied().collect();
+    let selected: FastSet<usize> = sorted_selected.iter().copied().collect();
     let avg_normal = if let Some(d) = dir {
         d.normalized()
     } else {
@@ -80,8 +81,8 @@ pub fn extrude_faces(
 
     let mut out = mesh.clone();
     // Collect boundary directed edges of the selected region
-    let mut sel_dir_edges: HashSet<(usize, usize)> = HashSet::new();
-    let mut sel_verts: HashSet<usize> = HashSet::new();
+    let mut sel_dir_edges: FastSet<(usize, usize)> = FastSet::default();
+    let mut sel_verts: FastSet<usize> = FastSet::default();
     for &fi in &selected {
         let fv = &mesh.faces[fi].verts;
         let n = fv.len();
@@ -92,7 +93,7 @@ pub fn extrude_faces(
     }
 
     // Duplicate vertices belonging to the selected patch
-    let mut dup_map: HashMap<usize, usize> = HashMap::new();
+    let mut dup_map: FastMap<usize, usize> = FastMap::default();
     let mut sorted_verts: Vec<usize> = sel_verts.into_iter().collect();
     sorted_verts.sort_unstable();
     for v in sorted_verts {
@@ -102,7 +103,7 @@ pub fn extrude_faces(
 
     // Move selected faces onto duplicated vertices (preserving tags + adding "cap").
     // Iterate in sorted face-index order so newly allocated analytic surface IDs are deterministic.
-    let mut shifted_surfs: HashMap<u32, u32> = HashMap::new();
+    let mut shifted_surfs: FastMap<u32, u32> = FastMap::default();
     for &fi in &sorted_selected {
         for vi in &mut out.faces[fi].verts {
             *vi = dup_map[vi];
@@ -143,7 +144,7 @@ pub fn extrude_faces(
 /// Inward `extrude`: removes the prism swept by the selected faces along `offset`.
 fn extrude_inward_pocket(
     mesh: &PolyMesh,
-    selected: &HashSet<usize>,
+    selected: &FastSet<usize>,
     offset: Vec3,
     dist: f64,
     op_id: u32,
@@ -151,9 +152,9 @@ fn extrude_inward_pocket(
     let mut sel_sorted: Vec<usize> = selected.iter().copied().collect();
     sel_sorted.sort_unstable();
     let mut tool = PolyMesh::new();
-    let mut top: HashMap<usize, usize> = HashMap::new();
-    let mut bot: HashMap<usize, usize> = HashMap::new();
-    let mut dir_edges: HashSet<(usize, usize)> = HashSet::new();
+    let mut top: FastMap<usize, usize> = FastMap::default();
+    let mut bot: FastMap<usize, usize> = FastMap::default();
+    let mut dir_edges: FastSet<(usize, usize)> = FastSet::default();
     for &fi in &sel_sorted {
         let fv = &mesh.faces[fi].verts;
         let n = fv.len();
@@ -238,7 +239,7 @@ pub fn inset_faces(
     if !depth.is_finite() {
         return Err(format!("inset: depth must be finite (got {depth})"));
     }
-    let sel_set: HashSet<usize> = selected.iter().copied().collect();
+    let sel_set: FastSet<usize> = selected.iter().copied().collect();
     let mut out = PolyMesh::new();
     out.verts = mesh.verts.clone();
     out.materials = mesh.materials.clone();
@@ -268,14 +269,14 @@ pub fn inset_faces(
                 .push(fi);
         }
     }
-    let mut face_nrm: HashMap<usize, Vec3> = HashMap::with_capacity(selected.len());
-    let mut face_cen: HashMap<usize, Vec3> = HashMap::with_capacity(selected.len());
+    let mut face_nrm: FastMap<usize, Vec3> = map_with_capacity(selected.len());
+    let mut face_cen: FastMap<usize, Vec3> = map_with_capacity(selected.len());
     for &fi in &selected {
         face_nrm.insert(fi, mesh.face_normal(fi));
         face_cen.insert(fi, mesh.face_centroid(fi));
     }
 
-    let mut visited: HashSet<usize> = HashSet::with_capacity(selected.len());
+    let mut visited: FastSet<usize> = set_with_capacity(selected.len());
     let mut regions: Vec<Vec<usize>> = Vec::new();
     for &start in &selected {
         if !visited.insert(start) {
@@ -350,7 +351,7 @@ pub fn inset_individual_faces(
             "inset_individual_faces: depth must be finite (got {depth})"
         ));
     }
-    let sel_set: HashSet<usize> = selected.iter().copied().collect();
+    let sel_set: FastSet<usize> = selected.iter().copied().collect();
     let mut out = PolyMesh::new();
     out.verts = mesh.verts.clone();
     out.materials = mesh.materials.clone();
@@ -1400,7 +1401,7 @@ fn extract_z_prism_footprint(mesh: &PolyMesh) -> Option<ZPrismFootprint> {
         return None;
     }
 
-    let mut top_dir: HashSet<(usize, usize)> = HashSet::new();
+    let mut top_dir: FastSet<(usize, usize)> = FastSet::default();
     for &fi in &top_faces {
         let fv = &mesh.faces[fi].verts;
         let k = fv.len();
@@ -1413,7 +1414,7 @@ fn extract_z_prism_footprint(mesh: &PolyMesh) -> Option<ZPrismFootprint> {
         }
     }
 
-    let mut next_v: HashMap<usize, usize> = HashMap::new();
+    let mut next_v: FastMap<usize, usize> = FastMap::default();
     for &(u, v) in &top_dir {
         if !top_dir.contains(&(v, u)) && next_v.insert(u, v).is_some() {
             return None; // non-manifold boundary pinch on top cap
@@ -1425,7 +1426,7 @@ fn extract_z_prism_footprint(mesh: &PolyMesh) -> Option<ZPrismFootprint> {
 
     let mut starts: Vec<usize> = next_v.keys().copied().collect();
     starts.sort_unstable();
-    let mut visited: HashSet<usize> = HashSet::new();
+    let mut visited: FastSet<usize> = FastSet::default();
     let mut outer_ccw: Option<Vec<(f64, f64)>> = None;
     let mut holes_cw: Vec<Vec<(f64, f64)>> = Vec::new();
     let rel_eps = 1e-7;
@@ -1891,7 +1892,7 @@ fn extract_z_prism_rings(
     };
     rings.push(ring_to_xy_z(&cur_ring)?);
 
-    let top_set: HashSet<usize> = top_raw.iter().copied().collect();
+    let top_set: FastSet<usize> = top_raw.iter().copied().collect();
     for _step in 0..64 {
         if cur_ring.iter().all(|v| top_set.contains(v)) {
             break;
@@ -2592,8 +2593,8 @@ fn eval_conic_arc(p0: Vec3, p1: Vec3, ctrl: Vec3, weight: f64, t: f64) -> Vec3 {
 }
 
 struct FilletRails {
-    cache: HashMap<(usize, usize), (Vec<usize>, Vec3, f64)>,
-    linear_rails: HashSet<(usize, usize)>,
+    cache: FastMap<(usize, usize), (Vec<usize>, Vec3, f64)>,
+    linear_rails: FastSet<(usize, usize)>,
     segments: usize,
     op_id: u32,
 }
@@ -2782,7 +2783,7 @@ fn bevel_general_polyhedron(
     op_id: u32,
 ) -> Result<(PolyMesh, Option<f64>), String> {
     let segments = segments.clamp(1, 8);
-    let sel_set: HashSet<(usize, usize)> = selected_edges.iter().copied().collect();
+    let sel_set: FastSet<(usize, usize)> = selected_edges.iter().copied().collect();
     let mut out = PolyMesh::new();
     out.materials = mesh.materials.clone();
     out.surfaces = mesh.surfaces.clone();
@@ -2791,7 +2792,7 @@ fn bevel_general_polyhedron(
     out.pivot = mesh.pivot;
     out.render_meta = mesh.render_meta.clone();
 
-    let mut affected_verts: HashSet<usize> = HashSet::new();
+    let mut affected_verts: FastSet<usize> = FastSet::default();
     for &(u, v) in &sel_set {
         affected_verts.insert(u);
         affected_verts.insert(v);
@@ -2816,11 +2817,11 @@ fn bevel_general_polyhedron(
     // Track output vertex list for every (fi, orig_v) (1 vertex normally; 2 vertices on cap faces
     // meeting an isolated beveled edge endpoint), plus tentative displacement from orig_v
     // so we can perform a global triangle-flip safety clamp before finalizing coordinates.
-    let mut face_corner_map: HashMap<(usize, usize), SmallVec<[usize; 2]>> = HashMap::new();
+    let mut face_corner_map: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
     let mut out_orig_pos: Vec<Vec3> = Vec::new();
     let mut out_disp: Vec<Vec3> = Vec::new();
     let mut out_sec_nrm: Vec<Vec3> = Vec::new();
-    let mut linear_rails: HashSet<(usize, usize)> = HashSet::new();
+    let mut linear_rails: FastSet<(usize, usize)> = FastSet::default();
     let mut corner_polys: Vec<(SmallVec<[usize; 4]>, u16)> = Vec::new();
     let mut min_clamped_w: Option<f64> = None;
 
@@ -2846,7 +2847,7 @@ fn bevel_general_polyhedron(
         }
 
         // Walk the cyclic face fan around `vi` using half-edge pairing (next_v of F_k == prev_v of F_{k+1}).
-        let mut by_prev: HashMap<usize, (usize, usize)> = HashMap::with_capacity(inc.len());
+        let mut by_prev: FastMap<usize, (usize, usize)> = map_with_capacity(inc.len());
         let mut fan_valid = true;
         for &(fi, prev_v, next_v) in inc {
             if by_prev.insert(prev_v, (fi, next_v)).is_some() {
@@ -3195,7 +3196,7 @@ fn bevel_general_polyhedron(
     // from `lo` to `hi` along the G1 rational conic fillet arc (or straight line on flat-cap terminations),
     // guaranteeing watertight vertex sharing across adjacent bevel strips, flat caps, and corner patches.
     let mut rails = FilletRails {
-        cache: HashMap::new(),
+        cache: FastMap::default(),
         linear_rails,
         segments,
         op_id,
@@ -4086,7 +4087,7 @@ pub fn extract_mesh_imprint_segments(mesh: &PolyMesh) -> Result<Vec<Seg2D>, Stri
         ((x * 1e7).round() as i64, (y * 1e7).round() as i64)
     };
     let mut pts_2d: Vec<(f64, f64)> = Vec::new();
-    let mut pt_map: HashMap<(i64, i64), usize> = HashMap::new();
+    let mut pt_map: FastMap<(i64, i64), usize> = FastMap::default();
     let mut intern = |x: f64, y: f64| -> usize {
         let key = quant(x, y);
         if let Some(&idx) = pt_map.get(&key) {
@@ -4222,7 +4223,7 @@ pub fn imprint_curves_on_faces(
         return Err("imprint: face selector matched 0 faces".into());
     }
 
-    let target_set: HashSet<usize> = target_faces.iter().copied().collect();
+    let target_set: FastSet<usize> = target_faces.iter().copied().collect();
     let mut out = PolyMesh::new();
     out.verts = mesh.verts.clone();
     out.materials = mesh.materials.clone();
@@ -4235,7 +4236,7 @@ pub fn imprint_curves_on_faces(
 
     // Track boundary edges `(u, v)` split on any target face so adjacent untouched faces receive
     // the exact same intermediate collinear vertices (preserving 0 boundary / 0 T-junctions).
-    let mut edge_splits: HashMap<(usize, usize), Vec<(f64, usize)>> = HashMap::new();
+    let mut edge_splits: FastMap<(usize, usize), Vec<(f64, usize)>> = FastMap::default();
     let mut any_imprinted = false;
 
     for (fi, f) in mesh.faces.iter().enumerate() {
@@ -4343,7 +4344,7 @@ fn imprint_single_planar_face(
     op_id: u32,
     out_verts: &mut Vec<Vec3>,
     out_surfaces: &mut Vec<AnalyticSurface>,
-    edge_splits: &mut HashMap<(usize, usize), Vec<(f64, usize)>>,
+    edge_splits: &mut FastMap<(usize, usize), Vec<(f64, usize)>>,
 ) -> Result<Option<Vec<Face>>, String> {
     let f = &mesh.faces[fi];
     let k = f.verts.len();
@@ -4720,14 +4721,14 @@ fn imprint_single_planar_face(
     // address them. When an open polyline cleanly partitions the face into 2+ regions, keep each
     // region's tagging uniform so STEP emits one clean `ADVANCED_FACE` per split half.
     let inside_region_count = region_inside_face.iter().filter(|&&b| b).count();
-    let open_imprint_edge_set: HashSet<(u32, u32)> =
+    let open_imprint_edge_set: FastSet<(u32, u32)> =
         if closed_segs.is_empty() && inside_region_count <= 1 {
             imprint_edges
                 .iter()
                 .map(|&(a, b)| if a < b { (a, b) } else { (b, a) })
                 .collect()
         } else {
-            HashSet::new()
+            FastSet::default()
         };
 
     let mut out_faces: Vec<Face> = Vec::new();
@@ -5001,7 +5002,7 @@ pub fn grid_on_faces(
     for &fi in &selected {
         sel_flag[fi] = true;
     }
-    let mut edge_to_faces: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut edge_to_faces: FastMap<(usize, usize), Vec<usize>> = FastMap::default();
     for &fi in &selected {
         let fv = &mesh.faces[fi].verts;
         let k = fv.len();
@@ -5102,7 +5103,7 @@ pub fn grid_on_faces(
             (rel.dot(u_axis), rel.dot(v_axis))
         };
 
-        let mut dir_counts: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut dir_counts: FastMap<(usize, usize), usize> = FastMap::default();
         for &fi in cluster {
             let fv = &mesh.faces[fi].verts;
             let k = fv.len();
@@ -5131,7 +5132,7 @@ pub fn grid_on_faces(
             continue;
         }
 
-        let mut outgoing: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut outgoing: FastMap<usize, Vec<usize>> = FastMap::default();
         for (ei, &(u, _)) in boundary_edges.iter().enumerate() {
             outgoing.entry(u).or_default().push(ei);
         }
@@ -5305,7 +5306,7 @@ pub fn convex_hull_points(points: &[Vec3], op_id: u32) -> Result<PolyMesh, Strin
     // Deterministic spatial deduplication via quantized grid + exact check.
     let mut pts: Vec<Vec3> = Vec::with_capacity(points.len().min(65_536));
     let inv_q = 1.0 / (eps.max(1e-12));
-    let mut seen: HashMap<(i64, i64, i64), Vec<usize>> = HashMap::new();
+    let mut seen: FastMap<(i64, i64, i64), Vec<usize>> = FastMap::default();
     for &p in points {
         let key = (
             (p.x * inv_q).round() as i64,
@@ -5394,7 +5395,7 @@ pub fn convex_hull_points(points: &[Vec3], op_id: u32) -> Result<PolyMesh, Strin
     // 2. Incremental insertion with exact horizon-edge extraction.
     let plane_eps = 1e-8 * scale;
     let mut visible = Vec::new();
-    let mut edge_counts: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut edge_counts: FastMap<(usize, usize), usize> = FastMap::default();
     for (pi, &p) in pts.iter().enumerate() {
         if pi == i0 || pi == i1 || pi == i2 || pi == i3 {
             continue;
@@ -5446,7 +5447,7 @@ pub fn convex_hull_points(points: &[Vec3], op_id: u32) -> Result<PolyMesh, Strin
 
     // 3. Compact active vertices into a watertight PolyMesh.
     let mut mesh = PolyMesh::new();
-    let mut vmap: HashMap<usize, usize> = HashMap::new();
+    let mut vmap: FastMap<usize, usize> = FastMap::default();
     for &(tri, _, _) in &faces {
         let mut fv = smallvec::SmallVec::<[usize; 4]>::with_capacity(3);
         for &vi in &tri {

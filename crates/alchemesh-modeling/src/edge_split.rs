@@ -1,8 +1,8 @@
 //! Topology edge-fan splitting with vertex ancestry (#860).
 
+use alchemesh_geometry::fasthash::{set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
-use std::collections::{HashMap, HashSet};
 
 /// Result of [`split_edge_fans`]: an open mesh whose selected edges have been split by duplicating
 /// vertex fans, plus the original source vertex index for every output vertex.
@@ -79,8 +79,8 @@ pub fn split_edge_fans(mesh: &PolyMesh, edges: &[(usize, usize)]) -> Result<Edge
     let mut face_corner_base = Vec::with_capacity(mesh.faces.len());
     let mut total_corners = 0usize;
     type HalfEdge = (usize, usize, usize);
-    let mut half_edge: HashMap<(usize, usize), HalfEdge> = HashMap::new();
-    let mut undirected_pairs: HashMap<(usize, usize), (HalfEdge, HalfEdge)> = HashMap::new();
+    let mut half_edge: FastMap<(usize, usize), HalfEdge> = FastMap::default();
+    let mut undirected_pairs: FastMap<(usize, usize), (HalfEdge, HalfEdge)> = FastMap::default();
 
     for (fi, f) in mesh.faces.iter().enumerate() {
         let base = total_corners;
@@ -114,7 +114,7 @@ pub fn split_edge_fans(mesh: &PolyMesh, edges: &[(usize, usize)]) -> Result<Edge
         }
     }
 
-    let mut selected: HashSet<(usize, usize)> = HashSet::with_capacity(edges.len());
+    let mut selected: FastSet<(usize, usize)> = set_with_capacity(edges.len());
     for &(u, v) in edges {
         if u == v || u >= nv || v >= nv {
             return Err(format!(
@@ -167,7 +167,7 @@ pub fn split_edge_fans(mesh: &PolyMesh, edges: &[(usize, usize)]) -> Result<Edge
         }
     }
 
-    let mut root_to_vid: HashMap<usize, usize> = HashMap::new();
+    let mut root_to_vid: FastMap<usize, usize> = FastMap::default();
     let mut new_verts = mesh.verts.clone();
     let mut source_vertices: Vec<usize> = (0..nv).collect();
 

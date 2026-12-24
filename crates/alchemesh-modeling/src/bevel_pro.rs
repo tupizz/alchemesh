@@ -2,13 +2,14 @@
 //! edge and vertex bevels, per-strip/sector material inheritance, and UV-island-preserving
 //! chart sampling (`#833`, `#834`, `#837`).
 
+use alchemesh_geometry::fasthash::{map_with_capacity, set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::analytic::{AnalyticSurface, SurfaceRef};
 use alchemesh_geometry::boolean::{check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
 use smallvec::{smallvec, SmallVec};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::f64::consts::PI;
 
 /// Per-coordinate tolerance for deciding whether two corner UVs belong to the same island.
@@ -130,7 +131,7 @@ pub struct VertexCapCharts {
     verts: Vec<Vec3>,
     faces: Vec<FaceData>,
     charts: Vec<FaceChart>,
-    edge_faces: HashMap<(usize, usize), SmallVec<[usize; 2]>>,
+    edge_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>>,
     face_islands: Vec<usize>,
     has_uvs: bool,
     has_colors: bool,
@@ -156,7 +157,7 @@ impl VertexCapCharts {
 
         let mut faces = Vec::with_capacity(mesh.faces.len());
         let mut charts = Vec::with_capacity(mesh.faces.len());
-        let mut edge_faces: HashMap<(usize, usize), SmallVec<[usize; 2]>> = HashMap::new();
+        let mut edge_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
 
         for (fi, f) in mesh.faces.iter().enumerate() {
             if f.verts.len() < 3 {
@@ -576,9 +577,9 @@ impl VertexCapCharts {
     /// vertex-connected components of the selection.
     /// Rejects missing edges and duplicate (including reversed) edges.
     pub fn strip_layer_mask(&self, edges: &[(usize, usize)]) -> Result<StripLayerMask, String> {
-        let mut seen: HashSet<(usize, usize)> = HashSet::with_capacity(edges.len());
+        let mut seen: FastSet<(usize, usize)> = set_with_capacity(edges.len());
         let mut seams = Vec::with_capacity(edges.len());
-        let mut vert_edges: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut vert_edges: FastMap<usize, Vec<usize>> = FastMap::default();
 
         for (ei, &(u, v)) in edges.iter().enumerate() {
             if u == v {
@@ -634,7 +635,7 @@ impl VertexCapCharts {
     /// Rejects non-finite UVs, out-of-range faces/vertices, and conflicting `src_vert` origins
     /// sharing the same `out_vert`.
     pub fn merge_corner_uvs(&self, corners: &mut [BevelUvCorner]) -> Result<(), String> {
-        let mut by_out: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut by_out: FastMap<usize, Vec<usize>> = FastMap::default();
         for (idx, c) in corners.iter().enumerate() {
             if !c.uv[0].is_finite() || !c.uv[1].is_finite() {
                 return Err(format!("merge_corner_uvs: non-finite UV at index {idx}"));
@@ -720,7 +721,7 @@ impl VertexCapCharts {
         if segments == 0 {
             return Err("junction_samples: segments must be >= 1".into());
         }
-        let mut uniq = HashSet::with_capacity(spokes.len());
+        let mut uniq = set_with_capacity(spokes.len());
         for &w in spokes {
             if w == v || !uniq.insert(w) {
                 return Err("junction_samples: duplicate or self spoke".into());
@@ -1200,7 +1201,7 @@ fn vertex_face_fan(mesh: &PolyMesh, vi: usize) -> Result<Vec<(usize, usize, usiz
             "bevel: vertex {vi} has fewer than 3 incident faces"
         ));
     }
-    let mut by_prev: HashMap<usize, (usize, usize)> = HashMap::with_capacity(inc.len());
+    let mut by_prev: FastMap<usize, (usize, usize)> = map_with_capacity(inc.len());
     for &(fi, prev_v, next_v) in &inc {
         if by_prev.insert(prev_v, (fi, next_v)).is_some() {
             return Err(format!("bevel: non-manifold fan at vertex {vi}"));
@@ -1292,7 +1293,7 @@ pub fn bevel_edge_pairs_profiled(
     }
 
     let adj = mesh.build_adjacency();
-    let mut sel_set: HashSet<(usize, usize)> = HashSet::with_capacity(edges.len());
+    let mut sel_set: FastSet<(usize, usize)> = set_with_capacity(edges.len());
     let mut sel_order: Vec<(usize, usize)> = Vec::with_capacity(edges.len());
     for &(u, v) in edges {
         if u == v || u >= mesh.verts.len() || v >= mesh.verts.len() {
@@ -1348,12 +1349,12 @@ pub fn bevel_edge_pairs_profiled(
         }
     };
 
-    let mut edge_rate: HashMap<(usize, usize), f64> = HashMap::with_capacity(sel_set.len());
+    let mut edge_rate: FastMap<(usize, usize), f64> = map_with_capacity(sel_set.len());
     for &ek in &sel_set {
         edge_rate.insert(ek, edge_offset_per_unit(ek)?);
     }
 
-    let mut affected_verts: HashSet<usize> = HashSet::new();
+    let mut affected_verts: FastSet<usize> = FastSet::default();
     for &(u, v) in &sel_set {
         affected_verts.insert(u);
         affected_verts.insert(v);
@@ -1370,8 +1371,8 @@ pub fn bevel_edge_pairs_profiled(
     let mut corner_orig: Vec<Vec3> = Vec::new();
     let mut corner_rate: Vec<Vec3> = Vec::new();
     let mut corner_nrm: Vec<Vec3> = Vec::new();
-    let mut face_corner_map: HashMap<(usize, usize), SmallVec<[usize; 2]>> = HashMap::new();
-    let mut linear_rails: HashSet<(usize, usize)> = HashSet::new();
+    let mut face_corner_map: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
+    let mut linear_rails: FastSet<(usize, usize)> = FastSet::default();
     let mut junctions: Vec<JunctionSpec> = Vec::new();
     let mut cap_corner_polys: Vec<(SmallVec<[usize; 4]>, u16)> = Vec::new();
 
@@ -1699,11 +1700,11 @@ pub fn bevel_edge_pairs_profiled(
 
     // Shared superellipse cross-rail cache between pairs of offset corners.
     let profile_2d = sample_superellipse_2d(segments, shape);
-    let mut rail_cache: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut rail_cache: FastMap<(usize, usize), Vec<usize>> = FastMap::default();
     let get_rail = |u0: usize,
                     u1: usize,
                     verts: &mut Vec<Vec3>,
-                    cache: &mut HashMap<(usize, usize), Vec<usize>>|
+                    cache: &mut FastMap<(usize, usize), Vec<usize>>|
      -> Vec<usize> {
         if u0 == u1 || segments == 1 {
             return vec![u0, u1];
@@ -1998,7 +1999,7 @@ pub fn bevel_vertices_profile(
         return Err("bevel_vertices_profile: input mesh must be a closed valid solid".into());
     }
 
-    let mut sel_set: HashSet<usize> = HashSet::with_capacity(verts.len());
+    let mut sel_set: FastSet<usize> = set_with_capacity(verts.len());
     for &vi in verts {
         if vi >= mesh.verts.len() {
             return Err(format!("bevel_vertices_profile: vertex {vi} out of range"));
@@ -2027,7 +2028,7 @@ pub fn bevel_vertices_profile(
     }
 
     let mut vfans: Vec<VertFan> = Vec::with_capacity(verts.len());
-    let mut spoke_rate_map: HashMap<(usize, usize), f64> = HashMap::new();
+    let mut spoke_rate_map: FastMap<(usize, usize), f64> = FastMap::default();
 
     for &vi in verts {
         let raw_fan = vertex_face_fan(mesh, vi)?;
@@ -2097,7 +2098,7 @@ pub fn bevel_vertices_profile(
 
     // Two-ended edge contact rule across every edge touching at least one selected vertex.
     let mut contact: Option<f64> = None;
-    let mut seen_edges: HashSet<(usize, usize)> = HashSet::new();
+    let mut seen_edges: FastSet<(usize, usize)> = FastSet::default();
     for vf in &vfans {
         let u = vf.vi;
         for &(_, w, _) in &vf.sectors {
@@ -2159,7 +2160,7 @@ pub fn bevel_vertices_profile(
     let profile_2d = sample_superellipse_2d(segments, shape);
     // Maps `(orig_face, orig_vert)` -> ordered chain of output vertices replacing `orig_vert`
     // as the face traverses `prev_v -> orig_vert -> next_v`.
-    let mut face_vert_chain: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut face_vert_chain: FastMap<(usize, usize), Vec<usize>> = FastMap::default();
     // Per selected vertex: `rails[k]` is the `(segments + 1)` boundary vertex chain across sector `k`
     // from spoke `k` (`w_start`) to spoke `k+1` (`w_end`).
     let mut patch_rails: Vec<Vec<Vec<usize>>> = Vec::with_capacity(vfans.len());
@@ -2437,7 +2438,7 @@ fn emit_adj_grid_patch(
 
     // Build exact neighbor adjacency among grid vertices and run discrete harmonic relaxation
     // (fixed boundary rails) so every interior vertex sits smoothly inside the superellipse cap.
-    let mut nbrs: HashMap<usize, SmallVec<[usize; 6]>> = HashMap::with_capacity(interior_ids.len());
+    let mut nbrs: FastMap<usize, SmallVec<[usize; 6]>> = map_with_capacity(interior_ids.len());
     let mut add_grid_edge = |a: usize, b: usize| {
         if a == b {
             return;

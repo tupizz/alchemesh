@@ -1,9 +1,9 @@
 //! Directed quad-ring loop cuts with face ancestry and per-corner attribute interpolation (#868).
 
+use alchemesh_geometry::fasthash::{set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
 use smallvec::SmallVec;
-use std::collections::{HashMap, HashSet};
 
 /// Result of [`cut_quad_ring`]: subdivided mesh, per-output-face source face index, and newly
 /// inserted cross edges in loop order.
@@ -116,7 +116,7 @@ pub fn cut_quad_ring(
     }
 
     // Build directed half-edge -> (face_idx, corner_idx).
-    let mut he_map: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    let mut he_map: FastMap<(usize, usize), (usize, usize)> = FastMap::default();
     for (fi, f) in mesh.faces.iter().enumerate() {
         let n = f.verts.len();
         for ci in 0..n {
@@ -145,8 +145,8 @@ pub fn cut_quad_ring(
     // The next quad across edge `(c, d)` contains the opposite half-edge `(d, c)`!
     let mut ring_edges: Vec<[usize; 2]> = Vec::new();
     let mut ring_quads: Vec<(usize, usize)> = Vec::new(); // (face_idx, corner_of_a)
-    let mut visited_edges: HashSet<(usize, usize)> = HashSet::new();
-    let mut visited_faces: HashSet<usize> = HashSet::new();
+    let mut visited_edges: FastSet<(usize, usize)> = FastSet::default();
+    let mut visited_faces: FastSet<usize> = FastSet::default();
 
     let mut cur_a = seed_a;
     let mut cur_b = seed_b;
@@ -182,7 +182,7 @@ pub fn cut_quad_ring(
     }
 
     // Reject repeated endpoints across ring edges.
-    let mut used_verts: HashSet<usize> = HashSet::with_capacity(ring_edges.len() * 2);
+    let mut used_verts: FastSet<usize> = set_with_capacity(ring_edges.len() * 2);
     for &[a, b] in &ring_edges {
         if !used_verts.insert(a) || !used_verts.insert(b) {
             return Err("cut_quad_ring: ring edges share a repeated endpoint".into());
@@ -231,7 +231,7 @@ pub fn cut_quad_ring(
         edge_samples.push(vids);
     }
 
-    let ring_face_pos: HashMap<usize, usize> = ring_quads
+    let ring_face_pos: FastMap<usize, usize> = ring_quads
         .iter()
         .enumerate()
         .map(|(pos, &(fi, _))| (fi, pos))

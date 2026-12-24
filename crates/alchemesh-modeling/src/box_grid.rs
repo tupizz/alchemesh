@@ -1,9 +1,9 @@
 //! Axis-aligned box topology helpers: solid edge frames (#889) and sharp box quad grids (#856).
 
+use alchemesh_geometry::fasthash::FastMap;
 use alchemesh_geometry::math::{Aabb, Vec3};
 use alchemesh_geometry::mesh::PolyMesh;
 use smallvec::SmallVec;
-use std::collections::HashMap;
 
 /// Closed solid frame along the 12 edges of an axis-aligned box with per-quad source panel index.
 #[derive(Debug, Clone)]
@@ -308,9 +308,9 @@ pub fn sharp_box_grid(
 
     let mut out = PolyMesh::new();
     out.materials = mesh.materials.clone();
-    let mut vid_map: HashMap<(usize, usize, usize), usize> = HashMap::new();
+    let mut vid_map: FastMap<(usize, usize, usize), usize> = FastMap::default();
     let get_vid = |out: &mut PolyMesh,
-                   vid_map: &mut HashMap<(usize, usize, usize), usize>,
+                   vid_map: &mut FastMap<(usize, usize, usize), usize>,
                    ix: usize,
                    iy: usize,
                    iz: usize|

@@ -1,10 +1,10 @@
 //! Ordered edge-loop bridging with explicit twist and neighbor corner UVs/colors (#869).
 
+use alchemesh_geometry::fasthash::{set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::boolean::{check_self_intersections, OverlapCheck};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::mesh::{DirectedFaceIndex, PolyMesh};
 use smallvec::SmallVec;
-use std::collections::{HashMap, HashSet};
 
 /// Result of [`bridge_loops`]: bridged watertight mesh and rail edges `[a_i, b_j]` connecting
 /// corresponding vertices of the two loops.
@@ -40,7 +40,7 @@ pub fn bridge_loops(
         ));
     }
     let nv = mesh.verts.len();
-    let mut seen: HashSet<usize> = HashSet::with_capacity(n * 2);
+    let mut seen: FastSet<usize> = set_with_capacity(n * 2);
     for &v in loop_a.iter().chain(loop_b.iter()) {
         if v >= nv {
             return Err(format!(
@@ -75,7 +75,7 @@ pub fn bridge_loops(
     }
 
     // Build half-edge lookup over retained faces (excluding the two removed caps, if present).
-    let mut retained_he: HashMap<(usize, usize), (usize, usize, usize)> = HashMap::new();
+    let mut retained_he: FastMap<(usize, usize), (usize, usize, usize)> = FastMap::default();
     for (fi, f) in mesh.faces.iter().enumerate() {
         if Some(fi) == cap_a || Some(fi) == cap_b {
             continue;

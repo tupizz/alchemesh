@@ -4,6 +4,7 @@
 //! Zero external crates; populates `Face::uvs` directly for non-overlapping `[0, 1]^2`
 //! game-engine / baking-ready `TEXCOORD_0` export in glTF 2.0.
 
+use alchemesh_geometry::fasthash::{map_with_capacity, set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::analytic::{ortho_ref_dir, AnalyticSurface};
 use alchemesh_geometry::math::Vec3;
@@ -14,7 +15,7 @@ use crate::uv_policy::{
 };
 use serde::Serialize;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UvStats {
@@ -96,8 +97,8 @@ struct Chart {
 
 /// Split a face list into face-edge-connected components so no UV chart ever has disconnected islands.
 fn split_connected_components(faces: &[usize], face_nbrs: &[Vec<usize>]) -> Vec<Vec<usize>> {
-    let set: HashSet<usize> = faces.iter().copied().collect();
-    let mut seen: HashSet<usize> = HashSet::with_capacity(faces.len());
+    let set: FastSet<usize> = faces.iter().copied().collect();
+    let mut seen: FastSet<usize> = set_with_capacity(faces.len());
     let mut comps = Vec::new();
     let mut q = VecDeque::new();
     for &start in faces {
@@ -302,7 +303,7 @@ fn segment_charts(
 }
 
 fn has_chart_boundary(mesh: &PolyMesh, faces: &[usize]) -> bool {
-    let mut ec: HashMap<(usize, usize), usize> = HashMap::with_capacity(faces.len() * 3);
+    let mut ec: FastMap<(usize, usize), usize> = map_with_capacity(faces.len() * 3);
     for &fi in faces {
         let vs = &mesh.faces[fi].verts;
         let k = vs.len();
@@ -368,7 +369,7 @@ fn count_bad_uv_tris(
 /// Project a single chart via planar orthonormal basis (exact 0-distortion for flat charts)
 /// OR Least Squares Conformal Maps (LSCM) via pure-Rust sparse Conjugate Gradient for curved charts!
 fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
-    let mut g2l: HashMap<usize, usize> = HashMap::new();
+    let mut g2l: FastMap<usize, usize> = FastMap::default();
     let mut local_to_global: Vec<usize> = Vec::new();
     let mut face_local_verts: Vec<Vec<usize>> = Vec::with_capacity(faces.len());
     let mut area_3d = 0.0f64;
@@ -428,13 +429,13 @@ fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
         }
 
         // Find boundary vertices of this chart and pin the 2 farthest apart (classic LSCM pinning!)
-        let mut ec: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut ec: FastMap<(usize, usize), usize> = FastMap::default();
         for t in &tris {
             for &(a, b) in &[(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
                 *ec.entry(edge_key(a, b)).or_insert(0) += 1;
             }
         }
-        let mut bverts: HashSet<usize> = HashSet::new();
+        let mut bverts: FastSet<usize> = FastSet::default();
         for (&(a, b), &c) in &ec {
             if c == 1 {
                 bverts.insert(a);
@@ -848,7 +849,7 @@ fn slice_existing_chart_uvs(mesh: &PolyMesh, parent: &Chart, sub_faces: &[usize]
     if sub_faces.is_empty() {
         return None;
     }
-    let mut parent_slot: HashMap<usize, usize> = HashMap::with_capacity(parent.faces.len() * 2);
+    let mut parent_slot: FastMap<usize, usize> = map_with_capacity(parent.faces.len() * 2);
     for (idx, &fi) in parent.faces.iter().enumerate() {
         parent_slot.insert(fi, idx);
     }
@@ -3346,8 +3347,8 @@ pub fn indexed_islands(
 
     // Map directed half-edge (a, b) -> (face_idx, uv_a, uv_b, cut_flag).
     type IslandHalfEdge = (usize, [f32; 2], [f32; 2], bool);
-    let mut half_edges: HashMap<(usize, usize), IslandHalfEdge> =
-        HashMap::with_capacity(total_corners);
+    let mut half_edges: FastMap<(usize, usize), IslandHalfEdge> =
+        map_with_capacity(total_corners);
     let mut corner_offset = 0usize;
     for (fi, f) in mesh.faces.iter().enumerate() {
         let n = f.verts.len();

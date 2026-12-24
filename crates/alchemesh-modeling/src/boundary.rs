@@ -1,6 +1,7 @@
 //! Read-only boundary and relative winding analysis for indexed polygon loops (#900).
 
-use std::collections::{HashMap, VecDeque};
+use alchemesh_geometry::fasthash::FastMap;
+use std::collections::VecDeque;
 
 /// One edge-connected polygon component produced by [`winding_plan`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +44,7 @@ pub(crate) fn compute_best_effort_winding(loops: &[&[usize]]) -> WindingPlan {
 
 fn build_winding_plan(loops: &[&[usize]], strict: bool) -> Result<WindingPlan, String> {
     let nf = loops.len();
-    let mut adj_edges: HashMap<(usize, usize), Vec<(usize, bool)>> = HashMap::new();
+    let mut adj_edges: FastMap<(usize, usize), Vec<(usize, bool)>> = FastMap::default();
 
     for (fi, &verts) in loops.iter().enumerate() {
         let n = verts.len();
@@ -135,7 +136,7 @@ fn build_winding_plan(loops: &[&[usize]], strict: bool) -> Result<WindingPlan, S
             }
         }
 
-        let mut comp_edges: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut comp_edges: FastMap<(usize, usize), usize> = FastMap::default();
         for &fi in &comp_faces {
             let verts = loops[fi];
             let n = verts.len();

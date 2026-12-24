@@ -4,11 +4,12 @@
 //! All primitives return clean counter-clockwise (CCW) closed 2D loops `Vec<(f64, f64)>`
 //! directly usable in `extrude2d`, `sweep`, `loft`, and `revolve`.
 
+use alchemesh_geometry::fasthash::FastMap;
 use alchemesh_geometry::sorting::SharedSort as _;
 use crate::curves::make_extrude_2d_with_holes;
 use alchemesh_geometry::mesh::PolyMesh;
 use crate::primitives::make_extrude_2d;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 /// 2D point `(x, y)`.
@@ -735,7 +736,7 @@ fn extract_arrangement_loops(raw_segs: &[(Pt2, Pt2)], classify: &dyn Fn(Pt2) -> 
 
     // 2. Build welded vertex pool and deduplicated undirected atomic segments.
     let mut verts: Vec<Pt2> = Vec::new();
-    let mut vmap: HashMap<(i64, i64), usize> = HashMap::new();
+    let mut vmap: FastMap<(i64, i64), usize> = FastMap::default();
     let mut get_vert = |p: Pt2| -> usize {
         let qx = (p.0 * inv_weld).round() as i64;
         let qy = (p.1 * inv_weld).round() as i64;
@@ -806,7 +807,7 @@ fn extract_arrangement_loops(raw_segs: &[(Pt2, Pt2)], classify: &dyn Fn(Pt2) -> 
 
     // 4. Trace closed boundary cycles using angularly ordered outgoing adjacency
     //    (choosing sharpest right turn at shared vertices so touching loops split cleanly).
-    let mut outgoing: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut outgoing: FastMap<usize, Vec<usize>> = FastMap::default();
     for (ei, &(u, _)) in dir_edges.iter().enumerate() {
         outgoing.entry(u).or_default().push(ei);
     }
