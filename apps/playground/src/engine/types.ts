@@ -18,6 +18,12 @@ export interface Material {
   doubleSided: boolean;
 }
 
+/** An image for a model to look at. */
+export interface Picture {
+  type: "image/webp" | "image/jpeg" | "image/png";
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
 export interface Geometry {
   /** Two geometries with the same content have the same id. */
   id: string;
@@ -83,7 +89,7 @@ export type Request =
 export interface Replies {
   run: RunResult;
   reference: string;
-  look: Uint8Array<ArrayBuffer>;
+  look: Picture;
   check: string;
   export: Uint8Array<ArrayBuffer>;
 }

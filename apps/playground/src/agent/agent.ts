@@ -1,6 +1,6 @@
 /** The conversation with Claude: requests, tools and cost. It knows nothing about the page. */
 import type Anthropic from "@anthropic-ai/sdk";
-import type { View } from "../engine/types.ts";
+import type { Picture, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId } from "./models.ts";
 import { systemPrompt, userMessage } from "./prompt.ts";
@@ -20,7 +20,7 @@ export interface Workspace {
   edit: (oldText: string, newText: string) => Promise<{ ok: boolean; report: string }>;
   /** The text stopped before its end. */
   interrupted: () => void;
-  look: (view: View) => Promise<Uint8Array<ArrayBuffer>>;
+  look: (view: View) => Promise<Picture>;
   check: (part: string) => Promise<string>;
 }
 
@@ -28,7 +28,7 @@ export type AgentEvent =
   | { kind: "text"; delta: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool"; id: string; name: ToolName; input: unknown }
-  | { kind: "result"; id: string; ok: boolean; image?: Uint8Array<ArrayBuffer> }
+  | { kind: "result"; id: string; ok: boolean; image?: Picture }
   | { kind: "cost"; dollars: number };
 
 export class AgentError extends Error {
@@ -139,7 +139,7 @@ export class Agent {
   }
 
   async #use(block: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam> {
-    const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Uint8Array<ArrayBuffer>) => {
+    const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Picture) => {
       this.#emit({ kind: "result", id: block.id, ok, image });
       return { type: "tool_result" as const, tool_use_id: block.id, content, is_error: !ok };
     };
@@ -163,7 +163,7 @@ export class Agent {
         }
         case "look": {
           const image = await this.#workspace.look((parsed.data as ToolInput<"look">).view);
-          const source = { type: "base64" as const, media_type: "image/png" as const, data: base64(image) };
+          const source = { type: "base64" as const, media_type: image.type, data: base64(image.bytes) };
           return answer([{ type: "image", source }], true, image);
         }
         case "check":

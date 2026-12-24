@@ -344,7 +344,7 @@ export class Studio {
         break;
       }
       case "result": {
-        const image = event.image ? URL.createObjectURL(new Blob([event.image], { type: "image/png" })) : null;
+        const image = event.image ? URL.createObjectURL(new Blob([event.image.bytes], { type: event.image.type })) : null;
         this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image } : entry)) });
         break;
       }

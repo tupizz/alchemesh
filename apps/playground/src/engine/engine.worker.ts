@@ -1,17 +1,18 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import type { Replies, Reply, Request } from "./types.ts";
 
 const session = loadAlchemesh().then((engine) => new Session(engine as never));
 
-function answer(on: Session, request: Request): Replies[keyof Replies] {
+async function answer(on: Session, request: Request): Promise<Replies[keyof Replies]> {
   switch (request.kind) {
     case "run":
       return on.run(request.script);
     case "reference":
       return on.reference();
     case "look":
-      return on.look(request.view, request.size);
+      return lighten(on.look(request.view, request.size));
     case "check":
       return on.check(request.part);
     case "export":
@@ -21,7 +22,9 @@ function answer(on: Session, request: Request): Replies[keyof Replies] {
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value === "string" || !value.ok) return [];
+  if (typeof value === "string") return [];
+  if ("bytes" in value) return [value.bytes.buffer];
+  if (!value.ok) return [];
   return value.geometries.flatMap((geometry) =>
     [geometry.positions, geometry.normals, geometry.indices, geometry.colors].flatMap((array) => (array ? [array.buffer] : [])),
   );
@@ -30,7 +33,7 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
 self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request }>) => {
   let reply: Reply;
   try {
-    const value = answer(await session, data.request);
+    const value = await answer(await session, data.request);
     self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
     return;
   } catch (error) {
