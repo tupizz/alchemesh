@@ -3294,9 +3294,52 @@ impl<'a> Parser<'a> {
 
         let mut out = Vec::new();
         let eval_res = eval_clauses(self, &clauses, 0, body_start, for_pos, &ctx, &mut out);
+        if eval_res.is_ok() && out.is_empty() {
+            self.check_unevaluated_body(body_start, for_pos)?;
+        }
         self.pos = after_bracket;
         eval_res?;
         Ok(Val::List(out))
+    }
+
+    /// Parsing and evaluating are one step here, so the body of a comprehension over an empty
+    /// list is never parsed. Refuse the mistakes that can be seen without a loop value: a token
+    /// after the end of the expression, two values with no operator between them, and an
+    /// expression that stops at an operator.
+    fn check_unevaluated_body(&mut self, start: usize, for_pos: usize) -> Result<(), String> {
+        let is_name = |t: &Tok| {
+            matches!(t, Tok::Ident(s) if !matches!(s.as_str(), "if" | "else" | "and" | "or" | "not" | "for" | "in"))
+        };
+        let ends_value = |t: &Tok| {
+            is_name(t) || matches!(t, Tok::Num(_) | Tok::Str(_) | Tok::RParen | Tok::RBracket)
+        };
+        let starts_value = |t: &Tok| is_name(t) || matches!(t, Tok::Num(_) | Tok::Str(_));
+        self.pos = start;
+        while let Some((_, else_pos)) = self.find_ternary_if_else() {
+            self.pos = else_pos + 1;
+        }
+        self.skip_expr_tokens();
+        let body = &self.toks[start..for_pos];
+        let after_value = body.windows(2).position(|w| {
+            let call_on_value = matches!(w[1].0, Tok::LParen) && !matches!(w[0].0, Tok::Ident(_));
+            ends_value(&w[0].0) && (starts_value(&w[1].0) || call_on_value)
+        });
+        let stray = after_value.map_or(self.pos, |i| self.pos.min(start + i + 1));
+        if stray < for_pos {
+            let (tok, line) = &self.toks[stray];
+            return Err(format!(
+                "line {line}: unexpected {} before 'for' in list comprehension",
+                tok.describe()
+            ));
+        }
+        let (last, line) = &self.toks[for_pos - 1];
+        if !ends_value(last) {
+            return Err(format!(
+                "line {line}: expected a value after {} in list comprehension",
+                last.describe()
+            ));
+        }
+        Ok(())
     }
 
     /// Loop targets after `for`: `x`, `x, z`, `(x, z)`, `(x, z,)` or `(x,)`.

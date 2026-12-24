@@ -246,10 +246,45 @@ fn statement_level_for_gives_actionable_comprehension_error() {
     let s_var = run("for = box(1, 1, 1)\nres = for | move(1, 0, 0)").expect("valid test scene");
     assert!((s_var.get_part("res").expect("res part").aabb().min.x - 0.5).abs() < 1e-6);
 
-    // Colons outside statement-level `for` headers still fail tokenization cleanly.
+    // A colon anywhere else is refused as well.
     assert!(err("def f() = 1:2").contains("unexpected character ':'"));
-    assert!(err("xs = [1:2 for x in []]").contains("unexpected character ':'"));
-    assert!(err("for x in [1:2]:\n    a = box(1, 1, 1)").contains("unexpected character ':'"));
+}
+
+#[test]
+fn a_comprehension_body_with_a_syntax_error_fails_even_when_the_list_is_empty() {
+    for body in ["1:2", "1 2", "2 (3)", "box(1, 1, 1) x", "[1, 2] 3", "x +"] {
+        for list in ["[1]", "[]", "range(0)"] {
+            let script = format!("a = 1\nxs = [{body} for x in {list}]");
+            assert!(err(&script).contains("line 2"), "{script}");
+        }
+        let nested = format!("a = 1\nxs = [{body} for x in [1, 2] for y in []]");
+        assert!(err(&nested).contains("line 2"), "{nested}");
+    }
+    assert_eq!(err("xs = [1:2 for x in []]"), err("xs = [1:2 for x in [1]]"));
+}
+
+#[test]
+fn a_valid_comprehension_body_over_an_empty_list_gives_an_empty_list() {
+    for body in [
+        "x",
+        "-x ** 2",
+        "not x",
+        "x if x > 0 else -x",
+        "1 if x > 2 else 2 if x > 1 else 3",
+        "x > 1 and x < 3 or x == 7",
+        "(x, 0, 1)",
+        "[x, 2][0]",
+        "[1, 2, 3][0:2]",
+        "[y * x for y in [1, 2] for z in range(2)]",
+        "\"a\" + x",
+        "box(x, 1, h=1) | move(x, 0, 0) | cut(cyl(0.1, 3))",
+        "box(1, 1, 1) | vcolor(fn=(p, n) -> p)",
+        "x // 2 % 3",
+    ] {
+        let script = format!("v = len([{body} for x in []])");
+        let scene = run(&script).unwrap_or_else(|e| panic!("{script}: {e}"));
+        assert_eq!(scene.get_scalar("v"), Some(0.0), "{script}");
+    }
 }
 
 #[test]
