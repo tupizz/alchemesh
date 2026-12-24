@@ -1,8 +1,8 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
-import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -67,6 +67,33 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
   ],
 });
 
+const HANG = 4;
+const hang = (view: EditorView): DecorationSet => {
+  const lines = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    for (let at = from; at <= to; ) {
+      const line = view.state.doc.lineAt(at);
+      const indent = line.text.search(/\S|$/);
+      lines.add(line.from, line.from, Decoration.line({ attributes: { style: `--hang:${indent + HANG}ch` } }));
+      at = line.to + 1;
+    }
+  }
+  return lines.finish();
+};
+/** Tells each line how far its second row goes in. */
+const hangingLines = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = hang(view);
+    }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged) this.decorations = hang(update.view);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
 /** Changes with the same number undo together. */
 const turn = Annotation.define<number>();
 /** Text of a gesture that did not end yet. It is not a step to undo. */
@@ -94,6 +121,8 @@ export class ScriptDocument {
         doc: script,
         extensions: [
           lineNumbers(),
+          EditorView.lineWrapping,
+          hangingLines,
           highlightActiveLine(),
           highlightActiveLineGutter(),
           drawSelection(),
@@ -164,8 +193,7 @@ export class ScriptDocument {
     this.view.dispatch({
       changes: { from, to: old.length - end, insert },
       annotations,
-      // Asking for the start of the line at the right edge scrolls all the way to the left.
-      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48, x: "end" }) : [],
+      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48 }) : [],
     });
   }
 

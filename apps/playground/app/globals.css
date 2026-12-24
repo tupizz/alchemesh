@@ -367,8 +367,10 @@ h2 {
   caret-color: #fff;
 }
 
+/* A line that is too long goes on under its own text, past its indent. */
 .cm-editor .cm-line {
-  padding: 0 16px 0 8px;
+  padding: 0 12px 0 calc(8px + var(--hang, 0ch));
+  text-indent: calc(-1 * var(--hang, 0ch));
 }
 
 .cm-editor .cm-gutters {
