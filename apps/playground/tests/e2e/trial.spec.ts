@@ -7,6 +7,7 @@ let people = 0;
 // A server with the trial on, where a person has three requests a day. Each test is another person.
 test.use({
   baseURL: `http://localhost:${TRIAL_PORT}`,
+  timezoneId: "America/Sao_Paulo",
   extraHTTPHeaders: async ({}, use, info) => use({ "x-real-ip": `198.51.${info.workerIndex % 256}.${++people % 256}` }),
 });
 
@@ -27,7 +28,7 @@ test("when the free messages end, the message waits for a connection and then go
 
   // The third request of the day writes the script, and there is no fourth to hear about it.
   await playground.ask("Another stool");
-  await expect(playground.conversation.getByRole("alert")).toContainText("The free messages of today are used up.");
+  await expect(playground.conversation.getByRole("alert")).toContainText(/You used your free messages for today\. They come back (tomorrow )?at 0?9:00\sPM\./);
   await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
   await playground.giveKey();
   await expect(playground.conversation).toContainText("Four legs now.");

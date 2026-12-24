@@ -76,12 +76,16 @@ test("other sites are refused before anything is counted", async () => {
   assert.equal(store.commands.length, 0);
 });
 
+/** The counters start again at midnight in UTC. */
+const secondsToday = () => 86_400 - (Date.now() / 1000) % 86_400;
+
 test("a person has 40 requests a day, and another person still has theirs", async () => {
   const { services, asked } = world();
   for (let i = 0; i < 40; i++) assert.equal((await talk(services)).status, 200);
   const refused = await trial(ask(), ON, services);
   assert.equal(refused.status, 429);
-  assert.equal(await typeOf(refused), "trial_day_used_up");
+  assert.equal(await typeOf(refused), "trial_person_used_up");
+  assert.ok(Math.abs(Number(refused.headers.get("retry-after")) - secondsToday()) <= 2);
   assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
   assert.equal(asked.length, 41);
 });
@@ -111,6 +115,7 @@ test("the day has 300 requests for everyone together", async () => {
   for (let i = 0; i < 300; i++) assert.equal((await talk(services, ON, `198.51.${i >> 8}.${i % 256}`)).status, 200);
   const refused = await trial(ask("192.0.2.1"), ON, services);
   assert.equal(await typeOf(refused), "trial_day_used_up");
+  assert.ok(Math.abs(Number(refused.headers.get("retry-after")) - secondsToday()) <= 2);
   assert.equal(asked.length, 300);
 });
 

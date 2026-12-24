@@ -1,0 +1,233 @@
+/**
+ * Everything that a person can do with a click or a key, in one table. The buttons, the keys, the
+ * tips and the search read it, so a new action is one entry here.
+ */
+import type { Format } from "../engine/types.ts";
+import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
+
+export interface Command {
+  name: string;
+  /** Other words that people look for it with. */
+  words: string;
+  /** What it does, when the name does not say it. */
+  about?: string;
+  /** "Mod" is Command on a Mac and Control elsewhere. */
+  keys?: string;
+  /** Its key also works while the person writes. */
+  everywhere?: true;
+  /** Holding its key does it again. */
+  repeats?: true;
+  /** False where it means nothing, so that nobody sees it. */
+  offered?: (state: State) => boolean;
+  /** Why it cannot be done now. */
+  blocked?: (state: State) => string | null;
+  /** A promise tells whether it worked, and the button shows that. */
+  run: (studio: Studio) => void | Promise<boolean>;
+  /** What the key does, when that is not the same as a click. */
+  press?: (studio: Studio) => void;
+}
+
+const BUILDING = "The model is building";
+const building = ({ busy }: State) => (busy ? BUILDING : null);
+
+function untouchable({ room, busy, selected, fields }: State): string | null {
+  if (room && !room.canEdit) return "You can only look at this scene";
+  if (busy) return BUILDING;
+  if (!selected) return "Select a part first";
+  return fields ? null : "No line of the script makes only this part";
+}
+
+const tool = (id: Tool, name: string, keys: string, words: string): Command => ({
+  name,
+  words,
+  keys,
+  blocked: untouchable,
+  run: (studio) => studio.use(id),
+  press: (studio) => void studio.viewer?.grab(id),
+});
+
+const view = (id: ViewName, name: string, keys: string, words: string): Command => ({ name, words, keys, run: (studio) => studio.viewer?.look(id) });
+
+const shading = (id: Shading, name: string, about: string, words: string): Command => ({ name, words, about, run: (studio) => studio.shade(id) });
+
+const download = (format: Format, purpose: string, words: string): Command => ({
+  name: `Download for ${purpose}`,
+  words: `save export file ${format} ${words}`,
+  blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
+  run: (studio) => studio.download(format),
+});
+
+const open = (address: string) => () => void window.open(address, "_blank", "noreferrer");
+
+const table = {
+  search: { name: "Search actions", words: "find command", keys: "Mod+K", everywhere: true, offered: () => false, run: (studio) => studio.search(true) },
+  undo: {
+    name: "Undo",
+    words: "go back revert mistake",
+    keys: "Mod+Z",
+    repeats: true,
+    blocked: (state) => building(state) ?? (state.canUndo ? null : "Nothing to undo"),
+    run: (studio) => studio.document.undo(),
+  },
+  redo: {
+    name: "Redo",
+    words: "go forward again repeat",
+    keys: "Mod+Shift+Z",
+    repeats: true,
+    blocked: (state) => building(state) ?? (state.canRedo ? null : "Nothing to redo"),
+    run: (studio) => studio.document.redo(),
+  },
+  move: tool("move", "Move", "G", "drag position translate slide grab put"),
+  rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
+  scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
+  hide: {
+    name: "Hide or show the part",
+    words: "invisible visible eye",
+    keys: "H",
+    blocked: ({ selected }) => (selected ? null : "Select a part first"),
+    run: (studio) => studio.toggleHidden(studio.state.selected!),
+  },
+  deselect: { name: "Deselect", words: "nothing none clear selection", keys: "Escape", blocked: ({ selected }) => (selected ? null : "No part is selected"), run: (studio) => studio.select(null, false) },
+  frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
+  "frame-part": {
+    name: "Frame the part",
+    words: "zoom to selection closer focus",
+    keys: ".",
+    blocked: ({ selected }) => (selected ? null : "Select a part first"),
+    run: (studio) => studio.viewer?.frame(true),
+  },
+  corner: view("iso", "Corner view", "0", "isometric 3d default angle"),
+  front: view("front", "Front view", "1", "look from the front"),
+  back: view("back", "Back view", "Ctrl+1", "look from behind rear"),
+  right: view("right", "Right view", "3", "look from the right side"),
+  left: view("left", "Left view", "Ctrl+3", "look from the left side"),
+  top: view("top", "Top view", "7", "look from above plan"),
+  bottom: view("bottom", "Bottom view", "Ctrl+7", "look from below under"),
+  perspective: {
+    name: "Perspective",
+    words: "orthographic parallel projection camera lens",
+    about: "Makes what is far smaller, or not",
+    keys: "5",
+    run: (studio) => studio.viewer?.toggleProjection(),
+  },
+  wire: shading("wire", "Wireframe", "Only the edges", "lines see through"),
+  solid: shading("solid", "Solid", "The shapes, all in one gray", "clay plain grey"),
+  material: shading("material", "Material", "The colors and materials", "colors colours render textures"),
+  share: {
+    name: "Copy link",
+    words: "share send url address",
+    offered: ({ room }) => !room,
+    blocked: building,
+    run: (studio) => studio.share(),
+  },
+  invite: {
+    name: "Invite",
+    words: "friends people collaborate together share live multiplayer",
+    about: "Others edit this scene with you",
+    offered: ({ canInvite, room }) => canInvite || room !== null,
+    blocked: ({ ready }) => (ready ? null : "The scene is still loading"),
+    run: (studio) => studio.showInvitation(true),
+  },
+  leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room }) => room !== null, run: (studio) => studio.leaveRoom() },
+  "download-glb": download("glb", "games and the web", "gltf blender unity godot three"),
+  "download-3mf": download("3mf", "3D printing", "print printer slicer"),
+  "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
+  "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
+  connect: { name: "Connect an account", words: "sign in log login key api openrouter anthropic claude chatgpt gpt", blocked: building, run: (studio) => studio.askToConnect("ways") },
+  stop: { name: "Stop the model", words: "cancel abort claude", offered: ({ busy }) => busy, run: (studio) => studio.stop() },
+  explain: {
+    name: "Explain the operation at the cursor",
+    words: "help what does this do script function arguments",
+    keys: "F1",
+    everywhere: true,
+    blocked: ({ operation }) => (operation ? null : "Put the cursor on an operation in the script"),
+    run: (studio) => studio.explain(true),
+  },
+  github: { name: "Alchemesh on GitHub", words: "source code repository", run: open("https://github.com/tupizz/alchemesh") },
+  privacy: { name: "Privacy", words: "data keep where", run: open("/privacy") },
+} satisfies Record<string, Command>;
+
+export type CommandId = keyof typeof table;
+export const COMMANDS: Record<CommandId, Command> = table;
+const IDS = Object.keys(COMMANDS) as CommandId[];
+
+// Keys
+
+const onApple = () => /Mac|iP(?:hone|ad|od)/.test(navigator.platform);
+
+/** What the key means, or `null` when it means nothing here. */
+export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: KeyboardEvent, apple = onApple()): CommandId | null {
+  if (altKey) return null;
+  const mod = apple ? metaKey : ctrlKey;
+  if (metaKey && !apple) return null;
+  // The number pad and the main row are the same, whatever the layout writes with them.
+  const digit = /^(?:Numpad|Digit)(\d)$/.exec(code)?.[1];
+  const name = digit ?? (code === "NumpadDecimal" ? "." : key.length === 1 ? key.toUpperCase() : key);
+  const pressed = (modifiers: string[]) => [...modifiers, name].join("+");
+  const wanted: unknown[] = [mod && pressed(["Mod", ...(shiftKey ? ["Shift"] : [])]), ctrlKey && pressed(["Ctrl"]), !metaKey && !ctrlKey && name];
+  return IDS.find((id) => COMMANDS[id].keys && wanted.includes(COMMANDS[id].keys)) ?? null;
+}
+
+const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc" };
+const WORDS: Record<string, string> = { Mod: "Ctrl", Escape: "Esc" };
+
+/** The keys as they are written on the keyboard, in the order of the system. */
+export function showKeys(keys: string, apple = onApple()): string[] {
+  const names = keys.split("+");
+  if (!apple) return names.map((name) => WORDS[name] ?? name);
+  const order: string[] = ["Ctrl", "Shift", "Mod"];
+  return names.sort((a, b) => (order.indexOf(a) + 1 || 9) - (order.indexOf(b) + 1 || 9)).map((name) => SYMBOLS[name] ?? name);
+}
+
+/** The keys as `aria-keyshortcuts` wants them. */
+export const ariaKeys = (keys: string) => keys.replace("Mod", onApple() ? "Meta" : "Control").replace("Ctrl", "Control");
+
+/** Does what the key means. Returns false when it means nothing. */
+export function press(studio: Studio, event: KeyboardEvent, writes: boolean): boolean {
+  if (!writes && studio.viewer?.key(event.key, event.metaKey || event.ctrlKey)) return true;
+  const id = commandOf(event);
+  if (!id) return false;
+  const command: Command = COMMANDS[id];
+  if (writes && !command.everywhere) return false;
+  if (command.blocked?.(studio.state) || (event.repeat && !command.repeats)) return true;
+  if (command.press) command.press(studio);
+  else studio.perform(id);
+  return true;
+}
+
+// Search
+
+export interface Found {
+  id: CommandId;
+  /** Why it cannot be done now. */
+  blocked: string | null;
+}
+
+const EMPTY_WORDS = new Set(["a", "an", "the", "it", "its", "to", "my", "me", "this", "please"]);
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The actions for these words, the best first. Without words, everything that can be done now. */
+export function find(query: string, state: State): Found[] {
+  const offered = IDS.filter((id) => COMMANDS[id].offered?.(state) ?? true).map((id): Found => ({ id, blocked: COMMANDS[id].blocked?.(state) ?? null }));
+  const asked = wordsOf(query).filter((word) => !EMPTY_WORDS.has(word));
+  if (!asked.length) return query.trim() ? [] : offered.filter(({ blocked }) => !blocked);
+  return offered
+    .map((found) => ({ found, score: score(COMMANDS[found.id], asked) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ found }) => found);
+}
+
+/** Zero unless every word is there. The start of a word is enough. */
+function score({ name, words }: Command, asked: string[]): number {
+  const [own, other] = [wordsOf(name), wordsOf(words)];
+  let sum = 0;
+  for (const word of asked) {
+    const best = own.includes(word) ? 4 : own.some((one) => one.startsWith(word)) ? 3 : other.includes(word) ? 2 : other.some((one) => one.startsWith(word)) ? 1 : 0;
+    if (!best) return 0;
+    sum += best;
+  }
+  return sum;
+}

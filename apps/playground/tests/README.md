@@ -38,7 +38,7 @@ Written before the code. Each line names the test that covers it.
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
-| The free messages end in the middle of a conversation | The page says so and shows how to connect. The message goes out after that | `e2e/trial` |
+| The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |
 | The site has no free trial | The first message asks for a connection, and nothing is lost | `e2e/key`, `e2e/connect` |
 | Connecting OpenRouter loses the scene, or the browser blocks its window | The scene never leaves the page, and the button is also a link | `e2e/connect` |
 | Someone else's code connects this page | A code without the state of this page is ignored | `e2e/connect` |
@@ -61,6 +61,19 @@ Written before the code. Each line names the test that covers it.
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 | The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |
+| A tip covers what the person wants to click, leaves the screen, or repeats what the button says | It finds a free place next to its control, and a button with its name on it has none | `unit/place`, `e2e/tips` |
+| A tip blinks under a hurried pointer, or stays after its control is gone | It waits for a pause, and closes with `Escape`, a key, a click or a scroll | `e2e/tips` |
+| A tip opens by itself, because the page changed under a pointer at rest or gave the focus back | It waits for the pointer to move, or for a key that goes to another control | `e2e/search` |
+| Only a mouse can open a tip | The keyboard and a long touch open it too, and the long touch presses nothing | `e2e/tips` |
+| A tip says something about the language that the engine does not do | Names, arguments and sentences come from its reference. A reference with another form stops the build | `unit/operations`, `e2e/tips` |
+| The same action has another name or key in the button, the tip and the search | They read one table | `unit/commands` |
+| A person does not know the name of an action | Common words find it, and words that no action has go to the model | `unit/commands`, `e2e/search` |
+| An action cannot be done now, and nothing happens | Its button and the search say why | `unit/commands`, `e2e/tips`, `e2e/search` |
+| A shortcut takes a key from the person who writes | Only the search and the explanation work there | `unit/commands`, `e2e/hands` |
+| The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
+| A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
+| Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
+| Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 
 The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.

@@ -30,6 +30,15 @@ npm run dev -w apps/playground      # http://localhost:3000
 The script is the only source of truth.
 Everything on the screen comes from running it.
 
+## Actions, tips and words
+
+`src/studio/commands.ts` is one table of everything that a person can do with a click or a key.
+The buttons, the keys, the tips and the search (`Cmd+K` or `Ctrl+K`) read it, so a new action is one entry there.
+A tip follows anything with `data-command`, or with `data-tip` and a label of its own.
+
+What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
+An operation without a sentence there has none in its tip.
+
 ## The free trial
 
 It is off, and its route answers 404.

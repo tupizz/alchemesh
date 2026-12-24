@@ -44,6 +44,16 @@ test("each step says what it changed, and opens the lines", async ({ playground,
   await expect(playground.conversation).toContainText("An edit did not work");
 });
 
+test("a step that failed says how much it wrote, and nothing about parts that did not change", async ({ playground, claude }) => {
+  claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: "a = cyl(40, 8)\nb = cylinder_of_doom(1)\nc = box(1, 1, 1)\n" } }] }, say("I made a mistake."));
+  await playground.ask("Go");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("I made a mistake.");
+  const step = playground.conversation.locator(".step").filter({ hasText: "Wrote a script with an error" });
+  await expect(step).toContainText(/\d+ lines/);
+  await expect(step).not.toContainText("part");
+});
+
 test("the picture that the model saw opens large, and closes with a key", async ({ playground, page, claude }) => {
   claude.willAnswer({ blocks: [{ tool: "look", input: { view: "iso" } }] }, say("I see a lamp."));
   await playground.parts.getByRole("button", { name: "foot", exact: true }).click();

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import type { State, Studio } from "./studio.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
 export function Code({ studio, state }: { studio: Studio | null; state: State }) {
   const container = useRef<HTMLDivElement>(null);

@@ -55,14 +55,14 @@ test("Escape takes a gesture back and leaves nothing to undo", async ({ playgrou
 
 test("a number of the panel can be typed or dragged, and the script says the same", async ({ playground, page }) => {
   await playground.work(PLATE, "plate");
-  const width = page.getByRole("textbox", { name: "box sx" });
+  const width = page.getByRole("textbox", { name: "box width" });
   await width.click();
   await page.keyboard.type("50");
   await page.keyboard.press("Enter");
   await expect(playground.script).toContainText("box(50, 20, 4)");
   await expect(playground.properties).toContainText("50 × 20 × 4 mm");
 
-  const field = (await page.getByRole("textbox", { name: "box sy" }).boundingBox())!;
+  const field = (await page.getByRole("textbox", { name: "box depth" }).boundingBox())!;
   await page.mouse.move(field.x + 20, field.y + 8);
   await page.mouse.down();
   await page.mouse.move(field.x + 50, field.y + 8, { steps: 5 });

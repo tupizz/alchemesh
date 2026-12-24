@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
+import type { ViewName } from "../viewer/viewer.ts";
+import { CommandButton } from "./CommandButton.tsx";
+import { type CommandId, COMMANDS } from "./commands.ts";
 import { Frame, Material, Move, Perspective, Rotate, Scale, Solid, Wire } from "./icons.tsx";
-import type { State, Studio } from "./studio.ts";
+import { Segments } from "./Segments.tsx";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
-const SHADINGS: { id: Shading; name: string; icon: () => React.ReactNode }[] = [
-  { id: "wire", name: "Wireframe", icon: Wire },
-  { id: "solid", name: "Solid", icon: Solid },
-  { id: "material", name: "Material", icon: Material },
-];
+const SHADINGS = [
+  { id: "wire", icon: Wire },
+  { id: "solid", icon: Solid },
+  { id: "material", icon: Material },
+] as const;
 
-const TOOLS: { id: Tool; name: string; key: string; icon: () => React.ReactNode }[] = [
-  { id: "move", name: "Move", key: "G", icon: Move },
-  { id: "rotate", name: "Rotate", key: "R", icon: Rotate },
-  { id: "scale", name: "Scale", key: "S", icon: Scale },
-];
+const TOOLS = [
+  { id: "move", icon: Move },
+  { id: "rotate", icon: Rotate },
+  { id: "scale", icon: Scale },
+] as const;
 
 export function Viewport({ studio, state }: { studio: Studio | null; state: State }) {
   const container = useRef<HTMLDivElement>(null);
@@ -37,45 +41,32 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
           <span>{triangles.toLocaleString("en")} triangles</span>
         </p>
       )}
-      {state.fields && !state.busy && (
-        <div className="tools segments" role="radiogroup" aria-label="Tool">
-          {TOOLS.map(({ id, name, key, icon: Glyph }) => (
-            <button key={id} type="button" role="radio" aria-checked={state.tool === id} aria-label={name} title={`${name} (${key})`} onClick={() => studio?.use(id)}>
-              <Glyph />
-            </button>
-          ))}
-        </div>
-      )}
+      {state.fields && !state.busy && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
       <div className="view-tools">
-        <div className="segments" role="radiogroup" aria-label="Shading">
-          {SHADINGS.map(({ id, name, icon: Glyph }) => (
-            <button key={id} type="button" role="radio" aria-checked={state.shading === id} aria-label={name} title={name} onClick={() => studio?.shade(id)}>
-              <Glyph />
-            </button>
-          ))}
-        </div>
+        <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>
       <div className="view-side">
-        <Compass rotation={rotation} look={(view) => studio?.viewer?.look(view)} />
-        <button type="button" className="round" aria-label="Frame all" title="Frame all (Home)" onClick={() => studio?.viewer?.frame()}>
+        <Compass rotation={rotation} studio={studio} />
+        <CommandButton id="frame" studio={studio} state={state} className="round">
           <Frame />
-        </button>
-        <button type="button" className="round" aria-label="Perspective" title="Perspective or orthographic (5)" onClick={() => studio?.viewer?.toggleProjection()}>
+        </CommandButton>
+        <CommandButton id="perspective" studio={studio} state={state} className="round">
           <Perspective />
-        </button>
+        </CommandButton>
       </div>
     </section>
   );
 }
 
-const AXES: { axis: "x" | "y" | "z"; label: string; at: number; plus: ViewName; minus: ViewName }[] = [
+type Axial = Exclude<ViewName, "iso"> & CommandId;
+const AXES: { axis: "x" | "y" | "z"; label: string; at: number; plus: Axial; minus: Axial }[] = [
   { axis: "x", label: "X", at: 0, plus: "right", minus: "left" },
   { axis: "y", label: "Y", at: 4, plus: "back", minus: "front" },
   { axis: "z", label: "Z", at: 8, plus: "top", minus: "bottom" },
 ];
 
 /** The axes as they lie on the screen. A click looks along one of them. */
-function Compass({ rotation, look }: { rotation: number[] | null; look: (view: ViewName) => void }) {
+function Compass({ rotation, studio }: { rotation: number[] | null; studio: Studio | null }) {
   const ends = useCallback(() => {
     if (!rotation) return [];
     return AXES.flatMap(({ axis, label, at, plus, minus }) => {
@@ -92,7 +83,7 @@ function Compass({ rotation, look }: { rotation: number[] | null; look: (view: V
       {ends().map(({ key, axis, label, x, y, z, view, positive }) => (
         <g key={key} className={`axis ${axis}`} style={{ opacity: 0.72 + z * 0.28 }}>
           {positive && <line x1="0" y1="0" x2={x * 21} y2={-y * 21} />}
-          <g role="button" tabIndex={-1} aria-label={`View ${view}`} transform={`translate(${x * 30} ${-y * 30})`} onClick={() => look(view)}>
+          <g role="button" tabIndex={-1} data-command={view} aria-label={COMMANDS[view].name} transform={`translate(${x * 30} ${-y * 30})`} onClick={() => studio?.perform(view)}>
             <circle r="11" className="hit" />
             <circle r={positive ? 8.5 : 6.5} className={positive ? "ball" : "ball hollow"} />
             {label && (

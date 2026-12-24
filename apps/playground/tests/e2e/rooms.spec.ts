@@ -161,7 +161,7 @@ test("a friend opens the link, both change the scene, and each sees the other", 
     const arrow = (await ana.arrows.boundingBox())!;
     expect(Math.hypot(arrow.x - x - 120, arrow.y - y + 90)).toBeLessThan(3);
   }).toPass({ timeout: 5000 });
-  const name = await ana.faces.getAttribute("title");
+  const name = (await ana.faces.getAttribute("aria-label"))?.replace("Follow ", "");
   await expect(ana.arrows).toHaveText(name!);
 
   await bo.leave();
@@ -463,10 +463,10 @@ test("a person chooses a name, and keeps it", async ({ browser, claude }) => {
   await bo.inviteButton.click();
   await bo.invitation.getByLabel("Your name").fill("Bo Li");
   await bo.page.keyboard.press("Enter");
-  await expect(ana.faces).toHaveAttribute("title", "Bo Li");
+  await expect(ana.faces).toHaveAttribute("aria-label", "Follow Bo Li");
   await expect(ana.faces).toHaveText("BL");
   await bo.page.reload();
-  await expect(ana.faces).toHaveAttribute("title", "Bo Li");
+  await expect(ana.faces).toHaveAttribute("aria-label", "Follow Bo Li");
   await ana.leave();
   await bo.leave();
 });

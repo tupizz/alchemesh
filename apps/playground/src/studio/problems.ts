@@ -23,22 +23,35 @@ const agentProblem = (reason: AgentError["reason"], maker: string): Problem =>
 
 /** What the free trial answers, by the type of its error. */
 const TRIAL: Record<string, Problem> = {
-  trial_day_used_up: { text: "The free messages of today are used up.", fix: "connect" },
+  trial_person_used_up: { text: "You used your free messages for today.", fix: "connect" },
+  trial_day_used_up: { text: "The free messages for everyone are used up for today.", fix: "connect" },
   trial_month_used_up: { text: "The free messages of this month are used up.", fix: "connect" },
   trial_closed: { text: "The free trial is closed right now.", fix: "connect" },
   trial_busy: { text: "Your last message is still being answered.", fix: "retry" },
   trial_too_long: { text: "This scene is too big for the free trial.", fix: "connect" },
 };
 
+const MINUTE = 60_000;
+
+/** When it works again, on the clock of whoever reads it. */
+function comesBack(seconds: number, locale?: string): string {
+  const now = new Date();
+  // The answer took a moment to arrive, and the counters start again at a full minute.
+  const then = new Date(Math.round((now.getTime() + seconds * 1000) / MINUTE) * MINUTE);
+  const day = then.getDate() === now.getDate() ? "" : "tomorrow ";
+  return ` They come back ${day}at ${then.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}.`;
+}
+
 /** Turns an error from the API into words. `null` means that the person stopped it. */
-export async function explain(error: unknown, stopped: boolean, { maker, provider }: Asked): Promise<Problem | null> {
+export async function explain(error: unknown, stopped: boolean, { maker, provider }: Asked, locale?: string): Promise<Problem | null> {
   if (stopped) return null;
   if (error instanceof AgentError) return agentProblem(error.reason, maker);
   const service = provider ?? "Alchemesh";
   const { APIConnectionError, APIError } = await import("@anthropic-ai/sdk");
   if (error instanceof APIConnectionError || !(error instanceof APIError)) return { text: `The connection to ${service} was lost.`, fix: "retry" };
   const trial = TRIAL[error.type ?? ""];
-  if (trial && !provider) return trial;
+  const seconds = Number(error.headers?.get("retry-after"));
+  if (trial && !provider) return seconds ? { ...trial, text: trial.text + comesBack(seconds, locale) } : trial;
   switch (error.status) {
     case 401:
       return { text: `${service} did not accept this key.`, fix: "connect" };
@@ -48,10 +61,8 @@ export async function explain(error: unknown, stopped: boolean, { maker, provide
       return { text: "This key is not allowed to use this model.", fix: "connect" };
     case 404:
       return { text: "This key has no access to this model. Choose another one.", fix: null };
-    case 429: {
-      const seconds = Number(error.headers?.get("retry-after"));
+    case 429:
       return { text: seconds ? `Rate limit reached. Try again in ${seconds} seconds.` : "Rate or spend limit reached for this key.", fix: "retry" };
-    }
     case 529:
       return { text: `${maker} is overloaded right now.`, fix: "retry" };
     case undefined:

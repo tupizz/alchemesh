@@ -3,7 +3,8 @@ import { PROVIDERS } from "../agent/providers.ts";
 import { Cross } from "./icons.tsx";
 import { openWindow } from "./openrouter.ts";
 import { PrivacyLink } from "./PrivacyLink.tsx";
-import type { State, Studio } from "./studio.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
 /** Where the person brings their own account. `back` gets the message that was waiting. */
 export function Connect({ studio, state, back }: { studio: Studio; state: State; back: (text: string) => void }) {

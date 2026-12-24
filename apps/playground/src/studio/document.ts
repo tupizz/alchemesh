@@ -4,6 +4,8 @@ import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } f
 import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { callAround } from "../language/change.ts";
+import type { Box } from "./place.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
 
@@ -30,7 +32,7 @@ const colors = HighlightStyle.define([
   { tag: tags.string, color: "var(--code-string)" },
   { tag: tags.number, color: "var(--code-number)" },
   { tag: tags.keyword, color: "var(--code-keyword)" },
-  { tag: tags.function(tags.variableName), color: "var(--code-call)" },
+  { tag: tags.function(tags.variableName), class: "code-call" },
   { tag: tags.definition(tags.variableName), color: "var(--code-name)", fontWeight: "600" },
   { tag: tags.propertyName, color: "var(--code-property)" },
   { tag: tags.operator, color: "var(--code-operator)" },
@@ -155,11 +157,20 @@ const passing = Annotation.define<true>();
 const received = Annotation.define<true>();
 const TYPING_PAUSE_MS = 500;
 
+/** Whether nothing of the old text is left. */
+function replacesAll({ changes, startState }: Transaction): boolean {
+  let isAll = false;
+  changes.iterChangedRanges((from, to) => {
+    isAll ||= from === 0 && to === startState.doc.length;
+  });
+  return isAll;
+}
+
 export interface DocumentEvents {
-  /** The person changed the text. Changes made through `write` do not call this. */
-  typed: () => void;
+  /** The person changed the text, or all of it in one go. Changes made through `write` do not call this. */
+  typed: (isAll: boolean) => void;
   /** Undo and redo, wherever the change came from. */
-  restored: () => void;
+  restored: (isAll: boolean) => void;
   /** The person moved the cursor. */
   cursor: (at: number) => void;
   /** Every change that was made here, also the ones that pass. */
@@ -214,8 +225,9 @@ export class ScriptDocument {
               if (change.annotation(passing) || change.annotation(received)) return;
               this.#lastTurn = change.annotation(turn) ?? 0;
               this.#lastChange = performance.now();
-              if (change.isUserEvent("undo") || change.isUserEvent("redo")) events.restored();
-              else if (!this.#lastTurn) events.typed();
+              const isAll = replacesAll(change);
+              if (change.isUserEvent("undo") || change.isUserEvent("redo")) events.restored(isAll);
+              else if (!this.#lastTurn) events.typed(isAll);
             } else if (update.selectionSet && update.transactions.some((transaction) => transaction.isUserEvent("select"))) {
               events.cursor(update.state.selection.main.head);
             }
@@ -227,6 +239,18 @@ export class ScriptDocument {
 
   get text(): string {
     return this.view.state.doc.toString();
+  }
+
+  /** The name of the call that the cursor is in. */
+  get callAtCursor(): string | null {
+    return callAround(this.text, this.view.state.selection.main.head)?.name ?? null;
+  }
+
+  /** Where that name is on the screen. */
+  boxOfCall(): Box | null {
+    const call = callAround(this.text, this.view.state.selection.main.head);
+    const [start, end] = call ? [this.view.coordsAtPos(call.from, 1), this.view.coordsAtPos(call.from + call.name.length, -1)] : [];
+    return start && end ? { left: start.left, top: start.top, width: end.right - start.left, height: end.bottom - start.top } : null;
   }
 
   get canUndo(): boolean {

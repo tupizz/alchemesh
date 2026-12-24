@@ -3,6 +3,7 @@
  * so every change is a change of the text, as small as a person would make it.
  */
 import type { Vec3 } from "../engine/types.ts";
+import type { Operations } from "./operations.ts";
 import { statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
@@ -39,6 +40,8 @@ interface Step extends Range {
 }
 
 const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+/** A comment, a string, the start of a call, or a bracket. */
+const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 const PAINT = new Set(["mat", "material", "color"]);
 
@@ -52,7 +55,7 @@ export function edit(script: string, part: string, change: Change): string | nul
 }
 
 /** The numbers that a person can change to shape the part, in the order of the text. */
-export function fields(script: string, part: string, known: Map<string, string[]>): Field[] {
+export function fields(script: string, part: string, operations: Operations): Field[] {
   const variables = new Map<string, Range>();
   for (const { name, from, to } of statements(script)) {
     const value = { from: skipSpace(script, script.indexOf("=", from) + 1), to };
@@ -67,8 +70,9 @@ export function fields(script: string, part: string, known: Map<string, string[]
   };
   for (const { name, args } of stepsOf(script, part) ?? []) {
     if (!name || PAINT.has(name)) continue;
+    const operation = operations.get(name);
     args.forEach((argument, i) => {
-      const label = argument.name ?? known.get(name)?.[i] ?? "";
+      const label = argument.name === null ? (operation?.places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name);
       const items = tuple(script, argument);
       if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
       else add(name, label, argument);
@@ -77,14 +81,21 @@ export function fields(script: string, part: string, known: Map<string, string[]
   return found;
 }
 
-/** The parameter names of each operation, from the reference that the engine prints. */
-export function signatures(reference: string): Map<string, string[]> {
-  const known = new Map<string, string[]>();
-  for (const [, name, list] of reference.matchAll(/\b([a-z]\w*)\(((?:[^()]|\([^()]*\))*)\)/g)) {
-    const names = split(list, { from: 0, to: list.length }, ",").map(({ from, to }) => list.slice(from, to).replace(/[=[].*$/s, ""));
-    if (!known.has(name) && names.every((one) => /^[A-Za-z_]\w*$/.test(one))) known.set(name, names);
+/** The call that holds this place of the text, also when the place is in its name. */
+export function callAround(script: string, at: number): { name: string; from: number } | null {
+  const open: ({ name: string; from: number } | null)[] = [];
+  for (const token of script.matchAll(TOKENS)) {
+    if (token.index > at || (token.index === at && !token[1])) break;
+    const [text, name] = token;
+    if (name) {
+      const call = { name, from: token.index };
+      if (at <= token.index + name.length) return call;
+      open.push(call);
+    } else if ("([{".includes(text)) open.push(null);
+    else if (")]}".includes(text)) open.pop();
+    else if (at < token.index + text.length) return text.startsWith("#") ? null : (open.findLast(Boolean) ?? null);
   }
-  return known;
+  return open.findLast(Boolean) ?? null;
 }
 
 // Reading

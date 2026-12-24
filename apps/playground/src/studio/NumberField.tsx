@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef, useState } from "react";
+import { useRunning } from "./running.ts";
 
 interface Props {
   label: string;
@@ -18,6 +19,13 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const step = stepOf(value);
+  /** The last value that this hand gave. It is already there, so it does not run to it. */
+  const mine = useRef<number | null>(null);
+  const shown = useRunning(value, draft !== null || value === mine.current);
+  const change = (next: number, moment: "preview" | "keep") => {
+    mine.current = next;
+    onChange(next, moment);
+  };
 
   const drag = (event: PointerEvent<HTMLInputElement>) => {
     if (disabled || event.button !== 0 || document.activeElement === event.currentTarget) return;
@@ -33,7 +41,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
       const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
       last = tidy(value + by);
       setDraft(String(last));
-      onChange(last, "preview");
+      change(last, "preview");
     };
     const end = ({ type }: Event) => {
       field.removeEventListener("pointermove", move);
@@ -45,7 +53,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
           field.focus();
           field.select();
         }
-      } else if (type === "pointerup") onChange(last, "keep");
+      } else if (type === "pointerup") change(last, "keep");
       else onCancel();
     };
     field.addEventListener("pointermove", move);
@@ -58,7 +66,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
     setDraft(null);
     if (draft?.trim() && Number.isFinite(typed) && typed !== value) {
       onStart();
-      onChange(typed, "keep");
+      change(typed, "keep");
     }
   };
 
@@ -69,7 +77,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
       inputMode="decimal"
       aria-label={label}
       disabled={disabled}
-      value={draft ?? String(tidy(value))}
+      value={draft ?? String(tidy(shown))}
       onPointerDown={drag}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={type}
@@ -81,7 +89,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
           onStart();
-          onChange(tidy(value + (event.key === "ArrowUp" ? step : -step)), "keep");
+          change(tidy(value + (event.key === "ArrowUp" ? step : -step)), "keep");
         }
       }}
     />

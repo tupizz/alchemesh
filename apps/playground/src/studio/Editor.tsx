@@ -1,23 +1,27 @@
 "use client";
 
-import { type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import type { Material } from "../engine/types.ts";
+import type { Row } from "../language/operations.ts";
 import { keepAwake } from "./awake.ts";
 import { fromHash as toRoom } from "../room/key.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
-import { press } from "./keys.ts";
+import { press } from "./commands.ts";
+import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
 import { fromHash } from "./share.ts";
-import { INITIAL, type State, Studio } from "./studio.ts";
+import { INITIAL, type State } from "./state.ts";
+import { Studio } from "./studio.ts";
+import { Tips } from "./Tips.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { Viewport } from "./Viewport.tsx";
 
 const TABS = ["Chat", "Script", "Parts"] as const;
 const nothing = () => () => {};
 
-export function Editor() {
+export function Editor({ operations }: { operations: Row[] }) {
   const [studio, setStudio] = useState<Studio | null>(null);
   useEffect(() => {
     let made: Studio | null = null;
@@ -28,7 +32,7 @@ export function Editor() {
       .catch(() => ({ script: null, broken: true }))
       .then(({ script, broken }) => {
         if (left) return;
-        made = new Studio(invited ? "" : (script ?? FIRST_SCRIPT), broken ? "This link is damaged, so its scene cannot be opened." : null, invited);
+        made = new Studio(invited ? "" : (script ?? FIRST_SCRIPT), operations, broken ? "This link is damaged, so its scene cannot be opened." : null, invited);
         setStudio(made);
       });
     return () => {
@@ -41,9 +45,9 @@ export function Editor() {
     if (!studio) return;
     const keys = (event: KeyboardEvent) => {
       // An open menu has the keys to itself.
-      if (document.querySelector(":popover-open, dialog[open]")) return;
+      if (document.querySelector("[popover=auto]:popover-open, dialog[open]")) return;
       const writes = (event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]");
-      if (!writes && !event.defaultPrevented && press(studio, event)) event.preventDefault();
+      if (!event.defaultPrevented && press(studio, event, !!writes)) event.preventDefault();
     };
     // Another link in the same tab only changes what follows `#`.
     const another = () => location.reload();
@@ -62,7 +66,7 @@ export function Editor() {
     <div className="studio" ref={root} data-tab={tab}>
       <TopBar studio={studio} state={state} />
       <Viewport studio={studio} state={state} />
-      <nav className="tabs" role="tablist" aria-label="Panels">
+      <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": TABS.indexOf(tab) } as CSSProperties}>
         {TABS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
             {name}
@@ -72,6 +76,8 @@ export function Editor() {
       <Code studio={studio} state={state} />
       <Chat studio={studio} state={state} />
       <Parts studio={studio} state={state} materials={useMaterials(studio, state)} />
+      {studio && <Palette studio={studio} state={state} asked={() => setTab("Chat")} />}
+      {studio && <Tips studio={studio} state={state} />}
       <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the script" />
       <Divider root={root} name="--right" axis="x" min={200} max={420} flip label="Resize the parts" />
       <Divider root={root} name="--chat" axis="y" min={160} max={640} flip label="Resize the conversation" />
