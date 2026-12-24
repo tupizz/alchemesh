@@ -194,6 +194,8 @@ fn default_sf() -> f64 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FemReport {
     pub material: String,
+    /// Bounding box of the part that was checked.
+    pub size_mm: [f64; 3],
     pub grid_dims: [usize; 3],
     pub active_elements: usize,
     pub active_nodes: usize,
@@ -640,6 +642,7 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
 
     Ok(FemReport {
         material: mat.id.to_string(),
+        size_mm: [sz.x, sz.y, sz.z],
         grid_dims: [nx, ny, nz],
         active_elements: elements.len(),
         active_nodes: n_nodes,

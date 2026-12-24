@@ -2951,9 +2951,19 @@ pub fn import_mesh_bytes(bytes: &[u8], ext: &str) -> Result<PolyMesh, String> {
 /// Import mesh file from disk by any supported extension with optional `yup` override
 /// for `.glb`/`.gltf`/`.x3d`/`.wrl`.
 pub fn import_mesh_with_opts(path: &Path, yup: Option<bool>) -> Result<PolyMesh, String> {
+    Ok(import_mesh_with_unit(path, yup)?.0)
+}
+
+/// Like [`import_mesh_with_opts`], plus the unit of the coordinates when the file declares it.
+pub fn import_mesh_with_unit(
+    path: &Path,
+    yup: Option<bool>,
+) -> Result<(PolyMesh, Option<Unit>), String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    read_format(&bytes, ext, path.parent(), yup, false)?.into_mesh()
+    let loaded = read_format(&bytes, ext, path.parent(), yup, false)?;
+    let unit = loaded.unit;
+    Ok((loaded.into_mesh()?, unit))
 }
 
 /// Import mesh file from disk by any supported format extension.

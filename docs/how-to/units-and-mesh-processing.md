@@ -54,6 +54,9 @@ A 40 mm part loads as `40` after `units("mm")` and as `0.04` in a script in metr
 
 `.obj`, `.stl`, `.ply`, `.off`, `.x3d`, `.wrl`, `.vox`, `.dxf` and `.svg` are read in the unit of your script.
 
+`alchemesh-fem check` follows the same rule and works in millimetres, so a file without a unit is read in millimetres.
+Its report gives the size of the part in `size_mm`.
+
 Versions up to 0.4.7 ignored the unit of `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`.
 If a script corrected that by hand, remove the correction:
 
