@@ -2456,7 +2456,7 @@ fn package_3mf_zip(model: &str) -> Vec<u8> {
     let mut central = Vec::with_capacity(256);
     for (name, data) in &files {
         let off = zip.len() as u32;
-        let crc = zip_crc32(data);
+        let crc = alchemesh_raster::crc32(&[data]);
         let len = data.len() as u32;
         let nb = name.as_bytes();
         zip.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
@@ -2598,18 +2598,6 @@ pub fn write_3mf_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(
     let mut w = BufWriter::new(f);
     w.write_all(&zip).map_err(|e| e.to_string())?;
     w.flush().map_err(|e| e.to_string())
-}
-
-fn zip_crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
 }
 
 /// Export a PolyMesh to faceted ISO 10303-21 STEP (AP214) bytes (watertight planar-face solid;

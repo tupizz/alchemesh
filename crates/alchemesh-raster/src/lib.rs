@@ -13,4 +13,5 @@ mod shading;
 mod triangle;
 
 pub use framebuffer::Framebuffer;
+pub use png::crc32;
 pub use triangle::EyeDepth;

@@ -374,7 +374,7 @@ fn write_png_chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(tag);
     out.extend_from_slice(data);
-    let crc = crc32(tag, data);
+    let crc = crc32(&[tag, data]);
     out.extend_from_slice(&crc.to_be_bytes());
 }
 
@@ -400,9 +400,10 @@ const fn make_crc32_table() -> [u32; 256] {
 
 const CRC32_TABLE: [u32; 256] = make_crc32_table();
 
-fn crc32(tag: &[u8; 4], data: &[u8]) -> u32 {
+/// The CRC-32 that PNG and ZIP share, of `parts` one after the other.
+pub fn crc32(parts: &[&[u8]]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
-    for &b in tag.iter().chain(data.iter()) {
+    for &b in parts.iter().copied().flatten() {
         crc = CRC32_TABLE[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
     }
     !crc

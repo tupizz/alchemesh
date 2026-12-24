@@ -611,26 +611,29 @@ impl<'a> UsdContent<'a> {
     /// Add the statements and the prims of `body`, and give its variant sets.
     fn add_statements(&mut self, body: &'a str) -> Vec<UsdPrim<'a>> {
         let mut variant_sets = Vec::new();
-        let mut rest = body;
-        let mut before = None;
-        while let Some(ch) = rest.chars().next() {
-            let starts_word = before.is_none_or(|ch: char| ch.is_ascii_whitespace() || ch == ';');
-            if starts_word && ["def ", "over ", "variantSet "].iter().any(|word| rest.starts_with(word)) {
-                if let Some((prim, after)) = parse_usd_prim(rest) {
+        // The statements read so far that are not in `own_text` yet start at `from`.
+        let (mut from, mut at) = (0, 0);
+        let mut starts_word = true;
+        while let Some(&byte) = body.as_bytes().get(at) {
+            let rest = &body.as_bytes()[at..];
+            if starts_word && ["def ", "over ", "variantSet "].iter().any(|word| rest.starts_with(word.as_bytes())) {
+                if let Some((prim, after)) = parse_usd_prim(&body[at..]) {
                     if prim.specifier == "variantSet" {
                         variant_sets.push(prim);
                     } else {
                         self.add_prim(prim);
                     }
-                    rest = after;
-                    before = Some('}');
+                    self.own_text.push_str(&body[from..at]);
+                    at = body.len() - after.len();
+                    from = at;
+                    starts_word = false;
                     continue;
                 }
             }
-            self.own_text.push(ch);
-            rest = &rest[ch.len_utf8()..];
-            before = Some(ch);
+            starts_word = byte.is_ascii_whitespace() || byte == b';';
+            at += 1;
         }
+        self.own_text.push_str(&body[from..]);
         self.own_text.push('\n');
         variant_sets
     }
