@@ -63,6 +63,50 @@ fn a_scene_keeps_its_size_through_every_format_that_writes_and_reads() {
     }
 }
 
+/// A closed 4 x 3 x 1.5 tetrahedron, in centimetres because the file says so.
+const FBX_IN_CENTIMETRES: &str = r#"; FBX 7.4.0 project file
+GlobalSettings: {
+    Properties70: {
+        P: "UpAxis", "int", "Integer", "", 2
+        P: "UnitScaleFactor", "double", "Number", "", 1
+    }
+}
+Objects: {
+    Geometry: 1, "Geometry::Wedge", "Mesh" {
+        Vertices: *12 { a: 0,0,0, 4,0,0, 0,3,0, 0,0,1.5 }
+        PolygonVertexIndex: *12 { a: 0,2,-2, 0,1,-4, 1,2,-4, 0,3,-3 }
+    }
+}
+"#;
+
+#[test]
+fn load_gives_a_part_its_real_size_from_every_format_that_declares_a_unit() {
+    let plate = plate_with_pin();
+    let mut files: Vec<(&str, Vec<u8>)> = ["glb", "gltf", "3mf", "usda", "usdz", "dae", "amf"]
+        .into_iter()
+        .map(|ext| {
+            let bytes = plate.export_scene_bytes(ext);
+            (ext, bytes.unwrap_or_else(|e| panic!("write .{ext}: {e}")))
+        })
+        .collect();
+    files.push(("fbx", FBX_IN_CENTIMETRES.as_bytes().to_vec()));
+
+    for (ext, bytes) in files {
+        // The same 40 x 30 x 15 mm part, in a scene that works in metres.
+        let mut scene = Scene::new();
+        scene.insert_asset(format!("part.{ext}"), bytes);
+
+        let size = scene
+            .load_asset_mesh(&format!("part.{ext}"))
+            .unwrap_or_else(|e| panic!("load .{ext}: {e}"))
+            .aabb()
+            .size();
+
+        let error = (size - Vec3::new(0.040, 0.030, 0.015)).len_sq().sqrt();
+        assert!(error < 1e-6, ".{ext} loaded as {size:?} m");
+    }
+}
+
 #[test]
 fn part_names_come_back_from_the_formats_that_store_them() {
     let scene = plate_with_pin();

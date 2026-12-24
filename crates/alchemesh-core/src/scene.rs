@@ -620,12 +620,9 @@ impl Scene {
         let loaded = read_merged(&bytes, ext, base_dir, yup)?;
         *warnings = loaded.warnings;
         let mut mesh = loaded.mesh;
-        // Formats with a declared physical unit (glTF/GLB = metres, 3MF = XML unit)
-        // scale into the active scene unit. Unitless formats (.obj/.stl/.ply/.off)
-        // are read directly in model units, matching their export.
-        // The other formats that declare a unit are not scaled yet, which is a known defect.
-        let scaled = ["glb", "gltf", "3mf"].iter().any(|name| ext.eq_ignore_ascii_case(name));
-        if let Some(src_unit) = loaded.unit.filter(|_| scaled) {
+        // A file that declares its unit keeps its real size in the active scene unit. The others
+        // (.obj, .stl, .ply, ...) are read directly in model units, matching their export.
+        if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {
                 mesh.scale(Vec3::new(scale, scale, scale));
