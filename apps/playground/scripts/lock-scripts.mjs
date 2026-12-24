@@ -1,16 +1,42 @@
 /**
- * Runs after `next build`. Next.js puts inline scripts in the page, and a static page cannot carry
- * a nonce. This lists the hash of each one in a policy inside the page, so no other inline script
- * can run. The browser enforces it together with the header from next.config.ts.
+ * Next.js puts inline scripts in the page, and a static page cannot carry a nonce. This lists the
+ * hash of each one in a policy inside the page, so no other inline script can run. The browser
+ * enforces it together with the header from next.config.ts.
+ *
+ * It is a Next.js build adapter because Vercel's own adapter moves the pages before the build
+ * command ends. That one, when there is one, runs after this.
  */
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 
-const page = new URL("../.next/server/app/index.html", import.meta.url);
-const html = await readFile(page, "utf8");
-const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(([, code]) => code);
-if (!inline.length || !html.includes("<head>")) throw new Error("The built page has no inline scripts or no <head>. Check how Next.js writes it now.");
-const hashes = inline.map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
-const policy = `script-src 'self' 'wasm-unsafe-eval' ${[...new Set(hashes)].join(" ")}`;
-await writeFile(page, html.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${policy}"/>`));
-console.log(`Allowed ${hashes.length} inline scripts in the page and no others.`);
+const next = await hostAdapter(process.env.NEXT_ADAPTER_PATH);
+
+export default {
+  ...next,
+  name: "lock-scripts",
+  async onBuildComplete(build) {
+    const files = [...build.outputs.prerenders.map(({ fallback }) => fallback?.filePath), ...build.outputs.staticFiles.map(({ filePath }) => filePath)];
+    const pages = [...new Set(files.filter((file) => file?.endsWith(".html")))];
+    if (!pages.length) throw new Error("The build has no HTML page to lock.");
+    for (const page of pages) await lock(page);
+    console.log(`Locked the inline scripts of ${pages.length} pages.`);
+    await next.onBuildComplete?.(build);
+  },
+};
+
+async function lock(page) {
+  const html = await readFile(page, "utf8");
+  if (!html.includes("<head>")) throw new Error(`${page} has no <head>.`);
+  const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(([, code]) => code);
+  const hashes = inline.map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
+  const policy = ["script-src 'self' 'wasm-unsafe-eval'", ...new Set(hashes)].join(" ");
+  await writeFile(page, html.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${policy}"/>`));
+}
+
+async function hostAdapter(path) {
+  if (!path) return {};
+  const module = await import(pathToFileURL(createRequire(import.meta.url).resolve(path)).href);
+  return module.default?.default ?? module.default ?? module;
+}

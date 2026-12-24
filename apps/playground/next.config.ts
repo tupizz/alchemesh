@@ -25,6 +25,7 @@ const config: NextConfig = {
   // The page uses the engine from this repository, which is outside this folder.
   turbopack: { root: repository },
   outputFileTracingRoot: repository,
+  adapterPath: fileURLToPath(new URL("scripts/lock-scripts.mjs", import.meta.url)),
   poweredByHeader: false,
   headers: async () =>
     process.env.NODE_ENV === "production"
