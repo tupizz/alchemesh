@@ -2896,7 +2896,7 @@ pub use crate::formats::{
 };
 
 /// Import mesh bytes by format extension (any of [`Format::LOAD_EXTENSIONS`]), with an optional
-/// `yup` override for `.glb`/`.gltf`/`.x3d`/`.wrl`.
+/// `yup` override of the axis of the file.
 pub fn import_mesh_bytes_with_opts(
     bytes: &[u8],
     ext: &str,
@@ -2924,23 +2924,24 @@ pub(crate) fn read_format(
     yup: Option<bool>,
     split: bool,
 ) -> Result<Loaded, String> {
-    let Some(read) = Format::find(ext).and_then(|format| format.plugin().read) else {
-        let ext = ext.trim_start_matches('.').to_lowercase();
-        let supported = Format::LOAD_EXTENSIONS.join(", .");
-        let mut error = format!("unsupported import extension '.{ext}' (supported: .{supported})");
-        if let Some(hint) = import_route(&ext) {
-            error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
-        }
-        return Err(error);
-    };
-    read(&ReadInput {
+    let input = ReadInput {
         bytes,
         base_dir,
         name: "",
         split,
         yup,
         extrude_depth: 1.0,
-    })
+    };
+    if let Some(loaded) = Format::find(ext).and_then(|format| format.plugin().load(&input)) {
+        return loaded;
+    }
+    let ext = ext.trim_start_matches('.').to_lowercase();
+    let supported = Format::LOAD_EXTENSIONS.join(", .");
+    let mut error = format!("unsupported import extension '.{ext}' (supported: .{supported})");
+    if let Some(hint) = import_route(&ext) {
+        error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
+    }
+    Err(error)
 }
 
 /// Import mesh bytes by format extension (any of [`Format::LOAD_EXTENSIONS`]).
@@ -2948,8 +2949,8 @@ pub fn import_mesh_bytes(bytes: &[u8], ext: &str) -> Result<PolyMesh, String> {
     import_mesh_bytes_with_opts(bytes, ext, None)
 }
 
-/// Import mesh file from disk by any supported extension with optional `yup` override
-/// for `.glb`/`.gltf`/`.x3d`/`.wrl`.
+/// Import mesh file from disk by any supported extension, with an optional `yup` override of the
+/// axis of the file.
 pub fn import_mesh_with_opts(path: &Path, yup: Option<bool>) -> Result<PolyMesh, String> {
     Ok(import_mesh_with_unit(path, yup)?.0)
 }

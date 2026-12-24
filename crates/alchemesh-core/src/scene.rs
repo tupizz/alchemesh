@@ -583,7 +583,7 @@ impl Scene {
     }
 
     /// Load a mesh from attached in-memory assets or (if `allow_fs_import`) from disk,
-    /// with an optional explicit `yup` override for `.glb` imports.
+    /// with an optional explicit `yup` override of the axis of the file.
     pub fn load_asset_mesh_with_opts(
         &self,
         path_or_key: &str,

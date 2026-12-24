@@ -66,6 +66,19 @@ part = load("part.usda") | scale(1000)   # before: a file in metres came in 1000
 part = load("part.usda")                 # now
 ```
 
+### Load a file that has the other axis up
+
+`load(..., yup=)`, `inspect --yup` and `"yup"` in `POST /v1/process` say which axis points up in the file, as `convert --from-up` does.
+They win over what the file declares, in every format.
+
+```text
+part = load("part.stl", yup=true)     # the file is Y-up: turn it to Z-up
+part = load("part.usda", yup=false)   # the file is Z-up, whatever it declares
+```
+
+Versions up to 0.4.8 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
+If a script passes it for one of these formats and also turns the part by hand, remove one of the two.
+
 ### Operator checklist for dirty or high-poly meshes
 
 - **Give an open sheet or shell real wall thickness**: run `solidify(0.1)` to turn an open surface into a closed solid (`WT=ok NM=0 B=0`).

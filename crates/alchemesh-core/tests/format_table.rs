@@ -237,6 +237,62 @@ fn a_part_and_a_scene_are_written_under_every_spelling_of_a_format() {
     assert!(refused.is_empty(), "{}", refused.join("\n"));
 }
 
+/// A rectangle of 4 x 2, which loads as a plate of thickness 1.
+const DXF_OUTLINE: &str = "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n\
+    10\n0\n20\n0\n10\n4\n20\n0\n10\n4\n20\n2\n10\n0\n20\n2\n0\nENDSEC\n0\nEOF\n";
+const SVG_OUTLINE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2"><rect width="4" height="2"/></svg>"#;
+
+/// The corners of the bounding box after a part lies down: what was up points to -Y.
+fn laid_down((min, max): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    (Vec3::new(min.x, -max.z, min.y), Vec3::new(max.x, -min.z, max.y))
+}
+
+/// The opposite turn: what pointed to +Y points down.
+fn stood_up((min, max): (Vec3, Vec3)) -> (Vec3, Vec3) {
+    (Vec3::new(min.x, min.z, -max.y), Vec3::new(max.x, max.z, -min.y))
+}
+
+#[test]
+fn load_reads_the_axis_that_the_caller_names_in_every_format() {
+    let plate = plate_with_pin();
+    // Name, whether its coordinates are Y-up, and content.
+    let mut files: Vec<(&str, bool, Vec<u8>)> = vec![
+        ("fbx", false, FBX_IN_CENTIMETRES.into()),
+        ("dxf", false, DXF_OUTLINE.into()),
+        ("svg", false, SVG_OUTLINE.into()),
+    ];
+    for ext in Format::LOAD_EXTENSIONS.iter().copied().filter(|ext| !["fbx", "dxf", "svg"].contains(ext)) {
+        let format = Format::from_extension(ext).unwrap_or_else(|e| panic!("name .{ext}: {e}"));
+        let bytes = plate.export_scene_bytes(ext).unwrap_or_else(|e| panic!("write .{ext}: {e}"));
+        files.push((ext, format.is_yup_by_default(), bytes));
+    }
+    assert_eq!(files.len(), Format::LOAD_EXTENSIONS.len());
+
+    let mut wrong = Vec::new();
+    for (ext, file_is_yup, bytes) in files {
+        let name = format!("part.{ext}");
+        let mut scene = Scene::new();
+        scene.unit = Unit::Millimeter;
+        scene.insert_asset(name.clone(), bytes);
+        let load = |yup| {
+            let mesh = scene.load_asset_mesh_with_opts(&name, yup);
+            let bb = mesh.unwrap_or_else(|e| panic!("load .{ext}: {e}")).aabb();
+            (bb.min, bb.max)
+        };
+        let as_written = load(None);
+        // Reading Z-up coordinates as Y-up lays the part down, and the other way round.
+        let turned = if file_is_yup { stood_up(as_written) } else { laid_down(as_written) };
+        for (yup, expected) in [(file_is_yup, as_written), (!file_is_yup, turned)] {
+            let found = load(Some(yup));
+            let far = |a: Vec3, b: Vec3| (a - b).len_sq().sqrt() > 1e-3;
+            if far(found.0, expected.0) || far(found.1, expected.1) {
+                wrong.push(format!(".{ext} with yup={yup}: {found:?}, not {expected:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn the_axis_that_the_caller_gives_wins_over_the_header_of_an_obj() {
     // 1 wide, 2 along the second axis of the file, 1 along the third.

@@ -15,7 +15,7 @@ use super::{
     write_stl_ascii_bytes, write_svg_section_bytes, write_usda_bytes_with_unit,
     write_usdz_bytes_with_unit, write_vox_bytes, write_wrl_bytes, write_x3d_bytes, NamedParts,
 };
-use crate::convert::{ConvertOptions, Encoding};
+use crate::convert::{transform_mesh_verts, yup_to_zup, zup_to_yup, ConvertOptions, Encoding};
 use crate::export::{
     write_3mf_bytes_with_unit, write_grouped_scene_step_bytes_with_unit, write_named_glb_bytes,
     write_obj_bytes, write_scene_3mf_bytes_with_unit, write_scene_obj_bytes,
@@ -58,6 +58,7 @@ pub(crate) struct FormatPlugin {
     pub yup: bool,
     /// Writing a scene keeps its parts apart.
     pub many_parts: bool,
+    /// Call it through [`FormatPlugin::load`], which applies the axis that the caller asks for.
     pub read: Option<Read>,
     pub write_part: Option<WritePart>,
     pub write_scene: Option<WriteScene>,
@@ -80,7 +81,7 @@ pub(crate) struct ReadInput<'a> {
     /// Keep the parts of the file apart.
     pub split: bool,
     /// Axis asked for by the caller, which wins over what the file says. A reader may ignore it,
-    /// because the caller corrects the result from [`Loaded::yup`].
+    /// because [`FormatPlugin::load`] corrects the result from [`Loaded::yup`].
     pub yup: Option<bool>,
     /// Thickness given to a 2D drawing.
     pub extrude_depth: f64,
@@ -117,7 +118,29 @@ pub(crate) struct SceneInput<'a> {
     pub options: &'a ConvertOptions,
 }
 
+impl FormatPlugin {
+    /// Read a file on the axis that the caller asks for, or on the axis of the file.
+    /// `None` when the format has no reader.
+    pub fn load(&self, input: &ReadInput) -> Option<Result<Loaded, String>> {
+        let read = self.read?;
+        Some(read(input).map(|loaded| loaded.on_axis(input.yup)))
+    }
+}
+
 impl Loaded {
+    /// Turn the parts when the reader took the file for the other axis.
+    fn on_axis(mut self, yup: Option<bool>) -> Self {
+        let Some(yup) = yup.filter(|yup| *yup != self.yup) else {
+            return self;
+        };
+        let turn = if yup { yup_to_zup } else { zup_to_yup };
+        for (_, _, mesh) in &mut self.parts {
+            transform_mesh_verts(mesh, turn);
+        }
+        self.yup = yup;
+        self
+    }
+
     pub(super) fn one(input: &ReadInput, mesh: PolyMesh) -> Self {
         Self::named(vec![(input.name.to_string(), mesh)], None, false)
     }
