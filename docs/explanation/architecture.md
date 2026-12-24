@@ -18,7 +18,7 @@ flowchart LR
   subgraph Core["default-members (Core)"]
     CLI["alchemesh-cli (alchemesh)"]
     MCP["alchemesh-mcp (stdio MCP)"]
-    APP["alchemesh-app (exports, transactions, inspection)"]
+    APP["alchemesh-app (requests, exports, transactions, inspection)"]
     LANG["alchemesh-lang (Pipe / DSL / GBNF)"]
     CORE["alchemesh-core (f64 PolyMesh + Invariants)"]
     CLI --> LANG
@@ -26,6 +26,7 @@ flowchart LR
     MCP --> LANG
     MCP --> APP
     LANG --> CORE
+    APP --> LANG
     APP --> CORE
   end
   W -. "wasm-release" .-> LANG
@@ -38,7 +39,7 @@ flowchart LR
 
 - **`alchemesh-core`**: The double-precision (`f64`) polyhedral modeling kernel. It owns `PolyMesh` storage, semantic face/edge selectors, BVH-localized tolerance-guided CSG booleans with coplanar tie-breaking and perturbation retry, subdivision and bevel/shell/deform/curve/UV/remesh modifiers, the `Scene` transaction manager, `MeshInvariants`, the pure-Rust software PNG rasterizer and SVG orthographic drafter, the `Unit` model, and all native exporters/importers.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
-- **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It holds no flags, JSON or status codes: each interface words its own answer.
+- **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It also reads the options of a JSON request, for HTTP and MCP, and has the list of MCP tools, for the native and the npm server. Flags, status codes and the words of each answer stay in the interfaces, and `tests/interfaces.mjs` sends the same requests through all of them.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).
 - **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the [MCP budget](../../CONTRIBUTING.md#budgets).
 

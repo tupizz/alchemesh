@@ -160,3 +160,25 @@ fn the_server_writes_every_format_that_needs_no_blender() {
         }
     }
 }
+
+#[test]
+fn process_refuses_an_option_that_it_does_not_understand() {
+    let server = Server::start();
+    let file = base64(&plate().export_scene_bytes("glb").expect("write the input"));
+    let wrong = [
+        ("size", json!(-1), "'size' must be a non-negative integer, got -1"),
+        ("yup", json!("true"), "'yup' must be a boolean, got \"true\""),
+        ("center_z0", json!(1), "'center_z0' must be a boolean, got 1"),
+        ("decimate", json!("0.5"), "'decimate' must be a number, got \"0.5\""),
+        ("target_faces", json!(1.5), "'target_faces' must be a non-negative integer, got 1.5"),
+        ("unit", json!(3), "'unit' must be a string, got 3"),
+        ("smooth", json!(true), "unknown argument 'smooth'"),
+    ];
+    for (option, value, expected) in wrong {
+        let mut request = json!({ "asset_base64": file });
+        request[option] = value;
+        let (status, _, body) = server.post("/v1/process", &request);
+        let text = String::from_utf8_lossy(&body).replace("\\\"", "\"");
+        assert!(status == 400 && text.contains(expected), "{option}: {status} {text}");
+    }
+}

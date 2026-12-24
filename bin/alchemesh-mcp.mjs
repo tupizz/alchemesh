@@ -6,13 +6,13 @@
  * named `view`, single-part `inspect(part=...)`, staleness tracking, and `--log`/`ALCHEMESH_MCP_LOG`.
  */
 
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
-import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { appendFile, mkdir, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
-import { createInterface } from "node:readline";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
+import { evalWithFiles, limitImports, positiveInteger, setting, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -165,98 +165,30 @@ function readResource(uri, specPipe, engine) {
   };
 }
 
-function buildToolsSchema(specPipe, exportExtensions) {
-  return [
-    {
-      name: "eval",
-      description: `Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n${specPipe}`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          code: { type: "string" },
-          inline: { type: "boolean" },
-          out: {
-            type: "array",
-            items: { type: "string" },
-            description: "Export/render paths.",
-          },
-          part: { type: "string" },
-          scene: { type: "boolean", description: "All parts." },
-          size: { type: "integer" },
-          strict: { type: "boolean" },
-          view: {
-            type: "string",
-            enum: ["quad", "front", "back", "right", "left", "top", "iso"],
-          },
-          mode: {
-            type: "string",
-            enum: ["shaded", "section", "wire", "scale"],
-          },
-        },
-        required: ["code"],
-      },
-    },
-    {
-      name: "inspect",
-      description: "Scene invariants, single-part features, full lint/contacts, or topic spec.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          lint: { type: "boolean" },
-          part: { type: "string" },
-          topic: {
-            type: "string",
-            enum: ["deform", "curves", "uv", "normals", "remesh", "scene", "stdlib", "limits"],
-            description: "Spec topic.",
-          },
-        },
-      },
-    },
-    {
-      name: "tx",
-      description: "CoW snapshot (eval strict=true auto-rolls back errors).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: ["checkpoint", "rollback", "undo", "reset"] },
-          tag: { type: "string" },
-        },
-        required: ["action"],
-      },
-    },
-    {
-      name: "export",
-      description: `Export .${exportExtensions.join("/.")} (inline=false skips PNG embed).`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          inline: { type: "boolean" },
-          part: { type: "string" },
-          path: { type: "string" },
-          paths: { type: "array", items: { type: "string" } },
-          scene: { type: "boolean", description: "All parts." },
-          size: { type: "integer", description: "PNG px." },
-          view: { type: "string", description: "quad|front|back|right|left|top|iso" },
-          mode: { type: "string", enum: ["shaded", "section", "wire", "scale"] },
-        },
-      },
-    },
-  ];
-}
-
+/**
+ * The real folders of `--root DIR` and `ALCHEMESH_MCP_ROOT`, read as the native server does.
+ * A value that names no folder is an error: dropping it would start the server with no limit.
+ */
 function parseRoots(argv, envRoot) {
-  const roots = [];
+  const given = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--root" && i + 1 < argv.length) {
-      roots.push(argv[++i]);
+    if (argv[i] === "--root") {
+      if (i + 1 === argv.length) throw new Error("--root needs a folder");
+      given.push(argv[++i]);
     } else if (argv[i].startsWith("--root=")) {
-      roots.push(argv[i].slice("--root=".length));
+      given.push(argv[i].slice("--root=".length));
     }
   }
-  if (typeof envRoot === "string") roots.push(...envRoot.split(delimiter));
-  const given = roots.map((r) => r.trim()).filter(Boolean);
-  // A root that cannot be resolved allows nothing, as in the native server.
-  return { limited: given.length > 0, dirs: given.map((r) => realPath(r)).filter((r) => r !== null) };
+  if (envRoot) given.push(...envRoot.split(delimiter));
+  return given.map((value) => {
+    const dir = value.trim();
+    if (!dir || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`--root '${dir}' is not a folder`);
+    }
+    const real = realPath(dir);
+    if (real === null) throw new Error(`--root '${dir}' cannot be resolved`);
+    return real;
+  });
 }
 
 /** Most symlinks followed while resolving one path, as Linux's own limit. */
@@ -319,27 +251,48 @@ function realPath(p, hops = 0) {
   }
 }
 
-// Each ALCHEMESH_* variable can also be given under the SCULTA_* name it had before the rename.
-function setting(name) {
-  return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
+/** Options that cannot be understood stop the server before it answers anything. */
+function startOrExit(read) {
+  try {
+    return read();
+  } catch (err) {
+    process.stderr.write(`ERR: ${err.message}\n`);
+    process.exit(2);
+  }
 }
+
+const LIMIT_FLAGS = new Map([["--max-faces", "maxFaces"], ["--max-import-bytes", "maxBytes"]]);
+
+function parseLimits(argv) {
+  const limits = {};
+  for (let i = 0; i < argv.length; i++) {
+    const [flag, value] = argv[i].split(/=(.*)/s);
+    const limit = LIMIT_FLAGS.get(flag);
+    if (!limit) continue;
+    const raw = value ?? argv[++i];
+    if (raw === undefined) throw new Error(`${flag} requires a positive integer`);
+    limits[limit] = positiveInteger(raw);
+    if (!limits[limit]) throw new Error(`${flag} must be a positive integer (got '${raw}')`);
+  }
+  return limits;
+}
+
+const LIMITS = startOrExit(() => parseLimits(process.argv.slice(2)));
 
 // Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 // Empty = unrestricted (previous behaviour).
-const ROOTS = parseRoots(process.argv.slice(2), setting("MCP_ROOT"));
+const ROOTS = startOrExit(() => parseRoots(process.argv.slice(2), setting("MCP_ROOT")));
 
 function insideRoots(real) {
   return (
     real !== null &&
-    ROOTS.dirs.some((root) => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep))
+    ROOTS.some((root) => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep))
   );
 }
 
 function assertInsideRoots(p, what) {
-  if (!ROOTS.limited) return;
-  if (insideRoots(realPath(p))) return;
-  if (ROOTS.dirs.length === 0) throw new Error(`${what} '${p}' refused: no --root folder could be resolved`);
-  throw new Error(`${what} '${p}' is outside the allowed --root folder(s): ${ROOTS.dirs.join(", ")}`);
+  if (ROOTS.length === 0 || insideRoots(realPath(p))) return;
+  throw new Error(`${what} '${p}' is outside the allowed --root folder(s): ${ROOTS.join(", ")}`);
 }
 
 function parseLogPath(argv, envLog) {
@@ -548,59 +501,6 @@ function consumedHelperExportNote(session, isScene) {
   return `note: scene includes ${helpers.length} consumed helper(s) [${helpers.join(", ")}]; prefix with '_' or del() to omit`;
 }
 
-const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
-
-function stripPipeComments(code) {
-  let out = "";
-  let quote = null;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < code.length) {
-        out += code[++i];
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      out += ch;
-    } else if (ch === "#") {
-      while (i < code.length && code[i] !== "\n") i++;
-      if (i < code.length) out += "\n";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
-async function preloadLocalAssets(session, code, seen = new Set(), depth = 0) {
-  if (depth > 8) return;
-  const cleaned = stripPipeComments(code);
-  const re = /\b(load|import|load_scene|load_solid|include)\s*\(\s*(?:(?:path|file)\s*=\s*)?["']([^"']+)["']/g;
-  for (const m of cleaned.matchAll(re)) {
-    const fnName = m[1];
-    const key = m[2].trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    assertInsideRoots(key, `${fnName}() path`);
-    try {
-      const info = await stat(key);
-      if (!info.isFile() || info.size > MAX_IMPORT_BYTES) continue;
-      const bytes = await readFile(key);
-      session.insertAsset(key, bytes);
-      if (fnName === "include") {
-        await preloadLocalAssets(session, bytes.toString("utf-8"), seen, depth + 1);
-      }
-    } catch {
-      // Let Alchemesh's own load()/include() report missing/invalid files cleanly
-    }
-  }
-}
-
 const renderViews = new Set(["quad", "all", "front", "f", "back", "b", "right", "r", "left", "l", "top", "t", "iso", "hero"]);
 const renderModes = new Map([
   ["shaded", "shaded"], ["default", "shaded"], ["studio", "shaded"],
@@ -645,6 +545,29 @@ function unknownArgumentError(tools, name, args) {
   return `ERR: ${name}: unknown argument '${unknown}' (valid: ${Object.keys(valid).sort().join(", ")})`;
 }
 
+/** Write `paths` and add a line for each to `lines`, which has the evaluation when there was one. */
+async function exportPaths(engine, session, paths, options, lines) {
+  const context = lines.length ? ` after eval succeeded (scene at r${session.syncStatus().rev})` : "";
+  const failed = (path, why) => [true, [...lines, `ERR: export '${path}' failed${context}: ${why}`].join("\n"), []];
+  const refused = unsupportedPath(engine, session, paths, options.isScene);
+  if (refused) return failed(...refused);
+  const pngs = [];
+  for (const path of paths) {
+    try {
+      const [line, png] = await exportSinglePath(session, path, options);
+      lines.push(line);
+      if (options.inline && png) pngs.push(png);
+    } catch (err) {
+      return failed(path, err instanceof Error ? err.message : String(err));
+    }
+  }
+  const notes = [
+    multiPartSingleExportNote(session, options.part, options.isScene),
+    consumedHelperExportNote(session, options.isScene),
+  ];
+  return [false, [...lines, ...notes.filter(Boolean)].join("\n"), pngs];
+}
+
 async function handleToolCall(engine, session, name, args) {
   try {
     if (name === "eval") {
@@ -653,36 +576,17 @@ async function handleToolCall(engine, session, name, args) {
       }
       const outPaths = collectEvalOutPaths(args);
       for (const p of outPaths) assertInsideRoots(p, "output path");
-      const { part, isScene, size, view, mode, inline } = exportOptions(args, outPaths);
+      const options = exportOptions(args, outPaths);
       const strict = optArg(args, "strict", "boolean") ?? true;
-      await preloadLocalAssets(session, args.code);
-      const obs = session.eval(args.code, { strict });
+      const allow = (path) => assertInsideRoots(path, "filesystem import path");
+      const obs = await evalWithFiles(engine, session, args.code, { strict }, { allow });
       const lines = [obs.text];
       const critique = session.lint().critique;
       if (typeof critique === "string" && critique.length > 0) {
         lines.push(critique);
       }
-      if (outPaths.length === 0) {
-        return [false, lines.join("\n"), []];
-      }
-      const pngs = [];
-      for (const p of outPaths) {
-        try {
-          const [msg, pngBytes] = await exportSinglePath(session, p, { part, isScene, size, view, mode });
-          lines.push(msg);
-          if (inline && pngBytes) pngs.push(pngBytes);
-        } catch (exportErr) {
-          const detail = exportErr instanceof Error ? exportErr.message : String(exportErr);
-          const rev = session.syncStatus().rev;
-          lines.push(`ERR: export '${p}' failed after eval succeeded (scene at r${rev}): ${detail}`);
-          return [true, lines.join("\n"), []];
-        }
-      }
-      const note = multiPartSingleExportNote(session, part, isScene);
-      if (note) lines.push(note);
-      const helperNote = consumedHelperExportNote(session, isScene);
-      if (helperNote) lines.push(helperNote);
-      return [false, lines.join("\n"), pngs];
+      if (outPaths.length === 0) return [false, lines.join("\n"), []];
+      return exportPaths(engine, session, outPaths, options, lines);
     }
     if (name === "inspect") {
       const topic = optStr(args, "topic");
@@ -711,25 +615,8 @@ async function handleToolCall(engine, session, name, args) {
     if (name === "export") {
       const paths = collectExportPaths(args);
       for (const p of paths) assertInsideRoots(p, "output path");
-      const { part, isScene, size, view, mode, inline } = exportOptions(args, paths);
-      const lines = [];
-      const pngs = [];
-      for (const p of paths) {
-        try {
-          const [msg, pngBytes] = await exportSinglePath(session, p, { part, isScene, size, view, mode });
-          lines.push(msg);
-          if (inline && pngBytes) pngs.push(pngBytes);
-        } catch (err) {
-          const detail = err instanceof Error ? err.message : String(err);
-          lines.push(`ERR: export '${p}' failed: ${detail}`);
-          return [true, lines.join("\n"), []];
-        }
-      }
-      const note = multiPartSingleExportNote(session, part, isScene);
-      if (note) lines.push(note);
-      const helperNote = consumedHelperExportNote(session, isScene);
-      if (helperNote) lines.push(helperNote);
-      return [false, lines.join("\n"), pngs];
+      const options = exportOptions(args, paths);
+      return exportPaths(engine, session, paths, options, []);
     }
     return [true, `ERR: unknown tool '${name}' (valid: eval, inspect, tx, export)`, []];
   } catch (err) {
@@ -791,31 +678,53 @@ async function appendJournal(logPath, recSeq, tool, args, session, isError, text
   }
 }
 
-async function runServer() {
-  let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
-  if (ROOTS.dirs.length > 0 && !insideRoots(realPath(process.cwd()))) {
-    // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
-    if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;
-    try {
-      process.chdir(ROOTS.dirs[0]);
-    } catch (err) {
-      process.stderr.write(`ERR: cannot enter --root '${ROOTS.dirs[0]}': ${err.message}\n`);
-      process.exit(2);
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+/** The lines of `stream`. A line over `limit` bytes is dropped as it arrives, and `null` takes its place. */
+async function* readLines(stream, limit) {
+  let pieces = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    for (let start = 0; start < chunk.length; ) {
+      const end = chunk.indexOf("\n", start) + 1 || chunk.length;
+      size += end - start;
+      if (size > limit) pieces = [];
+      else pieces.push(chunk.subarray(start, end));
+      if (chunk[end - 1] === 0x0a) {
+        yield size > limit ? null : Buffer.concat(pieces).toString();
+        pieces = [];
+        size = 0;
+      }
+      start = end;
     }
   }
+  if (size > 0) yield size > limit ? null : Buffer.concat(pieces).toString();
+}
+
+async function runServer() {
+  let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
+  if (ROOTS.length > 0 && !insideRoots(realPath(process.cwd()))) {
+    // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
+    if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;
+    startOrExit(() => process.chdir(ROOTS[0]));
+  }
   let engine = await loadAlchemesh();
+  limitImports(engine, LIMITS);
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
-  const written = engine.formats().filter((f) => f.write).flatMap((f) => f.extensions);
-  const tools = buildToolsSchema(specPipe, [...written, ...Object.keys(BLENDER_WRITERS)]);
+  const tools = engine.mcpTools();
   let session = engine.createSession();
   let recSeq = 0;
   let journalWarningShown = false;
   let prevCallFailed = false;
 
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
-  for await (const line of rl) {
+  for await (const line of readLines(process.stdin, MAX_FRAME_BYTES)) {
+    if (line === null) {
+      const message = `request exceeds ${MAX_FRAME_BYTES}-byte frame limit`;
+      send({ jsonrpc: "2.0", id: null, error: { code: -32600, message } });
+      continue;
+    }
     const trimmed = line.trim();
     if (!trimmed) continue;
 
@@ -880,6 +789,7 @@ async function runServer() {
         : await handleToolCall(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
+        limitImports(engine, LIMITS);
         session = engine.createSession();
       }
       const isRetry = prevCallFailed && !isError;

@@ -7,7 +7,7 @@ use alchemesh_core::convert::{
 use alchemesh_core::invariants::point_text;
 use alchemesh_core::{Pivot, Scene, Unit};
 use alchemesh_lang::{eval_script_typed, Dialect};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Instant;
 
@@ -333,14 +333,19 @@ pub(crate) fn run(args: &[String]) {
         };
         let mut scene = Scene::new();
         scene.strict_manifold = false;
+        scene.set_script_dir(input_path.parent().map(Path::to_path_buf));
         if let Some(u) = opts.from_unit {
             scene.unit = u;
         }
-        if let Err(e) = eval_script_typed(&mut scene, dialect, &src) {
-            fail_runtime(ConvertError::Import(e.to_string()));
-        }
+        let warnings = match eval_script_typed(&mut scene, dialect, &src) {
+            Ok(observation) => observation.warnings,
+            Err(e) => fail_runtime(ConvertError::Import(e.to_string())),
+        };
         match LoadedConversion::from_scene(scene, "alchemesh", &opts) {
-            Ok(l) => l,
+            Ok(mut loaded) => {
+                loaded.warnings.extend(warnings);
+                loaded
+            }
             Err(e) => fail_runtime(e),
         }
     } else {

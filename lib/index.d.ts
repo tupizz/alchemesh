@@ -257,6 +257,10 @@ export class AlchemeshEngine {
   specTopic(topic: string): string;
   /** Return the file formats this engine knows, in the order that lists show. */
   formats(): AlchemeshFormat[];
+  /** Return the tools of the MCP server, as its answer to `tools/list` has them. */
+  mcpTools(): { name: string; description: string; inputSchema: object }[];
+  /** Limit the bytes and the faces that `load()` accepts, in the sessions created from now on. */
+  setImportLimits(limits: { maxBytes?: number; maxFaces?: number }): void;
   /** Create a new stateful modeling session. */
   createSession(): AlchemeshSession;
 }

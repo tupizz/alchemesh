@@ -3,9 +3,12 @@
 //! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
-use alchemesh_core::render::{render_blueprint_svg_string_with_unit, render_view_png_with_options, PreviewOptions};
+use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::path::Path;
+
+pub mod arguments;
+pub mod tools;
 
 /// A scene for a script from someone else: it cannot read this machine's files.
 pub fn sandboxed_scene() -> Scene {
@@ -61,17 +64,10 @@ pub fn export_bytes(
         return Ok(bytes);
     }
     let bytes = match what {
-        Selection::Scene => scene.export_scene_bytes(extension).map_err(|e| e.to_string())?,
-        Selection::Part(name) if extension == "glb" => scene.export_part_glb_bytes(name).map_err(|e| e.to_string())?,
-        Selection::Part(name) => {
-            let mesh = scene.merged_mesh(name).map_err(|e| e.to_string())?;
-            if extension == "svg" {
-                render_blueprint_svg_string_with_unit(&mesh, name.unwrap_or("ALCHEMESH PART"), scene.unit)?.into_bytes()
-            } else {
-                scene.export_mesh_bytes(&mesh, extension)?
-            }
-        }
-    };
+        Selection::Scene => scene.export_scene_bytes(extension),
+        Selection::Part(name) => scene.export_part_bytes(extension, name),
+    }
+    .map_err(|e| e.to_string())?;
     scene.mark_exported();
     Ok(bytes)
 }
@@ -106,6 +102,16 @@ pub fn export_file(
     };
     scene.mark_exported();
     Ok(if has_extension(path, "svg") { Written::Drawing } else { written })
+}
+
+/// The first path in a format that cannot be written. Ask before writing any of them, so that a
+/// request leaves all its files or none.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unsupported_path<'a>(paths: &'a [impl AsRef<Path>], what: Selection<'_>) -> Option<(&'a Path, SceneError)> {
+    paths.iter().map(AsRef::as_ref).filter(|path| !has_extension(path, "png")).find_map(|path| {
+        let error = alchemesh_core::export::validate_export_path(path, what == Selection::Scene).err()?;
+        Some((path, SceneError::OpFailed(error)))
+    })
 }
 
 pub fn has_extension(path: &Path, extension: &str) -> bool {

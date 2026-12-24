@@ -171,6 +171,20 @@ pub extern "C" fn alchemesh_formats() -> u32 {
     STATE.with(|st| st.borrow_mut().set_ok_str(serde_json::Value::from(formats).to_string()))
 }
 
+/// Return the tools of the MCP server as a JSON array.
+#[no_mangle]
+pub extern "C" fn alchemesh_mcp_tools() -> u32 {
+    STATE.with(|st| st.borrow_mut().set_ok_str(alchemesh_app::tools::schema().to_string()))
+}
+
+/// Limit the bytes and the faces that `load()` accepts from now on, in every new session.
+/// Zero keeps the current limit.
+#[no_mangle]
+pub extern "C" fn alchemesh_set_import_limits(max_bytes: usize, max_faces: usize) {
+    let given = |limit| (limit > 0).then_some(limit);
+    alchemesh_core::import::set_import_limits(given(max_bytes), given(max_faces));
+}
+
 /// Return progressive on-demand domain spec for `topic` (`deform|curves|uv|remesh|scene`).
 ///
 /// # Safety

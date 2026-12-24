@@ -14,12 +14,12 @@
 //! Plain assignments without annotations (`wall = 3.0`) still extract cleanly with sensible
 //! automatic bounds so every numeric parameter is immediately inspectable and overridable.
 
-use crate::{CadError, Result};
+use crate::{evaluate, CadError, Result};
 use alchemesh_core::Scene;
-use alchemesh_lang::{eval_script, Dialect};
+use alchemesh_lang::Dialect;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Structured metadata for one top-level scalar parameter in a `.alchemesh` script.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -214,23 +214,25 @@ pub fn eval_with_params(
     enforce_bounds: bool,
     strict_manifold: bool,
 ) -> Result<ParamEvalResult> {
-    eval_with_params_with_roots(script, overrides, enforce_bounds, strict_manifold, &[])
+    eval_with_params_with_roots(script, overrides, enforce_bounds, strict_manifold, None, &[])
 }
 
 /// Like [`eval_with_params`], but `load()`/`import()` inside the script may only read files
-/// under `roots` (empty = unrestricted).
+/// under `roots` (empty = unrestricted), and `include()` starts from `script_dir`.
 pub fn eval_with_params_with_roots(
     script: &str,
     overrides: &BTreeMap<String, f64>,
     enforce_bounds: bool,
     strict_manifold: bool,
+    script_dir: Option<&Path>,
     roots: &[PathBuf],
 ) -> Result<ParamEvalResult> {
     let (schema, rewritten_script) = apply_param_overrides(script, overrides, enforce_bounds)?;
     let mut scene = Scene::new();
     scene.strict_manifold = strict_manifold;
+    scene.set_script_dir(script_dir.map(Path::to_path_buf));
     scene.set_fs_import_roots(roots.to_vec());
-    eval_script(&mut scene, Dialect::Pipe, &rewritten_script).map_err(CadError::Lang)?;
+    evaluate(&mut scene, Dialect::Pipe, &rewritten_script)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
             "Alchemesh-Pipe script produced no parts".into(),

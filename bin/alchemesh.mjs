@@ -4,72 +4,11 @@
  */
 
 import { readFileSync } from "node:fs";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { dirname, extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-
-const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
-
-function stripPipeComments(code) {
-  let out = "";
-  let quote = null;
-  for (let i = 0; i < code.length; i++) {
-    const ch = code[i];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < code.length) {
-        out += code[++i];
-      } else if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      quote = ch;
-      out += ch;
-    } else if (ch === "#") {
-      while (i < code.length && code[i] !== "\n") i++;
-      if (i < code.length) out += "\n";
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-}
-
-function unescapePipeString(raw) {
-  return raw.replace(/\\(.)/g, (_, ch) => {
-    if (ch === "n") return "\n";
-    if (ch === "r") return "\r";
-    if (ch === "t") return "\t";
-    return ch;
-  });
-}
-
-async function preloadLocalAssets(session, code, seen = new Set(), depth = 0) {
-  if (depth > 8) return;
-  const cleaned = stripPipeComments(code);
-  const re =
-    /\b(load|import|load_scene|load_solid|include)\s*\(\s*(?:(?:path|file)\s*=\s*)?(["'])((?:\\.|(?!\2)[^\\\r\n])+)\2/g;
-  for (const m of cleaned.matchAll(re)) {
-    const fnName = m[1];
-    const key = unescapePipeString(m[3]).trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    try {
-      const info = await stat(key);
-      if (!info.isFile() || info.size > MAX_IMPORT_BYTES) continue;
-      const bytes = await readFile(key);
-      session.insertAsset(key, bytes);
-      if (fnName === "include") {
-        await preloadLocalAssets(session, bytes.toString("utf-8"), seen, depth + 1);
-      }
-    } catch {
-      // Let Alchemesh's own load()/include() report missing/invalid files cleanly
-    }
-  }
-}
+import { cannotRead, evalWithFiles, limitImports, readAsset, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -85,7 +24,7 @@ const commandUsage = new Map([
   ["draw", `alchemesh draw ${scriptOptions} (--out|-o|--draw) SVG [--render PNG] ${previewOptions} [file|-]`],
   ["inspect", "alchemesh inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
   ["spec", "alchemesh spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
-  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE]"],
+  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE] [--max-faces N] [--max-import-bytes N]"],
   ["version", "alchemesh version | alchemesh --version | alchemesh -V"],
 ]);
 
@@ -130,6 +69,16 @@ function requireVal(args, i, flag, hint) {
     usageErr(`${flag} requires ${hint}`);
   }
   return value;
+}
+
+function requireDialect(engine, args, i, flag) {
+  const dialect = requireVal(args, i, flag, "value (pipe|compact)");
+  try {
+    engine.spec({ dialect });
+  } catch (err) {
+    usageErr(err.message);
+  }
+  return dialect;
 }
 
 async function readStdin() {
@@ -181,6 +130,7 @@ async function main() {
   }
 
   const engine = await loadAlchemesh();
+  limitImports(engine);
 
   if (cmd === "spec") {
     let dialect = "pipe";
@@ -189,7 +139,7 @@ async function main() {
     for (let i = 1; i < args.length; i++) {
       const a = args[i];
       if (a === "--dialect" || a === "-d") {
-        dialect = requireVal(args, i++, a, "value (pipe|compact)");
+        dialect = requireDialect(engine, args, i++, a);
       } else if (a === "--topic" || a === "-t") {
         topic = requireVal(args, i++, a, "value (deform|curves|uv|remesh|scene)");
       } else if (a === "--gbnf") {
@@ -242,12 +192,7 @@ async function main() {
     if (!filePath) usageErr("'alchemesh inspect' requires an input file path");
     let session;
     try {
-      const info = await stat(filePath);
-      if (!info.isFile()) throw new Error(`'${filePath}' is not a regular file`);
-      if (info.size > MAX_IMPORT_BYTES) {
-        throw new Error(`'${filePath}' exceeds max import size (${MAX_IMPORT_BYTES} bytes)`);
-      }
-      const bytes = await readFile(filePath);
+      const bytes = await readAsset(filePath);
       session = engine.createSession();
       if (unit !== null) {
         try {
@@ -323,7 +268,7 @@ async function main() {
       continue;
     }
     if (a === "--dialect" || a === "-d") {
-      dialect = requireVal(args, i++, a, "value (pipe|compact)");
+      dialect = requireDialect(engine, args, i++, a);
     } else if (a === "--unit" || a === "-u") {
       unit = requireVal(args, i++, a, "value (m|cm|mm|um|in|ft)");
     } else if (a === "--out" || a === "-o") {
@@ -347,7 +292,10 @@ async function main() {
       if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 0xffffffff || String(parsed) !== raw.trim()) {
         usageErr(`invalid --size '${raw}': expected positive integer up to 4294967295`);
       }
-      renderSize = parsed;
+      renderSize = Math.min(Math.max(parsed, 128), 2048);
+      if (renderSize !== parsed) {
+        process.stderr.write(`WARN: --size ${parsed} clamped to ${renderSize} (supported range 128..=2048)\n`);
+      }
     } else if (a === "--view") {
       renderView = requireVal(args, i++, a, "value (quad|front|back|right|left|top|iso)");
     } else if (a === "--strict") {
@@ -404,7 +352,7 @@ async function main() {
   let session;
   let obs;
   try {
-    const src = !inFile || inFile === "-" ? await readStdin() : await readFile(inFile, "utf-8");
+    const src = !inFile || inFile === "-" ? await readStdin() : await readFile(inFile, "utf-8").catch(cannotRead(inFile));
     session = engine.createSession();
     if (unit !== null) {
       try {
@@ -418,25 +366,11 @@ async function main() {
     if (pivot !== null) exportDefaults.push(`pivot("${pivot}")`);
     if (smoothDeg !== null) exportDefaults.push(smoothDeg > 0 ? `smooth(${Math.min(smoothDeg, 180)})` : "flat()");
     if (exportDefaults.length > 0) session.eval(exportDefaults.join("\n") + "\n", { dialect: "pipe", strict });
-    await preloadLocalAssets(session, src);
-    obs = session.eval(src, { dialect, strict });
+    const scriptDir = inFile && inFile !== "-" ? dirname(inFile) : "";
+    obs = await evalWithFiles(engine, session, src, { dialect, strict }, { scriptDir });
 
-    // Ask the engine for its format-specific diagnostic before opening any file.
-    // This preserves JSON errors and conversion hints (e.g. USD via USDA).
-    if (outPaths.length > 1) {
-      const supported = new Set(Object.keys(BLENDER_WRITERS));
-      for (const f of engine.formats()) if (f.write) for (const ext of [...f.extensions, ...f.aliases]) supported.add(ext);
-      for (const path of outPaths) {
-        const ext = extname(path).slice(1).toLowerCase();
-        if (supported.has(ext)) continue;
-        try {
-          if (exportScene) session.exportSceneBytes(ext);
-          else session.exportBytes(ext);
-        } catch (err) {
-          throw new Error(`${path}: ${err.message}`);
-        }
-      }
-    }
+    const refused = outPaths.length > 1 && unsupportedPath(engine, session, outPaths, exportScene);
+    if (refused) throw new Error(refused.join(": "));
 
     const partCount = Object.keys(obs.parts ?? {}).length;
     const sync = session.syncStatus();

@@ -3982,13 +3982,12 @@ pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
 /// Check a native mesh or scene file extension without opening the output path.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn validate_export_path(path: &Path, scene: bool) -> Result<(), String> {
-    let kind = if scene { "scene export" } else { "export" };
-    let formats = file_extensions(scene);
+    let (kind, list) = if scene { ("scene export", List::SceneFile) } else { ("export", List::PartFile) };
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    if formats.iter().any(|fmt| fmt.eq_ignore_ascii_case(ext)) {
+    if Format::find(ext).is_some_and(|format| list.contains(format)) {
         Ok(())
     } else {
-        Err(unsupported_export_extension(kind, ext, &formats))
+        Err(unsupported_export_extension(kind, ext, &file_extensions(scene)))
     }
 }
 

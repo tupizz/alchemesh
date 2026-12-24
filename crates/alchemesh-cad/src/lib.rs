@@ -52,6 +52,7 @@ use alchemesh_core::import::import_mesh_bytes_with_unit;
 use alchemesh_core::Format;
 use alchemesh_core::{PolyMesh, Scene};
 use alchemesh_lang::{eval_script, Dialect};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -84,6 +85,34 @@ pub enum LoadedCadInput {
     Scene(Scene),
 }
 
+impl LoadedCadInput {
+    /// What the script warned about. A file has no script.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        match self {
+            Self::Mesh(_) => Vec::new(),
+            Self::Scene(scene) => scene.take_warnings(),
+        }
+    }
+}
+
+/// Evaluate a script. Its warnings stay in the scene, for [`Scene::take_warnings`].
+pub(crate) fn evaluate(scene: &mut Scene, dialect: Dialect, script: &str) -> Result<()> {
+    scene.eval_warnings = eval_script(scene, dialect, script).map_err(CadError::Lang)?.warnings;
+    Ok(())
+}
+
+/// The JSON object that answers a request, with the warnings at the end when there are any.
+pub fn with_warnings(answer: impl Serialize, warnings: Vec<String>) -> impl Serialize {
+    #[derive(Serialize)]
+    struct Answer<T> {
+        #[serde(flatten)]
+        answer: T,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
+    }
+    Answer { answer, warnings }
+}
+
 /// Load a `.alchemesh`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk.
 pub fn load_cad_path(path: &Path) -> Result<LoadedCadInput> {
     load_cad_path_with_roots(path, &[])
@@ -108,7 +137,7 @@ pub fn load_cad_path_with_roots(path: &Path, roots: &[PathBuf]) -> Result<Loaded
     } else {
         std::fs::read(path)?
     };
-    load_cad_bytes_with_roots(&bytes, &ext, roots)
+    load_bytes(&bytes, &ext, path.parent(), roots)
 }
 
 /// Load geometry from raw bytes given a file extension (or inline Alchemesh-Pipe script when `ext == "alchemesh"`).
@@ -122,6 +151,10 @@ pub fn load_cad_bytes_with_roots(
     ext: &str,
     roots: &[PathBuf],
 ) -> Result<LoadedCadInput> {
+    load_bytes(bytes, ext, None, roots)
+}
+
+fn load_bytes(bytes: &[u8], ext: &str, script_dir: Option<&Path>, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     match Reader::of(ext) {
         Some(Reader::Step) => {
             let text = std::str::from_utf8(bytes)
@@ -149,7 +182,7 @@ pub fn load_cad_bytes_with_roots(
         Some(Reader::Script) => {
             let src = std::str::from_utf8(bytes)
                 .map_err(|e| CadError::Lang(format!("non-UTF8 Alchemesh script: {e}")))?;
-            eval_alchemesh_scene(src, roots)
+            eval_alchemesh_scene(src, script_dir, roots)
         }
         None => Err(CadError::InvalidOption(format!(
             "unsupported input extension '.{}' (supported: .{})",
@@ -208,14 +241,15 @@ pub fn load_cad_path_or_inline_with_roots(
         let imported = import_step_bytes(trimmed.as_bytes())?;
         return Ok(LoadedCadInput::Scene(imported.scene));
     }
-    eval_alchemesh_scene(trimmed, roots)
+    eval_alchemesh_scene(trimmed, None, roots)
 }
 
-fn eval_alchemesh_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInput> {
+fn eval_alchemesh_scene(script: &str, script_dir: Option<&Path>, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     let mut scene = Scene::new();
+    scene.set_script_dir(script_dir.map(Path::to_path_buf));
     scene.strict_manifold = false;
     scene.set_fs_import_roots(roots.to_vec());
-    eval_script(&mut scene, Dialect::Pipe, script).map_err(CadError::Lang)?;
+    evaluate(&mut scene, Dialect::Pipe, script)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
             "Alchemesh-Pipe script produced no parts".into(),
@@ -252,12 +286,16 @@ pub fn load_cad_conversion(
             let src = std::fs::read_to_string(input)?;
             let mut scene = Scene::new();
             scene.strict_manifold = false;
+            scene.set_script_dir(input.parent().map(Path::to_path_buf));
             if let Some(u) = opts.from_unit {
                 scene.unit = u;
             }
-            eval_script(&mut scene, dialect, &src).map_err(CadError::Lang)?;
-            alchemesh_core::convert::LoadedConversion::from_scene(scene, "alchemesh", opts)
-                .map_err(|e| CadError::InvalidGeometry(e.to_string()))
+            evaluate(&mut scene, dialect, &src)?;
+            let warnings = scene.take_warnings();
+            let mut loaded = alchemesh_core::convert::LoadedConversion::from_scene(scene, "alchemesh", opts)
+                .map_err(|e| CadError::InvalidGeometry(e.to_string()))?;
+            loaded.warnings.extend(warnings);
+            Ok(loaded)
         }
         _ => {
             let fmt = match from_override {
