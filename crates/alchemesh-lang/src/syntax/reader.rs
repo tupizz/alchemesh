@@ -22,7 +22,16 @@ type Symbol = (Tok, usize);
 type Read<T> = Result<T, String>;
 
 pub(crate) fn read_symbols(symbols: &[Symbol]) -> Read<Script> {
-    let mut reader = Reader { symbols, at: 0, depth: 0, bodies: Vec::new(), waiting: VecDeque::new(), breaks: Vec::new() };
+    let mut reader = Reader {
+        symbols,
+        at: 0,
+        depth: 0,
+        bodies: Vec::new(),
+        waiting: VecDeque::new(),
+        breaks: Vec::new(),
+        not_is_a_name: false,
+        not_was_unclear: false,
+    };
     let statements = reader.statements()?;
     let lambda_bodies = reader.bodies.into_iter().flatten().collect();
     Ok(Script { statements, lambda_bodies })
@@ -49,6 +58,9 @@ struct Reader<'a> {
     waiting: VecDeque<(usize, usize, usize)>,
     /// The answers of [`Reader::next_break`], empty until something asks.
     breaks: Vec<usize>,
+    /// How to read a `not` that could be the operator or a name, and whether there was one.
+    not_is_a_name: bool,
+    not_was_unclear: bool,
 }
 
 /// Whether a value can start with this symbol.
@@ -175,17 +187,44 @@ impl Reader<'_> {
             if matches!(self.peek(), Tok::Eof) {
                 return Ok(statements);
             }
-            let line = self.line();
-            let kind = self.statement()?;
-            if !matches!(self.peek(), Tok::Newline | Tok::Eof) {
-                return Err(self.unexpected("after end of statement (one statement per line, or separate with ';')"));
-            }
-            self.lambda_bodies()?;
-            statements.push(Statement { line, kind });
+            statements.push(self.statement()?);
         }
     }
 
-    fn statement(&mut self) -> Read<StatementKind> {
+    /// The evaluator knows whether something is called `not`, and this reader does not. Reads with
+    /// `not` as the operator, and when that is a mistake, as a name. If both are, the mistake that
+    /// comes last in the script is the one that matters.
+    fn statement(&mut self) -> Read<Statement> {
+        let (start, bodies) = (self.at, self.bodies.len());
+        self.not_was_unclear = false;
+        let first = self.statement_one_way();
+        if first.is_ok() || !self.not_was_unclear {
+            return first;
+        }
+        let reached = self.at;
+        self.at = start;
+        self.bodies.truncate(bodies);
+        self.waiting.clear();
+        self.not_is_a_name = true;
+        let second = self.statement_one_way();
+        self.not_is_a_name = false;
+        if second.is_err() && self.at <= reached {
+            return first;
+        }
+        second
+    }
+
+    fn statement_one_way(&mut self) -> Read<Statement> {
+        let line = self.line();
+        let kind = self.statement_kind()?;
+        if !matches!(self.peek(), Tok::Newline | Tok::Eof) {
+            return Err(self.unexpected("after end of statement (one statement per line, or separate with ';')"));
+        }
+        self.lambda_bodies()?;
+        Ok(Statement { line, kind })
+    }
+
+    fn statement_kind(&mut self) -> Read<StatementKind> {
         let assigns = matches!(self.peek_after(1), Tok::Eq);
         if let (Tok::Ident(word), false) = (self.peek(), assigns) {
             match word.as_str() {
@@ -424,30 +463,15 @@ impl Reader<'_> {
         Ok(value)
     }
 
-    /// `not` is the operator when a value follows it, and a name in any other place. The evaluator
-    /// knows whether something has that name, and reads `not - 1` and `not [0]` with it. Both ways
-    /// are well written, so the choice made here refuses neither.
+    /// `not(x)` is a call, and before anything that starts no value `not` is a name. In any other
+    /// place it depends on the scene. See [`Reader::statement`].
     fn at_not_operator(&mut self) -> bool {
-        if !self.at_word("not") {
+        let next = self.peek_after(1);
+        if !self.at_word("not") || !starts_value(next) || matches!(next, Tok::LParen) {
             return false;
         }
-        match self.peek_after(1) {
-            Tok::LParen => false,
-            // `not[0:2]` can only be part of a list that has the name.
-            Tok::LBracket => !self.has_colon(self.at + 2),
-            // In `not and b` the name is `not`, and in `not and` the name is `and`.
-            Tok::Ident(word) if word != "not" && is_word(word) => !starts_value(self.peek_after(2)),
-            symbol => starts_value(symbol),
-        }
-    }
-
-    /// Whether the first element of the bracket that starts at `from` ends with a colon.
-    fn has_colon(&mut self, from: usize) -> bool {
-        let mut end = self.next_break(from);
-        while matches!(self.symbols[end].0, Tok::Pipe) {
-            end = self.next_break(end + 1);
-        }
-        matches!(self.symbols[end].0, Tok::Colon)
+        self.not_was_unclear = true;
+        !self.not_is_a_name
     }
 
     // ---------------------------------------------------------------------------------------
