@@ -476,7 +476,7 @@ impl Evaluator<'_> {
     pub(crate) fn remembered(
         &mut self,
         statement: &Statement,
-        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+        calculate: &dyn Fn(&mut Self) -> Result<Outcome, String>,
     ) -> Result<(Outcome, Option<Finished>), String> {
         if self.memory.is_none() {
             return Ok((calculate(self)?, None));
@@ -579,7 +579,7 @@ impl Evaluator<'_> {
         statement: &Statement,
         place: Place,
         id: Option<Id>,
-        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+        calculate: &dyn Fn(&mut Self) -> Result<Outcome, String>,
     ) -> Result<(Outcome, Option<Finished>), String> {
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((calculate(self)?, None)) };
         let id = id.unwrap_or_else(|| memory.new_id());
