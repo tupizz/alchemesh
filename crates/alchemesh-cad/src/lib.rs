@@ -252,6 +252,7 @@ pub fn load_cad_conversion(
             let src = std::fs::read_to_string(input)?;
             let mut scene = Scene::new();
             scene.strict_manifold = false;
+            scene.set_script_dir(input.parent().map(Path::to_path_buf));
             if let Some(u) = opts.from_unit {
                 scene.unit = u;
             }

@@ -27,6 +27,8 @@ const MCP_SERVERS = {
   ...(NATIVE && { "alchemesh-mcp": [join(NATIVE, "alchemesh-mcp")] }),
 };
 
+const CONVERTERS = NATIVE ? { alchemesh: [join(NATIVE, "alchemesh")], "alchemesh-cad": [join(NATIVE, "alchemesh-cad")] } : {};
+
 /** A new interface is one line here: its name and how to talk to it. */
 const INTERFACES = {
   "npm package": inProcess,
@@ -111,6 +113,11 @@ const COMMANDS = {
     status: 1,
     err: /include\(\): .*nothing\.alchemesh.*no such file or directory/i,
   },
+};
+
+/** The programs with a `convert` command, with the fields and the folder of `COMMANDS`. */
+const CONVERSIONS = {
+  "include reads beside the script": { args: ["convert", "inside/main.alchemesh", "a.stl"], out: /size=\[2.00,2.00,2.00\]/ },
 };
 
 /**
@@ -291,10 +298,11 @@ async function runEach(rows, programs) {
   }
 }
 await runEach(COMMANDS, COMMAND_LINES);
+await runEach(CONVERSIONS, CONVERTERS);
 await runEach(STARTS, MCP_SERVERS);
 
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-console.log(`OK ${Object.keys(REQUESTS).length} requests, ${Object.keys(COMMANDS).length} commands and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
+console.log(`OK ${Object.keys(REQUESTS).length} requests, ${Object.keys(COMMANDS).length + Object.keys(CONVERSIONS).length} commands and ${Object.keys(STARTS).length} MCP starts agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
