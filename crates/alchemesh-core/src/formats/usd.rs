@@ -251,6 +251,9 @@ const USD_LEFT_OUT: &LeftOut = &[
 ];
 const OTHER_SHAPES: &str = "shapes other than Mesh";
 
+/// How many prims, and how many variants, can be one inside another.
+const MAX_USD_DEPTH: usize = 64;
+
 fn strip_usda_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut in_str = false;
@@ -512,45 +515,149 @@ fn parse_prim_local_xform(own_body: &str, left_out: &mut GlbImportWarnings) -> [
     m
 }
 
-fn split_own_and_children(body: &str) -> (String, Vec<(&str, &str, &str)>) {
-    let mut own_text = String::new();
-    let mut children: Vec<(&str, &str, &str)> = Vec::new();
-    let bytes = body.as_bytes();
-    let mut i = 0usize;
+/// A prim, or a variant, which has the same shape: `def Mesh "name" (metadata) { body }`.
+struct UsdPrim<'a> {
+    /// `def`, `over`, or nothing for a variant.
+    specifier: &'a str,
+    /// The type of the prim, such as `Mesh`.
+    kind: &'a str,
+    name: &'a str,
+    /// Each place that speaks about the prim, the strongest first.
+    metadata: Vec<&'a str>,
+    bodies: Vec<&'a str>,
+}
 
-    while i < bytes.len() {
-        let is_kw = (body[i..].starts_with("def ") || body[i..].starts_with("over "))
-            && (i == 0 || bytes[i - 1].is_ascii_whitespace() || bytes[i - 1] == b';');
-        if is_kw {
-            if let Some(brace_rel) = body[i..].find('{') {
-                let brace_pos = i + brace_rel;
-                if let Some(close_pos) = find_matching_delim(body, brace_pos, b'{', b'}') {
-                    let header = body[i..brace_pos].trim();
-                    let child_body = &body[brace_pos + 1..close_pos];
-                    let mut kind = "";
-                    let mut name = "";
-                    if let Some(q1) = header.find('"') {
-                        if let Some(q2) = header[q1 + 1..].find('"') {
-                            name = &header[q1 + 1..q1 + 1 + q2];
-                        }
-                        let before_q = header[..q1].trim();
-                        let mut toks = before_q.split_whitespace();
-                        let _ = toks.next(); // def / over
-                        if let Some(t) = toks.next() {
-                            kind = t;
-                        }
-                    }
-                    children.push((kind, name, child_body));
-                    i = close_pos + 1;
-                    continue;
+/// The prim at the start of `text`, and what comes after it.
+fn parse_usd_prim(text: &str) -> Option<(UsdPrim<'_>, &str)> {
+    let (header, rest) = text.split_once('"')?;
+    let (name, rest) = rest.split_once('"')?;
+    let mut words = header.split_whitespace();
+    let (specifier, kind) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+    // The metadata can hold dictionaries, and their braces are not the ones of the body.
+    let (metadata, rest) = match rest.trim_start() {
+        rest if rest.starts_with('(') => {
+            let close = find_matching_delim(rest, 0, b'(', b')')?;
+            (vec![&rest[1..close]], &rest[close + 1..])
+        }
+        rest => (Vec::new(), rest),
+    };
+    let open = rest.find('{')?;
+    let close = find_matching_delim(rest, open, b'{', b'}')?;
+    let bodies = vec![&rest[open + 1..close]];
+    Some((UsdPrim { specifier, kind, name, metadata, bodies }, &rest[close + 1..]))
+}
+
+/// The set and the variant of each selection in `variants = { string set = "variant" }`.
+fn variant_selections<'a>(metadata: &[&'a str]) -> Vec<(&'a str, &'a str)> {
+    let mut selections = Vec::new();
+    let after_key = metadata.iter().flat_map(|text| text.match_indices("variants").map(|(at, key)| &text[at + key.len()..]));
+    for text in after_key {
+        let value = text.trim_start().strip_prefix('=').map(str::trim_start);
+        let Some(value) = value.filter(|value| value.starts_with('{')) else {
+            continue;
+        };
+        let end = find_matching_delim(value, 0, b'{', b'}').unwrap_or(value.len());
+        let pieces: Vec<&str> = value[1..end].split('"').collect();
+        selections.extend(pieces.chunks_exact(2).filter_map(|pair| {
+            let set = pair[0].trim_end().strip_suffix('=')?.split_whitespace().next_back()?;
+            Some((set, pair[1]))
+        }));
+    }
+    selections
+}
+
+/// The statements of a prim and the prims inside it, the strongest first.
+#[derive(Default)]
+struct UsdContent<'a> {
+    own_text: String,
+    children: Vec<UsdPrim<'a>>,
+    /// Where the last child with each name is.
+    child_at: HashMap<&'a str, usize>,
+}
+
+impl<'a> UsdContent<'a> {
+    /// The content of a prim, with the variants that it selects.
+    fn of(prim: &UsdPrim<'a>, left_out: &mut GlbImportWarnings) -> Result<Self, String> {
+        let mut content = Self::default();
+        content.add(prim, &[], 0, left_out)?;
+        Ok(content)
+    }
+
+    /// Add what a prim or a variant holds. `selections` are stronger than its own ones.
+    fn add(
+        &mut self,
+        prim: &UsdPrim<'a>,
+        selections: &[(&'a str, &'a str)],
+        depth: usize,
+        left_out: &mut GlbImportWarnings,
+    ) -> Result<(), String> {
+        if depth > MAX_USD_DEPTH {
+            return Err("USDA variants exceed max nesting depth".into());
+        }
+        let selections = [selections, &variant_selections(&prim.metadata)].concat();
+        for body in &prim.bodies {
+            for set in self.add_statements(body) {
+                let selected = selections.iter().find(|(name, _)| *name == set.name);
+                match selected.and_then(|(_, variant)| find_variant(&set, variant)) {
+                    Some(variant) => self.add(&variant, &selections, depth + 1, left_out)?,
+                    None => left_out.record("variants without a selection"),
                 }
             }
         }
-        let ch = body[i..].chars().next().unwrap_or(' ');
-        own_text.push(ch);
-        i += ch.len_utf8();
+        Ok(())
     }
-    (own_text, children)
+
+    /// Add the statements and the prims of `body`, and give its variant sets.
+    fn add_statements(&mut self, body: &'a str) -> Vec<UsdPrim<'a>> {
+        let mut variant_sets = Vec::new();
+        let mut rest = body;
+        let mut before = None;
+        while let Some(ch) = rest.chars().next() {
+            let starts_word = before.is_none_or(|ch: char| ch.is_ascii_whitespace() || ch == ';');
+            if starts_word && ["def ", "over ", "variantSet "].iter().any(|word| rest.starts_with(word)) {
+                if let Some((prim, after)) = parse_usd_prim(rest) {
+                    if prim.specifier == "variantSet" {
+                        variant_sets.push(prim);
+                    } else {
+                        self.add_prim(prim);
+                    }
+                    rest = after;
+                    before = Some('}');
+                    continue;
+                }
+            }
+            self.own_text.push(ch);
+            rest = &rest[ch.len_utf8()..];
+            before = Some(ch);
+        }
+        self.own_text.push('\n');
+        variant_sets
+    }
+
+    /// Add a prim, or what an `over` says about a prim that is already there.
+    fn add_prim(&mut self, new: UsdPrim<'a>) {
+        let there = self.child_at.get(new.name).and_then(|at| self.children.get_mut(*at));
+        let Some(prim) = there.filter(|prim| prim.specifier == "over" || new.specifier == "over") else {
+            self.child_at.insert(new.name, self.children.len());
+            self.children.push(new);
+            return;
+        };
+        if prim.specifier == "over" {
+            prim.specifier = new.specifier;
+        }
+        if prim.kind.is_empty() {
+            prim.kind = new.kind;
+        }
+        prim.metadata.extend(new.metadata);
+        prim.bodies.extend(new.bodies);
+    }
+}
+
+fn find_variant<'a>(set: &UsdPrim<'a>, name: &str) -> Option<UsdPrim<'a>> {
+    set.bodies.iter().find_map(|body| {
+        let mut variants = std::iter::successors(parse_usd_prim(body), |(_, rest)| parse_usd_prim(rest));
+        variants.find(|(variant, _)| variant.name == name).map(|(variant, _)| variant)
+    })
 }
 
 struct UsdParseCtx<'a> {
@@ -561,25 +668,32 @@ struct UsdParseCtx<'a> {
     total_faces: usize,
 }
 
-fn parse_usda_block(
-    body: &str,
+/// Read the prims inside a prim that is not a `Mesh`.
+fn parse_usda_group(
+    group: &UsdPrim,
     parent_xf: [[f64; 4]; 4],
     depth: usize,
     ctx: &mut UsdParseCtx<'_>,
 ) -> Result<(), String> {
-    if depth > 64 {
+    let content = UsdContent::of(group, ctx.left_out)?;
+    let local_xf = parse_prim_local_xform(&content.own_text, ctx.left_out);
+    parse_usda_prims(&content.children, mat4_mul(parent_xf, local_xf), depth, ctx)
+}
+
+fn parse_usda_prims(
+    prims: &[UsdPrim],
+    world_xf: [[f64; 4]; 4],
+    depth: usize,
+    ctx: &mut UsdParseCtx<'_>,
+) -> Result<(), String> {
+    if depth > MAX_USD_DEPTH {
         return Err("USDA prim hierarchy exceeds max nesting depth".into());
     }
-    // Separate direct statements from child `def` / `over` blocks so parent attributes don't match children.
-    let (own_text, children) = split_own_and_children(body);
-
-    let local_xf = parse_prim_local_xform(&own_text, ctx.left_out);
-    let world_xf = mat4_mul(parent_xf, local_xf);
-
-    for (kind, name, child_body) in children {
+    for prim in prims {
+        let (kind, name) = (prim.kind, prim.name);
         ctx.left_out.seen(kind, USD_LEFT_OUT);
         if kind == "Mesh" {
-            let (mesh_own, _) = split_own_and_children(child_body);
+            let UsdContent { own_text: mesh_own, children, .. } = UsdContent::of(prim, ctx.left_out)?;
             let child_xf = mat4_mul(world_xf, parse_prim_local_xform(&mesh_own, ctx.left_out));
             let pts_str = extract_bracket_attr(&mesh_own, "points");
             let counts_str = extract_bracket_attr(&mesh_own, "faceVertexCounts");
@@ -689,19 +803,9 @@ fn parse_usda_block(
                 }
             }
             // Recurse into any nested child prims, inheriting this Mesh's transform without re-applying it.
-            let (_, mesh_children) = split_own_and_children(child_body);
-            for (ckind, cname, cbody) in mesh_children {
-                if !matches!(ckind, "Material" | "Shader") {
-                    if ckind == "Mesh" {
-                        let wrapped = format!("def Mesh \"{cname}\" {{ {cbody} }}");
-                        parse_usda_block(&wrapped, child_xf, depth + 1, ctx)?;
-                    } else {
-                        parse_usda_block(cbody, child_xf, depth + 1, ctx)?;
-                    }
-                }
-            }
+            parse_usda_prims(&children, child_xf, depth + 1, ctx)?;
         } else if !matches!(kind, "Material" | "Shader") {
-            parse_usda_block(child_body, world_xf, depth + 1, ctx)?;
+            parse_usda_group(prim, world_xf, depth + 1, ctx)?;
         }
     }
     Ok(())
@@ -768,9 +872,11 @@ pub(super) fn read_usda(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Resul
         used_names: HashSet::new(),
         total_faces: 0,
     };
-    parse_usda_block(&clean, mat4_identity(), 0, &mut ctx)?;
+    let layer = UsdPrim { specifier: "", kind: "", name: "", metadata: Vec::new(), bodies: vec![&clean] };
+    parse_usda_group(&layer, mat4_identity(), 0, &mut ctx)?;
     if ctx.parts.is_empty() {
-        return Err("USDA contained no valid Mesh prims".into());
+        let why = ctx.left_out.message().map(|message| format!(" ({message})")).unwrap_or_default();
+        return Err(format!("USDA contained no valid Mesh prims{why}"));
     }
     scale_parts(&mut ctx.parts, scale);
     Ok((unit, is_yup, ctx.parts))
