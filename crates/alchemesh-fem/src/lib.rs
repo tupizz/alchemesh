@@ -9,6 +9,7 @@ use alchemesh_core::math::Vec3;
 use alchemesh_core::PolyMesh;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FemError {
@@ -157,16 +158,17 @@ impl BoundaryPlane {
 /// Configuration for a static linear-elastic FEM check (geometry coordinates assumed in mm
 /// unless `scale_to_mm != 1.0`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FemOptions {
     pub material: String,
     pub fixed: BoundaryPlane,
     pub load_face: BoundaryPlane,
     /// Total applied force vector in Newtons `[Fx, Fy, Fz]`.
     pub force_n: [f64; 3],
-    /// Grid subdivisions along the longest axis (default 20, clamped to 4..=48).
+    /// Grid subdivisions along the longest axis (default 20, from 4 to 48).
     #[serde(default = "default_resolution")]
     pub max_grid_cells: usize,
-    /// Minimum grid subdivisions along thin axes (default 2, clamped to 2..=8).
+    /// Minimum grid subdivisions along thin axes (default 2, from 2 to 8).
     #[serde(default = "default_min_cells")]
     pub min_grid_cells: usize,
     /// Scale factor from mesh units to millimetres (default `1.0`).
@@ -196,6 +198,8 @@ pub struct FemReport {
     pub material: String,
     /// Bounding box of the part that was checked.
     pub size_mm: [f64; 3],
+    /// Total force that was applied, in Newtons `[Fx, Fy, Fz]`.
+    pub force_n: [f64; 3],
     pub grid_dims: [usize; 3],
     pub active_elements: usize,
     pub active_nodes: usize,
@@ -328,6 +332,14 @@ fn point_inside_tris(p: Vec3, tris: &[(Vec3, Vec3, Vec3)]) -> bool {
     hits % 2 == 1
 }
 
+fn cells_within(name: &str, cells: usize, limits: RangeInclusive<usize>) -> Result<usize> {
+    if limits.contains(&cells) {
+        return Ok(cells);
+    }
+    let (low, high) = (limits.start(), limits.end());
+    Err(FemError::InvalidParam(format!("{name} must be from {low} to {high}, got {cells}")))
+}
+
 /// Run a static linear-elastic 3D FEM stress and deflection check on `mesh`.
 pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport> {
     if mesh.faces.is_empty() {
@@ -362,8 +374,8 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
         return Err(FemError::InvalidParam("degenerate zero-size mesh".into()));
     }
 
-    let max_cells = opts.max_grid_cells.clamp(4, 48);
-    let min_cells = opts.min_grid_cells.clamp(2, 8);
+    let max_cells = cells_within("max_grid_cells", opts.max_grid_cells, 4..=48)?;
+    let min_cells = cells_within("min_grid_cells", opts.min_grid_cells, 2..=8)?;
     // Half a cell rounds up even when the text of a file leaves the size a little short of it,
     // so a part gets the same grid in every unit.
     let cells = |side: f64| {
@@ -641,6 +653,7 @@ pub fn solve_static_fem(mesh: &PolyMesh, opts: &FemOptions) -> Result<FemReport>
     Ok(FemReport {
         material: mat.id.to_string(),
         size_mm: [sz.x, sz.y, sz.z],
+        force_n: opts.force_n,
         grid_dims: [nx, ny, nz],
         active_elements: elements.len(),
         active_nodes: n_nodes,

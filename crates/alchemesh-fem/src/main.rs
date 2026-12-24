@@ -1,16 +1,22 @@
 //! CLI and opt-in stdio MCP server for `alchemesh-fem`.
 
 use alchemesh_core::import::import_mesh_with_unit;
-use alchemesh_core::{Format, PolyMesh, Unit};
+use alchemesh_core::{written, Format, PolyMesh, Unit};
 use alchemesh_fem::{list_materials, solve_static_fem, BoundaryPlane, FemOptions};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+const HELP: &str = "alchemesh-fem: materials | check <mesh> <mat> <fixed> <load> <fx> <fy> <fz> | mcp";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("help");
     match cmd {
+        "materials" | "mcp" if args.len() > 1 => {
+            eprintln!("unexpected argument '{}'\n{HELP}", args[1]);
+            std::process::exit(2);
+        }
         "materials" => {
             println!(
                 "{}",
@@ -18,7 +24,7 @@ fn main() {
             );
         }
         "check" => {
-            if args.len() < 7 {
+            if args.len() != 8 {
                 eprintln!(
                     "usage: alchemesh-fem check <mesh> <material> <fixed_plane> <load_plane> <fx> <fy> <fz>\n\
                      mesh: {}",
@@ -26,6 +32,13 @@ fn main() {
                 );
                 std::process::exit(2);
             }
+            let force = |name: &str, text: &str| {
+                written::number(name, text, "in newtons, such as -100").unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                })
+            };
+            let force_n = [force("fx", &args[5]), force("fy", &args[6]), force("fz", &args[7])];
             let path = &args[1];
             let (mesh, scale_to_mm) = read_mesh(path).unwrap_or_else(|e| {
                 eprintln!("failed to import {path}: {e}");
@@ -39,14 +52,11 @@ fn main() {
                 eprintln!("{e}");
                 std::process::exit(2);
             });
-            let fx: f64 = args[5].parse().unwrap_or(0.0);
-            let fy: f64 = args.get(6).and_then(|s| s.parse().ok()).unwrap_or(0.0);
-            let fz: f64 = args.get(7).and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let opts = FemOptions {
                 material: args[2].clone(),
                 fixed,
                 load_face,
-                force_n: [fx, fy, fz],
+                force_n,
                 max_grid_cells: 20,
                 min_grid_cells: 2,
                 scale_to_mm,
@@ -66,10 +76,35 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        _ => {
-            println!("alchemesh-fem: materials | check <mesh> <mat> <fixed> <load> <fx> <fy> <fz> | mcp");
+        "help" | "--help" | "-h" => println!("{HELP}"),
+        other => {
+            eprintln!("unknown command '{other}'\n{HELP}");
+            std::process::exit(2);
         }
     }
+}
+
+/// The options that an MCP call wrote. Each value is used or refused.
+fn read_options(arguments: &Value) -> Result<FemOptions, String> {
+    let force = arguments.get("force_n").unwrap_or(&Value::Null);
+    let is_force = force.as_array().is_some_and(|axes| axes.len() == 3 && axes.iter().all(Value::is_number));
+    if !is_force {
+        return Err(format!("force_n must be three numbers in newtons, such as [0, 0, -100], got {force}"));
+    }
+    written::json_number(arguments, "scale_to_mm", "of millimetres, such as 25.4 for a file in inches")?;
+    written::json_number(arguments, "target_safety_factor", "such as 2")?;
+    for name in ["max_grid_cells", "min_grid_cells"] {
+        let value = arguments.get(name).unwrap_or(&Value::Null);
+        if !value.is_null() && !value.is_u64() {
+            return Err(format!("{name} must be a whole number of cells, got {value}"));
+        }
+    }
+    let mut options = arguments.clone();
+    if let Some(fields) = options.as_object_mut() {
+        fields.remove("path");
+        fields.retain(|_, value| !value.is_null());
+    }
+    serde_json::from_value(options).map_err(|e| e.to_string())
 }
 
 /// Read a mesh file, with the factor from its coordinates to millimetres.
@@ -124,9 +159,9 @@ fn run_mcp_stdio() -> io::Result<()> {
                     "fem_materials" => serde_json::to_value(list_materials()).map_err(|e| e.to_string()),
                     "fem_check" => (|| -> Result<Value, String> {
                         let path = args.get("path").and_then(Value::as_str).ok_or("missing path")?;
+                        let mut opts = read_options(&args)?;
                         let (mesh, scale_to_mm) = read_mesh(path)?;
-                        let mut opts: FemOptions = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-                        if args.get("scale_to_mm").is_none() {
+                        if args.get("scale_to_mm").is_none_or(Value::is_null) {
                             opts.scale_to_mm = scale_to_mm;
                         }
                         let rep = solve_static_fem(&mesh, &opts).map_err(|e| e.to_string())?;

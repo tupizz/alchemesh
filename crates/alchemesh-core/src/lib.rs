@@ -57,6 +57,7 @@ pub mod ttf;
 pub mod units;
 pub mod uv;
 pub mod uv_policy;
+pub mod written;
 
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 pub use codecs::base64_encode;

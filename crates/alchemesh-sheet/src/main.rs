@@ -1,24 +1,49 @@
 //! CLI and opt-in stdio MCP server for `alchemesh-sheet`.
 
-use alchemesh_sheet::{compute_bend, fold, list_materials, unfold, SheetPart};
+use alchemesh_core::written;
+use alchemesh_sheet::{compute_bend, fold, list_materials, unfold, SheetPart, DEFAULT_K_FACTOR};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+const HELP: &str = "alchemesh-sheet: bend | materials | unfold <spec.json> [out.dxf] | fold <spec.json> [out.step] | mcp";
+
+/// The numbers of a bend, in order, with what each one must be.
+const BEND: [(&str, &str); 4] = [
+    ("thickness", "in millimetres, such as 2"),
+    ("inside_radius", "in millimetres, such as 2"),
+    ("angle_deg", "in degrees, such as 90"),
+    ("k_factor", "from 0.05 to 0.95, such as 0.42"),
+];
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("help");
+    let most = match cmd {
+        "bend" => 5,
+        "unfold" | "fold" => 3,
+        "materials" | "mcp" => 1,
+        _ => args.len(),
+    };
+    if let Some(extra) = args.get(most) {
+        eprintln!("unexpected argument '{extra}'\n{HELP}");
+        std::process::exit(2);
+    }
     match cmd {
         "bend" => {
             if args.len() < 4 {
                 eprintln!("usage: alchemesh-sheet bend <thickness> <inside_radius> <angle_deg> [k_factor]");
                 std::process::exit(2);
             }
-            let t: f64 = args[1].parse().unwrap_or(0.0);
-            let r: f64 = args[2].parse().unwrap_or(0.0);
-            let a: f64 = args[3].parse().unwrap_or(90.0);
-            let k: f64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0.42);
-            match compute_bend(t, r, a, k) {
+            let mut bend = [0.0, 0.0, 0.0, DEFAULT_K_FACTOR];
+            for ((value, text), (name, expected)) in bend.iter_mut().zip(&args[1..]).zip(BEND) {
+                *value = written::number(name, text, expected).unwrap_or_else(|e| {
+                    eprintln!("error: {e}");
+                    std::process::exit(2);
+                });
+            }
+            let [thickness, inside_radius, angle_deg, k_factor] = bend;
+            match compute_bend(thickness, inside_radius, angle_deg, k_factor) {
                 Ok(c) => println!("{}", serde_json::to_string_pretty(&c).unwrap_or_default()),
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -110,10 +135,30 @@ fn main() {
                 std::process::exit(1);
             }
         }
-        _ => {
-            println!("alchemesh-sheet: bend | materials | unfold <spec.json> [out.dxf] | fold <spec.json> [out.step] | mcp");
+        "help" | "--help" | "-h" => println!("{HELP}"),
+        other => {
+            eprintln!("unknown command '{other}'\n{HELP}");
+            std::process::exit(2);
         }
     }
+}
+
+/// The four numbers that an MCP call wrote for a bend. Only the K-factor has a default.
+fn read_bend(arguments: &Value) -> Result<[f64; 4], String> {
+    let names = BEND.map(|(name, _)| name);
+    let unknown = arguments.as_object().into_iter().flatten().find(|(name, _)| !names.contains(&name.as_str()));
+    if let Some((name, _)) = unknown {
+        return Err(format!("unknown argument '{name}' (valid: {})", names.join(", ")));
+    }
+    let mut bend = [0.0, 0.0, 0.0, DEFAULT_K_FACTOR];
+    for (value, (name, expected)) in bend.iter_mut().zip(BEND) {
+        match written::json_number(arguments, name, expected)? {
+            Some(number) => *value = number,
+            None if name == "k_factor" => {}
+            None => return Err(format!("missing {name}: a number {expected}")),
+        }
+    }
+    Ok(bend)
 }
 
 fn run_mcp_stdio() -> io::Result<()> {
@@ -152,12 +197,8 @@ fn run_mcp_stdio() -> io::Result<()> {
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 let res: Result<Value, String> = match name {
                     "sheet_bend_calc" => {
-                        let t = args.get("thickness").and_then(Value::as_f64).unwrap_or(0.0);
-                        let r = args.get("inside_radius").and_then(Value::as_f64).unwrap_or(0.0);
-                        let a = args.get("angle_deg").and_then(Value::as_f64).unwrap_or(90.0);
-                        let k = args.get("k_factor").and_then(Value::as_f64).unwrap_or(0.42);
-                        compute_bend(t, r, a, k)
-                            .map_err(|e| e.to_string())
+                        read_bend(&args)
+                            .and_then(|[t, r, a, k]| compute_bend(t, r, a, k).map_err(|e| e.to_string()))
                             .and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
                     }
                     "sheet_unfold" => {
