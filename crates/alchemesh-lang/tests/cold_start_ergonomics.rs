@@ -149,9 +149,10 @@ fn list_comprehension_iterates_arbitrary_lists() {
         "e_num={e_num}"
     );
 
-    let big_lit = format!("[{}]", vec!["0"; 513].join(", "));
-    let e_len = err(&format!("xs = [x for x in {big_lit}]"));
-    assert!(e_len.contains("exceeds limit (512)"), "e_len={e_len}");
+    let list_of = |n: usize| format!("v = len([x for x in [{}]])", vec!["0"; n].join(", "));
+    assert_eq!(run(&list_of(2048)).expect("2,048 items are allowed").get_scalar("v"), Some(2048.0));
+    let e_len = err(&list_of(2049));
+    assert!(e_len.contains("exceeds limit (2048)"), "e_len={e_len}");
 }
 
 #[test]

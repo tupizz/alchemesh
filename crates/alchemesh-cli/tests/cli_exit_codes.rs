@@ -247,14 +247,14 @@ fn render_and_draw_paths_with_the_wrong_extension_are_rejected() {
     let dir = std::env::temp_dir().join(format!("alchemesh_render_draw_ext_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = |name: &str| dir.join(name).to_string_lossy().into_owned();
-    // --render always writes PNG and --draw always writes SVG, so any other name is a usage error.
+    // --render writes PNG and --draw writes SVG, PDF or DXF, so any other name is a usage error.
     let cases: Vec<(Vec<String>, &str, &str)> = vec![
         (vec!["eval".into(), "--render".into(), p("shot.jpg")], "--render expects a .png path", "shot.jpg"),
         (vec!["eval".into(), "--render".into(), p("shot")], "--render expects a .png path", "shot"),
-        (vec!["eval".into(), "--draw".into(), p("sheet.png")], "--draw expects a .svg path", "sheet.png"),
-        (vec!["eval".into(), "--scene".into(), "--draw".into(), p("scene.pdf")], "--draw expects a .svg path", "scene.pdf"),
+        (vec!["eval".into(), "--draw".into(), p("sheet.png")], "--draw expects a .svg, .pdf", "sheet.png"),
+        (vec!["eval".into(), "--scene".into(), "--draw".into(), p("scene.jpg")], "--draw expects a .svg, .pdf", "scene.jpg"),
         (vec!["render".into(), "--out".into(), p("r.jpg")], "--out expects a .png path", "r.jpg"),
-        (vec!["draw".into(), "--out".into(), p("d.png")], "--out expects a .svg path", "d.png"),
+        (vec!["draw".into(), "--out".into(), p("d.png")], "--out expects a .svg, .pdf", "d.png"),
     ];
     for (args, msg, file) in cases {
         let args: Vec<&str> = args.iter().map(String::as_str).chain(["-"]).collect();
@@ -272,6 +272,21 @@ fn render_and_draw_paths_with_the_wrong_extension_are_rejected() {
     assert_eq!(code, 0, "stderr={stderr}");
     assert!(std::fs::read(dir.join("ok.PNG")).unwrap().starts_with(b"\x89PNG"));
     assert!(std::fs::read_to_string(dir.join("ok.Svg")).unwrap().contains("<svg"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn draw_writes_the_format_that_the_extension_names() {
+    let dir = std::env::temp_dir().join(format!("alchemesh_draw_formats_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let (code, _, stderr) = run_alchemesh(
+        &["eval", "--draw", &p("sheet.pdf"), "--draw", &p("sheet.dxf"), "-"],
+        "a = box(1, 1, 1)\n",
+    );
+    assert_eq!(code, 0, "stderr={stderr}");
+    assert!(std::fs::read(dir.join("sheet.pdf")).unwrap().starts_with(b"%PDF-"));
+    assert!(std::fs::read_to_string(dir.join("sheet.dxf")).unwrap().contains("SECTION"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

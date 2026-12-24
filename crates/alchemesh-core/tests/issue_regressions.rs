@@ -939,14 +939,16 @@ fn inset_that_cannot_fit_or_is_not_positive_is_an_error() {
 fn text3d_names_unsupported_characters() {
     use alchemesh_core::primitives::make_text_3d;
     assert!(make_text_3d("Acao 12-3.4_5:6", 0.5, 0.1, 1).is_ok());
-    let err = make_text_3d("A\u{e7}\u{e3}o \u{f1} \u{20ac}", 0.5, 0.1, 1).unwrap_err();
+    // Latin-1 accents and ASCII punctuation have glyphs; other symbols do not.
+    assert!(make_text_3d("A\u{e7}\u{e3}o \u{f1}!", 0.5, 0.1, 1).is_ok());
+    let err = make_text_3d("A\u{e7}\u{e3}o \u{20ac}\u{4f60}", 0.5, 0.1, 1).unwrap_err();
     assert!(err.starts_with("text3d: unsupported character"), "{err}");
-    for c in ["\u{e7}", "\u{e3}", "\u{f1}", "\u{20ac}"] {
+    for c in ["\u{20ac}", "\u{4f60}"] {
         assert!(err.contains(c), "error must list {c}: {err}");
     }
-    assert!(make_text_3d("A!B", 0.5, 0.1, 1)
-        .unwrap_err()
-        .contains("'!'"));
+    for c in ["\u{e7}", "\u{e3}"] {
+        assert!(!err.contains(c), "error must not list the supported {c}: {err}");
+    }
     assert!(make_text_3d("AB", f64::NAN, 0.1, 1).is_err());
     assert!(make_text_3d("AB", 0.5, f64::INFINITY, 1).is_err());
 }

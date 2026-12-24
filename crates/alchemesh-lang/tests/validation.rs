@@ -428,13 +428,10 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
 }
 
 #[test]
-fn pipe_camera_and_light_names_point_to_the_render_step() {
+fn pipe_unsupported_light_names_point_to_the_render_step() {
     for src in [
-        "camera()",
-        "cam = camera(fov=30)",
-        "light()",
-        "sun()",
         "key = area_light(ev=1)",
+        "lamp()",
         "p = box(1,1,1) | light()",
     ] {
         let e = pipe_err(src);

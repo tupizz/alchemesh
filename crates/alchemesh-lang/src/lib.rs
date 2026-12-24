@@ -603,7 +603,7 @@ mod tests {
 
         let e_load = eval_script(&mut s, Dialect::Pipe, "a = load()").unwrap_err();
         assert!(
-            e_load.contains("(usage: load(\"path.glb|obj|stl\", yup=))"),
+            e_load.contains("(usage: load(\"path.glb|obj|stl\"") && e_load.contains("union="),
             "{e_load}"
         );
     }
