@@ -15,7 +15,9 @@ fn plate_with_pin() -> Scene {
     plate.translate(Vec3::new(0.0, 0.0, 2.5));
     let mut pin = make_box(6.0, 6.0, 10.0, 1);
     pin.translate(Vec3::new(0.0, 0.0, 10.0));
-    scene.set_part("plate", plate).expect("a box is a valid part");
+    scene
+        .set_part("plate", plate)
+        .expect("a box is a valid part");
     scene.set_part("pin", pin).expect("a box is a valid part");
     scene
 }
@@ -72,5 +74,16 @@ fn part_names_come_back_from_the_formats_that_store_them() {
         names.sort();
 
         assert_eq!(names, ["pin", "plate"], ".{ext}");
+    }
+}
+
+#[test]
+fn every_spelling_of_a_format_leads_back_to_it() {
+    for &format in Format::ALL {
+        for name in format.names() {
+            let found = Format::from_extension(name).unwrap_or_else(|e| panic!(".{name}: {e}"));
+
+            assert_eq!(found, format, ".{name} belongs to two formats");
+        }
     }
 }

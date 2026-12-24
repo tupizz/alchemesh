@@ -2,13 +2,14 @@
 //! a scene-default smoothing angle, and provenance `extras`. The writers themselves are untouched;
 //! a part is moved to its pivot before it is handed to them and the JSON chunk is amended afterwards.
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
 use crate::export::{
-    export_mesh_bytes_with_unit, export_mesh_with_unit, write_named_glb_bytes,
-    write_scene_glb_bytes_with_options,
+    write_named_glb_bytes, write_part_bytes, write_part_file, write_scene_glb_bytes_with_options,
 };
+use crate::formats::table::PartInput;
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Pivot, PolyMesh, DEFAULT_SMOOTH_ANGLE_DEG};
@@ -311,19 +312,23 @@ pub fn write_obj_bytes_with_settings(
     yup: bool,
     settings: &ExportSettings,
 ) -> Result<Vec<u8>, String> {
-    let (angle, weighted) = effective_smoothing(mesh, settings);
-    let own = (
-        mesh.smooth_angle_deg.filter(|a| *a > 0.0),
-        mesh.weighted_normals,
-    );
-    if own == (angle, weighted) {
-        crate::export::write_obj_bytes_with_yup(mesh, yup)
-    } else {
-        let mut m = mesh.clone();
-        m.smooth_angle_deg = angle;
-        m.weighted_normals = weighted;
-        crate::export::write_obj_bytes_with_yup(&m, yup)
+    let mesh = smoothed_for_export(Cow::Borrowed(mesh), settings);
+    crate::export::write_obj_bytes_with_yup(&mesh, yup)
+}
+
+/// `mesh` carrying the smoothing that [`effective_smoothing`] picks, copied only when it changes.
+pub(crate) fn smoothed_for_export<'a>(
+    mut mesh: Cow<'a, PolyMesh>,
+    settings: &ExportSettings,
+) -> Cow<'a, PolyMesh> {
+    let (angle, weighted) = effective_smoothing(&mesh, settings);
+    let own = mesh.smooth_angle_deg.filter(|a| *a > 0.0);
+    if (own, mesh.weighted_normals) != (angle, weighted) {
+        let changed = mesh.to_mut();
+        changed.smooth_angle_deg = angle;
+        changed.weighted_normals = weighted;
     }
+    mesh
 }
 
 /// Export by extension string into memory bytes; `.glb`, `.gltf`, and `.obj` honour `opts.settings`.
@@ -332,12 +337,15 @@ pub fn export_mesh_bytes_opts(
     ext: &str,
     opts: &GlbOptions,
 ) -> Result<Vec<u8>, String> {
-    match ext.trim_start_matches('.').to_lowercase().as_str() {
-        "glb" => write_glb_bytes_opts(mesh, opts),
-        "gltf" => crate::export::glb_to_gltf_bytes(&write_glb_bytes_opts(mesh, opts)?),
-        "obj" => write_obj_bytes_with_settings(mesh, false, &opts.settings),
-        _ => export_mesh_bytes_with_unit(mesh, ext, opts.unit),
-    }
+    write_part_bytes(
+        ext,
+        &PartInput {
+            mesh,
+            name: None,
+            unit: opts.unit,
+            options: Some(opts),
+        },
+    )
 }
 
 /// Export by extension to `path`; `.glb` and `.blend` honour `opts.settings` (pivot, smoothing).
@@ -356,29 +364,17 @@ pub fn export_mesh_with_options_named(
     opts: &GlbOptions,
     name: &str,
 ) -> Result<(), String> {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "glb" => {
-            let bytes = write_glb_bytes_opts_named(mesh, opts, name)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "gltf" => {
-            let glb = write_glb_bytes_opts_named(mesh, opts, name)?;
-            let gltf = crate::export::glb_to_gltf_bytes(&glb)?;
-            std::fs::write(path, gltf).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "obj" => {
-            let obj = write_obj_bytes_with_settings(mesh, false, &opts.settings)?;
-            std::fs::write(path, obj).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        "blend" => crate::export::write_blend_from_glb_bytes(&write_glb_bytes_opts_named(mesh, opts, name)?, path),
-        _ => export_mesh_with_unit(mesh, path, opts.unit),
-    }
+    // A `.dxf` keeps the default name whatever the part is called. That is a known gap.
+    let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
+    write_part_file(
+        path,
+        &PartInput {
+            mesh,
+            name: Some(if is_dxf { "sculta_mesh" } else { name }),
+            unit: opts.unit,
+            options: Some(opts),
+        },
+    )
 }
 
 #[cfg(test)]

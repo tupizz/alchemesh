@@ -7,6 +7,7 @@
 
 mod cad2d;
 mod fbx;
+pub(crate) mod table;
 mod usd;
 mod vox;
 mod wrl;

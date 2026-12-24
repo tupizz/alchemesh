@@ -10,135 +10,40 @@
 //! slicing, glTF pivot/smoothing defaults, and multi-part scene preservation.
 
 use crate::export_opts::ExportSettings;
-use crate::import::{
-    read_3mf_parts, read_amf_parts, read_dae_parts, read_dxf_extruded, read_fbx_parts,
-    read_glb_geometry, read_gltf_geometry, read_obj_bytes, read_obj_parts, read_off_bytes,
-    read_ply_bytes, read_stl_bytes, read_svg_extruded, read_usda_parts, read_usdz_parts,
-    read_vox_parts, read_wrl_parts, read_x3d_parts, step_import_hint, GlbImportWarnings,
-};
-use crate::instancing::GlbSceneOptions;
+use crate::formats::table::{write_glb_scene, List, ReadInput, SceneInput};
+use crate::import::step_import_hint;
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::scene::Scene;
+use crate::scene::{Scene, SceneError};
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
 
-/// Supported 3D mesh, CAD, voxel, 2D vector, blueprint, and preview formats.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum Format {
-    Glb,
-    Gltf,
-    Obj,
-    Stl,
-    #[serde(rename = "3mf")]
-    ThreeMf,
-    Ply,
-    Off,
-    Usda,
-    Usdz,
-    Dae,
-    Amf,
-    X3d,
-    Wrl,
-    Fbx,
-    Vox,
-    Dxf,
-    Step,
-    Svg,
-    Png,
-    Blend,
-}
+pub use crate::formats::table::Format;
 
 impl Format {
     /// Extensions accepted as converter inputs on this build target.
-    pub const IMPORT_EXTENSIONS: &'static [&'static str] = &[
-        "glb",
-        "gltf",
-        "obj",
-        "stl",
-        "3mf",
-        "ply",
-        "off",
-        "usda",
-        "usdz",
-        "dae",
-        "amf",
-        "x3d",
-        "wrl",
-        "fbx",
-        "vox",
-        "dxf",
-        "svg",
-        #[cfg(not(target_arch = "wasm32"))]
-        "blend",
-    ];
+    pub const IMPORT_EXTENSIONS: &'static [&'static str] =
+        &List::ConvertInput.names::<{ List::ConvertInput.len() }>();
 
     /// Extensions accepted as converter outputs on this build target.
-    pub const EXPORT_EXTENSIONS: &'static [&'static str] = &[
-        "glb",
-        "gltf",
-        "obj",
-        "stl",
-        "3mf",
-        "ply",
-        "off",
-        "usda",
-        "usdz",
-        "dae",
-        "amf",
-        "x3d",
-        "wrl",
-        "vox",
-        "dxf",
-        "step",
-        "stp",
-        "svg",
-        "png",
-        #[cfg(not(target_arch = "wasm32"))]
-        "blend",
-        #[cfg(not(target_arch = "wasm32"))]
-        "fbx",
-    ];
+    pub const EXPORT_EXTENSIONS: &'static [&'static str] =
+        &List::ConvertOutput.names::<{ List::ConvertOutput.len() }>();
 
     /// Parse a format from a file extension (with or without leading `.`, case-insensitive).
     ///
     /// # Errors
     /// Returns [`ConvertError::UnsupportedFormat`] if the extension is not recognized.
     pub fn from_extension(ext: &str) -> Result<Self, ConvertError> {
-        let clean = ext.trim().trim_start_matches('.').to_ascii_lowercase();
-        match clean.as_str() {
-            "glb" => Ok(Self::Glb),
-            "gltf" => Ok(Self::Gltf),
-            "obj" => Ok(Self::Obj),
-            "stl" => Ok(Self::Stl),
-            "3mf" => Ok(Self::ThreeMf),
-            "ply" => Ok(Self::Ply),
-            "off" => Ok(Self::Off),
-            "usda" => Ok(Self::Usda),
-            "usdz" => Ok(Self::Usdz),
-            "dae" => Ok(Self::Dae),
-            "amf" => Ok(Self::Amf),
-            "x3d" => Ok(Self::X3d),
-            "wrl" | "vrml" => Ok(Self::Wrl),
-            "fbx" => Ok(Self::Fbx),
-            "vox" => Ok(Self::Vox),
-            "dxf" => Ok(Self::Dxf),
-            "step" | "stp" => Ok(Self::Step),
-            "svg" => Ok(Self::Svg),
-            "png" => Ok(Self::Png),
-            "blend" => Ok(Self::Blend),
-            _ => Err(ConvertError::UnsupportedFormat {
-                ext: clean,
-                import_list: format!(".{}", Self::IMPORT_EXTENSIONS.join(", .")),
-                export_list: format!(".{}", Self::EXPORT_EXTENSIONS.join(", .")),
-            }),
-        }
+        let ext = ext.trim();
+        Self::for_input(ext).ok_or_else(|| ConvertError::UnsupportedFormat {
+            ext: ext.trim_start_matches('.').to_ascii_lowercase(),
+            import_list: format!(".{}", Self::IMPORT_EXTENSIONS.join(", .")),
+            export_list: format!(".{}", Self::EXPORT_EXTENSIONS.join(", .")),
+        })
     }
 
     /// Infer a [`Format`] from a filesystem path's extension.
@@ -153,107 +58,31 @@ impl Format {
     /// Canonical lowercase file extension without a leading dot.
     #[must_use]
     pub const fn extension(self) -> &'static str {
-        match self {
-            Self::Glb => "glb",
-            Self::Gltf => "gltf",
-            Self::Obj => "obj",
-            Self::Stl => "stl",
-            Self::ThreeMf => "3mf",
-            Self::Ply => "ply",
-            Self::Off => "off",
-            Self::Usda => "usda",
-            Self::Usdz => "usdz",
-            Self::Dae => "dae",
-            Self::Amf => "amf",
-            Self::X3d => "x3d",
-            Self::Wrl => "wrl",
-            Self::Fbx => "fbx",
-            Self::Vox => "vox",
-            Self::Dxf => "dxf",
-            Self::Step => "step",
-            Self::Svg => "svg",
-            Self::Png => "png",
-            Self::Blend => "blend",
-        }
+        self.plugin().names[0]
     }
 
     /// Whether this format can be read as a converter input on the current target.
     #[must_use]
     pub const fn can_import(self) -> bool {
-        match self {
-            Self::Glb
-            | Self::Gltf
-            | Self::Obj
-            | Self::Stl
-            | Self::ThreeMf
-            | Self::Ply
-            | Self::Off
-            | Self::Usda
-            | Self::Usdz
-            | Self::Dae
-            | Self::Amf
-            | Self::X3d
-            | Self::Wrl
-            | Self::Fbx
-            | Self::Vox
-            | Self::Dxf
-            | Self::Svg => true,
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::Blend => true,
-            #[cfg(target_arch = "wasm32")]
-            Self::Blend => false,
-            Self::Step | Self::Png => false,
-        }
+        List::ConvertInput.contains(self)
     }
 
     /// Whether this format can be written as a converter output on the current target.
     #[must_use]
     pub const fn can_export(self) -> bool {
-        match self {
-            #[cfg(target_arch = "wasm32")]
-            Self::Blend | Self::Fbx => false,
-            _ => true,
-        }
+        List::ConvertOutput.contains(self)
     }
 
     /// Whether this format's specification uses Y-up coordinates by default.
     #[must_use]
     pub const fn is_yup_by_default(self) -> bool {
-        matches!(
-            self,
-            Self::Glb
-                | Self::Gltf
-                | Self::Blend
-                | Self::Usda
-                | Self::Usdz
-                | Self::X3d
-                | Self::Wrl
-                | Self::Fbx
-        )
+        self.plugin().yup
     }
 
     /// Whether this format preserves named multi-part assemblies on export.
     #[must_use]
     pub const fn supports_multi_part(self) -> bool {
-        matches!(
-            self,
-            Self::Glb
-                | Self::Gltf
-                | Self::Obj
-                | Self::ThreeMf
-                | Self::Usda
-                | Self::Usdz
-                | Self::Dae
-                | Self::Amf
-                | Self::X3d
-                | Self::Wrl
-                | Self::Dxf
-                | Self::Step
-                | Self::Svg
-                | Self::Png
-                | Self::Blend
-                | Self::Fbx
-        )
+        self.plugin().many_parts
     }
 }
 
@@ -661,231 +490,34 @@ fn load_scene_internal(
 ) -> Result<LoadedConversion, ConvertError> {
     ensure_can_import(format)?;
 
-    let mut warnings = Vec::new();
+    let Some(read) = format.plugin().read else {
+        return Err(ConvertError::Import(format!(
+            ".{format} import requires a filesystem path (use convert_file or load_scene_from_file)"
+        )));
+    };
     let preserve = opts.parts == PartMode::Preserve;
-    let gltf_yup = match opts.from_up {
+    let yup = match opts.from_up {
         UpAxis::Auto => None,
         UpAxis::YUp => Some(true),
         UpAxis::ZUp => Some(false),
     };
-    let mut detected_source_up: Option<&'static str> = None;
-
-    let (mut parts, intrinsic_unit): (Vec<(String, String, PolyMesh)>, Option<Unit>) = match format
-    {
-        Format::Glb => {
-            let mut glb_w = GlbImportWarnings::default();
-            let loaded = if preserve {
-                read_glb_geometry(input, gltf_yup, true, None, &mut glb_w).or_else(|_| {
-                    let mut fallback_w = GlbImportWarnings::default();
-                    let res = read_glb_geometry(input, gltf_yup, false, None, &mut fallback_w);
-                    if res.is_ok() {
-                        glb_w = fallback_w;
-                    }
-                    res
-                })
-            } else {
-                read_glb_geometry(input, gltf_yup, false, None, &mut glb_w)
-            }
-            .map_err(ConvertError::Import)?;
-            if let Some(msg) = glb_w.message() {
-                warnings.push(msg);
-            }
-            (loaded, Some(Unit::Meter))
-        }
-        Format::Gltf => {
-            let mut glb_w = GlbImportWarnings::default();
-            let loaded = if preserve {
-                read_gltf_geometry(input, base_dir, gltf_yup, true, None, &mut glb_w).or_else(
-                    |_| {
-                        let mut fallback_w = GlbImportWarnings::default();
-                        let res = read_gltf_geometry(
-                            input,
-                            base_dir,
-                            gltf_yup,
-                            false,
-                            None,
-                            &mut fallback_w,
-                        );
-                        if res.is_ok() {
-                            glb_w = fallback_w;
-                        }
-                        res
-                    },
-                )
-            } else {
-                read_gltf_geometry(input, base_dir, gltf_yup, false, None, &mut glb_w)
-            }
-            .map_err(ConvertError::Import)?;
-            if let Some(msg) = glb_w.message() {
-                warnings.push(msg);
-            }
-            (loaded, Some(Unit::Meter))
-        }
-        Format::ThreeMf => {
-            let (unit, named) = read_3mf_parts(input).map_err(ConvertError::Import)?;
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, false, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::Usda => {
-            let (unit, file_yup, named) = read_usda_parts(input).map_err(ConvertError::Import)?;
-            detected_source_up = Some(if file_yup { "y" } else { "z" });
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, file_yup, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::Usdz => {
-            let (unit, file_yup, named) = read_usdz_parts(input).map_err(ConvertError::Import)?;
-            detected_source_up = Some(if file_yup { "y" } else { "z" });
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, file_yup, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::Dae => {
-            let (unit, file_yup, named) = read_dae_parts(input).map_err(ConvertError::Import)?;
-            detected_source_up = Some(if file_yup { "y" } else { "z" });
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, file_yup, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::Amf => {
-            let (unit, named) = read_amf_parts(input).map_err(ConvertError::Import)?;
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, false, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::X3d => {
-            let conv_yup = opts.from_up.resolves_yup(Format::X3d);
-            let named = read_x3d_parts(input, conv_yup).map_err(ConvertError::Import)?;
-            let items = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            (items, None)
-        }
-        Format::Wrl => {
-            let conv_yup = opts.from_up.resolves_yup(Format::Wrl);
-            let named = read_wrl_parts(input, conv_yup).map_err(ConvertError::Import)?;
-            let items = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            (items, None)
-        }
-        Format::Fbx => {
-            let (unit, file_yup, named) = read_fbx_parts(input).map_err(ConvertError::Import)?;
-            detected_source_up = Some(if file_yup { "y" } else { "z" });
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, file_yup, opts.from_up);
-            (items, Some(unit))
-        }
-        Format::Vox => {
-            let named = read_vox_parts(input).map_err(ConvertError::Import)?;
-            let mut items: Vec<(String, String, PolyMesh)> = named
-                .into_iter()
-                .map(|(n, m)| (n, String::new(), m))
-                .collect();
-            apply_axis_override_if_needed(&mut items, false, opts.from_up);
-            (items, None)
-        }
-        Format::Dxf => {
-            let mut mesh =
-                read_dxf_extruded(input, opts.extrude_depth).map_err(ConvertError::Import)?;
-            if opts.from_up == UpAxis::YUp {
-                transform_mesh_verts(&mut mesh, yup_to_zup);
-            }
-            (
-                vec![(default_part_name.to_string(), String::new(), mesh)],
-                None,
-            )
-        }
-        Format::Svg => {
-            let mut mesh =
-                read_svg_extruded(input, opts.extrude_depth).map_err(ConvertError::Import)?;
-            if opts.from_up == UpAxis::YUp {
-                transform_mesh_verts(&mut mesh, yup_to_zup);
-            }
-            (
-                vec![(default_part_name.to_string(), String::new(), mesh)],
-                None,
-            )
-        }
-        Format::Obj => {
-            let mut items: Vec<(String, String, PolyMesh)> = if preserve {
-                read_obj_parts(input)
-                    .map_err(ConvertError::Import)?
-                    .into_iter()
-                    .map(|(n, m)| (n, String::new(), m))
-                    .collect()
-            } else {
-                let mesh = read_obj_bytes(input).map_err(ConvertError::Import)?;
-                vec![(default_part_name.to_string(), String::new(), mesh)]
-            };
-            apply_axis_override_if_needed(&mut items, false, opts.from_up);
-            (items, None)
-        }
-        Format::Stl => {
-            let mut mesh = read_stl_bytes(input).map_err(ConvertError::Import)?;
-            if opts.from_up == UpAxis::YUp {
-                transform_mesh_verts(&mut mesh, yup_to_zup);
-            }
-            (
-                vec![(default_part_name.to_string(), String::new(), mesh)],
-                None,
-            )
-        }
-        Format::Ply => {
-            let mut mesh = read_ply_bytes(input).map_err(ConvertError::Import)?;
-            if opts.from_up == UpAxis::YUp {
-                transform_mesh_verts(&mut mesh, yup_to_zup);
-            }
-            (
-                vec![(default_part_name.to_string(), String::new(), mesh)],
-                None,
-            )
-        }
-        Format::Off => {
-            let mut mesh = read_off_bytes(input).map_err(ConvertError::Import)?;
-            if opts.from_up == UpAxis::YUp {
-                transform_mesh_verts(&mut mesh, yup_to_zup);
-            }
-            (
-                vec![(default_part_name.to_string(), String::new(), mesh)],
-                None,
-            )
-        }
-        Format::Blend => {
-            return Err(ConvertError::Import(
-                ".blend import requires a filesystem path (use convert_file or load_scene_from_file)"
-                    .into(),
-            ));
-        }
-        Format::Step | Format::Png => {
-            return Err(ConvertError::FormatCannotImport {
-                format,
-                import_list: format!(".{}", Format::IMPORT_EXTENSIONS.join(", .")),
-                hint: String::new(),
-            });
-        }
-    };
+    let loaded = read(&ReadInput {
+        bytes: input,
+        base_dir,
+        name: default_part_name,
+        split: preserve,
+        // The OBJ reader turns the file by itself, and so does the code below. Known defect: a file
+        // whose header says Y-up is still turned twice by `--from-up y`.
+        yup: yup.filter(|_| format != Format::Obj),
+        extrude_depth: opts.extrude_depth,
+    })
+    .map_err(ConvertError::Import)?;
+    let mut warnings: Vec<String> = loaded.warnings.message().into_iter().collect();
+    let intrinsic_unit = loaded.unit;
+    let mut parts = loaded.parts;
+    if let Some(file_yup) = loaded.file_yup {
+        apply_axis_override_if_needed(&mut parts, file_yup, opts.from_up);
+    }
 
     if parts.is_empty() {
         return Err(ConvertError::EmptyScene);
@@ -965,17 +597,14 @@ fn load_scene_internal(
         }
     }
 
-    let source_up = match opts.from_up {
-        UpAxis::Auto => detected_source_up.unwrap_or_else(|| opts.from_up.resolved_label(format)),
-        _ => opts.from_up.resolved_label(format),
-    };
+    let source_yup = yup.or(loaded.file_yup).unwrap_or(format.is_yup_by_default());
 
     Ok(LoadedConversion {
         scene,
         input_format_label: format.extension().to_string(),
         source_unit,
         target_unit,
-        source_up: source_up.to_string(),
+        source_up: if source_yup { "y" } else { "z" }.to_string(),
         warnings,
     })
 }
@@ -1015,11 +644,10 @@ pub fn load_scene_from_file(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or("mesh");
 
-    #[cfg(not(target_arch = "wasm32"))]
-    if format == Format::Blend {
-        let glb = crate::export::read_blend_to_glb_bytes(input).map_err(ConvertError::Import)?;
+    if let Some(read) = format.plugin().blender.as_ref().and_then(|blender| blender.read) {
+        let glb = read(input).map_err(ConvertError::Import)?;
         let mut loaded = load_scene_internal(&glb, Format::Glb, None, stem, opts)?;
-        loaded.input_format_label = "blend".to_string();
+        loaded.input_format_label = format.to_string();
         return Ok(loaded);
     }
 
@@ -1030,185 +658,37 @@ pub fn load_scene_from_file(
     load_scene_internal(&bytes, format, input.parent(), stem, opts)
 }
 
-fn collect_refs(scene: &Scene) -> Result<Vec<(String, PolyMesh)>, ConvertError> {
-    let items: Vec<(String, PolyMesh)> = scene
-        .placed_nodes()
-        .map(|n| (n.name.to_string(), n.world_mesh().into_owned()))
-        .collect();
-    if items.is_empty() {
-        return Err(ConvertError::EmptyScene);
-    }
-    Ok(items)
-}
-
 fn export_loaded_bytes(
     scene: &Scene,
     format: Format,
     opts: &ConvertOptions,
 ) -> Result<Vec<u8>, ConvertError> {
     ensure_can_export(format)?;
-    let export_yup = opts.to_up.resolves_yup(format);
+    let Some(write) = format.plugin().write_scene else {
+        return Err(ConvertError::Export(format!(
+            ".{format} export requires an output file path via local Blender bridge (use convert_file or export_loaded_to_file)"
+        )));
+    };
+    let input = SceneInput {
+        scene,
+        yup: opts.to_up.resolves_yup(format),
+        options: opts,
+    };
+    write(&input).map_err(|error| export_error(error, format, opts))
+}
 
-    match format {
-        Format::Glb => {
-            let glb_opts = GlbSceneOptions {
-                yup: export_yup,
-                ..Default::default()
-            };
-            scene
-                .export_scene_glb_bytes_with_options(glb_opts)
-                .map_err(|e| ConvertError::Export(e.to_string()))
-        }
-        Format::Gltf => {
-            let glb_opts = GlbSceneOptions {
-                yup: export_yup,
-                ..Default::default()
-            };
-            let glb = scene
-                .export_scene_glb_bytes_with_options(glb_opts)
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            crate::export::glb_to_gltf_bytes(&glb).map_err(ConvertError::Export)
-        }
-        Format::Usda => {
-            let owned = collect_refs(scene)?;
-            let refs: Vec<(&str, &PolyMesh)> =
-                owned.iter().map(|(n, m)| (n.as_str(), m)).collect();
-            crate::export::write_scene_usda_bytes_with_unit(&refs, scene.unit, export_yup)
-                .map_err(ConvertError::Export)
-        }
-        Format::Usdz => {
-            let owned = collect_refs(scene)?;
-            let refs: Vec<(&str, &PolyMesh)> =
-                owned.iter().map(|(n, m)| (n.as_str(), m)).collect();
-            crate::export::write_scene_usdz_bytes_with_unit(&refs, scene.unit, export_yup)
-                .map_err(ConvertError::Export)
-        }
-        Format::Dae => {
-            let owned = collect_refs(scene)?;
-            let refs: Vec<(&str, &PolyMesh)> =
-                owned.iter().map(|(n, m)| (n.as_str(), m)).collect();
-            crate::export::write_scene_dae_bytes_with_unit(&refs, scene.unit, export_yup)
-                .map_err(ConvertError::Export)
-        }
-        Format::X3d => {
-            let owned = collect_refs(scene)?;
-            let refs: Vec<(&str, &PolyMesh)> =
-                owned.iter().map(|(n, m)| (n.as_str(), m)).collect();
-            crate::export::write_scene_x3d_bytes(&refs, export_yup).map_err(ConvertError::Export)
-        }
-        Format::Wrl => {
-            let owned = collect_refs(scene)?;
-            let refs: Vec<(&str, &PolyMesh)> =
-                owned.iter().map(|(n, m)| (n.as_str(), m)).collect();
-            crate::export::write_scene_wrl_bytes(&refs, export_yup).map_err(ConvertError::Export)
-        }
-        Format::Blend | Format::Fbx => Err(ConvertError::Export(format!(
-            ".{} export requires an output file path via local Blender bridge (use convert_file or export_loaded_to_file)",
-            format.extension()
-        ))),
-        Format::Stl => {
-            let target_scene = if export_yup {
-                scene.map_world_vertices(zup_to_yup)
-            } else {
-                scene.clone()
-            };
-            let merged = target_scene
-                .merged_scene_mesh()
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            if opts.encoding == Encoding::Ascii {
-                let name = target_scene.last_part_name().unwrap_or("alchemesh");
-                crate::export::write_stl_ascii_bytes(&merged, name).map_err(ConvertError::Export)
-            } else {
-                crate::export::write_stl_binary_bytes(&merged).map_err(ConvertError::Export)
-            }
-        }
-        Format::Ply => {
-            let target_scene = if export_yup {
-                scene.map_world_vertices(zup_to_yup)
-            } else {
-                scene.clone()
-            };
-            let merged = target_scene
-                .merged_scene_mesh()
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            if opts.encoding == Encoding::Ascii {
-                crate::export::write_ply_ascii_bytes(&merged).map_err(ConvertError::Export)
-            } else {
-                crate::export::write_ply_bytes(&merged).map_err(ConvertError::Export)
-            }
-        }
-        Format::Vox => {
-            let target_scene = if export_yup {
-                scene.map_world_vertices(zup_to_yup)
-            } else {
-                scene.clone()
-            };
-            let merged = target_scene
-                .merged_scene_mesh()
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            crate::export::write_vox_bytes(&merged, opts.voxel_res).map_err(ConvertError::Export)
-        }
-        Format::Dxf => {
-            if let Some(z) = opts.section_z {
-                let merged = scene
-                    .merged_scene_mesh()
-                    .map_err(|e| ConvertError::Export(e.to_string()))?;
-                crate::export::write_dxf_section_bytes(&merged, z).map_err(ConvertError::Export)
-            } else if export_yup {
-                let mapped = scene.map_world_vertices(zup_to_yup);
-                mapped
-                    .export_scene_bytes("dxf")
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            } else {
-                scene
-                    .export_scene_bytes("dxf")
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            }
-        }
-        Format::Svg => {
-            if let Some(z) = opts.section_z {
-                let merged = scene
-                    .merged_scene_mesh()
-                    .map_err(|e| ConvertError::Export(e.to_string()))?;
-                crate::export::write_svg_section_bytes(&merged, z).map_err(ConvertError::Export)
-            } else if export_yup {
-                let mut mapped = scene.map_world_vertices(zup_to_yup);
-                mapped.export_settings = scene.export_settings;
-                mapped
-                    .export_scene_bytes("svg")
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            } else {
-                scene
-                    .export_scene_bytes("svg")
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            }
-        }
-        Format::Png => {
-            if export_yup {
-                let mut mapped = scene.map_world_vertices(zup_to_yup);
-                mapped.export_settings = scene.export_settings;
-                mapped
-                    .render_preview_scene_view_bytes(opts.render_size, &opts.render_view)
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            } else {
-                scene
-                    .render_preview_scene_view_bytes(opts.render_size, &opts.render_view)
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            }
-        }
-        Format::Obj | Format::ThreeMf | Format::Off | Format::Amf | Format::Step => {
-            if export_yup {
-                let mut mapped = scene.map_world_vertices(zup_to_yup);
-                mapped.export_settings = scene.export_settings;
-                mapped
-                    .export_scene_bytes(format.extension())
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            } else {
-                scene
-                    .export_scene_bytes(format.extension())
-                    .map_err(|e| ConvertError::Export(e.to_string()))
-            }
-        }
+/// Some formats have always reported the message of the writer alone, and the others put
+/// "operation failed" before it. Kept as it was, so that messages change in a change of their own.
+fn export_error(error: SceneError, format: Format, opts: &ConvertOptions) -> ConvertError {
+    let bare = match format {
+        Format::Stl | Format::Ply | Format::Vox => true,
+        Format::Usda | Format::Usdz | Format::Dae | Format::X3d | Format::Wrl => true,
+        Format::Dxf | Format::Svg => opts.section_z.is_some(),
+        _ => false,
+    };
+    match error {
+        SceneError::OpFailed(message) if bare => ConvertError::Export(message),
+        error => ConvertError::Export(error.to_string()),
     }
 }
 
@@ -1275,54 +755,28 @@ pub fn export_loaded_to_file(
     };
     ensure_can_export(output_format)?;
 
-    let bytes_written = match output_format {
-        #[cfg(not(target_arch = "wasm32"))]
-        Format::Blend => {
-            let export_yup = opts.to_up.resolves_yup(Format::Blend);
-            let glb_opts = GlbSceneOptions {
-                yup: export_yup,
-                ..Default::default()
-            };
-            let glb = loaded
-                .scene
-                .export_scene_glb_bytes_with_options(glb_opts)
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            crate::export::write_blend_from_glb_bytes(&glb, output)
-                .map_err(ConvertError::Export)?;
-            std::fs::metadata(output)
-                .map(|m| m.len() as usize)
-                .unwrap_or(0)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        Format::Fbx => {
-            let export_yup = opts.to_up.resolves_yup(Format::Fbx);
-            let glb_opts = GlbSceneOptions {
-                yup: export_yup,
-                ..Default::default()
-            };
-            let glb = loaded
-                .scene
-                .export_scene_glb_bytes_with_options(glb_opts)
-                .map_err(|e| ConvertError::Export(e.to_string()))?;
-            crate::export::write_fbx_from_glb_bytes(&glb, output).map_err(ConvertError::Export)?;
-            std::fs::metadata(output)
-                .map(|m| m.len() as usize)
-                .unwrap_or(0)
-        }
-        _ => {
-            let bytes = export_loaded_bytes(&loaded.scene, output_format, opts)?;
-            if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
-                std::fs::create_dir_all(parent).map_err(|source| ConvertError::Io {
-                    path: parent.display().to_string(),
-                    source,
-                })?;
-            }
-            std::fs::write(output, &bytes).map_err(|source| ConvertError::Io {
-                path: output.display().to_string(),
+    let bytes_written = if let Some(blender) = &output_format.plugin().blender {
+        let glb = write_glb_scene(&SceneInput {
+            scene: &loaded.scene,
+            yup: opts.to_up.resolves_yup(output_format),
+            options: opts,
+        })
+        .map_err(|e| ConvertError::Export(e.to_string()))?;
+        (blender.write)(&glb, output).map_err(ConvertError::Export)?;
+        std::fs::metadata(output).map_or(0, |m| m.len() as usize)
+    } else {
+        let bytes = export_loaded_bytes(&loaded.scene, output_format, opts)?;
+        if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).map_err(|source| ConvertError::Io {
+                path: parent.display().to_string(),
                 source,
             })?;
-            bytes.len()
         }
+        std::fs::write(output, &bytes).map_err(|source| ConvertError::Io {
+            path: output.display().to_string(),
+            source,
+        })?;
+        bytes.len()
     };
 
     build_report(loaded, output_format, opts, bytes_written)
