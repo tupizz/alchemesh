@@ -95,6 +95,16 @@ flowchart TB
 - An interface translates a request and a response. A rule about geometry, units or formats that you are about to write in an interface belongs lower down.
 - A new dependency needs a reason in the pull request. The core stays pure Rust.
 
+## Names from Sculta that stay
+
+Alchemesh started from Sculta, and people have files and setups that use the old names.
+These are read on purpose, so do not clean them up:
+
+- Scripts that end in `.sculta`, and the environment variables `SCULTA_*` that users set, such as `SCULTA_MCP_ROOT`.
+- Names inside exported files, such as `sculta_yup` in a GLB. Old and new programs read each other's files because of them.
+
+New names start with `alchemesh`.
+
 ## When principles disagree
 
 Correct geometry wins over everything.
