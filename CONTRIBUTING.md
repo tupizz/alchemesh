@@ -8,8 +8,8 @@ Report Alchemesh problems here, not there.
 
 ## Your first change
 
-You need Git and [Rust](https://rustup.rs), current stable.
-Node.js 18 or newer is needed only for the npm package.
+You need Git, [Rust](https://rustup.rs), current stable, and a C linker, which Rust uses.
+A clean Linux may not have the linker: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
 
 ```bash
 git clone https://github.com/tupizz/alchemesh.git

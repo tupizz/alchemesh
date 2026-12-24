@@ -4,7 +4,7 @@ Use this guide to connect an AI coding agent, cloud VM, or local LLM to Alchemes
 
 ## Option A: Connect via MCP (recommended for interactive agents)
 
-Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`) totaling `721` `o200k` tokens.
+Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`). CI keeps their descriptions under 4,200 bytes.
 
 Both setups below run from a clone of this repository.
 Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
@@ -27,7 +27,7 @@ Add the following entry to your MCP client configuration (`.mcp.json` for Claude
 
 ### Native Rust binary setup (`alchemesh-mcp`)
 
-If you built the native workspace (`cargo build --release`), point the client at `target/release/alchemesh-mcp` for lower startup latency (both `alchemesh-mcp` and `alchemesh-mcp` support `.blend` export whenever Blender is installed locally):
+If you built the native workspace (`cargo build --release`), point the client at `target/release/alchemesh-mcp` for lower startup latency (both servers support `.blend` export whenever Blender is installed locally):
 
 ```json
 {

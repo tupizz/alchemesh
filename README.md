@@ -106,7 +106,7 @@ EOF
 
 ### Option 2 — Build from this repository
 
-Requires Rust 1.82+ (for `mise` users, run `mise trust && mise install` first):
+Requires Rust 1.82+ and a C linker, which on Debian and Ubuntu comes with `sudo apt-get install build-essential` (for `mise` users, run `mise trust && mise install` first):
 
 ```bash
 git clone https://github.com/tupizz/alchemesh.git
