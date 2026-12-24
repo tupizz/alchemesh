@@ -7,7 +7,6 @@ use alchemesh_core::invariants::MeshInvariants;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::mesh::PolyMesh;
 use alchemesh_core::Scene;
-use std::time::Instant;
 
 fn add_tet(m: &mut PolyMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
     let base = m.verts.len();
@@ -76,57 +75,32 @@ fn loose_shell_mesh(n: usize) -> PolyMesh {
 }
 
 #[test]
-fn overlap_check_is_near_linear_on_thousands_of_shells() {
-    // Parallel diagonal slivers (overlapping AABBs) and jittered loose shells must both clear rapidly.
-    let slivers = sliver_mesh(8000);
-    let t0 = Instant::now();
-    let r = check_overlapping_components(&slivers);
-    let dt_sliver = t0.elapsed().as_secs_f64();
-    assert_eq!(r, OverlapCheck::Clear, "parallel slivers do not overlap");
-
-    let loose = loose_shell_mesh(6000);
-    let t1 = Instant::now();
-    let r2 = check_overlapping_components(&loose);
-    let dt_loose = t1.elapsed().as_secs_f64();
-    assert_eq!(
-        r2,
-        OverlapCheck::Clear,
-        "jittered grid shells do not overlap"
-    );
-
-    println!("overlap_check: 8000 slivers {dt_sliver:.3}s, 6000 loose shells {dt_loose:.3}s");
-    let sliver_limit = if cfg!(debug_assertions) { 5.0 } else { 1.0 };
-    let loose_limit = if cfg!(debug_assertions) { 5.0 } else { 1.0 };
-    assert!(
-        dt_sliver < sliver_limit,
-        "8000 slivers took {dt_sliver:.2}s (limit {sliver_limit:.1}s)"
-    );
-    assert!(
-        dt_loose < loose_limit,
-        "6000 loose shells took {dt_loose:.2}s (limit {loose_limit:.1}s)"
-    );
+fn overlap_check_clears_thousands_of_shells_inside_its_work_budget() {
+    // A pass visits at most 40M triangle pairs and tree nodes, and the answer is Unverified when that
+    // runs out. These meshes have 32,000 and 24,000 triangles, so comparing every pair would take 512M
+    // and 288M visits: Clear means that the search skipped almost all of them.
+    for (name, mesh) in [
+        ("parallel diagonal slivers", sliver_mesh(8000)),
+        ("jittered loose shells", loose_shell_mesh(6000)),
+    ] {
+        assert_eq!(check_overlapping_components(&mesh), OverlapCheck::Clear, "{name}");
+    }
 }
 
 #[test]
-fn strict_eval_path_on_slivers_is_fast_and_ok() {
+fn strict_scene_accepts_thousands_of_slivers_without_an_overlap_warning() {
     let mut s = Scene::new();
     s.strict_manifold = true;
-    let t0 = Instant::now();
     let inv = s
         .set_part("m", sliver_mesh(4000))
         .expect("valid disjoint slivers pass strict");
     let obs = s.observe(0.0, None);
-    let dt = t0.elapsed().as_secs_f64();
     assert_eq!(inv.components, 4000);
+    // An exhausted work budget would warn that the overlap is unverified.
     assert!(
         obs.warnings.iter().all(|w| !w.contains("overlap")),
         "{:?}",
         obs.warnings
-    );
-    let eval_limit = if cfg!(debug_assertions) { 15.0 } else { 2.0 };
-    assert!(
-        dt < eval_limit,
-        "strict set_part + observe on 4000 slivers took {dt:.2}s (limit {eval_limit:.1}s)"
     );
 }
 
