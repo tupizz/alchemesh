@@ -1,21 +1,81 @@
-# Sculta
-
-**A ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D polyhedral modeling engine built for AI agents — CLI, WASM, and MCP server.**
-
 <p align="center">
-  <img src="assets/readme_hero.png" alt="Sculta — Pure-Rust Rewrite of Headless Blender for AI Agents" width="100%" />
+  <img src="docs/assets/alchemesh-banner.png" alt="Alchemesh" />
 </p>
 
-Sculta replaces headless Blender's 3D mesh modeling, boolean, and studio-preview workflow for AI agents with a single pure-Rust binary—trading the 953 MB desktop stack and brittle `bpy` scripting for a compact declarative pipe language (`Sculta-Pipe`), semantic edge/face selectors, strict-by-default manifold CSG booleans, transactional snapshots, and a built-in zero-GPU studio renderer.
+# Alchemesh
 
-| Metric | Stock Headless Blender 5.3 (`bpy`) | **Sculta** | Improvement |
+**Headless 3D modeling in pure Rust for AI agents, and checked edits to GLB files you already have. CLI, WASM and MCP server.**
+
+> [!IMPORTANT]
+> Alchemesh is a modified version of [Sculta](https://github.com/wrong-nebula/sculta) by wrong-nebula and its contributors.
+> It is based on commit [`88c2e18c`](https://github.com/wrong-nebula/sculta/commit/88c2e18c267c6f3cee32e5689e715879576022b3) and was first modified on 2026-12-23.
+> It is an independent project under the same license, `GPL-3.0-or-later`, and not an official Sculta release.
+> See [what changed](#changes-from-sculta) and [`NOTICE`](NOTICE).
+
+**Names stay `sculta*` for now.** The programs, crates, npm package and Sculta-Pipe language keep their names in this first release, so existing CLI, MCP and WASM recipes still work. Renaming the crates is planned as a separate change.
+
+**Build from source for now.** Alchemesh has no packaged release yet. The `sculta-3d` npm package, `npx` commands, install scripts and GitHub Releases mentioned below are Sculta's own and do not include the changes listed here. To get those, [build this repository](#option-2--build-from-this-repository).
+
+Alchemesh replaces headless Blender's 3D mesh modeling, boolean, and studio-preview workflow for AI agents with a single pure-Rust binary, trading the 953 MB desktop stack and brittle `bpy` scripting for a compact declarative pipe language (`Sculta-Pipe`), semantic edge/face selectors, strict-by-default manifold CSG booleans, transactional snapshots, and a built-in zero-GPU studio renderer.
+
+| Metric | Stock Headless Blender 5.3 (`bpy`) | **Sculta engine** | Improvement |
 |---|---:|---:|---:|
 | **Cold-Start Eval + GLB Export** | 1,306.8 ms | **15.3 ms** 8-model suite (`3.9 ms` batch flange) | **~77×–89× faster** |
 | **Completion Tokens (12-model avg)** | 294,661 total | **84,551 total** | **3.49× fewer** (up to **15.5×**) |
 | **Pass Rate (12 models / 9 labs)** | 79.1% (`bpy`) | **95.5% – 100%** | **+16.4 pp** |
-| **Binary / Install Footprint** | 953 MB | **~1.7–1.8 MB** native (**~0.8–0.99 MB** WASM) | **~530× smaller** |
+| **Binary / Install Footprint** | 953 MB | **4.28 MB** native on macOS arm64 (**2.76 MB** WASM) | **~220× smaller** |
 | **Peak Memory RSS** | 223 MB | **~6–14 MB** (`6.1 MB` macOS / `13.5 MB` Linux) | **~16×–36× less RAM** |
-| **MCP Tool Schema Budget** | — | **900 `o200k` tokens** (4 tools, Native = WASM) | Fused 1-turn `eval+out[]` |
+| **MCP Tool Schema Budget** | — | **1,241 `o200k` tokens** (4 tools, Native = WASM) | Fused 1-turn `eval+out[]` |
+
+The sizes and the token budget were measured on this version. The other figures come from Sculta's benchmarks on earlier versions and were not run again for this release.
+
+---
+
+## Edit a GLB you already have
+
+You received a `.glb` and one object has to move, with nothing else disturbed.
+`sculta-edit` changes that one position, copies the rest of the file as it was, and shows you the result before it saves a new file.
+The original is only read.
+
+Build it once from a clone of this repository:
+
+```bash
+cargo build --locked --release -p sculta-edit -p sculta-verify
+export PATH="$PWD/target/release:$PATH"
+```
+
+Then move a bottle 45 mm to the right:
+
+```bash
+sculta-edit list --input display.glb --up y              # paths, pivots and sizes
+sculta-edit prepare --input display.glb --output display-2.glb \
+  --node Display/BottleA --move 45,0,0 --unit mm --up y  # nothing saved yet
+sculta-edit confirm --proposal <folder> --id <id>        # creates display-2.glb
+sculta-edit discard --proposal <folder>                  # or drops the proposal
+```
+
+`prepare` prints the folder, the id, and what the finished file moves:
+
+```text
+moves Display/BottleA from (281.239, 60, 302.876) to (326.239, 60, 302.876) mm
+with it: LabelA, CapA
+stays: 6 other objects
+```
+
+Read those lines before you confirm.
+The check proves that the file does what you typed, and it cannot know that you meant another object or another unit.
+
+`sculta-verify` runs the same check on a file that somebody else edited, and `sculta-edit --mcp --root <dir>` offers the same steps to an agent ([details](crates/sculta-edit/README.md#as-an-mcp-server)).
+The [step-by-step guide](docs/how-to/edit-existing-glb.md) also explains how to go back to an earlier version and what to do when an edit is refused.
+
+What it does not do:
+
+- It moves one object per run. It does not rotate, scale or change geometry.
+- It does not look for collisions between objects.
+- It refuses files with lights, animation, skins, morph targets, compression or unnamed objects, because it cannot check them.
+- Far from the origin it can refuse a move that Blender would show correctly.
+- It has no undo for a confirmed file. The file you started from is untouched, so go back to that one.
+- It has only been tested on macOS with Apple Silicon.
 
 ---
 
@@ -32,7 +92,7 @@ Sculta replaces headless Blender's 3D mesh modeling, boolean, and studio-preview
 
 ## Quickstart
 
-### Option 1 — Zero-Install via npm (Cross-Platform WASM)
+### Option 1 — Sculta from npm, without the Alchemesh changes (WASM)
 
 ```bash
 npx -y sculta-3d eval --strict --out flange.glb --render flange.png --draw flange.svg <<'EOF'
@@ -44,13 +104,13 @@ section(flange, 0.0)
 EOF
 ```
 
-### Option 2 — Build Native Rust Binary (~1.7–1.8 MB)
+### Option 2 — Build from this repository
 
 Requires Rust 1.82+ (for `mise` users, run `mise trust && mise install` first):
 
 ```bash
-git clone https://github.com/wrong-nebula/sculta.git
-cd sculta
+git clone https://github.com/tupizz/alchemesh.git
+cd alchemesh
 cargo build --release
 ./target/release/sculta eval --strict --out flange.glb --render flange.png --draw flange.svg <<'EOF'
 flange = box(4, 2, 0.4)
@@ -69,7 +129,7 @@ EOF
 
 ## For AI Agents
 
-Sculta is designed for drop-in agent use via **MCP**, **CLI**, **Agent Skills**, or **GBNF constrained decoding**:
+Alchemesh is designed for drop-in agent use via **MCP**, **CLI**, **Agent Skills**, or **GBNF constrained decoding**. The setup prompt, `npx` commands and downloads in this section install Sculta; point your agent at your own build to use Alchemesh:
 
 - **Let your coding agent set Sculta up:** paste into Claude Code, Codex, Cursor, or Antigravity:
   ```text
@@ -90,7 +150,7 @@ Available engines include [Clipen](https://github.com/wrong-nebula/clipen) for 2
 
 ### MCP Server Setup (`sculta-mcp` / `npx -p sculta-3d sculta-mcp`)
 
-Add Sculta's MCP server (4 tools: `eval`, `inspect`, `tx`, `export` — **900 `o200k` tokens** total, with fused `eval(out=[])`, batched `export(paths=[])`, named `view`, `inspect(part/lint)`, delta-first `observe()`, staleness `sync:`, and opt-in `--log` JSONL session journaling across native & WASM) to any MCP client:
+Add the `sculta-mcp` server (4 tools: `eval`, `inspect`, `tx`, `export` — **1,241 `o200k` tokens** total, with fused `eval(out=[])`, batched `export(paths=[])`, named `view`, `inspect(part/lint)`, delta-first `observe()`, staleness `sync:`, and opt-in `--log` JSONL session journaling across native & WASM) to any MCP client:
 
 ```json
 {
@@ -139,7 +199,7 @@ observation from `session.eval(code, { strict: false })` before calling
 
 ## Universal 3D & 2D↔3D Converter (`sculta convert` & `sculta-cad convert`)
 
-Sculta doubles as a **pure-Rust, zero-new-dependency universal 3D & 2D↔3D converter** across **20 formats** with automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), multi-part scene & group preservation (`--merge` to combine), topology-preserving mesh healing (`--repair`), ASCII/binary selection (`--ascii`/`--binary`), single-pass multi-output (`-o a,b,c`), and automatic parent-directory creation.
+Alchemesh doubles as a **pure-Rust, zero-new-dependency universal 3D & 2D↔3D converter** across **20 formats** with automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), multi-part scene & group preservation (`--merge` to combine), topology-preserving mesh healing (`--repair`), ASCII/binary selection (`--ascii`/`--binary`), single-pass multi-output (`-o a,b,c`), and automatic parent-directory creation.
 
 | Category | Formats | Notes |
 |---|---|---|
@@ -173,7 +233,7 @@ See the full [CLI reference](docs/reference/cli.md#convert) and [format matrix](
 
 [![npm version](https://img.shields.io/npm/v/sculta-3d?color=7ae08c&label=npm%20sculta-3d)](https://www.npmjs.com/package/sculta-3d)
 
-Install or run Sculta's zero-dependency WebAssembly engine directly from npm ([**npmjs.com/package/sculta-3d**](https://www.npmjs.com/package/sculta-3d)) on macOS, Linux, Windows, or in JavaScript/TypeScript:
+This package is published by the Sculta project and does not include the Alchemesh changes. Install or run its zero-dependency WebAssembly engine directly from npm ([**npmjs.com/package/sculta-3d**](https://www.npmjs.com/package/sculta-3d)) on macOS, Linux, Windows, or in JavaScript/TypeScript:
 
 ```bash
 npm install sculta-3d          # JS/TS ESM + WASM library + CLI + MCP server
@@ -195,9 +255,9 @@ To place a preview over another image, use
 and removes view names and quad dividers. Both options work independently
 on a single part or the full scene (`scene: true`).
 
-### Native Binaries (Linux, macOS, Windows)
+### Sculta Native Binaries (Linux, macOS, Windows)
 
-Starting with v0.4.7, the installers verify the archive’s SHA-256 checksum and install `sculta` and `sculta-mcp` without Rust or Node.
+These are Sculta's own downloads. Starting with v0.4.7, the installers verify the archive’s SHA-256 checksum and install `sculta` and `sculta-mcp` without Rust or Node.
 
 ```bash
 # Linux (x86_64/aarch64, static musl) and macOS (Apple Silicon/Intel) → ~/.local/bin
@@ -212,13 +272,13 @@ irm https://raw.githubusercontent.com/wrong-nebula/sculta/main/scripts/install.p
 Or download the archive yourself from [Releases](https://github.com/wrong-nebula/sculta/releases/latest): `sculta-linux-{x86_64,aarch64}-musl.tar.gz`, `sculta-macos-{aarch64,x86_64}.tar.gz`, `sculta-windows-x86_64.zip` (plus matching `sculta-server-*` archives).
 
 > [!WARNING]
-> **Official downloads only:** Sculta is distributed **exclusively** via [GitHub Releases (`wrong-nebula/sculta`)](https://github.com/wrong-nebula/sculta/releases), [`sculta-3d` on npm](https://www.npmjs.com/package/sculta-3d), and building from this repository. Unofficial third-party download sites (such as `sculta.cc`) are **not affiliated** with Sculta — do not run executables from them. Always verify archive SHA-256 checksums against GitHub Releases. See [`SECURITY.md`](SECURITY.md) for security reporting and verification details.
+> **Official downloads only:** Sculta is distributed **exclusively** via [GitHub Releases (`wrong-nebula/sculta`)](https://github.com/wrong-nebula/sculta/releases), [`sculta-3d` on npm](https://www.npmjs.com/package/sculta-3d), and building from its repository. Alchemesh is a separate project with no downloads of its own yet. Unofficial third-party download sites (such as `sculta.cc`) are **not affiliated** with Sculta — do not run executables from them. Always verify archive SHA-256 checksums against GitHub Releases. See [`SECURITY.md`](SECURITY.md) for security reporting and verification details.
 
 ---
 
-## Where Sculta Runs (Edge, Cloud, Agent VMs & Air-Gapped Sandboxes)
+## Where It Runs (Edge, Cloud, Agent VMs & Air-Gapped Sandboxes)
 
-Because `wasm/sculta.wasm` is a **~0.8 MB zero-import WebAssembly module** (zero WASI, zero top-level `node:*` imports) and the static Linux builds are **~1.3 MB LTO `musl` binaries** (no GPU, ~6–14 MB RAM), Sculta runs almost anywhere:
+Because `wasm/sculta.wasm` is a **~2.8 MB zero-import WebAssembly module** (zero WASI, zero top-level `node:*` imports) and the static Linux builds are **~5.6 MB LTO `musl` binaries** that need no GPU, the engine runs almost anywhere. "GitHub Releases" and `sculta-3d` in this section mean Sculta's:
 
 | Environment | Providers / Runtimes | How to Run |
 |---|---|---|
@@ -282,7 +342,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 | Build your first watertight 3D part step by step | [Tutorial: Build your first watertight 3D part](docs/tutorials/first-part.md) |
 | Connect Claude Code, Cursor, Codex, ChatGPT VM, or local LLMs | [How to connect AI agents (MCP, CLI, GBNF & Sandboxes)](docs/how-to/connect-ai-agents.md) |
 | Embed `sculta` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed sculta in JS, Edge, and Browsers](docs/how-to/embed-wasm-js.md) |
-| Deploy `sculta-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy Sculta (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
+| Deploy `sculta-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy the engine (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
 | Author in `mm`/`in` or heal & decimate existing meshes | [How to work with units and process existing meshes](docs/how-to/units-and-mesh-processing.md) |
 | Move one object in a `.glb` you already have, with a review before saving | [How to change one object in a GLB you already have](docs/how-to/edit-existing-glb.md) |
 | CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`sculta` and `sculta`)](docs/reference/cli.md) |
@@ -294,7 +354,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 
 ## Benchmarks
 
-All models were evaluated head-to-head on stock headless **Blender 5.3.0 (`bpy`)** vs **Sculta (`Sculta-Pipe`)** across 6 cross-category exact-dimension tasks (`flange_plate`, `pipe_tee`, `beveled_enclosure`, `hex_nut`, `subdiv_mug`, `pedestal_bowl`), verified independently with `trimesh` + `scipy` (Chamfer distance, Hausdorff-99, Generalized Winding Number Volumetric IoU, watertight/0-non-manifold checks, and 16-layer planar sliceability).
+These are the Sculta project's results on earlier versions, kept for reference. All models were evaluated head-to-head on stock headless **Blender 5.3.0 (`bpy`)** vs **Sculta (`Sculta-Pipe`)** across 6 cross-category exact-dimension tasks (`flange_plate`, `pipe_tee`, `beveled_enclosure`, `hex_nut`, `subdiv_mug`, `pedestal_bowl`), verified independently with `trimesh` + `scipy` (Chamfer distance, Hausdorff-99, Generalized Winding Number Volumetric IoU, watertight/0-non-manifold checks, and 16-layer planar sliceability).
 
 <p align="center">
   <img src="assets/readme_benchmarks.png" alt="12-Model Benchmark Results: Sculta vs Stock Blender 5.3" width="100%" />
@@ -360,16 +420,39 @@ Full logs and methodology: [`docs/EXTENDED_BENCHMARK_REPORT.md`](docs/EXTENDED_B
 
 ---
 
-## Contributing & Roadmap
+## Changes from Sculta
 
-**Sculta accepts contributions through [GitHub Issues](https://github.com/wrong-nebula/sculta/issues) only.** We welcome bug reports, reproducible examples, feature requests, and design proposals. Pull requests are disabled. Maintainers implement changes.
+Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 
-- **[Contributor guide](CONTRIBUTING.md)** — what to include in an issue, how to build and test Sculta, and the constraints that guide development.
-- **Public Roadmap:** [`ROADMAP.md`](ROADMAP.md) — what works today, planned core improvements, opt-in zero-bloat addons, and companion-app boundaries.
-- **Blueprints & RFCs:** [`contribute/`](contribute/README.md) — detailed specs for [`sculta-print`](contribute/sculta-print.md) (3D printing DFM & multi-color `.3mf`), [`sculta-ue`](contribute/sculta-ue.md) (UE5 / OpenUSD), [`craftsmanship`](contribute/craftsmanship.md), and [`retopo`](contribute/retopo.md).
+| Change | Where | Measured result |
+|---|---|---|
+| Checked edits to an existing GLB, with review before saving, in the terminal and over MCP | new opt-in crates [`sculta-verify`](crates/sculta-verify/README.md) and [`sculta-edit`](crates/sculta-edit/README.md) | One object moves, and a change in anything else the check covers is reported |
+| Release profile tuned for size, with the geometry kernel still built for speed, and more `wasm-opt` passes | `Cargo.toml`, `package.json` | `sculta` on macOS arm64: 4,796,720 B to 4,275,360 B. Rebuilt WASM: 2,481,568 B to 2,465,637 B |
+| Compact preview triangles (`RenderTri`), 184 B to 88 B each | `crates/sculta-core/src/render.rs` | 13% less peak memory when rendering a dense scene |
+| Cheaper BVH4 median splits and self-overlap box tests | `crates/sculta-core/src/bvh4.rs` | 16.6% fewer instructions in the self-intersection pass |
+
+The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
+
+Known problems in this release:
+
+- 11 tests fail, and the same 11 fail on Sculta `88c2e18c`. They expect older limits, messages or tool counts.
+- The static Linux x86_64 `sculta` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
+- The committed `wasm/sculta.wasm` is still Sculta's file. Run `npm run build:wasm` to build it from this source.
 
 ---
 
-## License
+## Contributing & Roadmap
 
-GNU General Public License v3.0 or later (`GPL-3.0-or-later`) — see [`LICENSE`](LICENSE).
+Report bugs and propose changes to Alchemesh in [its issues](https://github.com/tupizz/alchemesh/issues). Please do not send Alchemesh problems to the Sculta maintainers unless they also happen in Sculta.
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), [`ROADMAP.md`](ROADMAP.md) and [`contribute/`](contribute/README.md) are inherited from Sculta. Their build steps, budgets and design rules apply here, but their contact links lead to the Sculta project.
+
+---
+
+## License and Attribution
+
+Alchemesh is free software under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`), the same license as Sculta. It comes with no warranty. The full text is in [`LICENSE`](LICENSE).
+
+The engine is the work of [wrong-nebula](https://github.com/wrong-nebula/sculta) and the other Sculta contributors, whose commits and authorship are kept in this repository's history. [`NOTICE`](NOTICE) records the origin, the modifications and their date.
+
+"Sculta" is the name of the original project. It appears here to credit it and because the commands still use it.
