@@ -7087,14 +7087,9 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                if cnt > 256 {
-                    self.scene.push_warning(format!(
-                        "array: count={cnt} clamped to 256 (supported range 1..=256)"
-                    ));
-                }
                 alchemesh_core::ops::array_linear_bounded(
                     &mesh,
-                    cnt.min(256),
+                    cnt,
                     step,
                     u,
                     self.scene.max_faces_per_part,
@@ -7126,14 +7121,9 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                if cnt > 256 {
-                    self.scene.push_warning(format!(
-                        "radial: count={cnt} clamped to 256 (supported range 1..=256)"
-                    ));
-                }
                 alchemesh_core::ops::array_radial_ex_bounded(
                     &mesh,
-                    cnt.min(256),
+                    cnt,
                     radius,
                     axis,
                     u,
