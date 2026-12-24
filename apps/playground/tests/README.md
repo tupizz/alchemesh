@@ -25,6 +25,8 @@ Written before the code. Each line names the test that covers it.
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
+| The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
+| Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions, and each person and each day have a limit | `unit/trial` |
 
 The Claude API is simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and sends the event stream in pieces, with delays.

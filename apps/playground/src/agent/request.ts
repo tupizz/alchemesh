@@ -1,0 +1,17 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import type { ModelId } from "./models.ts";
+import { TOOL_DEFINITIONS } from "./tools.ts";
+
+/** What every request has in common, from the page and from the free trial. */
+export const messageRequest = (model: ModelId, system: string, messages: Anthropic.MessageParam[], max_tokens: number) =>
+  ({
+    model,
+    max_tokens,
+    // The system prompt and the tools have their own entry, so a new conversation can reuse it.
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+    cache_control: { type: "ephemeral" },
+    thinking: { type: "adaptive", display: "summarized" },
+    output_config: { effort: "medium" },
+    tools: TOOL_DEFINITIONS,
+    messages,
+  }) satisfies Anthropic.MessageCreateParams;

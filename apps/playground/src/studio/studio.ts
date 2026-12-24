@@ -1,6 +1,6 @@
 /** Joins the script, the engine, the 3D view and Claude. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
-import { connect } from "../agent/client.ts";
+import { connect, connectToTrial } from "../agent/client.ts";
 import type { ModelId } from "../agent/models.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import type { ToolName } from "../agent/tools.ts";
@@ -9,6 +9,7 @@ import type { Format, Material, Part, RunResult, ScriptError } from "../engine/t
 import { type Change, edit, type Field, fields, signatures } from "../language/change.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
+import { HAS_TRIAL, TRIAL_MODEL } from "../trial/model.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { ScriptDocument } from "./document.ts";
 import { forgetKey, readKey, saveKey } from "./key.ts";
@@ -110,8 +111,9 @@ export class Studio {
       },
       cursor: (at) => this.#selectAt(at),
     });
-    this.#agent = new Agent(this.#workspace(), (event) => this.#hear(event));
-    this.#set({ hasKey: readKey() !== null });
+    this.#agent = this.#newAgent();
+    const hasKey = readKey() !== null;
+    this.#set({ hasKey, model: HAS_TRIAL && !hasKey ? TRIAL_MODEL : INITIAL.model });
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -241,6 +243,7 @@ export class Studio {
   async ask(text: string): Promise<void> {
     if (this.#state.busy) return;
     const key = readKey();
+    if (!key && HAS_TRIAL && this.#state.model === TRIAL_MODEL) return this.#converse(text, connectToTrial, this.#agent);
     if (!key) {
       this.#pendingMessage = text;
       this.#set({ asksForKey: true });
@@ -250,6 +253,8 @@ export class Studio {
   }
 
   useKey(key: string, keep: boolean): void {
+    // Claude's thinking belongs to the account that paid for it, so another key starts a new conversation.
+    if (key !== readKey()) this.#agent = this.#newAgent();
     saveKey(key, keep);
     this.#set({ hasKey: true, asksForKey: false });
     const text = this.#pendingMessage;
@@ -293,8 +298,11 @@ export class Studio {
   /** Plays the demo. It has its own conversation, so a later message starts clean. */
   async play(request: string, answers: Answer[]): Promise<void> {
     if (this.#state.busy) return;
-    const agent = new Agent(this.#workspace(), (event) => this.#hear(event));
-    await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), agent);
+    await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), this.#newAgent());
+  }
+
+  #newAgent(): Agent {
+    return new Agent(this.#workspace(), (event) => this.#hear(event));
   }
 
   async #converse(text: string, client: () => ReturnType<typeof connect>, agent: Agent): Promise<void> {
