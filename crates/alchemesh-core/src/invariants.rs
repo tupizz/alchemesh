@@ -48,6 +48,31 @@ impl fmt::Display for DisplayVolume {
     }
 }
 
+/// A corner or a size of a part of size `part`, as summary lines show it: `[x,y,z]`.
+/// Two decimals, or three significant digits below 1, so 4 mm in a scene in metres is not `0.00`.
+pub fn point_text(point: &[f64; 3], part: &[f64; 3]) -> String {
+    // What is left of a sum that should be zero.
+    let noise = 1e-6 * part.iter().fold(0.0_f64, |largest, side| largest.max(side.abs()));
+    let text = |value: f64| {
+        let size = value.abs();
+        if size >= 1.0 || size.is_nan() || size <= noise {
+            return format!("{value:.2}");
+        }
+        if size < 0.001 {
+            return format!("{value:.2e}");
+        }
+        let decimals = if size >= 0.1 { 3 } else if size >= 0.01 { 4 } else { 5 };
+        let mut text = format!("{value:.decimals$}");
+        let shortest = text.len() - (decimals - 2);
+        while text.len() > shortest && text.ends_with('0') {
+            text.pop();
+        }
+        text
+    };
+    let [x, y, z] = point.map(text);
+    format!("[{x},{y},{z}]")
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeshInvariants {
     pub verts: usize,
@@ -633,22 +658,16 @@ impl MeshInvariants {
             }
         }
         let mut s = format!(
-            "- {name}: V={} F={} WT={wt} NM={} B={}{why} g={} vol={} bbox=[{:.2},{:.2},{:.2}]..[{:.2},{:.2},{:.2}] size=[{:.2},{:.2},{:.2}]",
+            "- {name}: V={} F={} WT={wt} NM={} B={}{why} g={} vol={} bbox={}..{} size={}",
             self.verts,
             self.faces,
             self.non_manifold_edges,
             self.boundary_edges,
             self.genus,
             DisplayVolume(self.volume),
-            self.bbox_min[0],
-            self.bbox_min[1],
-            self.bbox_min[2],
-            self.bbox_max[0],
-            self.bbox_max[1],
-            self.bbox_max[2],
-            self.size[0],
-            self.size[1],
-            self.size[2],
+            point_text(&self.bbox_min, &self.size),
+            point_text(&self.bbox_max, &self.size),
+            point_text(&self.size, &self.size),
         );
         if !self.tags.is_empty() {
             let tag_str: Vec<String> = self

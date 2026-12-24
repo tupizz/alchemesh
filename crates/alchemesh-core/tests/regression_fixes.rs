@@ -1020,6 +1020,28 @@ fn summary_reports_non_finite_vertices() {
 }
 
 #[test]
+fn summary_shows_the_real_size_of_a_small_part() {
+    let summary = |x, y, z| {
+        let line = alchemesh_core::MeshInvariants::compute(&make_box(x, y, z, 1)).summary_line("p");
+        line[line.find("bbox=").expect("a box")..line.find("\n").unwrap_or(line.len())].to_string()
+    };
+    // 4 x 3 x 14.9 mm in a scene in metres.
+    assert_eq!(summary(0.004, 0.003, 0.0149), "bbox=[-0.002,-0.0015,-0.00745]..[0.002,0.0015,0.00745] size=[0.004,0.003,0.0149]");
+    // A sheet of 0.4 mm.
+    assert!(summary(0.5, 0.25, 0.0004).ends_with("size=[0.50,0.25,4.00e-4]"));
+    // From 1 up, and for a value that fits in two decimals, the text is the one that it was.
+    assert_eq!(summary(40.0, 1.0, 0.5), "bbox=[-20.00,-0.50,-0.25]..[20.00,0.50,0.25] size=[40.00,1.00,0.50]");
+}
+
+#[test]
+fn summary_shows_zero_for_what_a_sum_leaves_behind() {
+    let mut mesh = make_box(2.0, 2.0, 2.0, 1);
+    mesh.translate(Vec3::new(1.0 + 1e-15, 1.0 - 1e-15, 1.0));
+    let line = alchemesh_core::MeshInvariants::compute(&mesh).summary_line("p");
+    assert!(line.replace("-0.00", "0.00").contains("bbox=[0.00,0.00,0.00]..[2.00,2.00,2.00]"), "{line}");
+}
+
+#[test]
 fn test_uv_unwrap_analytic_developable_cyl_cone_crosspipe_sphere_and_torus() {
     use alchemesh_core::boolean::{boolean_op, BoolOp};
     use alchemesh_core::primitives::{make_cone, make_icosphere, make_torus};
