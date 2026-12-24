@@ -7064,10 +7064,16 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .unwrap_or(0.01);
                 warn_if_clamped_f64(self.scene, "unwrap", "angle", angle, 5.0, 179.0);
-                warn_if_clamped_f64(self.scene, "unwrap", "margin", margin, 0.0, 0.05);
-                let margin = margin as f32;
-                let stats = alchemesh_core::uv::unwrap_lscm(&mut mesh, angle, margin)
+                let stats = alchemesh_core::uv::unwrap_lscm(&mut mesh, angle, margin as f32)
                     .map_err(|e| format!("{ctx}: {e}"))?;
+                if stats.margin < margin.clamp(0.0, 0.05) - 1e-6 {
+                    self.scene.push_warning(format!(
+                        "unwrap: margin={margin} clamped to {:.4} ({} islands leave no room for more)",
+                        stats.margin, stats.charts
+                    ));
+                } else {
+                    warn_if_clamped_f64(self.scene, "unwrap", "margin", margin, 0.0, 0.05);
+                }
                 self.scene.push_note(format!(
                     "uv: charts={} util={:.1}% stretch={:.3} inv={}",
                     stats.charts,

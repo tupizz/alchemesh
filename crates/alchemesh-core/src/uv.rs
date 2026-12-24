@@ -24,6 +24,8 @@ pub struct UvStats {
     pub max_stretch: f64,
     pub inverted_tris: usize,
     pub texel_cv: f64,
+    /// Space between two islands, as a share of the texture. Many islands leave less than what was asked.
+    pub margin: f64,
 }
 
 /// Precomputed per-mesh geometry & face adjacency shared across feature extraction,
@@ -3303,6 +3305,7 @@ fn unwrap_lscm_inner(
         max_stretch,
         inverted_tris,
         texel_cv,
+        margin: m_frac,
     })
 }
 

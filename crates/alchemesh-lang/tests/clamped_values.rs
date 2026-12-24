@@ -155,3 +155,49 @@ fn the_compact_dialect_warns_too() {
     let error = eval_script(&mut Scene::new(), Dialect::Compact, "new p cyl 1 1 -5").expect_err("a negative count");
     assert!(error.contains("whole number") && error.contains("-5"), "{error}");
 }
+
+/// The smallest space between two islands, as a share of the texture. Every face of the part is an
+/// island with straight sides.
+fn smallest_space(scene: &Scene, part: &str) -> f64 {
+    let islands: Vec<[f64; 4]> = scene.get_part(part).expect("a part").faces.iter().map(|face| {
+        let side = |axis: usize, pick: fn(f64, f64) -> f64, start: f64| {
+            face.uvs.iter().fold(start, |best, uv| pick(best, f64::from(uv[axis])))
+        };
+        [side(0, f64::min, 1.0), side(1, f64::min, 1.0), side(0, f64::max, 0.0), side(1, f64::max, 0.0)]
+    }).collect();
+    let mut smallest = f64::INFINITY;
+    for (i, a) in islands.iter().enumerate() {
+        for b in &islands[..i] {
+            let space = (a[0] - b[2]).max(b[0] - a[2]).max(a[1] - b[3]).max(b[1] - a[3]);
+            smallest = smallest.min(space);
+        }
+    }
+    smallest
+}
+
+#[test]
+fn a_margin_that_does_not_fit_warns_with_the_margin_that_is_there() {
+    // 200 cubes have 1,200 islands, and there is no room for 5 % of the texture around each one.
+    let cubes = "p = merge([box(1, 1, 1, at=(3 * i, 0, 0)) for i in range(200)]) | unwrap(margin=0.05)";
+    let mut scene = Scene::new();
+
+    let warnings = eval_script(&mut scene, Dialect::Pipe, cubes).expect("an unwrapped part").warnings;
+
+    let warning = warnings.iter().find(|w| w.contains("unwrap: margin=0.05 clamped to ")).expect("a warning");
+    let said = warning.split("clamped to ").nth(1).and_then(|rest| rest.split(' ').next()).expect("a margin");
+    let there = smallest_space(&scene, "p");
+    assert!((said.parse::<f64>().expect("a number") - there).abs() < 1e-3, "{there} is there: {warning}");
+}
+
+#[test]
+fn a_margin_that_fits_is_quiet() {
+    // 30 cubes have 180 islands: 0.05 is the most that fits.
+    let cubes = "p = merge([box(1, 1, 1, at=(3 * i, 0, 0)) for i in range(30)]) | unwrap(margin=0.05)";
+    let mut scene = Scene::new();
+
+    let warnings = eval_script(&mut scene, Dialect::Pipe, cubes).expect("an unwrapped part").warnings;
+
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let there = smallest_space(&scene, "p");
+    assert!(there > 0.049, "{there}");
+}
