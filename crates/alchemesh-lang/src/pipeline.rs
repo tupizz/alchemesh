@@ -669,6 +669,15 @@ fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
     }
 }
 
+/// The faces of the meshes in a value.
+fn faces_in(value: &Val) -> usize {
+    match value {
+        Val::Mesh(mesh) => mesh.faces.len(),
+        Val::List(items) => items.iter().map(faces_in).sum(),
+        _ => 0,
+    }
+}
+
 /// The axis of an operation, given by keyword or position: z when absent, else the text `x`, `y` or
 /// `z`. A longer word used to count as its first letter, so `"yellow"` meant y.
 fn axis_letter(v: Option<&Val>, ctx: &str) -> Result<char, String> {
@@ -1148,6 +1157,7 @@ struct Parser<'a> {
     depth: usize,
     stmts: usize,
     comp_steps: usize,
+    work: usize,
     join_bytes_left: usize,
     macro_depth: usize,
     macro_calls: usize,
@@ -2396,6 +2406,7 @@ impl<'a> Parser<'a> {
                     head_ident.as_deref(),
                     Some((arg_tok_start, arg_tok_end)),
                 )?;
+                self.work += next_mesh.faces.len();
                 pipe_certs = next_certs;
                 pipe_checks = next_checks;
                 cur = Val::Mesh(Arc::new(next_mesh));
@@ -3310,8 +3321,12 @@ impl<'a> Parser<'a> {
         arg_names: &ArgNames,
         line: usize,
     ) -> Result<Val, String> {
-        self.eval_call_inner(name, pos, kw, arg_names, line)
-            .map_err(|err| attach_topic_usage_hint(name, err))
+        self.work += 1 + pos.iter().chain(kw.values()).map(faces_in).sum::<usize>();
+        let value = self
+            .eval_call_inner(name, pos, kw, arg_names, line)
+            .map_err(|err| attach_topic_usage_hint(name, err))?;
+        self.work += faces_in(&value);
+        Ok(value)
     }
 
     fn eval_call_inner(
@@ -5967,6 +5982,7 @@ impl<'a> Parser<'a> {
         lhs_ident: Option<&str>,
         arg_tok_span: Option<(usize, usize)>,
     ) -> Result<CertifiedMesh, String> {
+        self.work += 1 + mesh.faces.len() + pos.iter().chain(kw.values()).map(faces_in).sum::<usize>();
         let key = self.op_key(&mesh, known_certs, known_checks, op_name, &pos, &kw);
         if let Some(hit) = key.as_ref().and_then(|k| self.scene.cached_op(k)) {
             return Ok(hit);
@@ -7778,7 +7794,10 @@ pub fn eval_pipe_typed(scene: &mut Scene, src: &str) -> Result<(), crate::LangEr
     crate::eval_script_typed(scene, crate::Dialect::Pipe, src).map(|_| ())
 }
 
-pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str) -> Result<(), crate::LangError> {
+/// Runs a script. `work` grows by the work done, also when the script fails: one for each
+/// comprehension item, call and step, plus the faces of the meshes that go in and come out.
+/// The same script on the same scene always gives the same number.
+pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str, work: &mut usize) -> Result<(), crate::LangError> {
     let toks: Arc<[(Tok, usize)]> = Arc::from(tokenize(src).map_err(crate::LangError::Message)?);
     let mut vars = HashMap::new();
     for (k, &v) in scene.scalars() {
@@ -7791,6 +7810,7 @@ pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str) -> Result<(), crate:
         depth: 0,
         stmts: 0,
         comp_steps: 0,
+        work: 0,
         join_bytes_left: MAX_JOIN_BYTES,
         macro_depth: 0,
         macro_calls: 0,
@@ -7808,7 +7828,9 @@ pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str) -> Result<(), crate:
         invariant_err: None,
         name_only_mats: HashMap::new(),
     };
-    p.run().map_err(|msg| {
+    let result = p.run();
+    *work += p.work + p.comp_steps;
+    result.map_err(|msg| {
         p.invariant_err
             .take()
             .unwrap_or(crate::LangError::Message(msg))

@@ -136,23 +136,21 @@ pub fn eval_script_with_unit_typed(
 ) -> Result<Observation, LangError> {
     // Ignore a single UTF-8 BOM at the start of either dialect.
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    match eval_script_core(scene, dialect, src, unit) {
+    match eval_script_core(scene, dialect, src, unit, &mut 0) {
         Err(LangError::Message(msg)) if dialect == Dialect::Pipe => {
             // The failed transaction already rolled `scene` back to its pre-eval state.
             // Disable filesystem imports on the scratch copy so speculative hint verification
             // can never read local files that the failing script never reached (#902).
             let mut base = scene.clone();
             base.allow_fs_import = false;
-            #[cfg(not(target_arch = "wasm32"))]
-            let started = Instant::now();
+            let mut work = 0;
             Err(LangError::Message(repair::annotate(src, msg, |patched| {
                 // Verification re-runs the script; heavy scripts keep the plain error.
-                #[cfg(not(target_arch = "wasm32"))]
-                if started.elapsed() > REPAIR_TIME_BUDGET {
+                if work > MAX_REPAIR_WORK {
                     return Err("repair budget spent".to_string());
                 }
                 let mut scratch = base.clone();
-                eval_script_core(&mut scratch, dialect, patched, unit)
+                eval_script_core(&mut scratch, dialect, patched, unit, &mut work)
                     .map(|_| ())
                     .map_err(|e| e.to_string())
             })))
@@ -161,15 +159,16 @@ pub fn eval_script_with_unit_typed(
     }
 }
 
-/// Wall-clock cap on verifying fixes for one failed eval.
-#[cfg(not(target_arch = "wasm32"))]
-const REPAIR_TIME_BUDGET: std::time::Duration = std::time::Duration::from_millis(400);
+/// Once verification has done this much work for one failed eval, it tries no other fix. The unit is
+/// the one of `pipeline::eval_pipe_inner`, not time, so a busy machine shows the same fixes.
+const MAX_REPAIR_WORK: usize = 100_000;
 
 fn eval_script_core(
     scene: &mut Scene,
     dialect: Dialect,
     src: &str,
     unit: Option<alchemesh_core::Unit>,
+    work: &mut usize,
 ) -> Result<Observation, LangError> {
     #[cfg(not(target_arch = "wasm32"))]
     let t0 = Instant::now();
@@ -184,7 +183,7 @@ fn eval_script_core(
         sc.take_warnings();
         sc.subsurf_seam_warnings.clear();
         let (_, events) = alchemesh_core::boolean::with_tool_nudge_report(|| match dialect {
-            Dialect::Pipe => pipeline::eval_pipe_inner(sc, src),
+            Dialect::Pipe => pipeline::eval_pipe_inner(sc, src, work),
             Dialect::Compact => compact::eval_compact_inner(sc, src).map_err(|e| {
                 if is_invariant_violation_err(&e) {
                     LangError::InvariantViolation {
