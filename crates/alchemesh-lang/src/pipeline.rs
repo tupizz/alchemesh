@@ -890,43 +890,78 @@ fn warn_if_outside_unit(scene: &mut Scene, ctx: &str, param: &str, values: &[f32
     warn_if_outside_range(scene, ctx, param, values, 0.0, 1.0, hint);
 }
 
-/// Refuses keywords that the operation does not have and positional arguments that it would ignore.
+/// Refuses what the operation would ignore: a keyword that it does not have, a positional argument
+/// too many, and an argument that is given twice.
 fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    check_allowed_kwargs(kw, args.keywords, ctx)?;
+    let names = args.names();
+    check_allowed_kwargs(kw, &names, ctx)?;
     let max = args.positional;
-    if positional <= max {
-        return Ok(());
+    if positional > max {
+        let keywords = match names.as_slice() {
+            [] => String::new(),
+            names => format!("; keywords: {}", names.join(", ")),
+        };
+        return Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"));
     }
-    let keywords = match args.keywords {
-        [] => String::new(),
-        names => format!("; keywords: {}", names.join(", ")),
-    };
-    Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"))
+    check_one_name(args.arguments, kw, ctx)?;
+    check_one_place(positional, args.places(), kw, ctx)
 }
 
-/// `slots` names the parameter each positional argument fills, in order. Fails when there are more
-/// positional arguments than slots, or when a filled slot's parameter is also given by keyword. Such
-/// an argument used to be ignored: deform("curve", path=p, "x") warped along z.
-fn check_positional_slots(
-    n: usize,
-    slots: &[&str],
-    kw: &HashMap<String, Val>,
-    ctx: &str,
-) -> Result<(), String> {
-    if n > slots.len() {
+/// `arguments` has one text for each argument, with all its names: `"r radius"`.
+fn check_one_name(arguments: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    for argument in arguments {
+        let mut given = argument.split(' ').filter(|name| kw.contains_key(*name));
+        if let (Some(one), Some(other)) = (given.next(), given.next()) {
+            return Err(format!("{ctx}: '{one}' and '{other}' set the same value, give only one of them"));
+        }
+    }
+    Ok(())
+}
+
+/// `places` has the names of the argument that each positional value fills, in order.
+fn check_one_place(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    for place in places.iter().take(positional) {
+        let Some(name) = place.split(' ').find(|name| kw.contains_key(*name)) else {
+            continue;
+        };
+        let first = first_name(place);
+        let place = if first == name { String::new() } else { format!(" (as '{first}')") };
         return Err(format!(
-            "{ctx}: takes at most {} positional argument(s) ({}), got {n}",
-            slots.len(),
-            slots.join(", ")
+            "{ctx}: parameter '{name}' passed both positionally{place} and by keyword (positional order: {})",
+            in_order(places)
         ));
     }
-    match slots[..n].iter().find(|s| kw.contains_key(**s)) {
-        Some(s) => Err(format!(
-            "{ctx}: parameter '{s}' passed both positionally and by keyword (positional order: {})",
-            slots.join(", ")
-        )),
+    Ok(())
+}
+
+/// The same checks for an operation whose places depend on its arguments, so `places` comes from
+/// the code that reads them.
+fn check_places(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    if positional > places.len() {
+        let order = if places.is_empty() { String::new() } else { format!(" ({})", in_order(places)) };
+        return Err(format!(
+            "{ctx}: takes at most {} positional argument(s){order}, got {positional}",
+            places.len()
+        ));
+    }
+    check_one_place(positional, places, kw, ctx)
+}
+
+/// `smooth(30)` on its own line has no part before its values, so they take the places that they
+/// have in `| smooth(30)`.
+fn check_scene_default(name: &str, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    match operations::find(name).and_then(|op| op.step.as_ref()) {
+        Some(args) => check_places(positional, args.places(), kw, ctx),
         None => Ok(()),
     }
+}
+
+fn first_name(argument: &str) -> &str {
+    argument.split(' ').next().unwrap_or(argument)
+}
+
+fn in_order(places: &[&str]) -> String {
+    places.iter().map(|place| first_name(place)).collect::<Vec<_>>().join(", ")
 }
 
 /// Render commands can look like typos for unrelated functions such as `sin`.
@@ -3420,10 +3455,6 @@ impl<'a> Parser<'a> {
                 ));
             }
             "len" | "sum" => {
-                // Both keyword aliases name the same input as position zero.
-                if pos.len() + kw.len() > 1 {
-                    return Err(format!("{ctx}: multiple values for argument 'xs'"));
-                }
                 let v = pos
                     .first()
                     .or_else(|| kw.values().next())
@@ -3733,6 +3764,10 @@ impl<'a> Parser<'a> {
                     let shifted = usize::from(kw.get_any(&["kind", "type"]).is_none() && !pos.is_empty());
                     (k, shifted)
                 };
+                if name == "light" {
+                    let places = ["kind", "at pos", "target look_at", "color", "intensity"];
+                    check_places(pos.len(), &places[1 - pos_shift..], &kw, &ctx)?;
+                }
                 let lpos = kw
                     .get_any(&["at", "pos", "dir"])
                     .or(pos.get(pos_shift))
@@ -3842,6 +3877,7 @@ impl<'a> Parser<'a> {
             }
             // Scene-wide glTF export defaults: `pivot("base")`, `smooth(50)`, `flat()` (no mesh argument).
             "pivot" | "smooth" | "flat" if !matches!(pos.first(), Some(Val::Mesh(_))) => {
+                check_scene_default(name, pos.len(), &kw, &ctx)?;
                 match name {
                     "pivot" => {
                         let v = pos.first().or(kw.get("mode")).ok_or(format!(
@@ -4173,6 +4209,7 @@ impl<'a> Parser<'a> {
                 return json_to_val(cur, &ctx);
             }
             "decal_anchor" | "anchor" if !matches!(pos.first(), Some(Val::Mesh(_))) => {
+                check_scene_default(name, pos.len(), &kw, &ctx)?;
                 let part_opt = kw.get("part").map(|v| v.as_str(&ctx)).transpose()?;
                 let target_mesh = match part_opt {
                     Some(p) => self.scene.get_part(p).ok(),
@@ -6183,6 +6220,8 @@ impl<'a> Parser<'a> {
                 // When edges/select is passed by keyword (e.g. `bevel(4, select="vertical")`),
                 // positional args start at width instead of edges (#859).
                 let w_pos = if kw_sel.is_some() { 0 } else { 1 };
+                let places = ["edges", "w width r radius", "segs segments", "shape"];
+                check_places(pos.len(), &places[1 - w_pos..], &kw, &ctx)?;
                 let w = kw
                     .get_any(&["w", "width", "r", "radius"])
                     .or(pos.get(w_pos))
@@ -6552,6 +6591,7 @@ impl<'a> Parser<'a> {
                 Ok(mesh)
             }
             "color" => {
+                check_places(pos.len(), &["r", "g", "b", "alpha opacity a"], &kw, &ctx)?;
                 let mut rgba = if pos.len() == 1 {
                     pos[0].as_rgba(&ctx)?
                 } else {
@@ -6652,6 +6692,11 @@ impl<'a> Parser<'a> {
                         .as_num(&ctx)?,
                     &ctx,
                 )?;
+                let places: &[&str] = match pos.get(1) {
+                    Some(Val::Bool(_)) => &["count n", "union"],
+                    _ => &["count n", "r radius", "union"],
+                };
+                check_places(pos.len(), places, &kw, &ctx)?;
                 let (pos_r, pos_u) = match pos.get(1) {
                     Some(Val::Bool(_)) => (None, pos.get(1)),
                     Some(_) => (pos.get(1), pos.get(2)),
@@ -6794,11 +6839,11 @@ impl<'a> Parser<'a> {
                     "lattice" => Some(&["mode", "corners"]),
                     "bend" | "twist" => Some(&["mode", "axis", "angle"]),
                     "taper" => Some(&["mode", "axis", "factor"]),
-                    "noise" => Some(&["mode", "amount", "scale", "octaves", "seed"]),
+                    "noise" => Some(&["mode", "amount amp", "scale", "octaves", "seed"]),
                     _ => None,
                 };
                 if let Some(slots) = slots {
-                    check_positional_slots(pos.len(), slots, &kw, &ctx)?;
+                    check_places(pos.len(), slots, &kw, &ctx)?;
                 }
                 match mode.to_lowercase().as_str() {
                     "curve" => {
@@ -7181,7 +7226,7 @@ impl<'a> Parser<'a> {
                 if let Some(aov) = kw.get("ao") {
                     params.ao = aov.as_num(&ctx)? as f32;
                 }
-                if let Some(fv) = kw.get("faces") {
+                if let Some(fv) = kw.get_any(&["faces", "tag"]) {
                     let sel_s = fv.as_str(&ctx)?;
                     params.selector =
                         Some(FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?);

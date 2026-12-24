@@ -78,8 +78,8 @@ fn foreign_idioms_get_a_working_corrected_line() {
             "p = box(1,1,1) # base plate",
         ),
         (
-            "p = box(1,1,1) | bevel(all, 0.1, wdth=0.05)",
-            "p = box(1,1,1) | bevel(all, 0.1, width=0.05)",
+            "p = box(1,1,1) | bevel(all, wdth=0.05)",
+            "p = box(1,1,1) | bevel(all, width=0.05)",
         ),
         // Several problems on one line are fixed together.
         (

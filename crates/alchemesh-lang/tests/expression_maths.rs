@@ -432,11 +432,13 @@ fn sum_accepts_numeric_lists_and_comprehensions() {
 #[test]
 fn list_helpers_require_one_unambiguous_argument() {
     for name in ["len", "sum"] {
-        for args in ["[1], xs=[2]", "[1], list=[2]", "xs=[1], list=[2]"] {
-            assert_eq!(
-                err(&format!("v = {name}({args})")),
-                format!("line 1: {name}(): multiple values for argument 'xs'")
-            );
+        for (args, both) in [
+            ("[1], xs=[2]", "parameter 'xs' passed both positionally and by keyword"),
+            ("[1], list=[2]", "parameter 'list' passed both positionally (as 'xs') and by keyword"),
+            ("xs=[1], list=[2]", "'xs' and 'list' set the same value, give only one of them"),
+        ] {
+            let error = err(&format!("v = {name}({args})"));
+            assert!(error.starts_with(&format!("line 1: {name}(): {both}")), "{error}");
         }
         assert!(err(&format!("v = {name}()")).contains("missing argument 'xs'"));
         assert!(err(&format!("v = {name}([], [])")).contains("at most 1 positional"));
