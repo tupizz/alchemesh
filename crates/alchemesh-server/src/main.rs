@@ -2,7 +2,7 @@
 //!
 //! Designed as a lightweight (~1.3 MB, <5 MB scratch container) drop-in runtime service
 //! replacing heavy headless cloud Blender workers for procedural 3D synthesis and runtime
-//! asset processing (import .glb/.obj/.stl -> decimate/transform/boolean -> export).
+//! asset processing (import -> decimate/transform/boolean -> export, in the formats of the core).
 //!
 //! Endpoints:
 //!   GET  /health                              -> {"status":"ok","version":"...","workers":N}
@@ -10,7 +10,7 @@
 //!   POST /v1/eval                             -> Evaluate Alchemesh-Pipe with optional base64 `assets` and `unit` (default m)
 //!   POST /v1/process                          -> Direct asset processor (import -> scale/center_z0/decimate -> export; optional `unit`)
 
-use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_core::{Format, MeshInvariants, Scene};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -211,16 +211,7 @@ impl HttpResponse {
 }
 
 fn content_type_for(fmt: &str) -> &'static str {
-    match fmt {
-        "glb" => "model/gltf-binary",
-        "obj" => "text/plain; charset=utf-8",
-        "stl" => "model/stl",
-        "3mf" => "model/3mf",
-        "step" | "stp" => "application/step",
-        "png" => "image/png",
-        "svg" => "image/svg+xml",
-        _ => "application/octet-stream",
-    }
+    Format::from_extension(fmt).map_or("application/octet-stream", Format::mime_type)
 }
 
 fn handle_eval(body: &[u8]) -> HttpResponse {
@@ -368,8 +359,8 @@ fn handle_process(body: &[u8]) -> HttpResponse {
         Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
     };
     let yup = req.get("yup").and_then(|v| v.as_bool());
-    let mut mesh = match alchemesh_core::import::import_mesh_bytes_with_opts(&raw, in_fmt, yup) {
-        Ok(m) => m,
+    let (mut mesh, file_unit) = match alchemesh_core::import::import_mesh_bytes_with_unit(&raw, in_fmt, yup) {
+        Ok(read) => read,
         Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
     };
     let out_unit = match req.get("unit").and_then(|v| v.as_str()) {
@@ -379,12 +370,11 @@ fn handle_process(body: &[u8]) -> HttpResponse {
         },
         None => alchemesh_core::Unit::default(),
     };
-    // glTF positions are always metres (and `.glb` export scales back to metres), so
-    // convert them to the requested unit like `load()` does. `.obj`/`.stl` carry no
-    // unit and are read as model units, matching their export.
-    let k = out_unit.meters_per_unit();
-    if in_fmt.trim_start_matches('.').eq_ignore_ascii_case("glb") && k != 1.0 {
-        mesh.scale(alchemesh_core::math::Vec3::new(1.0 / k, 1.0 / k, 1.0 / k));
+    // A file that declares its unit keeps its real size in the requested one, like `load()`. The others
+    // (`.obj`, `.stl`, ...) are read as model units, matching their export.
+    let k = file_unit.map_or(1.0, |unit| unit.meters_per_unit() / out_unit.meters_per_unit());
+    if k != 1.0 {
+        mesh.scale(alchemesh_core::math::Vec3::new(k, k, k));
     }
 
     if let Some(scale_val) = req.get("scale") {
