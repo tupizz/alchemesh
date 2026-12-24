@@ -2,9 +2,10 @@
 
 Alchemesh is organized as a single pure-Rust geometry and language core surrounded by four thin runtime surfaces: a native CLI, a stdio MCP server, a universal WebAssembly npm package (`alchemesh` for Node, Cloudflare Workers, Edge, and browsers), and an opt-in HTTP microservice (`alchemesh-server`). Every surface delegates parsing, execution, invariant verification, rendering, and export to the same underlying crates so a modeling script produces identical geometry regardless of where it runs.
 
-## Six crates, two membership tiers
+## Twelve crates, two membership tiers
 
-The Cargo workspace splits six crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability:
+The Cargo workspace splits twelve crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
+The diagram shows the core and the crates that ship it in another form; the domain crates are in the table below it.
 
 ```mermaid
 flowchart LR
@@ -32,7 +33,20 @@ flowchart LR
 - **`alchemesh-core`**: The double-precision (`f64`) polyhedral modeling kernel. It owns `PolyMesh` storage, semantic face/edge selectors, BVH-localized tolerance-guided CSG booleans with coplanar tie-breaking and perturbation retry, subdivision and bevel/shell/deform/curve/UV/remesh modifiers, the `Scene` transaction manager, `MeshInvariants`, the pure-Rust software PNG rasterizer and SVG orthographic drafter, the `Unit` model, and all native exporters/importers.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).
-- **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the strict `< 800` `o200k` token budget (`723` tokens).
+- **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the [MCP budget](../../CONTRIBUTING.md#budgets).
+
+### Opt-in domain crates (excluded from `default-members`)
+
+| Crate | What it does | Builds on |
+| --- | --- | --- |
+| `alchemesh-cad` | STEP and NURBS import, machining checks, tolerances | `alchemesh-lang`, `alchemesh-core` |
+| `alchemesh-print` | 3D printing checks, orientation, slicer-ready files | `alchemesh-lang`, `alchemesh-core` |
+| `alchemesh-sheet` | Sheet metal bends and flat patterns | `alchemesh-core` |
+| `alchemesh-fem` | Static stress and deflection | `alchemesh-core` |
+| `alchemesh-edit` | Moves one node of an existing GLB | `alchemesh-core`, `alchemesh-verify` |
+| `alchemesh-verify` | Checks a saved GLB against the file it came from | nothing here, on purpose |
+
+The rules behind these boundaries are in [Engineering principles](engineering-principles.md).
 
 ### Opt-in surfaces (excluded from `default-members`)
 
@@ -90,7 +104,7 @@ flowchart LR
   STATE --> EXP["export(path, scene?) -> GLB / STEP / 3MF / BLEND / PNG / SVG"]
 ```
 
-- The base tool catalog (`eval`, `inspect`, `tx`, `export`) carries only the compact `Alchemesh-Pipe` core grammar inside `eval`'s description (`723` `o200k` tokens total).
+- The base tool catalog (`eval`, `inspect`, `tx`, `export`) carries only the compact `Alchemesh-Pipe` core grammar inside `eval`'s description.
 - Specialized domain capabilities (deformers and solidify, Bezier/NURBS curves, LSCM UV unwrapping and QEM decimation, Surface Nets remeshing and bisect, and multi-object glTF/Blender scene graphs) remain compiled inside `alchemesh-lang` at zero base-prompt cost and are fetched on demand through `inspect(topic)`.
 - Explicit checkpoints (`tx` with `checkpoint`, `rollback`, `undo`, `reset`) complement per-evaluation auto-rollback, letting an agent branch a design safely before exporting meshes or 4-view visual renders.
 
