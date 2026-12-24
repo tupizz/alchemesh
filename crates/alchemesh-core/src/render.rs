@@ -6,7 +6,7 @@
 //! needing a GPU, X11/Wayland, or Blender).
 
 use crate::sorting::SharedSort as _;
-use crate::invariants::length_text;
+use crate::invariants::{length_text, precise_length_text};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::simd::F32x4;
@@ -1599,9 +1599,10 @@ fn render_framebuffer(
                 let (u_min, u_max, v_min, v_max, d_min, d_max) = project_view_bounds(&mesh.verts, cam);
                 let u_mid = 0.5 * (u_min + u_max);
                 let v_mid = 0.5 * (v_min + v_max);
-                let u_span = (u_max - u_min).max(1e-4);
-                let v_span = (v_max - v_min).max(1e-4);
-                let d_span = (d_max - d_min).max(1e-4);
+                let (u_span, v_span, d_span) = (u_max - u_min, v_max - v_min, d_max - d_min);
+                // A flat part has no span in one direction, and still needs a number to divide by.
+                let least = 1e-6 * u_span.max(v_span).max(d_span);
+                let (u_span, v_span, d_span) = (u_span.max(least), v_span.max(least), d_span.max(least));
                 let inv_d_span = 1.0 / d_span;
                 let label_pad1 = if options.hide_labels { 0.0 } else { 22.0f64.min(vph1 * 0.12) };
                 let (left_pad1, bot_pad1, fill_frac) = if options.mode == RenderMode::Scale {
@@ -2080,15 +2081,15 @@ fn nice_tick_step(target: f64) -> f64 {
 }
 
 fn fmt_tick_num(v: f64) -> String {
-    let v = if v.abs() < 1e-9 { 0.0 } else { v };
-    if (v - v.round()).abs() < 1e-4 && v.abs() < 1e6 {
-        format!("{}", v.round() as i64)
+    let whole_number = v.round();
+    if v == 0.0 || (whole_number != 0.0 && (v - whole_number).abs() < 1e-4 && v.abs() < 1e6) {
+        format!("{}", whole_number as i64)
     } else if v.abs() >= 10.0 {
         format!("{v:.1}")
     } else if v.abs() >= 0.1 {
         format!("{v:.2}")
     } else {
-        format!("{v:.3}")
+        length_text(v, v, 3)
     }
 }
 
@@ -2108,14 +2109,14 @@ fn draw_scale_overlay(
 ) {
     let (u_min, u_max, v_min, v_max) = bounds;
     let (u_mid, v_mid, cx, cy, scale) = proj;
-    if !scale.is_finite() || scale <= 1e-9 {
+    if !scale.is_finite() || scale <= 0.0 {
         return;
     }
     let ruler_col = [74, 88, 108];
     let grid_col = [224, 230, 240];
     let vpw = (vp.2 - vp.0) as f64;
     let vph = (vp.3 - vp.1) as f64;
-    let step = nice_tick_step((u_max - u_min).max(v_max - v_min).max(1e-4) / 4.5);
+    let step = nice_tick_step((u_max - u_min).max(v_max - v_min) / 4.5);
 
     if is_ortho && vpw >= 96.0 && vph >= 96.0 {
         let axis_y = vp.3 - 14;
@@ -2780,8 +2781,8 @@ impl BlueprintOptions {
     }
 }
 
-fn format_callout_number(val: f64) -> String {
-    let s = length_text(val, val, 3);
+fn format_callout_number(val: f64, unit: crate::units::Unit) -> String {
+    let s = precise_length_text(val, val, 3, unit.micrometre_decimals());
     if s.contains('e') {
         return s;
     }
@@ -2805,7 +2806,9 @@ fn circumcenter_2d(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64)) -> Option<(f6
     let (bx, by) = p1;
     let (cx, cy) = p2;
     let d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-    if d.abs() < 1e-12 {
+    let span = (ax - bx).hypot(ay - by).max((bx - cx).hypot(by - cy)).max((cx - ax).hypot(cy - ay));
+    // Three points in a line, or so close to one that the circle would be thousands of times larger.
+    if d.abs() <= 1e-4 * span * span {
         return None;
     }
     let a2 = ax * ax + ay * ay;
@@ -2814,7 +2817,13 @@ fn circumcenter_2d(p0: (f64, f64), p1: (f64, f64), p2: (f64, f64)) -> Option<(f6
     let ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
     let uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
     let r = (ax - ux).hypot(ay - uy);
-    (ux.is_finite() && uy.is_finite() && r.is_finite() && r > 1e-6).then_some((ux, uy, r))
+    (ux.is_finite() && uy.is_finite() && r.is_finite()).then_some((ux, uy, r))
+}
+
+/// Lengths that differ by less than this are one measure. `whole` is the largest side of the part,
+/// and `length_text` reads the same share of it as the noise of a sum.
+fn same_length(a: f64, b: f64, whole: f64) -> bool {
+    (a - b).abs() <= 1e-6 * whole
 }
 
 fn detect_bolt_circle(pts: &[(f64, f64)], bore_dia: f64) -> Option<(f64, f64, f64)> {
@@ -2830,7 +2839,9 @@ fn detect_bolt_circle(pts: &[(f64, f64)], bore_dia: f64) -> Option<(f64, f64, f6
         if r_mean <= 0.5 * bore_dia {
             return None;
         }
-        let tol = (0.02 * r_mean).max(1e-3);
+        // The callout gives one diameter for all the holes. This leaves room for coordinates that
+        // were rounded, such as 14.142 for 20 * cos(45), and not for a hole that is out of place.
+        let tol = 1e-4 * r_mean;
         let all_on_circle = pts
             .iter()
             .all(|&(u, v)| ((u - cx).hypot(v - cy) - r_mean).abs() <= tol);
@@ -2850,15 +2861,21 @@ fn detect_bolt_circle(pts: &[(f64, f64)], bore_dia: f64) -> Option<(f64, f64, f6
     check_center(ux, uy)
 }
 
-fn match_fit_designation(
+/// The fit for the holes of diameter `dia`. A nominal diameter is for the nearest of `diameters`,
+/// all the holes of the part, when that one is within 1 %.
+fn match_fit_designation<'a>(
     dia: f64,
     is_primary_standalone: bool,
-    fits: &[FitCalloutSpec],
-) -> Option<&str> {
-    let tol = (0.01 * dia).max(0.05);
+    fits: &'a [FitCalloutSpec],
+    diameters: &[f64],
+    whole: f64,
+) -> Option<&'a str> {
     if let Some(spec) = fits.iter().find(|f| {
-        f.nominal_diameter
-            .is_some_and(|nom| (nom - dia).abs() <= tol)
+        f.nominal_diameter.is_some_and(|nom| {
+            let off = (nom - dia).abs();
+            let nearest = diameters.iter().map(|d| (nom - d).abs()).fold(f64::INFINITY, f64::min);
+            off <= 0.01 * dia && (off <= nearest || same_length(off, nearest, whole))
+        })
     }) {
         return Some(spec.designation.as_str());
     }
@@ -2880,6 +2897,9 @@ struct BlueprintViewFrame<'a> {
     u_mid: f64,
     v_mid: f64,
     scale: f64,
+    /// Largest side of the part.
+    whole: f64,
+    unit: crate::units::Unit,
 }
 
 fn emit_view_feature_callouts(
@@ -2898,6 +2918,8 @@ fn emit_view_feature_callouts(
         u_mid,
         v_mid,
         scale,
+        whole,
+        unit,
     } = *frame;
     struct ProjBore {
         u: f64,
@@ -2929,13 +2951,13 @@ fn emit_view_feature_callouts(
             .then_with(|| a.v.total_cmp(&b.v))
     });
 
-    // Cluster aligned bores by matching diameter.
+    // One callout holds the bores of one diameter.
+    let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
     let mut dia_groups: Vec<Vec<usize>> = Vec::new();
     for (i, b) in aligned.iter().enumerate() {
-        let tol = (0.01 * b.diameter).max(0.05);
         if let Some(g) = dia_groups
             .iter_mut()
-            .find(|g| (aligned[g[0]].diameter - b.diameter).abs() <= tol)
+            .find(|g| same_length(aligned[g[0]].diameter, b.diameter, whole))
         {
             g.push(i);
         } else {
@@ -2972,9 +2994,9 @@ fn emit_view_feature_callouts(
 
     for (gi, g) in dia_groups.iter().enumerate() {
         let mean_d = g.iter().map(|&idx| aligned[idx].diameter).sum::<f64>() / (g.len() as f64);
-        let d_str = format_callout_number(mean_d);
+        let d_str = format_callout_number(mean_d, unit);
         let is_primary = primary_standalone_group == Some(gi);
-        let fit_suffix = match_fit_designation(mean_d, is_primary, fits)
+        let fit_suffix = match_fit_designation(mean_d, is_primary, fits, &diameters, whole)
             .map(|f| format!(" {}", escape_svg_text(f)))
             .unwrap_or_default();
 
@@ -2998,7 +3020,7 @@ fn emit_view_feature_callouts(
                 .expect("non-empty bore group");
             let rep = &aligned[rep_idx];
             let (rx, ry) = to_px(rep.u, rep.v);
-            let pcd_str = format_callout_number(2.0 * pcr);
+            let pcd_str = format_callout_number(2.0 * pcr, unit);
             let label = format!(
                 "{} × Ø{d_str}{fit_suffix} on Ø{pcd_str} bolt circle",
                 g.len()
@@ -3164,7 +3186,9 @@ pub fn render_blueprint_svg_string_with_options(
     }
 
     let whole = sz.x.max(sz.y).max(sz.z);
-    let length = |value: f64| length_text(value, whole, 3);
+    // A flat part has no span in one direction, and still needs a number to divide by.
+    let least_span = 1e-6 * whole;
+    let length = |value: f64| precise_length_text(value, whole, 3, unit.micrometre_decimals());
 
     let w = 1200.0f64;
     let h = 900.0f64;
@@ -3191,8 +3215,8 @@ pub fn render_blueprint_svg_string_with_options(
         let (u_min, u_max, v_min, v_max, _, _) = project_view_bounds(&mesh.verts, cam);
         let u_mid = 0.5 * (u_min + u_max);
         let v_mid = 0.5 * (v_min + v_max);
-        let u_span = (u_max - u_min).max(1e-4);
-        let v_span = (v_max - v_min).max(1e-4);
+        let u_span = (u_max - u_min).max(least_span);
+        let v_span = (v_max - v_min).max(least_span);
         let avail_w = if dims.is_some() { vw - 120.0 } else { vw - 50.0 };
         let avail_h = if dims.is_some() { vh - 105.0 } else { vh - 60.0 };
         let scale = (avail_w.max(40.0) / u_span).min(avail_h.max(40.0) / v_span);
@@ -3261,14 +3285,16 @@ pub fn render_blueprint_svg_string_with_options(
                     dy + 5.0, dy + 5.0, 0.5 * (min_x + max_x), dy + 16.0
                 ));
                 let dx = max_x + 24.0;
+                // Turned to read along its line, a long text takes no more width than a short one.
+                let (text_x, text_y) = (dx + 18.0, 0.5 * (min_y + max_y));
                 svg.push_str(&format!(
                     r##"<line x1="{max_x:.1}" y1="{min_y:.1}" x2="{:.1}" y2="{min_y:.1}" stroke-opacity="0.45"/>
 <line x1="{max_x:.1}" y1="{max_y:.1}" x2="{:.1}" y2="{max_y:.1}" stroke-opacity="0.45"/>
 <line x1="{dx:.1}" y1="{min_y:.1}" x2="{dx:.1}" y2="{max_y:.1}" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="{:.1}" y="{:.1}" stroke="none">{dim_v} {unit_sym}</text>
+<text x="{text_x:.1}" y="{text_y:.1}" transform="rotate(-90 {text_x:.1} {text_y:.1})" text-anchor="middle" stroke="none">{dim_v} {unit_sym}</text>
 </g>
 "##,
-                    dx + 5.0, dx + 5.0, dx + 8.0, 0.5 * (min_y + max_y) + 4.0
+                    dx + 5.0, dx + 5.0
                 ));
             }
             if let Some(ref feats) = extracted_bores {
@@ -3287,6 +3313,8 @@ pub fn render_blueprint_svg_string_with_options(
                     u_mid,
                     v_mid,
                     scale,
+                    whole,
+                    unit,
                 };
                 emit_view_feature_callouts(&mut svg, &bores, &frame, &opts.fit_callouts);
             }
@@ -3302,6 +3330,9 @@ pub fn render_blueprint_svg_string_with_options(
     } else {
         format!("{:.4}", inv.volume)
     };
+    let size = format!("SIZE: {} x {} x {} {unit_sym}", length(sz.x), length(sz.y), length(sz.z));
+    // The cell is 270 wide, and a letter is 0.6 of the font size. Down to a tenth, so that it fits.
+    let size_font = (2700.0 / (0.6 * size.len() as f64)).floor().min(110.0) / 10.0;
     svg.push_str(&format!(
         r##"<g font-family="ui-monospace, Menlo, monospace">
 <rect x="615" y="795" width="555" height="75" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
@@ -3309,14 +3340,14 @@ pub fn render_blueprint_svg_string_with_options(
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: {esc_title}</text>
 <text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">ALCHEMESH v{version} CAD</text>
-<text x="628" y="844" font-size="11" fill="#334155">SIZE: {} x {} x {} {unit_sym}</text>
+<text x="628" y="844" font-size="{size_font}" fill="#334155">{size}</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  {vol_str} {unit_sym}^3  |  GENUS: {}</text>
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>
 <text x="912" y="861" font-size="11" font-weight="700" fill="#059669">{wt_str}</text>
 </g>
 </svg>
 "##,
-        length(sz.x), length(sz.y), length(sz.z), inv.genus, inv.verts, inv.faces
+        inv.genus, inv.verts, inv.faces
     ));
     Ok(svg)
 }
@@ -3334,14 +3365,16 @@ fn clip_edges_hlr(
     if edges.is_empty() || mesh.faces.is_empty() || mesh.faces.len() > 100_000 {
         return (edges.to_vec(), Vec::new());
     }
+    // The part is measured at size 1, so that every tolerance below is a share of the part.
+    let size = mesh.aabb().size();
+    let to_unit = 1.0 / size.x.max(size.y).max(size.z);
+    let project = |p: Vec3| [cam.right, cam.up, cam.fwd].map(|axis| p.dot(axis) * to_unit);
     let mut proj_v: Vec<[f64; 3]> = Vec::with_capacity(mesh.verts.len());
     let (mut u_min, mut u_max) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut v_min, mut v_max) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut d_min, mut d_max) = (f64::INFINITY, f64::NEG_INFINITY);
     for &p in &mesh.verts {
-        let u = p.dot(cam.right);
-        let v = p.dot(cam.up);
-        let d = p.dot(cam.fwd);
+        let [u, v, d] = project(p);
         u_min = u_min.min(u);
         u_max = u_max.max(u);
         v_min = v_min.min(v);
@@ -3439,8 +3472,8 @@ fn clip_edges_hlr(
     let mut hidden_out: Vec<(Vec3, Vec3)> = Vec::new();
 
     for &(a3, b3) in edges {
-        let pa = [a3.dot(cam.right), a3.dot(cam.up), a3.dot(cam.fwd)];
-        let pb = [b3.dot(cam.right), b3.dot(cam.up), b3.dot(cam.fwd)];
+        let pa = project(a3);
+        let pb = project(b3);
         let du = pb[0] - pa[0];
         let dv = pb[1] - pa[1];
         let dd = pb[2] - pa[2];
@@ -3838,10 +3871,13 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                             Some("end") => -(body.len() as f64) * fs * 0.54,
                             _ => 0.0,
                         };
+                        let place = if tag.contains("rotate(-90 ") {
+                            format!("0 1 -1 0 {:.2} {:.2} Tm", tx(x), ty(y) + anchor_shift)
+                        } else {
+                            format!("{:.2} {:.2} Td", tx(x) + anchor_shift, ty(y))
+                        };
                         stream.push_str(&format!(
-                            "BT {r:.3} {g:.3} {b:.3} rg /F1 {fs:.2} Tf {:.2} {:.2} Td ({body}) Tj ET\n",
-                            tx(x) + anchor_shift,
-                            ty(y)
+                            "BT {r:.3} {g:.3} {b:.3} rg /F1 {fs:.2} Tf {place} ({body}) Tj ET\n"
                         ));
                     }
                 }
