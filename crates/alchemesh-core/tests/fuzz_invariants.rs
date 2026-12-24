@@ -12,6 +12,7 @@ use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::export::write_glb;
 use alchemesh_core::invariants::MeshInvariants;
 use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::Scene;
 use std::time::Instant;
@@ -640,6 +641,63 @@ fn test_seeded_extreme_argument_chains_end_valid_or_in_a_clean_error() {
     assert!(failures.is_empty(), "{} of {chains} chains failed:\n{}", failures.len(), failures.join("\n"));
 }
 
+/// A box of 2 x 2 x 1 without two squares of its top, which touch at the middle vertex.
+const TOUCHING_HOLES: &str = "\
+v 0 0 0\nv 1 0 0\nv 2 0 0\nv 0 1 0\nv 1 1 0\nv 2 1 0\nv 0 2 0\nv 1 2 0\nv 2 2 0
+v 0 0 1\nv 1 0 1\nv 2 0 1\nv 0 1 1\nv 1 1 1\nv 2 1 1\nv 0 2 1\nv 1 2 1\nv 2 2 1
+f 1 4 5 2\nf 2 5 6 3\nf 4 7 8 5\nf 5 8 9 6\nf 11 12 15 14\nf 13 14 17 16
+f 1 2 11 10\nf 2 3 12 11\nf 8 7 16 17\nf 9 8 17 18
+f 4 1 10 13\nf 7 4 13 16\nf 3 6 15 12\nf 6 9 18 15\n";
+
+/// A tetrahedron with positions and normals, whose vertices name a source that does not exist.
+const DAE_WITHOUT_POSITIONS: &str = r##"<?xml version="1.0"?><COLLADA version="1.4.1">
+<library_geometries><geometry id="g" name="g"><mesh>
+<source id="p"><float_array id="pa" count="12">0 0 0 1 0 0 0 1 0 0 0 1</float_array></source>
+<source id="n"><float_array id="na" count="12">0 0 1 0 1 0 1 0 0 0 0 -1</float_array></source>
+<vertices id="v"><input semantic="POSITION" source="#missing"/></vertices>
+<triangles count="4"><input semantic="VERTEX" source="#v" offset="0"/><p>0 2 1 0 1 3 1 2 3 0 3 2</p></triangles>
+</mesh></geometry></library_geometries></COLLADA>"##;
+
+/// A band of 24 triangles that closes on itself after half a turn, so it has one side.
+fn one_sided_band() -> PolyMesh {
+    let mut band = PolyMesh::new();
+    for i in 0..12 {
+        let turn = std::f64::consts::TAU * f64::from(i) / 12.0;
+        for side in [-0.3, 0.3] {
+            let r = 1.0 + side * (turn / 2.0).cos();
+            band.add_vert(Vec3::new(r * turn.cos(), r * turn.sin(), side * (turn / 2.0).sin()));
+        }
+    }
+    for i in 0..12 {
+        let (a, b) = (2 * i, 2 * i + 1);
+        let (c, d) = if i == 11 { (1, 0) } else { (a + 2, b + 2) };
+        band.add_face(vec![a, b, d], 0, None);
+        band.add_face(vec![a, d, c], 0, None);
+    }
+    band
+}
+
+/// Results that once followed the order of a hash table.
+fn meshes_that_need_a_fixed_order() -> Vec<(&'static str, PolyMesh)> {
+    use alchemesh_core::import::import_mesh_bytes;
+    use alchemesh_core::ops::{convex_hull_points, extract_mesh_imprint_segments, imprint_curves_on_faces, ImprintCurve};
+    use alchemesh_core::primitives::{make_box, make_cylinder};
+    use alchemesh_core::repair::{repair_mesh, RepairOptions};
+
+    let block = make_box(12.0, 12.0, 4.0, 1);
+    let outline = extract_mesh_imprint_segments(&make_cylinder(3.0, 1.0, 32, 1)).expect("outline of a cylinder");
+    let curves = [ImprintCurve::Segments2D(outline)];
+    let holes = import_mesh_bytes(TOUCHING_HOLES.as_bytes(), "obj").expect("mesh with two holes that touch");
+    let options = RepairOptions::default();
+    vec![
+        ("hull", convex_hull_points(&block.verts, 1).expect("hull of a box")),
+        ("imprint", imprint_curves_on_faces(&block, &curves, Some(&FaceSelector::Top), "ring", 1).expect("ring on a box")),
+        ("repaired holes", repair_mesh(&holes, &options).0),
+        ("repaired band", repair_mesh(&one_sided_band(), &options).0),
+        ("dae", import_mesh_bytes(DAE_WITHOUT_POSITIONS.as_bytes(), "dae").expect("file without positions")),
+    ]
+}
+
 /// Same script, byte-identical exports in every format: across repeated runs (every HashMap gets
 /// a fresh random seed per instance, so iteration-order leaks show up in-process), across
 /// concurrent worker threads, and through the boolean's threaded path (>= 8,000 triangles).
@@ -684,15 +742,18 @@ fn test_exports_are_byte_identical_across_runs_and_threads() {
             }
         }
         out.push(("scene.glb".into(), s.export_scene_glb_bytes(false).unwrap()));
+        for (name, mesh) in meshes_that_need_a_fixed_order() {
+            out.push((format!("{name}.obj"), export_mesh_bytes(&mesh, "obj").unwrap()));
+        }
         out
     }
     let reference = build();
     assert!(reference.iter().all(|(_, b)| b.len() > 80));
     let compare = |other: &[(String, Vec<u8>)], label: &str| {
         assert_eq!(reference.len(), other.len());
-        for ((name, a), (_, b)) in reference.iter().zip(other) {
-            assert!(a == b, "{name} differs between runs ({label}): {} vs {} bytes", a.len(), b.len());
-        }
+        let differ = reference.iter().zip(other).filter(|((_, a), (_, b))| a != b);
+        let names: Vec<&str> = differ.map(|((name, _), _)| name.as_str()).collect();
+        assert!(names.is_empty(), "these differ between runs ({label}): {}", names.join(", "));
     };
     for i in 0..2 {
         compare(&build(), &format!("sequential replay {i}"));

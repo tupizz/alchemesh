@@ -268,6 +268,11 @@ fn extract_planar_patches(mesh: &PolyMesh) -> Vec<PlanarPatch> {
         }
     }
 
+    // The order of the visit is the order of `face_indices`, and of the sums behind the origin.
+    for neighbours in &mut adj {
+        neighbours.sort_unstable();
+    }
+
     let mut visited = vec![false; n_faces];
     let mut patches = Vec::new();
     for start in 0..n_faces {

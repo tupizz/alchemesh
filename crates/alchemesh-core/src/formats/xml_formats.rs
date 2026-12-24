@@ -226,7 +226,8 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     let mut cur_geom_id: Option<String> = None;
     let mut cur_geom_name = String::new();
     let mut cur_geom_mat: Option<String> = None;
-    let mut sources: HashMap<String, Vec<f64>> = HashMap::new();
+    // In file order: a geometry that names no positions uses its first source.
+    let mut sources: Vec<(String, Vec<f64>)> = Vec::new();
     let mut cur_source_id: Option<String> = None;
     let mut in_float_array = false;
     let mut vertices_to_source: HashMap<String, String> = HashMap::new();
@@ -315,7 +316,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                             "DAE exceeds max vertex budget ({MAX_IMPORT_VERTS})"
                                         ));
                                     }
-                                    sources.insert(sid.clone(), vals);
+                                    sources.push((sid.clone(), vals));
                                 }
                             }
                         }
@@ -402,9 +403,9 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             if let Some(gid) = cur_geom_id.take() {
                                 let pos_floats = cur_pos_source
                                     .as_deref()
-                                    .and_then(|s| sources.get(s))
-                                    .or_else(|| sources.values().next());
-                                if let Some(floats) = pos_floats {
+                                    .and_then(|s| sources.iter().rfind(|(id, _)| id == s))
+                                    .or_else(|| sources.first());
+                                if let Some((_, floats)) = pos_floats {
                                     let positions: Vec<Vec3> = floats
                                         .chunks_exact(3)
                                         .map(|c| Vec3::new(c[0], c[1], c[2]))

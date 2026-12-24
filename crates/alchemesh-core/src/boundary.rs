@@ -101,6 +101,11 @@ fn build_winding_plan(loops: &[&[usize]], strict: bool) -> Result<WindingPlan, S
         }
     }
 
+    // On a surface with one side, the order of the visit decides which faces turn.
+    for neighbours in &mut face_adj {
+        neighbours.sort_unstable();
+    }
+
     let mut visited = vec![false; nf];
     let mut flip = vec![false; nf];
     let mut components = Vec::new();
