@@ -61,8 +61,18 @@ pub struct MeshFeatures {
     pub surface_area: f64,
     pub symmetry: [bool; 3],
     pub wall_thickness: Option<WallThicknessReport>,
+    /// Every flat side, the largest first. A sculpted part has thousands of them, so the serialized
+    /// form carries the first 16.
+    #[serde(serialize_with = "serialize_largest_planes")]
     pub planes: Vec<PlanarRegion>,
+    /// How many flat sides the part has.
+    #[serde(default)]
+    pub plane_count: usize,
     pub cylinders: Vec<CylindricalFeature>,
+}
+
+fn serialize_largest_planes<S: serde::Serializer>(planes: &[PlanarRegion], out: S) -> Result<S::Ok, S::Error> {
+    planes[..planes.len().min(16)].serialize(out)
 }
 
 impl MeshFeatures {
@@ -983,7 +993,6 @@ fn detect_cylinders(
             .then_with(|| a.center[1].total_cmp(&b.center[1]))
             .then_with(|| a.center[2].total_cmp(&b.center[2]))
     });
-    cylinders.truncate(32);
 
     (cylinders, claimed)
 }
@@ -1361,6 +1370,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
         symmetry: [false; 3],
         wall_thickness: None,
         planes: Vec::new(),
+        plane_count: 0,
         cylinders: Vec::new(),
     };
 
@@ -1440,7 +1450,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
             .then_with(|| a.orientation.cmp(&b.orientation))
             .then_with(|| a.offset.total_cmp(&b.offset))
     });
-    planes.truncate(16);
+    let plane_count = planes.len();
 
     let surface_c: Vec<Vec3> = (0..nf)
         .map(|fi| {
@@ -1464,6 +1474,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
         symmetry,
         wall_thickness,
         planes,
+        plane_count,
         cylinders,
     }
 }

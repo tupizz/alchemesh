@@ -515,3 +515,19 @@ plate = box(60, 40, 10) | cut(box(30, 20, 6, at=(0, 0, 5)))
         "50k-tri pocketed plate still needs 1 setup (+Z)"
     );
 }
+
+#[test]
+fn a_deep_hole_is_found_among_many_wide_ones() {
+    // 36 holes of 6 mm, and one of 1 mm through the same 20 mm: 20 diameters deep.
+    let script = "units(\"mm\")
+p = box(200, 60, 20) | cut(cyl(3, 40), at=[(-90 + 15*(i % 12), -20 + 15*floor(i/12), 0) for i in range(36)]) | cut(cyl(0.5, 40, at=(0, 25, 0)))
+";
+    let mut scene = Scene::new();
+    eval_script(&mut scene, Dialect::Pipe, script).expect("a drilled plate");
+
+    let reports = audit_cnc_scene(&scene, CncOptions::default()).expect("an audit");
+
+    let depth = reports[0].checks.iter().find(|c| c.id == "bore_depth_ratio").expect("the check of the depth");
+    assert_eq!(depth.status, CncCheckStatus::Fail, "{}", depth.summary);
+    assert!(depth.summary.contains("L/D=20.0"), "{}", depth.summary);
+}

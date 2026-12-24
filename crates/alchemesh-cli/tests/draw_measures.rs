@@ -227,6 +227,19 @@ fn equal_holes_still_share_one_callout() {
 }
 
 #[test]
+fn a_drawing_counts_every_hole() {
+    for holes in [32, 36, 120] {
+        let script = format!(
+            "a = box({{210}}, {{70}}, {{4}}) | cut(cyl({{1}}, {{10}}, segs=16), at=[({{-100}} + {{10}}*(i % 20), {{-28}} + {{10}}*floor(i/20) + {{0.5}}*(i % 2), 0) for i in range({holes})])\n"
+        );
+
+        let svg = draw_svg(&in_unit(&script, "mm", 1.0), &["--callouts"]).expect("a drawing");
+
+        assert_eq!(hole_callouts(&svg), [format!("{holes} × Ø2")]);
+    }
+}
+
+#[test]
 fn a_fit_goes_to_the_hole_of_its_diameter_only() {
     let script = "a = box({90}, {60}, {10})
   | cut(cyl({5}, {20}) | move({-30}, 0, 0))

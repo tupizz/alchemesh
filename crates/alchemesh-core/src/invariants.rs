@@ -688,12 +688,16 @@ impl MeshInvariants {
             point_text(&self.size, &self.size),
         );
         if !self.tags.is_empty() {
-            let tag_str: Vec<String> = self
+            const SHOWN: usize = 8;
+            let mut tag_str: Vec<String> = self
                 .tags
                 .iter()
-                .take(8)
+                .take(SHOWN)
                 .map(|(k, v)| format!("{k}({v})"))
                 .collect();
+            if self.tags.len() > SHOWN {
+                tag_str.push(format!("(+{} more)", self.tags.len() - SHOWN));
+            }
             s.push_str(&format!("\n  tags: {}", tag_str.join(" ")));
         }
         s
