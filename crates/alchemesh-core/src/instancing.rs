@@ -11,6 +11,7 @@
 //!   packaging (`Standalone`, `DataInstance`, `GpuInstance`, or
 //!   `GpuInstanceSpatialCells`) for glTF 2.0 / `EXT_mesh_gpu_instancing` export.
 
+use crate::fasthash::FastMap;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use std::collections::HashMap;
@@ -690,8 +691,8 @@ pub fn deduplicate_scene_nodes<'a>(nodes: &[SceneExportNode<'a>]) -> Deduplicate
         ..Default::default()
     };
 
-    let mut ptr_to_proto: HashMap<usize, usize> = HashMap::new();
-    let mut ptr_to_sig: HashMap<usize, MeshSignature> = HashMap::new();
+    let mut ptr_to_proto: FastMap<usize, usize> = FastMap::default();
+    let mut ptr_to_sig: FastMap<usize, MeshSignature> = FastMap::default();
     let mut buckets: HashMap<MeshSignature, Vec<ProtoEntry<'a>>> = HashMap::new();
 
     for node in nodes {

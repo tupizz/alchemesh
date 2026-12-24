@@ -5,10 +5,11 @@
 //! and `GlobalSettings` (`UnitScaleFactor`, `UpAxis`) without external dependencies or Blender.
 
 use super::{
-    ensure_outward_winding_if_closed, exact_position_key, mat4_apply, mat4_det3,
+    ensure_outward_winding_if_closed, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, scale_parts, unit_from_meters,
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
+use super::weld::VertexWeld;
 use crate::codecs::inflate_zlib;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
@@ -906,7 +907,7 @@ pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                     ..Default::default()
                 });
             }
-            let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+            let mut weld = VertexWeld::default();
             let imported_tag = [crate::mesh::Tag::from("imported")];
             let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
 
@@ -928,9 +929,7 @@ pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                 } else {
                     wp
                 };
-                let vi = *weld
-                    .entry(exact_position_key(zp))
-                    .or_insert_with(|| mesh.add_vert(zp));
+                let vi = weld.vertex(&mut mesh, zp);
                 if ring.last() != Some(&vi) {
                     ring.push(vi);
                 }

@@ -5,6 +5,7 @@
 //! topic are read from here.
 //! The code that runs an operation is in the matches of `pipeline.rs`.
 
+use alchemesh_core::sorting::SharedSort as _;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
@@ -504,7 +505,7 @@ pub(crate) fn step_names() -> Vec<&'static str> {
 fn sorted_names(accepts: impl Fn(&Operation) -> bool) -> Vec<&'static str> {
     let rows = TABLE.iter().filter(|op| accepts(op));
     let mut names: Vec<_> = rows.flat_map(|op| op.names).copied().collect();
-    names.sort_unstable();
+    names.sort_shared();
     names
 }
 

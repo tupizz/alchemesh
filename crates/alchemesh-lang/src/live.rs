@@ -14,6 +14,7 @@ use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val, MAX_MACRO_CALLS, MAX_
 use crate::{evaluate_script, Dialect, LangError};
 use crate::syntax::tree::Statement;
 use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
+use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::{Observation, Pivot, PlacedPart, PolyMesh, Scene, SceneSettings, SceneTraces};
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
@@ -611,7 +612,7 @@ impl Evaluator<'_> {
             .flat_map(|sources| sources.iter().copied())
             .chain((own.count > 0).then_some(own))
             .collect();
-        sources.sort_unstable_by_key(|source| source.start);
+        sources.sort_shared_by_key(|source| source.start);
         sources.dedup();
         let kept = Kept {
             id,

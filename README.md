@@ -423,11 +423,9 @@ Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 | Checked edits to an existing GLB, with review before saving, in the terminal and over MCP | new opt-in crates [`alchemesh-verify`](crates/alchemesh-verify/README.md) and [`alchemesh-edit`](crates/alchemesh-edit/README.md) | One object moves, and a change in anything else the check covers is reported |
 | Release profile tuned for size, with the geometry kernel still built for speed, and more `wasm-opt` passes | `Cargo.toml`, `package.json` | `alchemesh` on macOS arm64: 4,796,720 B to 4,275,360 B. Rebuilt WASM: 2,481,568 B to 2,465,637 B |
 | Compact preview triangles (`RenderTri`), 184 B to 88 B each | `crates/alchemesh-core/src/render.rs` | 13% less peak memory when rendering a dense scene |
-| Cheaper BVH4 median splits and self-overlap box tests | `crates/alchemesh-core/src/bvh4.rs` | 16.6% fewer instructions in the self-intersection pass |
+| Cheaper BVH4 median splits and self-overlap box tests | `crates/alchemesh-geometry/src/bvh4.rs` | 16.6% fewer instructions in the self-intersection pass |
 
 The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
-
-Known problem in this release: on Linux x86_64 `alchemesh` is about 5.5 MB, above the 4.5 MB budget that CI enforces there. The static one is 5.6 MB.
 
 ---
 

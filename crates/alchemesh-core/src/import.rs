@@ -1,7 +1,10 @@
 //! Pure-Rust, zero-external-crate 3D & 2D asset importers. `formats/table.rs` lists the formats.
 //! Designed for fast, deterministic headless processing & CAD round-tripping.
 
+use crate::fasthash::FastMap;
 use crate::formats::table::{Format, Loaded, ReadInput};
+use crate::formats::weld::VertexWeld;
+use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Material, PolyMesh, Texture};
 use crate::units::Unit;
@@ -90,13 +93,6 @@ fn weld_key_q(v: Vec3, quant: f64) -> (i64, i64, i64) {
     )
 }
 
-// OBJ and STL contain explicit coordinates. Weld coincident positions without
-// snapping distinct vertices to the GLB import grid.
-fn exact_position_key(v: Vec3) -> (u64, u64, u64) {
-    let bits = |x: f64| if x == 0.0 { 0 } else { x.to_bits() };
-    (bits(v.x), bits(v.y), bits(v.z))
-}
-
 /// Iterate Wavefront OBJ physical lines separated by `\r\n`, `\n`, or standalone `\r` (#845).
 pub(crate) fn obj_lines(text: &str) -> impl Iterator<Item = &str> {
     struct ObjLines<'a>(&'a str);
@@ -170,7 +166,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
         .unwrap_or(false);
     let mut raw_verts: Vec<Vec3> = Vec::new();
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut weld = VertexWeld::default();
     let imported_tag = [crate::mesh::Tag::from("imported")];
 
     let mut face_count = 0;
@@ -189,7 +185,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
             continued.push_str(l);
             l = &continued;
         }
-        let mut parts = l.split_whitespace();
+        let mut parts = words(l);
         let Some(tag) = parts.next() else { continue };
         if tag == "v" {
             let x: f64 = parts
@@ -252,9 +248,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
             let mut face_verts: SmallVec<[usize; 4]> = SmallVec::with_capacity(raw_face.len());
             for vi in raw_face {
                 let p = raw_verts[vi];
-                let mapped = *weld
-                    .entry(exact_position_key(p))
-                    .or_insert_with(|| mesh.add_vert(p));
+                let mapped = weld.vertex(&mut mesh, p);
                 if face_verts.last().copied() != Some(mapped) {
                     face_verts.push(mapped);
                 }
@@ -296,30 +290,11 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     "STL exceeds max face budget ({max_faces}). Got {n_tris} triangles"
                 ));
             }
-            // Binary STL fast path (#826): weld directly on canonical f32 bits (12-byte key),
-            // front-load a 4,096-entry direct-mapped cache for shared neighbor vertices, and
-            // right-size reservations (`count / 2` verts/map, `count` faces).
-            const CACHE_LEN: usize = 4096;
-            const CACHE_MASK: usize = CACHE_LEN - 1;
-            #[inline]
-            fn f32_canon_bits(v: f32) -> u32 {
-                if v == 0.0 { 0 } else { v.to_bits() }
-            }
-            #[inline]
-            fn hash_f32_key(k: [u32; 3]) -> usize {
-                let h = k[0]
-                    .wrapping_mul(0x9E37_79B1)
-                    ^ k[1].wrapping_mul(0x85EB_CA77)
-                    ^ k[2].wrapping_mul(0xC2B2_AE3D);
-                ((h ^ (h >> 16)) as usize) & CACHE_MASK
-            }
-
             let est_verts = n_tris / 2 + 2;
             let mut mesh = PolyMesh::new();
             mesh.verts.reserve(est_verts);
             mesh.faces.reserve(n_tris);
-            let mut weld: HashMap<[u32; 3], usize> = HashMap::with_capacity(est_verts);
-            let mut cache: Vec<([u32; 3], u32)> = vec![([0, 0, 0], u32::MAX); CACHE_LEN];
+            let mut weld = VertexWeld::with_capacity(est_verts);
             let imported_tag = [crate::mesh::Tag::from("imported")];
             for i in 0..n_tris {
                 let base = 84 + i * 50 + 12; // skip normal (12 bytes)
@@ -347,18 +322,8 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     if !xf.is_finite() || !yf.is_finite() || !zf.is_finite() {
                         return Err("STL contains non-finite vertex".into());
                     }
-                    let key = [f32_canon_bits(xf), f32_canon_bits(yf), f32_canon_bits(zf)];
-                    let ci = hash_f32_key(key);
-                    let cached = cache[ci];
-                    if cached.1 != u32::MAX && cached.0 == key {
-                        *slot = cached.1 as usize;
-                    } else {
-                        let idx = *weld
-                            .entry(key)
-                            .or_insert_with(|| mesh.add_vert(Vec3::new(xf as f64, yf as f64, zf as f64)));
-                        cache[ci] = (key, idx as u32);
-                        *slot = idx;
-                    }
+                    let p = Vec3::new(f64::from(xf), f64::from(yf), f64::from(zf));
+                    *slot = weld.vertex(&mut mesh, p);
                 }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
                     mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
@@ -372,19 +337,12 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
         }
     }
 
-    // Fallback: ASCII STL (#827: byte-level record fast path + repeated vertex-line cache +
-    // recent-vertex weld cache, falling back to `split_whitespace` for exotic whitespace/lines).
+    // Fallback: ASCII STL (#827: byte-level record fast path + repeated vertex-line cache,
+    // falling back to `split_whitespace` for exotic whitespace/lines).
     let text = std::str::from_utf8(bytes)
         .map_err(|_| "STL is neither valid binary nor UTF-8 ASCII".to_string())?;
     const CACHE_LEN: usize = 4096;
     const CACHE_MASK: usize = CACHE_LEN - 1;
-    #[inline]
-    fn hash_f64_key(k: (u64, u64, u64)) -> usize {
-        let h = k.0.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-            ^ k.1.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-            ^ k.2.wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((h ^ (h >> 32)) as usize) & CACHE_MASK
-    }
     #[inline]
     fn hash_bytes(s: &[u8]) -> usize {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -463,8 +421,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     }
 
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
-    let mut weld_cache: Vec<((u64, u64, u64), u32)> = vec![((0, 0, 0), u32::MAX); CACHE_LEN];
+    let mut weld = VertexWeld::default();
     // Cache parsed Vec3 by raw coordinate slice `(start, end)` in `bytes`.
     let mut line_cache: Vec<(usize, usize, Vec3)> = vec![(0, 0, Vec3::ZERO); CACHE_LEN];
     let imported_tag = [crate::mesh::Tag::from("imported")];
@@ -558,16 +515,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 face_count += 1;
                 let mut tri = [0usize; 3];
                 for (slot, &p) in tri.iter_mut().zip(&vertices) {
-                    let key = exact_position_key(p);
-                    let ci = hash_f64_key(key);
-                    let cached = weld_cache[ci];
-                    if cached.1 != u32::MAX && cached.0 == key {
-                        *slot = cached.1 as usize;
-                    } else {
-                        let idx = *weld.entry(key).or_insert_with(|| mesh.add_vert(p));
-                        weld_cache[ci] = (key, idx as u32);
-                        *slot = idx;
-                    }
+                    *slot = weld.vertex(&mut mesh, p);
                 }
                 if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
                     mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
@@ -645,16 +593,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
             face_count += 1;
             let mut tri = [0usize; 3];
             for (slot, &p) in tri.iter_mut().zip(&vertices) {
-                let key = exact_position_key(p);
-                let ci = hash_f64_key(key);
-                let cached = weld_cache[ci];
-                if cached.1 != u32::MAX && cached.0 == key {
-                    *slot = cached.1 as usize;
-                } else {
-                    let idx = *weld.entry(key).or_insert_with(|| mesh.add_vert(p));
-                    weld_cache[ci] = (key, idx as u32);
-                    *slot = idx;
-                }
+                *slot = weld.vertex(&mut mesh, p);
             }
             if tri[0] != tri[1] && tri[1] != tri[2] && tri[2] != tri[0] {
                 mesh.add_face_with_tags(SmallVec::from_slice(&tri), 0, None, &imported_tag);
@@ -882,61 +821,6 @@ fn parse_glb_alchemesh_surfaces(
             surf.is_valid().then_some(surf)
         })
         .collect()
-}
-
-pub(crate) fn merge_glb_quad_tris(
-    verts: &[Vec3],
-    local_uvs: Option<&[[f32; 2]]>,
-    t0: [usize; 3],
-    c0: [usize; 3],
-    t1: [usize; 3],
-    c1: [usize; 3],
-) -> Option<([usize; 4], [usize; 4])> {
-    for k0 in 0..3 {
-        let a = t0[k0];
-        let b = t0[(k0 + 1) % 3];
-        let c = t0[(k0 + 2) % 3];
-        for k1 in 0..3 {
-            if t1[k1] == b && t1[(k1 + 1) % 3] == a {
-                let d = t1[(k1 + 2) % 3];
-                if c == d || a == b || a == c || b == c || a == d || b == d {
-                    return None;
-                }
-                if let Some(uvs) = local_uvs {
-                    let uva0 = uvs[c0[k0]];
-                    let uva1 = uvs[c1[(k1 + 1) % 3]];
-                    let uvb0 = uvs[c0[(k0 + 1) % 3]];
-                    let uvb1 = uvs[c1[k1]];
-                    if (uva0[0] - uva1[0]).abs() > 1e-6
-                        || (uva0[1] - uva1[1]).abs() > 1e-6
-                        || (uvb0[0] - uvb1[0]).abs() > 1e-6
-                        || (uvb0[1] - uvb1[1]).abs() > 1e-6
-                    {
-                        return None;
-                    }
-                }
-                let pa = verts[a];
-                let pb = verts[b];
-                let pc = verts[c];
-                let pd = verts[d];
-                let n0 = (pb - pa).cross(pc - pa);
-                let n1 = (pa - pb).cross(pd - pb);
-                let nq = n0 + n1;
-                if n0.len_sq() <= 1e-24 || n1.len_sq() <= 1e-24 || nq.len_sq() <= 1e-24 {
-                    return None;
-                }
-                let alt0 = (pd - pa).cross(pc - pa);
-                let alt1 = (pc - pb).cross(pd - pb);
-                if alt0.dot(nq) <= 0.0 || alt1.dot(nq) <= 0.0 {
-                    return None;
-                }
-                let qv = [a, d, b, c];
-                let qc = [c0[k0], c1[(k1 + 2) % 3], c0[(k0 + 1) % 3], c0[(k0 + 2) % 3]];
-                return Some((qv, qc));
-            }
-        }
-    }
-    None
 }
 
 fn mat4_det3(m: &[[f64; 4]; 4]) -> f64 {
@@ -1340,7 +1224,7 @@ type ImageBytes = (&'static str, Arc<[u8]>);
 /// how many more image bytes may be copied: never more than the binary chunk holds, however
 /// many images point at the same bytes.
 struct ImageCache {
-    images: HashMap<usize, Option<ImageBytes>>,
+    images: FastMap<usize, Option<ImageBytes>>,
     budget: usize,
 }
 
@@ -1955,11 +1839,11 @@ fn read_gltf_document(
     }
 
     let mut out = PolyMesh::new();
-    let mut weld: HashMap<(i64, i64, i64), usize> = HashMap::new();
+    let mut weld: FastMap<(i64, i64, i64), usize> = FastMap::default();
     let mut weld_quant: Option<f64> = None;
-    let mut mat_map: HashMap<usize, (u16, UvTransform)> = HashMap::new();
+    let mut mat_map: FastMap<usize, (u16, UvTransform)> = FastMap::default();
     let mut images = ImageCache {
-        images: HashMap::new(),
+        images: FastMap::default(),
         budget: image_budget,
     };
 
@@ -2665,7 +2549,7 @@ fn read_gltf_document(
                         let s1 = tri_surfs.get(partner).copied().flatten();
                         if s0 == s1 {
                             if let Some((t1, c1)) = raw_tris[partner] {
-                                if let Some((qv, qc)) = merge_glb_quad_tris(
+                                if let Some((qv, qc)) = crate::mesh::merge_glb_quad_tris(
                                     &out.verts,
                                     local_uvs.as_deref(),
                                     t0,

@@ -7,7 +7,7 @@ COPY crates ./crates
 COPY grammar ./grammar
 # Musl links statically by default. Asking for it here would also reach serde's procedural macros,
 # which cannot be static, and Cargo would refuse to build them.
-RUN RUSTFLAGS="--remap-path-prefix=/root=/home" \
+RUN RUSTFLAGS="--remap-path-prefix=/root=/home -C force-frame-pointers=yes" \
     cargo build --locked --profile static-release -p alchemesh-server -p alchemesh-cli
 
 FROM scratch

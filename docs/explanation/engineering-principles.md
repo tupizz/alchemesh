@@ -18,7 +18,7 @@ There is no partial result to describe and no cleanup to ask for, so `strict` ca
 
 **Where it stops.**
 Simple is measured against the problem.
-`crates/alchemesh-core/src/boolean.rs` has more than 9,000 lines because cutting solids with floating-point numbers is hard, and each fallback in it covers a real failure.
+`crates/alchemesh-geometry/src/boolean.rs` has more than 9,000 lines because cutting solids with floating-point numbers is hard, and each fallback in it covers a real failure.
 Splitting that file to make it look simple would make it harder to follow.
 
 ## DRY: one place for each fact
@@ -90,10 +90,15 @@ flowchart TB
   I["Interfaces: CLI, MCP, HTTP, WebAssembly"] --> L["alchemesh-lang: syntax, names, evaluation"]
   I --> A["alchemesh-app: requests, exports, transactions, inspection"]
   D["Optional crates: print, cad"] --> L
-  L --> C["alchemesh-core: scene, geometry, files"]
+  L --> C["alchemesh-core: scene, files, drawings"]
   A --> L
   A --> C
   E["Optional crates: sheet, fem, edit"] --> C
+  C --> M["alchemesh-modeling: shapes and operations"]
+  M --> S["alchemesh-surface: subdivision, remeshing, UV"]
+  C --> R["alchemesh-raster: pixels, PNG"]
+  S --> G["alchemesh-geometry: meshes, booleans, checks"]
+  R --> G
 ```
 
 - Arrows only point down. The core knows nothing about an interface.

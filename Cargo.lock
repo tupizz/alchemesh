@@ -37,6 +37,10 @@ dependencies = [
 name = "alchemesh-core"
 version = "0.4.8-dev"
 dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-modeling",
+ "alchemesh-raster",
+ "alchemesh-surface",
  "serde",
  "serde_json",
  "smallvec",
@@ -64,6 +68,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-geometry"
+version = "0.4.8-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "alchemesh-lang"
 version = "0.4.8-dev"
 dependencies = [
@@ -82,6 +95,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-modeling"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-surface",
+ "serde",
+ "smallvec",
+]
+
+[[package]]
 name = "alchemesh-print"
 version = "0.4.2"
 dependencies = [
@@ -91,6 +114,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "alchemesh-raster"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
 ]
 
 [[package]]
@@ -112,6 +142,15 @@ dependencies = [
  "serde_json",
  "smallvec",
  "thiserror",
+]
+
+[[package]]
+name = "alchemesh-surface"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "serde",
+ "smallvec",
 ]
 
 [[package]]

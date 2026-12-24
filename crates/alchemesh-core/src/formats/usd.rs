@@ -1,10 +1,11 @@
 //! Pure-Rust OpenUSD ASCII (`.usda`) and Apple USDZ (`.usdz`) importer & exporter.
 
 use super::{
-    ensure_outward_winding_if_closed, exact_position_key, fmt_coord, mat4_apply, mat4_det3,
+    ensure_outward_winding_if_closed, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
     scale_parts, unit_from_meters, MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
+use super::weld::VertexWeld;
 use crate::codecs::{read_zip_entries, write_zip_aligned_stored};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
@@ -610,26 +611,29 @@ impl<'a> UsdContent<'a> {
     /// Add the statements and the prims of `body`, and give its variant sets.
     fn add_statements(&mut self, body: &'a str) -> Vec<UsdPrim<'a>> {
         let mut variant_sets = Vec::new();
-        let mut rest = body;
-        let mut before = None;
-        while let Some(ch) = rest.chars().next() {
-            let starts_word = before.is_none_or(|ch: char| ch.is_ascii_whitespace() || ch == ';');
-            if starts_word && ["def ", "over ", "variantSet "].iter().any(|word| rest.starts_with(word)) {
-                if let Some((prim, after)) = parse_usd_prim(rest) {
+        // The statements read so far that are not in `own_text` yet start at `from`.
+        let (mut from, mut at) = (0, 0);
+        let mut starts_word = true;
+        while let Some(&byte) = body.as_bytes().get(at) {
+            let rest = &body.as_bytes()[at..];
+            if starts_word && ["def ", "over ", "variantSet "].iter().any(|word| rest.starts_with(word.as_bytes())) {
+                if let Some((prim, after)) = parse_usd_prim(&body[at..]) {
                     if prim.specifier == "variantSet" {
                         variant_sets.push(prim);
                     } else {
                         self.add_prim(prim);
                     }
-                    rest = after;
-                    before = Some('}');
+                    self.own_text.push_str(&body[from..at]);
+                    at = body.len() - after.len();
+                    from = at;
+                    starts_word = false;
                     continue;
                 }
             }
-            self.own_text.push(ch);
-            rest = &rest[ch.len_utf8()..];
-            before = Some(ch);
+            starts_word = byte.is_ascii_whitespace() || byte == b';';
+            at += 1;
         }
+        self.own_text.push_str(&body[from..]);
         self.own_text.push('\n');
         variant_sets
     }
@@ -753,7 +757,7 @@ fn parse_usda_prims(
                         });
                     }
                 }
-                let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+                let mut weld = VertexWeld::default();
                 let imported_tag = [crate::mesh::Tag::from("imported")];
                 let mut cursor = 0usize;
                 for &cf in &cnums {
@@ -777,9 +781,7 @@ fn parse_usda_prims(
                         let Some(&p) = raw_pts.get(raw_vi) else {
                             return Err("USDA face vertex index out of bounds".into());
                         };
-                        let vi = *weld
-                            .entry(exact_position_key(p))
-                            .or_insert_with(|| mesh.add_vert(p));
+                        let vi = weld.vertex(&mut mesh, p);
                         if ring.last() != Some(&vi) {
                             ring.push(vi);
                         }

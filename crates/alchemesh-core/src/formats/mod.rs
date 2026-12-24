@@ -10,6 +10,8 @@ mod off;
 pub(crate) mod table;
 mod usd;
 mod vox;
+pub(crate) mod weld;
+pub(crate) mod words;
 mod wrl;
 mod xml_formats;
 
@@ -37,6 +39,8 @@ use fbx::read_fbx;
 use usd::{read_usda, read_usdz};
 use vox::read_vox;
 use wrl::read_wrl;
+use weld::VertexWeld;
+use words::words;
 use xml_formats::{read_amf, read_dae, read_x3d};
 
 use crate::codecs::{base64_encode, read_zip_entries};
@@ -62,11 +66,6 @@ pub(crate) fn ensure_outward_winding_if_closed(mesh: &mut PolyMesh) {
     if inv.boundary_edges == 0 && inv.signed_volume < 0.0 {
         mesh.flip_winding();
     }
-}
-
-pub(crate) fn exact_position_key(v: Vec3) -> (u64, u64, u64) {
-    let bits = |x: f64| if x == 0.0 { 0 } else { x.to_bits() };
-    (bits(v.x), bits(v.y), bits(v.z))
 }
 
 pub(crate) fn push_unique_name(base: &str, used: &mut HashSet<String>) -> String {
@@ -276,7 +275,7 @@ const OBJ_LEFT_OUT: &LeftOut = &[
 /// What the OBJ readers leave out.
 pub(super) fn obj_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
     for line in crate::import::obj_lines(&String::from_utf8_lossy(bytes)) {
-        let mut words = line.split_whitespace();
+        let mut words = words(line);
         match words.next() {
             // Some programs write a color after x, y and z.
             Some("v") if words.nth(5).is_some_and(|word| word.parse::<f64>().is_ok()) => left_out.record("vertex colors"),
@@ -332,7 +331,7 @@ pub fn read_obj_parts_with_opts(
             continued.push_str(l);
             l = &continued;
         }
-        let mut tokens = l.split_whitespace();
+        let mut tokens = words(l);
         let Some(tag) = tokens.next() else {
             continue;
         };
@@ -444,14 +443,12 @@ pub fn read_obj_parts_with_opts(
     let imported_tag = [crate::mesh::Tag::from("imported")];
     for (raw_name, faces) in parts_raw {
         let mut mesh = PolyMesh::new();
-        let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+        let mut weld = VertexWeld::default();
         for ring in faces {
             let mut mapped: SmallVec<[usize; 4]> = SmallVec::new();
             for raw_vi in ring {
                 let p = raw_verts[raw_vi];
-                let vi = *weld
-                    .entry(exact_position_key(p))
-                    .or_insert_with(|| mesh.add_vert(p));
+                let vi = weld.vertex(&mut mesh, p);
                 if mapped.last() != Some(&vi) {
                     mapped.push(vi);
                 }
@@ -1065,7 +1062,7 @@ fn parse_3mf_model_xml(xml: &str, left_out: &mut GlbImportWarnings) -> Result<Th
 struct ThreeMfEmitter<'a> {
     models: &'a HashMap<String, ThreeMfModel>,
     out: PolyMesh,
-    weld: HashMap<(u64, u64, u64), usize>,
+    weld: VertexWeld,
     mat_slots: HashMap<(String, u32, usize), u16>,
     face_count: usize,
     imported_tag: [crate::mesh::Tag; 1],
@@ -1076,7 +1073,7 @@ impl<'a> ThreeMfEmitter<'a> {
         Self {
             models,
             out: PolyMesh::new(),
-            weld: HashMap::new(),
+            weld: VertexWeld::default(),
             mat_slots: HashMap::new(),
             face_count: 0,
             imported_tag: [crate::mesh::Tag::from("imported")],
@@ -1136,10 +1133,7 @@ impl<'a> ThreeMfEmitter<'a> {
         let mut local_v: Vec<usize> = Vec::with_capacity(obj.verts.len());
         for &v in &obj.verts {
             let wp = xf.apply(v);
-            let vi = *self
-                .weld
-                .entry(exact_position_key(wp))
-                .or_insert_with(|| self.out.add_vert(wp));
+            let vi = self.weld.vertex(&mut self.out, wp);
             local_v.push(vi);
         }
         for tri in &obj.tris {
@@ -1629,7 +1623,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     }
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY vertex data")?;
-                        let mut toks = line.split_whitespace();
+                        let mut toks = words(line);
                         let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
                         let mut col = [1.0f32; 4];
                         for prop in &elem.props {
@@ -1681,7 +1675,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     raw_faces.reserve(elem.count);
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY face data")?;
-                        let mut toks = line.split_whitespace();
+                        let mut toks = words(line);
                         let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                         let mut fcol = [1.0f32; 4];
                         for prop in &elem.props {
@@ -1868,16 +1862,14 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     }
 
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut weld = VertexWeld::default();
     let imported_tag = [crate::mesh::Tag::from("imported")];
     for (ring, fcol) in raw_faces {
         let mut mapped: SmallVec<[usize; 4]> = SmallVec::new();
         let mut corner_cols: Vec<[f32; 4]> = Vec::new();
         for raw_vi in ring {
             let p = raw_verts[raw_vi];
-            let vi = *weld
-                .entry(exact_position_key(p))
-                .or_insert_with(|| mesh.add_vert(p));
+            let vi = weld.vertex(&mut mesh, p);
             if mapped.last() != Some(&vi) {
                 mapped.push(vi);
                 if has_vert_colors {

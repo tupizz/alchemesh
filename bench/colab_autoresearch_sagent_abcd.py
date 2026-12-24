@@ -6,7 +6,7 @@ Runs 4 tightly gated autoresearch tracks against Alchemesh (`feat/sagent-mcp-erg
 
   Track A — `boolean.rs` & `spatial.rs` Kernel Latency Evolutionary Hill-Climb
     - Tunes BVH leaf size, native parallel CSG threshold, batch tool/face caps,
-      and extreme-ratio batching guards in `crates/alchemesh-core/src/boolean.rs`.
+      and extreme-ratio batching guards in `crates/alchemesh-geometry/src/boolean.rs`.
     - Measures median `perf_bench` TOTAL SUITE SCORE + multi-hole CSG/clearance workload.
     - Hard gates: `kernel_tests`, `clearance_fit`, `adversarial_soundness`,
       `fuzz_invariants` (including byte-identical `.glb` determinism), and repeat-run confirmation.
@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
-BOOLEAN_RS = ROOT / "crates/alchemesh-core/src/boolean.rs"
+BOOLEAN_RS = ROOT / "crates/alchemesh-geometry/src/boolean.rs"
 RESULTS_DIR = ROOT / "bench/results"
 
 CANONICAL_SCRIPTS: Dict[str, str] = {

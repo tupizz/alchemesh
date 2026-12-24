@@ -1,0 +1,17 @@
+[package]
+name = "alchemesh-modeling"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The modeling operations of Alchemesh: shapes, bevels, curves, sketches, deformation and repair"
+
+[dependencies]
+alchemesh-geometry = { path = "../alchemesh-geometry" }
+alchemesh-surface = { path = "../alchemesh-surface" }
+serde = { version = "1.0", features = ["derive"] }
+smallvec = { version = "1.16", features = ["serde"] }
+
+[lints]
+workspace = true

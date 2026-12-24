@@ -1,13 +1,13 @@
 """Autonomous Karpathy-style Autoresearch Hill-Climber for `alchemesh-core`.
 
 Continuously proposes targeted algorithmic optimizations to a chosen Rust kernel file
-(e.g. `crates/alchemesh-core/src/boolean.rs`, `mesh.rs`, `render.rs`, `invariants.rs`),
+(e.g. `crates/alchemesh-geometry/src/boolean.rs`, `mesh.rs`, `render.rs`, `invariants.rs`),
 compiles in release mode, measures median latency via `perf_bench`, verifies strict
 invariants via `kernel_tests` + 11,000-op `fuzz_invariants` + byte-identical `.glb`
 determinism, and keeps ONLY verified speedups (>= 2% faster, 0 invariant regressions).
 
 Usage:
-  python3 bench/autoresearch_runner.py --target crates/alchemesh-core/src/boolean.rs --iters 10 --model anthropic/claude-opus-5.5
+  python3 bench/autoresearch_runner.py --target crates/alchemesh-geometry/src/boolean.rs --iters 10 --model anthropic/claude-opus-5.5
   python3 bench/autoresearch_runner.py --dry-run   # Just measure baseline & verify all gates
 """
 from __future__ import annotations
@@ -116,7 +116,7 @@ def propose_patch(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--target", default="crates/alchemesh-core/src/boolean.rs")
+    ap.add_argument("--target", default="crates/alchemesh-geometry/src/boolean.rs")
     ap.add_argument("--iters", type=int, default=5)
     ap.add_argument("--model", default="anthropic/claude-opus-5.5")
     ap.add_argument("--min-gain-pct", type=float, default=2.0)

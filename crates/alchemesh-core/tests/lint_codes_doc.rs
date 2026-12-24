@@ -1,8 +1,8 @@
 //! Every lint code the source can emit has a row in the CLI reference, and every row is a real code.
 
 const SOURCES: [&str; 3] = [
-    include_str!("../src/boolean.rs"),
-    include_str!("../src/invariants.rs"),
+    include_str!("../../alchemesh-geometry/src/boolean.rs"),
+    include_str!("../../alchemesh-geometry/src/invariants.rs"),
     include_str!("../src/scene.rs"),
 ];
 const CLI_DOC: &str = include_str!("../../../docs/reference/cli.md");

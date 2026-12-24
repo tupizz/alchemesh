@@ -3,6 +3,8 @@
 //! - RFC 1951 raw DEFLATE decompression (for compressed `.3mf` ZIP archives)
 //! - Minimal ZIP archive reader (Stored + DEFLATE, with CRC-32 verification and zip-bomb caps)
 
+use alchemesh_raster::crc32;
+
 const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Encode bytes as standard RFC 4648 Base64 with `=` padding.
@@ -116,19 +118,6 @@ fn emit_base64_quad(quad: [u8; 4], out: &mut Vec<u8>, max_output: usize) -> Resu
         out.push((quad[2] << 6) | quad[3]);
     }
     Ok(())
-}
-
-/// Compute IEEE 802.3 CRC-32 (used by ZIP and PNG).
-pub(crate) fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
 }
 
 // ---------------------------------------------------------------------------
@@ -575,7 +564,7 @@ pub(crate) fn read_zip_entries(
                 data.len()
             ));
         }
-        let actual_crc = crc32(&data);
+        let actual_crc = crc32(&[&data]);
         if actual_crc != expected_crc {
             return Err(format!(
                 "ZIP entry '{name}' CRC-32 mismatch (expected 0x{expected_crc:08X}, got 0x{actual_crc:08X})"
@@ -648,7 +637,7 @@ pub(crate) fn write_zip_aligned_stored(entries: &[(&str, &[u8])], align: usize) 
 
     for &(name, data) in entries {
         let off = zip.len() as u32;
-        let crc = crc32(data);
+        let crc = crc32(&[data]);
         let len = data.len() as u32;
         let nb = name.as_bytes();
 
@@ -826,7 +815,7 @@ mod tests {
             [("a.txt", 0, raw_a, raw_a), ("dir/b.txt", 8, raw_b, defl_b)];
         for (name, method, uncomp, comp) in items {
             let off = zip.len() as u32;
-            let crc = crc32(uncomp);
+            let crc = crc32(&[uncomp]);
             let nb = name.as_bytes();
             zip.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
             zip.extend_from_slice(&20u16.to_le_bytes());
