@@ -10,6 +10,7 @@
 use crate::lexer::{tokenize, Tok};
 use crate::operations::{self, Args, Operation, When};
 use crate::pipe_expr;
+use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
@@ -257,7 +258,6 @@ impl Val {
     }
 }
 
-const MAX_PARSE_DEPTH: usize = limit!(parse_depth);
 const MAX_BATCH_POINTS: usize = limit!(batch);
 
 /// Every item of a non-empty list as a mesh (a list piped or passed where a mesh is expected).
@@ -1267,14 +1267,7 @@ impl<'a> Parser<'a> {
     fn enter(&mut self) -> Result<(), String> {
         self.depth += 1;
         if self.depth > MAX_PARSE_DEPTH {
-            // A bracket or call enters two parser levels (pipe, then unary), and the
-            // statement itself takes the first two.
-            return Err(format!(
-                "line {}: expression nesting exceeds limit ({MAX_PARSE_DEPTH} parser levels). \
-                 Brackets and calls use two levels each, so they can nest about {} deep; break nested expressions into named _tmp variables",
-                self.line(),
-                MAX_PARSE_DEPTH / 2 - 1
-            ));
+            return Err(nesting_error(self.line()));
         }
         Ok(())
     }

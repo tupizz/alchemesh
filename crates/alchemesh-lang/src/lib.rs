@@ -23,6 +23,7 @@ mod operations;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
+pub mod syntax;
 
 use alchemesh_core::{Observation, Scene, SceneError};
 use std::fmt;
