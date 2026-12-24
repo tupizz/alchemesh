@@ -1,110 +1,36 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
-import { demoLine, type Line, loadClient, type ProviderId, PROVIDERS, trialLine } from "../agent/providers.ts";
+import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
-import type { ToolName } from "../agent/tools.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, Part, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, edit, type Field, fields, signatures } from "../language/change.ts";
+import type { Format, Material, RunResult } from "../engine/types.ts";
+import { type Change, edit, fields } from "../language/change.ts";
+import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { copy } from "./clipboard.ts";
+import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
-import { explain, type Problem } from "./problems.ts";
+import { explain } from "./problems.ts";
 import { toLink } from "./share.ts";
-import type { RoomHost, RoomState, Together } from "./together.ts";
-
-export type Entry =
-  /** `about` is the part that went along. */
-  | { id: string; kind: "person"; text: string; about: string | null }
-  | { id: string; kind: "answer"; text: string }
-  /** `seconds` is `null` until the thinking ends. */
-  | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
-  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
-  | ({ id: string; kind: "problem" } & Problem);
-
-/** What a step can change. */
-export interface Scene {
-  script: string;
-  parts: string[];
-}
-
-export interface State {
-  /** False until the first scene is on the screen. */
-  ready: boolean;
-  parts: Part[];
-  unit: string;
-  warnings: string[];
-  error: ScriptError | null;
-  selected: string | null;
-  /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
-  fields: Field[] | null;
-  hidden: ReadonlySet<string>;
-  shading: Shading;
-  tool: Tool;
-  /** What the hand is doing in the 3D view, in words. */
-  gesture: string | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  log: Entry[];
-  /** The conversation is the demo, which was written in advance. */
-  scripted: boolean;
-  /** An answer is arriving. */
-  busy: boolean;
-  dollars: number;
-  model: ModelId;
-  /** Who answers with the person's own account. `null` leaves the free trial. */
-  connection: ProviderId | null;
-  /** The step of the dialog that connects an account. */
-  connecting: "ways" | "key" | null;
-  connectProblem: string | null;
-  /** Where the person signs in to OpenRouter, when it is ready. */
-  openRouter: string | null;
-  /** The site has shared scenes. */
-  canInvite: boolean;
-  /** The scene is shared with other people. */
-  room: RoomState | null;
-}
-
-export const INITIAL: State = {
-  ready: false,
-  parts: [],
-  unit: "m",
-  warnings: [],
-  error: null,
-  selected: null,
-  fields: null,
-  hidden: new Set(),
-  shading: "material",
-  tool: "move",
-  gesture: null,
-  canUndo: false,
-  canRedo: false,
-  log: [],
-  scripted: false,
-  busy: false,
-  dollars: 0,
-  model: "claude-opus-5-6",
-  connection: null,
-  connecting: null,
-  connectProblem: null,
-  openRouter: null,
-  canInvite: false,
-  room: null,
-};
+import { type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
+import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
 const DELETE_MS = 5000;
+/** How long a button says how its action went. */
+const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
 export class Studio {
@@ -124,7 +50,8 @@ export class Studio {
   /** Until the site says that it has none. */
   #hasTrial = true;
   #turn = 0;
-  #signatures: Map<string, string[]> | null = null;
+  #rows: Row[];
+  #operations: Operations;
   /** The kind of tool call that is arriving now. The document keeps what was there before it. */
   #arriving: "script" | "edit" | null = null;
   #together: Together | null = null;
@@ -135,14 +62,19 @@ export class Studio {
   #entry = 0;
   #disposed = false;
 
-  constructor(script: string, problem: string | null = null, invited: Key | null = null) {
+  constructor(script: string, rows: Row[], problem: string | null = null, invited: Key | null = null) {
     this.#invited = invited;
+    this.#rows = rows;
+    this.#operations = describe(rows, "");
     this.document = new ScriptDocument(script, {
       typed: () => this.#editedByHand(),
       restored: () => this.#editedByHand(),
       cursor: (at) => this.#selectAt(at),
       changed: (changes) => this.#together?.wrote(changes),
-      focused: (range) => this.#together?.focused(range),
+      focused: (range) => {
+        this.#together?.focused(range);
+        if (range) this.#noteOperation();
+      },
     });
     this.#agent = this.#newAgent();
     this.#set({ connection: this.#connection?.provider ?? null });
@@ -160,6 +92,10 @@ export class Studio {
 
   get viewer(): Viewer | null {
     return this.#viewer;
+  }
+
+  get operations(): Operations {
+    return this.#operations;
   }
 
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
@@ -184,7 +120,8 @@ export class Studio {
     if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
     else void this.#run(this.document.text);
     void this.#engine.reference().then((reference) => {
-      this.#signatures = signatures(reference);
+      this.#operations = describe(this.#rows, reference);
+      this.select(this.#state.selected, false);
     });
   }
 
@@ -200,12 +137,45 @@ export class Studio {
     this.document.view.destroy();
   }
 
+  // Actions
+
+  /** Does what a button or the search asks for, and keeps how it went. */
+  perform(id: CommandId): void {
+    const { blocked, run } = COMMANDS[id];
+    if (blocked?.(this.#state)) return;
+    const work = run(this);
+    if (work) void this.#tell(id, work);
+  }
+
+  async #tell(id: CommandId, work: Promise<boolean>): Promise<void> {
+    const waiting: Outcome = { id, state: "waiting" };
+    this.#set({ outcome: waiting });
+    const isDone = await work.catch(() => false);
+    if (this.#state.outcome !== waiting) return;
+    const outcome: Outcome = { id, state: isDone ? "done" : "failed" };
+    this.#set({ outcome });
+    setTimeout(() => this.#state.outcome === outcome && this.#set({ outcome: null }), OUTCOME_MS);
+  }
+
+  search(isOpen: boolean): void {
+    this.#set({ searching: isOpen });
+  }
+
+  showInvitation(isOpen: boolean): void {
+    this.#set({ inviting: isOpen });
+  }
+
+  /** Shows what the operation at the cursor does. */
+  explain(isOpen: boolean): void {
+    if (isOpen || this.#state.explained) this.#set({ explained: isOpen ? (this.document.boxOfCall()) : null });
+  }
+
   // The scene
 
   select(part: string | null, reveal: boolean): void {
     const statement = part ? this.#statementOf(part) : null;
     const canChange = part !== null && statement !== null && this.#canEdit;
-    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#signatures ?? new Map()) : null });
+    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#operations) : null });
     this.#viewer?.select(part, canChange && !this.#state.busy);
     this.document.markPart(statement, reveal);
     this.#together?.show({ selected: part });
@@ -345,20 +315,23 @@ export class Studio {
 
   // Files
 
-  /** Puts a link to this scene in the address bar and in the clipboard. */
-  async share(): Promise<void> {
-    const link = await toLink(this.document.text, location.href);
-    history.replaceState(null, "", link);
-    await navigator.clipboard.writeText(link);
+  /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
+  share(): Promise<boolean> {
+    const link = toLink(this.document.text, location.href).then((address) => {
+      history.replaceState(null, "", address);
+      return address;
+    });
+    return copy(link);
   }
 
-  async download(format: Format): Promise<void> {
+  async download(format: Format): Promise<boolean> {
     const bytes = await this.#engine.export(format);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([bytes]));
     link.download = `alchemesh.${format}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    return true;
   }
 
   toggleHidden(part: string): void {
@@ -668,6 +641,12 @@ export class Studio {
 
   #log(entry: Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never): void {
     this.#set({ log: [...this.#state.log, { id: `entry-${++this.#entry}`, ...entry } as Entry] });
+  }
+
+  #noteOperation(): void {
+    const name = this.document.callAtCursor;
+    const operation = name && this.#operations.has(name) ? name : null;
+    if (operation !== this.#state.operation) this.#set({ operation });
   }
 
   #noteHistory(): void {

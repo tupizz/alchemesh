@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
-import { type Change, edit, fields, signatures } from "../../src/language/change.ts";
+import { type Change, edit, fields } from "../../src/language/change.ts";
+import { describe, readRows } from "../../src/language/operations.ts";
 
 const engine = await loadAlchemesh();
-const known = signatures(engine.spec());
+const page = (name: string) => readFileSync(new URL(`../../../../docs/reference/${name}.md`, import.meta.url), "utf8");
+const known = describe(readRows(page("operations"), page("language-and-formats")), engine.spec());
 const session = new Session(engine as never);
 
 /** The corners of a part, measured by the engine. */
@@ -101,7 +104,7 @@ test("a colour does not repaint only the faces that have their own", () => {
   assert.match(change(script, "a", { kind: "color", color: [0.1, 0.2, 0.3] }), /mat\("oak", color=\(0\.1, 0\.2, 0\.3\)\) \| mat\("top", color=\(0, 1, 0\)/);
 });
 
-test("the numbers of a part have the names of the language", () => {
+test("the numbers of a part have the names that say the most", () => {
   const script = 'r = 12\nheight = 40\na = cyl(r, height, z0=2, at=(1, height*2, -3), segs=48) # 7\n  | bevel(top_rim, 1.5)\n  | mat("x9", color=(1, 0, 0), roughness=0.3)\n';
   assert.deepEqual(
     fields(script, "a", known).map(({ step, label, value }) => [step, label, value]),
@@ -109,10 +112,10 @@ test("the numbers of a part have the names of the language", () => {
       ["cyl", "r", 12],
       ["cyl", "height", 40],
       ["cyl", "z0", 2],
-      ["cyl", "at x", 1],
-      ["cyl", "at z", -3],
-      ["cyl", "segs", 48],
-      ["bevel", "w", 1.5],
+      ["cyl", "center x", 1],
+      ["cyl", "center z", -3],
+      ["cyl", "segments", 48],
+      ["bevel", "width", 1.5],
     ],
   );
 });

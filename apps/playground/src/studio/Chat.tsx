@@ -7,7 +7,8 @@ import { Connect } from "./Connect.tsx";
 import { Cross, Key, Part, Play, Send, Stop } from "./icons.tsx";
 import { Log } from "./Log.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
-import type { State, Studio } from "./studio.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
   const [draft, setDraft] = useState("");
@@ -74,6 +75,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             <span>{state.selected}</span>
             <button
               type="button"
+              data-tip
               aria-label={`Leave out ${state.selected}`}
               onClick={() => {
                 studio?.select(null, false);
@@ -95,7 +97,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
                   </option>
                 ))}
               </select>
-              <button type="button" className="icon" aria-label="Connection" title="Connection" disabled={state.busy} onClick={() => studio?.askToConnect("ways")}>
+              <button type="button" className="icon" aria-label="Connection" data-tip disabled={state.busy} onClick={() => studio?.askToConnect("ways")}>
                 <Key />
               </button>
             </>
@@ -104,13 +106,13 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               Connect
             </button>
           )}
-          {state.dollars > 0 && <output title="Approximate cost of this conversation">≈ ${state.dollars.toFixed(state.dollars < 0.1 ? 3 : 2)}</output>}
+          {state.dollars > 0 && <output data-tip aria-label="Approximate cost of this conversation">≈ ${state.dollars.toFixed(state.dollars < 0.1 ? 3 : 2)}</output>}
           {state.busy ? (
-            <button type="button" className="send" aria-label="Stop" onClick={() => studio?.stop()}>
+            <button type="button" className="send" aria-label="Stop" data-tip onClick={() => studio?.stop()}>
               <Stop />
             </button>
           ) : (
-            <button type="submit" className="send" aria-label="Send" disabled={!draft.trim()}>
+            <button type="submit" className="send" aria-label="Send" data-tip data-keys="Enter" disabled={!draft.trim()}>
               <Send />
             </button>
           )}

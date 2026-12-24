@@ -4,6 +4,8 @@ import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } f
 import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { callAround } from "../language/change.ts";
+import type { Box } from "./place.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
 
@@ -30,7 +32,7 @@ const colors = HighlightStyle.define([
   { tag: tags.string, color: "var(--code-string)" },
   { tag: tags.number, color: "var(--code-number)" },
   { tag: tags.keyword, color: "var(--code-keyword)" },
-  { tag: tags.function(tags.variableName), color: "var(--code-call)" },
+  { tag: tags.function(tags.variableName), class: "code-call" },
   { tag: tags.definition(tags.variableName), color: "var(--code-name)", fontWeight: "600" },
   { tag: tags.propertyName, color: "var(--code-property)" },
   { tag: tags.operator, color: "var(--code-operator)" },
@@ -227,6 +229,18 @@ export class ScriptDocument {
 
   get text(): string {
     return this.view.state.doc.toString();
+  }
+
+  /** The name of the call that the cursor is in. */
+  get callAtCursor(): string | null {
+    return callAround(this.text, this.view.state.selection.main.head)?.name ?? null;
+  }
+
+  /** Where that name is on the screen. */
+  boxOfCall(): Box | null {
+    const call = callAround(this.text, this.view.state.selection.main.head);
+    const [start, end] = call ? [this.view.coordsAtPos(call.from, 1), this.view.coordsAtPos(call.from + call.name.length, -1)] : [];
+    return start && end ? { left: start.left, top: start.top, width: end.right - start.left, height: end.bottom - start.top } : null;
   }
 
   get canUndo(): boolean {

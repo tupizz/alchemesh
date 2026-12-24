@@ -76,7 +76,7 @@ export type RunResult = Scene | ScriptError;
 
 export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
 
-export const FORMATS = ["glb", "stl", "3mf", "step"] as const;
+export const FORMATS = ["glb", "3mf", "stl", "step"] as const;
 export type Format = (typeof FORMATS)[number];
 
 export type Request =

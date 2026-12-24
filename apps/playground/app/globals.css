@@ -33,6 +33,8 @@
   --chat: 320px;
   --radius: 6px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 0.6, 1);
   color-scheme: dark;
 }
 
@@ -65,6 +67,12 @@ button {
   background: none;
   padding: 0;
   cursor: default;
+  transition: scale 120ms var(--ease-out), background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+/* What opens a menu answers with the menu, and a row of a list with its colour. */
+button:active:not(:disabled, [aria-disabled="true"], [popovertarget], .part, .message, .tabs button) {
+  scale: 0.96;
 }
 
 a {
@@ -133,14 +141,73 @@ h1 {
   padding: 0 10px 0 8px;
 }
 
-.actions > button:disabled {
+.actions > button:is(:disabled, [aria-disabled="true"]) {
   color: #6a6a6a;
+}
+
+/* Everything that can stand in the same place, one at a time. The largest one gives the size. */
+.swap {
+  display: grid;
+  text-align: left;
+}
+
+.swap > * {
+  grid-area: 1 / 1;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 140ms var(--ease-exit), scale 140ms var(--ease-exit), filter 140ms var(--ease-exit), visibility 0s 140ms;
+}
+
+.swap > [data-shown="true"] {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out), scale 200ms var(--ease-out), filter 200ms var(--ease-out);
+}
+
+.swap[data-icons] > * {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+.swap[data-icons] > :not([data-shown="true"]) {
+  scale: 0.25;
+  filter: blur(4px);
+}
+
+/* Most answers come before anybody would see it. */
+.swap > .spinner[data-shown="true"] {
+  transition-delay: 150ms;
+}
+
+/* A menu grows out of its button. */
+#formats,
+#invite {
+  transform-origin: 100% 0;
+  opacity: 0;
+  scale: 0.96;
+  transition: opacity 120ms var(--ease-exit), scale 120ms var(--ease-exit), display 120ms allow-discrete, overlay 120ms allow-discrete;
+}
+
+:is(#formats, #invite):popover-open {
+  opacity: 1;
+  scale: 1;
+  transition-duration: 180ms;
+  transition-timing-function: var(--ease-out);
+}
+
+@starting-style {
+  :is(#formats, #invite):popover-open {
+    opacity: 0;
+    scale: 0.96;
+  }
 }
 
 #formats {
   position: fixed;
   inset: 34px 42px auto auto;
-  min-width: 104px;
+  min-width: 196px;
   padding: 4px;
   border: 1px solid #101010;
   border-radius: 6px;
@@ -150,12 +217,23 @@ h1 {
 }
 
 #formats button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
   width: 100%;
   height: 28px;
   padding: 0 10px;
   border-radius: 3px;
-  text-align: left;
+}
+
+#formats span::first-letter {
+  text-transform: uppercase;
+}
+
+small {
+  font-size: inherit;
+  color: var(--text-quiet);
 }
 
 .faces {
@@ -386,11 +464,29 @@ h2 {
 }
 
 .segments {
+  --step: calc(100% + 1px);
   display: flex;
   border-radius: 5px;
   background: rgb(29 29 29 / 0.85);
   padding: 2px;
   gap: 1px;
+  position: relative;
+}
+
+/* The mark of the choice, which slides from one to the other. */
+.segments::before,
+.tabs::before {
+  content: "";
+  position: absolute;
+  background: var(--select);
+  translate: calc(var(--at) * var(--step)) 0;
+  transition: translate 200ms var(--ease-out);
+}
+
+.segments::before {
+  inset: 2px auto 2px 2px;
+  width: 30px;
+  border-radius: 3px;
 }
 
 .segments button {
@@ -410,7 +506,6 @@ h2 {
 }
 
 .segments button[aria-checked="true"] {
-  background: var(--select);
   color: #fff;
 }
 
@@ -419,6 +514,13 @@ h2 {
   top: 40px;
   left: 10px;
   flex-direction: column;
+}
+
+.tools::before {
+  inset: 2px 2px auto;
+  width: auto;
+  height: 30px;
+  translate: 0 calc(var(--at) * var(--step));
 }
 
 .tools button {
@@ -702,7 +804,6 @@ h2 {
 }
 
 .line small {
-  font-size: inherit;
   font-variant-numeric: tabular-nums;
 }
 
@@ -908,7 +1009,9 @@ summary.line > svg:last-child {
   height: auto;
 }
 
-.log i {
+.log i,
+.spinner::before {
+  content: "";
   flex: none;
   width: 12px;
   height: 12px;
@@ -1353,7 +1456,7 @@ dd abbr {
 }
 
 .numbers div {
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 116px 1fr;
 }
 
 .numbers dt {
@@ -1363,6 +1466,8 @@ dd abbr {
 }
 
 .numbers code {
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-right: auto;
   font: 11px var(--font-mono), monospace;
   line-height: 18px;
@@ -1456,6 +1561,160 @@ dd.material {
   display: none;
 }
 
+/* Tips and the search for actions */
+
+kbd {
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.12);
+  color: var(--text);
+  font: 500 11px / 16px var(--font-sans), sans-serif;
+  text-align: center;
+}
+
+.keys {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.tip {
+  position: fixed;
+  inset: auto;
+  /* Its size must not depend on where the last one was. */
+  width: max-content;
+  max-width: min(280px, calc(100vw - 8px));
+  padding: 4px 8px;
+  border: 1px solid #101010;
+  border-radius: 5px;
+  background: #1a1a1a;
+  color: var(--text-quiet);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+  text-wrap: pretty;
+}
+
+.tip:popover-open {
+  transition: opacity 130ms var(--ease-out), translate 130ms var(--ease-out);
+}
+
+@starting-style {
+  .tip:popover-open:not([data-warm="true"]) {
+    opacity: 0;
+    translate: 0 2px;
+  }
+}
+
+.tip p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tip b {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.tip[data-operation-tip] {
+  max-width: min(400px, calc(100vw - 8px));
+}
+
+.tip[data-operation-tip] b {
+  font: 11.5px / 18px var(--font-mono), monospace;
+  color: var(--code-call);
+}
+
+.code-call {
+  color: var(--code-call);
+}
+
+/* A key opens it many times in an hour, so nothing in it moves. */
+.palette {
+  width: min(440px, calc(100vw - 16px));
+  margin: 12dvh auto auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #101010;
+  border-radius: 10px;
+  background: #1f1f1f;
+  color: var(--text);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+}
+
+.palette::backdrop {
+  background: rgb(0 0 0 / 0.25);
+}
+
+.palette input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 14px;
+}
+
+.palette ::placeholder {
+  color: #949494;
+}
+
+.palette ul {
+  max-height: min(400px, 56dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--widget) transparent;
+}
+
+.palette ul:empty {
+  display: none;
+}
+
+.palette li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  scroll-margin: 4px;
+}
+
+.palette li > span:first-child {
+  flex: none;
+}
+
+.palette li[aria-selected="true"] {
+  background: var(--select);
+}
+
+.palette li[aria-disabled="true"] {
+  color: #8f8f8f;
+}
+
+.palette li[aria-disabled="true"][aria-selected="true"] {
+  background: #383838;
+}
+
+.palette li[aria-selected="true"]:not([aria-disabled="true"]) small {
+  color: #fff;
+}
+
+.palette small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .looks {
   display: grid;
   place-items: center;
@@ -1498,7 +1757,7 @@ dd.material {
 
 @media (hover: hover) and (pointer: fine) {
   .actions > a:hover,
-  .actions > button:not(:disabled):hover,
+  .actions > button:not(:disabled, [aria-disabled="true"]):hover,
   .icon:hover,
   .quiet:hover,
   .privacy-link:hover {
@@ -1514,7 +1773,10 @@ dd.material {
     background: rgb(255 175 41 / 0.1);
   }
 
-  .segments button:not([aria-checked="true"]):hover,
+  .segments button:not([aria-checked="true"]):hover {
+    color: #fff;
+  }
+
   .round:hover,
   .problem > button:hover,
   .way:hover {
@@ -1574,9 +1836,18 @@ dd.material {
   }
 
   .tabs {
+    --step: calc(100% + 3px);
     grid-area: tabs;
     display: flex;
     gap: 3px;
+    position: relative;
+  }
+
+  .tabs::before {
+    inset: 0 auto 0 0;
+    width: calc((100% - 6px) / 3);
+    border-radius: 5px;
+    background: var(--area);
   }
 
   .tabs button {
@@ -1584,20 +1855,39 @@ dd.material {
     border-radius: 5px;
     color: var(--text-quiet);
     font-size: 13px;
+    position: relative;
   }
 
   .tabs button[aria-selected="true"] {
-    background: var(--area);
     color: var(--text);
   }
 
   .divider,
-  .wide span {
+  .actions > .github,
+  .wide > span:not([data-icons]) {
     display: none;
+  }
+
+  #formats button,
+  .palette li {
+    height: 44px;
+  }
+
+  .palette {
+    margin-top: 8px;
+  }
+
+  .palette input {
+    font-size: 16px;
   }
 
   #invite {
     top: 44px;
+  }
+
+  #formats {
+    top: 44px;
+    right: 8px;
   }
 
   .link-row {
@@ -1619,7 +1909,8 @@ dd.material {
     padding: 0;
   }
 
-  .tools button {
+  .tools button,
+  .tools::before {
     width: 40px;
     height: 40px;
   }
@@ -1638,9 +1929,13 @@ dd.material {
     bottom: 10px;
   }
 
-  .segments button {
+  .segments:not(.tools) button {
     width: 44px;
     height: 32px;
+  }
+
+  .segments:not(.tools)::before {
+    width: 44px;
   }
 
   .view-side {
@@ -1665,10 +1960,26 @@ dd.material {
   }
 }
 
+/* A key that is not there is nothing to read about. */
+@media (hover: none) {
+  .keys {
+    display: none;
+  }
+}
+
+/* Nothing moves. What changes still fades. */
 @media (prefers-reduced-motion: reduce) {
-  .send,
-  .picture,
-  summary.line > svg:last-child {
-    transition: none;
+  *,
+  ::before,
+  ::after {
+    transition-property: opacity, color, background-color, display, overlay, visibility !important;
+  }
+
+  button:active,
+  .swap > *,
+  #formats,
+  #invite {
+    scale: none !important;
+    filter: none !important;
   }
 }

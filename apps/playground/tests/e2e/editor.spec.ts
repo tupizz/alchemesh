@@ -29,7 +29,7 @@ test("four hundred copies are one part of the list, and the view still turns", a
   await playground.replaceScript("peg = cyl(2, 6)\npegs = inst(peg, at=[(x*6 + 6, y*6, 0) for x in range(20) for y in range(20)])\n");
   await expect(playground.parts.filter({ hasText: "copies" })).toContainText("400");
 
-  const top = page.getByRole("button", { name: "View top" });
+  const top = page.getByRole("button", { name: "Top view" });
   const before = await top.getAttribute("transform");
   const view = (await page.locator("canvas").boundingBox())!;
   await page.mouse.move(view.x + 300, view.y + 300);

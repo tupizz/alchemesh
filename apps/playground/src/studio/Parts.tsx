@@ -1,10 +1,13 @@
 import { useRef } from "react";
+import { COMMANDS } from "./commands.ts";
 import type { Material, Part } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
 import { Eye, EyeOff } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
-import type { State, Studio } from "./studio.ts";
+import { useRunning } from "./running.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
@@ -23,7 +26,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
                   <span className="name">{part.name}</span>
                   {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
                 </button>
-                <button type="button" className="eye" aria-label={hidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={hidden} onClick={() => studio?.toggleHidden(part.name)}>
+                <button type="button" className="eye" data-tip data-keys={part.name === state.selected ? COMMANDS.hide.keys : undefined} aria-label={hidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={hidden} onClick={() => studio?.toggleHidden(part.name)}>
                   {hidden ? <EyeOff /> : <Eye />}
                 </button>
               </li>
@@ -34,8 +37,8 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
       {selected && (
         <section className="area properties" aria-label="Properties">
           <h2>{selected.name}</h2>
-          {studio && state.fields && <Numbers studio={studio} fields={state.fields} busy={state.busy} />}
-          <Measures studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={state.fields} busy={state.busy} />}
+          <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
     </div>
@@ -49,9 +52,9 @@ function Numbers({ studio, fields, busy }: { studio: Studio; fields: Field[]; bu
   return (
     <dl className="numbers">
       {fields.map((field, i) => (
-        <div key={i} data-first={field.step !== fields[i - 1]?.step}>
+        <div key={`${i} ${field.label}`} data-first={field.step !== fields[i - 1]?.step}>
           <dt>
-            {field.step !== fields[i - 1]?.step && <code>{field.step}</code>}
+            {field.step !== fields[i - 1]?.step && <code data-operation={field.step}>{field.step}</code>}
             {field.label}
           </dt>
           <dd>
@@ -93,13 +96,13 @@ function Measures({ studio, state, part, materials }: { studio: Studio | null; s
       {measures && (
         <>
           <Row name="Size">
-            {measures.size.map((side) => String(Number(side.toPrecision(4)))).join(" × ")} <abbr>{unit}</abbr>
+            <Running value={Number(measures.size[0].toPrecision(4))} /> × <Running value={Number(measures.size[1].toPrecision(4))} /> × <Running value={Number(measures.size[2].toPrecision(4))} /> <abbr>{unit}</abbr>
           </Row>
           <Row name="Volume">
-            {short(measures.volume)} <abbr>{unit}³</abbr>
+            <Running value={measures.volume} as={short} /> <abbr>{unit}³</abbr>
           </Row>
           <Row name="Surface">
-            {short(measures.area)} <abbr>{unit}²</abbr>
+            <Running value={measures.area} as={short} /> <abbr>{unit}²</abbr>
           </Row>
           <Row name="Solid">{measures.watertight ? "Closed" : <span className="bad">Has holes</span>}</Row>
         </>
@@ -107,6 +110,8 @@ function Measures({ studio, state, part, materials }: { studio: Studio | null; s
     </dl>
   );
 }
+
+const Running = ({ value, as = String }: { value: number; as?: (value: number) => string }) => as(useRunning(value));
 
 const Row = ({ name, children }: { name: string; children: React.ReactNode }) => (
   <div>

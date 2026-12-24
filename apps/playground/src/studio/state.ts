@@ -1,0 +1,110 @@
+/** What the page shows. The studio changes it and the panels read it. */
+import type { ModelId } from "../agent/models.ts";
+import type { ProviderId } from "../agent/providers.ts";
+import type { ToolName } from "../agent/tools.ts";
+import type { Part, ScriptError } from "../engine/types.ts";
+import type { Field } from "../language/change.ts";
+import type { Shading, Tool } from "../viewer/viewer.ts";
+import type { CommandId } from "./commands.ts";
+import type { Box } from "./place.ts";
+import type { Problem } from "./problems.ts";
+import type { RoomState } from "./together.ts";
+
+export type Entry =
+  /** `about` is the part that went along. */
+  | { id: string; kind: "person"; text: string; about: string | null }
+  | { id: string; kind: "answer"; text: string }
+  /** `seconds` is `null` until the thinking ends. */
+  | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
+  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  | ({ id: string; kind: "problem" } & Problem);
+
+/** What a step can change. */
+export interface Scene {
+  script: string;
+  parts: string[];
+}
+
+export interface State {
+  /** False until the first scene is on the screen. */
+  ready: boolean;
+  parts: Part[];
+  unit: string;
+  warnings: string[];
+  error: ScriptError | null;
+  selected: string | null;
+  /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
+  fields: Field[] | null;
+  hidden: ReadonlySet<string>;
+  shading: Shading;
+  tool: Tool;
+  /** What the hand is doing in the 3D view, in words. */
+  gesture: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  log: Entry[];
+  /** The conversation is the demo, which was written in advance. */
+  scripted: boolean;
+  /** An answer is arriving. */
+  busy: boolean;
+  dollars: number;
+  model: ModelId;
+  /** Who answers with the person's own account. `null` leaves the free trial. */
+  connection: ProviderId | null;
+  /** The step of the dialog that connects an account. */
+  connecting: "ways" | "key" | null;
+  connectProblem: string | null;
+  /** Where the person signs in to OpenRouter, when it is ready. */
+  openRouter: string | null;
+  /** The site has shared scenes. */
+  canInvite: boolean;
+  /** The scene is shared with other people. */
+  room: RoomState | null;
+  /** The search for actions is open. */
+  searching: boolean;
+  /** How the last action went that takes a moment. Its button says so for a while. */
+  outcome: Outcome | null;
+  /** The person asked for the invitation. */
+  inviting: boolean;
+  /** The operation of the language where the cursor is. */
+  operation: string | null;
+  /** Where that operation is on the screen, while a person who asked reads what it does. */
+  explained: Box | null;
+}
+
+export interface Outcome {
+  id: CommandId;
+  state: "waiting" | "done" | "failed";
+}
+
+export const INITIAL: State = {
+  ready: false,
+  parts: [],
+  unit: "m",
+  warnings: [],
+  error: null,
+  selected: null,
+  fields: null,
+  hidden: new Set(),
+  shading: "material",
+  tool: "move",
+  gesture: null,
+  canUndo: false,
+  canRedo: false,
+  log: [],
+  scripted: false,
+  busy: false,
+  dollars: 0,
+  model: "claude-opus-5-6",
+  connection: null,
+  connecting: null,
+  connectProblem: null,
+  openRouter: null,
+  canInvite: false,
+  room: null,
+  searching: false,
+  outcome: null,
+  inviting: false,
+  operation: null,
+  explained: null,
+};

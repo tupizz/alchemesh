@@ -2,7 +2,8 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { copy } from "./clipboard.ts";
 import { Check, Invite, Link } from "./icons.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
-import type { State, Studio } from "./studio.ts";
+import type { State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 import type { RoomState, Somebody } from "./together.ts";
 
 /** More faces than this become a number. */
@@ -24,7 +25,6 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     return () => clearTimeout(timer);
   }, [copied]);
 
-  if (!studio || (!room && !state.canInvite)) return null;
 
   const copyLink = async (which: "edit" | "view", link: Promise<string>) => {
     if (await copy(link)) setCopied(which);
@@ -34,13 +34,21 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     setProblem(null);
     setWaits(true);
     try {
-      await copyLink("edit", studio.invite());
+      await copyLink("edit", studio!.invite());
     } catch (error) {
       setProblem((error as Error).message);
     }
     setWaits(false);
     menu.current?.showPopover();
   };
+
+  const { inviting } = state;
+  useEffect(() => {
+    if (!inviting) return;
+    studio?.showInvitation(false);
+    void invite();
+  }, [inviting]);
+  if (!studio || (!room && !state.canInvite)) return null;
 
   /** The second click of a double click is not an answer: the question was not there when it began. */
   const remove = async (clicks: number) => {
@@ -66,7 +74,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
         </p>
       )}
       {room && <Faces studio={studio} room={room} />}
-      <button type="button" className="wide invite" aria-label="Invite" disabled={waits || !state.ready} onPointerDown={(event) => room && event.preventDefault()} onClick={() => void invite()}>
+      <button type="button" className="wide invite" aria-label="Invite" data-tip disabled={waits || !state.ready} onPointerDown={(event) => room && event.preventDefault()} onClick={() => void invite()}>
         <Invite />
         <span>Invite</span>
       </button>
@@ -101,7 +109,7 @@ function Faces({ studio, room: { people, following } }: { studio: Studio; room: 
     <ul className="faces" aria-label="People">
       {shown.map(({ id, name, color }) => (
         <li key={id}>
-          <button type="button" aria-label={`Follow ${name}`} title={name} aria-pressed={following === id} style={{ "--person": color } as CSSProperties} onClick={() => studio.follow(id)}>
+          <button type="button" aria-label={`Follow ${name}`} data-tip aria-pressed={following === id} style={{ "--person": color } as CSSProperties} onClick={() => studio.follow(id)}>
             {initials(name)}
           </button>
         </li>

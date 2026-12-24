@@ -3,7 +3,8 @@ import type { ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
 import { Check, Chevron, Cross, Part } from "./icons.tsx";
-import type { Entry, Scene, State, Studio } from "./studio.ts";
+import type { Entry, Scene, State } from "./state.ts";
+import type { Studio } from "./studio.ts";
 
 /** The conversation: what was said, and each step of the work. */
 export function Log({ studio, state }: { studio: Studio | null; state: State }) {

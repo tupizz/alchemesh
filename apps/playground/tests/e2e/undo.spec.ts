@@ -92,7 +92,7 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
   },
   "panel, dragged": async (hands) => {
     await select(hands, "pin");
-    const field = (await hands.page.getByRole("textbox", { name: hands.one(["cyl r", "cyl h"]) }).boundingBox())!;
+    const field = (await hands.page.getByRole("textbox", { name: hands.one(["cyl radius", "cyl height"]) }).boundingBox())!;
     await hands.page.mouse.move(field.x + 10, field.y + 8);
     await hands.page.mouse.down();
     await hands.page.mouse.move(field.x + 10 + hands.whole(20, 60), field.y + 8, { steps: 6 });

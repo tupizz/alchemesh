@@ -1,17 +1,18 @@
-import { useState } from "react";
 import { FORMATS } from "../engine/types.ts";
-import { Check, Download, GitHub, Link, Logo, Redo, Undo } from "./icons.tsx";
+import { CommandButton } from "./CommandButton.tsx";
+import { COMMANDS } from "./commands.ts";
+import { Check, Cross, Download, GitHub, Link, Logo, Redo, Search, Undo } from "./icons.tsx";
 import { People } from "./People.tsx";
-import type { State, Studio } from "./studio.ts";
+import type { Outcome, State } from "./state.ts";
+import type { Studio } from "./studio.ts";
+
+const SHARE = { waiting: COMMANDS.share.name, done: "Copied", failed: "Not copied" };
+const DOWNLOAD = { waiting: "Download", done: "Saved", failed: "Failed" };
 
 export function TopBar({ studio, state }: { studio: Studio | null; state: State }) {
-  const [copied, setCopied] = useState(false);
-  const share = async () => {
-    await studio?.share();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1600);
-  };
-  const empty = state.parts.length === 0;
+  const { outcome } = state;
+  const shared = outcome?.id === "share" ? outcome.state : null;
+  const downloaded = outcome?.id.startsWith("download") ? outcome.state : null;
   return (
     <header>
       <h1>
@@ -20,33 +21,60 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
       </h1>
       <div className="actions">
         <People studio={studio} state={state} />
-        <button type="button" aria-label="Undo" title="Undo" disabled={!state.canUndo || state.busy} onClick={() => studio?.document.undo()}>
+        <CommandButton id="search" studio={studio} state={state}>
+          <Search />
+        </CommandButton>
+        <CommandButton id="undo" studio={studio} state={state}>
           <Undo />
-        </button>
-        <button type="button" aria-label="Redo" title="Redo" disabled={!state.canRedo || state.busy} onClick={() => studio?.document.redo()}>
+        </CommandButton>
+        <CommandButton id="redo" studio={studio} state={state}>
           <Redo />
-        </button>
+        </CommandButton>
         {!state.room && (
-          <button type="button" className="wide" aria-label={copied ? "Copied" : "Copy link"} disabled={state.busy} onClick={() => void share()}>
-            {copied ? <Check /> : <Link />}
-            <span>{copied ? "Copied" : "Copy link"}</span>
-          </button>
+          <CommandButton id="share" studio={studio} state={state} className="wide" label={shared ? SHARE[shared] : undefined}>
+            <Result state={shared} icon={<Link />} names={SHARE} />
+          </CommandButton>
         )}
-        <button type="button" className="wide" aria-label="Download" popoverTarget="formats" disabled={empty}>
-          <Download />
-          <span>Download</span>
+        <button type="button" className="wide" aria-label={downloaded ? DOWNLOAD[downloaded] : "Download"} data-tip popoverTarget="formats" disabled={state.parts.length === 0}>
+          <Result state={downloaded} icon={<Download />} names={DOWNLOAD} />
         </button>
         <div id="formats" popover="auto" role="menu" aria-label="Download">
           {FORMATS.map((format) => (
-            <button key={format} type="button" role="menuitem" popoverTarget="formats" onClick={() => void studio?.download(format)}>
-              .{format}
+            <button key={format} type="button" role="menuitem" popoverTarget="formats" onClick={() => studio?.perform(`download-${format}`)}>
+              <span>{COMMANDS[`download-${format}`].name.replace("Download for ", "")}</span>
+              <small>.{format}</small>
             </button>
           ))}
         </div>
-        <a href="https://github.com/tupizz/alchemesh" target="_blank" rel="noreferrer" aria-label="Alchemesh on GitHub">
+        <a className="github" href="https://github.com/tupizz/alchemesh" target="_blank" rel="noreferrer" aria-label={COMMANDS.github.name} data-tip>
           <GitHub />
         </a>
       </div>
     </header>
+  );
+}
+
+/** An icon and a name that change with how the action went. The longest name keeps the place for all. */
+function Result({ state, icon, names }: { state: Outcome["state"] | null; icon: React.ReactNode; names: Record<Outcome["state"], string> }) {
+  return (
+    <>
+      <span className="swap" data-icons>
+        <i data-shown={state === null}>{icon}</i>
+        <i data-shown={state === "waiting"} className="spinner" />
+        <i data-shown={state === "done"}>
+          <Check />
+        </i>
+        <i data-shown={state === "failed"}>
+          <Cross />
+        </i>
+      </span>
+      <span className="swap">
+        {Object.entries(names).map(([when, text]) => (
+          <span key={when} data-shown={(state ?? "waiting") === when}>
+            {text}
+          </span>
+        ))}
+      </span>
+    </>
   );
 }

@@ -1,7 +1,11 @@
-# The playground needs its own folder, the engine's JavaScript and WebAssembly, and nothing else.
+# The playground needs its own folder, the engine's JavaScript and WebAssembly, the pages
+# about its language, and nothing else.
 /*
 !/apps
 !/lib
 !/wasm
+!/docs
+/docs/*
+!/docs/reference
 !/package.json
 !/package-lock.json
