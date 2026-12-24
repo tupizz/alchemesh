@@ -26,7 +26,7 @@ Alchemesh is being moved, in small pull requests, to the shape described in [Eng
 Each step leaves the program working.
 
 1. **A trustworthy CI.** Fix the tests that went stale, and test every crate.
-2. **One table of file formats.** Adding a format becomes one new file and one line. Output stays byte for byte the same.
+2. **One table of file formats.** Adding a format becomes one new file and one line. Output stays byte for byte the same. The core has the table, and the command line, MCP, HTTP and npm interfaces come next.
 3. **One table of language operations.** Names, arguments, suggestions and the GBNF grammar come from it.
 4. **One path for every interface.** CLI, MCP, HTTP and WebAssembly call the same evaluate and export code.
 5. **Smaller modules inside the core.** File input and output leave the scene module.

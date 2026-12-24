@@ -4,6 +4,7 @@
 //! analytic B-Rep `.step`/`.stp`, and optional Blender CLI bridge (`.blend`/`.fbx`).
 
 use crate::analytic::ortho_ref_dir;
+use crate::formats::table::{write_glb_part, Format, FormatPlugin, List, PartInput};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
@@ -2178,21 +2179,8 @@ pub fn write_glb_with_unit(
     yup: bool,
     unit: Unit,
 ) -> Result<(), String> {
-    write_named_glb(mesh, path, yup, unit, "sculta_mesh")
-}
-
-fn write_named_glb(
-    mesh: &PolyMesh,
-    path: &Path,
-    yup: bool,
-    unit: Unit,
-    name: &str,
-) -> Result<(), String> {
-    let bytes = write_named_glb_bytes(mesh, yup, unit, name)?;
-    let f = File::create(path).map_err(|e| format!("create {}: {e}", path.display()))?;
-    let mut w = BufWriter::new(f);
-    w.write_all(&bytes).map_err(|e| e.to_string())?;
-    w.flush().map_err(|e| e.to_string())
+    let bytes = write_glb_bytes_with_unit(mesh, yup, unit)?;
+    std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
 }
 
 /// Write one OBJ object's `v`, optional `vt`, `vn`, and `f` records using the same smoothing
@@ -3613,36 +3601,35 @@ pub fn export_mesh_bytes_with_unit(
     ext: &str,
     unit: Unit,
 ) -> Result<Vec<u8>, String> {
-    match ext.trim_start_matches('.').to_lowercase().as_str() {
-        "glb" => write_glb_bytes_with_unit(mesh, true, unit),
-        "gltf" => write_gltf_bytes_with_unit(mesh, true, unit),
-        "obj" => write_obj_bytes(mesh),
-        "stl" => write_stl_binary_bytes(mesh),
-        "3mf" => write_3mf_bytes_with_unit(mesh, unit),
-        "ply" => write_ply_bytes(mesh),
-        "off" => write_off_bytes(mesh),
-        "usda" => write_usda_bytes_with_unit(mesh, unit, true),
-        "usdz" => write_usdz_bytes_with_unit(mesh, unit, true),
-        "dae" => write_dae_bytes_with_unit(mesh, unit, false),
-        "amf" => write_amf_bytes_with_unit(mesh, unit),
-        "x3d" => write_x3d_bytes(mesh, true),
-        "wrl" => write_wrl_bytes(mesh, true),
-        "vox" => write_vox_bytes(mesh, 32),
-        "dxf" => write_dxf_mesh_bytes(&[("mesh", mesh)]),
-        "pdf" => crate::render::render_blueprint_pdf_bytes_with_options(
+    // The blueprint sheet is not in the format table: only this function writes it.
+    if ext.trim_start_matches('.').eq_ignore_ascii_case("pdf") {
+        return crate::render::render_blueprint_pdf_bytes_with_options(
             mesh,
             "sculta_part",
             unit,
             &crate::render::BlueprintOptions::default(),
-        ),
-        "step" | "stp" => write_step_bytes_with_unit(mesh, unit),
-        other => Err(unsupported_export_extension(
+        );
+    }
+    write_part_bytes(
+        ext,
+        &PartInput {
+            mesh,
+            name: None,
+            unit,
+            options: None,
+        },
+    )
+}
+
+/// Write one part in the format with the extension `ext`.
+pub(crate) fn write_part_bytes(ext: &str, input: &PartInput) -> Result<Vec<u8>, String> {
+    let write = Format::for_output(ext).and_then(|format| format.plugin().write_part);
+    match write {
+        Some(write) => write(input),
+        None => Err(unsupported_export_extension(
             "export",
-            other,
-            &[
-                "glb", "gltf", "obj", "stl", "3mf", "ply", "off", "usda", "usdz", "dae", "amf",
-                "x3d", "wrl", "vox", "dxf", "step", "stp",
-            ],
+            ext,
+            &List::Part.names::<{ List::Part.len() }>(),
         )),
     }
 }
@@ -3802,18 +3789,7 @@ pub fn write_blend_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), St
 /// Export a PolyMesh to a Blender `.blend` file via the optional Blender CLI bridge.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_blend_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
-    write_named_blend_with_unit(mesh, path, unit, "sculta_mesh")
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn write_named_blend_with_unit(
-    mesh: &PolyMesh,
-    path: &Path,
-    unit: Unit,
-    name: &str,
-) -> Result<(), String> {
-    let glb_bytes = write_named_glb_bytes(mesh, true, unit, name)?;
-    write_blend_from_glb_bytes(&glb_bytes, path)
+    write_blend_from_glb_bytes(&write_glb_bytes_with_unit(mesh, true, unit)?, path)
 }
 
 /// Run a Python snippet inside headless local Blender (`BLENDER_BIN` or `blender` on `PATH`).
@@ -4001,47 +3977,40 @@ pub fn read_blend_to_glb_bytes(blend_path: &Path) -> Result<Vec<u8>, String> {
     bytes
 }
 
-const MESH_FILE_FORMATS: &[&str] = &[
-    "glb",
-    "gltf",
-    "obj",
-    "stl",
-    "3mf",
-    "ply",
-    "off",
-    "usda",
-    "usdz",
-    "dae",
-    "amf",
-    "x3d",
-    "wrl",
-    "vox",
-    "dxf",
-    "pdf",
-    "step",
-    "stp",
-    #[cfg(not(target_arch = "wasm32"))]
-    "blend",
-];
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const SCENE_FILE_FORMATS: &[&str] = &[
-    "glb", "gltf", "blend", "obj", "3mf", "stl", "ply", "off", "usda", "usdz", "dae", "amf", "x3d",
-    "wrl", "vox", "dxf", "pdf", "step", "stp", "png", "svg",
-];
+/// Extensions accepted when writing to a file, in the order that error messages show them.
+///
+/// `pdf` is listed although the writers refuse it, and the order for scenes differs from the table.
+/// Both are kept as they were, so that messages change in a change of their own.
+pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
+    let mut names = if scene {
+        let mut names = List::SceneFile.names::<{ List::SceneFile.len() }>().to_vec();
+        names.sort_by_key(|name| match *name {
+            "glb" | "gltf" => 0,
+            "blend" => 1,
+            "obj" => 2,
+            "3mf" => 3,
+            "svg" => 5,
+            _ => 4,
+        });
+        names
+    } else {
+        List::PartFile.names::<{ List::PartFile.len() }>().to_vec()
+    };
+    let after_dxf = names.iter().position(|name| *name == "dxf").map_or(0, |i| i + 1);
+    names.insert(after_dxf, "pdf");
+    names
+}
 
 /// Check a native mesh or scene file extension without opening the output path.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn validate_export_path(path: &Path, scene: bool) -> Result<(), String> {
-    let (kind, formats) = if scene {
-        ("scene export", SCENE_FILE_FORMATS)
-    } else {
-        ("export", MESH_FILE_FORMATS)
-    };
+    let kind = if scene { "scene export" } else { "export" };
+    let formats = file_extensions(scene);
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     if formats.iter().any(|fmt| fmt.eq_ignore_ascii_case(ext)) {
         Ok(())
     } else {
-        Err(unsupported_export_extension(kind, ext, formats))
+        Err(unsupported_export_extension(kind, ext, &formats))
     }
 }
 
@@ -4055,71 +4024,31 @@ pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
 /// Export a mesh by any supported extension for a model authored in `unit`
 /// (see [`export_mesh_bytes_with_unit`] for per-format behaviour).
 pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
-    export_mesh_with_name(mesh, path, unit, "sculta_mesh")
+    write_part_file(
+        path,
+        &PartInput {
+            mesh,
+            name: Some("sculta_mesh"),
+            unit,
+            options: None,
+        },
+    )
 }
 
-pub(crate) fn export_mesh_with_name(
-    mesh: &PolyMesh,
-    path: &Path,
-    unit: Unit,
-    name: &str,
-) -> Result<(), String> {
-    let ext = path
-        .extension()
-        .and_then(|s| s.to_str())
-        .map(|s| s.to_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "glb" => write_named_glb(mesh, path, true, unit, name),
-        "gltf" => {
-            let glb = write_named_glb_bytes(mesh, true, unit, name)?;
-            let gltf = glb_to_gltf_bytes(&glb)?;
-            std::fs::write(path, gltf).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "obj" => write_obj(mesh, path),
-        "stl" => write_stl_binary(mesh, path),
-        "3mf" => write_3mf_with_unit(mesh, path, unit),
-        "ply" => write_ply(mesh, path),
-        "off" => write_off(mesh, path),
-        "usda" => {
-            let bytes = write_usda_bytes_with_unit(mesh, unit, true)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "usdz" => {
-            let bytes = write_usdz_bytes_with_unit(mesh, unit, true)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "dae" => {
-            let bytes = write_dae_bytes_with_unit(mesh, unit, false)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "amf" => {
-            let bytes = write_amf_bytes_with_unit(mesh, unit)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "x3d" => {
-            let bytes = write_x3d_bytes(mesh, true)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "wrl" => {
-            let bytes = write_wrl_bytes(mesh, true)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "vox" => {
-            let bytes = write_vox_bytes(mesh, 32)?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "dxf" => {
-            let bytes = write_dxf_mesh_bytes(&[(name, mesh)])?;
-            std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
-        }
-        "step" | "stp" => write_step_with_unit(mesh, path, unit),
-        #[cfg(not(target_arch = "wasm32"))]
-        "blend" => write_named_blend_with_unit(mesh, path, unit, name),
-        _ => Err(unsupported_export_extension(
+/// Write one part to `path` in the format of its extension.
+pub(crate) fn write_part_file(path: &Path, input: &PartInput) -> Result<(), String> {
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+    let plugin = Format::for_output(ext).map(Format::plugin);
+    if let Some(write) = plugin.and_then(|p| p.write_part) {
+        let bytes = write(input)?;
+        return std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()));
+    }
+    match plugin.and_then(FormatPlugin::blender_output) {
+        Some(blender) => (blender.write)(&write_glb_part(input)?, path),
+        None => Err(unsupported_export_extension(
             "export",
-            &ext,
-            MESH_FILE_FORMATS,
+            ext,
+            &file_extensions(false),
         )),
     }
 }

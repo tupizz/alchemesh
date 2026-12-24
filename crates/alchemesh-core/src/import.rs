@@ -3,8 +3,10 @@
 //! `.dxf`, `.svg`).
 //! Designed for fast, deterministic headless processing & CAD round-tripping.
 
+use crate::formats::table::{Format, List, ReadInput};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Material, PolyMesh, Texture};
+use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
@@ -2897,50 +2899,45 @@ pub fn import_mesh_bytes_with_opts(
     ext: &str,
     yup: Option<bool>,
 ) -> Result<PolyMesh, String> {
-    match ext.trim_start_matches('.').to_lowercase().as_str() {
-        "glb" => read_glb_bytes_with_opts(bytes, yup),
-        "gltf" => read_gltf_bytes_with_opts(bytes, yup),
-        "obj" => read_obj_bytes_with_opts(bytes, yup),
-        "stl" => read_stl_bytes(bytes),
-        "3mf" => read_3mf_bytes(bytes),
-        "ply" => read_ply_bytes(bytes),
-        "off" => read_off_bytes(bytes),
-        "usda" => read_usda_bytes(bytes),
-        "usdz" => read_usdz_bytes(bytes),
-        "dae" => read_dae_bytes(bytes),
-        "amf" => read_amf_bytes(bytes),
-        "x3d" => {
-            let parts = read_x3d_parts(bytes, yup.unwrap_or(true))?;
-            let mut iter = parts.into_iter();
-            let (_, mut merged) = iter.next().ok_or("X3D contained no valid meshes")?;
-            for (_, p) in iter {
-                merged.append_mesh(&p);
-            }
-            Ok(merged)
+    Ok(read_merged(bytes, ext, None, yup)?.mesh)
+}
+
+/// A file read as one mesh, in the units of the file.
+pub(crate) struct Merged {
+    pub mesh: PolyMesh,
+    pub unit: Option<Unit>,
+    pub warnings: GlbImportWarnings,
+}
+
+/// Read a file with the extension `ext` as one mesh.
+pub(crate) fn read_merged(
+    bytes: &[u8],
+    ext: &str,
+    base_dir: Option<&Path>,
+    yup: Option<bool>,
+) -> Result<Merged, String> {
+    let Some(read) = Format::for_input(ext).and_then(|format| format.plugin().read) else {
+        let ext = ext.trim_start_matches('.').to_lowercase();
+        let supported = List::Read.names::<{ List::Read.len() }>().join(", .");
+        let mut error = format!("unsupported import extension '.{ext}' (supported: .{supported})");
+        if let Some(hint) = step_import_hint(&ext) {
+            error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
         }
-        "wrl" | "vrml" => {
-            let parts = read_wrl_parts(bytes, yup.unwrap_or(true))?;
-            let mut iter = parts.into_iter();
-            let (_, mut merged) = iter.next().ok_or("VRML contained no valid meshes")?;
-            for (_, p) in iter {
-                merged.append_mesh(&p);
-            }
-            Ok(merged)
-        }
-        "fbx" => read_fbx_bytes(bytes),
-        "vox" => read_vox_bytes(bytes),
-        "dxf" => read_dxf_extruded(bytes, 1.0),
-        "svg" => read_svg_extruded(bytes, 1.0),
-        other => {
-            let mut error = format!(
-                "unsupported import extension '.{other}' (supported: .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg)"
-            );
-            if let Some(hint) = step_import_hint(other) {
-                error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
-            }
-            Err(error)
-        }
-    }
+        return Err(error);
+    };
+    let mut loaded = read(&ReadInput {
+        bytes,
+        base_dir,
+        name: "",
+        split: false,
+        yup,
+        extrude_depth: 1.0,
+    })?;
+    Ok(Merged {
+        unit: loaded.unit,
+        warnings: std::mem::take(&mut loaded.warnings),
+        mesh: loaded.into_mesh()?,
+    })
 }
 
 /// Import mesh bytes by any supported format extension (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`,
@@ -2954,15 +2951,7 @@ pub fn import_mesh_bytes(bytes: &[u8], ext: &str) -> Result<PolyMesh, String> {
 pub fn import_mesh_with_opts(path: &Path, yup: Option<bool>) -> Result<PolyMesh, String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    if ext.eq_ignore_ascii_case("gltf") {
-        return read_gltf_with_warnings(
-            &bytes,
-            path.parent(),
-            yup,
-            &mut GlbImportWarnings::default(),
-        );
-    }
-    import_mesh_bytes_with_opts(&bytes, ext, yup)
+    Ok(read_merged(&bytes, ext, path.parent(), yup)?.mesh)
 }
 
 /// Import mesh file from disk by any supported format extension.
