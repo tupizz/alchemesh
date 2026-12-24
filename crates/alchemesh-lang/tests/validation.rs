@@ -428,24 +428,35 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
 }
 
 #[test]
-fn pipe_unsupported_light_names_point_to_the_render_step() {
+fn pipe_unsupported_light_names_point_to_the_calls_that_exist() {
     for src in [
         "key = area_light(ev=1)",
         "lamp()",
+        "sky()",
         "p = box(1,1,1) | light()",
     ] {
         let e = pipe_err(src);
-        assert!(
-            e.contains("alchemesh render --camera")
-                && e.contains("Jolteon")
-                && !e.contains("did you mean"),
-            "{src} -> {e}"
-        );
+        for part in ["light(\"point\", at=(x,y,z))", "sun(at=(x,y,z))", "camera(eye=(x,y,z)"] {
+            assert!(e.contains(part), "{src} does not name {part}: {e}");
+        }
+        assert!(e.contains("alchemesh render --camera") && !e.contains("did you mean"), "{src} -> {e}");
         assert!(
             e.contains("accepted:") && e.lines().count() == 1,
             "{src} -> {e}"
         );
     }
+}
+
+#[test]
+fn the_light_and_camera_calls_that_the_hint_suggests_work() {
+    let mut s = Scene::new();
+    eval_script(
+        &mut s,
+        Dialect::Pipe,
+        "light(\"point\", at=(1,2,3))\nsun(at=(4,5,6))\ncamera(eye=(3,-4,2), target=(0,0,0))",
+    )
+    .expect("the suggested calls are valid");
+    assert_eq!((s.lights().len(), s.cameras().len()), (2, 1));
 }
 
 #[test]

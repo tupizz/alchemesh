@@ -1221,8 +1221,8 @@ const PIPE_OP_NAMES: &[&str] = &[
 const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
 ];
-const RENDER_SCENE_HINT: &str = " (frame a preview with the native CLI `alchemesh render --camera frame.json --out preview.png scene.alchemesh`. \
-     Add lights in a renderer such as Jolteon)";
+const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y,z)) or camera(eye=(x,y,z), target=(x,y,z)) on its own line; \
+     the .glb of the scene carries them. To frame a preview, use `alchemesh render --camera frame.json --out preview.png scene.alchemesh`)";
 
 /// " — did you mean 'x'?" for the closest known name, plus the full list of accepted names.
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
