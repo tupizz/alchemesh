@@ -18,7 +18,6 @@ pub(crate) struct Operation {
     pub(crate) step: Option<Args>,
     /// How to write it, for the end of an error message.
     pub(crate) usage: Option<&'static str>,
-    listed: bool,
 }
 
 pub(crate) struct Args {
@@ -40,7 +39,6 @@ const fn call(names: &'static [&'static str], call: Args) -> Operation {
         call: Some(call),
         step: None,
         usage: None,
-        listed: true,
     }
 }
 
@@ -50,7 +48,6 @@ const fn step(names: &'static [&'static str], step: Args) -> Operation {
         call: None,
         step: Some(step),
         usage: None,
-        listed: true,
     }
 }
 
@@ -60,20 +57,12 @@ const fn both(names: &'static [&'static str], call: Args, step: Args) -> Operati
         call: Some(call),
         step: Some(step),
         usage: None,
-        listed: true,
     }
 }
 
 impl Operation {
     const fn usage(mut self, usage: &'static str) -> Self {
         self.usage = Some(usage);
-        self
-    }
-
-    /// Wrong on purpose: the program runs this operation, but no suggestion names it and a script
-    /// can hide it with `def`. The lists that this table replaced had forgotten it.
-    const fn unlisted(mut self) -> Self {
-        self.listed = false;
         self
     }
 }
@@ -86,8 +75,8 @@ const TABLE: &[Operation] = &[
     call(&["pipe", "hollow_cyl"], args(5, &["r_out", "ro", "outer", "r", "r_in", "ri", "inner", "h", "height", "len", "length", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"])),
     call(&["sphere"], args(2, &["r", "radius", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"])),
     call(&["icosphere"], args(2, &["r", "radius", "subdiv", "subdivisions", "level", "levels", "rot", "rotate", "at", "center", "z0"])),
-    call(&["ellipsoid"], args(5, &["rx", "ry", "rz", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"])).unlisted(),
-    call(&["capsule"], args(4, &["r", "radius", "h", "height", "len", "length", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"])).unlisted(),
+    call(&["ellipsoid"], args(5, &["rx", "ry", "rz", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"])),
+    call(&["capsule"], args(4, &["r", "radius", "h", "height", "len", "length", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"])),
     call(&["torus"], args(3, &["R", "major", "r", "minor", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"])),
     call(&["revolve"], args(2, &["profile", "points", "pts", "segs", "segments", "rot", "rotate", "at", "center", "z0"])),
     call(&["arc_tube"], args(7, &["center", "at", "rx", "r_x", "rz", "r_z", "start", "start_deg", "a0", "end", "end_deg", "a1", "r", "tube_r", "radius", "segs", "segments", "arc_segs", "rot", "rotate", "z0"])),
@@ -95,7 +84,7 @@ const TABLE: &[Operation] = &[
     both(&["extrude2d"], args(3, &["points", "pts", "z0", "z1", "holes", "rot", "rotate", "at", "center"]), args(2, &["z0", "z1", "holes", "rot", "rotate", "at", "center"])),
     call(&["loft"], args(3, &["sections", "profiles", "segs", "segments", "thickness", "t", "wall", "align", "exact", "interp", "interpolation", "steps", "subdivs", "rot", "rotate", "at", "center", "z0"])),
     call(&["sheet"], args(3, &["rows", "grid", "points", "pts", "thickness", "t", "wall", "wrap_u", "closed", "open", "rot", "rotate", "at", "center", "z0"])),
-    call(&["nurbs_surface"], args(7, &["grid", "points", "pts", "ctrl", "weights", "degree_u", "deg_u", "degree_v", "deg_v", "tol", "tolerance", "thickness", "t", "wall", "wrap_u", "closed", "rot", "rotate", "at", "center", "z0"])).unlisted(),
+    call(&["nurbs_surface"], args(7, &["grid", "points", "pts", "ctrl", "weights", "degree_u", "deg_u", "degree_v", "deg_v", "tol", "tolerance", "thickness", "t", "wall", "wrap_u", "closed", "rot", "rotate", "at", "center", "z0"])),
     call(&["facets"], args(3, &["points", "pts", "verts", "faces", "thickness", "t", "wall", "offset", "tags", "rot", "rotate", "at", "center", "z0"])),
     call(&["thread", "helix"], args(5, &["r_minor", "r_min", "r_in", "r0", "r", "r_major", "r_maj", "r_out", "r1", "major", "minor", "pitch", "p", "turns", "n", "length", "h", "height", "segs", "segments", "rot", "rotate", "at", "center", "z0"])),
     call(&["sweep"], args(2, &["profile", "path", "closed", "scale_end", "taper", "scales", "cap", "twist", "twist_deg", "up", "rot", "rotate", "at", "center", "z0"]))
@@ -108,16 +97,14 @@ const TABLE: &[Operation] = &[
     call(&["conform"], args(5, &["profile", "points", "pts", "onto", "target", "mesh", "t", "thickness", "dir", "direction", "offset", "rot", "rotate", "at", "center", "z0"])),
 
     // Profiles
-    call(&["rect2d"], args(4, &["w", "width", "h", "height", "at", "center", "r", "radius", "segs", "segments"]))
+    call(&["rect2d", "rrect"], args(4, &["w", "width", "h", "height", "at", "center", "r", "radius", "segs", "segments"]))
         .usage("rect2d(w, h, at=(0,0), r=0, segs=8)"),
-    call(&["rrect"], args(4, &["w", "width", "h", "height", "at", "center", "r", "radius", "segs", "segments"])).unlisted(),
     call(&["circle2d"], args(2, &["r", "radius", "at", "center", "segs", "segments"]))
         .usage("circle2d(r, at=(0,0), segs=32)"),
-    call(&["ellipse2d"], args(3, &["rx", "ry", "at", "center", "segs", "segments"]))
+    call(&["ellipse2d", "ellipse"], args(3, &["rx", "ry", "at", "center", "segs", "segments"]))
         .usage("ellipse2d(rx, ry, at=(0,0), segs=32)"),
-    call(&["ellipse"], args(3, &["rx", "ry", "at", "center", "segs", "segments"])).unlisted(),
-    call(&["superellipse"], args(4, &["a", "rx", "b", "ry", "n", "exp", "segs", "segments", "at", "center"])).unlisted(),
-    call(&["lens"], args(3, &["a", "length", "l", "b", "width", "w", "segs", "segments", "at", "center"])).unlisted(),
+    call(&["superellipse"], args(4, &["a", "rx", "b", "ry", "n", "exp", "segs", "segments", "at", "center"])),
+    call(&["lens"], args(3, &["a", "length", "l", "b", "width", "w", "segs", "segments", "at", "center"])),
     call(&["slot2d"], args(3, &["length", "len", "l", "width", "w", "at", "center", "segs", "segments"]))
         .usage("slot2d(length, width, at=(0,0), segs=16)"),
     call(&["regpoly2d"], args(3, &["n", "sides", "r", "radius", "at", "center", "rot", "rotate"]))
@@ -140,7 +127,7 @@ const TABLE: &[Operation] = &[
         .usage("bezier([(x,y,z),...], segs=24)"),
     call(&["nurbs", "bspline"], args(3, &["points", "pts", "degree", "deg", "segs", "segments", "weights"]))
         .usage("nurbs([(x,y,z),...], degree=3, segs=32, weights=)"),
-    call(&["spline", "curve"], args(3, &["points", "pts", "segs", "segments", "n", "closed"])).unlisted(),
+    call(&["spline", "curve"], args(3, &["points", "pts", "segs", "segments", "n", "closed"])),
 
     // Combining parts
     step(&["add", "union"], args(1, &["other", "at", "rot", "rotate"])),
@@ -152,8 +139,8 @@ const TABLE: &[Operation] = &[
         .usage("smooth_cut(other, r, voxel_size=0.0, at=)"),
     both(&["smooth_intersect", "sintersect"], args(4, &["a", "b", "other", "r", "radius", "k", "voxel_size", "size"]), args(3, &["other", "b", "r", "radius", "k", "voxel_size", "size", "at"]))
         .usage("smooth_intersect(other, r, voxel_size=0.0, at=)"),
-    both(&["hull"], args(ANY, &["parts", "points", "pts", "rot", "rotate", "at", "center", "z0"]), args(0, &[])).unlisted(),
-    both(&["merge"], args(ANY, &["parts", "meshes", "rot", "rotate", "at", "center", "z0"]), args(0, &[])).unlisted(),
+    both(&["hull"], args(ANY, &["parts", "points", "pts", "rot", "rotate", "at", "center", "z0"]), args(0, &[])),
+    both(&["merge"], args(ANY, &["parts", "meshes", "rot", "rotate", "at", "center", "z0"]), args(0, &[])),
 
     // Shape
     step(&["bevel"], args(4, &["edges", "select", "w", "width", "r", "radius", "segs", "segments", "shape"])),
@@ -200,7 +187,7 @@ const TABLE: &[Operation] = &[
     both(&["flat"], args(1, &[]), args(0, &[])),
     step(&["unwrap", "uv"], args(2, &["angle", "margin", "fn", "faces", "tag"]))
         .usage("unwrap(angle=45, margin=0.01)"),
-    both(&["box_uv"], args(3, &["mesh", "part", "scale", "s", "axis", "rect", "atlas"]), args(2, &["scale", "s", "axis", "rect", "atlas"])).unlisted(),
+    both(&["box_uv"], args(3, &["mesh", "part", "scale", "s", "axis", "rect", "atlas"]), args(2, &["scale", "s", "axis", "rect", "atlas"])),
     both(&["tangents"], args(4, &["mode", "origin", "at", "axis"]), args(3, &["mode", "origin", "at", "axis"]))
         .usage(r#"tangents(mode="mikk"|"radial", origin=(x,y,z), axis=z)"#),
     both(&["decal_anchor", "anchor"], args(6, &["part", "name", "size", "at", "origin", "normal", "up", "mode"]), args(6, &["name", "size", "at", "origin", "normal", "up", "mode"]))
@@ -217,9 +204,9 @@ const TABLE: &[Operation] = &[
         .usage("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"),
     step(&["intent"], args(4, &["kind", "tag", "intent"]))
         .usage(r#"intent("seated"|"reveal"|"display"|"sheet")"#),
-    call(&["camera"], args(4, &["eye", "at", "pos", "target", "look_at", "up", "fov", "fov_deg", "znear", "zfar", "name"])).unlisted(),
-    call(&["light"], args(5, &["kind", "type", "at", "pos", "target", "look_at", "color", "intensity", "inner_cone", "outer_cone", "name"])).unlisted(),
-    call(&["sun"], args(4, &["at", "pos", "dir", "target", "color", "intensity", "name"])).unlisted(),
+    call(&["camera"], args(4, &["eye", "at", "pos", "target", "look_at", "up", "fov", "fov_deg", "znear", "zfar", "name"])),
+    call(&["light"], args(5, &["kind", "type", "at", "pos", "target", "look_at", "color", "intensity", "inner_cone", "outer_cone", "name"])),
+    call(&["sun"], args(4, &["at", "pos", "dir", "target", "color", "intensity", "name"])),
     call(&["units", "unit"], args(1, &["name", "unit"])),
     call(&["chord_tol"], args(1, &["tol", "tolerance", "error"])),
     call(&["del", "remove"], args(1, &["name", "tag"])),
@@ -260,11 +247,11 @@ const TABLE: &[Operation] = &[
     // Numbers and lists
     call(&["abs"], args(1, &["x"])),
     call(&["sqrt"], args(1, &["x"])),
-    call(&["exp"], args(1, &["x"])).unlisted(),
-    call(&["log"], args(1, &["x"])).unlisted(),
+    call(&["exp"], args(1, &["x"])),
+    call(&["log"], args(1, &["x"])),
     call(&["pow"], args(2, &["base", "exp"])),
-    call(&["hypot"], args(2, &["a", "b", "x", "y"])).unlisted(),
-    call(&["sign"], args(1, &["x"])).unlisted(),
+    call(&["hypot"], args(2, &["a", "b", "x", "y"])),
+    call(&["sign"], args(1, &["x"])),
     call(&["sin"], args(1, &["x"])),
     call(&["cos"], args(1, &["x"])),
     call(&["tan"], args(1, &["x"])),
@@ -280,16 +267,17 @@ const TABLE: &[Operation] = &[
     call(&["min"], args(ANY, &[])),
     call(&["max"], args(ANY, &[])),
     call(&["clamp"], args(3, &["x", "lo", "hi"])),
-    call(&["lerp"], args(3, &["a", "b", "t"])).unlisted(),
-    call(&["smoothstep"], args(3, &["edge0", "edge1", "e0", "e1", "x"])).unlisted(),
+    call(&["lerp"], args(3, &["a", "b", "t"])),
+    call(&["smoothstep"], args(3, &["edge0", "edge1", "e0", "e1", "x"])),
     call(&["rand"], args(2, &["i", "seed"])),
     call(&["noise"], args(4, &["x", "y", "z", "seed"]))
         .usage("noise(x, y=0, z=0, seed=0)"),
-    call(&["range"], args(3, &[])).unlisted(),
-    call(&["linspace"], args(3, &["start", "a", "stop", "b", "n", "count"])).unlisted(),
+    call(&["range"], args(3, &[])),
+    call(&["linspace"], args(3, &["start", "a", "stop", "b", "n", "count"])),
     call(&["len"], args(1, &["xs", "list"])),
     call(&["sum"], args(1, &["xs", "list"])),
-    call(&["rev"], args(1, &["xs", "list"])).unlisted(),
+    call(&["rev"], args(1, &["xs", "list"])),
+    call(&["concat"], args(ANY, &[])),
     call(&["scatter"], args(4, &["part", "mesh", "p", "count", "n", "seed", "faces", "tag"]))
         .usage("scatter(part, count, seed=0, faces=)"),
 ];
@@ -305,11 +293,6 @@ pub(crate) fn find(name: &str) -> Option<&'static Operation> {
     BY_NAME.get(name).copied()
 }
 
-/// Whether a script may not use this name for a `def`.
-pub(crate) fn is_listed(name: &str) -> bool {
-    find(name).is_some_and(|op| op.listed)
-}
-
 /// Every name that works as `name(...)`, in alphabetical order.
 pub(crate) fn call_names() -> Vec<&'static str> {
     sorted_names(|_| true)
@@ -321,7 +304,7 @@ pub(crate) fn step_names() -> Vec<&'static str> {
 }
 
 fn sorted_names(accepts: impl Fn(&Operation) -> bool) -> Vec<&'static str> {
-    let rows = TABLE.iter().filter(|op| op.listed && accepts(op));
+    let rows = TABLE.iter().filter(|op| accepts(op));
     let mut names: Vec<_> = rows.flat_map(|op| op.names).copied().collect();
     names.sort_unstable();
     names

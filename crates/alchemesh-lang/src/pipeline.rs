@@ -994,8 +994,8 @@ fn is_bare_selector_kw(id: &str) -> bool {
 }
 
 fn is_builtin_name(name: &str) -> bool {
-    operations::is_listed(name)
-        || matches!(name, "def" | "assert" | "for" | "in" | "range")
+    operations::find(name).is_some()
+        || matches!(name, "def" | "assert" | "for" | "in")
         || is_reserved_constant(name)
 }
 

@@ -30,7 +30,7 @@ pub(crate) fn synonym(name: &str) -> Option<Synonym> {
         "donut" | "doughnut" => Rename("torus"),
         "difference" | "subtract" | "minus" => Rename("cut"),
         "intersection" => Rename("intersect"),
-        "fuse" | "join" | "merge" | "combine" => Rename("add"),
+        "fuse" | "join" | "combine" => Rename("add"),
         "translated" | "moved" => Rename("move"),
         "rotated" => Rename("rot"),
         "scaled" => Rename("scale"),
@@ -46,7 +46,6 @@ pub(crate) fn synonym(name: &str) -> Option<Synonym> {
         }
         "linear_extrude" | "polygon" | "polyline" => Hint("use extrude2d([(x,y),...], z0, z1)"),
         "rotate_extrude" => Hint("use revolve([(r,z),...])"),
-        "hull" => Hint("no hull op; use loft([(z,[(x,y),...]),...]) or revolve(...)"),
         "minkowski" => Hint("no minkowski op; use bevel(edges, w, segs=3) or shell(t)"),
         "workplane" => Hint("no workplanes: name = box(...) | cut(...)"),
         _ => return None,
