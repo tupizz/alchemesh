@@ -1,6 +1,6 @@
 # Alchemesh
 
-> A ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D polyhedral modeling engine built for AI agents — Unix CLI, WASM library, and minimal-schema MCP server. Single static binary, zero GPU required, strict watertight solid verification, ~16.9 ms cold-start eval + export.
+> A pure-Rust headless 3D polyhedral modeling engine built for AI agents — Unix CLI, WASM library, and minimal-schema MCP server. Single static binary, zero GPU required, strict watertight solid verification, ~16.9 ms cold-start eval + export.
 
 ## Repository Map
 
@@ -26,7 +26,7 @@
 ## Quick Commands
 
 ```bash
-# Build release binaries (~1.7–1.8 MB stripped native)
+# Build release binaries (stripped, native)
 cargo build --release
 
 # Print the concise language spec (~485 o200k tokens) or formal GBNF grammar
