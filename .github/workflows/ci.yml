@@ -51,6 +51,23 @@ jobs:
       - name: Check WASM size budget
         run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm
 
+  playground:
+    name: Playground
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check the types and run the unit tests
+        run: npm run typecheck -w apps/playground && npm test -w apps/playground
+      - name: Build the page
+        run: npm run build -w apps/playground
+      - name: Use the page in a real browser
+        working-directory: apps/playground
+        run: npx playwright install --with-deps --no-shell chromium && npm run test:e2e
+
   workflow-files:
     name: Workflow files
     runs-on: ubuntu-latest
