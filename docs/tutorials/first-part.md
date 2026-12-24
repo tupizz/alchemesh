@@ -4,7 +4,7 @@ In this tutorial you will create a strictly watertight mounting bracket from scr
 
 ## Prerequisites
 
-- Git and [Rust](https://rustup.rs), current stable.
+- Git and [rustup](https://rustup.rs), which installs the right version of Rust by itself.
 - A C linker, which Rust uses. A clean Linux may not have one: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
 - No GPU or Blender installation is required.
 
