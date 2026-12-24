@@ -10,47 +10,132 @@
 //! - A fix is shown only when re-evaluating the patched script on a copy of the scene gets
 //!   past the failing line. Otherwise the original error stays as it was (plus, at most, a
 //!   short hint).
+//! - A fix keeps the meaning of the line. Running is not enough: `rotate_z(90)` as `rotate(90)`
+//!   runs, and turns the part around X. When the meaning is in doubt there is no fix.
+
+use crate::operations;
+use crate::pipeline::{edit_distance, RENDER_SCENE_NAMES};
+use std::cmp::Ordering;
 
 /// What a known-but-foreign name maps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Synonym {
     /// Same meaning under an Alchemesh name; the rename is offered as the fix.
     Rename(&'static str),
+    /// The nearest operation, which does something else; it is named, and never written as a fix.
+    Near(&'static str),
     /// No direct equivalent; a short pointer to the Alchemesh way.
     Hint(&'static str),
 }
 
 /// Names agents bring from OpenSCAD, CadQuery, build123d and bpy that edit distance gets
-/// wrong (`cube` is closest to `tube`, `hole` to `move`).
+/// wrong (`cube` is closest to `tube`, `hole` to `move`). In lower case.
+const FOREIGN: &[(&[&str], Synonym)] = {
+    use Synonym::{Hint, Near, Rename};
+    &[
+        (&["cube", "cuboid", "block"], Rename("box")),
+        (&["ball"], Rename("sphere")),
+        (&["donut", "doughnut"], Rename("torus")),
+        (&["circle"], Rename("circle2d")),
+        (&["difference", "subtract", "minus"], Rename("cut")),
+        (&["intersection"], Rename("intersect")),
+        (&["fuse", "join", "combine"], Rename("add")),
+        (&["translated", "moved"], Rename("move")),
+        (&["rotated"], Rename("rot")),
+        (&["scaled"], Rename("scale")),
+        // mirror() keeps the original half too.
+        (&["mirrored"], Near("mirror")),
+        (&["fillet", "chamfer"], Rename("bevel")),
+        (&["hollow"], Rename("shell")),
+        // subsurf() rounds the shape, and subdividing only splits its faces.
+        (&["subdivide"], Near("subsurf")),
+        (&["colour"], Rename("color")),
+        (&["linear_pattern"], Rename("array")),
+        (
+            &["polar_pattern", "circular_pattern", "polar_array"],
+            Rename("radial"),
+        ),
+        (
+            &["clone", "copy", "duplicate"],
+            Hint("a second name is a copy: b = a | move(x, y, z)"),
+        ),
+        (
+            &["hole", "cbore_hole", "csk_hole", "cborehole", "cskhole"],
+            Hint("no hole op: | cut(cyl(r, h)) with h taller than the part"),
+        ),
+        (
+            &["linear_extrude", "polygon", "polyline"],
+            Hint("use extrude2d([(x,y),...], z0, z1)"),
+        ),
+        (&["rotate_extrude"], Hint("use revolve([(r,z),...])")),
+        (
+            &["minkowski"],
+            Hint("no minkowski op; use bevel(edges, w, segs=3) or shell(t)"),
+        ),
+        (
+            &["workplane"],
+            Hint("no workplanes: name = box(...) | cut(...)"),
+        ),
+    ]
+};
+
 pub(crate) fn synonym(name: &str) -> Option<Synonym> {
-    use Synonym::{Hint, Rename};
-    let s = match name.to_ascii_lowercase().as_str() {
-        "cube" | "cuboid" | "block" => Rename("box"),
-        "ball" => Rename("sphere"),
-        "donut" | "doughnut" => Rename("torus"),
-        "difference" | "subtract" | "minus" => Rename("cut"),
-        "intersection" => Rename("intersect"),
-        "fuse" | "join" | "combine" => Rename("add"),
-        "translated" | "moved" => Rename("move"),
-        "rotated" => Rename("rot"),
-        "scaled" => Rename("scale"),
-        "mirrored" => Rename("mirror"),
-        "fillet" | "chamfer" => Rename("bevel"),
-        "hollow" => Rename("shell"),
-        "subdivide" => Rename("subsurf"),
-        "colour" => Rename("color"),
-        "linear_pattern" => Rename("array"),
-        "polar_pattern" | "circular_pattern" | "polar_array" => Rename("radial"),
-        "hole" | "cbore_hole" | "csk_hole" | "cboreHole" | "cskHole" => {
-            Hint("no hole op: | cut(cyl(r, h)) with h taller than the part")
-        }
-        "linear_extrude" | "polygon" | "polyline" => Hint("use extrude2d([(x,y),...], z0, z1)"),
-        "rotate_extrude" => Hint("use revolve([(r,z),...])"),
-        "minkowski" => Hint("no minkowski op; use bevel(edges, w, segs=3) or shell(t)"),
-        "workplane" => Hint("no workplanes: name = box(...) | cut(...)"),
-        _ => return None,
+    let name = name.to_ascii_lowercase();
+    let row = FOREIGN
+        .iter()
+        .find(|(names, _)| names.contains(&name.as_str()))?;
+    Some(row.1)
+}
+
+/// Whether one letter too many, missing, wrong or swapped turns `meant` into `written`. A digit is
+/// never a typo: `box2d` is not a `box`.
+fn one_letter_off(written: &str, meant: &str) -> bool {
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+    digits(written) == digits(meant) && edit_distance(written, meant) == 1
+}
+
+/// Whether `written` can only be a typo of `meant`. One letter makes another word of a short name
+/// (`wall` and `ball`, `spin` and `sin`), so the kinds that do this most need a longer name.
+fn is_typo(written: &str, meant: &str) -> bool {
+    let letters = |s: &str| {
+        let mut letters: Vec<char> = s.chars().collect();
+        letters.sort_unstable();
+        letters
     };
-    Some(s)
+    let shortest = match written.len().cmp(&meant.len()) {
+        Ordering::Less => 3,
+        Ordering::Greater => 4,
+        Ordering::Equal if letters(written) == letters(meant) => 4,
+        Ordering::Equal => 6,
+    };
+    meant.len() >= shortest && one_letter_off(written, meant)
+}
+
+/// The name that was meant, ours or foreign, when one typo explains what was written and no other
+/// operation is as close.
+pub(crate) fn misspelled(written: &str) -> Option<&'static str> {
+    let written = written.to_ascii_lowercase();
+    // `| load()` is a function in the wrong place and `lamp` a word for light(), not typos of `lod`
+    // and `clamp`.
+    if operations::find(&written).is_some() || RENDER_SCENE_NAMES.contains(&written.as_str()) {
+        return None;
+    }
+    let runs = |name| match synonym(name) {
+        Some(Synonym::Rename(ours) | Synonym::Near(ours)) => operations::find(ours),
+        Some(Synonym::Hint(_)) => None,
+        None => operations::find(name),
+    };
+    let same = |a, b| matches!((runs(a), runs(b)), (Some(a), Some(b)) if std::ptr::eq(a, b));
+    let foreign = FOREIGN.iter().flat_map(|(names, _)| *names).copied();
+    let names = operations::call_names().into_iter().chain(foreign);
+    let close: Vec<_> = names
+        .filter(|name| one_letter_off(&written, name))
+        .collect();
+    let meant = *close.iter().find(|name| is_typo(&written, name))?;
+    close
+        .iter()
+        .all(|name| *name == meant || same(name, meant))
+        .then_some(meant)
 }
 
 const MAX_ROUNDS: usize = 4;
@@ -219,6 +304,11 @@ fn strip_accepted_list(err: &str) -> String {
 /// Pointers for constructs that have no one-line rewrite.
 fn line_hint(line: &str) -> Option<&'static str> {
     let t = line.trim();
+    if let Some((_, value)) = find_kwarg(t, "center").and_then(|i| t[i..].split_once('=')) {
+        if value.trim_start().to_ascii_lowercase().starts_with("false") {
+            return Some("box is centered on the origin; without center=false, add | move(w/2, d/2, h/2) for a corner there");
+        }
+    }
     if t.starts_with("for ") && t.ends_with(':') {
         return Some("no for-blocks: build a list [expr for i in range(n)] and add/cut it, or use array(n, step) / radial(n, r=)");
     }
@@ -241,11 +331,12 @@ fn line_hint(line: &str) -> Option<&'static str> {
 type Rewrite = (String, Option<&'static str>);
 
 fn rewrite(line: &str, err: &str) -> Option<Rewrite> {
-    let rules: [fn(&str, &str) -> Option<Rewrite>; 10] = [
+    let rules: [fn(&str, &str) -> Option<Rewrite>; 11] = [
         drop_import_line,
         slash_comment,
         openscad_fn,
         method_chain,
+        diameter,
         unknown_kwarg,
         unknown_name,
         mesh_arithmetic,
@@ -344,53 +435,154 @@ fn is_method_dot(chars: &[char], i: usize) -> bool {
     chars[j].is_ascii_alphabetic() || chars[j] == '_'
 }
 
+/// The span of `key=value` in a call of `name`.
+fn find_argument(line: &str, name: &str, key: &str) -> Option<(usize, usize)> {
+    let mut from = 0;
+    while let Some((_, open, close)) = find_call(&line[from..], name) {
+        let (open, close) = (from + open + 1, from + close);
+        if let Some(i) = find_kwarg(&line[open..close], key) {
+            let start = open + i;
+            let argument = split_top_level(&line[start..close]).first()?.len();
+            return Some((start, start + argument));
+        }
+        from = open;
+    }
+    None
+}
+
+/// `cylinder(d=10, h=5)` → `cylinder(r=10/2, h=5)`, where the part has one radius.
+fn diameter(line: &str, err: &str) -> Option<Rewrite> {
+    let key = quoted_after(err, "unknown keyword argument '")?;
+    let name = quoted_call_name(err)?;
+    let one_radius = [
+        "cyl",
+        "cylinder",
+        "sphere",
+        "icosphere",
+        "capsule",
+        "circle2d",
+    ];
+    if !matches!(key.as_str(), "d" | "dia" | "diameter") || !one_radius.contains(&name.as_str()) {
+        return None;
+    }
+    let (start, end) = find_argument(line, &name, &key)?;
+    let value = line[start..end].split_once('=')?.1.trim();
+    let is_word = value.bytes().all(|b| is_ident_byte(b) || b == b'.');
+    let radius = if is_word {
+        format!("r={value}/2")
+    } else {
+        format!("r=({value})/2")
+    };
+    Some((format!("{}{radius}{}", &line[..start], &line[end..]), None))
+}
+
 /// `unknown keyword argument 'widht' — did you mean 'width'?` → rename the keyword.
 fn unknown_kwarg(line: &str, err: &str) -> Option<Rewrite> {
     let bad = quoted_after(err, "unknown keyword argument '")?;
-    let good = quoted_after(err, "did you mean '")?;
-    let i = find_kwarg(line, &bad)?;
+    let good = quoted_after(err, "did you mean '").filter(|good| is_typo(&bad, good))?;
+    let (i, _) = find_argument(line, &quoted_call_name(err)?, &bad)?;
     Some((
         format!("{}{}{}", &line[..i], good, &line[i + bad.len()..]),
         None,
     ))
 }
 
-/// Unknown function/op: use the semantic synonym or the edit-distance suggestion.
+/// Unknown function/op: a name from another tool, or one of ours with a typo.
 fn unknown_name(line: &str, err: &str) -> Option<Rewrite> {
-    let bad = quoted_after(err, "unknown function '")
-        .or_else(|| quoted_after(err, "unknown pipeline op '"))?;
+    let function = quoted_after(err, "unknown function '");
+    let is_function = function.is_some();
+    let bad = function.or_else(|| quoted_after(err, "unknown pipeline op '"))?;
     let lower = bad.to_ascii_lowercase();
-    if lower == "fillet" || lower == "chamfer" {
-        return fillet_to_bevel(line, &bad, lower == "fillet");
+    if let Some((op, axis)) = axis_in_name(&lower) {
+        return one_axis(line, &bad, op, axis);
     }
-    let good = match synonym(&bad) {
-        Some(Synonym::Rename(k)) => k.to_string(),
-        Some(Synonym::Hint(_)) => return None,
-        None => quoted_after(err, "did you mean '")?,
+    let name = match synonym(&lower) {
+        Some(_) => lower.as_str(),
+        None => misspelled(&lower)?,
     };
-    let note = matches!(lower.as_str(), "cube" | "cuboid" | "block")
+    if matches!(name, "fillet" | "chamfer") {
+        return fillet_to_bevel(line, &bad, name == "fillet", is_function);
+    }
+    let good = match synonym(name) {
+        Some(Synonym::Rename(ours)) => ours,
+        Some(Synonym::Near(_) | Synonym::Hint(_)) => return None,
+        None => name,
+    };
+    let note = matches!(name, "cube" | "cuboid" | "block")
         .then_some("box is centered on the origin; add | align(z, min, 0) to rest it on z=0");
-    Some((rename_calls(line, &bad, &good)?, note))
+    Some((rename_calls(line, &bad, good)?, note))
+}
+
+/// `rotate_z`, `rotateZ`, `rotz` and `zrot` → the operation, and which of x, y and z it names.
+fn axis_in_name(name: &str) -> Option<(&'static str, usize)> {
+    ["rot", "rotate", "move", "translate", "scale"]
+        .into_iter()
+        .find_map(|op| {
+            let rest = name.strip_prefix(op).or_else(|| name.strip_suffix(op))?;
+            let axis = ["x", "y", "z"]
+                .iter()
+                .position(|axis| *axis == rest.trim_matches('_'))?;
+            Some((op, axis))
+        })
+}
+
+/// `rotate_z(90)` → `rotate(0, 0, 90)`, and `scale_z(2)` → `scale(1, 1, 2)`.
+fn one_axis(line: &str, name: &str, op: &str, axis: usize) -> Option<Rewrite> {
+    let (start, open, close) = find_call(line, name)?;
+    // As a function, the part comes before the number.
+    let mut args = split_top_level(&line[open + 1..close]);
+    let value = args.pop()?.trim();
+    // three.js and bpy turn by radians, so `pi` in the argument says that this is not in degrees.
+    if args.len() > 1 || value.contains('=') || value.to_ascii_lowercase().contains("pi") {
+        return None;
+    }
+    let mut all = [if op == "scale" { "1" } else { "0" }; 3];
+    all[axis] = value;
+    args.extend(all);
+    let args: Vec<_> = args.iter().map(|arg| arg.trim()).collect();
+    Some((
+        format!(
+            "{}{op}({}){}",
+            &line[..start],
+            args.join(", "),
+            &line[close + 1..]
+        ),
+        None,
+    ))
 }
 
 /// `fillet(0.1)` → `bevel(all, 0.1, segs=3)`; `chamfer(0.1)` → `bevel(all, 0.1)`.
-fn fillet_to_bevel(line: &str, name: &str, round: bool) -> Option<Rewrite> {
+fn fillet_to_bevel(line: &str, name: &str, round: bool, is_function: bool) -> Option<Rewrite> {
     let (start, open, close) = find_call(line, name)?;
-    let args = split_top_level(&line[open + 1..close]);
-    let body = match args.as_slice() {
-        [w] if !w.contains('=') => {
-            if round {
-                format!("bevel(all, {}, segs=3)", w.trim())
-            } else {
-                format!("bevel(all, {})", w.trim())
-            }
-        }
-        _ => format!("bevel({})", &line[open + 1..close]),
-    };
+    let mut args: Vec<&str> = split_top_level(&line[open + 1..close])
+        .iter()
+        .map(|arg| arg.trim())
+        .collect();
+    let names: Vec<&str> = args
+        .iter()
+        .filter_map(|arg| Some(arg[..top_level_assign(arg)?].trim()))
+        .collect();
+    let has = |keys: &[&str]| names.iter().any(|name| keys.contains(name));
+    let part = usize::from(is_function);
+    let unnamed = (args.len() - names.len()).checked_sub(part)?;
+    let has_width = has(&["w", "width", "r", "radius"]);
+    let has_segs = unnamed > 2 || has(&["segs", "segments"]);
+    let every_edge = unnamed + usize::from(has_width) < 2 && !has(&["edges", "select"]);
+    if every_edge {
+        args.insert(part, "all");
+    }
+    if round && !has_segs {
+        args.push("segs=3");
+    }
     let note = "bevel(all, ...) touches every sharp edge; use vertical, top_rim, bottom_rim or outer_rim to limit it";
     Some((
-        format!("{}{}{}", &line[..start], body, &line[close + 1..]),
-        Some(note),
+        format!(
+            "{}bevel({}){}",
+            &line[..start],
+            args.join(", "),
+            &line[close + 1..]
+        ),
+        every_edge.then_some(note),
     ))
 }
 
@@ -506,21 +698,35 @@ fn color_rgb(name: &str) -> Option<&'static str> {
     })
 }
 
-/// OpenSCAD `center=true` → drop it (primitives are already centered).
+/// `center=true` → drop it, because primitives are centered already. OpenSCAD `center=false` puts
+/// a round part on z=0, and a box with a corner on the origin, which has no short form here.
 fn bool_center_kwarg(line: &str, _err: &str) -> Option<Rewrite> {
-    let i = find_kwarg(line, "center")?;
-    let (start, end) = kwarg_span(line, i)?;
-    let value = line[i..end].split_once('=')?.1.trim().to_ascii_lowercase();
-    let note = match value.as_str() {
-        "true" => None,
-        "false" => {
-            Some("primitives are centered on the origin; add | align(z, min, 0) to rest one on z=0")
-        }
-        _ => return None,
-    };
     let mut out = line.to_string();
-    out.replace_range(start..end, "");
-    Some((out, note))
+    for key in ["center", "centered"] {
+        let Some(i) = find_kwarg(line, key) else {
+            continue;
+        };
+        let (start, end) = kwarg_span(line, i)?;
+        match line[i..end]
+            .split_once('=')?
+            .1
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "true" => out.replace_range(start..end, ""),
+            "false" if key == "center" => {
+                let round = ["cyl", "cylinder", "cone", "frustum"];
+                let (at, end) = round
+                    .iter()
+                    .find_map(|name| find_argument(line, name, key))?;
+                out.replace_range(at..end, "z0=0");
+            }
+            _ => return None,
+        }
+        return Some((out, None));
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------------------

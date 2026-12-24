@@ -728,7 +728,7 @@ fn seeded_rand(i: f64, seed: f64) -> f64 {
 }
 
 /// How many letters to add, remove, replace or swap with their neighbour to turn `a` into `b`.
-fn edit_distance(a: &str, b: &str) -> usize {
+pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     // Rows of the distance table: two letters of `a` back, one letter back and the current one.
@@ -771,7 +771,8 @@ fn check_allowed_kwargs(
     let suggestion = allowed
         .iter()
         .map(|&cand| (edit_distance(first, cand), cand))
-        .filter(|&(d, _)| d <= 2)
+        // With every letter replaced it is another word: `d` is not a spelling of `r`.
+        .filter(|&(d, _)| d <= 2 && d < first.len())
         .min_by_key(|&(d, _)| d)
         .map(|(_, cand)| format!(" — did you mean '{cand}'?"))
         .unwrap_or_default();
@@ -926,7 +927,7 @@ fn check_positional_slots(
 }
 
 /// Render commands can look like typos for unrelated functions such as `sin`.
-const RENDER_SCENE_NAMES: &[&str] = &[
+pub(crate) const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
 ];
 const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y,z)) or camera(eye=(x,y,z), target=(x,y,z)) on its own line; \
@@ -934,23 +935,30 @@ const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y
 
 /// " (did you mean 'x'?)" for the closest known name, plus the accepted names.
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
-    // Meaning beats spelling: `cube` is one edit from `tube`, but it means `box`.
-    match crate::repair::synonym(name) {
-        Some(crate::repair::Synonym::Rename(k)) => return format!(" (did you mean '{k}'?); accepted: {}", known.join(", ")),
-        Some(crate::repair::Synonym::Hint(h)) => return format!(" ({h})"),
-        None => {}
-    }
+    use crate::repair::{misspelled, synonym, Synonym};
+    let accepted = known.join(", ");
     let lower = name.to_lowercase();
-    let suggestion = if RENDER_SCENE_NAMES.contains(&lower.as_str()) {
-        RENDER_SCENE_HINT.to_string()
-    } else {
-        let best = known.iter().map(|k| (edit_distance(&lower, k), *k)).min();
-        match best {
-            Some((d, k)) if d <= 2.max(name.len() / 3) => format!(" (did you mean '{k}'?)"),
-            _ => String::new(),
-        }
+    if RENDER_SCENE_NAMES.contains(&lower.as_str()) {
+        return format!("{RENDER_SCENE_HINT}; accepted: {accepted}");
+    }
+    // Meaning beats spelling: `cube` is one edit from `tube`, but it means `box`.
+    let meant = if synonym(name).is_some() { None } else { misspelled(name) };
+    // A step cannot be `cone`, nor `ball`, however close the spelling is.
+    let meant = meant.filter(|meant| match synonym(meant) {
+        Some(Synonym::Rename(ours) | Synonym::Near(ours)) => known.contains(&ours),
+        Some(Synonym::Hint(_)) => true,
+        None => known.contains(meant),
+    });
+    let suggestion: Option<&str> = match synonym(meant.unwrap_or(name)) {
+        Some(Synonym::Rename(ours) | Synonym::Near(ours)) => Some(ours),
+        Some(Synonym::Hint(hint)) => return format!(" ({hint})"),
+        None => meant.or_else(|| {
+            let (distance, best) = known.iter().map(|k| (edit_distance(&lower, k), *k)).min()?;
+            (distance <= 2.max(name.len() / 3)).then_some(best)
+        }),
     };
-    format!("{suggestion}; accepted: {}", known.join(", "))
+    let suggestion = suggestion.map(|ours| format!(" (did you mean '{ours}'?)")).unwrap_or_default();
+    format!("{suggestion}; accepted: {accepted}")
 }
 
 /// Append a compact 1-line usage signature when a progressive-topic op fails so agents can self-correct without an extra `inspect(topic=...)` turn.
