@@ -1,0 +1,25 @@
+# What can go wrong
+
+Written before the code. Each line names the test that covers it.
+
+| Failure | What the person must see | Test |
+| --- | --- | --- |
+| The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
+| A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
+| A bracket or a quote sits inside a comment or a string | The statement still ends where it ends | `unit/statements` |
+| The tool input is not valid, or does not match its schema | Claude gets the error back and tries again. The scene stays | `e2e/errors` |
+| The script has an error | The line is marked, the message is shown, the last good scene stays | `e2e/editor` |
+| The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
+| The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
+| The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
+| The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
+| A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
+| A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
+| The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
+| The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |
+| A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
+| A GLB node is an instance, a group, a light or a camera | Copies are drawn where they belong and the rest is skipped | `unit/glb` |
+
+The Claude API is simulated in these tests.
+A local HTTPS server stands in for `api.anthropic.com` and sends the event stream in pieces, with delays.
+The browser, the page, its security policy, the worker and the engine are the real ones.
