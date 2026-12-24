@@ -46,6 +46,7 @@ const JSON_INTERFACES = {
 const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
 const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
 
+const TWO_PARTS = "lid_7 = box(1, 1, 1)\nbase_7 = box(2, 2, 2)";
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
@@ -96,6 +97,14 @@ const REQUESTS = {
   "a missing file is refused by its name": {
     request: { code: 'm = load("nothing.obj")' },
     expect: { refusal: "nothing.obj" },
+  },
+  "an export of one part says how many it left out": {
+    request: { code: TWO_PARTS, out: "a.stl" },
+    expect: { volumes: { lid_7: 1, base_7: 8 }, leftOut: 1 },
+  },
+  "a scene has every part": {
+    request: { code: TWO_PARTS, out: "a.glb", scene: true },
+    expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["lid_7", "base_7"] },
   },
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },

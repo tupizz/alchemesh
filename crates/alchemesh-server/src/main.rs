@@ -10,7 +10,7 @@
 //!   POST /v1/eval                             -> Evaluate Alchemesh-Pipe with optional base64 `assets` and `unit` (default m)
 //!   POST /v1/process                          -> Direct asset processor (import -> scale/center_z0/decimate -> export; optional `unit`)
 
-use alchemesh_app::{arguments, export_bytes, Selection};
+use alchemesh_app::{arguments, export_bytes, omitted_parts, Selection};
 use alchemesh_core::{Format, MeshInvariants, Unit};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
@@ -336,7 +336,11 @@ fn handle_eval(body: &[u8]) -> Result<HttpResponse, HttpResponse> {
         }
         _ => export_bytes(&mut scene, &format, what, &preview),
     };
-    Ok(file_response(bytes.map_err(bad_request)?, &format, &geometry, t0))
+    let mut resp = file_response(bytes.map_err(bad_request)?, &format, &geometry, t0);
+    // Only how many: a script chooses the names, and a header is no place for them.
+    let left_out = if what == Selection::Part(None) { omitted_parts(&scene).map_or(0, |o| o.count) } else { 0 };
+    resp.headers.push(("X-Alchemesh-Omitted-Parts".into(), left_out.to_string()));
+    Ok(resp)
 }
 
 /// The options of `POST /v1/process`.

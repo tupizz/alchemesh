@@ -109,6 +109,7 @@ Both `POST` endpoints refuse an option with another name or type with `400 Bad R
 - `X-Alchemesh-NonManifold`: integer count of non-manifold edges.
 - `X-Alchemesh-Verts`: integer vertex count.
 - `X-Alchemesh-Faces`: integer face count.
+- `X-Alchemesh-Omitted-Parts`: `/v1/eval` only. How many parts of the script are not in the file, because the request had neither `part` nor `scene`.
 
 ### Hardcoded limits and error status codes
 
