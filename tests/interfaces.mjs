@@ -52,6 +52,15 @@ const ONE_BY_ONE = ["glb", "gltf", "svg", "pdf", "dxf"].map((format) => [
   { request: { code: TWO_PARTS, out: `a.${format}` }, expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["base_7"], leftOut: 1 } },
 ]);
 
+/** Well written up to the part that is never calculated, and what the refusal says. */
+const HIDDEN_MISTAKES = [
+  ["v = 1 if true else 1 2", "line 2: unexpected number '2'"],
+  ["xs = [x if x > 0 else for x in [1]]", "line 2: unknown identifier 'for'"],
+  ["v = 1 if true else max(1,, 2)", "line 2: unexpected ','"],
+  ["a = 1 or (2, 3]", "line 2: '(' is closed by ']'"],
+  ["a = 1 or [2)", "line 2: '[' is closed by ')'"],
+];
+
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
@@ -68,6 +77,10 @@ const REQUESTS = {
     request: { code: "p = bxo(1, 2, 3)", out: "a.stl" },
     expect: { refusal: "did you mean 'box'" },
   },
+  ...Object.fromEntries(HIDDEN_MISTAKES.map(([code, refusal]) => [
+    `a mistake in a part that is not calculated is refused: ${code.split("\n").at(-1)}`,
+    { request: { code: `p = box(1, 1, 1)\n${code}`, out: "a.stl" }, expect: { refusal } },
+  ])),
   "strict refuses an open surface": {
     request: { code: OPEN_SHEET, out: "a.stl" },
     expect: { refusal: "invariant violation on 'p'" },
@@ -199,6 +212,15 @@ const CALLS = {
     input: toolCall("eval", { code: "p = box(1, 1, 1)", out: ["a.stl", "b.xyz"] }),
     out: /export 'b.xyz' failed after eval succeeded .*supported: .glb/,
     absent: "a.stl",
+  },
+  "a script with a mistake of writing changes nothing, and undo goes back one good script": {
+    input: [
+      toolCall("eval", { code: "base = box(1, 1, 1)" }),
+      toolCall("eval", { code: "other = box(2, 2, 2)" }),
+      toolCall("eval", { code: "base = box(9, 9, 9)\nv = 1 if true else 1 2" }),
+      toolCall("tx", { action: "undo" }),
+    ].join("\n"),
+    out: /ERR: line 2: unexpected number '2'[^]*OK undo\\nOK \[[\d.]+ms\] parts=1\\n- base: [^]* vol=1\.000 /,
   },
   "export writes all its files or none": {
     input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.xyz"] })}`,

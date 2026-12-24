@@ -15,7 +15,9 @@
 
 use crate::operations;
 use crate::pipeline::{edit_distance, RENDER_SCENE_NAMES};
+use crate::syntax;
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 /// What a known-but-foreign name maps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,8 +149,9 @@ const MAX_VERIFY_EVALS: usize = 12;
 /// Annotate a failed Pipe eval error with verified fixes (or a hint when none verifies).
 /// `try_eval` evaluates a patched script on a scratch copy of the pre-eval scene.
 ///
-/// After fixing the failing line, repair continues down the script (up to
-/// `MAX_FIXED_LINES` lines) so one round trip covers several foreign lines.
+/// Nothing is calculated until every line can be read, so the mistakes of writing are fixed first,
+/// and only by reading. Then the search goes down the script again and calculates (up to
+/// `MAX_FIXED_LINES` lines in all), so one round trip covers several foreign lines.
 pub(crate) fn annotate(
     src: &str,
     err: String,
@@ -165,93 +168,122 @@ pub(crate) fn annotate(
         }
         try_eval(patched)
     };
-    let mut lines: Vec<String> = src
-        .split('\n')
-        .map(|l| l.trim_end_matches('\r').to_string())
-        .collect();
-    let mut fixes: Vec<(usize, String)> = Vec::new();
-    let mut notes: Vec<&'static str> = Vec::new();
-    let mut hint = None;
-    let mut remaining: Option<String> = None;
-    let mut cur_err = err.clone();
-    while fixes.len() < MAX_FIXED_LINES {
-        let Some(n) = error_line(&cur_err) else { break };
-        if fixes.last().is_some_and(|(m, _)| *m >= n) {
-            break;
-        }
-        let Some(orig) = lines.get(n.wrapping_sub(1)).cloned() else {
-            break;
-        };
-        match find_fix(&lines, n, &orig, &cur_err, &mut try_eval) {
-            Some((fixed, line_notes, next_err)) => {
-                for note in line_notes {
-                    if !notes.contains(&note) {
-                        notes.push(note);
-                    }
-                }
-                lines[n - 1] = fixed.clone();
-                fixes.push((n, fixed));
-                match next_err {
-                    Some(e) => {
-                        remaining = Some(e.clone());
-                        cur_err = e;
-                    }
-                    None => {
-                        remaining = None;
-                        break;
-                    }
-                }
-            }
-            None => {
-                if fixes.is_empty() {
-                    hint = line_hint(&orig);
-                }
-                break;
-            }
-        }
-    }
-    if fixes.is_empty() {
+    let mut repair = Repair {
+        lines: src.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect(),
+        fixed: BTreeSet::new(),
+        notes: Vec::new(),
+    };
+    let hint = error_line(&err).and_then(|n| line_hint(repair.lines.get(n.wrapping_sub(1))?));
+
+    let left = if syntax::read(src).is_ok() {
+        repair.fix_down(err.clone(), &mut try_eval)
+    } else {
+        repair.fix_writing_first(err.clone(), &mut try_eval)
+    };
+    if repair.fixed.is_empty() {
         return match hint {
             Some(h) if !err.contains(h) => format!("{err}; hint: {h}"),
             _ => err,
         };
     }
     let mut out = strip_accepted_list(&err);
-    for note in notes {
+    for note in repair.notes {
         out.push_str("; note: ");
         out.push_str(note);
     }
-    let single = fixes.len() == 1;
-    for (n, fixed) in fixes {
+    let single = repair.fixed.len() == 1;
+    for n in repair.fixed {
+        let fixed = repair.lines[n - 1].trim();
         let label = if single {
             "fix".to_string()
         } else {
             format!("fix line {n}")
         };
-        if fixed.trim().is_empty() {
+        if fixed.is_empty() {
             out.push_str(&format!("; {label}: delete line {n} (not Alchemesh-Pipe)"));
         } else {
-            out.push_str(&format!("; {label}: {}", fixed.trim()));
+            out.push_str(&format!("; {label}: {fixed}"));
         }
     }
     // The fixed script still fails further down: show that error now to save a round trip.
-    if let Some(next) = remaining {
+    if let Some(next) = left {
         out.push_str("; next: ");
         out.push_str(&strip_accepted_list(&next));
     }
     out
 }
 
-/// Rewrite line `n` until the patched script gets past it. Returns the fixed line, any
-/// notes, and the next error further down the script (if the patched script still fails).
+/// A script on its way to one that runs.
+struct Repair {
+    lines: Vec<String>,
+    /// The numbers of the lines that changed.
+    fixed: BTreeSet<usize>,
+    notes: Vec<&'static str>,
+}
+
+impl Repair {
+    /// Fixes the mistakes of writing, which only takes reading, and then what fails when the script
+    /// runs. Keeps the fixes of the lines that ran, and returns the error that is left.
+    fn fix_writing_first(
+        &mut self,
+        err: String,
+        try_eval: &mut impl FnMut(&str) -> Result<(), String>,
+    ) -> Option<String> {
+        let mut read = |patched: &str| syntax::read(patched).map(|_| ());
+        let unread = self.fix_down(err, &mut read);
+        // The lines above the one that has no fix can still show whether theirs run.
+        let mut above = unread.clone();
+        while let Some(n) = above.as_deref().and_then(error_line) {
+            self.lines.truncate(n.min(self.lines.len()).saturating_sub(1));
+            above = read(&self.lines.join("\n")).err();
+        }
+        self.fixed.retain(|n| *n <= self.lines.len());
+        if self.fixed.is_empty() {
+            return unread;
+        }
+        let Err(first) = try_eval(&self.lines.join("\n")) else {
+            return unread;
+        };
+        let left = self.fix_down(first, try_eval);
+        let reached = left.as_deref().map_or(usize::MAX, |e| error_line(e).unwrap_or(0));
+        self.fixed.retain(|n| *n < reached);
+        left.or(unread)
+    }
+
+    /// Fixes the line of `err`, and then the lines below that fail, until `check` accepts the script
+    /// or a line has no fix. Returns the error that is left.
+    fn fix_down(&mut self, mut err: String, check: &mut impl FnMut(&str) -> Result<(), String>) -> Option<String> {
+        let mut last = 0;
+        while self.fixed.len() < MAX_FIXED_LINES {
+            let Some(n) = error_line(&err).filter(|n| (last + 1..=self.lines.len()).contains(n)) else {
+                break;
+            };
+            let Some((fixed, notes, next_err)) = find_fix(&self.lines, n, &err, check) else {
+                break;
+            };
+            for note in notes {
+                if !self.notes.contains(&note) {
+                    self.notes.push(note);
+                }
+            }
+            self.lines[n - 1] = fixed;
+            self.fixed.insert(n);
+            err = next_err?;
+            last = n;
+        }
+        Some(err)
+    }
+}
+
+/// Rewrite line `n` until `check` gets past it. Returns the fixed line, any notes, and the next
+/// error further down the script (if the patched script still fails).
 fn find_fix(
     lines: &[String],
     n: usize,
-    orig: &str,
     err: &str,
-    try_eval: &mut impl FnMut(&str) -> Result<(), String>,
+    check: &mut impl FnMut(&str) -> Result<(), String>,
 ) -> Option<(String, Vec<&'static str>, Option<String>)> {
-    let mut cur = orig.to_string();
+    let mut cur = lines[n - 1].clone();
     let mut cur_err = err.to_string();
     let mut notes: Vec<&'static str> = Vec::new();
     for _ in 0..MAX_ROUNDS {
@@ -271,7 +303,7 @@ fn find_fix(
             .enumerate()
             .map(|(i, l)| if i + 1 == n { cur.as_str() } else { l.as_str() })
             .collect();
-        match try_eval(&patched.join("\n")) {
+        match check(&patched.join("\n")) {
             Ok(()) => return Some((cur, notes, None)),
             Err(e) => match error_line(&e) {
                 Some(m) if m > n => return Some((cur, notes, Some(e))),
