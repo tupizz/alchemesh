@@ -1,4 +1,4 @@
-//! A bracket that never closes is an error with a line number, also where the evaluator skips the
+//! A bracket that never closes, or closes with the other kind, is an error with a line number, also where the evaluator skips the
 //! code around it, and no arrangement of tokens takes the program down.
 
 use alchemesh_core::Scene;
@@ -16,7 +16,6 @@ fn an_open_bracket_in_skipped_code_is_reported_on_its_own_line() {
         ("a = 0 and [1", 1, "'['"),
         ("a = 1 if true else (2", 1, "'('"),
         ("a = 1 or not (2", 1, "'('"),
-        ("a = 0 and (1, [2)", 1, "'('"),
         ("a = (p, n) -> max(p, 2", 1, "'('"),
         ("a = p -> [p, 2", 1, "'['"),
         ("b = 2\na = 1 or max(2, 3\nc = box(1, 1, 1)\n", 2, "'('"),
@@ -24,6 +23,24 @@ fn an_open_bracket_in_skipped_code_is_reported_on_its_own_line() {
         let err = eval(src).expect_err(src);
         assert!(err.starts_with(&format!("line {line}: ")), "{src:?}: {err}");
         assert!(err.contains(bracket), "{src:?}: {err}");
+    }
+}
+
+#[test]
+fn a_bracket_closed_by_the_other_kind_in_skipped_code_is_reported() {
+    for (src, line, open, close) in [
+        ("a = 1 or (2, 3]", 1, "'('", "']'"),
+        ("a = 1 or [2)", 1, "'['", "')'"),
+        ("a = 0 and (1, [2)", 1, "'['", "')'"),
+        ("a = 0 and max(1, [2, 3)", 1, "'['", "')'"),
+        ("a = 1 if true else (2]", 1, "'('", "']'"),
+        ("a = (1 or [2)", 1, "'['", "')'"),
+        ("a = p -> [p, 2)", 1, "'['", "')'"),
+        ("b = 2\na = 1 or max(2,\n  3]\n", 3, "'('", "']'"),
+    ] {
+        let err = eval(src).expect_err(src);
+        assert!(err.starts_with(&format!("line {line}: ")), "{src:?}: {err}");
+        assert!(err.contains(open) && err.contains(close), "{src:?}: {err}");
     }
 }
 
