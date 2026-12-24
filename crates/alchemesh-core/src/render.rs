@@ -3711,45 +3711,85 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
     let tx = |x: f64| ox + x * scale;
     let ty = |y: f64| page_h - (oy + y * scale);
 
-    let parse_attr = |tag: &str, name: &str| -> Option<String> {
-        let needle = format!("{name}=\"");
-        let start = tag.find(&needle)? + needle.len();
-        let rest = &tag[start..];
-        let end = rest.find('"')?;
-        Some(rest[..end].to_string())
+    let own_attr = |tag: &str, name: &str| -> Option<String> {
+        let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
+        Some(rest.split_once('"')?.0.to_string())
     };
-    let parse_f = |tag: &str, name: &str| -> Option<f64> {
-        parse_attr(tag, name)?.trim().parse::<f64>().ok()
-    };
-    let parse_rgb = |hex: &str| -> (f64, f64, f64) {
-        let s = hex.trim().trim_start_matches('#');
-        if s.len() == 6 {
-            let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(20) as f64 / 255.0;
-            let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(25) as f64 / 255.0;
-            let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(35) as f64 / 255.0;
-            (r, g, b)
-        } else {
-            (0.08, 0.12, 0.18)
-        }
-    };
-    let pdf_escape = |s: &str| -> String {
-        s.replace("&amp;", "&")
-            .replace("&lt;", "<")
+    let parse_f = |tag: &str, name: &str| -> Option<f64> { own_attr(tag, name)?.parse().ok() };
+    let pdf_text = |s: &str| -> String {
+        s.replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
+            .replace("&amp;", "&")
             .replace('\\', "\\\\")
             .replace('(', "\\(")
             .replace(')', "\\)")
     };
 
     let mut stream = String::with_capacity(svg.len());
+    // Paper is white, so the light background of the SVG, a <rect> without a place, stays out.
     stream.push_str("1 1 1 rg 0 0 842 595 re f\n");
+    // The groups around the current shape. A shape takes from them what it does not say.
+    let mut groups: Vec<&str> = Vec::new();
     let mut pos = 0usize;
     while let Some(lt) = svg[pos..].find('<') {
         let abs_lt = pos + lt;
         let Some(gt) = svg[abs_lt..].find('>') else { break };
         let tag = &svg[abs_lt..=abs_lt + gt];
         pos = abs_lt + gt + 1;
+        if tag.starts_with("<g ") {
+            groups.push(tag);
+            continue;
+        }
+        if tag == "</g>" {
+            groups.pop();
+            continue;
+        }
+
+        let attr = |name: &str| {
+            own_attr(tag, name).or_else(|| groups.iter().rev().find_map(|group| own_attr(group, name)))
+        };
+        let number = |name: &str| attr(name).and_then(|v| v.parse::<f64>().ok());
+        // A color as three numbers, lighter when it is not opaque.
+        let paint = |name: &str| -> Option<String> {
+            let hex = u32::from_str_radix(attr(name)?.strip_prefix('#')?, 16).ok()?;
+            let opacity = number(&format!("{name}-opacity")).unwrap_or(1.0);
+            let [r, g, b] = [16, 8, 0].map(|shift| {
+                1.0 - opacity * (1.0 - f64::from(hex >> shift & 0xff) / 255.0)
+            });
+            Some(format!("{r:.3} {g:.3} {b:.3}"))
+        };
+        let width = number("stroke-width").unwrap_or(1.0);
+        let pen = paint("stroke").map(|color| {
+            let dashes: Vec<String> = attr("stroke-dasharray")
+                .iter()
+                .flat_map(|list| list.split(','))
+                .filter_map(|dash| Some(format!("{:.2}", dash.parse::<f64>().ok()? * scale)))
+                .collect();
+            format!("[{}] 0 d {color} RG {:.2} w", dashes.join(" "), width * scale)
+        });
+        let mut stroke = |points: &[(f64, f64)]| {
+            let Some(pen) = &pen else { return };
+            stream.push_str(pen);
+            for (i, &(x, y)) in points.iter().enumerate() {
+                stream.push_str(&format!(" {:.2} {:.2} {}", tx(x), ty(y), if i == 0 { "m" } else { "l" }));
+            }
+            stream.push_str(" S\n");
+            // The `arr` marker: 6 line widths long, on the end and turned away from the line.
+            let ends = [("marker-start", points.first(), points.get(1)), ("marker-end", points.last(), points.iter().nth_back(1))];
+            for (name, end, next) in ends {
+                let (Some(_), Some(&(x, y)), Some(&(nx, ny))) = (attr(name), end, next) else { continue };
+                let length = (x - nx).hypot(y - ny).max(1e-9);
+                let (dx, dy) = ((x - nx) / length * width, (y - ny) / length * width);
+                let corner = |along: f64, across: f64| {
+                    format!("{:.2} {:.2}", tx(x + along * dx - across * dy), ty(y + along * dy + across * dx))
+                };
+                stream.push_str(&format!(
+                    "0.145 0.388 0.922 rg {} m {} l {} l f\n",
+                    corner(3.0, 0.0), corner(-3.0, 2.4), corner(-3.0, -2.4)
+                ));
+            }
+        };
 
         if tag.starts_with("<line ") {
             if let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
@@ -3758,23 +3798,7 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                 parse_f(tag, "x2"),
                 parse_f(tag, "y2"),
             ) {
-                let sw = parse_f(tag, "stroke-width").unwrap_or(1.0) * scale;
-                let (r, g, b) = parse_attr(tag, "stroke")
-                    .as_deref()
-                    .map_or((0.1, 0.1, 0.1), parse_rgb);
-                let dashed = tag.contains("stroke-dasharray=");
-                if dashed {
-                    stream.push_str("[3 2] 0 d ");
-                } else {
-                    stream.push_str("[] 0 d ");
-                }
-                stream.push_str(&format!(
-                    "{r:.3} {g:.3} {b:.3} RG {sw:.2} w {:.2} {:.2} m {:.2} {:.2} l S\n",
-                    tx(x1),
-                    ty(y1),
-                    tx(x2),
-                    ty(y2)
-                ));
+                stroke(&[(x1, y1), (x2, y2)]);
             }
         } else if tag.starts_with("<rect ") {
             if let (Some(x), Some(y), Some(w), Some(h)) = (
@@ -3783,52 +3807,18 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                 parse_f(tag, "width"),
                 parse_f(tag, "height"),
             ) {
-                let sw = parse_f(tag, "stroke-width").unwrap_or(1.0) * scale;
-                let rx = tx(x);
-                let ry = ty(y + h);
-                let rw = w * scale;
-                let rh = h * scale;
-                if let Some(fill) = parse_attr(tag, "fill") {
-                    if fill != "none" {
-                        let (r, g, b) = parse_rgb(&fill);
-                        stream.push_str(&format!(
-                            "{r:.3} {g:.3} {b:.3} rg {rx:.2} {ry:.2} {rw:.2} {rh:.2} re f\n"
-                        ));
-                    }
-                }
-                if let Some(stroke) = parse_attr(tag, "stroke") {
-                    if stroke != "none" {
-                        let (r, g, b) = parse_rgb(&stroke);
-                        stream.push_str(&format!(
-                            "[] 0 d {r:.3} {g:.3} {b:.3} RG {sw:.2} w {rx:.2} {ry:.2} {rw:.2} {rh:.2} re S\n"
-                        ));
-                    }
-                }
+                stroke(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)]);
             }
         } else if tag.starts_with("<polyline ") {
-            if let Some(pts_str) = parse_attr(tag, "points") {
-                let pts: Vec<(f64, f64)> = pts_str
+            if let Some(points) = own_attr(tag, "points") {
+                let points: Vec<(f64, f64)> = points
                     .split_whitespace()
                     .filter_map(|pair| {
                         let (a, b) = pair.split_once(',')?;
                         Some((a.parse::<f64>().ok()?, b.parse::<f64>().ok()?))
                     })
                     .collect();
-                if pts.len() >= 2 {
-                    let sw = parse_f(tag, "stroke-width").unwrap_or(1.0) * scale;
-                    let (r, g, b) = parse_attr(tag, "stroke")
-                        .as_deref()
-                        .map_or((0.15, 0.39, 0.92), parse_rgb);
-                    stream.push_str(&format!(
-                        "[] 0 d {r:.3} {g:.3} {b:.3} RG {sw:.2} w {:.2} {:.2} m",
-                        tx(pts[0].0),
-                        ty(pts[0].1)
-                    ));
-                    for &(px, py) in &pts[1..] {
-                        stream.push_str(&format!(" {:.2} {:.2} l", tx(px), ty(py)));
-                    }
-                    stream.push_str(" S\n");
-                }
+                stroke(&points);
             }
         } else if tag.starts_with("<circle ") {
             if let (Some(cx), Some(cy), Some(rad)) = (
@@ -3836,39 +3826,25 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                 parse_f(tag, "cy"),
                 parse_f(tag, "r"),
             ) {
-                let sw = parse_f(tag, "stroke-width").unwrap_or(0.9) * scale;
-                let (r, g, b) = parse_attr(tag, "stroke")
-                    .as_deref()
-                    .map_or((0.15, 0.39, 0.92), parse_rgb);
-                let segs = 36usize;
-                let dash = if tag.contains("stroke-dasharray=") {
-                    "[4 2] 0 d "
-                } else {
-                    "[] 0 d "
-                };
-                stream.push_str(&format!("{dash}{r:.3} {g:.3} {b:.3} RG {sw:.2} w"));
-                for i in 0..=segs {
-                    let a = 2.0 * std::f64::consts::PI * (i as f64) / (segs as f64);
-                    let px = tx(cx + rad * a.cos());
-                    let py = ty(cy + rad * a.sin());
-                    let op = if i == 0 { "m" } else { "l" };
-                    stream.push_str(&format!(" {px:.2} {py:.2} {op}"));
-                }
-                stream.push_str(" S\n");
+                let ring: Vec<(f64, f64)> = (0..=36)
+                    .map(|i| (f64::from(i) * 10.0).to_radians().sin_cos())
+                    .map(|(sin, cos)| (cx + rad * cos, cy + rad * sin))
+                    .collect();
+                stroke(&ring);
             }
         } else if tag.starts_with("<text ") {
             if let (Some(x), Some(y)) = (parse_f(tag, "x"), parse_f(tag, "y")) {
                 if let Some(end_rel) = svg[pos..].find("</text>") {
-                    let body = pdf_escape(svg[pos..pos + end_rel].trim());
+                    let body = svg[pos..pos + end_rel].trim();
                     pos += end_rel + 7;
                     if !body.is_empty() {
-                        let fs = (parse_f(tag, "font-size").unwrap_or(11.0) * scale).clamp(5.0, 24.0);
-                        let (r, g, b) = parse_attr(tag, "fill")
-                            .as_deref()
-                            .map_or((0.1, 0.1, 0.15), parse_rgb);
-                        let anchor_shift = match parse_attr(tag, "text-anchor").as_deref() {
-                            Some("middle") => -(body.len() as f64) * fs * 0.27,
-                            Some("end") => -(body.len() as f64) * fs * 0.54,
+                        let body = pdf_text(body);
+                        let fs = (number("font-size").unwrap_or(11.0) * scale).clamp(5.0, 24.0);
+                        let color = paint("fill").unwrap_or_else(|| "0 0 0".into());
+                        let letters = body.chars().filter(|&c| c != '\\').count() as f64;
+                        let anchor_shift = match own_attr(tag, "text-anchor").as_deref() {
+                            Some("middle") => -letters * fs * 0.27,
+                            Some("end") => -letters * fs * 0.54,
                             _ => 0.0,
                         };
                         let place = if tag.contains("rotate(-90 ") {
@@ -3876,16 +3852,16 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                         } else {
                             format!("{:.2} {:.2} Td", tx(x) + anchor_shift, ty(y))
                         };
-                        stream.push_str(&format!(
-                            "BT {r:.3} {g:.3} {b:.3} rg /F1 {fs:.2} Tf {place} ({body}) Tj ET\n"
-                        ));
+                        stream.push_str(&format!("BT {color} rg /F1 {fs:.2} Tf {place} ({body}) Tj ET\n"));
                     }
                 }
             }
         }
     }
 
-    let stream_bytes = stream.as_bytes();
+    // In WinAnsiEncoding the code of a letter up to U+00FF is its number, `Ø` and `×` included.
+    // Helvetica has no sign for the others.
+    let stream_bytes: Vec<u8> = stream.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect();
     let mut pdf = Vec::with_capacity(stream_bytes.len() + 1024);
     pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
     let mut offsets = [0usize; 6];
@@ -3900,11 +3876,11 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
     );
     offsets[4] = pdf.len();
     pdf.extend_from_slice(
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
     );
     offsets[5] = pdf.len();
     pdf.extend_from_slice(format!("5 0 obj\n<< /Length {} >>\nstream\n", stream_bytes.len()).as_bytes());
-    pdf.extend_from_slice(stream_bytes);
+    pdf.extend_from_slice(&stream_bytes);
     pdf.extend_from_slice(b"endstream\nendobj\n");
 
     let xref_pos = pdf.len();
