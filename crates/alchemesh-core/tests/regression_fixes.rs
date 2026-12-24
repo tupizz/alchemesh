@@ -1019,6 +1019,46 @@ fn summary_reports_non_finite_vertices() {
     assert!(line.contains("WT=BAD") && line.contains(" NaN=1 "), "{line}");
 }
 
+/// The three reports that write a length with three decimals: 0.4 mm in a scene in metres is not `0.000`.
+#[test]
+fn a_report_shows_the_real_size_of_a_small_part() {
+    use alchemesh_core::features::extract_features;
+    use alchemesh_core::render::render_blueprint_svg_string;
+    use alchemesh_core::spatial::section_z;
+    use alchemesh_core::units::Unit;
+    // 4 x 3 x 0.4 mm, centred at the origin.
+    let sheet = make_box(0.004, 0.003, 0.0004, 1);
+
+    let facts = extract_features(&sheet).summary("sheet", Unit::Meter);
+    let section = section_z(&sheet, 0.0001).summary("sheet");
+    let drawing = render_blueprint_svg_string(&sheet, "sheet").expect("a drawing");
+
+    assert!(facts.contains("size=[0.004,0.003,4.00e-4] center=[0.000,0.000,0.000]"), "{facts}");
+    assert!(facts.contains("+z @ z=2.00e-4 area=1.20e-5"), "{facts}");
+    // 4 x 3 mm is 12 mm2, and its outline is 14 mm.
+    assert_eq!(section, "section(sheet, z=1.00e-4): loops=1 area=1.20e-5 perim=0.0140 xy=[-0.002,-0.0015]..[0.002,0.0015] size=[0.004,0.003]");
+    assert!(drawing.contains("SIZE: 0.004 x 0.003 x 4.00e-4 m"), "title block of the drawing");
+    assert_eq!(drawing.matches(">4.00e-4 m</text>").count(), 2, "height in the front and in the right view");
+}
+
+/// A part of everyday size reads the same three decimals as always.
+#[test]
+fn a_report_of_a_part_of_everyday_size_keeps_its_text() {
+    use alchemesh_core::features::extract_features;
+    use alchemesh_core::render::render_blueprint_svg_string;
+    use alchemesh_core::spatial::section_z;
+    use alchemesh_core::units::Unit;
+    let block = make_box(12.3456, 4.0, 0.5, 1);
+
+    let facts = extract_features(&block).summary("block", Unit::Meter);
+    let section = section_z(&block, 0.0).summary("block");
+    let drawing = render_blueprint_svg_string(&block, "block").expect("a drawing");
+
+    assert!(facts.contains("size=[12.346,4.000,0.500] center=[0.000,0.000,0.000]"), "{facts}");
+    assert_eq!(section, "section(block, z=0.000): loops=1 area=49.3824 perim=32.6912 xy=[-6.173,-2.000]..[6.173,2.000] size=[12.346,4.000]");
+    assert!(drawing.contains("SIZE: 12.346 x 4.000 x 0.500 m"), "title block of the drawing");
+}
+
 #[test]
 fn summary_shows_the_real_size_of_a_small_part() {
     let summary = |x, y, z| {
