@@ -1,0 +1,290 @@
+/**
+ * Writes what a hand does in the editor into the script. The text stays the only source of truth,
+ * so every change is a change of the text, as small as a person would make it.
+ */
+import type { Vec3 } from "../engine/types.ts";
+import { statements } from "./statements.ts";
+
+export type Axis = 0 | 1 | 2;
+
+/** A number in the script that shapes a part. */
+export interface Field {
+  step: string;
+  label: string;
+  value: number;
+  from: number;
+  to: number;
+}
+
+export type Change =
+  | { kind: "number"; field: Field; value: number }
+  /** sRGB from 0 to 1, as scripts write it. */
+  | { kind: "color"; color: Vec3 }
+  | { kind: "move"; by: Vec3 }
+  | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
+  | { kind: "scale"; by: Vec3; around: Vec3 };
+
+interface Range {
+  from: number;
+  to: number;
+}
+interface Argument extends Range {
+  name: string | null;
+  text: string;
+}
+/** One stage of `shape | step | step`. */
+interface Step extends Range {
+  name: string | null;
+  args: Argument[];
+}
+
+const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const AXES = ["x", "y", "z"];
+const PAINT = new Set(["mat", "material", "color"]);
+
+/** The new script, or `null` when no statement makes the part. */
+export function edit(script: string, part: string, change: Change): string | null {
+  if (change.kind === "number") return splice(script, change.field, write(change.value));
+  const steps = stepsOf(script, part);
+  if (!steps) return null;
+  if (change.kind === "color") return paint(script, steps, change.color);
+  return transform(script, steps, change);
+}
+
+/** The numbers that a person can change to shape the part, in the order of the text. */
+export function fields(script: string, part: string, known: Map<string, string[]>): Field[] {
+  const variables = new Map<string, Range>();
+  for (const { name, from, to } of statements(script)) {
+    const value = { from: skipSpace(script, script.indexOf("=", from) + 1), to };
+    if (name && NUMBER.test(script.slice(value.from, to))) variables.set(name, value);
+  }
+  const found: Field[] = [];
+  const add = (step: string, label: string, { from, to }: Range) => {
+    const text = script.slice(from, to);
+    const variable = variables.get(text);
+    if (variable) add(step, text, variable);
+    else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to });
+  };
+  for (const { name, args } of stepsOf(script, part) ?? []) {
+    if (!name || PAINT.has(name)) continue;
+    args.forEach((argument, i) => {
+      const label = argument.name ?? known.get(name)?.[i] ?? "";
+      const items = tuple(script, argument);
+      if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
+      else add(name, label, argument);
+    });
+  }
+  return found;
+}
+
+/** The parameter names of each operation, from the reference that the engine prints. */
+export function signatures(reference: string): Map<string, string[]> {
+  const known = new Map<string, string[]>();
+  for (const [, name, list] of reference.matchAll(/\b([a-z]\w*)\(((?:[^()]|\([^()]*\))*)\)/g)) {
+    const names = split(list, { from: 0, to: list.length }, ",").map(({ from, to }) => list.slice(from, to).replace(/[=[].*$/s, ""));
+    if (!known.has(name) && names.every((one) => /^[A-Za-z_]\w*$/.test(one))) known.set(name, names);
+  }
+  return known;
+}
+
+// Reading
+
+function stepsOf(script: string, part: string): Step[] | null {
+  const statement = statements(script).findLast(({ name }) => name === part);
+  if (!statement || script.startsWith("def", statement.from)) return null;
+  const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
+  return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
+}
+
+function call(script: string, { from, to }: Range): Pick<Step, "name" | "args"> {
+  const [head, name] = /^([A-Za-z_]\w*)\s*\(/.exec(script.slice(from, to)) ?? [];
+  if (!head) return { name: null, args: [] };
+  const inside = { from: from + head.length, to: to - 1 };
+  // `f(a) + g(b)` starts and ends like a call but is not one.
+  if (script[to - 1] !== ")" || closing(script, inside.from, to) !== to - 1) return { name: null, args: [] };
+  const args = split(script, inside, ",").map((range): Argument => {
+    const [prefix, key] = /^([A-Za-z_]\w*)\s*=(?!=)\s*/.exec(script.slice(range.from, range.to)) ?? [""];
+    const start = range.from + prefix.length;
+    return { name: key ?? null, from: start, to: range.to, text: script.slice(start, range.to) };
+  });
+  return { name, args };
+}
+
+function tuple(script: string, { from, to }: Range): Range[] | null {
+  if (script[from] !== "(" || closing(script, from + 1, to) !== to - 1) return null;
+  const items = split(script, { from: from + 1, to: to - 1 }, ",");
+  return items.length > 1 ? items : null;
+}
+
+/**
+ * Calls `visit` for each character that is outside brackets and comments. A bracket counts, a
+ * string counts as one character, and `depth` is -1 at the bracket that closes the range.
+ */
+function walk(script: string, { from, to }: Range, visit: (at: number, char: string, depth: number) => boolean | void): void {
+  let depth = 0;
+  for (let i = from; i < to; i++) {
+    const c = script[i];
+    if (c === "#") {
+      while (i + 1 < to && script[i + 1] !== "\n") i++;
+      continue;
+    }
+    if (c === '"' || c === "'") while (++i < to && script[i] !== c);
+    if (")]}".includes(c)) depth--;
+    if (depth <= 0 && visit(i, c, depth)) return;
+    if ("([{".includes(c)) depth++;
+  }
+}
+
+/** The pieces between separators, without the spaces and comments around them. */
+function split(script: string, range: Range, separator: string): Range[] {
+  const pieces: Range[] = [];
+  let { from } = range;
+  let to = from;
+  const close = () => {
+    const start = skipSpace(script, from);
+    if (start < to) pieces.push({ from: start, to });
+  };
+  walk(script, range, (at, c) => {
+    if (c === separator) {
+      close();
+      from = to = at + 1;
+    } else if (!/\s/.test(c)) to = at + 1;
+  });
+  close();
+  return pieces;
+}
+
+function closing(script: string, from: number, to: number): number {
+  let found = -1;
+  walk(script, { from, to }, (at, _, depth) => {
+    if (depth === 0) return false;
+    found = at;
+    return true;
+  });
+  return found;
+}
+
+function skipSpace(script: string, from: number): number {
+  return from + (/^(?:\s|#[^\n]*(?:\n|$))*/.exec(script.slice(from))?.[0].length ?? 0);
+}
+
+// Writing
+
+const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
+
+/** Short, and without the noise of floating point. */
+function write(value: number): string {
+  const rounded = Number(value.toPrecision(6));
+  if (Math.abs(rounded) < 1e-9) return "0";
+  const text = String(rounded);
+  return text.includes("e") ? rounded.toFixed(10).replace(/\.?0+$/, "") : text;
+}
+const list = (values: number[]) => values.map(write).join(", ");
+
+function paint(script: string, steps: Step[], color: Vec3): string {
+  const whole = steps.filter(({ name, args }) => name && PAINT.has(name) && !args.some((argument) => argument.name === "faces" || argument.name === "tag"));
+  const last = whole.at(-1);
+  if (!last) return insert(script, steps, steps.length, `color(${list(color)})`);
+  if (last.name === "color") {
+    const values = last.args.filter(({ name }) => name === null || name === "color");
+    if (values.length === 1) return splice(script, values[0], `(${list(color)})`);
+    return splice(script, { from: values[0].from, to: values[Math.min(2, values.length - 1)].to }, list(color));
+  }
+  const old = last.args.find(({ name }) => name === "color") ?? last.args.filter(({ name }) => name === null)[1];
+  if (old) return splice(script, old, `(${list(color)})`);
+  return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}color=(${list(color)})`);
+}
+
+/** Puts a step before `steps[index]`, on a line of its own if the others have theirs. */
+function insert(script: string, steps: Step[], index: number, text: string): string {
+  const before = steps[index - 1];
+  let base = script;
+  let at = before.to;
+  if (index === 1 && /\b(?:if|else|for)\b/.test(outside(script, before))) {
+    base = `${script.slice(0, before.from)}(${script.slice(before.from, before.to)})${script.slice(before.to)}`;
+    at += 2;
+  }
+  const pipe = steps[1] && script.lastIndexOf("|", steps[1].from);
+  const line = pipe ? /\n[ \t]*$/.exec(script.slice(steps[0].to, pipe))?.[0] : script.slice(before.from, before.to).includes("\n") ? "\n  " : null;
+  if (!line) return `${base.slice(0, at)} | ${text}${base.slice(at)}`;
+  at += /^[ \t]*#[^\n]*/.exec(base.slice(at))?.[0].length ?? 0;
+  return `${base.slice(0, at)}${line}| ${text}${base.slice(at)}`;
+}
+
+function outside(script: string, range: Range): string {
+  let text = "";
+  walk(script, range, (_, c) => {
+    text += c;
+  });
+  return text;
+}
+
+type Transform = Exclude<Change, { kind: "number" | "color" }>;
+
+const numbers = (step: Step | undefined, name: string): Vec3 | null =>
+  step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))
+    ? (step.args.map(({ text }) => Number(text)) as Vec3)
+    : null;
+
+/**
+ * The engine turns and scales around the origin of the world. Around another point, that is the
+ * same turn followed by a move. The last such pair in the script takes the new one in, so ten
+ * gestures leave two steps and not twenty.
+ */
+function transform(script: string, steps: Step[], change: Transform): string {
+  let end = steps.length;
+  while (end > 1 && PAINT.has(steps[end - 1].name ?? "")) end--;
+  const last = steps[end - 1];
+
+  if (change.kind === "move") {
+    if (last.name === "move" && last.args.length === 3 && last.args.every(({ name }) => name === null)) {
+      return last.args.reduceRight((text, argument, i) => (change.by[i] ? splice(text, argument, plus(argument.text, change.by[i])) : text), script);
+    }
+    return insert(script, steps, end, `move(${list(change.by)})`);
+  }
+
+  const name = change.kind === "rotate" ? "rot" : "scale";
+  const now: Vec3 = change.kind === "scale" ? change.by : ([0, 1, 2].map((axis) => (axis === change.axis ? change.degrees : 0)) as Vec3);
+  const moved = numbers(last, "move");
+  const { around } = change;
+  const offset = apply(change, around.map((c, i) => (moved?.[i] ?? 0) - c) as Vec3).map((value, i) => value + around[i]) as Vec3;
+
+  const earlier = steps[end - (moved ? 2 : 1)];
+  const before = numbers(earlier, name);
+  const joins = before && (change.kind === "scale" || before.every((value, axis) => axis === change.axis || value === 0));
+  const total = joins ? (before.map((value, i) => (change.kind === "scale" ? value * now[i] : value + now[i])) as Vec3) : now;
+
+  const still = offset.every((value) => Math.abs(value) < 1e-9 * Math.max(1, ...around.map(Math.abs)));
+  let text = script;
+  if (moved) text = still ? remove(text, steps, end - 1) : splice(text, last, `move(${list(offset)})`);
+  else if (!still) text = insert(text, steps, end, `move(${list(offset)})`);
+  if (joins) return splice(text, earlier, `${name}(${list(total)})`);
+  return insert(text, steps, moved ? end - 1 : end, `${name}(${list(total)})`);
+}
+
+function apply(change: Exclude<Transform, { kind: "move" }>, point: Vec3): Vec3 {
+  if (change.kind === "scale") return point.map((value, i) => value * change.by[i]) as Vec3;
+  const angle = (change.degrees * Math.PI) / 180;
+  const [a, b] = [(change.axis + 1) % 3, (change.axis + 2) % 3];
+  const turned = [...point] as Vec3;
+  turned[a] = point[a] * Math.cos(angle) - point[b] * Math.sin(angle);
+  turned[b] = point[a] * Math.sin(angle) + point[b] * Math.cos(angle);
+  return turned;
+}
+
+function remove(script: string, steps: Step[], index: number): string {
+  return splice(script, { from: steps[index - 1].to, to: steps[index].to }, "");
+}
+
+/** `reach + 20` and 5 make `reach + 25`. */
+function plus(text: string, by: number): string {
+  if (NUMBER.test(text)) return write(Number(text) + by);
+  if (/\b(?:if|else|and|or|not)\b|[<>=]/.test(outside(text, { from: 0, to: text.length }))) return `(${text}) ${sign(by)}`;
+  const [, head, operator, number] = /^(.*[\w)\]])\s*([+-])\s*(\d+\.?\d*|\.\d+)$/s.exec(text) ?? [];
+  if (!head || closes(head)) return `${text} ${sign(by)}`;
+  const total = Number(`${operator}${number}`) + by;
+  return Math.abs(total) < 1e-9 ? head : `${head} ${sign(total)}`;
+}
+const sign = (value: number) => (value < 0 ? `- ${write(-value)}` : `+ ${write(value)}`);
+/** True when a bracket that opens in the text does not close in it. */
+const closes = (text: string) => text.split(/[([]/).length !== text.split(/[)\]]/).length;

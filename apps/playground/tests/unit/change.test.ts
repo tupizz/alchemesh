@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
+import type { Vec3 } from "../../src/engine/types.ts";
+import { type Change, edit, fields, signatures } from "../../src/language/change.ts";
+
+const engine = await loadAlchemesh();
+const known = signatures(engine.spec());
+const session = new Session(engine as never);
+
+/** The corners of a part, measured by the engine. */
+function corners(script: string, name: string): [Vec3, Vec3] {
+  const scene = new Session(engine as never).run(script);
+  assert.ok(scene.ok, "message" in scene ? `${scene.message}\n${script}` : "");
+  const part = scene.parts.find((one) => one.name === name)!;
+  const { positions } = scene.geometries.find(({ id }) => id === part.geometry)!;
+  const [m] = part.matrices;
+  const [min, max]: [Vec3, Vec3] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+  for (let i = 0; i < positions.length; i += 3) {
+    for (const k of [0, 1, 2] as const) {
+      const value = m[k] * positions[i] + m[k + 4] * positions[i + 1] + m[k + 8] * positions[i + 2] + m[k + 12];
+      min[k] = Math.min(min[k], value);
+      max[k] = Math.max(max[k], value);
+    }
+  }
+  return [min, max];
+}
+const near = (actual: Vec3[], expected: number[][]) =>
+  actual.forEach((corner, i) => corner.forEach((value, k) => assert.ok(Math.abs(value - expected[i][k]) < 1e-3, `${JSON.stringify(actual)} is not ${JSON.stringify(expected)}`)));
+
+const change = (script: string, part: string, ...changes: Change[]) => changes.reduce((text, one) => edit(text, part, one)!, script);
+
+test("a move is a new step, written the way the statement is written", () => {
+  assert.equal(change("a = box(2, 2, 2)\nb = 1\n", "a", { kind: "move", by: [5, 0, 0] }), "a = box(2, 2, 2) | move(5, 0, 0)\nb = 1\n");
+  assert.equal(
+    change('a = box(2, 2, 2)\n    | bevel(all, 0.2)  # soft\n    | mat("oak", color=(1, 0, 0))\n', "a", { kind: "move", by: [5, 0, 0] }),
+    'a = box(2, 2, 2)\n    | bevel(all, 0.2)  # soft\n    | move(5, 0, 0)\n    | mat("oak", color=(1, 0, 0))\n',
+  );
+});
+
+test("moves add up in the step that is there", () => {
+  const moved = change("a = box(2, 2, 2) | move(1, 2, 3)", "a", { kind: "move", by: [0.5, 0, 0] }, { kind: "move", by: [0, -2, 0] });
+  assert.equal(moved, "a = box(2, 2, 2) | move(1.5, 0, 3)");
+});
+
+test("a move keeps the variables of the person", () => {
+  const script = "tall = 10\na = box(2, 2, 2) | move(tall, tall*2 - 5, 1 if tall > 5 else 2)";
+  const moved = change(script, "a", { kind: "move", by: [3, 1, 1] });
+  assert.equal(moved, "tall = 10\na = box(2, 2, 2) | move(tall + 3, tall*2 - 4, (1 if tall > 5 else 2) + 1)");
+  near(corners(moved, "a"), [[12, 15, 1], [14, 17, 3]]);
+});
+
+test("a turn is around the part, not around the world", () => {
+  const script = "a = box(2, 6, 2) | move(10, 0, 0)";
+  const turned = change(script, "a", { kind: "rotate", axis: 2, degrees: 90, around: [10, 0, 0] });
+  near(corners(turned, "a"), [[7, -1, -1], [13, 1, 1]]);
+  assert.equal(turned, "a = box(2, 6, 2) | rot(0, 0, 90) | move(10, 0, 0)");
+});
+
+test("two turns around one axis are one step", () => {
+  const turn = (degrees: number): Change => ({ kind: "rotate", axis: 2, degrees, around: [10, 4, 0] });
+  const turned = change("a = box(2, 6, 2) | move(10, 4, 0)", "a", turn(30), turn(60));
+  assert.equal(turned, "a = box(2, 6, 2) | rot(0, 0, 90) | move(10, 4, 0)");
+});
+
+test("turns around different axes, moves and scales land where the hand put them", () => {
+  const result = change(
+    "a = box(2, 6, 4) | move(10, 0, 0)",
+    "a",
+    { kind: "rotate", axis: 2, degrees: 90, around: [10, 0, 0] },
+    { kind: "rotate", axis: 0, degrees: 90, around: [10, 0, 0] },
+    { kind: "move", by: [0, 0, 5] },
+    { kind: "scale", by: [2, 1, 1], around: [10, 0, 5] },
+  );
+  near(corners(result, "a"), [[4, -2, 4], [16, 2, 6]]);
+});
+
+test("a part that is placed by an expression can still turn", () => {
+  const script = "far = 10\na = box(2, 6, 2) | move(far, 0, 0)";
+  const turned = change(script, "a", { kind: "rotate", axis: 2, degrees: 90, around: [10, 0, 0] });
+  assert.match(turned, /move\(far, 0, 0\)/);
+  near(corners(turned, "a"), [[7, -1, -1], [13, 1, 1]]);
+});
+
+test("a choice between two shapes moves as a whole", () => {
+  const script = "wide = 0\na = box(9, 9, 9) if wide > 1 else box(2, 2, 2)";
+  near(corners(change(script, "a", { kind: "move", by: [5, 0, 0] }), "a"), [[4, -1, -1], [6, 1, 1]]);
+});
+
+test("a colour replaces the one that is there, and keeps the rest of the material", () => {
+  const paint: Change = { kind: "color", color: [0.1, 0.2, 0.3] };
+  assert.equal(change('a = box(1, 1, 1) | mat("oak", color=(1, 0, 0), roughness=0.5)', "a", paint), 'a = box(1, 1, 1) | mat("oak", color=(0.1, 0.2, 0.3), roughness=0.5)');
+  assert.equal(change('a = box(1, 1, 1) | mat("oak", roughness=0.5)', "a", paint), 'a = box(1, 1, 1) | mat("oak", roughness=0.5, color=(0.1, 0.2, 0.3))');
+  assert.equal(change("a = box(1, 1, 1) | color(1, 0, 0)", "a", paint), "a = box(1, 1, 1) | color(0.1, 0.2, 0.3)");
+  assert.equal(change("a = box(1, 1, 1)", "a", paint), "a = box(1, 1, 1) | color(0.1, 0.2, 0.3)");
+});
+
+test("a colour does not repaint only the faces that have their own", () => {
+  const script = 'a = box(1, 1, 1) | mat("oak", color=(1, 0, 0)) | mat("top", color=(0, 1, 0), faces=top)';
+  assert.match(change(script, "a", { kind: "color", color: [0.1, 0.2, 0.3] }), /mat\("oak", color=\(0\.1, 0\.2, 0\.3\)\) \| mat\("top", color=\(0, 1, 0\)/);
+});
+
+test("the numbers of a part have the names of the language", () => {
+  const script = 'r = 12\nheight = 40\na = cyl(r, height, z0=2, at=(1, height*2, -3), segs=48) # 7\n  | bevel(top_rim, 1.5)\n  | mat("x9", color=(1, 0, 0), roughness=0.3)\n';
+  assert.deepEqual(
+    fields(script, "a", known).map(({ step, label, value }) => [step, label, value]),
+    [
+      ["cyl", "r", 12],
+      ["cyl", "height", 40],
+      ["cyl", "z0", 2],
+      ["cyl", "at x", 1],
+      ["cyl", "at z", -3],
+      ["cyl", "segs", 48],
+      ["bevel", "w", 1.5],
+    ],
+  );
+});
+
+test("a number changes where it is written, also when that is a variable", () => {
+  const script = "height = 40 # tall\na = box(5, 6, height)\n";
+  const [sx, , height] = fields(script, "a", known);
+  assert.equal(edit(script, "a", { kind: "number", field: sx, value: 7.5 }), "height = 40 # tall\na = box(7.5, 6, height)\n");
+  assert.equal(edit(script, "a", { kind: "number", field: height, value: 0.1 + 0.2 }), "height = 0.3 # tall\na = box(5, 6, height)\n");
+});
+
+test("the last statement that makes a part is the one that changes", () => {
+  assert.equal(change("a = box(1, 1, 1)\na = a | move(1, 0, 0)\n", "a", { kind: "move", by: [1, 0, 0] }), "a = box(1, 1, 1)\na = a | move(2, 0, 0)\n");
+});
+
+test("a part that no statement names cannot be changed", () => {
+  assert.equal(edit("peg = box(1, 1, 1)", "peg copies", { kind: "move", by: [1, 0, 0] }), null);
+  assert.deepEqual(fields("peg = box(1, 1, 1)", "peg copies", known), []);
+});
+
+test("every change to the first scene still runs", async () => {
+  const { FIRST_SCRIPT } = await import("../../src/demo/scenes.ts");
+  for (const part of ["foot", "switch", "stem", "shade", "bulb"]) {
+    const [min, max] = corners(FIRST_SCRIPT, part);
+    const around = min.map((low, i) => (low + max[i]) / 2) as Vec3;
+    const moved = change(FIRST_SCRIPT, part, { kind: "rotate", axis: 0, degrees: 180, around }, { kind: "move", by: [10, 20, 30] });
+    near(corners(moved, part), [min.map((low, i) => low + [10, 20, 30][i]), max.map((high, i) => high + [10, 20, 30][i])]);
+  }
+  assert.ok(session.run(FIRST_SCRIPT).ok);
+});
