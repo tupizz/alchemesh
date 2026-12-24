@@ -4,11 +4,12 @@
 //! - X3D (`.x3d`) XML import & export
 
 use super::{
-    ensure_outward_winding_if_closed, exact_position_key, fmt_coord, mat4_apply, mat4_det3,
+    ensure_outward_winding_if_closed, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
     scale_parts, scan_xml_events, unit_from_meters, xml_escape, XmlEvent, MAX_IMPORT_BYTES, MAX_IMPORT_FACES,
     MAX_IMPORT_VERTS,
 };
+use super::weld::VertexWeld;
 use crate::codecs::read_zip_entries;
 use crate::curves::triangulate_face_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
@@ -901,7 +902,7 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                 });
             }
         }
-        let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+        let mut weld = VertexWeld::default();
         let imported_tag = [crate::mesh::Tag::from("imported")];
         for f in &geo.faces {
             let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
@@ -917,9 +918,7 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                 } else {
                     wp
                 };
-                let vi = *weld
-                    .entry(exact_position_key(zp))
-                    .or_insert_with(|| mesh.add_vert(zp));
+                let vi = weld.vertex(&mut mesh, zp);
                 if ring.last() != Some(&vi) {
                     ring.push(vi);
                 }
@@ -1237,7 +1236,7 @@ pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                     ..Default::default()
                                 });
                             }
-                            let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+                            let mut weld = VertexWeld::default();
                             let imported_tag = [crate::mesh::Tag::from("imported")];
                             for [i0, i1, i2] in raw_tris.drain(..) {
                                 let (Some(&p0), Some(&p1), Some(&p2)) =
@@ -1245,15 +1244,9 @@ pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                 else {
                                     return Err("AMF triangle vertex index out of bounds".into());
                                 };
-                                let a = *weld
-                                    .entry(exact_position_key(p0))
-                                    .or_insert_with(|| mesh.add_vert(p0));
-                                let b = *weld
-                                    .entry(exact_position_key(p1))
-                                    .or_insert_with(|| mesh.add_vert(p1));
-                                let c = *weld
-                                    .entry(exact_position_key(p2))
-                                    .or_insert_with(|| mesh.add_vert(p2));
+                                let a = weld.vertex(&mut mesh, p0);
+                                let b = weld.vertex(&mut mesh, p1);
+                                let c = weld.vertex(&mut mesh, p2);
                                 if a != b && b != c && c != a {
                                     mesh.add_face_with_tags(
                                         SmallVec::from_slice(&[a, b, c]),
@@ -1553,7 +1546,7 @@ pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImport
                 ..Default::default()
             });
         }
-        let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+        let mut weld = VertexWeld::default();
         let imported_tag = [crate::mesh::Tag::from("imported")];
         for f in faces {
             if *total_faces >= MAX_IMPORT_FACES {
@@ -1570,9 +1563,7 @@ pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImport
                 } else {
                     wp
                 };
-                let vi = *weld
-                    .entry(exact_position_key(zp))
-                    .or_insert_with(|| mesh.add_vert(zp));
+                let vi = weld.vertex(&mut mesh, zp);
                 if ring.last() != Some(&vi) {
                     ring.push(vi);
                 }

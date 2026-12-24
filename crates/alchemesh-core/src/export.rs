@@ -1,6 +1,7 @@
 //! Pure-Rust exporters, and the optional Blender CLI bridge. `formats/table.rs` lists the formats.
 
 use crate::analytic::ortho_ref_dir;
+use crate::fasthash::FastMap;
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, TangentMode, Texture};
@@ -315,7 +316,6 @@ fn build_glb_topology_extras(
     scale: f64,
 ) -> (Option<serde_json::Value>, Vec<Option<serde_json::Value>>) {
     use crate::analytic::AnalyticSurface;
-    use std::collections::HashMap;
 
     let conv_pt = |p: Vec3| -> [f64; 3] {
         let sp = p * scale;
@@ -334,7 +334,7 @@ fn build_glb_topology_extras(
         }
     };
 
-    let mut surf_remap: HashMap<u32, i32> = HashMap::new();
+    let mut surf_remap: FastMap<u32, i32> = FastMap::default();
     let mut surf_json: Vec<serde_json::Value> = Vec::new();
     for p in prims {
         for sr in p.tri_surfaces.iter().flatten() {
@@ -1590,7 +1590,7 @@ pub(crate) fn write_grouped_scene_glb(
             (dedup.prototypes, dedup.instances)
         } else {
             let mut protos: Vec<&std::sync::Arc<PolyMesh>> = Vec::new();
-            let mut ptr_map: HashMap<usize, usize> = HashMap::new();
+            let mut ptr_map: FastMap<usize, usize> = FastMap::default();
             let mut insts: Vec<DedupInstance<'_>> = Vec::with_capacity(nodes.len());
             for n in nodes {
                 if n.mesh.faces.is_empty() || n.mesh.verts.is_empty() {
@@ -2202,7 +2202,7 @@ fn write_obj_mesh_records(
         .iter()
         .any(|f| !f.uvs.is_empty() && f.uvs.len() == f.verts.len());
 
-    let mut vt_map: std::collections::HashMap<[i64; 2], usize> = std::collections::HashMap::new();
+    let mut vt_map: FastMap<(i64, i64), usize> = FastMap::default();
     let mut vt_list: Vec<[f32; 2]> = Vec::new();
     let mut face_vt_idx: Vec<Vec<usize>> = Vec::new();
     if has_uvs {
@@ -2220,10 +2220,10 @@ fn write_obj_mesh_records(
                 } else {
                     [0.0, 0.0]
                 };
-                let key = [
+                let key = (
                     (f64::from(uv[0]) * 1e6).round() as i64,
                     (f64::from(uv[1]) * 1e6).round() as i64,
-                ];
+                );
                 let idx = *vt_map.entry(key).or_insert_with(|| {
                     let id = vt_list.len();
                     vt_list.push(uv);
@@ -2241,7 +2241,7 @@ fn write_obj_mesh_records(
     *vt_offset += vt_list.len();
 
     let (corner_nrms, corner_offs) = mesh.compute_corner_normals_flat();
-    let mut vn_map: std::collections::HashMap<[i64; 3], usize> = std::collections::HashMap::new();
+    let mut vn_map: FastMap<(i64, i64, i64), usize> = FastMap::default();
     let mut vn_list: Vec<[f64; 3]> = Vec::new();
     let mut face_vn_idx: Vec<Vec<usize>> = Vec::with_capacity(mesh.faces.len());
     for (fi, f) in mesh.faces.iter().enumerate() {
@@ -2258,11 +2258,11 @@ fn write_obj_mesh_records(
                 Vec3::Z
             };
             let (nx, ny, nz) = if yup { (n.x, n.z, -n.y) } else { (n.x, n.y, n.z) };
-            let key = [
+            let key = (
                 (nx * 1e5).round() as i64,
                 (ny * 1e5).round() as i64,
                 (nz * 1e5).round() as i64,
-            ];
+            );
             let idx = *vn_map.entry(key).or_insert_with(|| {
                 let id = vn_list.len();
                 vn_list.push([nx, ny, nz]);
@@ -2701,7 +2701,7 @@ fn extract_shell_submesh(mesh: &PolyMesh, face_indices: &[usize]) -> PolyMesh {
     sub.weighted_normals = mesh.weighted_normals;
     let has_spans = !mesh.smooth_spans().is_empty();
     let mut sub_spans: Vec<crate::mesh::SmoothSpan> = Vec::new();
-    let mut vmap = std::collections::HashMap::new();
+    let mut vmap: FastMap<usize, usize> = FastMap::default();
     for &fi in face_indices {
         let f = &mesh.faces[fi];
         let mut nf = f.clone();

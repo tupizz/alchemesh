@@ -7,9 +7,11 @@
 
 use crate::sorting::SharedSort as _;
 use super::{
-    ensure_outward_winding_if_closed, exact_position_key, representative_color, MAX_IMPORT_BYTES,
+    ensure_outward_winding_if_closed, representative_color, MAX_IMPORT_BYTES,
     MAX_IMPORT_FACES,
 };
+use super::weld::VertexWeld;
+use crate::fasthash::FastSet;
 use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -142,10 +144,10 @@ pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
         if vox_list.is_empty() {
             continue;
         }
-        let occupied: HashSet<(i32, i32, i32)> =
+        let occupied: FastSet<(i32, i32, i32)> =
             vox_list.iter().map(|&(x, y, z, _)| (x, y, z)).collect();
         let mut mesh = PolyMesh::new();
-        let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+        let mut weld = VertexWeld::default();
 
         // 6 face directions: (dx, dy, dz) + 4 CCW outward corners on unit cube [0,1]^3.
         const FACES: [([i32; 3], [[f64; 3]; 4]); 6] = [
@@ -228,9 +230,7 @@ pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                         f64::from(y) + c[1],
                         f64::from(z) + c[2],
                     );
-                    let vi = *weld
-                        .entry(exact_position_key(p))
-                        .or_insert_with(|| mesh.add_vert(p));
+                    let vi = weld.vertex(&mut mesh, p);
                     ring.push(vi);
                 }
                 let fi = mesh.add_face_with_tags(ring, 0, None, &imported_tag);

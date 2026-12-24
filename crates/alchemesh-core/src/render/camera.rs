@@ -1,7 +1,7 @@
 use super::{OrthoCam, PolyMesh, Vec3};
+use crate::fasthash::FastMap;
 use alchemesh_raster::EyeDepth;
 use serde::Deserialize;
-use std::collections::HashMap;
 
 /// One frame of a camera path, in Alchemesh's right-handed Z-up scene coordinates.
 #[derive(Debug, Deserialize)]
@@ -121,7 +121,7 @@ impl Frame {
         out.verts = mesh.verts.clone();
         let has_spans = !mesh.smooth_spans().is_empty();
         let mut clipped_spans: Vec<crate::mesh::SmoothSpan> = Vec::new();
-        let mut intersections = HashMap::new();
+        let mut intersections: FastMap<(usize, usize), usize> = FastMap::default();
         for (i, face) in mesh.faces.iter().enumerate() {
             let faces_before = out.faces.len();
             if face

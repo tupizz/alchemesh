@@ -10,6 +10,7 @@ mod off;
 pub(crate) mod table;
 mod usd;
 mod vox;
+pub(crate) mod weld;
 mod wrl;
 mod xml_formats;
 
@@ -37,6 +38,7 @@ use fbx::read_fbx;
 use usd::{read_usda, read_usdz};
 use vox::read_vox;
 use wrl::read_wrl;
+use weld::VertexWeld;
 use xml_formats::{read_amf, read_dae, read_x3d};
 
 use crate::codecs::{base64_encode, read_zip_entries};
@@ -62,11 +64,6 @@ pub(crate) fn ensure_outward_winding_if_closed(mesh: &mut PolyMesh) {
     if inv.boundary_edges == 0 && inv.signed_volume < 0.0 {
         mesh.flip_winding();
     }
-}
-
-pub(crate) fn exact_position_key(v: Vec3) -> (u64, u64, u64) {
-    let bits = |x: f64| if x == 0.0 { 0 } else { x.to_bits() };
-    (bits(v.x), bits(v.y), bits(v.z))
 }
 
 pub(crate) fn push_unique_name(base: &str, used: &mut HashSet<String>) -> String {
@@ -444,14 +441,12 @@ pub fn read_obj_parts_with_opts(
     let imported_tag = [crate::mesh::Tag::from("imported")];
     for (raw_name, faces) in parts_raw {
         let mut mesh = PolyMesh::new();
-        let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+        let mut weld = VertexWeld::default();
         for ring in faces {
             let mut mapped: SmallVec<[usize; 4]> = SmallVec::new();
             for raw_vi in ring {
                 let p = raw_verts[raw_vi];
-                let vi = *weld
-                    .entry(exact_position_key(p))
-                    .or_insert_with(|| mesh.add_vert(p));
+                let vi = weld.vertex(&mut mesh, p);
                 if mapped.last() != Some(&vi) {
                     mapped.push(vi);
                 }
@@ -1065,7 +1060,7 @@ fn parse_3mf_model_xml(xml: &str, left_out: &mut GlbImportWarnings) -> Result<Th
 struct ThreeMfEmitter<'a> {
     models: &'a HashMap<String, ThreeMfModel>,
     out: PolyMesh,
-    weld: HashMap<(u64, u64, u64), usize>,
+    weld: VertexWeld,
     mat_slots: HashMap<(String, u32, usize), u16>,
     face_count: usize,
     imported_tag: [crate::mesh::Tag; 1],
@@ -1076,7 +1071,7 @@ impl<'a> ThreeMfEmitter<'a> {
         Self {
             models,
             out: PolyMesh::new(),
-            weld: HashMap::new(),
+            weld: VertexWeld::default(),
             mat_slots: HashMap::new(),
             face_count: 0,
             imported_tag: [crate::mesh::Tag::from("imported")],
@@ -1136,10 +1131,7 @@ impl<'a> ThreeMfEmitter<'a> {
         let mut local_v: Vec<usize> = Vec::with_capacity(obj.verts.len());
         for &v in &obj.verts {
             let wp = xf.apply(v);
-            let vi = *self
-                .weld
-                .entry(exact_position_key(wp))
-                .or_insert_with(|| self.out.add_vert(wp));
+            let vi = self.weld.vertex(&mut self.out, wp);
             local_v.push(vi);
         }
         for tri in &obj.tris {
@@ -1868,16 +1860,14 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     }
 
     let mut mesh = PolyMesh::new();
-    let mut weld: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut weld = VertexWeld::default();
     let imported_tag = [crate::mesh::Tag::from("imported")];
     for (ring, fcol) in raw_faces {
         let mut mapped: SmallVec<[usize; 4]> = SmallVec::new();
         let mut corner_cols: Vec<[f32; 4]> = Vec::new();
         for raw_vi in ring {
             let p = raw_verts[raw_vi];
-            let vi = *weld
-                .entry(exact_position_key(p))
-                .or_insert_with(|| mesh.add_vert(p));
+            let vi = weld.vertex(&mut mesh, p);
             if mapped.last() != Some(&vi) {
                 mapped.push(vi);
                 if has_vert_colors {

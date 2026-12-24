@@ -19,7 +19,7 @@ use crate::analytic::{
 use crate::fasthash::{map_with_capacity, FastMap};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 
 /// Table keyed by a directed edge `(from, to)`.
@@ -408,7 +408,7 @@ pub(crate) fn append_analytic_step_solid(
     //    from distinct CSG operands into single B-Rep faces).
     let mut canon_surfs: Vec<AnalyticSurface> = Vec::new();
     let (mut canon_planes, mut canon_quadrics): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
-    let mut canon_map: HashMap<(u32, bool), SurfaceRef> = HashMap::new();
+    let mut canon_map: FastMap<(u32, bool), SurfaceRef> = FastMap::default();
     let mut canonicalize = |sr: SurfaceRef| -> Option<SurfaceRef> {
         if let Some(&mapped) = canon_map.get(&(sr.id, sr.same_sense)) {
             return Some(mapped);
@@ -853,7 +853,7 @@ pub(crate) fn append_analytic_step_solid(
     }
 
     // 9. Snap all B-Rep corner vertices onto their exact analytic surface intersections.
-    let mut snapped_vert: HashMap<usize, Vec3> = HashMap::new();
+    let mut snapped_vert: FastMap<usize, Vec3> = FastMap::default();
     let max_snap = 0.03 * char_len;
     for vi in 0..mesh.verts.len() {
         if !is_brep_vert[vi] {
@@ -935,7 +935,7 @@ pub(crate) fn append_analytic_step_solid(
         out: &mut stage,
         next_id: &mut stage_id,
     };
-    let mut vert_step_ids: HashMap<usize, (usize, usize)> = HashMap::with_capacity(snapped_vert.len());
+    let mut vert_step_ids: FastMap<usize, (usize, usize)> = map_with_capacity(snapped_vert.len());
     let mut sorted_bverts: Vec<usize> = snapped_vert.keys().copied().collect();
     sorted_bverts.sort_unstable();
     for vi in sorted_bverts {
@@ -1203,7 +1203,7 @@ fn assemble_region_loops(
     rl: usize,
     dir_chains: &[DirChain],
     oriented_chains: &[(usize, bool, usize, usize)],
-    snapped_vert: &HashMap<usize, Vec3>,
+    snapped_vert: &FastMap<usize, Vec3>,
     mesh: &PolyMesh,
     tris: &[WorkTri],
     half_edge_tri: &EdgeMap<usize>,
@@ -1364,7 +1364,7 @@ fn validate_snapped_plane_loops(
     same_sense: bool,
     loops: &[BRepLoop],
     brep_edges: &[BRepEdge],
-    snapped_vert: &HashMap<usize, Vec3>,
+    snapped_vert: &FastMap<usize, Vec3>,
     mesh: &PolyMesh,
     min_area: f64,
 ) -> bool {
