@@ -137,7 +137,7 @@ pub fn load_cad_path_with_roots(path: &Path, roots: &[PathBuf]) -> Result<Loaded
     } else {
         std::fs::read(path)?
     };
-    load_cad_bytes_with_roots(&bytes, &ext, roots)
+    load_bytes(&bytes, &ext, path.parent(), roots)
 }
 
 /// Load geometry from raw bytes given a file extension (or inline Alchemesh-Pipe script when `ext == "alchemesh"`).
@@ -151,6 +151,10 @@ pub fn load_cad_bytes_with_roots(
     ext: &str,
     roots: &[PathBuf],
 ) -> Result<LoadedCadInput> {
+    load_bytes(bytes, ext, None, roots)
+}
+
+fn load_bytes(bytes: &[u8], ext: &str, script_dir: Option<&Path>, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     match Reader::of(ext) {
         Some(Reader::Step) => {
             let text = std::str::from_utf8(bytes)
@@ -178,7 +182,7 @@ pub fn load_cad_bytes_with_roots(
         Some(Reader::Script) => {
             let src = std::str::from_utf8(bytes)
                 .map_err(|e| CadError::Lang(format!("non-UTF8 Alchemesh script: {e}")))?;
-            eval_alchemesh_scene(src, roots)
+            eval_alchemesh_scene(src, script_dir, roots)
         }
         None => Err(CadError::InvalidOption(format!(
             "unsupported input extension '.{}' (supported: .{})",
@@ -237,11 +241,12 @@ pub fn load_cad_path_or_inline_with_roots(
         let imported = import_step_bytes(trimmed.as_bytes())?;
         return Ok(LoadedCadInput::Scene(imported.scene));
     }
-    eval_alchemesh_scene(trimmed, roots)
+    eval_alchemesh_scene(trimmed, None, roots)
 }
 
-fn eval_alchemesh_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInput> {
+fn eval_alchemesh_scene(script: &str, script_dir: Option<&Path>, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     let mut scene = Scene::new();
+    scene.set_script_dir(script_dir.map(Path::to_path_buf));
     scene.strict_manifold = false;
     scene.set_fs_import_roots(roots.to_vec());
     evaluate(&mut scene, Dialect::Pipe, script)?;

@@ -420,7 +420,11 @@ fn load_step_bytes_arg(args: &Value, roots: &[PathBuf]) -> std::result::Result<V
         .map_err(|e| format!("failed to read '{trimmed}': {e}"))
 }
 
-fn load_script_text_arg(args: &Value, roots: &[PathBuf]) -> std::result::Result<String, String> {
+/// The script of a tool, and the folder that has it when `input` is a file.
+fn load_script_text_arg<'a>(
+    args: &'a Value,
+    roots: &[PathBuf],
+) -> std::result::Result<(String, Option<&'a Path>), String> {
     let input = req_str(args, "input")?;
     let trimmed = input.trim();
     if !trimmed.contains('\n') {
@@ -428,10 +432,11 @@ fn load_script_text_arg(args: &Value, roots: &[PathBuf]) -> std::result::Result<
         if p.exists() && p.is_file() {
             check_root(roots, trimmed, "input path")?;
             return std::fs::read_to_string(p)
+                .map(|script| (script, p.parent()))
                 .map_err(|e| format!("failed to read '{trimmed}': {e}"));
         }
     }
-    Ok(input.to_string())
+    Ok((input.to_string(), None))
 }
 
 fn tool_inspect_step(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, String> {
@@ -524,7 +529,7 @@ fn tool_params(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, St
     if let Some(out_str) = opt_str(args, "out") {
         check_root(roots, out_str, "output path")?;
     }
-    let script = load_script_text_arg(args, roots)?;
+    let (script, script_dir) = load_script_text_arg(args, roots)?;
     let baseline = extract_params(&script);
     let mut overrides = BTreeMap::new();
     if let Some(obj) = args.get("overrides").and_then(|v| v.as_object()) {
@@ -549,7 +554,7 @@ fn tool_params(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, St
     }
 
     let deltas = diff_params(&baseline, &overrides);
-    let mut eval_res = eval_with_params_with_roots(&script, &overrides, enforce_bounds, false, roots)
+    let mut eval_res = eval_with_params_with_roots(&script, &overrides, enforce_bounds, false, script_dir, roots)
         .map_err(|e| e.to_string())?;
     let warnings = eval_res.scene.take_warnings();
     let parts: Vec<String> = eval_res.scene.part_names();

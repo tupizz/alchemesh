@@ -3,7 +3,7 @@
 //! parametric slider schemas, and spatial surface probing.
 
 use alchemesh_cad::{
-    audit_cnc_mesh, audit_cnc_scene, compute_iso_fit, diff_params, eval_with_params,
+    audit_cnc_mesh, audit_cnc_scene, compute_iso_fit, diff_params, eval_with_params_with_roots,
     export_scene_to_path, extract_params, import_step_bytes, input_extensions, inspect_step_bytes,
     list_metric_fasteners, load_cad_conversion, load_cad_path, lookup_metric_fastener, mcp,
     probe_mesh_surface, probe_scene_surface, with_warnings, CadError, CncCheckStatus, CncMachine, CncMaterial,
@@ -633,7 +633,7 @@ fn cmd_params(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
         return Ok(ExitCode::Ok);
     }
 
-    let mut eval_res = eval_with_params(&script, &overrides, enforce_bounds, false)?;
+    let mut eval_res = eval_with_params_with_roots(&script, &overrides, enforce_bounds, false, Path::new(&path).parent(), &[])?;
     let warnings = eval_res.scene.take_warnings();
     let exported = if let Some(ref out_p) = out {
         let written = export_scene_to_path(&eval_res.scene, Path::new(out_p), &view, size)?;
