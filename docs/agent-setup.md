@@ -39,7 +39,7 @@ command -v cargo && cargo --version || true
 **Check:**
 - If `alchemesh` is already installed, report its version and path and ask whether to keep it or rebuild.
 - For **WebAssembly**, confirm `git` is installed and Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
-- For **native Rust**, confirm `cargo` and `git` are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
+- For **native Rust**, confirm `cargo`, `git` and a C linker (`cc`) are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
 
 ---
 
