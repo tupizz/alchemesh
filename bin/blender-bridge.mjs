@@ -1,19 +1,26 @@
 /**
- * Node.js Blender CLI bridge for exporting `.blend` files from glTF 2.0 (`.glb`) bytes.
+ * Node.js Blender CLI bridge for the formats that only Blender writes, from glTF 2.0 (`.glb`) bytes.
  * Used only by CLI/MCP entrypoints in `bin/`; never imported by edge/browser bundles in `lib/`.
  */
 
 import { execFile } from "node:child_process";
 import { mkdir, realpath, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 let seq = 0;
 
-/** Convert `.glb` bytes into a `.blend` file using a local Blender executable. */
-export async function writeBlendFromGlbBytes(glbBytes, outPath) {
+/** The Blender operator that writes each format the engine cannot write alone. */
+export const BLENDER_WRITERS = {
+  blend: "bpy.ops.wm.save_as_mainfile",
+  fbx: "bpy.ops.export_scene.fbx",
+};
+
+/** Convert `.glb` bytes into the format of `outPath` using a local Blender executable. */
+export async function writeThroughBlender(glbBytes, outPath) {
+  const ext = extname(outPath).slice(1).toLowerCase();
   // Resolve the folder on disk, as the --root check does: path.resolve would collapse a ".."
   // after a symlinked folder on paper and save somewhere else.
   await mkdir(dirname(outPath), { recursive: true });
@@ -25,7 +32,7 @@ export async function writeBlendFromGlbBytes(glbBytes, outPath) {
   const py =
     `import bpy; bpy.ops.wm.read_factory_settings(use_empty=True); ` +
     `bpy.ops.import_scene.gltf(filepath=${JSON.stringify(tmpGlb)}); ` +
-    `bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(absOut)})`;
+    `${BLENDER_WRITERS[ext]}(filepath=${JSON.stringify(absOut)})`;
 
   const envBin = process.env.BLENDER_BIN?.trim();
   const candidates = envBin
@@ -52,14 +59,14 @@ export async function writeBlendFromGlbBytes(glbBytes, outPath) {
           continue;
         }
         if (err && err.killed) {
-          throw new Error(`Blender .blend export timed out after ${Math.round(timeoutMs / 1000)}s (${bin})`);
+          throw new Error(`Blender .${ext} export timed out after ${Math.round(timeoutMs / 1000)}s (${bin})`);
         }
         const detail = (err?.stderr || err?.stdout || err?.message || String(err)).trim();
-        throw new Error(`Blender .blend export failed (${bin}): ${detail}`);
+        throw new Error(`Blender .${ext} export failed (${bin}): ${detail}`);
       }
     }
     throw new Error(
-      `Blender executable not found for .blend export (tried: ${candidates.join(", ")}; ` +
+      `Blender executable not found for .${ext} export (tried: ${candidates.join(", ")}; ` +
         `install Blender or set BLENDER_BIN=/path/to/blender)`
     );
   } finally {

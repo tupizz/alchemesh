@@ -13,8 +13,8 @@ use crate::export_opts::{
 use crate::convert::ConvertOptions;
 use crate::export::unsupported_export_extension;
 use crate::features::{extract_features, MeshFeatures};
-use crate::formats::table::{Format, List, SceneInput, NO_FACES};
-use crate::import::{read_merged, GlbImportWarnings};
+use crate::formats::table::{Format, List, Loaded, SceneInput, NO_FACES};
+use crate::import::{read_format, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
@@ -599,16 +599,48 @@ impl Scene {
         yup: Option<bool>,
         warnings: &mut GlbImportWarnings,
     ) -> Result<PolyMesh, String> {
+        let mut loaded = self.read_asset(path_or_key, yup, false)?;
+        *warnings = std::mem::take(&mut loaded.warnings);
+        loaded.into_mesh()
+    }
+
+    /// Load the parts of an attached asset or a file, in the active scene unit. A `.blend` file goes
+    /// through a local Blender, which `load()` never starts.
+    pub fn load_asset_parts(
+        &self,
+        path_or_key: &str,
+        yup: Option<bool>,
+    ) -> Result<Vec<(String, PolyMesh)>, String> {
+        let parts = self.read_asset(path_or_key, yup, true)?.parts;
+        if parts.is_empty() {
+            return Err("file contained no meshes".into());
+        }
+        Ok(parts.into_iter().map(|(name, _, mesh)| (name, mesh)).collect())
+    }
+
+    /// Read an attached asset or a file. One that declares its unit keeps its real size in the active
+    /// scene unit. The others (.obj, .stl, .ply, ...) are read directly in model units, matching their
+    /// export.
+    fn read_asset(
+        &self,
+        path_or_key: &str,
+        yup: Option<bool>,
+        split: bool,
+    ) -> Result<Loaded, String> {
         let attached = self.assets.get(path_or_key);
         // An attached asset may have a bare key. It is a GLB then.
         let ext = Path::new(path_or_key).extension().and_then(|s| s.to_str());
-        let ext = ext.unwrap_or(if attached.is_some() { "glb" } else { "" });
+        let mut ext = ext.unwrap_or(if attached.is_some() { "glb" } else { "" });
         let resolved;
         let (bytes, base_dir) = match attached {
             Some(bytes) => (Cow::Borrowed(bytes.as_slice()), None),
             None => {
                 resolved = self.resolve_import_path(path_or_key)?;
-                let bytes = if ext.eq_ignore_ascii_case("glb") {
+                let blender = Format::find(ext).and_then(|f| f.plugin().blender.as_ref()?.read);
+                let bytes = if let Some(read) = blender.filter(|_| split) {
+                    ext = "glb";
+                    read(&resolved)?
+                } else if ext.eq_ignore_ascii_case("glb") {
                     crate::import::read_glb_file(&resolved)?
                 } else {
                     std::fs::read(&resolved)
@@ -617,18 +649,16 @@ impl Scene {
                 (Cow::Owned(bytes), resolved.parent())
             }
         };
-        let loaded = read_merged(&bytes, ext, base_dir, yup)?;
-        *warnings = loaded.warnings;
-        let mut mesh = loaded.mesh;
-        // A file that declares its unit keeps its real size in the active scene unit. The others
-        // (.obj, .stl, .ply, ...) are read directly in model units, matching their export.
+        let mut loaded = read_format(&bytes, ext, base_dir, yup, split)?;
         if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {
-                mesh.scale(Vec3::new(scale, scale, scale));
+                for (_, _, mesh) in &mut loaded.parts {
+                    mesh.scale(Vec3::new(scale, scale, scale));
+                }
             }
         }
-        Ok(mesh)
+        Ok(loaded)
     }
 
     /// Set the base directory used to resolve relative `include(...)` paths.
@@ -1860,8 +1890,8 @@ impl Scene {
             .collect())
     }
 
-    /// Export ALL named scene parts and lightweight instances to in-memory bytes by extension
-    /// (`glb`, `gltf`, `obj`, `stl`, `3mf`, `ply`, `off`, `step`, `stp`, `png`, `svg`).
+    /// Export ALL named scene parts and lightweight instances to in-memory bytes, in any format that
+    /// can be written without Blender.
     pub fn export_scene_bytes(&self, ext: &str) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
         let Some((format, write)) = Format::find(ext)
@@ -1883,9 +1913,8 @@ impl Scene {
         )?)
     }
 
-    /// Export all named scene parts as a multi-part scene file
-    /// (`.glb`, `.gltf`, `.blend`, `.obj`, `.3mf`, `.stl`, `.ply`, `.off`, `.usda`, `.usdz`,
-    /// `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.dxf`, `.step`, `.stp`, `.png`, `.svg`).
+    /// Export all named scene parts as a multi-part scene file, in any of
+    /// [`Format::EXPORT_EXTENSIONS`].
     #[cfg(not(target_arch = "wasm32"))]
     pub fn export_scene_path(&self, path: &Path) -> Result<usize, SceneError> {
         self.require_unperturbed_session()?;

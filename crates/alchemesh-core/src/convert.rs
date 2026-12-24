@@ -1,13 +1,9 @@
 //! Universal 3D format converter for Alchemesh.
 //!
-//! Converts 3D meshes, voxel volumes, 2D CAD profiles, and multi-part scenes across pure-Rust
-//! import formats (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`,
-//! `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf`, `.svg`, plus `.blend` on native via
-//! Blender bridge) and export formats (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`,
-//! `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.dxf`, `.step`/`.stp`, `.svg`,
-//! `.png`, plus `.blend` and `.fbx` on native via Blender bridge), with full unit scaling,
-//! Y-up/Z-up axis conversion, ASCII/binary encoding selection, 2D extrude / 3D cross-section
-//! slicing, glTF pivot/smoothing defaults, and multi-part scene preservation.
+//! Converts 3D meshes, voxel volumes, 2D CAD profiles, and multi-part scenes between the formats of
+//! `formats/table.rs`, with full unit scaling, Y-up/Z-up axis conversion, ASCII/binary encoding
+//! selection, 2D extrude / 3D cross-section slicing, glTF pivot/smoothing defaults, and multi-part
+//! scene preservation.
 
 use crate::export_opts::ExportSettings;
 use crate::formats::table::{write_glb_scene, List, ReadInput, SceneInput};
@@ -32,6 +28,11 @@ impl Format {
     /// Extensions accepted as converter outputs on this build target.
     pub const EXPORT_EXTENSIONS: &'static [&'static str] =
         &List::ConvertOutput.names::<{ List::ConvertOutput.len() }>();
+
+    /// Extensions that `load()` and the readers of bytes accept. The converter also reads the files
+    /// that need Blender.
+    pub const LOAD_EXTENSIONS: &'static [&'static str] =
+        &List::Read.names::<{ List::Read.len() }>();
 
     /// Parse a format from a file extension (with or without leading `.`, case-insensitive).
     ///
@@ -59,6 +60,12 @@ impl Format {
     #[must_use]
     pub const fn extension(self) -> &'static str {
         self.plugin().names[0]
+    }
+
+    /// Media type of a file in this format, for an HTTP answer.
+    #[must_use]
+    pub const fn mime_type(self) -> &'static str {
+        self.plugin().mime
     }
 
     /// Whether this format can be read as a converter input on the current target.

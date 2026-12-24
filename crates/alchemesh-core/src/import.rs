@@ -1,9 +1,7 @@
-//! Pure-Rust, zero-external-crate 3D & 2D asset importers (`.glb`, `.gltf`, `.obj`, `.stl`,
-//! `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`,
-//! `.dxf`, `.svg`).
+//! Pure-Rust, zero-external-crate 3D & 2D asset importers. `formats/table.rs` lists the formats.
 //! Designed for fast, deterministic headless processing & CAD round-tripping.
 
-use crate::formats::table::{Format, List, ReadInput};
+use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Material, PolyMesh, Texture};
 use crate::units::Unit;
@@ -2897,57 +2895,55 @@ pub use crate::formats::{
     read_x3d_bytes, read_x3d_parts,
 };
 
-/// Import mesh bytes by format extension (`glb`, `gltf`, `obj`, `stl`, `3mf`, `ply`, `off`,
-/// `usda`, `usdz`, `dae`, `amf`, `x3d`, `wrl`, `fbx`, `vox`, `dxf`, `svg`)
-/// with optional `yup` override for `.glb`/`.gltf`/`.x3d`/`.wrl`.
+/// Import mesh bytes by format extension (any of [`Format::LOAD_EXTENSIONS`]), with an optional
+/// `yup` override for `.glb`/`.gltf`/`.x3d`/`.wrl`.
 pub fn import_mesh_bytes_with_opts(
     bytes: &[u8],
     ext: &str,
     yup: Option<bool>,
 ) -> Result<PolyMesh, String> {
-    Ok(read_merged(bytes, ext, None, yup)?.mesh)
+    Ok(import_mesh_bytes_with_unit(bytes, ext, yup)?.0)
 }
 
-/// A file read as one mesh, in the units of the file.
-pub(crate) struct Merged {
-    pub mesh: PolyMesh,
-    pub unit: Option<Unit>,
-    pub warnings: GlbImportWarnings,
+/// Like [`import_mesh_bytes_with_opts`], plus the unit of the coordinates when the file declares it.
+pub fn import_mesh_bytes_with_unit(
+    bytes: &[u8],
+    ext: &str,
+    yup: Option<bool>,
+) -> Result<(PolyMesh, Option<Unit>), String> {
+    let loaded = read_format(bytes, ext, None, yup, false)?;
+    let unit = loaded.unit;
+    Ok((loaded.into_mesh()?, unit))
 }
 
-/// Read a file with the extension `ext` as one mesh.
-pub(crate) fn read_merged(
+/// Read a file with the extension `ext`, with its parts apart when `split` asks for it.
+pub(crate) fn read_format(
     bytes: &[u8],
     ext: &str,
     base_dir: Option<&Path>,
     yup: Option<bool>,
-) -> Result<Merged, String> {
+    split: bool,
+) -> Result<Loaded, String> {
     let Some(read) = Format::find(ext).and_then(|format| format.plugin().read) else {
         let ext = ext.trim_start_matches('.').to_lowercase();
-        let supported = List::Read.names::<{ List::Read.len() }>().join(", .");
+        let supported = Format::LOAD_EXTENSIONS.join(", .");
         let mut error = format!("unsupported import extension '.{ext}' (supported: .{supported})");
         if let Some(hint) = import_route(&ext) {
             error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
         }
         return Err(error);
     };
-    let mut loaded = read(&ReadInput {
+    read(&ReadInput {
         bytes,
         base_dir,
         name: "",
-        split: false,
+        split,
         yup,
         extrude_depth: 1.0,
-    })?;
-    Ok(Merged {
-        unit: loaded.unit,
-        warnings: std::mem::take(&mut loaded.warnings),
-        mesh: loaded.into_mesh()?,
     })
 }
 
-/// Import mesh bytes by any supported format extension (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`,
-/// `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf`, `.svg`).
+/// Import mesh bytes by format extension (any of [`Format::LOAD_EXTENSIONS`]).
 pub fn import_mesh_bytes(bytes: &[u8], ext: &str) -> Result<PolyMesh, String> {
     import_mesh_bytes_with_opts(bytes, ext, None)
 }
@@ -2957,7 +2953,7 @@ pub fn import_mesh_bytes(bytes: &[u8], ext: &str) -> Result<PolyMesh, String> {
 pub fn import_mesh_with_opts(path: &Path, yup: Option<bool>) -> Result<PolyMesh, String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    Ok(read_merged(&bytes, ext, path.parent(), yup)?.mesh)
+    read_format(&bytes, ext, path.parent(), yup, false)?.into_mesh()
 }
 
 /// Import mesh file from disk by any supported format extension.

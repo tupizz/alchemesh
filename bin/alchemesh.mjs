@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
-import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
+import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
 
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 
@@ -422,9 +422,10 @@ async function main() {
     obs = session.eval(src, { dialect, strict });
 
     // Ask the engine for its format-specific diagnostic before opening any file.
-    // This preserves JSON errors and conversion hints (e.g. FBX via GLB).
+    // This preserves JSON errors and conversion hints (e.g. USD via USDA).
     if (outPaths.length > 1) {
-      const supported = new Set(["glb", "obj", "stl", "3mf", "step", "stp", "svg", "png", "blend"]);
+      const supported = new Set(Object.keys(BLENDER_WRITERS));
+      for (const f of engine.formats()) if (f.write) for (const ext of [...f.extensions, ...f.aliases]) supported.add(ext);
       for (const path of outPaths) {
         const ext = extname(path).slice(1).toLowerCase();
         if (supported.has(ext)) continue;
@@ -477,9 +478,10 @@ async function main() {
       if (ext === "png") {
         await writeFile(outPath, pngBytes);
       } else {
-        const format = ext === "blend" ? "glb" : ext;
+        const throughBlender = ext in BLENDER_WRITERS;
+        const format = throughBlender ? "glb" : ext;
         const bytes = exportScene ? session.exportSceneBytes(format) : session.exportBytes(format);
-        if (ext === "blend") await writeBlendFromGlbBytes(bytes, outPath);
+        if (throughBlender) await writeThroughBlender(bytes, outPath);
         else await writeFile(outPath, bytes);
       }
     }

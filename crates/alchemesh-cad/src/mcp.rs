@@ -2,7 +2,7 @@
 //!
 //! Exposes 6 focused mechanical CAD tools without touching `alchemesh-mcp`'s core token budget:
 //! - `cad_inspect_step`: Inspect STEP AP203/AP214/AP242 schema, units, assembly tree, colors, surfaces.
-//! - `cad_import_step`: Import a STEP file into Alchemesh geometry and optionally export `.glb`/`.png`/`.svg`/`.3mf`/`.stl`/`.step`.
+//! - `cad_import_step`: Import a STEP file into Alchemesh geometry and optionally export it in any format.
 //! - `cad_cnc_check`: Run 6 deterministic subtractive CNC DFM checks powered by `AnalyticSurface`.
 //! - `cad_iso_fit`: Compute ISO 286-1/2 hole/shaft tolerances & clearance/transition/interference fits, or look up ISO metric fasteners (`M2`..`M12`).
 //! - `cad_params`: Extract bidirectional parametric slider schema from a `.alchemesh` script, apply bounded overrides, check drift, and optionally re-export.
@@ -13,10 +13,11 @@ use crate::fits::{compute_iso_fit, list_metric_fasteners, lookup_metric_fastener
 use crate::params::{diff_params, eval_with_params_with_roots, extract_params};
 use crate::spatial::{probe_mesh_surface, probe_scene_surface, verify_anchors, NamedAnchor};
 use crate::step_import::{import_step_bytes, inspect_step_bytes};
-use crate::{export_scene_to_path, load_cad_path_or_inline_with_roots, LoadedCadInput};
+use crate::{export_scene_to_path, input_extensions, load_cad_path_or_inline_with_roots, LoadedCadInput};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
+use alchemesh_core::Format;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -36,12 +37,12 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_import_step",
-            "description": "Import a STEP (.step/.stp) file into Alchemesh geometry (preserving analytic surfaces & colors) and optionally export to .glb/.png/.svg/.3mf/.stl/.obj/.step. Check watertight, skipped_faces and open_parts. A requested export can contain incomplete geometry.",
+            "description": "Import a STEP (.step/.stp) file into Alchemesh geometry (preserving analytic surfaces & colors) and optionally export it. Check watertight, skipped_faces and open_parts. A requested export can contain incomplete geometry.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "input": { "type": "string" },
-                    "out": { "type": "string", "description": "Optional output file path (.glb, .png, .svg, .3mf, .stl, .obj, .step)" },
+                    "out": { "type": "string", "description": format!("Optional output file path (.{})", Format::EXPORT_EXTENSIONS.join(", .")) },
                     "view": { "type": "string", "enum": ["quad", "iso", "front", "back", "right", "left", "top"] },
                     "size": { "type": "integer" }
                 },
@@ -50,7 +51,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_cnc_check",
-            "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .alchemesh/.step/.glb/.obj/.stl or inline Alchemesh-Pipe.",
+            "description": format!("Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .{} or inline Alchemesh-Pipe.", input_extensions(Format::LOAD_EXTENSIONS).join("/.")),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -85,7 +86,7 @@ pub fn tools_list_json() -> Value {
                     "input": { "type": "string", "description": "Path to .alchemesh file or inline Alchemesh-Pipe script" },
                     "overrides": { "type": "object", "additionalProperties": { "type": "number" } },
                     "enforce_bounds": { "type": "boolean" },
-                    "out": { "type": "string", "description": "Optional output path (.glb, .step, .3mf, .stl, .svg, .png)" },
+                    "out": { "type": "string", "description": format!("Optional output path (.{})", Format::EXPORT_EXTENSIONS.join(", .")) },
                     "view": { "type": "string" },
                     "size": { "type": "integer" }
                 },

@@ -2,7 +2,7 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
-use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_core::{Format, MeshInvariants, Scene};
 use alchemesh_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
 use std::cell::RefCell;
@@ -144,6 +144,25 @@ pub extern "C" fn alchemesh_spec(dialect: u32, gbnf: u32) -> u32 {
         SPEC_PIPE
     };
     STATE.with(|st| st.borrow_mut().set_ok_str(text))
+}
+
+/// Return the file formats as a JSON array, in the order that lists show. `read` and `write` say what
+/// this module does alone; a format with neither needs Blender, which only the host can start.
+#[no_mangle]
+pub extern "C" fn alchemesh_formats() -> u32 {
+    let formats: Vec<_> = Format::ALL
+        .iter()
+        .map(|format| {
+            json!({
+                "extensions": format.extensions(),
+                "aliases": format.names().skip(format.extensions().len()).collect::<Vec<_>>(),
+                "mime": format.mime_type(),
+                "read": format.can_import(),
+                "write": format.can_export(),
+            })
+        })
+        .collect();
+    STATE.with(|st| st.borrow_mut().set_ok_str(serde_json::Value::from(formats).to_string()))
 }
 
 /// Return progressive on-demand domain spec for `topic` (`deform|curves|uv|remesh|scene`).
@@ -512,7 +531,7 @@ pub unsafe extern "C" fn alchemesh_session_tx(
     })
 }
 
-/// Export mesh bytes for format (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`, `svg`, `png`).
+/// Export mesh bytes in any format that [`alchemesh_formats`] says it writes.
 /// `part_len == 0` exports the default merged/latest part.
 ///
 /// # Safety
@@ -602,7 +621,7 @@ pub extern "C" fn alchemesh_session_export_scene(id: u32) -> u32 {
     })
 }
 
-/// Export all named scene parts in the requested format (`glb`, `obj`, `stl`, `3mf`, `step`, `stp`, `png`, `svg`).
+/// Export all named scene parts in any format that [`alchemesh_formats`] says it writes.
 ///
 /// # Safety
 ///
