@@ -13,7 +13,7 @@ use crate::export_opts::{
 use crate::convert::ConvertOptions;
 use crate::export::unsupported_export_extension;
 use crate::features::{extract_features, MeshFeatures};
-use crate::formats::table::{Format, List, SceneInput};
+use crate::formats::table::{Format, List, SceneInput, NO_FACES};
 use crate::import::{read_merged, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{DisplayVolume, MeshInvariants};
@@ -620,12 +620,9 @@ impl Scene {
         let loaded = read_merged(&bytes, ext, base_dir, yup)?;
         *warnings = loaded.warnings;
         let mut mesh = loaded.mesh;
-        // Formats with a declared physical unit (glTF/GLB = metres, 3MF = XML unit)
-        // scale into the active scene unit. Unitless formats (.obj/.stl/.ply/.off)
-        // are read directly in model units, matching their export.
-        // The other formats that declare a unit are not scaled yet, which is a known defect.
-        let scaled = ["glb", "gltf", "3mf"].iter().any(|name| ext.eq_ignore_ascii_case(name));
-        if let Some(src_unit) = loaded.unit.filter(|_| scaled) {
+        // A file that declares its unit keeps its real size in the active scene unit. The others
+        // (.obj, .stl, .ply, ...) are read directly in model units, matching their export.
+        if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {
                 mesh.scale(Vec3::new(scale, scale, scale));
@@ -746,7 +743,7 @@ impl Scene {
             if let Some(hint) = target
                 .extension()
                 .and_then(|s| s.to_str())
-                .and_then(crate::import::step_import_hint)
+                .and_then(crate::import::import_route)
             {
                 return Err(format!(
                     "filesystem import disabled in sandboxed mode. {hint}, then attach the GLB as an asset or load it with native alchemesh"
@@ -1652,13 +1649,19 @@ impl Scene {
     pub fn export_part_glb_bytes(&self, part: Option<&str>) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
         if let Some(name) = part.or_else(|| self.last_part_name()) {
-            if let Some(entry) = self.parts.get(name) {
-                return write_glb_bytes_opts_named(&entry.mesh, &self.glb_options(true), name)
-                    .and_then(|bytes| self.mark_approximate_glb(bytes))
-                    .map_err(SceneError::OpFailed);
-            }
-            if let Some(mesh) = self.resolve_instance_mesh(name) {
-                return write_glb_bytes_opts_named(&mesh, &self.glb_options(true), name)
+            let instance;
+            let mesh = match self.parts.get(name) {
+                Some(entry) => Some(&*entry.mesh),
+                None => {
+                    instance = self.resolve_instance_mesh(name);
+                    instance.as_ref()
+                }
+            };
+            if let Some(mesh) = mesh {
+                if mesh.faces.is_empty() {
+                    return Err(SceneError::OpFailed(NO_FACES.into()));
+                }
+                return write_glb_bytes_opts_named(mesh, &self.glb_options(true), name)
                     .and_then(|bytes| self.mark_approximate_glb(bytes))
                     .map_err(SceneError::OpFailed);
             }
@@ -1689,6 +1692,7 @@ impl Scene {
         opts: GlbSceneOptions,
     ) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
+        self.require_faces()?;
         // Each part is written relative to its pivot (its own, else the scene default) and its node
         // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
@@ -1832,6 +1836,17 @@ impl Scene {
         out
     }
 
+    /// Refuse a scene that would leave a file without geometry.
+    pub(crate) fn require_faces(&self) -> Result<(), SceneError> {
+        if self.placed_nodes().next().is_none() {
+            return Err(SceneError::EmptyScene);
+        }
+        if self.placed_nodes().all(|node| node.mesh.faces.is_empty()) {
+            return Err(SceneError::OpFailed(NO_FACES.into()));
+        }
+        Ok(())
+    }
+
     /// Collect every named scene part and transformed lightweight instance for multi-object export.
     pub(crate) fn collect_scene_meshes(
         &self,
@@ -1849,7 +1864,7 @@ impl Scene {
     /// (`glb`, `gltf`, `obj`, `stl`, `3mf`, `ply`, `off`, `step`, `stp`, `png`, `svg`).
     pub fn export_scene_bytes(&self, ext: &str) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
-        let Some((format, write)) = Format::for_output(ext)
+        let Some((format, write)) = Format::find(ext)
             .and_then(|format| Some((format, format.plugin().write_scene?)))
         else {
             // This message has always named `.svg` last.
@@ -1861,11 +1876,11 @@ impl Scene {
                 &supported,
             )));
         };
-        write(&SceneInput {
-            scene: self,
-            yup: format.is_yup_by_default(),
-            options: &ConvertOptions::default(),
-        })
+        write(&SceneInput::new(
+            self,
+            format.is_yup_by_default(),
+            &ConvertOptions::default(),
+        )?)
     }
 
     /// Export all named scene parts as a multi-part scene file
@@ -1875,8 +1890,8 @@ impl Scene {
     pub fn export_scene_path(&self, path: &Path) -> Result<usize, SceneError> {
         self.require_unperturbed_session()?;
         let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-        let plugin = Format::for_output(ext).map(Format::plugin);
-        if let Some(blender) = plugin.and_then(|p| p.blender_output()) {
+        let plugin = Format::find(ext).map(Format::plugin);
+        if let Some(blender) = plugin.and_then(|p| p.blender.as_ref()) {
             let glb = self.export_scene_glb_bytes(true)?;
             (blender.write)(&glb, path).map_err(SceneError::OpFailed)?;
             return Ok(std::fs::metadata(path).map_or(0, |m| m.len() as usize));

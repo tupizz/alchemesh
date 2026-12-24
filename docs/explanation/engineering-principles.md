@@ -28,7 +28,7 @@ Everything else reads it from there: help text, error messages, documentation ch
 
 **Example of the cost.**
 The list of file formats was written by hand in 15 source files.
-They drifted: `eval --out part.pdf` is refused by an error that lists `.pdf` as supported.
+They drifted: `eval --out part.pdf` was refused by an error that listed `.pdf` as supported.
 The core now reads one table, and ten files outside it still keep a list of their own.
 
 **Where it stops.**

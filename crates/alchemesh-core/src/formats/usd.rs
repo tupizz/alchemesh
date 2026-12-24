@@ -3,7 +3,7 @@
 use super::{
     ensure_outward_winding_if_closed, exact_position_key, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
-    unit_from_meters, MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
+    scale_parts, unit_from_meters, MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use crate::codecs::{read_zip_entries, write_zip_aligned_stored};
 use crate::math::Vec3;
@@ -668,6 +668,7 @@ pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
 
     // Parse layer metadata header `(...)` before first `def` if present.
     let mut unit = Unit::Centimeter; // OpenUSD default metersPerUnit = 0.01 (cm)
+    let mut scale = 1.0;
     let mut is_yup = true; // OpenUSD default upAxis = "Y"
     let first_def = clean.find("def ").unwrap_or(clean.len());
     if let Some(lp) = clean[..first_def].find('(') {
@@ -678,7 +679,7 @@ pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
                     let nums = parse_numbers(&meta[pos + eq + 1..]);
                     if let Some(&mpu) = nums.first() {
                         if mpu > 0.0 {
-                            unit = unit_from_meters(mpu);
+                            (unit, scale) = unit_from_meters(mpu);
                         }
                     }
                 }
@@ -704,6 +705,7 @@ pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
     if ctx.parts.is_empty() {
         return Err("USDA contained no valid Mesh prims".into());
     }
+    scale_parts(&mut ctx.parts, scale);
     Ok((unit, is_yup, ctx.parts))
 }
 

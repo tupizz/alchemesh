@@ -6,7 +6,7 @@
 
 use super::{
     ensure_outward_winding_if_closed, exact_position_key, mat4_apply, mat4_det3,
-    mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, unit_from_meters,
+    mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, scale_parts, unit_from_meters,
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use crate::codecs::inflate_zlib;
@@ -619,7 +619,8 @@ fn parse_fbx_material_color(node: &FbxNode) -> Option<[f32; 4]> {
     rgb.map(|c| [c[0], c[1], c[2], alpha])
 }
 
-fn parse_global_settings(roots: &[FbxNode]) -> (Unit, i64) {
+/// Unit, the scale that takes coordinates to it, and up axis.
+fn parse_global_settings(roots: &[FbxNode]) -> (Unit, f64, i64) {
     // FBX default: UnitScaleFactor = 1.0 (1 cm = 0.01 m), UpAxis = 1 (Y-up).
     let mut unit_scale_cm = 1.0f64;
     let mut up_axis = 1i64;
@@ -650,7 +651,8 @@ fn parse_global_settings(roots: &[FbxNode]) -> (Unit, i64) {
             }
         }
     }
-    (unit_from_meters(unit_scale_cm * 0.01), up_axis)
+    let (unit, scale) = unit_from_meters(unit_scale_cm * 0.01);
+    (unit, scale, up_axis)
 }
 
 /// Import an Autodesk `.fbx` file (Binary v7.1–7.7 or ASCII) as `(Unit, is_yup, Vec<(String, PolyMesh)>)`.
@@ -667,7 +669,7 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
             parse_fbx_ascii(bytes)?
         };
 
-    let (unit, up_axis) = parse_global_settings(&roots);
+    let (unit, scale, up_axis) = parse_global_settings(&roots);
     let is_yup = up_axis == 1;
     let is_xup = up_axis == 0;
 
@@ -899,6 +901,7 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     if parts.is_empty() {
         return Err("FBX contained no valid polygon meshes".into());
     }
+    scale_parts(&mut parts, scale);
     Ok((unit, is_yup, parts))
 }
 

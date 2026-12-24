@@ -1336,7 +1336,7 @@ fn render_framebuffer(
     frame: Option<&Frame>,
 ) -> Result<Vec<u8>, String> {
     if frame.is_none() && (mesh.faces.is_empty() || mesh.verts.is_empty()) {
-        return Err("cannot render empty mesh".into());
+        return Err(crate::formats::table::NO_FACES.into());
     }
 
     // Pre-extract indexed triangles with base colors (avoids re-projecting shared verts per face).
@@ -3106,7 +3106,7 @@ pub fn render_blueprint_svg_string_with_options(
 ) -> Result<String, String> {
     let unit_sym = unit.symbol();
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
-        return Err("cannot draw blueprint of empty mesh".into());
+        return Err(crate::formats::table::NO_FACES.into());
     }
     let inv = crate::invariants::MeshInvariants::compute(mesh);
     let bb = mesh.aabb();

@@ -1,10 +1,10 @@
-//! Pure-Rust exporters across 20 formats: glTF 2.0 (`.glb`/`.gltf`), Wavefront (`.obj`),
+//! Pure-Rust exporters across 21 formats: glTF 2.0 (`.glb`/`.gltf`), Wavefront (`.obj`),
 //! binary/ASCII `.stl`, `.3mf`, binary/ASCII `.ply`, `.off`, OpenUSD (`.usda`/`.usdz`),
 //! Collada (`.dae`), `.amf`, `.x3d`, VRML 2.0 (`.wrl`), MagicaVoxel (`.vox`), 3D/2D `.dxf`/`.svg`,
 //! analytic B-Rep `.step`/`.stp`, and optional Blender CLI bridge (`.blend`/`.fbx`).
 
 use crate::analytic::ortho_ref_dir;
-use crate::formats::table::{write_glb_part, Format, FormatPlugin, List, PartInput};
+use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
@@ -3489,14 +3489,13 @@ pub fn write_step_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<
 
 /// Known unsupported export requests, mapped to the closest format this build can write.
 ///
-/// `.fbx` is the common DCC and game-engine ask: the documented route is to write `.glb`
-/// and convert it in Blender or another DCC tool, so the error names that route.
+/// `.fbx` is the common DCC and game-engine ask. Only a local Blender writes it, and only to a
+/// file, so an export to memory names the route through `.glb`.
 const EXPORT_ROUTES: &[(&str, &str)] = &[
     ("3ds", "glb"),
     ("blend", "glb"),
     ("fbx", "glb"),
     ("usd", "usda"),
-    ("vrml", "wrl"),
 ];
 
 /// Build the error for an export extension this build cannot write.
@@ -3601,29 +3600,15 @@ pub fn export_mesh_bytes_with_unit(
     ext: &str,
     unit: Unit,
 ) -> Result<Vec<u8>, String> {
-    // The blueprint sheet is not in the format table: only this function writes it.
-    if ext.trim_start_matches('.').eq_ignore_ascii_case("pdf") {
-        return crate::render::render_blueprint_pdf_bytes_with_options(
-            mesh,
-            "sculta_part",
-            unit,
-            &crate::render::BlueprintOptions::default(),
-        );
-    }
     write_part_bytes(
         ext,
-        &PartInput {
-            mesh,
-            name: None,
-            unit,
-            options: None,
-        },
+        &PartInput::new(mesh, None, unit, None)?,
     )
 }
 
 /// Write one part in the format with the extension `ext`.
 pub(crate) fn write_part_bytes(ext: &str, input: &PartInput) -> Result<Vec<u8>, String> {
-    let write = Format::for_output(ext).and_then(|format| format.plugin().write_part);
+    let write = Format::find(ext).and_then(|format| format.plugin().write_part);
     match write {
         Some(write) => write(input),
         None => Err(unsupported_export_extension(
@@ -3938,7 +3923,7 @@ pub fn write_fbx_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), Stri
     );
     let res = run_blender_python(&py, ".fbx export");
     let _ = std::fs::remove_file(&tmp_glb);
-    res
+    res.map_err(|e| format!("{e}. Or export .glb and convert it in another DCC tool."))
 }
 
 /// Convert an existing Blender `.blend` file into `.glb` bytes via local Blender CLI.
@@ -3979,10 +3964,9 @@ pub fn read_blend_to_glb_bytes(blend_path: &Path) -> Result<Vec<u8>, String> {
 
 /// Extensions accepted when writing to a file, in the order that error messages show them.
 ///
-/// `pdf` is listed although the writers refuse it, and the order for scenes differs from the table.
-/// Both are kept as they were, so that messages change in a change of their own.
+/// Scenes have an order of their own: the formats that keep parts apart come first.
 pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
-    let mut names = if scene {
+    if scene {
         let mut names = List::SceneFile.names::<{ List::SceneFile.len() }>().to_vec();
         names.sort_by_key(|name| match *name {
             "glb" | "gltf" => 0,
@@ -3995,10 +3979,7 @@ pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
         names
     } else {
         List::PartFile.names::<{ List::PartFile.len() }>().to_vec()
-    };
-    let after_dxf = names.iter().position(|name| *name == "dxf").map_or(0, |i| i + 1);
-    names.insert(after_dxf, "pdf");
-    names
+    }
 }
 
 /// Check a native mesh or scene file extension without opening the output path.
@@ -4026,24 +4007,19 @@ pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
 pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
     write_part_file(
         path,
-        &PartInput {
-            mesh,
-            name: Some("sculta_mesh"),
-            unit,
-            options: None,
-        },
+        &PartInput::new(mesh, Some("sculta_mesh"), unit, None)?,
     )
 }
 
 /// Write one part to `path` in the format of its extension.
 pub(crate) fn write_part_file(path: &Path, input: &PartInput) -> Result<(), String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let plugin = Format::for_output(ext).map(Format::plugin);
+    let plugin = Format::find(ext).map(Format::plugin);
     if let Some(write) = plugin.and_then(|p| p.write_part) {
         let bytes = write(input)?;
         return std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()));
     }
-    match plugin.and_then(FormatPlugin::blender_output) {
+    match plugin.and_then(|p| p.blender.as_ref()) {
         Some(blender) => (blender.write)(&write_glb_part(input)?, path),
         None => Err(unsupported_export_extension(
             "export",

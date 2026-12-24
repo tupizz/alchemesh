@@ -104,18 +104,14 @@ fn default_exports_stay_metres() {
 }
 
 #[test]
-fn an_fbx_export_names_the_glb_route() {
+fn an_fbx_export_to_memory_names_the_glb_route() {
     let m = slab();
     let mut scene = Scene::new();
     scene.set_part("slab", slab()).expect("the slab is a valid part");
-    let path = std::env::temp_dir().join(format!("alchemesh_fbx_route_{}.FBX", std::process::id()));
     let errors = [
         export_mesh_bytes(&m, "fbx").err(),
-        alchemesh_core::export::export_mesh(&m, &path).err(),
         scene.export_scene_bytes("fbx").err().map(|e| e.to_string()),
-        scene.export_scene_path(&path).err().map(|e| e.to_string()),
     ];
-    assert!(!path.exists(), "no file is written for an unsupported extension");
     for (site, e) in errors.into_iter().enumerate() {
         let e = e.unwrap_or_else(|| panic!("export site {site} accepted .fbx"));
         assert!(e.contains("(supported: .glb") && e.contains("export .glb and convert it in Blender"), "site {site}: {e}");

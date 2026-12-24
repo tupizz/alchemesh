@@ -227,7 +227,7 @@ section(flange, 0.0)
     assert.match(message, /unsupported scene export extension '\.blend'/);
     assert.equal(
       supported,
-      ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .step, .stp, .png, .svg). Closest supported format is .glb."
+      ".glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .vox, .dxf, .pdf, .step, .stp, .png, .svg). Closest supported format is .glb."
     );
     return true;
   });

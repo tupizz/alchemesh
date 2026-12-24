@@ -46,6 +46,23 @@ Evaluate and export with the CLI:
 alchemesh eval --strict --out clean.glb --render preview.png cleanup.alchemesh
 ```
 
+### Load a file at its real size
+
+`load()` reads the unit that the file declares and converts it to the unit of your script.
+This holds for `.glb`, `.gltf`, `.3mf`, `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`.
+A 40 mm part loads as `40` after `units("mm")` and as `0.04` in a script in metres.
+
+`.obj`, `.stl`, `.ply`, `.off`, `.x3d`, `.wrl`, `.vox`, `.dxf` and `.svg` are read in the unit of your script.
+
+Versions up to 0.4.7 ignored the unit of `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`.
+If a script corrected that by hand, remove the correction:
+
+```text
+units("mm")
+part = load("part.usda") | scale(1000)   # before: a file in metres came in 1000 times too small
+part = load("part.usda")                 # now
+```
+
 ### Operator checklist for dirty or high-poly meshes
 
 - **Give an open sheet or shell real wall thickness**: run `solidify(0.1)` to turn an open surface into a closed solid (`WT=ok NM=0 B=0`).

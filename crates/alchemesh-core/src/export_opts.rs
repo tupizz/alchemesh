@@ -339,12 +339,7 @@ pub fn export_mesh_bytes_opts(
 ) -> Result<Vec<u8>, String> {
     write_part_bytes(
         ext,
-        &PartInput {
-            mesh,
-            name: None,
-            unit: opts.unit,
-            options: Some(opts),
-        },
+        &PartInput::new(mesh, None, opts.unit, Some(opts))?,
     )
 }
 
@@ -364,16 +359,9 @@ pub fn export_mesh_with_options_named(
     opts: &GlbOptions,
     name: &str,
 ) -> Result<(), String> {
-    // A `.dxf` keeps the default name whatever the part is called. That is a known gap.
-    let is_dxf = path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dxf"));
     write_part_file(
         path,
-        &PartInput {
-            mesh,
-            name: Some(if is_dxf { "sculta_mesh" } else { name }),
-            unit: opts.unit,
-            options: Some(opts),
-        },
+        &PartInput::new(mesh, Some(name), opts.unit, Some(opts))?,
     )
 }
 

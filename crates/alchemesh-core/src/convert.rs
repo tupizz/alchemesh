@@ -11,7 +11,7 @@
 
 use crate::export_opts::ExportSettings;
 use crate::formats::table::{write_glb_scene, List, ReadInput, SceneInput};
-use crate::import::step_import_hint;
+use crate::import::import_route;
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -39,7 +39,7 @@ impl Format {
     /// Returns [`ConvertError::UnsupportedFormat`] if the extension is not recognized.
     pub fn from_extension(ext: &str) -> Result<Self, ConvertError> {
         let ext = ext.trim();
-        Self::for_input(ext).ok_or_else(|| ConvertError::UnsupportedFormat {
+        Self::find(ext).ok_or_else(|| ConvertError::UnsupportedFormat {
             ext: ext.trim_start_matches('.').to_ascii_lowercase(),
             import_list: format!(".{}", Self::IMPORT_EXTENSIONS.join(", .")),
             export_list: format!(".{}", Self::EXPORT_EXTENSIONS.join(", .")),
@@ -440,7 +440,7 @@ fn ensure_can_import(format: Format) -> Result<(), ConvertError> {
     if format.can_import() {
         return Ok(());
     }
-    let hint = match step_import_hint(format.extension()) {
+    let hint = match import_route(format.extension()) {
         Some(h) => format!(". {h} or run `alchemesh-cad convert`"),
         None => String::new(),
     };
@@ -506,18 +506,14 @@ fn load_scene_internal(
         base_dir,
         name: default_part_name,
         split: preserve,
-        // The OBJ reader turns the file by itself, and so does the code below. Known defect: a file
-        // whose header says Y-up is still turned twice by `--from-up y`.
-        yup: yup.filter(|_| format != Format::Obj),
+        yup,
         extrude_depth: opts.extrude_depth,
     })
     .map_err(ConvertError::Import)?;
     let mut warnings: Vec<String> = loaded.warnings.message().into_iter().collect();
     let intrinsic_unit = loaded.unit;
     let mut parts = loaded.parts;
-    if let Some(file_yup) = loaded.file_yup {
-        apply_axis_override_if_needed(&mut parts, file_yup, opts.from_up);
-    }
+    apply_axis_override_if_needed(&mut parts, loaded.yup, opts.from_up);
 
     if parts.is_empty() {
         return Err(ConvertError::EmptyScene);
@@ -597,14 +593,12 @@ fn load_scene_internal(
         }
     }
 
-    let source_yup = yup.or(loaded.file_yup).unwrap_or(format.is_yup_by_default());
-
     Ok(LoadedConversion {
         scene,
         input_format_label: format.extension().to_string(),
         source_unit,
         target_unit,
-        source_up: if source_yup { "y" } else { "z" }.to_string(),
+        source_up: if yup.unwrap_or(loaded.yup) { "y" } else { "z" }.to_string(),
         warnings,
     })
 }
@@ -669,25 +663,14 @@ fn export_loaded_bytes(
             ".{format} export requires an output file path via local Blender bridge (use convert_file or export_loaded_to_file)"
         )));
     };
-    let input = SceneInput {
-        scene,
-        yup: opts.to_up.resolves_yup(format),
-        options: opts,
-    };
-    write(&input).map_err(|error| export_error(error, format, opts))
+    SceneInput::new(scene, opts.to_up.resolves_yup(format), opts)
+        .and_then(|input| write(&input))
+        .map_err(export_error)
 }
 
-/// Some formats have always reported the message of the writer alone, and the others put
-/// "operation failed" before it. Kept as it was, so that messages change in a change of their own.
-fn export_error(error: SceneError, format: Format, opts: &ConvertOptions) -> ConvertError {
-    let bare = match format {
-        Format::Stl | Format::Ply | Format::Vox => true,
-        Format::Usda | Format::Usdz | Format::Dae | Format::X3d | Format::Wrl => true,
-        Format::Dxf | Format::Svg => opts.section_z.is_some(),
-        _ => false,
-    };
+fn export_error(error: SceneError) -> ConvertError {
     match error {
-        SceneError::OpFailed(message) if bare => ConvertError::Export(message),
+        SceneError::OpFailed(message) => ConvertError::Export(message),
         error => ConvertError::Export(error.to_string()),
     }
 }
@@ -756,12 +739,10 @@ pub fn export_loaded_to_file(
     ensure_can_export(output_format)?;
 
     let bytes_written = if let Some(blender) = &output_format.plugin().blender {
-        let glb = write_glb_scene(&SceneInput {
-            scene: &loaded.scene,
-            yup: opts.to_up.resolves_yup(output_format),
-            options: opts,
-        })
-        .map_err(|e| ConvertError::Export(e.to_string()))?;
+        let yup = opts.to_up.resolves_yup(output_format);
+        let glb = SceneInput::new(&loaded.scene, yup, opts)
+            .and_then(|input| write_glb_scene(&input))
+            .map_err(export_error)?;
         (blender.write)(&glb, output).map_err(ConvertError::Export)?;
         std::fs::metadata(output).map_or(0, |m| m.len() as usize)
     } else {

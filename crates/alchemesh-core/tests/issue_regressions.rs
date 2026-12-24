@@ -1757,8 +1757,6 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
     assert!(err.contains("Closest supported format is .glb"), "{err}");
     let err = export_mesh_bytes(&mesh, "usd").unwrap_err();
     assert!(err.contains("Closest supported format is .usda"), "{err}");
-    let err = export_mesh_bytes(&mesh, "vrml").unwrap_err();
-    assert!(err.contains("Closest supported format is .wrl"), "{err}");
 
     // A single typo has a useful route. "stx" is equally close to STL and STP.
     for (ext, target) in [("stepp", ".step"), ("glx", ".glb"), ("ob", ".obj")] {
@@ -1782,10 +1780,9 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
         assert!(!bytes.is_empty(), "{ext}");
     }
 
-    let path = std::env::temp_dir().join(format!("alchemesh-474-mesh-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-474-mesh-{}.3ds", std::process::id()));
     let err = export_mesh_with_unit(&mesh, &path, Unit::Meter).unwrap_err();
     assert!(err.contains("Closest supported format is .glb"), "{err}");
-    assert!(err.contains("Blender"), "{err}");
 }
 
 #[test]
@@ -1813,11 +1810,10 @@ fn issue_474_unsupported_scene_exports_name_the_supported_route() {
         assert!(err.contains("Blender"), "{ext}: {err}");
     }
 
-    let path = std::env::temp_dir().join(format!("alchemesh-474-scene-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-474-scene-{}.3ds", std::process::id()));
     let err = scene.export_scene_path(&path).unwrap_err().to_string();
     assert!(err.contains("supported: .glb, .gltf, .blend"), "{err}");
     assert!(err.contains("Closest supported format is .glb"), "{err}");
-    assert!(err.contains("Blender"), "{err}");
 
     // Every supported scene format still writes, and extensions stay case-insensitive.
     for ext in [

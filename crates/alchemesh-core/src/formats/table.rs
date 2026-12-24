@@ -25,11 +25,15 @@ use crate::export_opts::{
     smoothed_for_export, write_glb_bytes_opts_named, write_obj_bytes_with_settings, GlbOptions,
 };
 use crate::import::{
-    read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
+    detect_obj_yup_header, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
     GlbImportWarnings,
 };
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
+use crate::render::{
+    render_blueprint_pdf_bytes_with_options, render_blueprint_svg_string_with_unit,
+    render_quad_png_bytes, BlueprintOptions,
+};
 use crate::scene::{Scene, SceneError};
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
@@ -46,7 +50,7 @@ type GlbToFile = fn(&[u8], &Path) -> Result<(), String>;
 pub(crate) struct FormatPlugin {
     /// File extensions without the dot, the canonical one first.
     pub names: &'static [&'static str],
-    /// Spellings that `load()` and `convert` also accept. No list shows them and `--out` refuses them.
+    /// Other spellings that every command accepts. No list shows them.
     pub aliases: &'static [&'static str],
     /// Coordinates are Y-up unless the caller asks for something else.
     pub yup: bool,
@@ -58,21 +62,10 @@ pub(crate) struct FormatPlugin {
     pub blender: Option<Blender>,
 }
 
-impl FormatPlugin {
-    /// The way through Blender when `--out` may take it.
-    pub fn blender_output(&self) -> Option<&Blender> {
-        self.blender
-            .as_ref()
-            .filter(|blender| !blender.only_convert)
-    }
-}
-
 /// How a format goes through a local Blender, which exchanges `.glb` with us.
 pub(crate) struct Blender {
     pub read: Option<FileToGlb>,
     pub write: GlbToFile,
-    /// Only `convert` writes the format; `--out` refuses it.
-    pub only_convert: bool,
 }
 
 /// What a reader receives.
@@ -84,7 +77,8 @@ pub(crate) struct ReadInput<'a> {
     pub name: &'a str,
     /// Keep the parts of the file apart.
     pub split: bool,
-    /// Axis asked for by the caller. A reader that ignores it reports [`Loaded::file_yup`].
+    /// Axis asked for by the caller, which wins over what the file says. A reader may ignore it,
+    /// because the caller corrects the result from [`Loaded::yup`].
     pub yup: Option<bool>,
     /// Thickness given to a 2D drawing.
     pub extrude_depth: f64,
@@ -96,12 +90,15 @@ pub(crate) struct Loaded {
     pub parts: Vec<(String, String, PolyMesh)>,
     /// Unit the file declares.
     pub unit: Option<Unit>,
-    /// Whether the reader found a Y-up file. `None` when it followed [`ReadInput::yup`].
-    pub file_yup: Option<bool>,
+    /// Whether the reader took the coordinates of the file as Y-up.
+    pub yup: bool,
     pub warnings: GlbImportWarnings,
 }
 
-/// What a single-part writer receives.
+/// The answer of every format to geometry without faces.
+pub(crate) const NO_FACES: &str = "nothing to export: the geometry has no faces";
+
+/// What a single-part writer receives. It always has faces.
 pub(crate) struct PartInput<'a> {
     pub mesh: &'a PolyMesh,
     /// `None` uses the default name of the format.
@@ -111,7 +108,7 @@ pub(crate) struct PartInput<'a> {
     pub options: Option<&'a GlbOptions>,
 }
 
-/// What a scene writer receives.
+/// What a scene writer receives. At least one part has faces.
 pub(crate) struct SceneInput<'a> {
     pub scene: &'a Scene,
     pub yup: bool,
@@ -120,17 +117,17 @@ pub(crate) struct SceneInput<'a> {
 
 impl Loaded {
     pub(super) fn one(input: &ReadInput, mesh: PolyMesh) -> Self {
-        Self::named(vec![(input.name.to_string(), mesh)], None, Some(false))
+        Self::named(vec![(input.name.to_string(), mesh)], None, false)
     }
 
-    pub(super) fn named(parts: NamedParts, unit: Option<Unit>, file_yup: Option<bool>) -> Self {
+    pub(super) fn named(parts: NamedParts, unit: Option<Unit>, yup: bool) -> Self {
         Self {
             parts: parts
                 .into_iter()
                 .map(|(name, mesh)| (name, String::new(), mesh))
                 .collect(),
             unit,
-            file_yup,
+            yup,
             warnings: GlbImportWarnings::default(),
         }
     }
@@ -146,7 +143,39 @@ impl Loaded {
     }
 }
 
-impl SceneInput<'_> {
+impl<'a> PartInput<'a> {
+    pub fn new(
+        mesh: &'a PolyMesh,
+        name: Option<&'a str>,
+        unit: Unit,
+        options: Option<&'a GlbOptions>,
+    ) -> Result<Self, String> {
+        if mesh.faces.is_empty() {
+            return Err(NO_FACES.into());
+        }
+        Ok(Self {
+            mesh,
+            name,
+            unit,
+            options,
+        })
+    }
+}
+
+impl<'a> SceneInput<'a> {
+    pub fn new(
+        scene: &'a Scene,
+        yup: bool,
+        options: &'a ConvertOptions,
+    ) -> Result<Self, SceneError> {
+        scene.require_faces()?;
+        Ok(Self {
+            scene,
+            yup,
+            options,
+        })
+    }
+
     /// The scene in the axis asked for, for formats that write coordinates as they are.
     pub(super) fn turned(&self) -> Cow<'_, Scene> {
         if !self.yup {
@@ -218,6 +247,7 @@ format_table! {
     Fbx = FBX,
     Vox = VOX,
     Dxf = DXF,
+    Pdf = PDF,
     Step = STEP,
     Svg = SVG,
     Png = PNG,
@@ -234,17 +264,10 @@ impl Format {
         plugin.names.iter().chain(plugin.aliases).copied()
     }
 
-    /// The format that reads the extension `ext`, given with or without the dot in any case.
-    pub(crate) fn for_input(ext: &str) -> Option<Self> {
+    /// The format of the extension `ext`, given with or without the dot in any case.
+    pub(crate) fn find(ext: &str) -> Option<Self> {
         let ext = ext.trim_start_matches('.').to_lowercase();
         let named = |format: &Self| format.names().any(|name| name == ext);
-        Self::ALL.iter().copied().find(named)
-    }
-
-    /// Like [`Format::for_input`], without the aliases that `--out` refuses.
-    pub(crate) fn for_output(ext: &str) -> Option<Self> {
-        let ext = ext.trim_start_matches('.').to_lowercase();
-        let named = |format: &Self| format.plugin().names.contains(&ext.as_str());
         Self::ALL.iter().copied().find(named)
     }
 }
@@ -276,8 +299,7 @@ impl List {
             }
             (Self::Part | Self::PartFile, _, false) => format.write_part.is_some(),
             (Self::ConvertInput, Some(blender), true) => blender.read.is_some(),
-            (Self::ConvertOutput, Some(_), true) => true,
-            (Self::PartFile | Self::SceneFile, Some(blender), true) => !blender.only_convert,
+            (Self::ConvertOutput | Self::PartFile | Self::SceneFile, Some(_), true) => true,
             _ => false,
         }
     }
@@ -378,7 +400,7 @@ fn read_gltf_family(
     Ok(Loaded {
         parts: parts?,
         unit: Some(Unit::Meter),
-        file_yup: None,
+        yup: input.yup.unwrap_or(true),
         warnings,
     })
 }
@@ -399,14 +421,15 @@ const OBJ: FormatPlugin = FormatPlugin {
     names: &["obj"],
     many_parts: true,
     read: Some(|input| {
-        if input.split {
-            let parts = read_obj_parts_with_opts(input.bytes, input.yup)?;
-            return Ok(Loaded::named(parts, None, Some(false)));
-        }
-        Ok(Loaded::one(
-            input,
-            read_obj_bytes_with_opts(input.bytes, input.yup)?,
-        ))
+        let header = || detect_obj_yup_header(std::str::from_utf8(input.bytes).ok()?);
+        let yup = input.yup.or_else(header).unwrap_or(false);
+        let parts = if input.split {
+            read_obj_parts_with_opts(input.bytes, Some(yup))?
+        } else {
+            let mesh = read_obj_bytes_with_opts(input.bytes, Some(yup))?;
+            vec![(input.name.to_string(), mesh)]
+        };
+        Ok(Loaded::named(parts, None, yup))
     }),
     write_part: Some(|input| match input.options {
         Some(options) => write_obj_bytes_with_settings(input.mesh, false, &options.settings),
@@ -449,7 +472,7 @@ const THREE_MF: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, parts) = read_3mf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(false)))
+        Ok(Loaded::named(parts, Some(unit), false))
     }),
     write_part: Some(|input| write_3mf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -479,7 +502,7 @@ const USDA: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_usda_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_usda_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -496,7 +519,7 @@ const USDZ: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_usdz_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_usdz_bytes_with_unit(input.mesh, input.unit, true)),
     write_scene: Some(|input| {
@@ -512,7 +535,7 @@ const DAE: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_dae_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     write_part: Some(|input| write_dae_bytes_with_unit(input.mesh, input.unit, false)),
     write_scene: Some(|input| {
@@ -528,7 +551,7 @@ const AMF: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, parts) = read_amf_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(false)))
+        Ok(Loaded::named(parts, Some(unit), false))
     }),
     write_part: Some(|input| write_amf_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -544,8 +567,8 @@ const X3D: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let parts = read_x3d_parts(input.bytes, input.yup.unwrap_or(true))?;
-        Ok(Loaded::named(parts, None, None))
+        let yup = input.yup.unwrap_or(true);
+        Ok(Loaded::named(read_x3d_parts(input.bytes, yup)?, None, yup))
     }),
     write_part: Some(|input| write_x3d_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -560,8 +583,8 @@ const WRL: FormatPlugin = FormatPlugin {
     yup: true,
     many_parts: true,
     read: Some(|input| {
-        let parts = read_wrl_parts(input.bytes, input.yup.unwrap_or(true))?;
-        Ok(Loaded::named(parts, None, None))
+        let yup = input.yup.unwrap_or(true);
+        Ok(Loaded::named(read_wrl_parts(input.bytes, yup)?, None, yup))
     }),
     write_part: Some(|input| write_wrl_bytes(input.mesh, true)),
     write_scene: Some(|input| {
@@ -578,7 +601,6 @@ const BLEND: FormatPlugin = FormatPlugin {
     blender: Some(Blender {
         read: Some(crate::export::read_blend_to_glb_bytes),
         write: crate::export::write_blend_from_glb_bytes,
-        only_convert: false,
     }),
     ..NOTHING
 };
@@ -589,13 +611,12 @@ const FBX: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_fbx_parts(input.bytes)?;
-        Ok(Loaded::named(parts, Some(unit), Some(file_yup)))
+        Ok(Loaded::named(parts, Some(unit), file_yup))
     }),
     #[cfg(not(target_arch = "wasm32"))]
     blender: Some(Blender {
         read: None,
         write: crate::export::write_fbx_from_glb_bytes,
-        only_convert: true,
     }),
     ..NOTHING
 };
@@ -604,7 +625,7 @@ const VOX: FormatPlugin = FormatPlugin {
     names: &["vox"],
     read: Some(|input| {
         let parts = read_vox_parts(input.bytes)?;
-        Ok(Loaded::named(parts, None, Some(false)))
+        Ok(Loaded::named(parts, None, false))
     }),
     write_part: Some(|input| write_vox_bytes(input.mesh, 32)),
     write_scene: Some(|input| {
@@ -630,15 +651,39 @@ const DXF: FormatPlugin = FormatPlugin {
     ..NOTHING
 };
 
+/// The drawing that `--draw` makes, on an A4 page.
+const PDF: FormatPlugin = FormatPlugin {
+    names: &["pdf"],
+    many_parts: true,
+    write_part: Some(|input| {
+        let title = input.name.unwrap_or("sculta_part");
+        render_blueprint_pdf_bytes_with_options(
+            input.mesh,
+            title,
+            input.unit,
+            &BlueprintOptions::default(),
+        )
+    }),
+    write_scene: Some(|input| {
+        let scene = input.turned();
+        write_merged(&scene, |mesh| {
+            render_blueprint_pdf_bytes_with_options(
+                mesh,
+                "sculta_scene",
+                scene.unit,
+                &BlueprintOptions::default(),
+            )
+        })
+    }),
+    ..NOTHING
+};
+
 const STEP: FormatPlugin = FormatPlugin {
     names: &["step", "stp"],
     many_parts: true,
     write_part: Some(|input| write_step_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
         let scene = input.turned();
-        if scene.placed_nodes().next().is_none() {
-            return Err(SceneError::EmptyScene);
-        }
         let nodes: Vec<(&str, Option<&str>, Cow<PolyMesh>)> = scene
             .placed_nodes()
             .map(|node| (node.name, node.group, node.world_mesh()))
@@ -659,6 +704,10 @@ const SVG: FormatPlugin = FormatPlugin {
         let mesh = read_svg_extruded(input.bytes, input.extrude_depth)?;
         Ok(Loaded::one(input, mesh))
     }),
+    write_part: Some(|input| {
+        let title = input.name.unwrap_or("sculta_part");
+        render_blueprint_svg_string_with_unit(input.mesh, title, input.unit).map(String::into_bytes)
+    }),
     write_scene: Some(|input| match input.options.section_z {
         Some(z) => write_merged(input.scene, |mesh| write_svg_section_bytes(mesh, z)),
         None => input
@@ -672,6 +721,9 @@ const SVG: FormatPlugin = FormatPlugin {
 const PNG: FormatPlugin = FormatPlugin {
     names: &["png"],
     many_parts: true,
+    write_part: Some(|input| {
+        render_quad_png_bytes(input.mesh, ConvertOptions::default().render_size)
+    }),
     write_scene: Some(|input| {
         let options = input.options;
         input

@@ -147,13 +147,13 @@ fn json_output_says_when_only_the_last_part_was_written() {
 #[test]
 fn unsupported_later_format_preserves_existing_output() {
     let saved = tmp_glb("preserved");
-    let bad = saved.with_extension("fbx");
+    let bad = saved.with_extension("3ds");
     std::fs::write(&saved, b"previous export").expect("write fixture");
     for mode in ["--strict", "--scene"] {
         let paths = format!("{},{}", saved.display(), bad.display());
         let (code, err) = run_alchemesh(&["eval", mode, "-o", &paths], "p = box(1,1,1)\n");
         assert_eq!(code, 1, "{err}");
-        assert!(err.contains(&bad.display().to_string()) && err.contains("export .glb"), "{err}");
+        assert!(err.contains(&bad.display().to_string()) && err.contains("Closest supported format is .glb"), "{err}");
         assert_eq!(std::fs::read(&saved).expect("read fixture"), b"previous export");
         assert!(!bad.exists());
     }

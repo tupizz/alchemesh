@@ -1,11 +1,16 @@
 //! What holds for every file format, whichever ones the build has. A new format is covered here
 //! as soon as it appears in the public lists.
 
-use alchemesh_core::convert::{load_scene_from_bytes, ConvertOptions, Format};
+use alchemesh_core::convert::{
+    convert_bytes, export_loaded_to_bytes, load_scene_from_bytes, ConvertOptions, Format,
+    LoadedConversion, PartMode, UpAxis,
+};
 use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
 use alchemesh_core::primitives::make_box;
 use alchemesh_core::scene::Scene;
 use alchemesh_core::units::Unit;
+use std::path::PathBuf;
 
 /// A 40 x 30 x 5 mm plate with a 6 x 6 x 10 mm pin standing on it.
 fn plate_with_pin() -> Scene {
@@ -20,6 +25,23 @@ fn plate_with_pin() -> Scene {
         .expect("a box is a valid part");
     scene.set_part("pin", pin).expect("a box is a valid part");
     scene
+}
+
+/// A new folder for the files of one test.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("alchemesh_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create a temporary folder");
+    dir
+}
+
+/// Every spelling of every format that is written without the help of a Blender installation.
+fn spellings_to_write() -> Vec<&'static str> {
+    let by_blender = [Format::Blend, Format::Fbx];
+    let written = Format::ALL
+        .iter()
+        .filter(|format| format.can_export() && !by_blender.contains(format));
+    written.flat_map(|format| format.names()).collect()
 }
 
 fn write_and_read_back(scene: &Scene, ext: &str) -> Scene {
@@ -63,6 +85,90 @@ fn a_scene_keeps_its_size_through_every_format_that_writes_and_reads() {
     }
 }
 
+/// A closed 4 x 3 x 1.5 tetrahedron, in centimetres because the file says so.
+const FBX_IN_CENTIMETRES: &str = r#"; FBX 7.4.0 project file
+GlobalSettings: {
+    Properties70: {
+        P: "UpAxis", "int", "Integer", "", 2
+        P: "UnitScaleFactor", "double", "Number", "", 1
+    }
+}
+Objects: {
+    Geometry: 1, "Geometry::Wedge", "Mesh" {
+        Vertices: *12 { a: 0,0,0, 4,0,0, 0,3,0, 0,0,1.5 }
+        PolygonVertexIndex: *12 { a: 0,2,-2, 0,1,-4, 1,2,-4, 0,3,-3 }
+    }
+}
+"#;
+
+#[test]
+fn load_gives_a_part_its_real_size_from_every_format_that_declares_a_unit() {
+    let plate = plate_with_pin();
+    let mut files: Vec<(&str, Vec<u8>)> = ["glb", "gltf", "3mf", "usda", "usdz", "dae", "amf"]
+        .into_iter()
+        .map(|ext| {
+            let bytes = plate.export_scene_bytes(ext);
+            (ext, bytes.unwrap_or_else(|e| panic!("write .{ext}: {e}")))
+        })
+        .collect();
+    files.push(("fbx", FBX_IN_CENTIMETRES.as_bytes().to_vec()));
+
+    for (ext, bytes) in files {
+        // The same 40 x 30 x 15 mm part, in a scene that works in metres.
+        let mut scene = Scene::new();
+        scene.insert_asset(format!("part.{ext}"), bytes);
+
+        let size = scene
+            .load_asset_mesh(&format!("part.{ext}"))
+            .unwrap_or_else(|e| panic!("load .{ext}: {e}"))
+            .aabb()
+            .size();
+
+        let error = (size - Vec3::new(0.040, 0.030, 0.015)).len_sq().sqrt();
+        assert!(error < 1e-6, ".{ext} loaded as {size:?} m");
+    }
+}
+
+#[test]
+fn load_keeps_the_real_size_of_a_file_in_decimetres() {
+    // No unit name here means 0.1 m, so the size has to survive without one.
+    let plate = plate_with_pin();
+    let text = |ext| {
+        let bytes = plate.export_scene_bytes(ext).expect("write the plate");
+        String::from_utf8(bytes).expect("a text format")
+    };
+    let files = [
+        (
+            "usda",
+            text("usda").replace("metersPerUnit = 0.001", "metersPerUnit = 0.1"),
+        ),
+        ("dae", text("dae").replace("meter=\"0.001\"", "meter=\"0.1\"")),
+        (
+            "fbx",
+            FBX_IN_CENTIMETRES.replace(r#""Number", "", 1"#, r#""Number", "", 10"#),
+        ),
+    ];
+    // The plate is 40 units wide and the wedge is 4.
+    let widths = [4.0, 4.0, 0.4];
+
+    for ((ext, file), width) in files.into_iter().zip(widths) {
+        let mut scene = Scene::new();
+        scene.insert_asset(format!("part.{ext}"), file.into_bytes());
+
+        let size = scene
+            .load_asset_mesh(&format!("part.{ext}"))
+            .unwrap_or_else(|e| panic!("load .{ext}: {e}"))
+            .aabb()
+            .size();
+
+        assert!(
+            (size.x - width).abs() < 1e-6,
+            ".{ext} loaded {} m wide, not {width}",
+            size.x
+        );
+    }
+}
+
 #[test]
 fn part_names_come_back_from_the_formats_that_store_them() {
     let scene = plate_with_pin();
@@ -86,4 +192,158 @@ fn every_spelling_of_a_format_leads_back_to_it() {
             assert_eq!(found, format, ".{name} belongs to two formats");
         }
     }
+}
+
+#[test]
+fn a_pdf_drawing_is_written_for_a_part_and_for_a_scene() {
+    let scene = plate_with_pin();
+    let dir = folder("pdf");
+    let (part, all) = (dir.join("part.pdf"), dir.join("all.pdf"));
+
+    scene.export(&part, Some("plate")).expect("draw the part");
+    scene.export_scene_path(&all).expect("draw the scene");
+
+    let read = |path| std::fs::read(path).expect("read the drawing");
+    let (part, all) = (read(&part), read(&all));
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(part.starts_with(b"%PDF-") && all.starts_with(b"%PDF-"));
+    assert_ne!(part, all, "the scene also shows the pin");
+}
+
+#[test]
+fn a_part_and_a_scene_are_written_under_every_spelling_of_a_format() {
+    let scene = plate_with_pin();
+    let dir = folder("spellings");
+
+    let mut refused = Vec::new();
+    for ext in spellings_to_write() {
+        let (part, all) = (
+            dir.join(format!("part.{ext}")),
+            dir.join(format!("all.{ext}")),
+        );
+        let results = [
+            ("part", scene.export(&part, None).map(|_| ())),
+            ("scene", scene.export_scene_path(&all).map(|_| ())),
+        ];
+        for ((kind, result), path) in results.into_iter().zip([part, all]) {
+            let size = std::fs::metadata(path).map_or(0, |file| file.len());
+            if result.is_err() || size == 0 {
+                refused.push(format!("{kind} .{ext}: {size} bytes, {result:?}"));
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
+}
+
+#[test]
+fn the_axis_that_the_caller_gives_wins_over_the_header_of_an_obj() {
+    // 1 wide, 2 along the second axis of the file, 1 along the third.
+    let shape = "v 0 0 0\nv 1 0 0\nv 0 0 1\nv 0 2 0\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 1 3 4\n";
+    let (standing, lying) = (Vec3::new(1.0, 1.0, 2.0), Vec3::new(1.0, 2.0, 1.0));
+    let cases = [
+        ("", UpAxis::Auto, "z", lying),
+        ("", UpAxis::YUp, "y", standing),
+        ("", UpAxis::ZUp, "z", lying),
+        ("# up: Y\n", UpAxis::Auto, "y", standing),
+        ("# up: Y\n", UpAxis::YUp, "y", standing),
+        ("# up: Y\n", UpAxis::ZUp, "z", lying),
+        ("# up: Z\n", UpAxis::Auto, "z", lying),
+        ("# up: Z\n", UpAxis::YUp, "y", standing),
+        ("# up: Z\n", UpAxis::ZUp, "z", lying),
+    ];
+
+    let mut wrong = Vec::new();
+    for parts in [PartMode::Preserve, PartMode::Merge] {
+        for (header, from_up, axis, size) in cases {
+            let opts = ConvertOptions {
+                from_up,
+                parts,
+                ..ConvertOptions::default()
+            };
+
+            let obj = format!("{header}{shape}");
+            let (_, report) = convert_bytes(obj.as_bytes(), Format::Obj, Format::Stl, &opts)
+                .expect("convert the OBJ");
+
+            if report.size != [size.x, size.y, size.z] || report.source_up != axis {
+                wrong.push(format!(
+                    "{header:?} from {from_up}: {:?}, up {}",
+                    report.size, report.source_up
+                ));
+            }
+        }
+    }
+
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_dxf_of_one_part_names_its_layer_after_the_part() {
+    let scene = plate_with_pin();
+    let dir = folder("dxf_layer");
+    let path = dir.join("part.dxf");
+
+    scene.export(&path, Some("plate")).expect("write the DXF");
+
+    let text = std::fs::read_to_string(&path).expect("read the DXF");
+    let _ = std::fs::remove_dir_all(dir);
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    // Group code 8 holds the layer of an entity.
+    let mut layers: Vec<&str> = lines
+        .chunks(2)
+        .filter(|pair| pair[0] == "8")
+        .map(|pair| pair[1])
+        .collect();
+    layers.dedup();
+    assert_eq!(layers, ["plate"]);
+}
+
+#[test]
+fn an_empty_part_is_refused_by_every_format_with_the_same_message() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = false;
+    scene
+        .set_part("gone", PolyMesh::new())
+        .expect("an empty part is allowed outside strict mode");
+    let dir = folder("empty");
+    let opts = ConvertOptions::default();
+
+    let mut wrong = Vec::new();
+    for ext in spellings_to_write() {
+        let path = dir.join(format!("gone.{ext}"));
+        let format = Format::from_extension(ext).expect("a listed format");
+        let loaded =
+            LoadedConversion::from_scene(plate_with_pin(), "test", &opts).map(|mut loaded| {
+                loaded.scene = scene.clone();
+                loaded
+            });
+        let results = [
+            ("part", scene.export(&path, None).err().map(|e| e.to_string())),
+            (
+                "scene",
+                scene.export_scene_path(&path).err().map(|e| e.to_string()),
+            ),
+            (
+                "convert",
+                loaded
+                    .and_then(|loaded| export_loaded_to_bytes(&loaded, format, &opts))
+                    .err()
+                    .map(|e| e.to_string()),
+            ),
+        ];
+        for (kind, error) in results {
+            let error = error.unwrap_or_else(|| "written".into());
+            if !error.ends_with("failed: nothing to export: the geometry has no faces") {
+                wrong.push(format!("{kind} .{ext}: {error}"));
+            }
+        }
+        if path.exists() {
+            wrong.push(format!(".{ext} left a file"));
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

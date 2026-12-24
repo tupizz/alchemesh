@@ -576,6 +576,9 @@ fn main() {
                         .load_asset_mesh_with_opts(&path_str, yup)
                         .map(|mesh| (mesh, Vec::new())),
                 },
+                "blend" => alchemesh_core::export::read_blend_to_glb_bytes(&path)
+                    .and_then(|glb| alchemesh_core::import::read_glb_parts(&glb, yup))
+                    .map(|parts| scale_parts(Unit::Meter, parts)),
                 "gltf" => match alchemesh_core::import::read_gltf_parts_with_groups_file(&path, yup) {
                     Ok(parts) => Ok(scale_parts(
                         Unit::Meter,
