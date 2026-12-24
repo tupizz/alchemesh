@@ -2,7 +2,8 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
-use alchemesh_core::{Format, MeshInvariants, Scene};
+use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_core::{Format, MeshInvariants, PreviewOptions, Scene};
 use alchemesh_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
 use std::cell::RefCell;
@@ -50,6 +51,11 @@ impl WasmState {
 
 thread_local! {
     static STATE: RefCell<WasmState> = RefCell::new(WasmState::new());
+}
+
+/// The four labelled views, in 512 pixels when the caller sends no size.
+fn studio_preview(size: u32) -> Preview<'static> {
+    Preview { size: if size == 0 { 512 } else { size as usize }, view: "quad", options: PreviewOptions::default() }
 }
 
 /// Reads a caller-provided UTF-8 byte slice from WASM linear memory.
@@ -192,9 +198,7 @@ pub extern "C" fn alchemesh_session_new() -> u32 {
         let mut s = st.borrow_mut();
         let id = s.next_id;
         s.next_id = s.next_id.wrapping_add(1).max(1);
-        let mut scene = Scene::new();
-        scene.allow_fs_import = false;
-        s.sessions.insert(id, scene);
+        s.sessions.insert(id, sandboxed_scene());
         id
     })
 }
@@ -347,13 +351,7 @@ pub extern "C" fn alchemesh_session_inspect(id: u32) -> u32 {
         let Some(scene) = s.sessions.get(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let mut obs = scene.observe(0.0, None);
-        if !obs.text.contains("\nsync: ") {
-            if let Some(sync) = scene.sync_status(false) {
-                obs.text.push('\n');
-                obs.text.push_str(&sync);
-            }
-        }
+        let obs = alchemesh_app::inspect(scene);
         let payload = serde_json::to_string(&obs).unwrap_or_else(|e| {
             json!({ "ok": false, "text": format!("ERR: {e}") }).to_string()
         });
@@ -492,39 +490,7 @@ pub unsafe extern "C" fn alchemesh_session_tx(
         let Some(scene) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let res: Result<String, String> = match action.as_str() {
-            "checkpoint" => {
-                let tag = tag_opt.as_deref().unwrap_or("default");
-                scene.checkpoint(tag);
-                Ok(format!(
-                    "OK checkpoint '{tag}' saved (parts={}, rev=r{})",
-                    scene.part_names().len(),
-                    scene.revision()
-                ))
-            }
-            "rollback" => {
-                let rolled = match tag_opt.as_deref() {
-                    Some(tag) => scene.rollback(tag).map(|()| tag.to_string()),
-                    None => scene.rollback_latest(),
-                };
-                rolled
-                    .map(|tag| format!("OK rolled back to '{tag}'\n{}", scene.observe(0.0, None).text))
-                    .map_err(|e| e.to_string())
-            }
-            "undo" => scene
-                .undo()
-                .map(|_| format!("OK undo\n{}", scene.observe(0.0, None).text))
-                .map_err(|e| e.to_string()),
-            "reset" => {
-                *scene = Scene::new();
-                scene.allow_fs_import = false;
-                Ok("OK scene reset".into())
-            }
-            other => Err(format!(
-                "unknown tx action '{other}' (valid: checkpoint, rollback, undo, reset)"
-            )),
-        };
-        match res {
+        match transaction(scene, &action, tag_opt.as_deref()) {
             Ok(msg) => s.set_ok_str(msg),
             Err(e) => s.set_err(e),
         }
@@ -563,41 +529,8 @@ pub unsafe extern "C" fn alchemesh_session_export(
         let Some(scene) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        if ext == "glb" {
-            return match scene.export_part_glb_bytes(part_opt.as_deref()) {
-                Ok(bytes) => {
-                    scene.mark_exported();
-                    s.set_ok_bytes(bytes)
-                }
-                Err(e) => s.set_err(e.to_string()),
-            };
-        }
-        let mesh = match scene.merged_mesh(part_opt.as_deref()) {
-            Ok(m) => m,
-            Err(e) => return s.set_err(e.to_string()),
-        };
-        let is_png = ext == "png";
-        let bytes_res = match ext.as_str() {
-            "png" => {
-                let sz = if size == 0 { 512 } else { size as usize };
-                alchemesh_core::render::render_quad_png_bytes(&mesh, sz)
-            }
-            "svg" => {
-                let title = part_opt.as_deref().unwrap_or("ALCHEMESH PART");
-                alchemesh_core::render::render_blueprint_svg_string_with_unit(&mesh, title, scene.unit)
-                    .map(|svg| svg.into_bytes())
-            }
-            other => scene.export_mesh_bytes(&mesh, other),
-        };
-        match bytes_res {
-            Ok(bytes) => {
-                if is_png {
-                    scene.mark_rendered();
-                } else {
-                    scene.mark_exported();
-                }
-                s.set_ok_bytes(bytes)
-            }
+        match export_bytes(scene, &ext, Selection::Part(part_opt.as_deref()), &studio_preview(size)) {
+            Ok(bytes) => s.set_ok_bytes(bytes),
             Err(e) => s.set_err(e),
         }
     })
@@ -642,17 +575,9 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_format(
         let Some(scene) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let is_png = ext == "png";
-        match scene.export_scene_bytes(&ext) {
-            Ok(bytes) => {
-                if is_png {
-                    scene.mark_rendered();
-                } else {
-                    scene.mark_exported();
-                }
-                s.set_ok_bytes(bytes)
-            }
-            Err(e) => s.set_err(e.to_string()),
+        match export_bytes(scene, &ext, Selection::Scene, &studio_preview(0)) {
+            Ok(bytes) => s.set_ok_bytes(bytes),
+            Err(e) => s.set_err(e),
         }
     })
 }
@@ -689,14 +614,9 @@ pub unsafe extern "C" fn alchemesh_session_export_png_view(
         let Some(scene) = s.sessions.get(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let mesh = match scene.merged_mesh(part_opt.as_deref()) {
-            Ok(m) => m,
-            Err(e) => return s.set_err(e.to_string()),
-        };
-        let sz = if size == 0 { 512 } else { size as usize };
-        match alchemesh_core::render::render_view_png_bytes(&mesh, sz, &view) {
+        match render(scene, Selection::Part(part_opt.as_deref()), &Preview { view: &view, ..studio_preview(size) }) {
             Ok(bytes) => s.set_ok_bytes(bytes),
-            Err(e) => s.set_err(e),
+            Err(e) => s.set_err(e.to_string()),
         }
     })
 }
@@ -709,8 +629,7 @@ pub extern "C" fn alchemesh_session_export_scene_png(id: u32, size: u32) -> u32 
         let Some(scene) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let sz = if size == 0 { 512 } else { size as usize };
-        match scene.render_preview_scene_bytes(sz) {
+        match render(scene, Selection::Scene, &studio_preview(size)) {
             Ok(bytes) => {
                 scene.mark_rendered();
                 s.set_ok_bytes(bytes)
@@ -799,24 +718,14 @@ pub unsafe extern "C" fn alchemesh_session_export_view_png_mode(
         let Some(scene) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let sz = if size == 0 { 512 } else { size as usize };
-        let mesh = if is_scene != 0 {
-            scene.merged_scene_mesh()
-        } else {
-            scene.merged_mesh(part_opt.as_deref())
-        };
-        let options = alchemesh_core::render::PreviewOptions {
+        let what = if is_scene != 0 { Selection::Scene } else { Selection::Part(part_opt.as_deref()) };
+        let options = PreviewOptions {
             transparent: transparent != 0,
             hide_labels: hide_labels != 0,
             mode,
-            unit_label: Some(scene.unit.symbol()),
             ..Default::default()
         };
-        let res = mesh.and_then(|m| {
-            alchemesh_core::render::render_view_png_with_options(&m, sz, &view, options)
-                .map_err(alchemesh_core::SceneError::OpFailed)
-        });
-        match res {
+        match render(scene, what, &Preview { view: &view, options, ..studio_preview(size) }) {
             Ok(bytes) => {
                 if mark_rendered != 0 {
                     scene.mark_rendered();
@@ -844,55 +753,13 @@ pub unsafe extern "C" fn alchemesh_session_export_view_png_opts(
     hide_labels: u32,
     mark_rendered: u32,
 ) -> u32 {
-    // SAFETY: Caller upholds the `# Safety` contract for `part_ptr`/`part_len`.
-    let part_opt = match unsafe { read_utf8(part_ptr, part_len) } {
-        Ok(s) if !s.is_empty() => Some(s),
-        Ok(_) => None,
-        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
-    };
-    if is_scene != 0 && part_opt.is_some() {
-        return STATE.with(|st| {
-            st.borrow_mut()
-                .set_err("Choose 'part' or 'scene=true' for export, not both")
-        });
+    // SAFETY: The pointers and lengths are forwarded unchanged; the empty mode is the shaded one.
+    unsafe {
+        alchemesh_session_export_view_png_mode(
+            id, part_ptr, part_len, size, view_ptr, view_len, std::ptr::null(), 0,
+            is_scene, transparent, hide_labels, mark_rendered,
+        )
     }
-    // SAFETY: Caller upholds the `# Safety` contract for `view_ptr`/`view_len`.
-    let view = match unsafe { read_utf8(view_ptr, view_len) } {
-        Ok(s) if !s.trim().is_empty() => s.trim().to_string(),
-        Ok(_) => "quad".to_string(),
-        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
-    };
-    STATE.with(|st| {
-        let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
-            return s.set_err(format!("invalid session id {id}"));
-        };
-        let sz = if size == 0 { 512 } else { size as usize };
-        let mesh = if is_scene != 0 {
-            scene.merged_scene_mesh()
-        } else {
-            scene.merged_mesh(part_opt.as_deref())
-        };
-        let options = alchemesh_core::render::PreviewOptions {
-            transparent: transparent != 0,
-            hide_labels: hide_labels != 0,
-            unit_label: Some(scene.unit.symbol()),
-            ..Default::default()
-        };
-        let res = mesh.and_then(|m| {
-            alchemesh_core::render::render_view_png_with_options(&m, sz, &view, options)
-                .map_err(alchemesh_core::SceneError::OpFailed)
-        });
-        match res {
-            Ok(bytes) => {
-                if mark_rendered != 0 {
-                    scene.mark_rendered();
-                }
-                s.set_ok_bytes(bytes)
-            }
-            Err(e) => s.set_err(e.to_string()),
-        }
-    })
 }
 
 /// Render a named view (`quad|front|back|right|left|top|iso`) of all named scene parts combined.
@@ -918,8 +785,7 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_png_view(
         let Some(scene) = s.sessions.get(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        let sz = if size == 0 { 512 } else { size as usize };
-        match scene.render_preview_scene_view_bytes(sz, &view) {
+        match render(scene, Selection::Scene, &Preview { view: &view, ..studio_preview(size) }) {
             Ok(bytes) => s.set_ok_bytes(bytes),
             Err(e) => s.set_err(e.to_string()),
         }

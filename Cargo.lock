@@ -124,6 +124,7 @@ dependencies = [
 name = "alchemesh-wasm"
 version = "0.4.8-dev"
 dependencies = [
+ "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
  "serde_json",
