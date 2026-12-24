@@ -101,14 +101,8 @@ export class Studio {
 
   constructor(script: string, problem: string | null = null) {
     this.document = new ScriptDocument(script, {
-      typed: () => {
-        this.#noteHistory();
-        this.#scheduleRun();
-      },
-      restored: () => {
-        this.#noteHistory();
-        this.#scheduleRun();
-      },
+      typed: () => this.#editedByHand(),
+      restored: () => this.#editedByHand(),
       cursor: (at) => this.#selectAt(at),
     });
     this.#agent = this.#newAgent();
@@ -182,7 +176,7 @@ export class Studio {
   change(change: Change, moment: "preview" | "keep"): void {
     const { selected, busy } = this.#state;
     if (!selected || busy) return;
-    this.#viewer?.stay();
+    this.#viewer?.follow("nothing");
     const before = (this.#before ??= this.document.text);
     const script = edit(before, selected, change);
     if (script === null) return this.cancelChange();
@@ -311,7 +305,6 @@ export class Studio {
     this.#turn++;
     clearTimeout(this.#typing);
     this.document.lock(true);
-    this.#viewer?.follow();
     this.#set({ busy: true });
     this.select(this.#state.selected, false);
     this.#log({ kind: "person", text });
@@ -373,11 +366,13 @@ export class Studio {
       selected: () => this.#state.selected,
       reference: () => this.#engine.reference(),
       writing: (script) => {
+        if (!this.#arriving) this.#viewer?.follow("scene");
         this.#arriving ??= { before: document().text, writes: true };
         document().write(script, this.#turn, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
+        if (!this.#arriving) this.#viewer?.follow("changes");
         const { before } = (this.#arriving ??= { before: document().text, writes: false });
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
@@ -404,7 +399,9 @@ export class Studio {
 
   // The script
 
-  #scheduleRun(): void {
+  #editedByHand(): void {
+    this.#viewer?.follow("nothing");
+    this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text), TYPING_MS);
   }

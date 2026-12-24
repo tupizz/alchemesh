@@ -55,6 +55,12 @@ const ARRIVAL_MS = 280;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
+/**
+ * What the camera goes after by itself: a scene while it is being built, only the changes that end
+ * out of sight, or nothing, because a person is working on what they see.
+ */
+export type Following = "scene" | "changes" | "nothing";
+
 interface Shape {
   source: Geometry;
   mesh: BufferGeometry;
@@ -91,8 +97,7 @@ export class Viewer {
   #pointer = { x: 0, y: 0 };
   #unit = "";
   #shading: Shading = "material";
-  /** The camera follows the scene as it grows, until the person zooms or pans. */
-  #follows = true;
+  #following: Following = "scene";
   #framed = new Box3();
   #frame = 0;
   #shadowIsOld = true;
@@ -127,7 +132,7 @@ export class Viewer {
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
       moved: (reframed) => {
-        if (reframed) this.#follows = false;
+        if (reframed) this.#following = "nothing";
         this.#draw();
       },
       clicked: (x, y) => events.picked(this.#pick(x, y)),
@@ -152,6 +157,8 @@ export class Viewer {
     }
     const now = performance.now();
     const before = this.#shown;
+    // A part that is new, or was in sight, must not end up out of sight.
+    const away = new Set([...before.keys()].filter((name) => !this.#sees(name)));
     this.#shown = new Map();
     for (const part of parts) {
       const old = before.get(part.name);
@@ -169,7 +176,8 @@ export class Viewer {
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
     this.#refresh();
-    if (this.#follows) this.#followScene();
+    if (this.#following === "scene") this.#followScene();
+    else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.frame();
   }
 
   /** `movable` puts handles on the part. */
@@ -230,7 +238,7 @@ export class Viewer {
   look(view: ViewName): void {
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
-    if (this.#follows) this.#camera.frame(this.#bounds(), this.#moves);
+    if (this.#following === "scene") this.#camera.frame(this.#bounds(), this.#moves);
     this.#draw();
   }
 
@@ -242,20 +250,14 @@ export class Viewer {
   /** Fits the selection, or the whole scene, in the view. */
   frame(selection = false): void {
     const only = selection && this.#selected ? this.#shown.get(this.#selected) : null;
-    this.#follows = !only;
+    if (only) this.#following = "nothing";
     this.#framed.copy(only ? only.box : this.#bounds());
     this.#camera.frame(this.#framed, this.#moves);
     this.#draw();
   }
 
-  /** Lets the camera follow the scene again, for a build that is about to start. */
-  follow(): void {
-    this.#follows = true;
-  }
-
-  /** Keeps the camera where it is, because a person is working on what they see. */
-  stay(): void {
-    this.#follows = false;
+  follow(what: Following): void {
+    this.#following = what;
   }
 
   dispose(): void {
@@ -428,6 +430,18 @@ export class Viewer {
     return box;
   }
 
+  /** Whether the whole part is in the view. */
+  #sees(name: string): boolean {
+    const box = this.#shown.get(name)?.box;
+    if (!box) return false;
+    const corner = new Vector3();
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(this.#camera.active);
+      if (Math.abs(corner.x) > 1 || Math.abs(corner.y) > 1) return false;
+    }
+    return true;
+  }
+
   #followScene(): void {
     const box = this.#bounds();
     if (box.isEmpty() || box.equals(this.#framed)) return;
@@ -468,7 +482,7 @@ export class Viewer {
     this.#renderer.setSize(width, height, false);
     this.#outline.resize(width, height, pixelRatio);
     this.#camera.resize(width / height);
-    if (this.#follows) this.#camera.frame(this.#bounds(), false);
+    if (this.#following === "scene") this.#camera.frame(this.#bounds(), false);
     this.#render(performance.now());
   }
 

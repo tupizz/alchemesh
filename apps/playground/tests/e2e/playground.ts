@@ -58,6 +58,14 @@ export class Playground {
     await this.properties.waitFor();
     const { x, y } = await this.middle();
     await this.page.mouse.move(x, y);
+    await this.fit();
+  }
+
+  /** Asks for the whole scene, and waits until the camera is there. */
+  async fit(view?: "7" | "1" | "3"): Promise<void> {
+    if (view) await this.page.keyboard.press(view);
+    await this.page.keyboard.press("Home");
+    await this.page.waitForTimeout(500);
   }
 
   async middle(): Promise<{ x: number; y: number; height: number }> {
