@@ -2086,9 +2086,16 @@ impl<'a> Parser<'a> {
         loop {
             match self.peek() {
                 Tok::LParen | Tok::LBracket => open.push(self.pos),
-                Tok::RParen | Tok::RBracket => {
-                    if open.pop().is_none() {
-                        return Ok(());
+                close @ (Tok::RParen | Tok::RBracket) => {
+                    let Some(at) = open.pop() else { return Ok(()) };
+                    let opened = &self.toks[at].0;
+                    if matches!(opened, Tok::LParen) != matches!(close, Tok::RParen) {
+                        return Err(format!(
+                            "line {}: {} is closed by {}",
+                            self.line(),
+                            opened.describe(),
+                            close.describe()
+                        ));
                     }
                 }
                 Tok::Eof => {
