@@ -1,7 +1,7 @@
-/** Joins the script, the engine, the 3D view and Claude. The panels read its state. */
+/** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
-import { connect, connectToTrial } from "../agent/client.ts";
-import type { ModelId } from "../agent/models.ts";
+import { type ModelId, modelOf } from "../agent/models.ts";
+import { demoLine, type Line, type ProviderId, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import type { ToolName } from "../agent/tools.ts";
 import { Engine } from "../engine/engine.ts";
@@ -9,16 +9,17 @@ import type { Format, Material, Part, RunResult, ScriptError } from "../engine/t
 import { type Change, edit, type Field, fields, signatures } from "../language/change.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
-import { HAS_TRIAL, TRIAL_MODEL } from "../trial/model.ts";
+import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { forgetKey, readKey, saveKey } from "./key.ts";
+import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, type Problem } from "./problems.ts";
 import { toLink } from "./share.ts";
 
 export type Entry =
   | { id: string; kind: "person"; text: string }
-  | { id: string; kind: "claude"; text: string }
+  | { id: string; kind: "answer"; text: string }
   | { id: string; kind: "thinking"; text: string }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null }
   | ({ id: string; kind: "problem" } & Problem);
@@ -43,13 +44,17 @@ export interface State {
   log: Entry[];
   /** The conversation is the demo, which was written in advance. */
   scripted: boolean;
-  /** Claude is working. */
+  /** An answer is arriving. */
   busy: boolean;
   dollars: number;
   model: ModelId;
-  hasKey: boolean;
-  /** The message that waits for a key. */
-  asksForKey: boolean;
+  /** Who answers with the person's own account. `null` leaves the free trial. */
+  connection: ProviderId | null;
+  /** The step of the dialog that connects an account. */
+  connecting: "ways" | "key" | null;
+  connectProblem: string | null;
+  /** Where the person signs in to OpenRouter, when it is ready. */
+  openRouter: string | null;
 }
 
 export const INITIAL: State = {
@@ -71,8 +76,10 @@ export const INITIAL: State = {
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",
-  hasKey: false,
-  asksForKey: false,
+  connection: null,
+  connecting: null,
+  connectProblem: null,
+  openRouter: null,
 };
 
 const TYPING_MS = 90;
@@ -90,7 +97,12 @@ export class Studio {
   #viewer: Viewer | null = null;
   #agent: Agent;
   #abort: AbortController | null = null;
+  /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
+  #connection = keptConnection();
+  #signIn: Promise<SignIn> | null = null;
+  /** Until the site says that it has none. */
+  #hasTrial = true;
   #turn = 0;
   #signatures: Map<string, string[]> | null = null;
   /** The text before the tool call that is arriving now, and which kind of call it is. */
@@ -107,8 +119,7 @@ export class Studio {
       cursor: (at) => this.#selectAt(at),
     });
     this.#agent = this.#newAgent();
-    const hasKey = readKey() !== null;
-    this.#set({ hasKey, model: HAS_TRIAL && !hasKey ? TRIAL_MODEL : INITIAL.model });
+    this.#set({ connection: this.#connection?.provider ?? null });
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -148,6 +159,7 @@ export class Studio {
   dispose(): void {
     this.#disposed = true;
     this.#abort?.abort();
+    void this.#signIn?.then(({ leave }) => leave());
     clearTimeout(this.#typing);
     clearTimeout(this.#lateError);
     this.#engine.dispose();
@@ -225,82 +237,111 @@ export class Studio {
     this.#viewer?.shade(shading);
   }
 
-  // Claude
+  // The conversation
 
   chooseModel(model: ModelId): void {
     this.#set({ model });
   }
 
-  /** Sends a message, or asks for a key first and sends it after. */
+  /** Sends a message: with the key of the person, with the free trial, or after they connect. */
   async ask(text: string): Promise<void> {
     if (this.#state.busy) return;
-    const key = readKey();
-    const trial = !key && HAS_TRIAL && this.#state.model === TRIAL_MODEL;
-    if (!key && !trial) {
-      this.#pendingMessage = text;
-      this.#set({ asksForKey: true });
-      return;
-    }
-    // Claude does not know what the demo said.
+    if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
+    // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
-    await this.#converse(text, key ? () => connect(key) : connectToTrial, this.#agent);
+    const connection = this.#connection;
+    if (!connection) return this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null);
+    const { name, connect } = PROVIDERS[connection.provider];
+    await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name);
   }
 
-  useKey(key: string, keep: boolean): void {
-    // Claude's thinking belongs to the account that paid for it, so another key starts a new conversation.
-    if (key !== readKey()) this.#agent = this.#newAgent();
-    saveKey(key, keep);
-    this.#set({ hasKey: true, asksForKey: false });
+  askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
+    this.#pendingMessage = text;
+    this.#set({ connecting: step });
+  }
+
+  /** Returns the message that was waiting, so that it is not lost. */
+  cancelConnect(): string | null {
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
-    if (text) void this.ask(text);
-  }
-
-  askForKey(): void {
-    this.#set({ asksForKey: true });
-  }
-
-  cancelKey(): string | null {
-    const text = this.#pendingMessage;
-    this.#pendingMessage = null;
-    this.#set({ asksForKey: false });
+    this.#set({ connecting: null, connectProblem: null });
     return text;
   }
 
-  removeKey(): void {
-    forgetKey();
-    this.#set({ hasKey: false, asksForKey: false });
+  useKey(key: string, kept: boolean): void {
+    keep(kept ? key : null);
+    this.#connect({ provider: "anthropic", key });
+  }
+
+  /** Prepares the address where the person signs in, and waits for them to come back from it. */
+  async offerOpenRouter(): Promise<void> {
+    if (this.#signIn) return;
+    this.#signIn = signIn();
+    const { url, key } = await this.#signIn;
+    if (this.#disposed) return;
+    this.#set({ openRouter: url });
+    try {
+      this.#connect({ provider: "openrouter", key: await key });
+    } catch {
+      this.#set({ connectProblem: "OpenRouter did not finish. Try again." });
+    }
+    // A sign-in works once.
+    this.#signIn = null;
+    this.#set({ openRouter: null });
+  }
+
+  disconnect(): void {
+    keep(null);
+    this.#connection = null;
+    this.#agent = this.#newAgent();
+    this.#set({ connection: null, connecting: null });
+  }
+
+  #connect(connection: Connection): void {
+    // The thinking in a conversation belongs to the account that paid for it, so another key starts a new one.
+    if (connection.key !== this.#connection?.key) this.#agent = this.#newAgent();
+    this.#connection = connection;
+    const { models } = PROVIDERS[connection.provider];
+    const { model } = this.#state;
+    this.#set({ connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const last = this.#state.log.at(-1);
+    const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
+    this.#pendingMessage = null;
+    if (text) void this.ask(text);
   }
 
   stop(): void {
     this.#abort?.abort();
   }
 
-  /** Sends the last message again, first with another key if the problem was the key. */
-  retry(withNewKey = false): void {
+  /** Sends the last message again. */
+  retry(): void {
+    const text = this.#takeBackLast();
+    if (text) void this.ask(text);
+  }
+
+  /** Removes the last message of the person, and what came after it, from the conversation. */
+  #takeBackLast(): string | null {
     const { log } = this.#state;
     const at = log.findLastIndex((entry) => entry.kind === "person");
     const last = log[at];
-    if (last?.kind !== "person") return;
+    if (last?.kind !== "person") return null;
     this.#set({ log: log.slice(0, at) });
-    if (withNewKey) {
-      this.#pendingMessage = last.text;
-      this.#set({ asksForKey: true });
-    } else void this.ask(last.text);
+    return last.text;
   }
 
   /** Plays the demo. It has its own conversation, so a later message starts clean. */
   async play(request: string, answers: Answer[]): Promise<void> {
     if (this.#state.busy) return;
     this.#set({ scripted: true });
-    await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), this.#newAgent());
+    await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
   }
 
   #newAgent(): Agent {
     return new Agent(this.#workspace(), (event) => this.#hear(event));
   }
 
-  async #converse(text: string, client: () => ReturnType<typeof connect>, agent: Agent): Promise<void> {
+  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     clearTimeout(this.#typing);
@@ -309,11 +350,14 @@ export class Studio {
     this.#set({ busy: true });
     this.select(this.#state.selected, false);
     this.#log({ kind: "person", text });
+    let nobody = false;
     try {
-      await agent.send(await client(), this.#state.model, text, abort.signal);
+      await agent.send(await line(), model, text, abort.signal);
     } catch (error) {
-      const problem = await explain(error, abort.signal.aborted);
+      nobody = hasNoTrial(error);
+      const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
       if (problem) this.#log({ kind: "problem", ...problem });
+      if (isTrialTooLong(error)) this.#agent = this.#newAgent();
     }
     if (this.#disposed) return;
     this.#set({
@@ -323,6 +367,11 @@ export class Studio {
     this.document.lock(false);
     this.#noteHistory();
     this.select(this.#state.selected, false);
+    // A site without a free trial asks for a connection as if it had never tried.
+    if (nobody) {
+      this.#hasTrial = false;
+      this.askToConnect("ways", this.#takeBackLast());
+    }
   }
 
   #hear(event: AgentEvent): void {
@@ -330,8 +379,8 @@ export class Studio {
     const last = log.at(-1);
     switch (event.kind) {
       case "text":
-        if (last?.kind === "claude") this.#set({ log: [...log.slice(0, -1), { ...last, text: last.text + event.delta }] });
-        else this.#log({ kind: "claude", text: event.delta });
+        if (last?.kind === "answer") this.#set({ log: [...log.slice(0, -1), { ...last, text: last.text + event.delta }] });
+        else this.#log({ kind: "answer", text: event.delta });
         break;
       case "thinking":
         if (last?.kind === "thinking") this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
@@ -344,12 +393,13 @@ export class Studio {
         break;
       }
       case "result": {
-        const image = event.image ? URL.createObjectURL(new Blob([event.image], { type: "image/png" })) : null;
+        const image = event.image ? URL.createObjectURL(new Blob([event.image.bytes], { type: event.image.type })) : null;
         this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image } : entry)) });
         break;
       }
       case "cost":
-        this.#set({ dollars: this.#state.dollars + event.dollars });
+        // The free trial costs the person nothing.
+        if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
   }
 
@@ -477,3 +527,7 @@ export class Studio {
     for (const listener of this.#listeners) listener();
   }
 }
+
+const errorType = (error: unknown) => (error as { type?: unknown } | null)?.type;
+const isTrialTooLong = (error: unknown) => errorType(error) === "trial_too_long";
+const hasNoTrial = (error: unknown) => errorType(error) === "trial_closed" && (error as { status?: number }).status === 404;

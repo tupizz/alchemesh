@@ -1,4 +1,4 @@
-import type { Format, Replies, Reply, Request, RunResult, View } from "./types.ts";
+import type { Format, Picture, Replies, Reply, Request, RunResult, View } from "./types.ts";
 
 /** A script that needs longer than this is stopped. */
 const TIME_LIMIT_MS = 20_000;
@@ -34,7 +34,7 @@ export class Engine {
     return this.#ask({ kind: "reference" });
   }
 
-  look(view: View, size = 640): Promise<Uint8Array<ArrayBuffer>> {
+  look(view: View, size = 640): Promise<Picture> {
     return this.#ask({ kind: "look", view, size });
   }
 

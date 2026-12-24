@@ -1,9 +1,8 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { ModelId } from "./models.ts";
 import { TOOL_DEFINITIONS } from "./tools.ts";
 
 /** What every request has in common, from the page and from the free trial. */
-export const messageRequest = (model: ModelId, system: string, messages: Anthropic.MessageParam[], max_tokens: number) =>
+export const messageRequest = (model: string, system: string, messages: Anthropic.MessageParam[], max_tokens: number) =>
   ({
     model,
     max_tokens,

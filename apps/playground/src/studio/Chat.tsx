@@ -1,8 +1,10 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MODELS, type ModelId } from "../agent/models.ts";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ModelId, modelOf } from "../agent/models.ts";
+import { PROVIDERS } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import { DEMO, DEMO_REQUEST } from "../demo/headphone-stand.ts";
 import { PROMPTS } from "../demo/scenes.ts";
+import { Connect, Ways } from "./Connect.tsx";
 import { Check, Cross, Key, Play, Send, Stop } from "./icons.tsx";
 import type { Entry, State, Studio } from "./studio.ts";
 
@@ -28,7 +30,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
   };
 
   return (
-    <section className="area chat" aria-label="Claude">
+    <section className="area chat" aria-label="Chat">
       {state.scripted && <p className="scripted">Scripted demo, not written by Claude</p>}
       {state.log.length > 0 ? (
         <Log studio={studio} state={state} />
@@ -45,9 +47,6 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           </button>
         </div>
       )}
-      {state.asksForKey ? (
-        <KeyForm studio={studio!} back={(text) => text && setDraft(text)} />
-      ) : (
         <form
           className="composer"
           onSubmit={(event) => {
@@ -55,20 +54,24 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             send(draft);
           }}
         >
-          <textarea ref={field} rows={1} value={draft} placeholder="What should Claude build?" aria-label="Message to Claude" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
+          <textarea ref={field} rows={1} value={draft} placeholder="What do you want to build?" aria-label="Message" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
           <div className="controls">
-            {!(state.scripted && state.busy) && (
-              <select aria-label="Model" value={state.model} disabled={state.busy} onChange={(event) => studio?.chooseModel(event.target.value as ModelId)}>
-                {MODELS.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {state.hasKey && (
-              <button type="button" className="icon" aria-label="API key" title="API key" onClick={() => studio?.askForKey()}>
-                <Key />
+            {state.connection ? (
+              <>
+                <select aria-label="Model" value={state.model} disabled={state.busy} onChange={(event) => studio?.chooseModel(event.target.value as ModelId)}>
+                  {PROVIDERS[state.connection].models.map((id) => (
+                    <option key={id} value={id}>
+                      {modelOf(id).name}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="icon" aria-label="Connection" title="Connection" disabled={state.busy} onClick={() => studio?.askToConnect("ways")}>
+                  <Key />
+                </button>
+              </>
+            ) : (
+              <button type="button" className="quiet" disabled={state.busy || !studio} onClick={() => studio?.askToConnect("ways")}>
+                Connect
               </button>
             )}
             {state.dollars > 0 && <output title="Approximate cost of this conversation">≈ ${state.dollars.toFixed(state.dollars < 0.1 ? 3 : 2)}</output>}
@@ -83,7 +86,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             )}
           </div>
         </form>
-      )}
+      {studio && <Connect studio={studio} state={state} back={setDraft} />}
     </section>
   );
 }
@@ -98,14 +101,14 @@ function Log({ studio, state }: { studio: Studio | null; state: State }) {
     if (log.length && pinned.current) end.current?.scrollIntoView({ block: "end" });
   }, [log]);
   useEffect(() => {
-    // The key form and a long message make the log shorter.
+    // A long message makes the log shorter.
     const observer = new ResizeObserver(() => pinned.current && end.current?.scrollIntoView({ block: "end" }));
     observer.observe(list.current!);
     return () => observer.disconnect();
   }, []);
 
   const last = log.at(-1);
-  const waits = busy && last?.kind !== "claude" && !(last?.kind === "step" && last.state === "running");
+  const waits = busy && last?.kind !== "answer" && !(last?.kind === "step" && last.state === "running");
   return (
     <div
       className="log"
@@ -116,7 +119,7 @@ function Log({ studio, state }: { studio: Studio | null; state: State }) {
       }}
     >
       {log.map((entry) => (
-        <Item key={entry.id} entry={entry} studio={studio} busy={busy} />
+        <Item key={entry.id} entry={entry} studio={studio} state={state} />
       ))}
       {waits && (
         <p className="waiting" role="status">
@@ -136,12 +139,12 @@ const STEPS: Record<ToolName, [doing: string, done: string]> = {
   check: ["Measuring", "Measured"],
 };
 
-function Item({ entry, studio, busy }: { entry: Entry; studio: Studio | null; busy: boolean }) {
+function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; state: State }) {
   switch (entry.kind) {
     case "person":
       return <p className="person">{entry.text}</p>;
-    case "claude":
-      return <p className="claude">{prose(entry.text)}</p>;
+    case "answer":
+      return <p className="answer">{prose(entry.text)}</p>;
     case "thinking":
       return null;
     case "step": {
@@ -154,7 +157,7 @@ function Item({ entry, studio, busy }: { entry: Entry; studio: Studio | null; bu
             {entry.state === "running" ? doing : done}
             {part && ` ${part}`}
           </p>
-          {entry.image && <img src={entry.image} alt="The scene, as Claude saw it" width={640} height={640} />}
+          {entry.image && <img src={entry.image} alt="The scene at this step" width={640} height={640} />}
         </div>
       );
     }
@@ -162,59 +165,22 @@ function Item({ entry, studio, busy }: { entry: Entry; studio: Studio | null; bu
       return (
         <div className="problem" role="alert">
           <p>{entry.text}</p>
-          {entry.fix && !busy && (
-            <button type="button" onClick={() => studio?.retry(entry.fix === "key")}>
-              {entry.fix === "key" ? "Change key" : "Try again"}
+          {studio && !state.busy && entry === state.log.at(-1) && entry.fix === "retry" && (
+            <button type="button" onClick={() => studio.retry()}>
+              Try again
             </button>
           )}
+          {studio && !state.busy && entry === state.log.at(-1) && entry.fix === "connect" && <Ways studio={studio} state={state} />}
         </div>
       );
   }
 }
 
-/** Claude's short answers use bold and code, and nothing else from Markdown. */
+/** The short answers of a model use bold and code, and nothing else from Markdown. */
 function prose(text: string) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((piece, i) => {
     if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) return <code key={i}>{piece.slice(1, -1)}</code>;
     if (piece.length > 4 && piece.startsWith("**") && piece.endsWith("**")) return <b key={i}>{piece.slice(2, -2)}</b>;
     return piece;
   });
-}
-
-function KeyForm({ studio, back }: { studio: Studio; back: (text: string | null) => void }) {
-  const [key, setKey] = useState("");
-  const [keep, setKeep] = useState(false);
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (key.trim()) studio.useKey(key.trim(), keep);
-  };
-  return (
-    <form className="composer key" onSubmit={submit} onKeyDown={(event) => event.key === "Escape" && back(studio.cancelKey())}>
-      <label htmlFor="api-key">
-        Anthropic API key
-        <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">
-          Get one
-        </a>
-      </label>
-      <input id="api-key" type="password" autoComplete="off" spellCheck={false} placeholder="sk-ant-..." value={key} ref={(input) => input?.focus()} onChange={(event) => setKey(event.target.value)} />
-      <p>Your browser sends it to Anthropic and nowhere else. Use a key with a spend limit.</p>
-      <div className="controls">
-        <label className="keep">
-          <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} />
-          Keep in this browser
-        </label>
-        {studio.state.hasKey && (
-          <button type="button" className="quiet" onClick={() => studio.removeKey()}>
-            Remove key
-          </button>
-        )}
-        <button type="button" className="quiet" onClick={() => back(studio.cancelKey())}>
-          Cancel
-        </button>
-        <button type="submit" className="primary" disabled={!key.trim()}>
-          Use key
-        </button>
-      </div>
-    </form>
-  );
 }

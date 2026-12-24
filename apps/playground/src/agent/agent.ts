@@ -1,9 +1,10 @@
-/** The conversation with Claude: requests, tools and cost. It knows nothing about the page. */
+/** The conversation with a model: requests, tools and cost. It knows nothing about the page. */
 import type Anthropic from "@anthropic-ai/sdk";
-import type { View } from "../engine/types.ts";
+import type { Picture, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
-import { cost, type ModelId } from "./models.ts";
+import { cost, type ModelId, modelOf } from "./models.ts";
 import { systemPrompt, userMessage } from "./prompt.ts";
+import type { Line } from "./providers.ts";
 import { messageRequest } from "./request.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
@@ -20,7 +21,7 @@ export interface Workspace {
   edit: (oldText: string, newText: string) => Promise<{ ok: boolean; report: string }>;
   /** The text stopped before its end. */
   interrupted: () => void;
-  look: (view: View) => Promise<Uint8Array<ArrayBuffer>>;
+  look: (view: View) => Promise<Picture>;
   check: (part: string) => Promise<string>;
 }
 
@@ -28,7 +29,7 @@ export type AgentEvent =
   | { kind: "text"; delta: string }
   | { kind: "thinking"; text: string }
   | { kind: "tool"; id: string; name: ToolName; input: unknown }
-  | { kind: "result"; id: string; ok: boolean; image?: Uint8Array<ArrayBuffer> }
+  | { kind: "result"; id: string; ok: boolean; image?: Picture }
   | { kind: "cost"; dollars: number };
 
 export class AgentError extends Error {
@@ -46,8 +47,10 @@ const MAX_BROKEN_INPUTS = 2;
 export class Agent {
   #messages: Anthropic.MessageParam[] = [];
   #system: string | null = null;
-  /** The script as Claude last saw it. */
+  /** The script as the model last saw it. */
   #seen = "";
+  /** Whose thinking the conversation carries. */
+  #maker: string | null = null;
   #workspace: Workspace;
   #emit: (event: AgentEvent) => void;
 
@@ -56,7 +59,11 @@ export class Agent {
     this.#emit = emit;
   }
 
-  async send(client: Anthropic, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
+  async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
+    const { maker } = modelOf(model);
+    // Nobody can read the thinking of another maker, and it comes back signed by them.
+    if (this.#maker && this.#maker !== maker) this.#messages = withoutThinking(this.#messages);
+    this.#maker = maker;
     this.#system ??= systemPrompt(await this.#workspace.reference());
     const script = this.#workspace.script();
     const seen = this.#seen;
@@ -69,12 +76,12 @@ export class Agent {
     for (let request = 0; request < MAX_REQUESTS; request++) {
       let message: Anthropic.Message;
       try {
-        message = await this.#request(client, model, signal);
+        message = await this.#request(line, model, signal);
         this.#emit({ kind: "cost", dollars: cost(model, message.usage) });
         if (message.stop_reason === "refusal") throw new AgentError("refusal");
         if (message.stop_reason === "max_tokens") throw new AgentError("length");
       } catch (error) {
-        // Claude never answered this message, so asking again must not send it twice.
+        // Nobody answered this message, so asking again must not send it twice.
         if (request === 0) {
           this.#messages.pop();
           this.#seen = seen;
@@ -94,14 +101,14 @@ export class Agent {
     throw new AgentError("steps");
   }
 
-  async #request(client: Anthropic, model: ModelId, signal: AbortSignal): Promise<Anthropic.Message> {
+  async #request({ client, name }: Line, model: ModelId, signal: AbortSignal): Promise<Anthropic.Message> {
     for (let attempt = 0; ; attempt++) {
       let tool: { id: string; name: ToolName } | null = null;
       let json = "";
       let writes = false;
       try {
         const stream = client.messages.stream(
-          messageRequest(model, this.#system!, this.#messages, 64_000),
+          messageRequest(name(model), this.#system!, this.#messages, 64_000),
           { signal },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));
@@ -139,7 +146,7 @@ export class Agent {
   }
 
   async #use(block: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam> {
-    const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Uint8Array<ArrayBuffer>) => {
+    const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Picture) => {
       this.#emit({ kind: "result", id: block.id, ok, image });
       return { type: "tool_result" as const, tool_use_id: block.id, content, is_error: !ok };
     };
@@ -163,7 +170,7 @@ export class Agent {
         }
         case "look": {
           const image = await this.#workspace.look((parsed.data as ToolInput<"look">).view);
-          const source = { type: "base64" as const, media_type: "image/png" as const, data: base64(image) };
+          const source = { type: "base64" as const, media_type: image.type, data: base64(image.bytes) };
           return answer([{ type: "image", source }], true, image);
         }
         case "check":
@@ -173,6 +180,14 @@ export class Agent {
       return answer(error instanceof Error ? error.message : String(error), false);
     }
   }
+}
+
+function withoutThinking(messages: Anthropic.MessageParam[]): Anthropic.MessageParam[] {
+  return messages.flatMap((message) => {
+    if (typeof message.content === "string") return [message];
+    const content = message.content.filter(({ type }) => type !== "thinking" && type !== "redacted_thinking");
+    return content.length ? [{ ...message, content } as Anthropic.MessageParam] : [];
+  });
 }
 
 function base64(bytes: Uint8Array): string {

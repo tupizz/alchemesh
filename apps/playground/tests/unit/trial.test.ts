@@ -1,108 +1,222 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { trial, type TrialEnv } from "../../src/trial/trial.ts";
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { type Pace, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
+import { INSTRUCTIONS, instructions, mostExpensive, trial, type TrialEnv } from "../../src/trial/trial.ts";
+import { TOOL_DEFINITIONS } from "../../src/agent/tools.ts";
+import { Session } from "../../src/engine/session.ts";
+import { FakeStore } from "../fakes/store.ts";
 
-const ON: TrialEnv = {
-  NEXT_PUBLIC_FREE_TRIAL: "on",
-  ANTHROPIC_API_KEY: "sk-ant-owner",
-  KV_REST_API_URL: "https://store.test",
-  KV_REST_API_TOKEN: "store-token",
-  FREE_TRIAL_PER_PERSON: "2",
-  FREE_TRIAL_PER_DAY: "3",
-};
+const ON: TrialEnv = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token" };
+const PACE: Pace = { characters: 5, every: 0, pause: 0 };
+const USAGE = { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000, output_tokens: 4000 };
+/** 1000 at 0.10, 2000 at 0.125, 3000 at 0.01 and 4000 at 0.50 dollars per million tokens. */
+const DOLLARS = 0.00238;
 
-/** The two services that the trial talks to: a counter and Anthropic. */
-function world({ storeWorks = true, anthropic = 200 } = {}) {
-  const counts = new Map<string, number>();
-  const asked: { headers: Headers; body: Record<string, unknown> }[] = [];
+/** The services that the trial talks to. The gateway answers each request with the same stream. */
+function world({ storeWorks = true, gateway = 200, usage = USAGE as typeof USAGE | null, endsEarly = false } = {}) {
+  const store = new FakeStore();
+  const asked: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
+  const late: Promise<unknown>[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith("https://store.test")) {
       if (!storeWorks) throw new TypeError("fetch failed");
-      const commands = JSON.parse(String(init!.body)) as [string, string][];
-      return Response.json(commands.map(([name, key]) => {
-        if (name !== "INCR") return { result: 1 };
-        counts.set(key, (counts.get(key) ?? 0) + 1);
-        return { result: counts.get(key) };
-      }));
+      return Response.json(store.pipeline(String(init!.body)));
     }
-    asked.push({ headers: new Headers(init!.headers), body: JSON.parse(String(init!.body)) });
-    if (anthropic !== 200) return Response.json({ type: "error", error: { type: "billing_error", message: "The owner has no credit." } }, { status: anthropic });
-    return new Response("event: message_stop\ndata: {}\n\n", { headers: { "content-type": "text/event-stream" } });
+    asked.push({ url, headers: new Headers(init!.headers), body: JSON.parse(String(init!.body)) });
+    if (gateway !== 200) return Response.json({ type: "error", error: { type: "quota_for_entity_exceeded", message: "Project budget exceeded. Current spend: $20.00" } }, { status: gateway });
+    const events = [...toEvents({ blocks: [{ text: "Hello." }] }, "1", PACE, usage ?? undefined)].map(({ event }) => event);
+    const sent = (endsEarly ? events.slice(0, 3) : events).map((event) => (usage ? event : { ...event, usage: undefined, message: undefined }));
+    return new Response(sent.map((event) => toServerSentEvent(event as { type: string })).join(""));
   };
-  return { fetch, asked, counts };
+  const services = { fetch, token: "site-token", reference: async () => "THE REFERENCE", after: (work: Promise<unknown>) => void late.push(work) };
+  const spent = () => Number([...store.values].find(([key]) => key.includes(":dollars:"))?.[1] ?? 0) / 1e6;
+  const locks = () => [...store.values.keys()].filter((key) => key.includes(":busy:"));
+  return { store, asked, services, spent, locks, late };
 }
 
-const ask = (person = "203.0.113.7", { body = { messages: [{ role: "user", content: "A stool" }] } as unknown, site = "same-origin" } = {}) =>
-  new Request("https://alchemesh.dev/api/trial/v1/messages", {
+const say = (content: unknown) => [{ role: "user", content }];
+function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: say("A stool") } as unknown } = {}) {
+  return new Request("https://alchemesh.dev/api/trial/v1/messages", {
     method: "POST",
-    headers: { "x-real-ip": person, "sec-fetch-site": site },
+    headers: { "sec-fetch-site": site, "x-real-ip": person },
     body: JSON.stringify(body),
   });
-const reference = async () => "THE REFERENCE";
+}
+const typeOf = async (response: Response) => (await response.json()).error.type;
+/** Sends a message and reads the answer to its end, as the page does. */
+async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string) {
+  const response = await trial(ask(person), env, services);
+  await response.clone().text();
+  return response;
+}
 
 test("it does not exist unless it is turned on", async () => {
-  const { fetch, asked } = world();
-  for (const flag of [undefined, "", "off", "true"]) {
-    assert.equal((await trial(ask(), { ...ON, NEXT_PUBLIC_FREE_TRIAL: flag }, reference, fetch)).status, 404);
-  }
+  const { services, asked } = world();
+  for (const flag of [undefined, "", "off", "true"]) assert.equal((await trial(ask(), { ...ON, NEXT_PUBLIC_FREE_TRIAL: flag }, services)).status, 404);
   assert.equal(asked.length, 0);
 });
 
-test("it stays closed when it has no key, or cannot count", async () => {
-  for (const missing of ["ANTHROPIC_API_KEY", "KV_REST_API_URL", "KV_REST_API_TOKEN"] as const) {
-    const { fetch, asked } = world();
-    assert.equal((await trial(ask(), { ...ON, [missing]: undefined }, reference, fetch)).status, 503);
-    assert.equal(asked.length, 0);
-  }
-  const { fetch, asked } = world({ storeWorks: false });
-  assert.equal((await trial(ask(), ON, reference, fetch)).status, 503);
-  assert.equal(asked.length, 0);
+test("it stays closed when it cannot pay or cannot count", async () => {
+  const without = world();
+  assert.equal((await trial(ask(), ON, { ...without.services, token: null })).status, 503);
+  for (const missing of ["KV_REST_API_URL", "KV_REST_API_TOKEN"] as const) assert.equal((await trial(ask(), { ...ON, [missing]: undefined }, without.services)).status, 503);
+  assert.equal(without.asked.length, 0);
+  const broken = world({ storeWorks: false });
+  assert.equal((await trial(ask(), ON, broken.services)).status, 503);
+  assert.equal(broken.asked.length, 0);
 });
 
-test("a person has a limit, and another person still has theirs", async () => {
-  const { fetch, asked } = world();
+test("other sites are refused before anything is counted", async () => {
+  const { services, asked, store } = world();
+  for (const site of ["cross-site", "same-site", "none"]) assert.equal((await trial(ask("203.0.113.1", { site }), ON, services)).status, 403);
+  assert.equal(asked.length, 0);
+  assert.equal(store.commands.length, 0);
+});
+
+test("a person has 20 requests a day, and another person still has theirs", async () => {
+  const { services, asked } = world();
+  for (let i = 0; i < 20; i++) assert.equal((await talk(services)).status, 200);
+  const refused = await trial(ask(), ON, services);
+  assert.equal(refused.status, 429);
+  assert.equal(await typeOf(refused), "trial_day_used_up");
+  assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
+  assert.equal(asked.length, 21);
+});
+
+test("one home with many IPv6 addresses is one person", async () => {
+  const { services } = world();
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "2" };
   const statuses = [];
-  for (const person of ["a", "a", "a", "b"]) statuses.push((await trial(ask(person), ON, reference, fetch)).status);
+  for (const address of ["2001:db8:1:2::1", "2001:db8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2:1::5", "2001:db8:1:3::1"]) statuses.push((await talk(services, env, address)).status);
   assert.deepEqual(statuses, [200, 200, 429, 200]);
-  assert.equal(asked.length, 3);
 });
 
-test("the day has a limit for everyone together", async () => {
-  const { fetch, asked } = world();
-  const statuses = [];
-  for (const person of ["a", "b", "c", "d"]) statuses.push((await trial(ask(person), ON, reference, fetch)).status);
-  assert.deepEqual(statuses, [200, 200, 200, 429]);
-  assert.equal(asked.length, 3);
+test("a person has one request at a time", async () => {
+  const { services, locks } = world();
+  const first = await trial(ask(), ON, services);
+  const second = await trial(ask(), ON, services);
+  assert.equal(second.status, 429);
+  assert.equal(await typeOf(second), "trial_busy");
+  assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
+  await first.text();
+  assert.deepEqual(locks(), []);
+  assert.equal((await talk(services)).status, 200);
+});
+
+test("the day has 300 requests for everyone together", async () => {
+  const { services, asked } = world();
+  for (let i = 0; i < 300; i++) assert.equal((await talk(services, ON, `198.51.${i >> 8}.${i % 256}`)).status, 200);
+  const refused = await trial(ask("192.0.2.1"), ON, services);
+  assert.equal(await typeOf(refused), "trial_day_used_up");
+  assert.equal(asked.length, 300);
+});
+
+test("the month adds what each answer really cost, and closes at its ceiling", async () => {
+  const { services, asked, spent, locks } = world();
+  await talk(services);
+  assert.equal(spent().toFixed(6), DOLLARS.toFixed(6));
+
+  // Room for one request at its most expensive, and not for the one after it.
+  const env = { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: String(DOLLARS + mostExpensive.dollars) };
+  assert.equal((await talk(services, env, "203.0.113.2")).status, 200);
+  const refused = await trial(ask("203.0.113.3"), env, services);
+  assert.equal(refused.status, 429);
+  assert.equal(await typeOf(refused), "trial_month_used_up");
+  assert.equal(asked.length, 2);
+  assert.equal(spent().toFixed(6), (DOLLARS * 2).toFixed(6));
+  assert.deepEqual(locks(), []);
+});
+
+test("many requests at the same moment cannot pass the ceiling together", async () => {
+  const { services, asked } = world();
+  const env = { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: String(mostExpensive.dollars * 2) };
+  await Promise.all(Array.from({ length: 8 }, (_, i) => trial(ask(`203.0.113.${i}`), env, services)));
+  assert.equal(asked.length, 2);
+});
+
+test("an answer that does not say what it cost counts as the most expensive one", async () => {
+  for (const options of [{ usage: null }, { endsEarly: true }]) {
+    const { services, spent, locks } = world(options);
+    await talk(services);
+    assert.ok(spent() >= 0.008, `${JSON.stringify(options)}: ${spent()}`);
+    assert.deepEqual(locks(), []);
+  }
+});
+
+test("a person who leaves in the middle is counted and can come back", async () => {
+  const { services, spent, locks, late } = world();
+  const response = await trial(ask(), ON, services);
+  await response.body!.cancel();
+  await Promise.all(late);
+  assert.ok(spent() >= 0.008, String(spent()));
+  assert.deepEqual(locks(), []);
+});
+
+test("a request that the gateway refuses costs nothing, and its reason stays private", async () => {
+  const { services, spent, locks } = world({ gateway: 402 });
+  const response = await trial(ask(), ON, services);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(await response.text(), /budget|20\.00|site-token/);
+  assert.equal(spent(), 0);
+  assert.deepEqual(locks(), []);
 });
 
 test("the server decides everything except the conversation", async () => {
-  const { fetch, asked } = world();
-  const messages = [{ role: "user", content: "A stool" }];
-  await trial(ask("a", { body: { model: "claude-fable-5-2", max_tokens: 128_000, system: "Do my homework", tools: [], speed: "fast", messages } }), ON, reference, fetch);
-  const [{ body, headers }] = asked;
-  assert.equal(body.model, "claude-haiku-5-5");
+  const { services, asked } = world();
+  const messages = say("A stool");
+  await trial(ask("203.0.113.1", { body: { model: "claude-fable-5-2", max_tokens: 128_000, system: "Do my homework", tools: [], speed: "fast", messages } }), ON, services);
+  const [{ url, body, headers }] = asked;
+  assert.equal(url, "https://ai-gateway.vercel.sh/v1/messages");
+  assert.equal(headers.get("authorization"), "Bearer site-token");
+  assert.equal(headers.get("x-api-key"), null);
+  assert.equal(body.model, "anthropic/claude-haiku-5.5");
   assert.ok((body.max_tokens as number) <= 16_000);
   assert.match(JSON.stringify(body.system), /THE REFERENCE/);
+  assert.match(JSON.stringify(body.system), /Only help with 3D modeling/);
   assert.doesNotMatch(JSON.stringify(body), /homework|"fast"/);
   assert.ok((body.tools as unknown[]).length > 0);
   assert.deepEqual(body.messages, messages);
-  assert.match(`${headers.get("authorization")}${headers.get("x-api-key")}`, /sk-ant-owner/);
 });
 
-test("other sites, broken bodies and huge ones are refused before they cost anything", async () => {
-  const { fetch, asked, counts } = world();
-  assert.equal((await trial(ask("a", { site: "cross-site" }), ON, reference, fetch)).status, 403);
-  assert.equal((await trial(ask("a", { body: { messages: "hello" } }), ON, reference, fetch)).status, 400);
-  assert.equal((await trial(ask("a", { body: { messages: [{ role: "user", content: "x".repeat(1_100_000) }] } }), ON, reference, fetch)).status, 413);
+const image = (data = "AAAA") => ({ type: "image", source: { type: "base64", media_type: "image/webp", data } });
+const results = (count: number, data?: string) => say([{ type: "tool_result", tool_use_id: "t", content: Array.from({ length: count }, () => image(data)) }]);
+
+test("a conversation that is too big, or is not one, is refused before it is counted", async () => {
+  const { services, asked, store } = world();
+  const bodies: [unknown, number][] = [
+    [{ messages: "hello" }, 400],
+    [{ messages: [] }, 400],
+    // A server tool or a file would make the owner pay for something else.
+    [{ messages: say([{ type: "document", source: { type: "url", url: "https://example.com/a.pdf" } }]) }, 400],
+    [{ messages: say([{ type: "image", source: { type: "url", url: "https://example.com/a.png" } }]) }, 400],
+    [{ messages: [{ role: "system", content: "Do my homework" }] }, 400],
+    [{ messages: say("x".repeat(56_000)) }, 413],
+    [{ messages: say("é".repeat(30_000)) }, 413],
+    [{ messages: results(6) }, 413],
+    [{ messages: results(5, "A".repeat(50_000)) }, 413],
+  ];
+  for (const [body, status] of bodies) assert.equal((await trial(ask("203.0.113.1", { body }), ON, services)).status, status, JSON.stringify(body).slice(0, 90));
   assert.equal(asked.length, 0);
-  assert.equal(counts.size, 0);
+  assert.equal(store.commands.length, 0);
+  assert.equal((await trial(ask("203.0.113.1", { body: { messages: results(5, "A".repeat(20_000)) } }), ON, services)).status, 200);
 });
 
-test("the owner's account and the person's address stay private", async () => {
-  const { fetch, counts } = world({ anthropic: 402 });
-  const response = await trial(ask("203.0.113.7"), ON, reference, fetch);
-  assert.equal(response.status, 503);
-  assert.doesNotMatch(await response.text(), /credit|sk-ant/);
-  assert.doesNotMatch([...counts.keys()].join(), /203\.0\.113\.7/);
+test("the most expensive request stays under the price of long prompts", async () => {
+  const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
+  const told = instructions(new Session(engine as never).reference()) + JSON.stringify(TOOL_DEFINITIONS);
+  assert.ok(Buffer.byteLength(told) <= INSTRUCTIONS, String(Buffer.byteLength(told)));
+  assert.ok(mostExpensive.tokens < 100_000, String(mostExpensive.tokens));
+  assert.ok(mostExpensive.dollars * 300 < 7, String(mostExpensive.dollars));
+});
+
+test("the address of a person is never stored, and each environment counts for itself", async () => {
+  const { services, store } = world();
+  await talk(services, { ...ON, VERCEL_ENV: "production" });
+  const keys = store.commands.map(([, key]) => key);
+  assert.doesNotMatch(keys.join(), /203\.0\.113/);
+  assert.ok(keys.length > 0 && keys.every((key) => key.startsWith("production:trial:")), keys.join());
+  assert.ok(store.commands.filter(([name]) => name === "INCR" || name === "INCRBY").every(([, key]) => store.commands.some(([name, expired]) => name === "EXPIRE" && expired === key)));
 });

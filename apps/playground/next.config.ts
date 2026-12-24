@@ -4,12 +4,13 @@ import type { NextConfig } from "next";
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 
 /**
- * The visitor's API key lives in this page, so the page can only talk to Anthropic and to itself.
+ * The API key of the visitor lives in this page, so the page can only talk to the providers in
+ * src/agent/providers.ts and to itself.
  * `scripts/lock-scripts.mjs` adds the rule for scripts, which needs the hashes of the built page.
  */
 const policy = [
   "default-src 'none'",
-  "connect-src 'self' https://api.anthropic.com",
+  "connect-src 'self' https://api.anthropic.com https://openrouter.ai",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
   "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",

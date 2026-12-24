@@ -1,9 +1,10 @@
 # Alchemesh playground
 
-Build with Alchemesh in the browser: write a script, or ask Claude to write it, and watch the scene change.
+Build with Alchemesh in the browser: write a script, or ask Claude or GPT to write it, and watch the scene change.
 
 The engine runs in a Web Worker on the visitor's machine.
-Claude is called from the page with the visitor's own Anthropic API key.
+A visitor can use a few free messages, connect OpenRouter with one click, or type an Anthropic API key.
+Their key stays in the page, which talks to the provider directly.
 
 ## Run it
 
@@ -19,7 +20,7 @@ npm run dev -w apps/playground      # http://localhost:3000
 | `src/engine` | Runs a script in the worker and returns its parts |
 | `src/language` | Reads and changes the text of a script |
 | `src/viewer` | Draws the parts and lets a person pick, move, turn and scale them |
-| `src/agent` | The conversation with Claude and its tools |
+| `src/agent` | The conversation with a model, its tools, and who can answer |
 | `src/demo` | The first scene and the demo that needs no key |
 | `src/studio` | The state of the page and its panels |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
@@ -30,17 +31,24 @@ Everything on the screen comes from running it.
 ## The free trial
 
 It is off, and its route answers 404.
-These variables turn it on, and they are read when the page is built:
+The page finds that out with the first message, and asks the visitor to connect an account instead.
+These variables of the server turn it on:
 
 | Variable | Value |
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
-| `ANTHROPIC_API_KEY` | The key that pays |
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts the requests |
-| `FREE_TRIAL_PER_PERSON` | Requests a day from one address, 30 if not set |
-| `FREE_TRIAL_PER_DAY` | Requests a day from everyone, 200 if not set |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
+| `FREE_TRIAL_PER_PERSON` | Requests a day from one address, 20 if not set |
+| `FREE_TRIAL_PER_DAY` | Requests a day from everyone, 300 if not set |
+| `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
-One message takes about four requests.
+On Vercel it pays through the AI Gateway with the token of the project, so there is no key to keep.
+Elsewhere, `VERCEL_OIDC_TOKEN` can hold a key of the gateway.
+
+One message takes about four requests, and a person has one request at a time.
+A conversation has at most 55 KB of text, 5 images and 200 KB in total.
+That keeps the most expensive request at 2 cents, so a day cannot cost more than 6.11 dollars.
+Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 The trial closes when it cannot count.
 
 ## Test it

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
@@ -21,14 +22,25 @@ interface Refused {
 }
 
 export interface Received {
+  host: string;
+  path: string;
   key: string | undefined;
   body: { model: string; system: { text: string }[]; messages: { role: string; content: Block[] }[] };
 }
 export type Block = { type: string; text?: string; is_error?: boolean; content?: unknown };
 
-/** Stands in for api.anthropic.com. It sends the answers in order and keeps what it received. */
+/** What openrouter.ai answered to a browser on 2026-12-24. Requests with other headers never leave the page. */
+const OPENROUTER_HEADERS =
+  "Authorization,User-Agent,X-Api-Key,X-CSRF-Token,X-Requested-With,Accept,Accept-Version,Content-Length,Content-Encoding,Content-MD5,Content-Type,Date,If-Range,Range,X-Api-Version,HTTP-Referer,X-Windowai-Title,X-Openrouter-Title,X-Title,X-Openrouter-Categories,X-Openrouter-App-Visibility,X-Session-Id,X-Openrouter-Trace,X-Stainless-Lang,X-Stainless-Package-Version,X-Stainless-OS,X-Stainless-Arch,X-Stainless-Runtime,X-Stainless-Runtime-Version,X-Stainless-Retry-Count,X-Stainless-Timeout,X-Stainless-Helper-Method,Protection-Key,Idempotency-Key,Payment-Authorization,PAYMENT-SIGNATURE,traceparent,tracestate,b3";
+export const OPENROUTER_KEY = "sk-or-v1-from-the-exchange";
+
+/** Stands in for api.anthropic.com and openrouter.ai. It sends the answers in order and keeps what it received. */
 export class FakeClaude {
   readonly received: Received[] = [];
+  /** What the person saw at OpenRouter, for each time they were there. */
+  readonly signIns: Record<string, string>[] = [];
+  /** OpenRouter does not give a key while this is true. */
+  refusesKeys = false;
   #answers: (Streamed | Refused)[] = [];
   #server: Server;
   #held: { reached: Promise<void>; reach: () => void; resume: (hangUp: boolean) => void; released: Promise<boolean> } = hold();
@@ -40,14 +52,19 @@ export class FakeClaude {
   static async start(): Promise<FakeClaude> {
     const claude: FakeClaude = new FakeClaude(createServer(certificate(), (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
-      response.setHeader("access-control-allow-headers", request.headers["access-control-request-headers"] ?? "*");
+      const host = request.headers.host!;
+      const { pathname: path, searchParams } = new URL(request.url!, `https://${host}`);
+      response.setHeader("access-control-allow-headers", host === "openrouter.ai" ? OPENROUTER_HEADERS : (request.headers["access-control-request-headers"] ?? "*"));
       response.setHeader("access-control-expose-headers", "*");
       if (request.method === "OPTIONS") return void response.end();
+      if (path === "/auth") return claude.#authorize(Object.fromEntries(searchParams), response);
       let body = "";
       request.on("data", (chunk) => (body += chunk));
       request.on("end", () => {
+        if (path === "/api/v1/auth/keys") return claude.#exchange(JSON.parse(body), response);
+        if (!path.endsWith("/v1/messages")) return void response.writeHead(404).end();
         const key = request.headers.authorization?.replace("Bearer ", "") ?? (request.headers["x-api-key"] as string | undefined);
-        claude.received.push({ key, body: JSON.parse(body) });
+        claude.received.push({ host, path, key, body: JSON.parse(body) });
         void claude.#answer(response);
       });
     }));
@@ -61,6 +78,8 @@ export class FakeClaude {
 
   willAnswer(...answers: (Streamed | Refused)[]): void {
     this.received.length = 0;
+    this.signIns.length = 0;
+    this.refusesKeys = false;
     this.#answers = answers;
     this.#held = hold();
   }
@@ -81,6 +100,24 @@ export class FakeClaude {
   close(): void {
     this.#server.closeAllConnections();
     this.#server.close();
+  }
+
+  /** The page where the person allows the key. The real one sends them back with a code. */
+  #authorize(asked: Record<string, string>, response: ServerResponse): void {
+    this.signIns.push(asked);
+    const back = new URL(asked.callback_url);
+    back.searchParams.set("code", `code-${this.signIns.length}`);
+    back.searchParams.set("state", asked.state);
+    response.setHeader("content-type", "text/html");
+    response.end(`<a href="${back}">Authorize</a>`);
+  }
+
+  #exchange({ code, code_verifier, code_challenge_method }: Record<string, string>, response: ServerResponse): void {
+    const asked = this.signIns[Number(code.replace("code-", "")) - 1];
+    const proof = createHash("sha256").update(code_verifier).digest("base64url");
+    const right = !this.refusesKeys && code_challenge_method === "S256" && asked?.code_challenge === proof;
+    response.writeHead(right ? 200 : 403, { "content-type": "application/json" });
+    response.end(JSON.stringify(right ? { key: OPENROUTER_KEY, user_id: "user_1" } : { error: { code: 403, message: "Invalid code or code_verifier" } }));
   }
 
   async #answer(response: ServerResponse): Promise<void> {
