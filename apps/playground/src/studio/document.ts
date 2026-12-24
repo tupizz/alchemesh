@@ -1,7 +1,7 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -112,10 +112,22 @@ export interface DocumentEvents {
 export class ScriptDocument {
   readonly view: EditorView;
   #locked = new Compartment();
+  #past = new Compartment();
+  #history: Extension;
+  /** What a gesture that did not end yet will go back to. */
+  #held: { text: string; history: unknown } | null = null;
   #lastTurn = 0;
   #lastChange = 0;
 
   constructor(script: string, events: DocumentEvents) {
+    this.#history = history({
+      newGroupDelay: Number.MAX_SAFE_INTEGER,
+      joinToEvent: (transaction, adjacent) => {
+        const id = transaction.annotation(turn) ?? 0;
+        if (id !== this.#lastTurn) return false;
+        return id > 0 || (adjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
+      },
+    });
     this.view = new EditorView({
       state: EditorState.create({
         doc: script,
@@ -130,14 +142,7 @@ export class ScriptDocument {
           language,
           syntaxHighlighting(colors),
           marks,
-          history({
-            newGroupDelay: Number.MAX_SAFE_INTEGER,
-            joinToEvent: (transaction, adjacent) => {
-              const id = transaction.annotation(turn) ?? 0;
-              if (id !== this.#lastTurn) return false;
-              return id > 0 || (adjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
-            },
-          }),
+          this.#past.of(this.#history),
           keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
           EditorView.contentAttributes.of({ "aria-label": "Script", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
@@ -169,13 +174,36 @@ export class ScriptDocument {
     return redoDepth(this.view.state) > 0;
   }
 
-  /** Shows text that may still change or be taken back. */
+  /** The text without the gesture that did not end yet. */
+  get settled(): string {
+    return this.#held?.text ?? this.text;
+  }
+
+  /**
+   * Shows text that may still change or be taken back. The history waits outside until then: it
+   * would follow every change that passes, and an old step would lose the text that it replaces.
+   */
   preview(text: string): void {
-    this.#replace(text, [passing.of(true), Transaction.addToHistory.of(false)], false);
+    if (!this.#held) {
+      this.#held = { text: this.text, history: this.view.state.field(historyField) };
+      this.view.dispatch({ effects: this.#past.reconfigure(EditorState.readOnly.of(true)) });
+    }
+    this.#replace(text, [passing.of(true)], false);
+  }
+
+  /** Takes back what `preview` showed. Returns false when there is nothing to take back. */
+  restore(): boolean {
+    if (!this.#held) return false;
+    const { text, history } = this.#held;
+    this.#held = null;
+    this.#replace(text, [passing.of(true)], false);
+    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => history)]) });
+    return true;
   }
 
   /** Replaces the text. One `id` is one step to undo. */
   write(text: string, id: number, follow = false): void {
+    this.restore();
     this.#replace(text, [turn.of(id)], follow);
   }
 
@@ -219,10 +247,12 @@ export class ScriptDocument {
   }
 
   undo(): void {
+    this.restore();
     undo(this.view);
   }
 
   redo(): void {
+    this.restore();
     redo(this.view);
   }
 }

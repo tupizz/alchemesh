@@ -92,8 +92,6 @@ export class Studio {
   #abort: AbortController | null = null;
   #pendingMessage: string | null = null;
   #turn = 0;
-  /** The script before the change that the person is making now. */
-  #before: string | null = null;
   #signatures: Map<string, string[]> | null = null;
   /** The text before the tool call that is arriving now, and which kind of call it is. */
   #arriving: { before: string; writes: boolean } | null = null;
@@ -180,13 +178,11 @@ export class Studio {
     const { selected, busy } = this.#state;
     if (!selected || busy) return;
     this.#viewer?.follow("nothing");
-    const before = (this.#before ??= this.document.text);
+    const before = this.document.settled;
     const script = edit(before, selected, change);
     if (script === null) return this.cancelChange();
     if (moment === "preview") this.document.preview(script);
     else {
-      this.#before = null;
-      this.document.preview(before);
       this.document.write(script, ++this.#turn);
       this.#noteHistory();
     }
@@ -195,9 +191,7 @@ export class Studio {
   }
 
   cancelChange(): void {
-    if (this.#before === null) return;
-    this.document.preview(this.#before);
-    this.#before = null;
+    if (!this.document.restore()) return;
     void this.#run(this.document.text);
   }
 
@@ -310,6 +304,7 @@ export class Studio {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     clearTimeout(this.#typing);
+    this.cancelChange();
     this.document.lock(true);
     this.#set({ busy: true });
     this.select(this.#state.selected, false);
