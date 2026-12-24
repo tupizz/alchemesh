@@ -7,6 +7,9 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+/// The check ran and the part does not pass. `alchemesh-print` and `alchemesh-verify` use the same code.
+const CHECK_FAILED: i32 = 3;
+
 const HELP: &str = "alchemesh-fem: materials | check <mesh> <mat> <fixed> <load> <fx> <fy> <fz> | mcp";
 
 fn main() {
@@ -63,7 +66,12 @@ fn main() {
                 target_safety_factor: 2.0,
             };
             match solve_static_fem(&mesh, &opts) {
-                Ok(rep) => println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default()),
+                Ok(rep) => {
+                    println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
+                    if !rep.pass {
+                        std::process::exit(CHECK_FAILED);
+                    }
+                }
                 Err(e) => {
                     eprintln!("FEM error: {e}");
                     std::process::exit(1);

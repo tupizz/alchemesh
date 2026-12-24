@@ -128,3 +128,16 @@ fn a_word_that_has_no_place_is_an_error() {
         assert!(message.contains(word), "{arguments:?}: {message}");
     }
 }
+
+#[test]
+fn a_part_that_fails_gives_its_report_and_exit_code_3() {
+    let file = bar("exit_code");
+    // Force x length / (width x height^2 / 6): 100 N on 100 mm bends the bar to 60 MPa, and
+    // 10,000 N to 6,000 MPa. The steel yields at 370 MPa.
+    for (force, passes, code) in [("-100", true, 0), ("-10000", false, 3)] {
+        let output = check(&file, &["0", "0", force]);
+        let report: Value = serde_json::from_slice(&output.stdout).expect("a JSON report");
+        assert_eq!(report["pass"], json!(passes), "{force} N: {report}");
+        assert_eq!(output.status.code(), Some(code), "{force} N: {report}");
+    }
+}
