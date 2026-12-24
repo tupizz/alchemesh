@@ -8,6 +8,7 @@ use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::path::Path;
 
 pub mod arguments;
+pub mod tools;
 
 /// A scene for a script from someone else: it cannot read this machine's files.
 pub fn sandboxed_scene() -> Scene {

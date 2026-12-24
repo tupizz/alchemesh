@@ -414,9 +414,24 @@ await runEach(CONVERSIONS, CONVERTERS);
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 
+/** What an MCP client reads about the server before it asks for anything. */
+const LISTS = ["tools/list", "prompts/list", "resources/list"];
+for (const method of LISTS) {
+  const answers = await Promise.all(
+    Object.values(MCP_SERVERS).map(async ([command, ...args]) => {
+      const { stdout } = await run(command, args, { cwd: REPO, input: JSON.stringify({ id: 1, method }) + "\n" });
+      return JSON.parse(stdout).result;
+    })
+  );
+  await check(`${method} is the same in both servers`, Object.keys(MCP_SERVERS).join(" and "), () => {
+    assert.ok(Object.values(answers[0])[0].length > 0);
+    assert.deepEqual(answers[0], answers.at(-1));
+  });
+}
+
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS].map((table) => Object.keys(table).length);
+const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS, LISTS].map((table) => Object.keys(table).length);
 console.log(`OK ${rows.reduce((a, b) => a + b)} rows agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

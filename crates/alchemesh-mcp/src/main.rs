@@ -6,9 +6,9 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
-use alchemesh_app::{arguments, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection, Written};
+use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
-use alchemesh_core::{Format, RenderMode, Scene};
+use alchemesh_core::{RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fmt::Display;
@@ -243,75 +243,6 @@ fn resource_read(uri: &str) -> Result<Value, String> {
     ))
 }
 
-fn tools_schema() -> Value {
-    json!([
-        {
-            "name": "eval",
-            "description": format!("Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{SPEC_PIPE}"),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "code": { "type": "string" },
-                    "inline": { "type": "boolean" },
-                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] },
-                    "out": { "type": "array", "items": { "type": "string" }, "description": "Export/render paths." },
-                    "part": { "type": "string" },
-                    "scene": { "type": "boolean", "description": "All parts." },
-                    "size": { "type": "integer" },
-                    "strict": { "type": "boolean" },
-                    "view": { "type": "string", "enum": ["quad", "front", "back", "right", "left", "top", "iso"] }
-                },
-                "required": ["code"]
-            }
-        },
-        {
-            "name": "inspect",
-            "description": "Scene invariants, single-part features, full lint/contacts, or topic spec.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "lint": { "type": "boolean" },
-                    "part": { "type": "string" },
-                    "topic": {
-                        "type": "string",
-                        "enum": ["deform", "curves", "uv", "normals", "remesh", "scene", "stdlib", "limits"],
-                        "description": "Spec topic."
-                    }
-                }
-            }
-        },
-        {
-            "name": "tx",
-            "description": "CoW snapshot (eval strict=true auto-rolls back errors).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["checkpoint", "rollback", "undo", "reset"] },
-                    "tag": { "type": "string" }
-                },
-                "required": ["action"]
-            }
-        },
-        {
-            "name": "export",
-            "description": format!("Export .{} (inline=false skips PNG embed).", Format::EXPORT_EXTENSIONS.join("/.")),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "inline": { "type": "boolean" },
-                    "part": { "type": "string" },
-                    "path": { "type": "string" },
-                    "paths": { "type": "array", "items": { "type": "string" } },
-                    "scene": { "type": "boolean", "description": "All parts." },
-                    "size": { "type": "integer", "description": "PNG px." },
-                    "view": { "type": "string", "description": "quad|front|back|right|left|top|iso" },
-                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] }
-                }
-            }
-        }
-    ])
-}
-
 fn collect_eval_out_paths(args: &Value) -> Result<Vec<String>, String> {
     let Some(val) = args.get("out") else {
         return Ok(Vec::new());
@@ -534,21 +465,11 @@ fn export_paths(
     Ok(ToolOk::with_pngs(lines.join("\n"), pngs))
 }
 
-/// The argument names of each tool, as in `tools_schema()` (a test keeps the two equal).
-const TOOL_ARGUMENTS: &[(&str, &[&str])] = &[
-    ("eval", &["code", "inline", "mode", "out", "part", "scene", "size", "strict", "view"]),
-    ("inspect", &["lint", "part", "topic"]),
-    ("tx", &["action", "tag"]),
-    ("export", &["inline", "mode", "part", "path", "paths", "scene", "size", "view"]),
-];
-
 fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Result<ToolOk, String> {
     if !args.is_object() && !args.is_null() {
         return Err("ERR: tool arguments must be an object".into());
     }
-    if let Some((_, valid)) = TOOL_ARGUMENTS.iter().find(|(tool, _)| *tool == name) {
-        arguments::check_known(args, valid).map_err(|e| format!("ERR: {name}: {e}"))?;
-    }
+    tools::check_arguments(name, args).map_err(refused)?;
     match name {
         "eval" => {
             let code = arguments::code(args).map_err(refused)?;
@@ -927,7 +848,7 @@ fn main() {
             "tools/list" => json!({
                 "jsonrpc": "2.0",
                 "id": id,
-                "result": { "tools": tools_schema() }
+                "result": { "tools": tools::schema() }
             }),
             "prompts/list" => json!({
                 "jsonrpc": "2.0",
@@ -1036,6 +957,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alchemesh_app::tools::schema as tools_schema;
 
     #[test]
     fn the_export_tool_names_every_format_that_export_writes() {
@@ -1397,18 +1319,6 @@ mod tests {
         let r = handle_tool_call(&mut scene, "tx", &json!({ "action": "checkpoint", "name": "v1" }));
         assert_eq!(r.text, "ERR: tx: unknown argument 'name' (valid: action, tag)");
         assert!(scene.rollback_latest().is_err(), "the refused call must not save a checkpoint");
-
-        // The table the check reads is the schema clients see.
-        let schema = tools_schema();
-        let tools = schema.as_array().unwrap();
-        assert_eq!(tools.len(), TOOL_ARGUMENTS.len());
-        for (tool, names) in TOOL_ARGUMENTS {
-            let props = tools.iter().find(|t| t["name"] == *tool).unwrap()["inputSchema"]["properties"]
-                .as_object()
-                .unwrap();
-            let declared: Vec<&str> = props.keys().map(String::as_str).collect();
-            assert_eq!(declared, *names, "{tool}");
-        }
 
         // Every declared argument is still accepted (including inline=false skipping PNG attachment).
         let png = tmp.join("all.png");

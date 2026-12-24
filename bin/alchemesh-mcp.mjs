@@ -165,85 +165,6 @@ function readResource(uri, specPipe, engine) {
   };
 }
 
-function buildToolsSchema(specPipe, exportExtensions) {
-  return [
-    {
-      name: "eval",
-      description: `Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n${specPipe}`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          code: { type: "string" },
-          inline: { type: "boolean" },
-          out: {
-            type: "array",
-            items: { type: "string" },
-            description: "Export/render paths.",
-          },
-          part: { type: "string" },
-          scene: { type: "boolean", description: "All parts." },
-          size: { type: "integer" },
-          strict: { type: "boolean" },
-          view: {
-            type: "string",
-            enum: ["quad", "front", "back", "right", "left", "top", "iso"],
-          },
-          mode: {
-            type: "string",
-            enum: ["shaded", "section", "wire", "scale"],
-          },
-        },
-        required: ["code"],
-      },
-    },
-    {
-      name: "inspect",
-      description: "Scene invariants, single-part features, full lint/contacts, or topic spec.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          lint: { type: "boolean" },
-          part: { type: "string" },
-          topic: {
-            type: "string",
-            enum: ["deform", "curves", "uv", "normals", "remesh", "scene", "stdlib", "limits"],
-            description: "Spec topic.",
-          },
-        },
-      },
-    },
-    {
-      name: "tx",
-      description: "CoW snapshot (eval strict=true auto-rolls back errors).",
-      inputSchema: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: ["checkpoint", "rollback", "undo", "reset"] },
-          tag: { type: "string" },
-        },
-        required: ["action"],
-      },
-    },
-    {
-      name: "export",
-      description: `Export .${exportExtensions.join("/.")} (inline=false skips PNG embed).`,
-      inputSchema: {
-        type: "object",
-        properties: {
-          inline: { type: "boolean" },
-          part: { type: "string" },
-          path: { type: "string" },
-          paths: { type: "array", items: { type: "string" } },
-          scene: { type: "boolean", description: "All parts." },
-          size: { type: "integer", description: "PNG px." },
-          view: { type: "string", description: "quad|front|back|right|left|top|iso" },
-          mode: { type: "string", enum: ["shaded", "section", "wire", "scale"] },
-        },
-      },
-    },
-  ];
-}
-
 /**
  * The real folders of `--root DIR` and `ALCHEMESH_MCP_ROOT`, read as the native server does.
  * A value that names no folder is an error: dropping it would start the server with no limit.
@@ -790,8 +711,7 @@ async function runServer() {
   let engine = await loadAlchemesh();
   limitImports(engine, LIMITS);
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
-  const written = engine.formats().filter((f) => f.write).flatMap((f) => f.extensions);
-  const tools = buildToolsSchema(specPipe, [...written, ...Object.keys(BLENDER_WRITERS)]);
+  const tools = engine.mcpTools();
   let session = engine.createSession();
   let recSeq = 0;
   let journalWarningShown = false;
