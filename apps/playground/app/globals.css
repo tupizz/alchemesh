@@ -230,6 +230,15 @@ h1 {
   margin-left: -4px;
 }
 
+#invite > .leave > .privacy-link {
+  margin-left: auto;
+}
+
+#invite [data-asks="true"] {
+  background: #5a2a24;
+  color: #ffc4b8;
+}
+
 .link-row {
   display: flex;
   align-items: center;

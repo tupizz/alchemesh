@@ -56,7 +56,7 @@ export async function createRoom(request: Request, store: RoomStore | null, env 
     const mine = await store.count(`${hour}:${person}`, HOUR);
     if (mine > NEW_ROOMS.perPerson || (await store.count(hour, HOUR)) > NEW_ROOMS.all) return refuse(429, "Too many new scenes. Try again in an hour.");
     const key = newKey();
-    await store.create(await roomOf(key), firstState(body.data.script));
+    if (!(await store.create(await roomOf(key), firstState(body.data.script)))) return refuse(507, "There is no space for new shared scenes right now. “Copy link” still sends a copy of yours.");
     return Response.json(key, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     console.error("rooms:", (error as Error).name);

@@ -81,6 +81,11 @@ export function connect(socket: Socket, hub: Hub): Promise<void> {
       member.hear(pack(Kind.Change, room!.since(body)));
       return null;
     }
+    if (kind === Kind.Delete) {
+      if (!member.canEdit) return Closed.ReadOnly;
+      void room!.delete().catch(report);
+      return null;
+    }
     if (kind !== Kind.Presence || body.length > LARGEST_PRESENCE) return Closed.Garbled;
     // Everyone speaks for themselves.
     if (only(body) !== member.person) return Closed.Garbled;

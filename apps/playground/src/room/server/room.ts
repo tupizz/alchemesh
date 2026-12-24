@@ -30,8 +30,10 @@ const MOST_TELLS = 300;
 const SLOW_TELL_MS = 1000;
 const ANSWER_MS = 1000;
 
-/** Between servers. After `Kind`, which means the same there. */
+/** Between servers, besides `Kind`. */
 const Hello = 3;
+/** The room was deleted. */
+const Gone = 5;
 /** Bytes of a change that changes nothing. */
 const NOTHING = 2;
 /** Marks what came from the store or from another server, and must not go back there. */
@@ -61,6 +63,8 @@ export class Room {
   /** Another server said something that it may not have saved. */
   #borrowed = false;
   #answered: (() => void) | null = null;
+  /** The store does not keep this room any more. Nothing that happens here may bring it back. */
+  #isOver = false;
 
   private constructor(name: string, store: RoomStore, server: string) {
     this.name = name;
@@ -103,6 +107,7 @@ export class Room {
   }
 
   enter(member: Member): Closed | null {
+    if (this.#isOver) return Closed.Missing;
     const before = this.#voices.get(member.person);
     if (before && before.secret !== member.secret) return Closed.Garbled;
     const isHere = before && this.#members.has(before);
@@ -170,13 +175,28 @@ export class Room {
       if (!changes.length) return;
       this.#unsaved = [];
       try {
-        if (!(await this.#store.append(this.name, mergeUpdates(changes)))) await this.#store.create(this.name, encodeStateAsUpdate(this.doc));
+        const kept = await this.#store.append(this.name, mergeUpdates(changes));
+        if (kept !== "kept") this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
       } catch (error) {
         this.#unsaved = [...changes, ...this.#unsaved];
         this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_AGAIN_MS);
         report(error);
       }
     }));
+  }
+
+  /** Deletes it for everyone. When that fails the room goes on. */
+  async delete(): Promise<void> {
+    await this.#store.delete(this.name);
+    this.#end(Closed.Deleted);
+    await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+  }
+
+  /** Everyone goes on alone, with the script that they have. */
+  #end(why: Closed): void {
+    this.#isOver = true;
+    this.#unsaved = [];
+    for (const member of [...this.#members]) member.end(why);
   }
 
   /** Nobody is here any more. */
@@ -285,7 +305,9 @@ export class Room {
     const decoder = decoding.createDecoder(message);
     const server = decoding.readVarString(decoder);
     if (server === this.#server) return;
-    if (decoding.readVarUint(decoder) === Kind.Change) {
+    const kind = decoding.readVarUint(decoder);
+    if (kind === Gone) return this.#end(Closed.Deleted);
+    if (kind === Kind.Change) {
       const change = decoding.readVarUint8Array(decoder);
       if (change.length) {
         this.#borrowed = true;

@@ -91,6 +91,11 @@ export class RoomConnection {
     if (Object.entries(change).some(([name, value]) => JSON.stringify(value) !== JSON.stringify(me[name as keyof Presence]))) this.#presence.setLocalState({ ...me, ...change });
   }
 
+  /** Deletes the room for everyone. The server answers by ending the connection. */
+  delete(): void {
+    this.#send(Kind.Delete, new Uint8Array());
+  }
+
   leave(): void {
     if (this.#isOver) return;
     this.#sendChanges();

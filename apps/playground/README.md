@@ -73,9 +73,13 @@ Without either, the page has no "Invite".
 - **The text** is a [Yjs](https://github.com/yjs/yjs) document.
   The history of the editor stays in charge of undo, so each person takes back only what they did.
 - **Limits**, in `src/room/protocol.ts`: 12 people in a room, 100 KB of script, 30 messages a second from one person.
-  A room goes away 30 days after its last use.
+  A room goes away 30 days after its last use, or a day if nobody changed it, and at once when someone who can edit deletes it.
+- **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
+  From 160 MB on nobody makes another room, and the ones that are there go on.
+  Redis does not say how much the rooms take, so a ledger in it does, and a room asks there before it grows.
 - **A tab out of sight** leaves the room after 20 seconds and comes back by itself.
 - **Cost.** One server writes to Redis once every 3 seconds while someone types, and never otherwise.
+  The first time after a room opens costs about 18 commands more, to make the room small and to ask for its space.
   Servers that share a room also send each other at most 5 messages a second, and 1 a second after the first 300.
 
 `next start` cannot open a WebSocket. `scripts/serve.mjs` can, and `npm start` uses it.

@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, test } from "node:test";
-import { newKey } from "../../src/room/key.ts";
-import { LEFT, LIMITS } from "../../src/room/protocol.ts";
+import { newKey, roomOf } from "../../src/room/key.ts";
+import { Closed, LEFT, LIMITS } from "../../src/room/protocol.ts";
 import { Hub } from "../../src/room/server/hub.ts";
 import { createRoom } from "../../src/room/server/rooms.ts";
 import { MemoryStore } from "../../src/room/server/store.ts";
@@ -35,7 +35,7 @@ test("one home with many IPv6 addresses makes as many rooms as one with a single
 test("a room keeps the script and nothing about the people", async (t) => {
   const store = new MemoryStore();
   const kept: Uint8Array[] = [];
-  t.mock.method(store, "append", async (_: string, change: Uint8Array) => (kept.push(change), true));
+  t.mock.method(store, "append", async (_: string, change: Uint8Array) => (kept.push(change), "kept" as const));
   const key = newKey();
   const hub = new Hub(store);
   await makeRoom(hub, key, "seat\n");
@@ -50,9 +50,27 @@ test("a room keeps the script and nothing about the people", async (t) => {
 
 test("a room is gone when nobody used it for as long as the page says", async () => {
   let now = 0;
-  const store = new MemoryStore(() => now);
+  const store = new MemoryStore({ now: () => now });
+  const [changed, untouched] = [newKey(), newKey()];
+  for (const key of [changed, untouched]) await makeRoom(new Hub(store), key, "seat\n");
+  const ana = await Visitor.enter(new Hub(store), changed);
+  ana.write(0, "a ");
+  await ana.drop(LEFT);
+  now = LIMITS.daysUnchanged * 86_400_000 + 1;
+  assert.equal((await Visitor.enter(new Hub(store), untouched)).closed, Closed.Missing);
+  await (await Visitor.enter(new Hub(store), changed)).drop(LEFT);
+  now += LIMITS.daysUnused * 86_400_000 + 1;
+  assert.equal((await Visitor.enter(new Hub(store), changed)).closed, Closed.Missing);
+});
+
+test("a room that someone deletes is not kept anywhere", async () => {
+  const store = new MemoryStore();
   const key = newKey();
-  await makeRoom(new Hub(store), key, "seat\n");
-  now = LIMITS.daysUnused * 86_400_000 + 1;
-  assert.equal((await Visitor.enter(new Hub(store), key)).closed, 4404);
+  const hub = new Hub(store);
+  await makeRoom(hub, key, "seat\n");
+  const ana = await Visitor.enter(hub, key);
+  ana.write(0, "a ");
+  ana.delete();
+  await ana.drop(LEFT);
+  assert.equal(await store.load(await roomOf(key)), null);
 });

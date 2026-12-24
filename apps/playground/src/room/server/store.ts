@@ -7,13 +7,27 @@ export interface Listener {
   missed: () => void;
 }
 
+/** Bytes that all rooms together may take. */
+export interface Space {
+  /** Over this nobody makes another room, and the ones that are there go on. */
+  toMake: number;
+  /** Over this no room grows. */
+  toWrite: number;
+}
+
+/** The store is at most 256 MB, and the free trial counts in it too. */
+export const SPACE: Space = { toMake: 160_000_000, toWrite: 200_000_000 };
+
+/** `missing` means that there is no such room, and `full` that the space for rooms is used up. */
+export type Kept = "kept" | "missing" | "full";
+
 export interface RoomStore {
-  /** Keeps a new room, or replaces what is kept of it. */
-  create(room: string, state: Uint8Array): Promise<void>;
+  /** Keeps a new room. Returns false when there is no space for it. */
+  create(room: string, state: Uint8Array): Promise<boolean>;
   /** Every change of the room in order, or `null` when there is no such room. It counts as using the room. */
   load(room: string): Promise<Uint8Array[] | null>;
-  /** Returns false when the room does not exist any more. */
-  append(room: string, change: Uint8Array): Promise<boolean>;
+  append(room: string, change: Uint8Array): Promise<Kept>;
+  delete(room: string): Promise<void>;
   /** Returns the function that stops it. */
   listen(room: string, listener: Listener): Promise<() => Promise<void>>;
   /** Tells every listener of the room, the sender too, and returns how many there are. */
@@ -22,35 +36,54 @@ export interface RoomStore {
   count(name: string, seconds: number): Promise<number>;
 }
 
-const LIFE_MS = LIMITS.daysUnused * 86_400_000;
+const DAY_MS = 86_400_000;
+
+interface Room {
+  changes: Uint8Array[];
+  isChanged: boolean;
+  until: number;
+}
 
 /** For one server that runs alone. Rooms last as long as it does. */
 export class MemoryStore implements RoomStore {
-  #rooms = new Map<string, { changes: Uint8Array[]; until: number }>();
+  #rooms = new Map<string, Room>();
   #listeners = new Map<string, Set<Listener>>();
   #counters = new Map<string, { value: number; until: number }>();
   #now: () => number;
+  #space: Space;
 
-  constructor(now = Date.now) {
+  constructor({ now = Date.now, space = SPACE } = {}) {
     this.#now = now;
+    this.#space = space;
   }
 
-  async create(room: string, state: Uint8Array): Promise<void> {
-    for (const [name, { until }] of this.#rooms) if (until <= this.#now()) this.#rooms.delete(name);
-    this.#rooms.set(room, { changes: [state], until: this.#now() + LIFE_MS });
+  async create(room: string, state: Uint8Array): Promise<boolean> {
+    if (this.#used + state.length > this.#space.toMake) return false;
+    const made = { changes: [state], isChanged: false, until: 0 };
+    this.#renew(made);
+    this.#rooms.set(room, made);
+    return true;
   }
 
   async load(room: string): Promise<Uint8Array[] | null> {
     const kept = this.#kept(room);
     if (!kept) return null;
-    kept.until = this.#now() + LIFE_MS;
+    this.#renew(kept);
     return [...kept.changes];
   }
 
-  async append(room: string, change: Uint8Array): Promise<boolean> {
+  async append(room: string, change: Uint8Array): Promise<Kept> {
     const kept = this.#kept(room);
-    kept?.changes.push(change);
-    return kept !== null;
+    if (!kept) return "missing";
+    if (this.#used + change.length > this.#space.toWrite) return "full";
+    kept.changes.push(change);
+    kept.isChanged = true;
+    this.#renew(kept);
+    return "kept";
+  }
+
+  async delete(room: string): Promise<void> {
+    this.#rooms.delete(room);
   }
 
   async listen(room: string, listener: Listener): Promise<() => Promise<void>> {
@@ -75,8 +108,22 @@ export class MemoryStore implements RoomStore {
     return ++counter.value;
   }
 
-  #kept(room: string) {
+  #kept(room: string): Room | null {
     const kept = this.#rooms.get(room);
     return kept && kept.until > this.#now() ? kept : null;
+  }
+
+  #renew(room: Room): void {
+    room.until = this.#now() + (room.isChanged ? LIMITS.daysUnused : LIMITS.daysUnchanged) * DAY_MS;
+  }
+
+  /** The bytes of every room, without the ones whose time is over. */
+  get #used(): number {
+    let bytes = 0;
+    for (const [name, { changes, until }] of this.#rooms) {
+      if (until <= this.#now()) this.#rooms.delete(name);
+      else for (const change of changes) bytes += change.length;
+    }
+    return bytes;
   }
 }
