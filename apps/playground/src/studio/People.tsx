@@ -14,6 +14,8 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
   const [copied, setCopied] = useState<"edit" | "view" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [waits, setWaits] = useState(false);
+  /** The first click on "Delete" only asks. */
+  const [asks, setAsks] = useState(false);
   const { room } = state;
 
   useEffect(() => {
@@ -40,6 +42,20 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     menu.current?.showPopover();
   };
 
+  const remove = async () => {
+    if (!asks) return setAsks(true);
+    setProblem(null);
+    setWaits(true);
+    const isDeleted = await studio.deleteRoom();
+    setWaits(false);
+    if (isDeleted) menu.current?.hidePopover();
+    else setProblem("The scene was not deleted. Try again.");
+  };
+  const close = () => {
+    setAsks(false);
+    setProblem(null);
+  };
+
   return (
     <>
       {room && !room.isLive && (
@@ -52,7 +68,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
         <Invite />
         <span>Invite</span>
       </button>
-      <div id="invite" ref={menu} popover="auto" role="dialog" aria-label="Invite">
+      <div id="invite" ref={menu} popover="auto" role="dialog" aria-label="Invite" onToggle={({ newState }) => newState === "closed" && close()}>
         {room && (
           <>
             {room.links.edit && <LinkRow name="Can edit" copied={copied === "edit"} copy={() => void copyLink("edit", Promise.resolve(room.links.edit!))} />}
@@ -62,6 +78,11 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
               <button type="button" className="quiet" popoverTarget="invite" onClick={() => studio.leaveRoom()}>
                 Leave
               </button>
+              {room.canEdit && (
+                <button type="button" className="quiet" data-asks={asks} disabled={waits} onClick={() => void remove()}>
+                  {asks ? "Delete for everyone" : "Delete"}
+                </button>
+              )}
               <PrivacyLink />
             </div>
           </>

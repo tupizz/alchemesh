@@ -308,6 +308,59 @@ for (const how of ["drops", "goes silent"] as const) {
   });
 }
 
+test("whoever can edit deletes the scene for everyone, after a second click, and each one keeps a copy", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo, link } = await together(browser);
+  const eva = await Guest.arrive(browser, link);
+  await expect(ana.faces).toHaveCount(2);
+  await bo.inviteButton.click();
+  await bo.invitation.getByRole("button", { name: "Delete" }).click();
+  await bo.page.keyboard.press("Escape");
+  // One click is not enough, and the menu forgets it.
+  await bo.inviteButton.click();
+  await bo.invitation.getByRole("button", { name: "Delete" }).click();
+  await expect(ana.faces).toHaveCount(2);
+  await bo.invitation.getByRole("button", { name: "Delete for everyone" }).click();
+
+  for (const person of [ana, bo, eva]) {
+    await expect(person.conversation).toContainText("The shared scene was deleted. You now work on a copy of your own.");
+    await expect(person.faces).toHaveCount(0);
+    await expect(person.invitation).toBeHidden();
+    expect(person.page.url()).not.toContain("#");
+    await expect(person.partNames).toHaveText(["leg", "top"]);
+  }
+  await ana.writeAtEndOf("leg = ", " | move(9, 0, 0)");
+  await expect(ana.script).toContainText("move(9, 0, 0)");
+
+  const late = await Guest.arrive(browser, link);
+  await expect(late.conversation).toContainText("This shared scene does not exist.");
+  for (const person of [ana, bo, eva, late]) await person.leave();
+});
+
+test("someone who can only look has no way to delete the scene", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  const eva = await Guest.arrive(browser, await ana.copy("view"));
+  await eva.inviteButton.click();
+  await expect(eva.invitation.getByRole("button", { name: "Leave" })).toBeVisible();
+  await expect(eva.invitation.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  for (const person of [ana, bo, eva]) await person.leave();
+});
+
+test("a scene that could not be deleted says so, and is still there", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  ana.mute();
+  await ana.inviteButton.click();
+  await ana.invitation.getByRole("button", { name: "Delete" }).click();
+  await ana.invitation.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("The scene was not deleted. Try again.");
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
+  await expect(bo.inviteButton).toBeVisible();
+  for (const person of [ana, bo]) await person.leave();
+});
+
 test("a reload comes back to the same scene, also when nobody was left in it", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);

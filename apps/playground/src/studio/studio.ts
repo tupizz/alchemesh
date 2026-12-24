@@ -103,6 +103,8 @@ export const INITIAL: State = {
 const TYPING_MS = 90;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
+/** How long the server may take to delete a shared scene. */
+const DELETE_MS = 5000;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
 export class Studio {
@@ -269,6 +271,20 @@ export class Studio {
   leaveRoom(): void {
     this.#together?.leave();
     this.#alone();
+  }
+
+  /** Deletes the shared scene for everyone. Returns false when the server does not say that it did. */
+  deleteRoom(): Promise<boolean> {
+    this.#together?.delete();
+    return new Promise((resolve) => {
+      const done = (isDeleted: boolean) => {
+        clearTimeout(timer);
+        stop();
+        resolve(isDeleted);
+      };
+      const timer = setTimeout(() => done(false), DELETE_MS);
+      const stop = this.subscribe(() => this.#state.room || done(true));
+    });
   }
 
   async #enter(key: Key): Promise<void> {
@@ -670,6 +686,8 @@ const thoughtOut = (entry: Entry): Entry =>
 const ENDED: Partial<Record<Closed, string>> = {
   [Closed.TooLong]: "A shared scene has at most 100 KB of script. You now work on a copy of your own.",
   [Closed.Full]: "The shared scene is full. You now work on a copy of your own.",
+  [Closed.Deleted]: "The shared scene was deleted. You now work on a copy of your own.",
+  [Closed.NoSpace]: "There is no space left for changes to shared scenes. You now work on a copy of your own.",
   [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
 };
 

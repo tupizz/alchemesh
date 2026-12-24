@@ -54,7 +54,10 @@ Written before the code. Each line names the test that covers it.
 | The code of a room ends up in a log, in an address or in `Referer` | It is after the `#`, and travels inside the connection | `e2e/rooms` |
 | Another site opens a connection to a room, or makes rooms | The server refuses it | `unit/rooms`, `e2e/rooms` |
 | Someone sends too much, too fast, or for other people | That connection ends and the others go on | `unit/rooms` |
-| Rooms fill the store, or people who never stop use up its commands | Limits for each person and for everyone, 30 days without use, and servers that speak less after a while | `unit/rooms`, `unit/room-store` |
+| People who never stop use up the commands of the store | Servers that speak less after a while | `unit/rooms` |
+| Someone fills the store with rooms from many addresses, and the free trial stops with them | All rooms together have a ceiling below the size of the store. New rooms stop first, with a sentence that says so | `unit/room-store`, `unit/rooms` |
+| Rooms that nobody changed fill the store for a month | They last a day | `unit/room-store`, `unit/privacy` |
+| Someone wants a shared scene gone, and it comes back when a page that still has it writes | It is deleted for everyone after a second click. What arrives late does not bring it back, and each person keeps a copy | `unit/room-store`, `unit/rooms`, `e2e/rooms` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 | The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |

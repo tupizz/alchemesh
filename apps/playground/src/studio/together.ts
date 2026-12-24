@@ -132,6 +132,10 @@ export class Together {
     this.#meet();
   }
 
+  delete(): void {
+    this.#connection.delete();
+  }
+
   leave(): void {
     this.#clear();
     this.#connection.leave();
