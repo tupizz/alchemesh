@@ -63,8 +63,16 @@ The default `quad` shows front, right, top and isometric views. When a projected
 
 ### `draw`
 
-- Native: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] --out blueprint.svg [file|-]`
+- Native: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] [--callouts] [--fit SPEC] --out blueprint.svg|blueprint.pdf [file|-]`
 - WASM: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] --out blueprint.svg [file|-]`
+
+`--callouts` writes the diameter and the count of the holes (native only).
+A view with more than 8 different callouts has a number at each hole, and a table on a second sheet says what each number is.
+The second sheet is a second page of the PDF, and in the SVG it is below the first one.
+
+`--fit H7` writes a fit at the largest hole, and `--fit 20=H7` at the Ø20 holes.
+The option can be repeated and turns `--callouts` on.
+A fit that no hole takes is an error, and the message has the diameters of the part.
 
 ### `convert`
 

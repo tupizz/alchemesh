@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
-/// What a person sees on one page, in the 1200 x 900 of the drawing.
+/// What a person sees on one sheet, in the 1200 x 900 of the drawing.
 #[derive(Default)]
 struct Page {
     /// Length of line drawn, by color and by whether it is dashed.
@@ -83,8 +83,9 @@ fn paint(style: &Style<'_>, name: &str) -> Option<Color> {
     Some(color(rgb))
 }
 
-fn read_svg(svg: &str) -> Option<Page> {
-    let mut page = Page::default();
+/// The sheets of an SVG are one below the other, and each one is 900 high.
+fn read_svg(svg: &str) -> Option<Vec<Page>> {
+    let mut pages: Vec<Page> = Vec::new();
     let mut around: Vec<Style<'_>> = vec![Style::new()];
     let (before, rest) = svg.split_once("<defs>")?;
     let after = rest.split_once("</defs>")?.1;
@@ -96,6 +97,11 @@ fn read_svg(svg: &str) -> Option<Page> {
         style.extend(attributes(tag));
         let number = |name: &str| style.get(name).and_then(|v| v.parse::<f64>().ok());
         let dashed = style.contains_key("stroke-dasharray");
+        let sheet = ["y", "y1", "cy"].iter().find_map(|name| number(name)).map_or(0, |y| (y / 900.0) as usize);
+        while pages.len() <= sheet {
+            pages.push(Page::default());
+        }
+        let page = pages.get_mut(sheet)?;
         let points: Vec<[f64; 2]> = match tag.split([' ', '\n']).next()? {
             "g" => {
                 around.push(style);
@@ -121,7 +127,7 @@ fn read_svg(svg: &str) -> Option<Page> {
         page.arrows += ["marker-start", "marker-end"].iter().filter(|m| style.contains_key(*m)).count();
         page.line(paint(&style, "stroke")?, dashed, &points);
     }
-    Some(page)
+    Some(pages)
 }
 
 // ---- PDF: the operators of ISO 32000-1 that a drawing needs. An unknown one is an error.
@@ -131,15 +137,20 @@ fn reference(object: &str, key: &str) -> Option<usize> {
     object.split_once(key)?.1.trim_start_matches([' ', '[']).split(' ').next()?.parse().ok()
 }
 
-fn read_pdf(pdf: &[u8]) -> Result<Page, String> {
+fn read_pdf(pdf: &[u8]) -> Result<Vec<Page>, String> {
     // One char for each byte, so that offsets and codes stay as they are in the file.
     let file: String = pdf.iter().map(|&b| char::from(b)).collect();
     let object = |id: usize| {
         let start = file.find(&format!("\n{id} 0 obj")).ok_or(format!("no object {id}"))?;
         let end = file[start..].find("endobj").ok_or("an object without an end")?;
-        Ok::<&str, String>(&file[start..start + end])
+        Ok(&file[start..start + end])
     };
-    let page = object(reference(object(2)?, "/Kids").ok_or("no page")?)?;
+    let kids = object(2)?.split_once("/Kids [").and_then(|(_, k)| k.split_once(']')).ok_or("no pages")?.0;
+    let kids: Vec<usize> = kids.split(" 0 R").filter_map(|id| id.trim().parse().ok()).collect();
+    kids.iter().map(|&id| read_pdf_page(object, object(id)?)).collect()
+}
+
+fn read_pdf_page<'a>(object: impl Fn(usize) -> Result<&'a str, String>, page: &str) -> Result<Page, String> {
     let font = object(reference(page, "/F1").ok_or("no font")?)?;
     // Without a named encoding, Helvetica uses its own, where the codes above 127 are other signs.
     let latin = font.contains("/WinAnsiEncoding");
@@ -217,27 +228,31 @@ bracket = box(80, 50, 12)
   | cut(cyl(2, 100, axis="x"), at=[(0, 20, 0)])
 "#;
 
+/// More diameters than callouts fit in a view, so the drawing has a table on a second sheet.
+const GRID: &str = "units(\"mm\")
+grid = box(220, 70, 6) | cut([cyl(1 + 0.1*i, 20, at=(-99 + 22*(i % 10), -20 + 20*floor(i/10), 0)) for i in range(24)])
+";
+
+fn both(script: &str, options: &[&str]) -> Result<[Vec<Page>; 2], String> {
+    let svg = String::from_utf8(draw(script, options, "svg")?).map_err(|e| e.to_string())?;
+    Ok([read_svg(&svg).ok_or("an SVG that cannot be read")?, read_pdf(&draw(script, options, "pdf")?)?])
+}
+
 #[test]
 fn the_pdf_has_the_texts_of_the_svg() {
-    let options = ["--callouts", "--fit", "18=H7 (A&B) \\ <C>"];
+    let [svg, pdf] = both(BRACKET, &["--callouts", "--fit", "18=H7 (A&B) \\ <C>"]).expect("two drawings");
 
-    let svg = draw(BRACKET, &options, "svg").expect("a drawing");
-    let pdf = draw(BRACKET, &options, "pdf").expect("a drawing");
-
-    let svg = read_svg(std::str::from_utf8(&svg).expect("text")).expect("an SVG that can be read");
-    let pdf = read_pdf(&pdf).expect("a PDF that can be read");
-    assert!(svg.texts.iter().any(|(text, ..)| text == "Ø18 H7 (A&B) \\ <C>"), "{:?}", svg.sorted_texts());
-    assert!(svg.texts.iter().any(|(text, ..)| text.starts_with("4 × Ø6 on Ø")), "{:?}", svg.sorted_texts());
-    assert_eq!(pdf.sorted_texts(), svg.sorted_texts());
+    let texts = svg[0].sorted_texts();
+    assert!(texts.iter().any(|(text, _)| *text == "Ø18 H7 (A&B) \\ <C>"), "{texts:?}");
+    assert!(texts.iter().any(|(text, _)| text.starts_with("4 × Ø6 on Ø")), "{texts:?}");
+    assert_eq!(pdf[0].sorted_texts(), texts);
 }
 
 #[test]
 fn the_pdf_has_the_lines_of_the_svg() {
-    let svg = draw(BRACKET, &["--callouts"], "svg").expect("a drawing");
-    let pdf = draw(BRACKET, &["--callouts"], "pdf").expect("a drawing");
+    let [svg, pdf] = both(BRACKET, &["--callouts"]).expect("two drawings");
 
-    let svg = read_svg(std::str::from_utf8(&svg).expect("text")).expect("an SVG that can be read");
-    let pdf = read_pdf(&pdf).expect("a PDF that can be read");
+    let (svg, pdf) = (&svg[0], &pdf[0]);
     // Hidden lines, dimensions, callouts, frame and outline: solid and dashed, each in its color.
     assert!(svg.ink.len() >= 8 && svg.ink.keys().any(|(_, dashed)| *dashed), "{:?}", svg.ink);
     assert_eq!(pdf.ink.keys().collect::<Vec<_>>(), svg.ink.keys().collect::<Vec<_>>());
@@ -246,4 +261,17 @@ fn the_pdf_has_the_lines_of_the_svg() {
         assert!((here - length).abs() < 0.01 * length + 1.0, "{style:?}: {here:.0} in the PDF, {length:.0} in the SVG");
     }
     assert_eq!(pdf.arrows, svg.arrows);
+}
+
+#[test]
+fn a_sheet_of_the_svg_is_a_page_of_the_pdf() {
+    let [svg, pdf] = both(GRID, &["--callouts"]).expect("two drawings");
+
+    assert_eq!((svg.len(), pdf.len()), (2, 2));
+    for (svg, pdf) in svg.iter().zip(&pdf) {
+        assert_eq!(pdf.sorted_texts(), svg.sorted_texts());
+        for (text, _, [x, y]) in &pdf.texts {
+            assert!((20.0..1180.0).contains(x) && (20.0..880.0).contains(y), "'{text}' at {x:.0},{y:.0}");
+        }
+    }
 }

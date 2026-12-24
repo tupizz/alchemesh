@@ -2926,7 +2926,52 @@ fn check_fits_shown(
     })
 }
 
+/// Callouts that a view shows with leader lines. The next one would be written over the height of
+/// the view.
+const MOST_LEADERS: usize = 8;
+/// Rows of the hole table in one column. A sheet has two columns.
+const TABLE_ROWS: usize = 44;
+
+/// A callout that has no room in its view: its holes have the number of the row.
+struct HoleRow {
+    /// Such as `TOP`.
+    view: &'static str,
+    label: String,
+}
+
+/// The table of holes, on as many sheets as it needs after the first one.
+fn hole_table_sheets(rows: &[HoleRow], title: &str) -> Vec<String> {
+    let sheets = rows.len().div_ceil(2 * TABLE_ROWS);
+    rows.chunks(2 * TABLE_ROWS)
+        .enumerate()
+        .map(|(at, page)| {
+            let top = 900.0 * (at + 1) as f64;
+            let mut svg = format!(
+                r##"<rect x="0" y="{top}" width="1200" height="900" fill="#f8fafc"/>
+<rect x="20" y="{}" width="1160" height="860" fill="none" stroke="#1e293b" stroke-width="2"/>
+<g font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#0f172a">
+<text x="36" y="{}" font-size="13" font-weight="700" fill="#475569">HOLES OF {title}, SHEET {} OF {}</text>
+"##,
+                top + 20.0, top + 46.0, at + 2, sheets + 1
+            );
+            for (i, row) in page.iter().enumerate() {
+                let x = if i < TABLE_ROWS { 36.0 } else { 616.0 };
+                let y = top + 78.0 + 18.0 * (i % TABLE_ROWS) as f64;
+                let number = at * 2 * TABLE_ROWS + i + 1;
+                svg.push_str(&format!(
+                    "<text x=\"{x}\" y=\"{y}\">{number}</text>\n<text x=\"{}\" y=\"{y}\">{}</text>\n<text x=\"{}\" y=\"{y}\">{}</text>\n",
+                    x + 44.0, row.view, x + 118.0, row.label
+                ));
+            }
+            svg.push_str("</g>\n");
+            svg
+        })
+        .collect()
+}
+
 struct BlueprintViewFrame<'a> {
+    /// The name of the view, such as `TOP (X-Y)`.
+    label: &'static str,
     cam: &'a OrthoCam,
     vx: f64,
     vy: f64,
@@ -2956,8 +3001,10 @@ fn emit_view_feature_callouts(
     frame: &BlueprintViewFrame<'_>,
     fits: &[FitCalloutSpec],
     fits_shown: &mut Vec<usize>,
+    table: &mut Vec<HoleRow>,
 ) {
     let BlueprintViewFrame {
+        label: view,
         cam,
         vx,
         vy,
@@ -3022,6 +3069,8 @@ fn emit_view_feature_callouts(
         target_x: f64,
         target_y: f64,
         label: String,
+        /// The holes of the callout: the center and the radius on the page.
+        holes: Vec<[f64; 3]>,
     }
     let mut callouts: Vec<CalloutItem> = Vec::new();
     let mut pcd_rings: Vec<(f64, f64, f64)> = Vec::new();
@@ -3055,10 +3104,16 @@ fn emit_view_feature_callouts(
             .map(|at| format!(" {}", escape_svg_text(&fits[at].designation)))
             .unwrap_or_default();
 
-        for &idx in g.iter().filter(|_| straight) {
-            let b = &aligned[idx];
-            let (bx, by) = to_px(b.u, b.v);
-            bore_crosshairs.push((bx, by, (b.radius * scale).clamp(4.0, 14.0)));
+        let holes: Vec<[f64; 3]> = g
+            .iter()
+            .map(|&idx| {
+                let b = &aligned[idx];
+                let (bx, by) = to_px(b.u, b.v);
+                [bx, by, b.radius * scale]
+            })
+            .collect();
+        if straight {
+            bore_crosshairs.extend(holes.iter().map(|&[bx, by, r]| (bx, by, r.clamp(4.0, 14.0))));
         }
 
         if let Some((pcu, pcv, pcr)) = group_bolt_circles[gi] {
@@ -3084,6 +3139,7 @@ fn emit_view_feature_callouts(
                 target_x: rx,
                 target_y: ry,
                 label,
+                holes,
             });
         } else {
             let rep = &aligned[g[0]];
@@ -3099,6 +3155,7 @@ fn emit_view_feature_callouts(
                 target_x: rim_x,
                 target_y: rim_y,
                 label,
+                holes,
             });
         }
     }
@@ -3126,6 +3183,48 @@ fn emit_view_feature_callouts(
             by - half,
             by + half
         ));
+    }
+    if callouts.len() > MOST_LEADERS {
+        let first = table.len() + 1;
+        // Holes with one center, such as a bore and its counterbore, share one text.
+        let mut centers: Vec<([f64; 3], String)> = Vec::new();
+        for item in callouts {
+            table.push(HoleRow { view: view.split(' ').next().unwrap_or(view), label: item.label });
+            for [x, y, r] in item.holes {
+                let number = table.len().to_string();
+                match centers.iter_mut().find(|([cx, cy, _], _)| (cx - x).hypot(cy - y) < 1.0) {
+                    Some((hole, numbers)) => {
+                        hole[2] = hole[2].max(r);
+                        numbers.push_str(&format!(", {number}"));
+                    }
+                    None => centers.push(([x, y, r], number)),
+                }
+            }
+        }
+        let [from, to] = [first, table.len()].map(|row| 2 + (row - 1) / (2 * TABLE_ROWS));
+        let sheets = if from == to { format!("SHEET {from}") } else { format!("SHEETS {from} TO {to}") };
+        svg.push_str(&format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" stroke=\"none\">HOLES {first} TO {}: {sheets}</text>\n",
+            vx + 16.0, vy + 42.0, table.len()
+        ));
+        for ([x, y, r], numbers) in centers {
+            // At the right of the hole. At the left when the text would reach the height of the view.
+            let reach = std::f64::consts::FRAC_1_SQRT_2 * r + 2.0;
+            let width = 0.6 * numbers.len() as f64;
+            let (right, left) = (vx + vw - 60.0 - x - reach, x - reach - vx - 16.0);
+            let (tx, anchor, room) = if 9.0 * width <= right || right >= left {
+                (x + reach, "start", right)
+            } else {
+                (x - reach, "end", left)
+            };
+            let font = (room / width).min(9.0);
+            svg.push_str(&format!(
+                "<text x=\"{tx:.1}\" y=\"{:.1}\" font-size=\"{font:.1}\" text-anchor=\"{anchor}\" stroke=\"none\">{numbers}</text>\n",
+                y - reach
+            ));
+        }
+        svg.push_str("</g>\n");
+        return;
     }
     // Leader lines stacked neatly along the top margin of the view box (below the view title)
     for (ci, item) in callouts.iter().enumerate() {
@@ -3176,12 +3275,32 @@ pub fn render_blueprint_svg_string_with_unit(
 
 /// Render a crisp vector 1200x900 orthographic + isometric SVG technical blueprint into a String,
 /// labeling dimensions and volume with `unit` and optionally emitting bore & bolt-circle callouts.
+///
+/// A view with many diameters has numbers at its holes, and a table on a second sheet of the same
+/// size, below the first one.
 pub fn render_blueprint_svg_string_with_options(
     mesh: &PolyMesh,
     title: &str,
     unit: crate::units::Unit,
     opts: &BlueprintOptions,
 ) -> Result<String, String> {
+    let sheets = blueprint_sheets(mesh, title, unit, opts)?;
+    let height = 900 * sheets.len();
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1200 {height}\" width=\"1200\" height=\"{height}\">\n"
+    );
+    svg.extend(sheets);
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+/// The shapes of each sheet, 1200 x 900. The second one begins at y = 900.
+fn blueprint_sheets(
+    mesh: &PolyMesh,
+    title: &str,
+    unit: crate::units::Unit,
+    opts: &BlueprintOptions,
+) -> Result<Vec<String>, String> {
     let unit_sym = unit.symbol();
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
         return Err(crate::formats::table::NO_FACES.into());
@@ -3198,6 +3317,7 @@ pub fn render_blueprint_svg_string_with_options(
     };
     let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
     let mut fits_shown = Vec::new();
+    let mut table = Vec::new();
 
     // Collect crisp feature edges in deterministic lexicographic order (dihedral > 22 deg or boundary)
     let face_normals: Vec<Vec3> = (0..mesh.faces.len()).map(|fi| mesh.face_normal(fi)).collect();
@@ -3250,8 +3370,7 @@ pub fn render_blueprint_svg_string_with_options(
     let h = 900.0f64;
     let mut svg = String::with_capacity(feature_edges.len() * 140 + 4096);
     svg.push_str(&format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="1200" height="900">
-<rect width="{w}" height="{h}" fill="#f8fafc"/>
+        r##"<rect width="{w}" height="{h}" fill="#f8fafc"/>
 <rect x="20" y="20" width="1160" height="860" fill="none" stroke="#1e293b" stroke-width="2"/>
 <line x1="600" y1="20" x2="600" y2="880" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="6,4"/>
 <line x1="20" y1="450" x2="1180" y2="450" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="6,4"/>
@@ -3259,8 +3378,8 @@ pub fn render_blueprint_svg_string_with_options(
 "##
     ));
 
-    type BlueprintView<'a> = (&'a str, OrthoCam, (f64, f64, f64, f64), Option<(f64, f64)>);
-    let views: [BlueprintView<'_>; 4] = [
+    type BlueprintView = (&'static str, OrthoCam, (f64, f64, f64, f64), Option<(f64, f64)>);
+    let views: [BlueprintView; 4] = [
         ("FRONT (X-Z)", OrthoCam::from_dir(Vec3::new(0.0, 1.0, 0.0), Vec3::Z), (20.0, 20.0, 580.0, 430.0), Some((sz.x, sz.z))),
         ("RIGHT (Y-Z)", OrthoCam::from_dir(Vec3::new(-1.0, 0.0, 0.0), Vec3::Z), (600.0, 20.0, 580.0, 430.0), Some((sz.y, sz.z))),
         ("TOP (X-Y)", OrthoCam::from_dir(Vec3::new(0.0, 0.0, -1.0), Vec3::Y), (20.0, 450.0, 580.0, 430.0), Some((sz.x, sz.y))),
@@ -3364,6 +3483,7 @@ pub fn render_blueprint_svg_string_with_options(
             })
             .collect();
         let frame = BlueprintViewFrame {
+            label,
             cam,
             vx: *vx,
             vy: *vy,
@@ -3377,7 +3497,7 @@ pub fn render_blueprint_svg_string_with_options(
             unit,
             straight: dims.is_some(),
         };
-        emit_view_feature_callouts(&mut svg, &bores, &diameters, &frame, &opts.fit_callouts, &mut fits_shown);
+        emit_view_feature_callouts(&mut svg, &bores, &diameters, &frame, &opts.fit_callouts, &mut fits_shown, &mut table);
     }
 
     check_fits_shown(&opts.fit_callouts, &fits_shown, &diameters, whole, unit)?;
@@ -3406,11 +3526,12 @@ pub fn render_blueprint_svg_string_with_options(
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>
 <text x="912" y="861" font-size="11" font-weight="700" fill="#059669">{wt_str}</text>
 </g>
-</svg>
 "##,
         inv.genus, inv.verts, inv.faces
     ));
-    Ok(svg)
+    let mut sheets = vec![svg];
+    sheets.extend(hole_table_sheets(&table, &esc_title));
+    Ok(sheets)
 }
 
 type EdgeSegments = Vec<(Vec3, Vec3)>;
@@ -3742,8 +3863,12 @@ pub fn render_blueprint_pdf_bytes_with_options(
     unit: crate::units::Unit,
     opts: &BlueprintOptions,
 ) -> Result<Vec<u8>, String> {
-    let svg = render_blueprint_svg_string_with_options(mesh, title, unit, opts)?;
-    Ok(svg_blueprint_to_pdf_bytes(&svg))
+    let pages: Vec<Vec<u8>> = blueprint_sheets(mesh, title, unit, opts)?
+        .iter()
+        .enumerate()
+        .map(|(at, sheet)| svg_sheet_to_pdf_content(sheet, 900.0 * at as f64))
+        .collect();
+    Ok(pdf_document(&pages))
 }
 
 /// Write a crisp vector PDF 1.4 technical blueprint to disk (#338).
@@ -3761,7 +3886,8 @@ pub fn write_blueprint_pdf_with_options(
     bw.flush().map_err(|e| e.to_string())
 }
 
-fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
+/// The drawing operators of one page, from the shapes of a sheet that begins at y = `top`.
+fn svg_sheet_to_pdf_content(svg: &str, top: f64) -> Vec<u8> {
     // Map Alchemesh's 1200x900 SVG coordinate space onto A4 landscape (842 x 595 pt) with clean margins.
     let page_w = 842.0_f64;
     let page_h = 595.0_f64;
@@ -3770,7 +3896,7 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
     let ox = 0.5 * (page_w - 1200.0 * scale);
     let oy = 0.5 * (page_h - 900.0 * scale);
     let tx = |x: f64| ox + x * scale;
-    let ty = |y: f64| page_h - (oy + y * scale);
+    let ty = |y: f64| page_h - (oy + (y - top) * scale);
 
     let own_attr = |tag: &str, name: &str| -> Option<String> {
         let (_, rest) = tag.split_once(&format!(" {name}=\""))?;
@@ -3788,7 +3914,7 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
     };
 
     let mut stream = String::with_capacity(svg.len());
-    // Paper is white, so the light background of the SVG, a <rect> without a place, stays out.
+    // Paper is white, so the light background of the SVG, a <rect> without a stroke, stays out.
     stream.push_str("1 1 1 rg 0 0 842 595 re f\n");
     // The groups around the current shape. A shape takes from them what it does not say.
     let mut groups: Vec<&str> = Vec::new();
@@ -3922,35 +4048,42 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
 
     // In WinAnsiEncoding the code of a letter up to U+00FF is its number, `Ø` and `×` included.
     // Helvetica has no sign for the others.
-    let stream_bytes: Vec<u8> = stream.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect();
-    let mut pdf = Vec::with_capacity(stream_bytes.len() + 1024);
-    pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-    let mut offsets = [0usize; 6];
+    stream.chars().map(|c| u8::try_from(c).unwrap_or(b'?')).collect()
+}
 
-    offsets[1] = pdf.len();
-    pdf.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-    offsets[2] = pdf.len();
-    pdf.extend_from_slice(b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-    offsets[3] = pdf.len();
-    pdf.extend_from_slice(
-        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
-    );
-    offsets[4] = pdf.len();
-    pdf.extend_from_slice(
-        b"4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n",
-    );
-    offsets[5] = pdf.len();
-    pdf.extend_from_slice(format!("5 0 obj\n<< /Length {} >>\nstream\n", stream_bytes.len()).as_bytes());
-    pdf.extend_from_slice(&stream_bytes);
-    pdf.extend_from_slice(b"endstream\nendobj\n");
-
-    let xref_pos = pdf.len();
-    pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f \n");
-    for &off in &offsets[1..6] {
-        pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+/// A PDF 1.4 with one A4 landscape page for each content.
+fn pdf_document(contents: &[Vec<u8>]) -> Vec<u8> {
+    // Objects 1 to 3 are the catalog, the list of pages and the font. Each page is then two objects.
+    let kids: Vec<String> = (0..contents.len()).map(|at| format!("{} 0 R", 4 + 2 * at)).collect();
+    let mut objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), contents.len()).into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec(),
+    ];
+    for content in contents {
+        let stream = objects.len() + 2;
+        objects.push(
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R >> >> /Contents {stream} 0 R >>")
+                .into_bytes(),
+        );
+        let mut object = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+        object.extend_from_slice(content);
+        object.extend_from_slice(b"endstream");
+        objects.push(object);
     }
+
+    let mut pdf = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut xref = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (at, object) in objects.iter().enumerate() {
+        xref.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+        pdf.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
+        pdf.extend_from_slice(object);
+        pdf.extend_from_slice(b"\nendobj\n");
+    }
+    let start = pdf.len();
+    pdf.extend_from_slice(xref.as_bytes());
     pdf.extend_from_slice(
-        format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n").as_bytes(),
+        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n", objects.len() + 1).as_bytes(),
     );
     pdf
 }

@@ -375,3 +375,71 @@ fn the_pdf_turns_the_same_text_as_the_svg() {
     let turned = page.lines().filter(|l| l.contains(" 0 1 -1 0 ") && l.contains(" Tm (")).count();
     assert_eq!(turned, 3, "one height for each of the three views");
 }
+
+/// `holes` holes of different diameters, from 2 mm on, in rows of `per_row`, `step` mm apart.
+fn plate_with_diameters(holes: usize, per_row: usize, step: usize) -> String {
+    let rows = holes.div_ceil(per_row);
+    let (x0, y0) = ((per_row - 1) * step, (rows - 1) * step);
+    format!(
+        "units(\"mm\")\na = box({}, {}, 6) | cut([cyl(1 + 0.025*i, 20, segs=24, at=(-{x0}/2 + {step}*(i % {per_row}), -{y0}/2 + {step}*floor(i/{per_row}), 0)) for i in range({holes})])\n",
+        per_row * step, rows * step
+    )
+}
+
+#[test]
+fn every_diameter_has_a_place_on_the_page() {
+    // Up to 8 callouts, then a table, then a table that takes two sheets.
+    for (holes, per_row, step) in [(8, 10, 22), (9, 10, 22), (24, 24, 15), (60, 10, 22), (200, 20, 12)] {
+        let svg = draw_svg(&plate_with_diameters(holes, per_row, step), &["--callouts"]).expect("a drawing");
+
+        let mut written: Vec<f64> = hole_callouts(&svg).iter().flat_map(|text| numbers(text)).collect();
+        written.sort_by(f64::total_cmp);
+        let expected: Vec<f64> = (0..holes).map(|i| 2.0 + 0.05 * i as f64).collect();
+        let same = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
+        assert!(written.len() == holes && written.iter().zip(&expected).all(same), "{holes}: {written:?}");
+
+        let boxes: Vec<_> = texts(&svg)
+            .into_iter()
+            .map(|(tag, text)| (text, text_box(tag, text).expect("a text with a place")))
+            .collect();
+        for (i, &(text, [left, top, right, bottom])) in boxes.iter().enumerate() {
+            // Each sheet is 900 high, with a frame at 20 from its border.
+            let sheet = 900.0 * (bottom / 900.0).floor();
+            let inside = left > 20.0 && right < 1180.0 && top > sheet + 20.0 && bottom < sheet + 880.0;
+            assert!(inside, "{holes}: '{text}' at {left:.0},{top:.0} to {right:.0},{bottom:.0}");
+            let over = boxes[i + 1..].iter().find(|(_, [l, t, r, b])| left < *r && *l < right && top < *b && *t < bottom);
+            assert!(over.is_none(), "{holes}: '{text}' is written over {over:?}");
+        }
+    }
+}
+
+#[test]
+fn a_hole_has_the_number_of_its_row_in_the_table() {
+    let (holes, per_row, step) = (60, 10, 22);
+
+    let svg = draw_svg(&plate_with_diameters(holes, per_row, step), &["--callouts"]).expect("a drawing");
+
+    let [outline, _] = lines(&svg);
+    let top_view: Vec<[f64; 2]> =
+        outline.iter().flat_map(|l| [[l[0], l[1]], [l[2], l[3]]]).filter(|p| p[0] < 600.0 && p[1] > 450.0).collect();
+    let left = top_view.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let right = top_view.iter().map(|p| p[0]).fold(0.0, f64::max);
+    let bottom = top_view.iter().map(|p| p[1]).fold(0.0, f64::max);
+    let mm = (right - left) / (per_row * step) as f64;
+    let placed: Vec<([f64; 2], &str)> = texts(&svg)
+        .into_iter()
+        .filter_map(|(tag, text)| Some(([attribute(tag, "x")?, attribute(tag, "y")?], text)))
+        .collect();
+    for i in 0..holes {
+        let half = 0.5 * step as f64;
+        let x = left + mm * (half + (step * (i % per_row)) as f64);
+        let y = bottom - mm * (half + (step * (i / per_row)) as f64);
+        let near = |p: [f64; 2]| (p[0] - x).hypot(p[1] - y) < mm * half;
+        let number = placed.iter().find(|(p, text)| near(*p) && text.parse::<u32>().is_ok()).expect("a number at the hole").1;
+        // The row of that number, on the second sheet.
+        let row = placed.iter().find(|(p, text)| p[1] > 900.0 && *text == number).expect("a row with the number").0;
+        let same_row = |p: [f64; 2]| p[1] == row[1] && p[0] > row[0] && p[0] < row[0] + 300.0;
+        let size = placed.iter().find(|(p, text)| same_row(*p) && text.contains('Ø')).expect("a diameter in the row").1;
+        assert!((numbers(size)[0] - (2.0 + 0.05 * i as f64)).abs() < 1e-6, "hole {i} has the number {number}, {size}");
+    }
+}

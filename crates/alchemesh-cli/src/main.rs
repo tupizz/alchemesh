@@ -85,7 +85,7 @@ fn print_help() {
            --camera FILE         Render one JSON camera frame (eye, target, up, width, height,\n\
                                  and ortho_height or fov_y_degrees)\n\
            --draw SVG            Emit 3-view orthographic blueprint SVG (combine with --scene for full assembly)\n\
-           --callouts            Opt-in Ø bore and bolt-circle callouts on SVG blueprints\n\
+           --callouts            Opt-in Ø bore and bolt-circle callouts on SVG and PDF blueprints\n\
            --fit SPEC            Attach designer-supplied fit designation (e.g. H7 or 20=H7; repeatable, implies --callouts)\n\
            --unit, -u UNIT       Model unit: m|cm|mm|um|in|ft (default: m)\n\
           --chord-tol LEN       Max radial chord error for circular features in model units (#880)\n\
