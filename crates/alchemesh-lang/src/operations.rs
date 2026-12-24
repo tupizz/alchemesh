@@ -97,6 +97,13 @@ const fn both(names: &'static [&'static str], call: Args, step: Args) -> Operati
 }
 
 impl Operation {
+    /// The names, in the function form, of the value that a step takes from its left.
+    pub(crate) fn value(&self) -> &'static str {
+        let first = self.call.as_ref().and_then(|args| args.arguments.first()).copied().unwrap_or_default();
+        let is_of_the_step = self.step.as_ref().is_some_and(|args| args.arguments.contains(&first));
+        if is_of_the_step { "" } else { first }
+    }
+
     const fn topic(mut self, topic: &'static str) -> Self {
         self.topic = Some(topic);
         self

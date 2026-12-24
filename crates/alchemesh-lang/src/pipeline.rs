@@ -7,7 +7,7 @@
 //!   call  := ID '(' [arg (',' arg)*] ')'
 //!   arg   := [ID '='] expr
 
-use crate::operations::{self, Args};
+use crate::operations::{self, Args, Operation};
 use crate::pipe_expr;
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
@@ -4258,7 +4258,7 @@ impl<'a> Parser<'a> {
                 }
                 return json_to_val(cur, &ctx);
             }
-            "decal_anchor" | "anchor" if !matches!(pos.first(), Some(Val::Mesh(_))) => {
+            "decal_anchor" | "anchor" if !matches!(kw.get("part").or(pos.first()), Some(Val::Mesh(_))) => {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 let part_opt = kw.get("part").map(|v| v.as_str(&ctx)).transpose()?;
                 let target_mesh = match part_opt {
@@ -5850,11 +5850,15 @@ impl<'a> Parser<'a> {
     fn call_step(
         &mut self,
         mut pos: Vec<Val>,
-        kw: HashMap<String, Val>,
+        mut kw: HashMap<String, Val>,
         name: &str,
         ctx: &str,
         line: usize,
     ) -> Result<Val, String> {
+        let names = operations::find(name).map(Operation::value).unwrap_or_default();
+        if let Some(value) = names.split(' ').find_map(|name| kw.remove(name)) {
+            pos.insert(0, value);
+        }
         if pos.is_empty() {
             return Err(format!(
                 "{ctx}: requires target mesh as first argument (or use `mesh | {name}(...)`)"
