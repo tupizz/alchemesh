@@ -6,7 +6,7 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
-use alchemesh_app::{arguments, has_extension, omitted_parts, Omitted, Preview, Selection, Written};
+use alchemesh_app::{arguments, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{Format, RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
@@ -503,28 +503,26 @@ fn export_paths(
     mut lines: Vec<String>,
 ) -> Result<ToolOk, String> {
     let after_eval = !lines.is_empty();
+    let failed = |scene: &Scene, mut lines: Vec<String>, path: &str, error: &str| {
+        let context = match after_eval {
+            true => format!(" after eval succeeded (scene at r{})", scene.revision()),
+            false => String::new(),
+        };
+        lines.push(format!("ERR: export '{path}' failed{context}: {error}"));
+        Err(lines.join("\n"))
+    };
     let ExportOptions { what, preview, inline } = options;
+    if let Some((path, error)) = unsupported_path(paths, what) {
+        return failed(scene, lines, &path.to_string_lossy(), &error.to_string());
+    }
     let mut pngs = Vec::new();
     for p in paths {
         match export_single_path(scene, p, what, &preview) {
-            Ok((msg, maybe_png)) => {
+            Ok((msg, png)) => {
                 lines.push(msg);
-                if inline {
-                    if let Some(bytes) = maybe_png {
-                        pngs.push(bytes);
-                    }
-                }
+                pngs.extend(png.filter(|_| inline));
             }
-            Err(e) => {
-                let detail = e.strip_prefix("ERR: ").unwrap_or(&e);
-                let context = if after_eval {
-                    format!(" after eval succeeded (scene at r{})", scene.revision())
-                } else {
-                    String::new()
-                };
-                lines.push(format!("ERR: export '{p}' failed{context}: {detail}"));
-                return Err(lines.join("\n"));
-            }
+            Err(e) => return failed(scene, lines, p, e.strip_prefix("ERR: ").unwrap_or(&e)),
         }
     }
     if let Some(note) = multi_part_single_export_note(scene, what) {
@@ -2002,7 +2000,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
         assert!(dirty.text.contains("lint[WARN|PART_INTERSECTION]"), "{}", dirty.text);
         assert!(dirty.text.contains("lint[WARN|GRAZING_GAP]"), "{}", dirty.text);
 
-        // Partial eval(out=[...]) failure preserves obs.text and reports committed revision
+        // A refused eval(out=[...]) writes no file, preserves obs.text and reports the committed revision
         let ok_png = tmp_dir.join("partial/ok.png");
         let bad_ext = tmp_dir.join("partial/bad.xyz");
         let partial = handle_tool_call(
@@ -2016,7 +2014,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
             }),
         );
         assert!(partial.is_error, "{}", partial.text);
-        assert!(ok_png.exists());
+        assert!(!ok_png.exists());
         assert!(partial.text.contains("- extra:"), "obs.text should be preserved:\n{}", partial.text);
         assert!(
             partial.text.contains(&format!("failed after eval succeeded (scene at r{})", scene.revision())),

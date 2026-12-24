@@ -1,6 +1,6 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_app::{export_file, has_extension, omitted_parts, Omitted, Preview, Selection};
+use alchemesh_app::{export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
@@ -1068,17 +1068,12 @@ fn main() {
                 process::exit(1);
             };
             // Reject an unsupported later format before replacing any earlier output.
+            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
             if out_paths.len() > 1 {
-                for out in &out_paths {
-                    if has_extension(out, "png") {
-                        continue; // CLI previews use the renderer, even for single parts.
-                    }
-                    if let Err(err) = alchemesh_core::export::validate_export_path(out, export_scene) {
-                        fail_output(format!("{}: {err}", out.display()));
-                    }
+                if let Some((out, err)) = unsupported_path(&out_paths, what) {
+                    fail_output(format!("{}: {err}", out.display()));
                 }
             }
-            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
             if let Some(frames) = turntable_frames {
                 let target_dir = out_paths
                     .first()

@@ -13,7 +13,7 @@ import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-import { evalWithFiles } from "./local-files.mjs";
+import { evalWithFiles, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -612,6 +612,29 @@ function unknownArgumentError(tools, name, args) {
   return `ERR: ${name}: unknown argument '${unknown}' (valid: ${Object.keys(valid).sort().join(", ")})`;
 }
 
+/** Write `paths` and add a line for each to `lines`, which has the evaluation when there was one. */
+async function exportPaths(engine, session, paths, options, lines) {
+  const context = lines.length ? ` after eval succeeded (scene at r${session.syncStatus().rev})` : "";
+  const failed = (path, why) => [true, [...lines, `ERR: export '${path}' failed${context}: ${why}`].join("\n"), []];
+  const refused = unsupportedPath(engine, session, paths, options.isScene);
+  if (refused) return failed(...refused);
+  const pngs = [];
+  for (const path of paths) {
+    try {
+      const [line, png] = await exportSinglePath(session, path, options);
+      lines.push(line);
+      if (options.inline && png) pngs.push(png);
+    } catch (err) {
+      return failed(path, err instanceof Error ? err.message : String(err));
+    }
+  }
+  const notes = [
+    multiPartSingleExportNote(session, options.part, options.isScene),
+    consumedHelperExportNote(session, options.isScene),
+  ];
+  return [false, [...lines, ...notes.filter(Boolean)].join("\n"), pngs];
+}
+
 async function handleToolCall(engine, session, name, args) {
   try {
     if (name === "eval") {
@@ -620,7 +643,7 @@ async function handleToolCall(engine, session, name, args) {
       }
       const outPaths = collectEvalOutPaths(args);
       for (const p of outPaths) assertInsideRoots(p, "output path");
-      const { part, isScene, size, view, mode, inline } = exportOptions(args, outPaths);
+      const options = exportOptions(args, outPaths);
       const strict = optArg(args, "strict", "boolean") ?? true;
       const allow = (path) => assertInsideRoots(path, "filesystem import path");
       const obs = await evalWithFiles(engine, session, args.code, { strict }, { allow });
@@ -629,27 +652,8 @@ async function handleToolCall(engine, session, name, args) {
       if (typeof critique === "string" && critique.length > 0) {
         lines.push(critique);
       }
-      if (outPaths.length === 0) {
-        return [false, lines.join("\n"), []];
-      }
-      const pngs = [];
-      for (const p of outPaths) {
-        try {
-          const [msg, pngBytes] = await exportSinglePath(session, p, { part, isScene, size, view, mode });
-          lines.push(msg);
-          if (inline && pngBytes) pngs.push(pngBytes);
-        } catch (exportErr) {
-          const detail = exportErr instanceof Error ? exportErr.message : String(exportErr);
-          const rev = session.syncStatus().rev;
-          lines.push(`ERR: export '${p}' failed after eval succeeded (scene at r${rev}): ${detail}`);
-          return [true, lines.join("\n"), []];
-        }
-      }
-      const note = multiPartSingleExportNote(session, part, isScene);
-      if (note) lines.push(note);
-      const helperNote = consumedHelperExportNote(session, isScene);
-      if (helperNote) lines.push(helperNote);
-      return [false, lines.join("\n"), pngs];
+      if (outPaths.length === 0) return [false, lines.join("\n"), []];
+      return exportPaths(engine, session, outPaths, options, lines);
     }
     if (name === "inspect") {
       const topic = optStr(args, "topic");
@@ -678,25 +682,8 @@ async function handleToolCall(engine, session, name, args) {
     if (name === "export") {
       const paths = collectExportPaths(args);
       for (const p of paths) assertInsideRoots(p, "output path");
-      const { part, isScene, size, view, mode, inline } = exportOptions(args, paths);
-      const lines = [];
-      const pngs = [];
-      for (const p of paths) {
-        try {
-          const [msg, pngBytes] = await exportSinglePath(session, p, { part, isScene, size, view, mode });
-          lines.push(msg);
-          if (inline && pngBytes) pngs.push(pngBytes);
-        } catch (err) {
-          const detail = err instanceof Error ? err.message : String(err);
-          lines.push(`ERR: export '${p}' failed: ${detail}`);
-          return [true, lines.join("\n"), []];
-        }
-      }
-      const note = multiPartSingleExportNote(session, part, isScene);
-      if (note) lines.push(note);
-      const helperNote = consumedHelperExportNote(session, isScene);
-      if (helperNote) lines.push(helperNote);
-      return [false, lines.join("\n"), pngs];
+      const options = exportOptions(args, paths);
+      return exportPaths(engine, session, paths, options, []);
     }
     return [true, `ERR: unknown tool '${name}' (valid: eval, inspect, tx, export)`, []];
   } catch (err) {

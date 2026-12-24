@@ -2,6 +2,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 
@@ -12,6 +13,24 @@ export async function readAsset(path) {
   if (!info.isFile()) throw new Error(`'${path}' is not a regular file`);
   if (info.size > MAX_IMPORT_BYTES) throw new Error(`'${path}' exceeds max import size (${MAX_IMPORT_BYTES} bytes)`);
   return readFile(path);
+}
+
+/**
+ * The first path in a format that cannot be written, and why. Ask before writing any of them, so
+ * that a request leaves all its files or none.
+ */
+export function unsupportedPath(engine, session, paths, scene) {
+  const written = engine.formats().filter((f) => f.write).flatMap((f) => [...f.extensions, ...f.aliases]);
+  for (const path of paths) {
+    const format = extname(path).slice(1).toLowerCase();
+    if (written.includes(format) || format in BLENDER_WRITERS) continue;
+    try {
+      if (scene) session.exportSceneBytes(format);
+      else session.exportBytes(format);
+    } catch (err) {
+      return [path, err.message];
+    }
+  }
 }
 
 /**

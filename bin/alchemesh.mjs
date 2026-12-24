@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-import { evalWithFiles, readAsset } from "./local-files.mjs";
+import { evalWithFiles, readAsset, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -355,22 +355,8 @@ async function main() {
     const scriptDir = inFile && inFile !== "-" ? dirname(inFile) : "";
     obs = await evalWithFiles(engine, session, src, { dialect, strict }, { scriptDir });
 
-    // Ask the engine for its format-specific diagnostic before opening any file.
-    // This preserves JSON errors and conversion hints (e.g. USD via USDA).
-    if (outPaths.length > 1) {
-      const supported = new Set(Object.keys(BLENDER_WRITERS));
-      for (const f of engine.formats()) if (f.write) for (const ext of [...f.extensions, ...f.aliases]) supported.add(ext);
-      for (const path of outPaths) {
-        const ext = extname(path).slice(1).toLowerCase();
-        if (supported.has(ext)) continue;
-        try {
-          if (exportScene) session.exportSceneBytes(ext);
-          else session.exportBytes(ext);
-        } catch (err) {
-          throw new Error(`${path}: ${err.message}`);
-        }
-      }
-    }
+    const refused = outPaths.length > 1 && unsupportedPath(engine, session, outPaths, exportScene);
+    if (refused) throw new Error(refused.join(": "));
 
     const partCount = Object.keys(obs.parts ?? {}).length;
     const sync = session.syncStatus();

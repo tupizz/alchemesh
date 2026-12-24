@@ -103,6 +103,16 @@ pub fn export_file(
     Ok(if has_extension(path, "svg") { Written::Drawing } else { written })
 }
 
+/// The first path in a format that cannot be written. Ask before writing any of them, so that a
+/// request leaves all its files or none.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unsupported_path<'a>(paths: &'a [impl AsRef<Path>], what: Selection<'_>) -> Option<(&'a Path, SceneError)> {
+    paths.iter().map(AsRef::as_ref).filter(|path| !has_extension(path, "png")).find_map(|path| {
+        let error = alchemesh_core::export::validate_export_path(path, what == Selection::Scene).err()?;
+        Some((path, SceneError::OpFailed(error)))
+    })
+}
+
 pub fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }

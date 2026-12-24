@@ -133,11 +133,18 @@ const REFUSED_OPTIONS = {
 };
 
 /**
- * { args, env, status = 0, out, err }: the exit code, and what stdout and stderr must contain.
+ * { args, env, input, status = 0, out, err, absent }: the exit code, what stdout and stderr must contain,
+ * and a file that must not be there.
  * The folder has `part.alchemesh`, `inside/main.alchemesh`, which includes a file beside it, and `cube.obj`.
  */
 const COMMANDS = {
   "include reads beside the script": { args: ["eval", "inside/main.alchemesh"], out: "vol=8.000" },
+  "eval writes all its files or none": {
+    args: ["eval", "part.alchemesh", "--out", "a.stl", "--out", "b.xyz"],
+    status: 1,
+    err: /b.xyz: .*supported: .glb/,
+    absent: "a.stl",
+  },
   "a missing file says so": {
     args: ["eval", "missing.alchemesh"],
     status: 1,
@@ -147,6 +154,20 @@ const COMMANDS = {
     args: ["eval", "lost.alchemesh"],
     status: 1,
     err: /include\(\): .*nothing\.alchemesh.*no such file or directory/i,
+  },
+};
+
+/** What an MCP server answers to one line, with the fields and the folder of `COMMANDS`. */
+const CALLS = {
+  "eval writes all its files or none": {
+    input: toolCall("eval", { code: "p = box(1, 1, 1)", out: ["a.stl", "b.xyz"] }),
+    out: /export 'b.xyz' failed after eval succeeded .*supported: .glb/,
+    absent: "a.stl",
+  },
+  "export writes all its files or none": {
+    input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.xyz"] })}`,
+    out: /export 'b.xyz' failed: .*supported: .glb/,
+    absent: "a.stl",
   },
 };
 
@@ -213,12 +234,14 @@ function commandLine(command, ...first) {
   };
 }
 
+function toolCall(name, args) {
+  return JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+}
+
 /** The answer of the MCP tool `eval` in a new server. */
 function callEval(command, ...first) {
   return async (args, cwd) => {
-    const params = { name: "eval", arguments: args };
-    const input = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }) + "\n";
-    const { stdout } = await run(command, first, { cwd, input });
+    const { stdout } = await run(command, first, { cwd, input: toolCall("eval", args) + "\n" });
     const { content, isError } = JSON.parse(stdout).result;
     const { text } = content[0];
     return { text, error: isError ? text : undefined };
@@ -342,16 +365,17 @@ const FOLDER = {
 };
 
 async function runEach(rows, programs) {
-  for (const [name, { args = [], env, status = 0, out = "", err = "" }] of Object.entries(rows)) {
+  for (const [name, { args = [], env, input, status = 0, out = "", err = "", absent }] of Object.entries(rows)) {
     await Promise.all(
       Object.entries(programs).map(([who, [command, ...first]]) =>
         check(name, who, async (cwd) => {
           mkdirSync(join(cwd, "inside"));
           for (const [file, content] of Object.entries(FOLDER)) writeFileSync(join(cwd, file), content);
-          const got = await run(command, [...first, ...args], { cwd, env });
+          const got = await run(command, [...first, ...args], { cwd, env, input });
           assert.equal(got.status, status, `exit code ${got.status}, expected ${status}: ${got.stderr}`);
           assert.ok(got.stdout.search(out) >= 0, `stdout has no ${out}: ${got.stdout}`);
           assert.ok(got.stderr.search(err) >= 0, `stderr has no ${err}: ${got.stderr}`);
+          assert.ok(!absent || !existsSync(join(cwd, absent)), `${absent} was written`);
         })
       )
     );
@@ -360,10 +384,11 @@ async function runEach(rows, programs) {
 await runEach(COMMANDS, COMMAND_LINES);
 await runEach(CONVERSIONS, CONVERTERS);
 await runEach(STARTS, MCP_SERVERS);
+await runEach(CALLS, MCP_SERVERS);
 
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS].map((table) => Object.keys(table).length);
+const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS].map((table) => Object.keys(table).length);
 console.log(`OK ${rows.reduce((a, b) => a + b)} rows agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);
