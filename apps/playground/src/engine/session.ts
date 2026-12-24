@@ -4,6 +4,8 @@ import { multiply, readGlb } from "./glb.ts";
 import type { Part, RunResult, Vec3, View } from "./types.ts";
 
 const METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, um: 1e-6, in: 0.0254, ft: 0.3048 };
+/** `leg2` comes before `leg10`. */
+const ORDER = new Intl.Collator("en", { numeric: true });
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "limits"];
 
 export class Session {
@@ -57,7 +59,7 @@ export class Session {
       return {
         ok: true,
         unit,
-        parts: [...parts.values()],
+        parts: [...parts.values()].sort((a, b) => ORDER.compare(a.name, b.name)),
         geometries: fresh,
         warnings: observation.warnings,
         report: observation.text,

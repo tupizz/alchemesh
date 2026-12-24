@@ -64,3 +64,8 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
   await expect(playground.message).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test("the list counts as a person does", async ({ playground }) => {
+  await playground.replaceScript([10, 2, 1].map((n) => `leg${n} = cyl(2, 10) | move(${n * 6}, 0, 0)\n`).join(""));
+  await expect(playground.partNames).toHaveText(["leg1", "leg2", "leg10"]);
+});
