@@ -132,6 +132,33 @@ test("another scene pasted over the whole script is in the view, and so is the o
   expect(await difference(page, lamp, await canvas.screenshot())).toBeLessThan(8);
 });
 
+test("a part that arrived in few frames has the shadow of its place", async ({ playground, page }) => {
+  const canvas = page.locator("canvas");
+  await playground.cameraStops();
+  // A movement gets its first frame at once, and the next one only after its end.
+  await page.evaluate(() => {
+    let inFrame = false;
+    window.requestAnimationFrame = (draw) =>
+      window.setTimeout(
+        () => {
+          inFrame = true;
+          draw(performance.now());
+          inFrame = false;
+        },
+        inFrame ? 400 : 0,
+      );
+  });
+  await playground.replaceScript('units("mm")\nspinner = cyl(5, 60, z0=0) | add(cyl(70, 4, z0=8))\n');
+  await expect(playground.partNames).toHaveText(["spinner"]);
+  await page.waitForTimeout(1500);
+  const arrived = await canvas.screenshot();
+
+  await page.getByRole("button", { name: "Hide spinner" }).click();
+  await page.getByRole("button", { name: "Show spinner" }).click();
+  await page.waitForTimeout(1500);
+  expect(await difference(page, arrived, await canvas.screenshot())).toBeLessThan(3);
+});
+
 test("a long line is read to its end without scrolling", async ({ playground, page }) => {
   await playground.replaceScript('units("mm")\nshade = cyl(30, 40)\n  | mat("enamel", color=(0.76, 0.2, 0.12), roughness=0.35, double_sided=true)\n');
   await expect(playground.partNames).toHaveText(["shade"]);

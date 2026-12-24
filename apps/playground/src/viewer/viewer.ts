@@ -574,7 +574,7 @@ export class Viewer {
     const arriving = this.#arrive(now);
     const camera = this.#camera.active;
     const box = this.#bounds();
-    if (this.#shadowIsOld || arriving) {
+    if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
       this.#light(box);
       this.#shadow.draw(this.#renderer, this.#scene, this.#shading === "wire" ? new Box3() : box, [this.#grid]);
@@ -619,6 +619,7 @@ export class Viewer {
     let arriving = false;
     for (const shown of this.#shown.values()) {
       if (!shown.arrived) continue;
+      this.#shadowIsOld = true;
       const t = this.#moves ? Math.min(1, Math.max(0, now - shown.arrived) / ARRIVAL_MS) : 1;
       const scale = 0.82 + 0.18 * (1 - (1 - t) ** 4);
       const center = shown.box.getCenter(new Vector3());
