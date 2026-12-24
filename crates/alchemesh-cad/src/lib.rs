@@ -52,6 +52,7 @@ use alchemesh_core::import::import_mesh_bytes_with_unit;
 use alchemesh_core::Format;
 use alchemesh_core::{PolyMesh, Scene};
 use alchemesh_lang::{eval_script, Dialect};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +83,34 @@ pub type Result<T> = std::result::Result<T, CadError>;
 pub enum LoadedCadInput {
     Mesh(PolyMesh),
     Scene(Scene),
+}
+
+impl LoadedCadInput {
+    /// What the script warned about. A file has no script.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        match self {
+            Self::Mesh(_) => Vec::new(),
+            Self::Scene(scene) => scene.take_warnings(),
+        }
+    }
+}
+
+/// Evaluate a script. Its warnings stay in the scene, for [`Scene::take_warnings`].
+pub(crate) fn evaluate(scene: &mut Scene, dialect: Dialect, script: &str) -> Result<()> {
+    scene.eval_warnings = eval_script(scene, dialect, script).map_err(CadError::Lang)?.warnings;
+    Ok(())
+}
+
+/// The JSON object that answers a request, with the warnings at the end when there are any.
+pub fn with_warnings(answer: impl Serialize, warnings: Vec<String>) -> impl Serialize {
+    #[derive(Serialize)]
+    struct Answer<T> {
+        #[serde(flatten)]
+        answer: T,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        warnings: Vec<String>,
+    }
+    Answer { answer, warnings }
 }
 
 /// Load a `.alchemesh`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk.
@@ -215,7 +244,7 @@ fn eval_alchemesh_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInpu
     let mut scene = Scene::new();
     scene.strict_manifold = false;
     scene.set_fs_import_roots(roots.to_vec());
-    eval_script(&mut scene, Dialect::Pipe, script).map_err(CadError::Lang)?;
+    evaluate(&mut scene, Dialect::Pipe, script)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
             "Alchemesh-Pipe script produced no parts".into(),
@@ -256,9 +285,12 @@ pub fn load_cad_conversion(
             if let Some(u) = opts.from_unit {
                 scene.unit = u;
             }
-            eval_script(&mut scene, dialect, &src).map_err(CadError::Lang)?;
-            alchemesh_core::convert::LoadedConversion::from_scene(scene, "alchemesh", opts)
-                .map_err(|e| CadError::InvalidGeometry(e.to_string()))
+            evaluate(&mut scene, dialect, &src)?;
+            let warnings = scene.take_warnings();
+            let mut loaded = alchemesh_core::convert::LoadedConversion::from_scene(scene, "alchemesh", opts)
+                .map_err(|e| CadError::InvalidGeometry(e.to_string()))?;
+            loaded.warnings.extend(warnings);
+            Ok(loaded)
         }
         _ => {
             let fmt = match from_override {

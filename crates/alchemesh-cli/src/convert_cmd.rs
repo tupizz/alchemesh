@@ -337,11 +337,15 @@ pub(crate) fn run(args: &[String]) {
         if let Some(u) = opts.from_unit {
             scene.unit = u;
         }
-        if let Err(e) = eval_script_typed(&mut scene, dialect, &src) {
-            fail_runtime(ConvertError::Import(e.to_string()));
-        }
+        let warnings = match eval_script_typed(&mut scene, dialect, &src) {
+            Ok(observation) => observation.warnings,
+            Err(e) => fail_runtime(ConvertError::Import(e.to_string())),
+        };
         match LoadedConversion::from_scene(scene, "alchemesh", &opts) {
-            Ok(l) => l,
+            Ok(mut loaded) => {
+                loaded.warnings.extend(warnings);
+                loaded
+            }
             Err(e) => fail_runtime(e),
         }
     } else {

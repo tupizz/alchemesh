@@ -13,7 +13,7 @@ use crate::fits::{compute_iso_fit, list_metric_fasteners, lookup_metric_fastener
 use crate::params::{diff_params, eval_with_params_with_roots, extract_params};
 use crate::spatial::{probe_mesh_surface, probe_scene_surface, verify_anchors, NamedAnchor};
 use crate::step_import::{import_step_bytes, inspect_step_bytes};
-use crate::{export_scene_to_path, input_extensions, load_cad_path_or_inline_with_roots, LoadedCadInput};
+use crate::{export_scene_to_path, input_extensions, load_cad_path_or_inline_with_roots, with_warnings, LoadedCadInput};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
@@ -481,7 +481,8 @@ fn tool_cnc_check(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value,
     if let Some(s) = args.get("scale_to_mm").and_then(|v| v.as_f64()) {
         opts.scale_to_mm = s;
     }
-    let loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let mut loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let warnings = loaded.take_warnings();
     let reports = match loaded {
         LoadedCadInput::Mesh(mesh) => {
             vec![audit_cnc_mesh("part", &mesh, opts).map_err(|e| e.to_string())?]
@@ -491,10 +492,11 @@ fn tool_cnc_check(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value,
     let all_machinable = reports
         .iter()
         .all(|r| r.overall != crate::CncCheckStatus::Fail);
-    Ok(json!({
+    let answer = json!({
         "machinable": all_machinable,
         "parts": reports
-    }))
+    });
+    Ok(json!(with_warnings(answer, warnings)))
 }
 
 fn tool_iso_fit(args: &Value) -> std::result::Result<Value, String> {
@@ -547,8 +549,9 @@ fn tool_params(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, St
     }
 
     let deltas = diff_params(&baseline, &overrides);
-    let eval_res = eval_with_params_with_roots(&script, &overrides, enforce_bounds, false, roots)
+    let mut eval_res = eval_with_params_with_roots(&script, &overrides, enforce_bounds, false, roots)
         .map_err(|e| e.to_string())?;
+    let warnings = eval_res.scene.take_warnings();
     let parts: Vec<String> = eval_res.scene.part_names();
     let exported = if let Some(out_str) = out_opt {
         let view = opt_str(args, "view").unwrap_or("iso");
@@ -560,17 +563,19 @@ fn tool_params(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, St
         None
     };
 
-    Ok(json!({
+    let answer = json!({
         "schema": eval_res.schema,
         "deltas": deltas,
         "parts": parts,
         "exported": exported
-    }))
+    });
+    Ok(json!(with_warnings(answer, warnings)))
 }
 
 fn tool_probe(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, String> {
     let input = req_str(args, "input")?;
-    let loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let mut loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let warnings = loaded.take_warnings();
 
     if let Some(anchors_val) = args.get("anchors") {
         let anchors: Vec<NamedAnchor> = serde_json::from_value(anchors_val.clone())
@@ -594,7 +599,7 @@ fn tool_probe(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, Str
             }
         };
         let results = verify_anchors(&scene, &anchors, pos_tol, detach_tol, normal_tol_deg);
-        return Ok(json!({ "anchors": results }));
+        return Ok(json!(with_warnings(json!({ "anchors": results }), warnings)));
     }
 
     let pt_arr = args
@@ -619,7 +624,7 @@ fn tool_probe(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, Str
                 .map_err(|e| e.to_string())?
         }
     };
-    serde_json::to_value(hit).map_err(|e| e.to_string())
+    Ok(json!(with_warnings(hit, warnings)))
 }
 
 fn tool_solve_sketch(args: &Value) -> std::result::Result<Value, String> {
@@ -639,7 +644,8 @@ fn tool_resolve_workplane(
         .ok_or_else(|| "missing required 'references' array".to_string())?;
     let refs: Vec<crate::workplane::FaceReference> =
         serde_json::from_value(refs_val.clone()).map_err(|e| format!("invalid references: {e}"))?;
-    let loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let mut loaded = load_cad_path_or_inline_with_roots(input, roots).map_err(|e| e.to_string())?;
+    let warnings = loaded.take_warnings();
     let scene = match loaded {
         LoadedCadInput::Scene(s) => s,
         LoadedCadInput::Mesh(m) => {
@@ -650,7 +656,7 @@ fn tool_resolve_workplane(
         }
     };
     let resolutions = crate::workplane::verify_workplane_references(&scene, &refs);
-    serde_json::to_value(json!({ "resolutions": resolutions })).map_err(|e| e.to_string())
+    Ok(json!(with_warnings(json!({ "resolutions": resolutions }), warnings)))
 }
 
 fn req_str<'a>(args: &'a Value, key: &str) -> std::result::Result<&'a str, String> {

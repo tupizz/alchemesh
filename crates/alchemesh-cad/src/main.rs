@@ -6,7 +6,7 @@ use alchemesh_cad::{
     audit_cnc_mesh, audit_cnc_scene, compute_iso_fit, diff_params, eval_with_params,
     export_scene_to_path, extract_params, import_step_bytes, input_extensions, inspect_step_bytes,
     list_metric_fasteners, load_cad_conversion, load_cad_path, lookup_metric_fastener, mcp,
-    probe_mesh_surface, probe_scene_surface, CadError, CncCheckStatus, CncMachine, CncMaterial,
+    probe_mesh_surface, probe_scene_surface, with_warnings, CadError, CncCheckStatus, CncMachine, CncMaterial,
     CncOptions, LoadedCadInput, ProbedSurfaceKind,
 };
 use alchemesh_core::invariants::point_text;
@@ -54,6 +54,12 @@ impl From<CadError> for CliErr {
             code,
             message: err.to_string(),
         }
+    }
+}
+
+fn print_warnings(warnings: &[String]) {
+    for warning in warnings {
+        eprintln!("WARN: {warning}");
     }
 }
 
@@ -355,7 +361,8 @@ fn cmd_cnc_check(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
     }
 
     let path = input.ok_or_else(|| CliErr::usage("missing <file>"))?;
-    let loaded = load_cad_path(Path::new(&path))?;
+    let mut loaded = load_cad_path(Path::new(&path))?;
+    let warnings = loaded.take_warnings();
     let reports = match loaded {
         LoadedCadInput::Mesh(mesh) => vec![audit_cnc_mesh("part", &mesh, opts)?],
         LoadedCadInput::Scene(scene) => audit_cnc_scene(&scene, opts)?,
@@ -365,13 +372,17 @@ fn cmd_cnc_check(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&json!({
-                "machinable": all_machinable,
-                "parts": reports
-            }))
+            serde_json::to_string_pretty(&with_warnings(
+                json!({
+                    "machinable": all_machinable,
+                    "parts": reports
+                }),
+                warnings
+            ))
             .unwrap_or_else(|_| "{}".into())
         );
     } else {
+        print_warnings(&warnings);
         for report in &reports {
             let undercut_str = if report.undercut_area_mm2 > 1e-4 {
                 format!("  undercut_area={:.2} mm²", report.undercut_area_mm2)
@@ -622,7 +633,8 @@ fn cmd_params(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
         return Ok(ExitCode::Ok);
     }
 
-    let eval_res = eval_with_params(&script, &overrides, enforce_bounds, false)?;
+    let mut eval_res = eval_with_params(&script, &overrides, enforce_bounds, false)?;
+    let warnings = eval_res.scene.take_warnings();
     let exported = if let Some(ref out_p) = out {
         let written = export_scene_to_path(&eval_res.scene, Path::new(out_p), &view, size)?;
         Some((out_p.clone(), written))
@@ -639,9 +651,10 @@ fn cmd_params(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
         });
         println!(
             "{}",
-            serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".into())
+            serde_json::to_string_pretty(&with_warnings(payload, warnings)).unwrap_or_else(|_| "{}".into())
         );
     } else {
+        print_warnings(&warnings);
         println!(
             "Evaluated {} part(s) with {} override(s)",
             eval_res.scene.part_names().len(),
@@ -705,7 +718,8 @@ fn cmd_probe(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
     }
     let path = input.ok_or_else(|| CliErr::usage("missing <file>"))?;
     let pt = point.ok_or_else(|| CliErr::usage("missing --point <x,y,z>"))?;
-    let loaded = load_cad_path(Path::new(&path))?;
+    let mut loaded = load_cad_path(Path::new(&path))?;
+    let warnings = loaded.take_warnings();
     let hit = match loaded {
         LoadedCadInput::Scene(scene) => probe_scene_surface(&scene, pt, part.as_deref())?,
         LoadedCadInput::Mesh(mesh) => {
@@ -715,9 +729,10 @@ fn cmd_probe(args: &[String]) -> std::result::Result<ExitCode, CliErr> {
     if json_out {
         println!(
             "{}",
-            serde_json::to_string_pretty(&hit).unwrap_or_else(|_| "{}".into())
+            serde_json::to_string_pretty(&with_warnings(&hit, warnings)).unwrap_or_else(|_| "{}".into())
         );
     } else {
+        print_warnings(&warnings);
         let surf_desc = match &hit.surface {
             ProbedSurfaceKind::Plane { normal } => {
                 format!(
@@ -987,6 +1002,7 @@ fn cmd_convert(args: &[String]) -> Result<ExitCode, CliErr> {
             println!("{}", json!({ "ok": true, "outputs": arr }));
         }
     } else {
+        print_warnings(&loaded.warnings);
         for (out, rep) in &reports {
             let wt = if rep.watertight { "ok" } else { "OPEN" };
             println!(

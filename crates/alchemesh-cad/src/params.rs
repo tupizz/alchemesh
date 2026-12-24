@@ -14,9 +14,9 @@
 //! Plain assignments without annotations (`wall = 3.0`) still extract cleanly with sensible
 //! automatic bounds so every numeric parameter is immediately inspectable and overridable.
 
-use crate::{CadError, Result};
+use crate::{evaluate, CadError, Result};
 use alchemesh_core::Scene;
-use alchemesh_lang::{eval_script, Dialect};
+use alchemesh_lang::Dialect;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -230,7 +230,7 @@ pub fn eval_with_params_with_roots(
     let mut scene = Scene::new();
     scene.strict_manifold = strict_manifold;
     scene.set_fs_import_roots(roots.to_vec());
-    eval_script(&mut scene, Dialect::Pipe, &rewritten_script).map_err(CadError::Lang)?;
+    evaluate(&mut scene, Dialect::Pipe, &rewritten_script)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
             "Alchemesh-Pipe script produced no parts".into(),

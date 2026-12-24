@@ -191,6 +191,7 @@ const CALLS = {
 
 /** The programs with a `convert` command, with the fields and the folder of `COMMANDS`. */
 const CONVERSIONS = {
+  "an approximate Boolean is reported": { args: ["convert", "shifted.alchemesh", "a.stl"], err: /^WARN: .*ALCHEMESH_BOOLEAN_APPROXIMATE/ },
   "a face limit in the environment": {
     args: ["convert", "cube.alchemesh", "a.stl"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
   },
@@ -386,6 +387,7 @@ const FOLDER = {
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
   "cube.alchemesh": 'm = load("cube.obj")\n',
+  "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',
   "lost.alchemesh": 'include("nothing.alchemesh")\n',
   "inside/main.alchemesh": 'include("lib.alchemesh")\nm = cube(2)\n',
