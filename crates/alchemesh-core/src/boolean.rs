@@ -7185,6 +7185,15 @@ pub fn with_tool_nudge_report<T, E>(f: impl FnOnce() -> Result<T, E>) -> Result<
     result.map(|value| (value, events))
 }
 
+/// Gives events that were captured to the caller that captures now, as if they happened again.
+pub fn report_tool_nudges(events: &[ToolNudge]) {
+    TOOL_NUDGES.with(|n| {
+        if let Some(capture) = n.borrow_mut().as_mut() {
+            capture.extend_from_slice(events);
+        }
+    });
+}
+
 // A failed batch must discard the events from earlier successful subgroups.
 fn report_nudges_in_scope<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     let mark = TOOL_NUDGES.with(|n| n.borrow().as_ref().map(Vec::len));

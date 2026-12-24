@@ -144,6 +144,7 @@ struct OpEntry {
 pub(crate) struct PartVerdict {
     pub(crate) inv: MeshInvariants,
     pub(crate) certs: (bool, bool),
+    pub(crate) given: Checks,
     pub(crate) checks: Arc<PartChecks>,
 }
 

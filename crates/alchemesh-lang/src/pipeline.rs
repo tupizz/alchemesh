@@ -5,6 +5,7 @@
 
 use crate::evaluate::{Evaluator, LambdaDef};
 use crate::lexer::{tokenize, Tok};
+use crate::live::{Kind, Memory};
 use crate::operations::{self, Args, Operation, When};
 use crate::pipe_expr;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
@@ -13,7 +14,7 @@ use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
-use alchemesh_core::{PolyMesh, Scene};
+use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -798,6 +799,7 @@ pub(crate) fn is_builtin_name(name: &str) -> bool {
         || is_reserved_constant(name)
 }
 
+#[derive(Clone)]
 pub(crate) struct NameOnlyMaterial {
     line: usize,
     material: alchemesh_core::Material,
@@ -1268,11 +1270,14 @@ impl Evaluator<'_> {
         mesh: Arc<PolyMesh>,
         certs: Option<(bool, bool)>,
         checks: CachedChecks,
+        known: Option<&PlacedPart>,
     ) -> Result<Arc<PolyMesh>, String> {
         let ctx = format!("line {line}");
-        self.scene
-            .set_part_with_checks(name, Arc::unwrap_or_clone(mesh), certs, checks)
-            .map_err(|e| self.map_scene_err(&ctx, e))?;
+        match known {
+            Some(part) => self.scene.place_part(name, part),
+            None => self.scene.set_part_with_checks(name, Arc::unwrap_or_clone(mesh), certs, checks).map(drop),
+        }
+        .map_err(|e| self.map_scene_err(&ctx, e))?;
         if let Some((group, pivot)) = self.pending_group.take() {
             self.scene.set_part_group(name, &group).map_err(|e| self.map_scene_err(&ctx, e))?;
             if let Some(pivot) = pivot {
@@ -1296,10 +1301,11 @@ impl Evaluator<'_> {
         Ok(Val::Mesh(Arc::new(hull)))
     }
 
-    fn resolve_callable(&self, val: &Val, ctx: &str) -> Result<LambdaDef, String> {
+    fn resolve_callable(&mut self, val: &Val, ctx: &str) -> Result<LambdaDef, String> {
         match val {
             Val::Lambda(l) => Ok(l.clone()),
             Val::Str(name) => {
+                self.saw(Kind::Macro, name);
                 if let Some(mdef) = self.macros.get(name) {
                     Ok(mdef.as_lambda())
                 } else {
@@ -1338,6 +1344,7 @@ impl Evaluator<'_> {
         arg_names: &ArgNames,
         line: usize,
     ) -> Result<Val, String> {
+        self.saw(Kind::Macro, name);
         if let Some(mdef) = self.macros.get(name).cloned() {
             return self.eval_macro_call(name, &mdef, pos, kw, line);
         }
@@ -2241,6 +2248,8 @@ impl Evaluator<'_> {
                     return Err(format!("{ctx}: include cycle detected for '{path}'"));
                 }
                 let included = read_in(&inc_src, self.has_name("not")).map_err(|e| format!("{ctx}: in '{path}': {e}"))?;
+                // Its statements are kept one by one.
+                self.saw_scene();
                 self.include_stack.push(canon_key);
                 let caller = std::mem::replace(&mut self.script, Arc::new(included));
                 let saved_dir = std::mem::replace(&mut self.current_dir, next_dir);
@@ -3559,6 +3568,7 @@ impl Evaluator<'_> {
                         alchemesh_core::MeshInvariants::compute(&m).components == 1,
                     ));
                 }
+                self.saw_scene();
                 let names = self.scene.part_names();
                 let meshes: Vec<(String, Arc<PolyMesh>)> = names
                     .into_iter()
@@ -5793,8 +5803,13 @@ pub fn eval_pipe_typed(scene: &mut Scene, src: &str) -> Result<(), crate::LangEr
 /// Runs a script. `work` grows by the work done, also when the script fails: one for each
 /// comprehension item, call and step, plus the faces of the meshes that go in and come out.
 /// The same script on the same scene always gives the same number.
-pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str, work: &mut usize) -> Result<(), crate::LangError> {
-    let mut evaluator = Evaluator::new(scene);
+pub(crate) fn eval_pipe_inner(
+    scene: &mut Scene,
+    src: &str,
+    work: &mut usize,
+    memory: Option<&mut Memory>,
+) -> Result<(), crate::LangError> {
+    let mut evaluator = Evaluator::new(scene, memory);
     evaluator.script = Arc::new(read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?);
     let result = evaluator.run();
     *work += evaluator.work + evaluator.comp_steps;

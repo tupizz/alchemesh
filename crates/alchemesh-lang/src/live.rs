@@ -1,0 +1,671 @@
+//! A script that changes a little and runs again, as in an editor.
+//!
+//! A [`Session`] keeps the result of every statement. When the script runs again, a statement gives
+//! back its result when its text is the same and everything it read is the same. What it read is
+//! written down while it runs, and never guessed from the text: a macro reads the names of its
+//! caller, and a name that nothing defines is a word such as `top` until something defines it.
+//!
+//! The result is the one of a scene that runs the whole script from the start. So each statement
+//! still does by itself what depends on the statements before it: it places its part, takes its
+//! operation ids and leaves its warnings.
+
+use crate::evaluate::Evaluator;
+use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val, MAX_MACRO_CALLS, MAX_TOTAL_COMP_STEPS};
+use crate::{evaluate_script, Dialect, LangError};
+use crate::syntax::tree::Statement;
+use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
+use alchemesh_core::{Observation, Pivot, PlacedPart, PolyMesh, Scene, SceneSettings, SceneTraces};
+use std::collections::{HashMap, HashSet};
+use std::mem::size_of;
+use std::sync::Arc;
+
+/// How much a session keeps besides the scene, in bytes. A result that no longer fits is calculated again.
+pub const DEFAULT_MEMORY: usize = 64 << 20;
+
+/// Results kept for the same text, besides the ones of this run and the last. A statement that depends
+/// on a part that moves has a new one each time.
+const RESULTS_PER_TEXT: usize = 8;
+
+pub struct Session {
+    /// The scene that every run starts from: the settings and the attached files.
+    start: Scene,
+    scene: Scene,
+    memory: Memory,
+}
+
+impl Session {
+    pub fn new(start: Scene, bytes: usize) -> Self {
+        let mut start = start;
+        start.count_file_reads();
+        // Half for the statements, and half for the expensive operations inside the ones that change.
+        start.enable_op_cache(bytes / 2);
+        Self { scene: start.clone(), start, memory: Memory::new(bytes / 2) }
+    }
+
+    /// Run the whole script. The scene, the observation and the error are the ones of a new scene.
+    /// After an error the scene stays as the last script without one left it.
+    pub fn run(&mut self, src: &str) -> Result<Observation, LangError> {
+        // The attached files can be large, and a run does not change them.
+        let assets = std::mem::take(&mut self.start.assets);
+        let mut scene = self.start.clone();
+        scene.assets = assets;
+        let result = evaluate_script(&mut scene, Dialect::Pipe, src, None, Some(&mut self.memory));
+        self.start.assets = std::mem::take(&mut scene.assets);
+        self.memory.fit();
+        if result.is_ok() {
+            self.scene = scene;
+        }
+        result
+    }
+
+    /// The scene of the last script without an error.
+    pub fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// Attach a file for `load("name")`.
+    pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
+        self.start.insert_asset(name, bytes);
+        self.memory.files += 1;
+    }
+
+    /// Change the scene that every run starts from.
+    pub fn configure(&mut self, change: impl FnOnce(&mut Scene)) {
+        change(&mut self.start);
+        self.memory.files += 1;
+    }
+
+    /// The bytes that the results of the statements take.
+    pub fn bytes(&self) -> usize {
+        self.memory.bytes
+    }
+
+    /// What the last run did with the statements.
+    pub fn work(&self) -> Work {
+        self.memory.work
+    }
+}
+
+/// How many statements gave back an earlier result, and how many were calculated.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Work {
+    pub reused: usize,
+    pub calculated: usize,
+}
+
+/// The name of one result. A result that is calculated again has a new one, and a result that comes
+/// back keeps its own.
+type Id = u64;
+
+/// What a name gave to a statement.
+#[derive(Debug, Clone, PartialEq)]
+enum Seen {
+    Nothing,
+    /// A value that is compared by itself
+    Number(u64),
+    Bool(bool),
+    Text(Box<str>),
+    Axis(Box<str>),
+    /// A mesh, a list, a function or a macro, by the result that it comes from. A function also has
+    /// the lines where its bodies are, because its messages name them.
+    Result(Id, Vec<usize>),
+}
+
+impl Seen {
+    /// Whether a statement that saw `before` sees the same now. The lines count only when it can name them.
+    fn is(&self, before: &Self, lines_count: bool) -> bool {
+        match (self, before) {
+            (Self::Result(id, lines), Self::Result(old, old_lines)) => id == old && (!lines_count || lines == old_lines),
+            _ => self == before,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Read {
+    name: Box<str>,
+    kind: Kind,
+    seen: Seen,
+}
+
+/// What a statement can also depend on, besides its text and the names it reads.
+#[derive(Debug, Clone, PartialEq)]
+struct Place {
+    settings: SceneSettings,
+    /// Levels of nesting around it, when a script is included inside an expression
+    depths: [usize; 3],
+}
+
+/// A value and what is known about it.
+#[derive(Clone)]
+pub(crate) struct Outcome {
+    pub(crate) value: Val,
+    pub(crate) certs: Option<(bool, bool)>,
+    pub(crate) checks: CachedChecks,
+    /// The part that the value became
+    pub(crate) part: Option<PlacedPart>,
+}
+
+/// What a statement counts for the limits of a script.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Counts {
+    pub(crate) comp_steps: usize,
+    pub(crate) macro_calls: usize,
+    pub(crate) join_bytes: usize,
+    pub(crate) work: usize,
+}
+
+/// What a statement leaves for the assignment that follows it.
+#[derive(Clone, Default)]
+pub(crate) struct Operands {
+    pub(crate) consumed: Vec<String>,
+    pub(crate) refined: Vec<String>,
+    pub(crate) group: Option<(String, Option<Pivot>)>,
+}
+
+struct Kept {
+    id: Id,
+    line: usize,
+    reads: Vec<Read>,
+    place: Place,
+    /// `None` for a function, which belongs to the script that it was read in: it is calculated again
+    outcome: Option<Outcome>,
+    traces: SceneTraces,
+    nudges: Vec<ToolNudge>,
+    materials: HashMap<String, NameOnlyMaterial>,
+    counts: Counts,
+    operands: Operands,
+    /// The operation ids that can be in the value, from the results that it read and from itself, in
+    /// the order of the script.
+    sources: Sources,
+    files: u64,
+    bytes: usize,
+    last_run: u64,
+}
+
+/// The operation ids that a result took: `count` of them after `start`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Source {
+    id: Id,
+    start: u32,
+    count: u32,
+}
+
+type Sources = Arc<[Source]>;
+
+impl Kept {
+    /// Whether it left a text that can name the lines of the script.
+    fn names_lines(&self) -> bool {
+        self.traces.has_text() || !self.materials.is_empty()
+    }
+}
+
+/// The results of the statements of earlier runs, and what is known about the run of now.
+pub(crate) struct Memory {
+    kept: HashMap<Box<str>, Vec<Kept>>,
+    budget: usize,
+    bytes: usize,
+    /// Changes when an attached file changes.
+    files: u64,
+    last_id: Id,
+    run: u64,
+    work: Work,
+    /// The result that gave each variable its value, unless something else did later
+    names: HashMap<String, (Id, Vec<usize>)>,
+    macros: HashMap<String, (Id, usize)>,
+    parts: HashMap<String, (Id, PlacedPart)>,
+    /// The operation ids that each result can hold, its own included
+    sources: HashMap<Id, Sources>,
+    /// Meshes that got other operation ids in this run, with the mesh that each came from. Two
+    /// results that share a mesh share the new one too.
+    renamed: HashMap<*const PolyMesh, (Arc<PolyMesh>, Arc<PolyMesh>)>,
+    /// The names that loops, macros and functions use now, whatever they are outside
+    local: Vec<String>,
+    reading: Option<Reading>,
+}
+
+/// What the statement of now read.
+struct Reading {
+    reads: Vec<Read>,
+    known: [HashSet<Box<str>>; 3],
+    /// How many local names were there before the statement
+    local_before: usize,
+    /// Whether it read something that has no name, or whose origin is not known.
+    is_open: bool,
+}
+
+impl Reading {
+    fn new(local_before: usize) -> Self {
+        Self { reads: Vec::new(), known: Default::default(), local_before, is_open: false }
+    }
+}
+
+/// What a read name is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Variable,
+    Macro,
+    Part,
+}
+
+impl Memory {
+    fn new(budget: usize) -> Self {
+        Self {
+            kept: HashMap::new(),
+            budget,
+            bytes: 0,
+            files: 0,
+            last_id: 0,
+            run: 0,
+            work: Work::default(),
+            names: HashMap::new(),
+            macros: HashMap::new(),
+            parts: HashMap::new(),
+            sources: HashMap::new(),
+            renamed: HashMap::new(),
+            local: Vec::new(),
+            reading: None,
+        }
+    }
+
+    /// Forget what was known about the last run, and keep the results.
+    pub(crate) fn start_run(&mut self) {
+        self.run += 1;
+        self.work = Work::default();
+        self.names.clear();
+        self.macros.clear();
+        self.parts.clear();
+        self.sources.clear();
+        self.renamed.clear();
+        self.local.clear();
+        self.reading = None;
+    }
+
+    /// Give up the results that were used the longest ago, until the others fit.
+    fn fit(&mut self) {
+        if self.bytes <= self.budget {
+            return;
+        }
+        let mut ages: Vec<(u64, Id)> = self.kept.values().flatten().map(|kept| (kept.last_run, kept.id)).collect();
+        ages.sort_unstable();
+        let sizes: HashMap<Id, usize> = self.kept.values().flatten().map(|kept| (kept.id, kept.bytes)).collect();
+        let mut gone = HashSet::new();
+        for (_, id) in ages {
+            if self.bytes <= self.budget {
+                break;
+            }
+            self.bytes -= sizes[&id];
+            gone.insert(id);
+        }
+        self.kept.retain(|_, results| {
+            results.retain(|kept| !gone.contains(&kept.id));
+            !results.is_empty()
+        });
+    }
+
+    fn new_id(&mut self) -> Id {
+        self.last_id += 1;
+        self.last_id
+    }
+
+    fn keep(&mut self, text: &str, mut kept: Kept) {
+        kept.last_run = self.run;
+        kept.bytes = text.len() + size_of::<Kept>() + kept.outcome.as_ref().map_or(0, Outcome::bytes);
+        self.bytes += kept.bytes;
+        let results = self.kept.entry(text.into()).or_default();
+        results.push(kept);
+        let oldest = results.iter().enumerate().min_by_key(|(_, kept)| kept.last_run);
+        if let Some((at, _)) = oldest.filter(|(_, old)| results.len() > RESULTS_PER_TEXT && old.last_run + 1 < self.run) {
+            self.bytes -= results.swap_remove(at).bytes;
+        }
+    }
+
+    /// The mesh with the operation ids of this run.
+    fn rename(&mut self, mesh: &Arc<PolyMesh>, before: &[Source], now: &[Source]) -> Option<Arc<PolyMesh>> {
+        if let Some((_, renamed)) = self.renamed.get(&Arc::as_ptr(mesh)) {
+            return Some(Arc::clone(renamed));
+        }
+        let mut renamed = (**mesh).clone();
+        let mut last = (0, 0);
+        for face in &mut renamed.faces {
+            if face.op_id != last.0 {
+                let id = face.op_id;
+                let at = before.partition_point(|source| source.start < id).checked_sub(1)?;
+                let offset = id - before[at].start;
+                (offset <= before[at].count).then_some(())?;
+                last = (id, now[at].start + offset);
+            }
+            face.op_id = last.1;
+        }
+        let renamed = Arc::new(renamed);
+        self.renamed.insert(Arc::as_ptr(mesh), (Arc::clone(mesh), Arc::clone(&renamed)));
+        Some(renamed)
+    }
+
+    fn rename_value(&mut self, value: &mut Val, before: &[Source], now: &[Source]) -> Option<()> {
+        match value {
+            Val::Mesh(mesh) => *mesh = self.rename(mesh, before, now)?,
+            Val::List(items) => return items.iter_mut().try_for_each(|item| self.rename_value(item, before, now)),
+            Val::Num(_) | Val::Bool(_) | Val::Str(_) | Val::BareAxis(_) | Val::Lambda(_) => {}
+        }
+        Some(())
+    }
+}
+
+impl Outcome {
+    pub(crate) fn new((value, certs, checks): (Val, Option<(bool, bool)>, CachedChecks)) -> Self {
+        Self { value, certs, checks, part: None }
+    }
+
+    /// For a statement that gives no value
+    pub(crate) fn nothing() -> Self {
+        Self::new((Val::Bool(true), None, (None, None)))
+    }
+
+    fn bytes(&self) -> usize {
+        fn of(value: &Val) -> usize {
+            size_of::<Val>()
+                + match value {
+                    Val::Str(text) | Val::BareAxis(text) => text.len(),
+                    Val::List(items) => items.iter().map(of).sum(),
+                    Val::Mesh(mesh) => mesh.heap_bytes(),
+                    Val::Num(_) | Val::Bool(_) | Val::Lambda(_) => 0,
+                }
+        }
+        of(&self.value)
+    }
+}
+
+/// The lines of the functions in a value.
+fn lines_of_functions(value: &Val, lines: &mut Vec<usize>) {
+    match value {
+        Val::Lambda(function) => lines.push(function.line()),
+        Val::List(items) => items.iter().for_each(|item| lines_of_functions(item, lines)),
+        Val::Num(_) | Val::Bool(_) | Val::Str(_) | Val::BareAxis(_) | Val::Mesh(_) => {}
+    }
+}
+
+impl Evaluator<'_> {
+    /// Write down that the statement of now read a name.
+    pub(crate) fn saw(&mut self, kind: Kind, name: &str) {
+        let Some(memory) = self.memory.as_deref_mut() else { return };
+        let Some(mut reading) = memory.reading.take() else { return };
+        let is_local = kind == Kind::Variable && memory.local[reading.local_before..].iter().any(|local| local == name);
+        if !is_local && !reading.known[kind as usize].contains(name) {
+            reading.known[kind as usize].insert(name.into());
+            match self.seen(kind, name) {
+                Some(seen) => reading.reads.push(Read { name: name.into(), kind, seen }),
+                None => reading.is_open = true,
+            }
+        }
+        if let Some(memory) = self.memory.as_deref_mut() {
+            memory.reading = Some(reading);
+        }
+    }
+
+    /// From here on, `name` is a value of the loop, the macro or the function that runs.
+    pub(crate) fn hide(&mut self, name: &str) {
+        if let Some(memory) = self.memory.as_deref_mut() {
+            memory.local.push(name.to_string());
+        }
+    }
+
+    /// The last `count` hidden names are again what they were.
+    pub(crate) fn unhide(&mut self, count: usize) {
+        if let Some(memory) = self.memory.as_deref_mut() {
+            memory.local.truncate(memory.local.len().saturating_sub(count));
+        }
+    }
+
+    /// Write down that the statement of now read the whole scene.
+    pub(crate) fn saw_scene(&mut self) {
+        if let Some(reading) = self.memory.as_deref_mut().and_then(|memory| memory.reading.as_mut()) {
+            reading.is_open = true;
+        }
+    }
+
+    /// What a name gives now. `None` when nothing tells whether it is the same in another run.
+    fn seen(&self, kind: Kind, name: &str) -> Option<Seen> {
+        let memory = self.memory.as_deref()?;
+        match kind {
+            Kind::Variable => match self.vars.get(name) {
+                None => Some(Seen::Nothing),
+                Some(Val::Num(number)) => Some(Seen::Number(number.to_bits())),
+                Some(Val::Bool(holds)) => Some(Seen::Bool(*holds)),
+                Some(Val::Str(text)) => Some(Seen::Text(text.as_str().into())),
+                Some(Val::BareAxis(axis)) => Some(Seen::Axis(axis.as_str().into())),
+                Some(Val::List(_) | Val::Mesh(_) | Val::Lambda(_)) if memory.local.iter().any(|local| local == name) => None,
+                Some(Val::List(_) | Val::Mesh(_) | Val::Lambda(_)) => {
+                    memory.names.get(name).map(|(id, lines)| Seen::Result(*id, lines.clone()))
+                }
+            },
+            Kind::Macro => match self.macros.get(name) {
+                None => Some(Seen::Nothing),
+                Some(_) => memory.macros.get(name).map(|(id, line)| Seen::Result(*id, vec![*line])),
+            },
+            Kind::Part => match self.scene.placed_part(name) {
+                None => Some(Seen::Nothing),
+                Some(part) => {
+                    let (id, _) = memory.parts.get(name).filter(|(_, placed)| placed.is(&part))?;
+                    Some(Seen::Result(*id, Vec::new()))
+                }
+            },
+        }
+    }
+}
+
+/// What a statement gives its result to. A variable can also be a part.
+#[derive(Clone, Copy)]
+pub(crate) enum Target<'a> {
+    Nothing,
+    Variable(&'a str),
+    Part(&'a str),
+    Macro(&'a str),
+}
+
+/// A result on its way to the memory: the statement still has to give it to its name.
+pub(crate) struct Finished {
+    kept: Kept,
+    can_keep: bool,
+}
+
+impl Evaluator<'_> {
+    /// The value of a statement: the one of an earlier run when it can only be the same, and
+    /// otherwise the one that `calculate` gives. [`Evaluator::keep`] takes what comes with it.
+    pub(crate) fn remembered(
+        &mut self,
+        statement: &Statement,
+        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+    ) -> Result<(Outcome, Option<Finished>), String> {
+        if self.memory.is_none() {
+            return Ok((calculate(self)?, None));
+        }
+        let place = Place {
+            settings: self.scene.settings(),
+            depths: [self.depth, self.macro_depth, self.bool_read_depth],
+        };
+        let mut id = None;
+        if let Some(kept) = self.recall(statement, &place) {
+            if let Some(outcome) = kept.outcome.clone() {
+                self.leave(&kept);
+                return Ok((outcome, Some(Finished { kept, can_keep: true })));
+            }
+            // A function belongs to the script that it was read in, so it is read again.
+            id = Some(kept.id);
+        }
+        self.recorded(statement, place, id, calculate)
+    }
+
+    /// Takes the result of an earlier run out of the memory, with the operation ids of this one.
+    fn recall(&mut self, statement: &Statement, place: &Place) -> Option<Kept> {
+        let script = Arc::clone(&self.script);
+        let text = &script.source[statement.span.start..statement.span.end];
+        let memory = self.memory.as_deref()?;
+        let (at, sources) = memory.kept.get(text)?.iter().enumerate().rev().find_map(|(at, kept)| {
+            let is_free = kept.last_run != memory.run
+                && kept.place == *place
+                && (!kept.traces.reads_attached || kept.files == memory.files)
+                && (!kept.names_lines() || kept.line == statement.line)
+                && self.counts_fit(&kept.counts);
+            let is_same = is_free
+                && kept.reads.iter().all(|read| {
+                    self.seen(read.kind, &read.name).is_some_and(|now| now.is(&read.seen, kept.names_lines()))
+                });
+            is_same.then(|| self.sources_of(kept)).flatten().map(|sources| (at, sources))
+        })?;
+        let memory = self.memory.as_deref_mut()?;
+        let mut kept = memory.kept.get_mut(text)?.swap_remove(at);
+        memory.bytes -= kept.bytes;
+        if sources != kept.sources {
+            let before = std::mem::replace(&mut kept.sources, sources);
+            if let Some(outcome) = &mut kept.outcome {
+                memory.rename_value(&mut outcome.value, &before, &kept.sources)?;
+                if let (Some(part), Val::Mesh(mesh)) = (&mut outcome.part, &outcome.value) {
+                    *part = part.with_ids_of(Arc::clone(mesh));
+                }
+            }
+        }
+        memory.work.reused += 1;
+        kept.line = statement.line;
+        Some(kept)
+    }
+
+    /// Whether the statement can count this much more without passing a limit.
+    fn counts_fit(&self, counts: &Counts) -> bool {
+        self.comp_steps + counts.comp_steps <= MAX_TOTAL_COMP_STEPS
+            && self.macro_calls + counts.macro_calls <= MAX_MACRO_CALLS
+            && counts.join_bytes <= self.join_bytes_left
+    }
+
+    /// The operation ids of a result in this run. `None` when its sources changed places, because an
+    /// operation can depend on which of its inputs came first.
+    fn sources_of(&self, kept: &Kept) -> Option<Sources> {
+        let memory = self.memory.as_deref()?;
+        let starts: HashMap<Id, u32> = kept
+            .reads
+            .iter()
+            .filter_map(|read| if let Seen::Result(id, _) = read.seen { memory.sources.get(&id) } else { None })
+            .flat_map(|sources| sources.iter().map(|source| (source.id, source.start)))
+            .chain([(kept.id, self.scene.op_count())])
+            .collect();
+        let now: Sources = kept
+            .sources
+            .iter()
+            .map(|source| Some(Source { start: *starts.get(&source.id)?, ..*source }))
+            .collect::<Option<_>>()?;
+        now.is_sorted_by_key(|source| source.start).then_some(now)
+    }
+
+    /// Does what the statement did besides giving a value.
+    fn leave(&mut self, kept: &Kept) {
+        self.scene.leave_traces(&kept.traces);
+        report_tool_nudges(&kept.nudges);
+        for (name, material) in &kept.materials {
+            self.name_only_mats.entry(name.clone()).or_insert_with(|| material.clone());
+        }
+        self.comp_steps += kept.counts.comp_steps;
+        self.macro_calls += kept.counts.macro_calls;
+        self.join_bytes_left -= kept.counts.join_bytes;
+        self.work += kept.counts.work;
+        self.consumed_reads.clone_from(&kept.operands.consumed);
+        self.refined_reads.clone_from(&kept.operands.refined);
+        self.pending_group.clone_from(&kept.operands.group);
+    }
+
+    /// Calculates a statement and writes down what it read and what it did.
+    fn recorded(
+        &mut self,
+        statement: &Statement,
+        place: Place,
+        id: Option<Id>,
+        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+    ) -> Result<(Outcome, Option<Finished>), String> {
+        let Some(memory) = self.memory.as_deref_mut() else { return Ok((calculate(self)?, None)) };
+        let id = id.unwrap_or_else(|| memory.new_id());
+        memory.work.calculated += 1;
+        let files = memory.files;
+        let reading = Reading::new(memory.local.len());
+        // An included script has statements inside a statement.
+        let outer = memory.reading.replace(reading);
+        let mark = self.scene.mark();
+        let materials = std::mem::take(&mut self.name_only_mats);
+        let before = (self.comp_steps, self.macro_calls, self.join_bytes_left, self.work);
+
+        let (outcome, nudges) = with_tool_nudge_report(|| calculate(self))?;
+
+        report_tool_nudges(&nudges);
+        let materials = std::mem::replace(&mut self.name_only_mats, materials);
+        for (name, material) in &materials {
+            self.name_only_mats.entry(name.clone()).or_insert_with(|| material.clone());
+        }
+        let traces = self.scene.traces_since(&mark);
+        let Some(memory) = self.memory.as_deref_mut() else { return Ok((outcome, None)) };
+        let Some(reading) = std::mem::replace(&mut memory.reading, outer) else { return Ok((outcome, None)) };
+        let can_keep = traces.is_some() && !reading.is_open;
+        let traces = traces.unwrap_or_default();
+        let own = Source { id, start: self.scene.op_count() - traces.ops, count: traces.ops };
+        let mut sources: Vec<Source> = reading
+            .reads
+            .iter()
+            .filter_map(|read| if let Seen::Result(id, _) = read.seen { memory.sources.get(&id) } else { None })
+            .flat_map(|sources| sources.iter().copied())
+            .chain((own.count > 0).then_some(own))
+            .collect();
+        sources.sort_unstable_by_key(|source| source.start);
+        sources.dedup();
+        let kept = Kept {
+            id,
+            line: statement.line,
+            reads: reading.reads,
+            place,
+            outcome: None,
+            traces,
+            nudges,
+            materials,
+            counts: Counts {
+                comp_steps: self.comp_steps - before.0,
+                macro_calls: self.macro_calls - before.1,
+                join_bytes: before.2 - self.join_bytes_left,
+                work: self.work - before.3,
+            },
+            operands: Operands {
+                consumed: self.consumed_reads.clone(),
+                refined: self.refined_reads.clone(),
+                group: self.pending_group.clone(),
+            },
+            sources: sources.into(),
+            files,
+            bytes: 0,
+            last_run: 0,
+        };
+        Ok((outcome, Some(Finished { kept, can_keep })))
+    }
+
+    /// Keeps a result that a statement gave to `target`.
+    pub(crate) fn keep(&mut self, statement: &Statement, target: Target<'_>, outcome: Outcome, finished: Option<Finished>) {
+        let script = Arc::clone(&self.script);
+        let (Some(memory), Some(Finished { mut kept, can_keep })) = (self.memory.as_deref_mut(), finished) else { return };
+        let mut lines = Vec::new();
+        lines_of_functions(&outcome.value, &mut lines);
+        let is_function = !lines.is_empty();
+        memory.sources.insert(kept.id, Arc::clone(&kept.sources));
+        match target {
+            Target::Nothing => {}
+            Target::Macro(name) => {
+                memory.macros.insert(name.to_string(), (kept.id, statement.line));
+            }
+            Target::Variable(name) | Target::Part(name) => {
+                if let Some(part) = &outcome.part {
+                    memory.parts.insert(name.to_string(), (kept.id, part.clone()));
+                }
+                if let Target::Variable(name) = target {
+                    memory.names.insert(name.to_string(), (kept.id, lines));
+                }
+            }
+        }
+        if can_keep {
+            kept.outcome = (!is_function).then_some(outcome);
+            memory.keep(&script.source[statement.span.start..statement.span.end], kept);
+        }
+    }
+}

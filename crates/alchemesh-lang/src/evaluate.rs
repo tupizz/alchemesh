@@ -3,6 +3,7 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
+use crate::live::{Kind, Memory, Outcome, Target};
 use crate::pipe_expr;
 use crate::pipeline::{
     apply_slice, attach_topic_usage_hint, check_allowed_kwargs, check_finite, edit_distance, eval_comparison,
@@ -17,7 +18,7 @@ use crate::syntax::tree::{
 use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
 use std::collections::HashMap;
 use std::f64::consts::PI;
-use alchemesh_core::{Pivot, Scene};
+use alchemesh_core::{Pivot, PolyMesh, Scene};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,13 +29,15 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) scene: &'a mut Scene,
     pub(crate) vars: HashMap<String, Val>,
     pub(crate) macros: HashMap<String, MacroDef>,
-    depth: usize,
+    /// The results of earlier runs, in a live session.
+    pub(crate) memory: Option<&'a mut Memory>,
+    pub(crate) depth: usize,
     stmts: usize,
     pub(crate) comp_steps: usize,
     pub(crate) work: usize,
-    join_bytes_left: usize,
-    macro_depth: usize,
-    macro_calls: usize,
+    pub(crate) join_bytes_left: usize,
+    pub(crate) macro_depth: usize,
+    pub(crate) macro_calls: usize,
     pub(crate) current_dir: Option<PathBuf>,
     pub(crate) include_stack: Vec<String>,
     pub(crate) last_stmt_bare_selector: Option<(usize, String, String)>,
@@ -42,7 +45,7 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) current_target: Option<String>,
     /// What `| group(...)` asked for the part of the current statement.
     pub(crate) pending_group: Option<(String, Option<Pivot>)>,
-    bool_read_depth: usize,
+    pub(crate) bool_read_depth: usize,
     /// The parts that the current statement used in a boolean, and the ones that it refined.
     pub(crate) consumed_reads: Vec<String>,
     pub(crate) refined_reads: Vec<String>,
@@ -93,6 +96,15 @@ enum Body {
     Macro(usize),
 }
 
+impl LambdaDef {
+    pub(crate) fn line(&self) -> usize {
+        match self.body {
+            Body::Lambda(index) => self.script.lambda_bodies[index].line,
+            Body::Macro(statement) => self.script.statements[statement].line,
+        }
+    }
+}
+
 impl std::fmt::Debug for LambdaDef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Lambda(({}) -> ...)", self.params.join(", "))
@@ -111,8 +123,12 @@ pub(crate) struct CallValues {
 
 impl<'a> Evaluator<'a> {
     /// The variables of the scene are there from the start. The script comes later.
-    pub(crate) fn new(scene: &'a mut Scene) -> Self {
+    pub(crate) fn new(scene: &'a mut Scene, mut memory: Option<&'a mut Memory>) -> Self {
+        if let Some(memory) = &mut memory {
+            memory.start_run();
+        }
         Self {
+            memory,
             script: Arc::default(),
             vars: scene.scalars().iter().map(|(name, value)| (name.clone(), Val::Num(*value))).collect(),
             macros: HashMap::new(),
@@ -170,33 +186,47 @@ impl<'a> Evaluator<'a> {
         self.refined_reads.clear();
         let line = statement.line;
         match &statement.kind {
-            StatementKind::Assign { name, value } => self.assign(line, name, value),
+            StatementKind::Assign { name, value } => self.assign(statement, name, value),
             StatementKind::Macro { name, .. } => {
                 if is_builtin_name(name) {
                     return Err(format!("line {line}: cannot redefine built-in '{name}'"));
                 }
                 self.macros.insert(name.clone(), MacroDef { script: Arc::clone(&self.script), statement: index });
+                let (outcome, finished) = self.remembered(statement, |_| Ok(Outcome::nothing()))?;
+                self.keep(statement, Target::Macro(name), outcome, finished);
                 Ok(())
             }
-            StatementKind::Assert { condition, message } => self.assertion(line, condition, message.as_ref()),
-            StatementKind::Expression(value) => self.expression_alone(line, value),
+            StatementKind::Assert { condition, message } => {
+                let (outcome, finished) = self.remembered(statement, |this| {
+                    this.assertion(line, condition, message.as_ref()).map(|()| Outcome::nothing())
+                })?;
+                self.keep(statement, Target::Nothing, outcome, finished);
+                Ok(())
+            }
+            StatementKind::Expression(value) => self.expression_alone(statement, value),
         }
     }
 
-    fn assign(&mut self, line: usize, name: &str, value: &Expr) -> Result<(), String> {
+    fn assign(&mut self, statement: &Statement, name: &str, value: &Expr) -> Result<(), String> {
+        let line = statement.line;
         if is_reserved_constant(name) {
             return Err(format!("line {line}: cannot assign to built-in constant '{name}'"));
         }
         self.current_target = Some(name.to_string());
-        let (result, certs, checks) = self.certified(value)?;
+        let (Outcome { value: result, certs, checks, part }, finished) =
+            self.remembered(statement, |this| this.certified(value).map(Outcome::new))?;
         if let (Some(word), Val::Str(text) | Val::BareAxis(text)) = (value.as_name(), &result) {
             if is_bare_selector_kw(word) && text == word {
                 self.last_stmt_bare_selector = Some((line, name.to_string(), word.to_string()));
             }
         }
         let is_helper = name.starts_with('_');
+        let mut is_part = false;
         let stored = match result {
-            Val::Mesh(mesh) if !is_helper => Val::Mesh(self.assign_part(line, name, mesh, certs, checks)?),
+            Val::Mesh(mesh) if !is_helper => {
+                is_part = true;
+                Val::Mesh(self.assign_part(line, name, mesh, certs, checks, part.as_ref())?)
+            }
             Val::Mesh(mut mesh) => {
                 if let (Some((si, mf)), Some(mesh)) = (certs, Arc::get_mut(&mut mesh)) {
                     mesh.add_certificates(si, mf);
@@ -222,6 +252,10 @@ impl<'a> Evaluator<'a> {
             }
             other => other,
         };
+        if finished.is_some() {
+            let part = if is_part { self.scene.placed_part(name) } else { None };
+            self.keep(statement, Target::Variable(name), Outcome { value: stored.clone(), certs, checks, part }, finished);
+        }
         self.vars.insert(name.to_string(), stored);
         Ok(())
     }
@@ -252,12 +286,17 @@ impl<'a> Evaluator<'a> {
         Err(text)
     }
 
-    fn expression_alone(&mut self, line: usize, value: &Expr) -> Result<(), String> {
-        let (result, certs, checks) = self.certified(value)?;
+    fn expression_alone(&mut self, statement: &Statement, value: &Expr) -> Result<(), String> {
+        let line = statement.line;
+        let (Outcome { value: result, certs, checks, part }, finished) =
+            self.remembered(statement, |this| this.certified(value).map(Outcome::new))?;
         match result {
             // A single standalone mesh in an empty scene is the implicit result.
             Val::Mesh(mesh) if self.scene.last_part_name().is_none() => {
-                self.assign_part(line, "result", mesh, certs, checks)?;
+                let mesh = self.assign_part(line, "result", mesh, certs, checks, part.as_ref())?;
+                let part = self.scene.placed_part("result");
+                let outcome = Outcome { value: Val::Mesh(mesh), certs, checks, part };
+                self.keep(statement, Target::Part("result"), outcome, finished);
                 Ok(())
             }
             Val::Mesh(_) => {
@@ -275,7 +314,10 @@ impl<'a> Evaluator<'a> {
             Val::List(items) if items.iter().any(Val::contains_mesh) => Err(format!(
                 "line {line}: standalone mesh list would be discarded. Assign it to a variable or combine it with 'part = union([...])'."
             )),
-            _ => Ok(()),
+            result => {
+                self.keep(statement, Target::Nothing, Outcome { value: result, certs, checks, part }, finished);
+                Ok(())
+            }
         }
     }
 
@@ -357,7 +399,7 @@ impl<'a> Evaluator<'a> {
         let value = self.sum(input)?;
         let head = input.as_name();
         let checks = match (head, &value) {
-            (Some(name), Val::Mesh(mesh)) => self.scene.part_checks_for_arc(name, mesh).unwrap_or(NOTHING_KNOWN),
+            (Some(name), Val::Mesh(mesh)) => self.part_checks(name, mesh),
             _ => NOTHING_KNOWN,
         };
         if operations.is_empty() {
@@ -375,6 +417,16 @@ impl<'a> Evaluator<'a> {
             }
         }
         Ok(current)
+    }
+
+    /// What is known about a mesh when it is the part `name`.
+    fn part_checks(&self, name: &str, mesh: &Arc<PolyMesh>) -> CachedChecks {
+        let checks = if self.memory.is_some() {
+            self.scene.first_part_checks_for_arc(name, mesh)
+        } else {
+            self.scene.part_checks_for_arc(name, mesh)
+        };
+        checks.unwrap_or(NOTHING_KNOWN)
     }
 
     /// The values of a call. A part that is read inside a boolean is one of its operands.
@@ -413,6 +465,7 @@ impl<'a> Evaluator<'a> {
         let (current, certs, checks) = input;
         let (line, name) = (step.line, step.name.as_str());
         let plain = |value: Val| Ok((value, None, NOTHING_KNOWN));
+        self.saw(Kind::Macro, name);
         if let Some(definition) = self.macros.get(name).cloned() {
             let mut values = Vec::with_capacity(positional.len() + 1);
             values.push(current);
@@ -440,7 +493,7 @@ impl<'a> Evaluator<'a> {
         let (certs, checks) = match head.filter(|_| is_first) {
             Some(head) => (
                 self.scene.part_certificates_for_arc(head, &base),
-                self.scene.part_checks_for_arc(head, &base).unwrap_or(NOTHING_KNOWN),
+                self.part_checks(head, &base),
             ),
             None if is_first => (None, NOTHING_KNOWN),
             None => (certs, checks),
@@ -561,6 +614,7 @@ impl<'a> Evaluator<'a> {
         let CallValues { positional, named, names } = self.call_values(call)?;
         if is_inplace_refinement_op(&call.name) {
             if let Some(Some(source)) = names.pos.first() {
+                self.saw(Kind::Part, source);
                 if self.scene.get_part(source).is_ok() {
                     self.refined_reads.push(source.clone());
                 }
@@ -576,6 +630,8 @@ impl<'a> Evaluator<'a> {
             "pi" | "PI" => return Ok(Val::Num(PI)),
             _ => {}
         }
+        self.saw(Kind::Variable, name);
+        self.saw(Kind::Part, name);
         let part = self.scene.get_part(name).ok();
         let found = self.vars.get(name).cloned().or_else(|| part.map(|mesh| Val::Mesh(Arc::clone(mesh))));
         if let Some(value) = found {
@@ -584,6 +640,7 @@ impl<'a> Evaluator<'a> {
             }
             return Ok(value);
         }
+        self.saw(Kind::Macro, name);
         if let Some(definition) = self.macros.get(name) {
             return Ok(Val::Lambda(definition.as_lambda()));
         }
@@ -662,6 +719,7 @@ impl<'a> Evaluator<'a> {
 
     /// Puts back the value that each name had before, last name first.
     fn restore(&mut self, shadowed: Vec<(String, Option<Val>)>) {
+        self.unhide(shadowed.len());
         for (name, before) in shadowed.into_iter().rev() {
             match before {
                 Some(value) => self.vars.insert(name, value),
@@ -691,6 +749,7 @@ impl<'a> Evaluator<'a> {
         };
         let names = &clause.names;
         let shadowed = names.iter().map(|name| (name.clone(), self.vars.get(name).cloned())).collect();
+        names.iter().for_each(|name| self.hide(name));
         let count = values.len();
         let result = values.into_iter().enumerate().try_for_each(|(index, value)| {
             if clause.unpack {
@@ -749,6 +808,7 @@ impl<'a> Evaluator<'a> {
                     (None, Some(default)) => this.value(default)?,
                     (None, None) => return Err(format!("{ctx}: missing required argument '{name}'")),
                 };
+                this.hide(name);
                 shadowed.push((name.clone(), this.vars.insert(name.clone(), value)));
             }
             this.value(body)
@@ -765,6 +825,7 @@ impl<'a> Evaluator<'a> {
         };
         self.inside(&lambda.script, |this, shadowed| {
             for (name, value) in lambda.params.iter().zip(args) {
+                this.hide(name);
                 shadowed.push((name.clone(), this.vars.insert(name.clone(), value.clone())));
             }
             this.value(body)

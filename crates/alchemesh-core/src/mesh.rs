@@ -1003,7 +1003,7 @@ impl PolyMesh {
     }
 
     /// Approximate heap size, to bound caches.
-    pub(crate) fn heap_bytes(&self) -> usize {
+    pub fn heap_bytes(&self) -> usize {
         use std::mem::size_of;
         let per_face = |f: &Face| f.uvs.len() * size_of::<[f32; 2]>() + f.colors.len() * size_of::<[f32; 4]>();
         self.verts.len() * size_of::<Vec3>()
