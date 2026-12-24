@@ -1,5 +1,6 @@
 //! Opt-in JSON-RPC 2.0 stdio MCP server for `alchemesh-print` (`391` `o200k` tokens).
 
+use alchemesh_core::written::json_number;
 use crate::calibration::{resolve_bore_fit, BoreOrientation, FitCalibrationProfile};
 use crate::dfm::{
     compute_checked_pose, CheckedPose, CompactDfmIssue, DfmCheckStatus, DfmOptions, DfmReport,
@@ -530,6 +531,21 @@ fn handle_print_export(args: &Value, roots: &[PathBuf]) -> std::result::Result<S
     serde_json::to_string(&out).map_err(|e| format!("json serialization failed: {e}"))
 }
 
+/// The names of the two measures of a fit. Both names of one measure are the same value.
+const SHAFT: [&str; 2] = ["nominal_shaft_diameter_mm", "shaft_mm"];
+const CLEARANCE: [&str; 2] = ["radial_clearance_mm", "clearance_mm"];
+
+fn fit_millimetres(fit: &Value, [name, short]: [&str; 2]) -> std::result::Result<f64, String> {
+    let read = |name: &str| {
+        json_number(fit, name, "in millimetres, such as 0.15").map_err(|e| format!("fit.{e}"))
+    };
+    match (read(name)?, read(short)?) {
+        (Some(_), Some(_)) => Err(format!("'fit.{name}' and 'fit.{short}' are the same value, give one")),
+        (Some(value), None) | (None, Some(value)) => Ok(value),
+        (None, None) => Err(format!("'fit.{name}' (or '{short}') is required")),
+    }
+}
+
 fn handle_print_profiles(args: &Value, roots: &[PathBuf]) -> std::result::Result<String, String> {
     if let Some(fit_obj) = args.get("fit").filter(|v| !v.is_null()) {
         let fit_map = fit_obj
@@ -545,19 +561,14 @@ fn handle_print_profiles(args: &Value, roots: &[PathBuf]) -> std::result::Result
             None => default_material_for_printer(printer),
         };
         let nozzle_mm = opt_f64_arg(args, "nozzle")?.unwrap_or(printer.default_nozzle_mm);
-        let shaft = fit_map
-            .get("nominal_shaft_diameter_mm")
-            .or_else(|| fit_map.get("shaft_mm"))
-            .and_then(Value::as_f64)
-            .ok_or_else(|| "'fit.nominal_shaft_diameter_mm' (or 'shaft_mm') is required".to_string())?;
-        let clearance = fit_map
-            .get("radial_clearance_mm")
-            .or_else(|| fit_map.get("clearance_mm"))
-            .and_then(Value::as_f64)
-            .ok_or_else(|| "'fit.radial_clearance_mm' (or 'clearance_mm') is required".to_string())?;
-        let orient_str = fit_map
-            .get("orientation")
-            .and_then(Value::as_str)
+        let known = [SHAFT, CLEARANCE].concat();
+        if let Some(name) = fit_map.keys().find(|k| *k != "orientation" && !known.contains(&k.as_str())) {
+            return Err(format!("unknown 'fit.{name}' (valid: {}, orientation)", known.join(", ")));
+        }
+        let shaft = fit_millimetres(fit_obj, SHAFT)?;
+        let clearance = fit_millimetres(fit_obj, CLEARANCE)?;
+        let orient_str = opt_str_arg(fit_obj, &["orientation"])
+            .map_err(|e| format!("{e} (vertical, horizontal, or angled), got {}", fit_obj["orientation"]))?
             .unwrap_or("vertical");
         let orientation = BoreOrientation::parse(orient_str)?;
         let cal = load_calibration_arg(args, roots)?;
