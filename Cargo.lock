@@ -39,6 +39,7 @@ version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "alchemesh-modeling",
+ "alchemesh-raster",
  "alchemesh-surface",
  "serde",
  "serde_json",
@@ -113,6 +114,13 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "alchemesh-raster"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
 ]
 
 [[package]]

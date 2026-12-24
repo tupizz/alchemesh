@@ -4,6 +4,7 @@ members = [
     "crates/alchemesh-geometry",
     "crates/alchemesh-surface",
     "crates/alchemesh-modeling",
+    "crates/alchemesh-raster",
     "crates/alchemesh-core",
     "crates/alchemesh-lang",
     "crates/alchemesh-app",
@@ -22,6 +23,7 @@ default-members = [
     "crates/alchemesh-geometry",
     "crates/alchemesh-surface",
     "crates/alchemesh-modeling",
+    "crates/alchemesh-raster",
     "crates/alchemesh-core",
     "crates/alchemesh-lang",
     "crates/alchemesh-app",
@@ -78,6 +80,9 @@ strip = "symbols"
 [profile.release.package.alchemesh-geometry]
 opt-level = 3
 
+[profile.release.package.alchemesh-raster]
+opt-level = 3
+
 [profile.release.package.alchemesh-surface]
 opt-level = 3
 
@@ -103,6 +108,9 @@ strip = true
 
 # Overrides the kernel's `opt-level = 3` inherited from `release`.
 [profile.wasm-release.package.alchemesh-geometry]
+opt-level = "z"
+
+[profile.wasm-release.package.alchemesh-raster]
 opt-level = "z"
 
 [profile.wasm-release.package.alchemesh-surface]

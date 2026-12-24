@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 alchemesh-geometry = { path = "../alchemesh-geometry" }
+alchemesh-raster = { path = "../alchemesh-raster" }
 alchemesh-surface = { path = "../alchemesh-surface" }
 alchemesh-modeling = { path = "../alchemesh-modeling" }
 serde = { version = "1.0", features = ["derive"] }

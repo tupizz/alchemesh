@@ -1,4 +1,5 @@
 use super::{OrthoCam, PolyMesh, Vec3};
+use alchemesh_raster::EyeDepth;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -79,11 +80,12 @@ impl Frame {
         (p - self.eye).dot(self.axes.fwd)
     }
 
-    // Invert the perspective mapping at a projected corner. With the far plane
-    // at zero, both terms have the same sign, even across a large depth range.
-    pub fn reciprocal_distance(&self, depth: f32) -> f64 {
-        debug_assert!(self.perspective);
-        -(f64::from(depth) * self.depth_span + self.depth_origin)
+    /// The way back from a depth in the buffer to a distance, which only a perspective view needs.
+    pub fn eye_depth(&self) -> Option<EyeDepth> {
+        self.perspective.then_some(EyeDepth {
+            origin: self.depth_origin,
+            span: self.depth_span,
+        })
     }
 
     pub fn buffer_depth(&self, d: f64) -> f64 {

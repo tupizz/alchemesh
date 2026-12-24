@@ -1,0 +1,14 @@
+[package]
+name = "alchemesh-raster"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Draws triangles, lines and labels into an image and writes it as PNG, for Alchemesh previews"
+
+[dependencies]
+alchemesh-geometry = { path = "../alchemesh-geometry" }
+
+[lints]
+workspace = true

@@ -32,7 +32,7 @@ pub use alchemesh_geometry::bvh4;
 pub use alchemesh_geometry::{
     analytic, boolean, influence, invariants, math, mesh, selector, spatial, units,
 };
-use alchemesh_geometry::{fasthash, simd, sorting};
+use alchemesh_geometry::{fasthash, sorting};
 pub use alchemesh_modeling::{
     boundary, box_grid, bridge, curves, deform, edge_split, features, ops, primitives,
     quad_ring, repair, sketch2d, ttf,
