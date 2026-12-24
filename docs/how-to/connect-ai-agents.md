@@ -6,16 +6,20 @@ Use this guide to connect an AI coding agent, cloud VM, or local LLM to Alchemes
 
 Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`) totaling `721` `o200k` tokens.
 
-### Zero-install setup with npm (`alchemesh-mcp`)
+Both setups below run from a clone of this repository.
+Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
 
+### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
+
+You need Node.js 18 or newer. The clone contains the compiled WebAssembly module, and there are no dependencies to install.
 Add the following entry to your MCP client configuration (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, Antigravity `mcp_config.json`, or Codex MCP config):
 
 ```json
 {
   "mcpServers": {
     "alchemesh": {
-      "command": "npx",
-      "args": ["-y", "-p", "alchemesh", "alchemesh-mcp", "--root", "/path/to/project"]
+      "command": "node",
+      "args": ["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]
     }
   }
 }
@@ -38,13 +42,13 @@ If you built the native workspace (`cargo build --release`), point the client at
 
 ### Verify the MCP server over stdio
 
-Send an `initialize` and `tools/list` request to confirm the server responds with all four tools:
+Send an `initialize` and `tools/list` request to confirm the server responds with all four tools. Run this in the clone:
 
 ```bash
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | npx -y -p alchemesh alchemesh-mcp
+  | node bin/alchemesh-mcp.mjs
 ```
 
 Expected result: two JSON-RPC response lines where `id: 2` lists `eval`, `inspect`, `tx`, and `export`.
@@ -66,7 +70,7 @@ Expected result: two JSON-RPC response lines where `id: 2` lists `eval`, `inspec
 Agents with terminal access (Claude Code, Codex, `boat.dev`, E2B, Modal, Daytona) can use the drop-in [`skills/alchemesh/SKILL.md`](../../skills/alchemesh/SKILL.md) file directly with no MCP configuration:
 
 1. Install with `npx skills add tupizz/alchemesh`, or copy [`skills/alchemesh/SKILL.md`](../../skills/alchemesh/SKILL.md) into your agent's skill directory.
-2. Instruct the agent to fetch the compiled language reference once with `npx alchemesh spec` (or `alchemesh spec` natively) and run every script through `eval --strict`.
+2. Instruct the agent to fetch the compiled language reference once with `alchemesh spec` (or `node /absolute/path/to/alchemesh/bin/alchemesh.mjs spec` without a native build) and run every script through `eval --strict`.
 3. Inspect the exit code in automation: `0` means valid geometry, `3` means strict invariant failure (`WT!=ok` or `NM>0`).
 
 ## Option C: Air-gapped / no-network sandboxes (ChatGPT VM & Custom GPTs)
@@ -90,10 +94,10 @@ print(alchemesh.eval_pipe(
 
 ## Option D: Constrain local LLMs with the GBNF grammar
 
-For `llama.cpp`, `vLLM`, or `XGrammar`, export the embedded `Alchemesh-Pipe` grammar directly from the CLI:
+For `llama.cpp`, `vLLM`, or `XGrammar`, export the embedded `Alchemesh-Pipe` grammar directly from the [native CLI](../tutorials/first-part.md#prerequisites):
 
 ```bash
-npx alchemesh spec --gbnf > alchemesh_pipe.gbnf
+alchemesh spec --gbnf > alchemesh_pipe.gbnf
 ```
 
 Pass `alchemesh_pipe.gbnf` to your local sampler (for example `--grammar-file alchemesh_pipe.gbnf` in `llama-cli` / `llama-server`) so the model emits syntactically valid `Alchemesh-Pipe` statements on every generation.

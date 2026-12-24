@@ -1,25 +1,34 @@
 # Build your first watertight 3D part
 
-In this tutorial you will create a strictly watertight mounting bracket from scratch using the `alchemesh` WASM CLI, verify its manifold geometry, render a 4-view preview PNG and a 3-view SVG engineering blueprint, and export both a web-ready `.glb` and a millimeter-accurate `.3mf` file for 3D printing.
+In this tutorial you will create a strictly watertight mounting bracket from scratch using the `alchemesh` command line, verify its manifold geometry, render a 4-view preview PNG and a 3-view SVG engineering blueprint, and export both a web-ready `.glb` and a millimeter-accurate `.3mf` file for 3D printing.
 
 ## Prerequisites
 
-- Node.js `18.0.0` or newer (`node --version`).
-- A terminal with an empty working directory. No Rust toolchain, GPU, or Blender installation is required.
+- Git and [Rust](https://rustup.rs), current stable.
+- No GPU or Blender installation is required.
+
+Alchemesh has no packaged release yet, so build it from source and put it on your `PATH` for this terminal:
+
+```bash
+git clone https://github.com/tupizz/alchemesh.git
+cd alchemesh
+cargo build --release
+export PATH="$PWD/target/release:$PATH"
+```
 
 Create a clean folder for this walkthrough:
 
 ```bash
-mkdir alchemesh-first-part && cd alchemesh-first-part
+mkdir ../alchemesh-first-part && cd ../alchemesh-first-part
 ```
 
-Check that `npx alchemesh` runs cleanly:
+Check that `alchemesh` runs cleanly:
 
 ```bash
-npx -y alchemesh --version
+alchemesh --version
 ```
 
-You should see `alchemesh 0.4.7`.
+You should see `alchemesh 0.4.8-dev`.
 
 ## Step 1: Create and verify a base plate
 
@@ -34,7 +43,7 @@ EOF
 Evaluate the script with `alchemesh eval`:
 
 ```bash
-npx alchemesh eval bracket.alchemesh
+alchemesh eval bracket.alchemesh
 ```
 
 Alchemesh runs with strict manifold checking enabled by default and prints a compact observation:
@@ -71,7 +80,7 @@ EOF
 Run `eval` and emit a `.glb` mesh, a 4-view shaded PNG preview, and a 3-view orthographic SVG drawing in a single command:
 
 ```bash
-npx alchemesh eval bracket.alchemesh \
+alchemesh eval bracket.alchemesh \
   --out bracket.glb \
   --render bracket.png \
   --draw bracket.svg
@@ -118,7 +127,7 @@ EOF
 Evaluate and export directly to `.3mf`:
 
 ```bash
-npx alchemesh eval bracket-mm.alchemesh --out bracket-mm.3mf
+alchemesh eval bracket-mm.alchemesh --out bracket-mm.3mf
 ```
 
 Alchemesh confirms `unit=mm` in the header and embeds `unit="millimeter"` inside the `.3mf` package:
@@ -132,7 +141,7 @@ diff: +bracket (vol=21980.009)
 
 ## What you achieved
 
-You created a verified, strictly watertight 3D part with five through-holes and beveled edges, checked its cross-section mathematically, rendered both a 4-view PNG and an SVG blueprint, and exported `.glb` and millimeter `.3mf` deliverables using only `npx alchemesh`.
+You created a verified, strictly watertight 3D part with five through-holes and beveled edges, checked its cross-section mathematically, rendered both a 4-view PNG and an SVG blueprint, and exported `.glb` and millimeter `.3mf` deliverables using only `alchemesh`.
 
 ## Next steps
 

@@ -19,7 +19,7 @@ You are a coding agent with a shell, and the person is in this chat. Alchemesh i
 
 Ask these four questions together (some chat UIs cap multi-question prompts at four):
 
-1. **Install mode:** Zero-install npm WASM (`npx -y alchemesh`, ~0.8 MB, works immediately with Node 18+) or native Rust release build (~1.7 MB binary, ~4 ms studio renders, supports local filesystem `load()` and `alchemesh inspect`)?
+1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (~1.7 MB binary, ~4 ms studio renders, supports local filesystem `load()` and `alchemesh inspect`)?
 2. **Integration:** MCP server (`alchemesh-mcp` / `alchemesh-mcp`), shell CLI (`alchemesh` / `alchemesh`), or both?
 3. **Client configuration** (if using MCP or Agent Skills): Which client should be configured — Claude Code, Cursor, Codex, Antigravity, or print the config snippet only without editing files?
 4. **Default model unit:** `mm` (recommended for 3D printing and mechanical CAD) or `m` (default for glTF / web / game engines)?
@@ -38,31 +38,34 @@ command -v cargo && cargo --version || true
 
 **Check:**
 - If `alchemesh` is already installed, report its version and path and ask whether to keep it or rebuild.
-- For **npm WASM**, confirm Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
-- For **native Rust**, confirm `cargo` and `git` are installed. If Cargo is missing, offer the npm WASM path or ask before installing Rust (`rustup`).
+- For **WebAssembly**, confirm `git` is installed and Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
+- For **native Rust**, confirm `cargo` and `git` are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
 
 ---
 
-## 3. Install or build Alchemesh
+## 3. Get Alchemesh from its repository
 
-### Path A — Zero-install npm WASM (`alchemesh`)
-
-No global install is required. Verify that `npx` can resolve and run `alchemesh`:
-
-```sh
-npx -y alchemesh --version
-```
-
-**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.4`).
-
-If the person wants a persistent local CLI without `npx` startup overhead, ask before running `npm install -g alchemesh`.
-
-### Path B — Native Rust release build (`alchemesh` + `alchemesh-mcp`)
+**Do not install `alchemesh` from npm.** The project has not published a package there, so one with that name comes from someone else.
 
 Ask the person where to clone the repo (suggest `~/src/alchemesh`). If that directory already exists, ask before touching or updating it.
 
 ```sh
 git clone https://github.com/tupizz/alchemesh.git ~/src/alchemesh
+```
+
+### Path A — WebAssembly on Node.js
+
+The clone contains the compiled WebAssembly module, and there are no dependencies to install:
+
+```sh
+node ~/src/alchemesh/bin/alchemesh.mjs --version
+```
+
+**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.8-dev`).
+
+### Path B — Native Rust release build (`alchemesh` + `alchemesh-mcp`)
+
+```sh
 cd ~/src/alchemesh && cargo build --release
 ```
 
@@ -84,7 +87,7 @@ Prints `alchemesh <version>` and the `Alchemesh-Pipe` header.
 Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in under 800 tokens.
 
 Choose the command matching Step 3 (pass `--root /path/to/project` to confine reads/writes to the project folder):
-- **Path A (npm WASM):** command `"npx"`, args `["-y", "-p", "alchemesh", "alchemesh-mcp", "--root", "/path/to/project"]`
+- **Path A (WebAssembly):** command `"node"`, args `["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]`
 - **Path B (native binary):** command `"/absolute/path/to/alchemesh-mcp"`, args `["--root", "/path/to/project"]`
 
 Before editing any config file, show the exact snippet to the person and wait for approval:
@@ -94,30 +97,30 @@ Before editing any config file, show the exact snippet to the person and wait fo
   {
     "mcpServers": {
       "alchemesh": {
-        "command": "npx",
-        "args": ["-y", "-p", "alchemesh", "alchemesh-mcp", "--root", "/path/to/project"]
+        "command": "node",
+        "args": ["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]
       }
     }
   }
   ```
 - **Claude Code CLI** (ask before running):
   ```sh
-  claude mcp add alchemesh -- npx -y -p alchemesh alchemesh-mcp --root /path/to/project
+  claude mcp add alchemesh -- node /absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs --root /path/to/project
   ```
 - **Codex (`~/.codex/config.toml`)** (ask before editing):
   ```toml
   [mcp_servers.alchemesh]
-  command = "npx"
-  args = ["-y", "-p", "alchemesh", "alchemesh-mcp", "--root", "/path/to/project"]
+  command = "node"
+  args = ["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]
   ```
 
-**Check:** Probe the MCP stdio server directly without touching the person's IDE (replace `npx -y -p alchemesh alchemesh-mcp` with the native `alchemesh-mcp` path for Path B):
+**Check:** Probe the MCP stdio server directly without touching the person's IDE (replace `node ~/src/alchemesh/bin/alchemesh-mcp.mjs` with the native `alchemesh-mcp` path for Path B):
 
 ```sh
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | npx -y -p alchemesh alchemesh-mcp
+  | node ~/src/alchemesh/bin/alchemesh-mcp.mjs
 ```
 
 Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Tell the person if their MCP client needs a reload/restart to pick up the new server.
@@ -138,7 +141,7 @@ mkdir -p .agents/skills/alchemesh
 curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/skills/alchemesh/SKILL.md -o .agents/skills/alchemesh/SKILL.md
 ```
 
-(On Path B, you may copy `~/src/alchemesh/skills/alchemesh/SKILL.md` instead of curling.)
+(You may copy `~/src/alchemesh/skills/alchemesh/SKILL.md` instead of curling.)
 
 **Check:** `head -n 5 .agents/skills/alchemesh/SKILL.md` shows `name: alchemesh`.
 
@@ -148,7 +151,7 @@ curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/skills/alchem
 
 Run a strict flanged-plate build, cross-section query, geometric feature compilation, GLB export, 4-view studio PNG render, and SVG blueprint into `/tmp/alchemesh-setup-check`.
 
-Substitute `<ALCHEMESH_CMD>` with either `npx -y alchemesh` (Path A) or `~/src/alchemesh/target/release/alchemesh` (Path B). Use `units("mm")` if the person picked millimeters in Step 1 (scaling dimensions by 10x or keeping meters as below):
+Substitute `<ALCHEMESH_CMD>` with either `node ~/src/alchemesh/bin/alchemesh.mjs` (Path A) or `~/src/alchemesh/target/release/alchemesh` (Path B). Use `units("mm")` if the person picked millimeters in Step 1 (scaling dimensions by 10x or keeping meters as below):
 
 ```sh
 mkdir -p /tmp/alchemesh-setup-check

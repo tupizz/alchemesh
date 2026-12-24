@@ -4,7 +4,7 @@ Exact interface contracts verified against `wrong-nebula/sculta` `v0.4.7` (`crat
 
 ## MCP stdio JSON-RPC 2.0 API
 
-- **Executables**: native `alchemesh-mcp` (`crates/alchemesh-mcp`) or npm WASM `alchemesh-mcp` / `alchemesh mcp` (`bin/alchemesh-mcp.mjs`).
+- **Executables**: native `alchemesh-mcp` (`crates/alchemesh-mcp`) or the WebAssembly `alchemesh-mcp` (`node bin/alchemesh-mcp.mjs`).
 - **Transport**: newline-delimited JSON-RPC 2.0 over stdin/stdout.
 - **Frame limit** (native server): a single request line larger than 16 MiB is rejected with JSON-RPC error `-32600`; the rest of the line is drained and the session stays usable.
 - **Protocol version**: `"2024-11-05"`.
@@ -29,7 +29,7 @@ Both servers reject unknown arguments and incorrect types before executing the t
 
 ## JavaScript / TypeScript / Edge WASM API (`alchemesh`)
 
-Zero runtime dependencies and zero top-level `node:*` imports.
+Zero runtime dependencies and zero top-level `node:*` imports. The package is not on npm yet: [install it from a clone](../how-to/embed-wasm-js.md#install-the-package).
 
 ### Package entry points (`package.json` `exports`)
 

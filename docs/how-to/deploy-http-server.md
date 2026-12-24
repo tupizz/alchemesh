@@ -51,11 +51,11 @@ GitHub Releases (`.github/workflows/server-release.yml`) publish static `+crt-st
 - `alchemesh-sandbox-linux-{x86_64,aarch64}.zip` — single-file offline kit (`alchemesh` + [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py) + `SKILL.md`)
 
 For **AWS Lambda**:
-- *Node.js runtime:* `npm install alchemesh` (architecture-independent WASM, fits a 128 MB Lambda).
+- *Node.js runtime:* [install the package from a clone](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
 - *Python runtime:* bundle `alchemesh-sandbox-linux-{x86_64,aarch64}.zip` (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 
-For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: run `npx -y alchemesh`, `cargo build --release`, or the static `musl` tarball directly.
+For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: clone this repository and run `node bin/alchemesh.mjs` or `cargo build --release`, or use the static `musl` tarball directly.
 
 ## Evaluate a script and receive a binary mesh or render
 

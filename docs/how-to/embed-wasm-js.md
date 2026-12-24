@@ -1,12 +1,19 @@
 # How to embed alchemesh in JavaScript, Edge, and Browsers
 
-Use this guide to evaluate `Alchemesh-Pipe` scripts, manage stateful modeling sessions, and export meshes or renders inside Node.js (`>=18.0.0`), Bun, Deno, Cloudflare Workers, Vercel/Netlify Edge, Fastly Compute, or browsers using the zero-dependency `alchemesh` npm package.
+Use this guide to evaluate `Alchemesh-Pipe` scripts, manage stateful modeling sessions, and export meshes or renders inside Node.js (`>=18.0.0`), Bun, Deno, Cloudflare Workers, Vercel/Netlify Edge, Fastly Compute, or browsers using the zero-dependency `alchemesh` JavaScript package.
 
 ## Install the package
 
+Install it from a clone of this repository.
+Do not run `npm install alchemesh`: the project has not published a package on npm, so one with that name comes from someone else.
+
 ```bash
-npm install alchemesh
+git clone https://github.com/tupizz/alchemesh.git ~/src/alchemesh
+npm pack ~/src/alchemesh                 # writes alchemesh-<version>.tgz here
+npm install ./alchemesh-*.tgz
 ```
+
+The clone contains the compiled WebAssembly module, so this needs no Rust compiler.
 
 `alchemesh` has zero runtime dependencies and zero top-level `node:*` imports. Its `package.json` `exports` map automatically selects the right entry point per runtime:
 

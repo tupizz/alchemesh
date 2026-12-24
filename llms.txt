@@ -15,7 +15,7 @@
 - [crates/alchemesh-cli](crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
 - [crates/alchemesh-mcp](crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 721 o200k tokens)
 - [crates/alchemesh-server](crates/alchemesh-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
-- [crates/alchemesh-wasm](crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers `alchemesh` on npm)
+- [crates/alchemesh-wasm](crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the JavaScript package; not published on npm, install it from a clone)
 - [lib/edge.mjs](lib/edge.mjs): Pure Web-standard WASM API with zero `node:*` imports and automatic trap-recovery eviction (browsers, Vercel/Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute)
 - [lib/workerd.mjs](lib/workerd.mjs): Zero-boilerplate Cloudflare Workers entry (`workerd` condition, statically imports `../wasm/alchemesh.wasm`)
 - [sandbox/alchemesh.py](sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts
@@ -83,7 +83,7 @@ cargo build --release
 
 - **Edge & Browsers (zero `node:*` imports):** Cloudflare Workers (zero boilerplate — `workerd` condition auto-imports `alchemesh.wasm` via `lib/workerd.mjs`), Vercel Edge / Netlify Edge / Fastly (`import wasm from "alchemesh/alchemesh.wasm"; await exportMesh(code, "glb", { wasm })`), Deno Deploy, Supabase Edge Functions, and browsers/Web Workers (`loadAlchemesh(fetch("/alchemesh.wasm"))`).
 - **Cloud & Serverless:** AWS Lambda (`x86_64` & `aarch64` via `alchemesh` Node runtime, static `musl` binary, or Lambda Layer with `sandbox/alchemesh.py`), AWS ECS/Fargate/App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure Container Apps, Railway, Render (via `< 5 MB` `FROM scratch` `Dockerfile`).
-- **Agent VMs & Notebooks:** `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces (`npx -y alchemesh` or native binary).
+- **Agent VMs & Notebooks:** `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces (`node bin/alchemesh.mjs` in a clone, or the native binary).
 - **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` from GitHub Releases (static `x86_64-unknown-linux-musl` `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`).
 
 ## MCP Tools (`alchemesh-mcp`, 721 o200k tokens total)

@@ -1,6 +1,6 @@
 # Language, units, and formats reference
 
-Authoritative specification for Alchemesh's two modeling dialects, semantic selectors, progressive topic extensions, unit system, and import/export formats (`v0.4.7`). For the exact live compiled prompt text, run `alchemesh spec` or `npx alchemesh spec`.
+Authoritative specification for Alchemesh's two modeling dialects, semantic selectors, progressive topic extensions, unit system, and import/export formats (`v0.4.7`). For the exact live compiled prompt text, run `alchemesh spec`.
 
 ## Coordinate system and evaluation rules
 
@@ -138,7 +138,7 @@ Mesh origins and animation are not preserved.
 
 ## Progressive `spec_topic` domains
 
-Query via `alchemesh spec --topic <name>`, `npx alchemesh spec --topic <name>`, `GET /spec?topic=<name>`, `getSpecTopic(name)`, or MCP `inspect({ topic })`.
+Query via `alchemesh spec --topic <name>`, `GET /spec?topic=<name>`, `getSpecTopic(name)`, or MCP `inspect({ topic })`.
 
 | Topic | Aliases | Exposed operators / behavior |
 | --- | --- | --- |

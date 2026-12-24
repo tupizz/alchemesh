@@ -16,8 +16,8 @@ enclosure = box(100, 60, 25, z0=0)
 You can also set the starting unit from outside the script via `--unit` on both CLIs (`alchemesh` and `alchemesh`), `{ unit: "mm" }` in the JS/TS API, or `"unit": "mm"` in `alchemesh-server` (`POST /v1/eval`):
 
 ```bash
-alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
-npx alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
+alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh                                  # native build
+node ~/src/alchemesh/bin/alchemesh.mjs eval --unit mm --out enclosure.3mf enclosure.alchemesh
 ```
 
 ## Verify how each exporter handles your declared unit
