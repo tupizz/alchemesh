@@ -253,3 +253,74 @@ fn holes_that_are_not_on_one_circle_have_no_bolt_circle() {
         assert!(!callouts[0].contains("bolt circle"), "{unit}: {callouts:?}");
     }
 }
+
+/// Left, top, right and bottom of a text, for a font whose letters are 0.6 of its size.
+/// The dimensions take the 12 of their group.
+fn text_box(tag: &str, text: &str) -> Option<[f64; 4]> {
+    let (x, y) = (attribute(tag, "x")?, attribute(tag, "y")?);
+    let size = attribute(tag, "font-size").unwrap_or(12.0);
+    let width = 0.6 * size * text.chars().count() as f64;
+    let before = if tag.contains("text-anchor=\"middle\"") { 0.5 * width } else { 0.0 };
+    // `rotate(-90 x y)` reads from the bottom to the top.
+    Some(if tag.contains("rotate(-90 ") {
+        [x - size, y + before - width, x, y + before]
+    } else {
+        [x - before, y - size, x - before + width, y]
+    })
+}
+
+#[test]
+fn a_dimension_stays_inside_its_view() {
+    // Wide, tall, flat and long parts, up to a text of 13 characters.
+    let parts = [
+        "a = box({40}, {30}, {15})\n",
+        "a = box({3000.125}, {2000.375}, {1500.875})\n",
+        "a = box({15}, {15}, {400})\n",
+        "a = box({900}, {900}, {0.5})\n",
+    ];
+    for part in parts {
+        for (unit, mm_per_unit) in UNITS {
+            let svg = draw_svg(&in_unit(part, unit, mm_per_unit), &[]).expect("a drawing");
+
+            let suffix = format!(" {unit}");
+            let dimensions: Vec<_> = texts(&svg)
+                .into_iter()
+                .filter(|(_, text)| text.ends_with(&suffix) && !text.starts_with("SIZE"))
+                .collect();
+            assert_eq!(dimensions.len(), 6, "two for each of the three views");
+            for (tag, text) in dimensions {
+                let [left, top, right, bottom] = text_box(tag, text).expect("a text with a place");
+                // The frame is 20..1180 by 20..880, and dashed lines split it at x = 600 and y = 450.
+                let (x0, x1) = if left < 600.0 { (20.0, 600.0) } else { (600.0, 1180.0) };
+                let (y0, y1) = if top < 450.0 { (20.0, 450.0) } else { (450.0, 880.0) };
+                assert!(
+                    left > x0 && right < x1 && top > y0 && bottom < y1,
+                    "'{text}' of {part} goes from {left:.0},{top:.0} to {right:.0},{bottom:.0}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_size_of_a_large_part_stays_inside_its_cell() {
+    // 123 m long, given to the micrometre.
+    let part = in_unit("a = box({123456.789}, {234567.891}, {112233.445})\n", "m", 1000.0);
+
+    let svg = draw_svg(&part, &[]).expect("a drawing");
+
+    let (tag, size) = texts(&svg).into_iter().find(|(_, text)| text.starts_with("SIZE")).expect("a size");
+    let [_, _, right, _] = text_box(tag, size).expect("a text with a place");
+    assert_eq!(size, "SIZE: 123.456789 x 234.567891 x 112.233445 m");
+    assert!(right < 900.0, "the cell ends at x = 900 and the text at {right:.0}");
+}
+
+#[test]
+fn the_pdf_turns_the_same_text_as_the_svg() {
+    let pdf = draw("units(\"mm\")\na = box(40, 30, 15)\n", &[], "pdf").expect("a drawing");
+
+    // `0 1 -1 0 x y Tm` is the text matrix of a quarter turn to the left.
+    let page = String::from_utf8_lossy(&pdf);
+    let turned = page.lines().filter(|l| l.contains(" 0 1 -1 0 ") && l.contains(" Tm (")).count();
+    assert_eq!(turned, 3, "one height for each of the three views");
+}

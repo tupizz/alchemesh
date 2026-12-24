@@ -3285,14 +3285,16 @@ pub fn render_blueprint_svg_string_with_options(
                     dy + 5.0, dy + 5.0, 0.5 * (min_x + max_x), dy + 16.0
                 ));
                 let dx = max_x + 24.0;
+                // Turned to read along its line, a long text takes no more width than a short one.
+                let (text_x, text_y) = (dx + 18.0, 0.5 * (min_y + max_y));
                 svg.push_str(&format!(
                     r##"<line x1="{max_x:.1}" y1="{min_y:.1}" x2="{:.1}" y2="{min_y:.1}" stroke-opacity="0.45"/>
 <line x1="{max_x:.1}" y1="{max_y:.1}" x2="{:.1}" y2="{max_y:.1}" stroke-opacity="0.45"/>
 <line x1="{dx:.1}" y1="{min_y:.1}" x2="{dx:.1}" y2="{max_y:.1}" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="{:.1}" y="{:.1}" stroke="none">{dim_v} {unit_sym}</text>
+<text x="{text_x:.1}" y="{text_y:.1}" transform="rotate(-90 {text_x:.1} {text_y:.1})" text-anchor="middle" stroke="none">{dim_v} {unit_sym}</text>
 </g>
 "##,
-                    dx + 5.0, dx + 5.0, dx + 8.0, 0.5 * (min_y + max_y) + 4.0
+                    dx + 5.0, dx + 5.0
                 ));
             }
             if let Some(ref feats) = extracted_bores {
@@ -3328,6 +3330,9 @@ pub fn render_blueprint_svg_string_with_options(
     } else {
         format!("{:.4}", inv.volume)
     };
+    let size = format!("SIZE: {} x {} x {} {unit_sym}", length(sz.x), length(sz.y), length(sz.z));
+    // The cell is 270 wide, and a letter is 0.6 of the font size. Down to a tenth, so that it fits.
+    let size_font = (2700.0 / (0.6 * size.len() as f64)).floor().min(110.0) / 10.0;
     svg.push_str(&format!(
         r##"<g font-family="ui-monospace, Menlo, monospace">
 <rect x="615" y="795" width="555" height="75" fill="#ffffff" stroke="#1e293b" stroke-width="1.5"/>
@@ -3335,14 +3340,14 @@ pub fn render_blueprint_svg_string_with_options(
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: {esc_title}</text>
 <text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">ALCHEMESH v{version} CAD</text>
-<text x="628" y="844" font-size="11" fill="#334155">SIZE: {} x {} x {} {unit_sym}</text>
+<text x="628" y="844" font-size="{size_font}" fill="#334155">{size}</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  {vol_str} {unit_sym}^3  |  GENUS: {}</text>
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>
 <text x="912" y="861" font-size="11" font-weight="700" fill="#059669">{wt_str}</text>
 </g>
 </svg>
 "##,
-        length(sz.x), length(sz.y), length(sz.z), inv.genus, inv.verts, inv.faces
+        inv.genus, inv.verts, inv.faces
     ));
     Ok(svg)
 }
@@ -3866,10 +3871,13 @@ fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
                             Some("end") => -(body.len() as f64) * fs * 0.54,
                             _ => 0.0,
                         };
+                        let place = if tag.contains("rotate(-90 ") {
+                            format!("0 1 -1 0 {:.2} {:.2} Tm", tx(x), ty(y) + anchor_shift)
+                        } else {
+                            format!("{:.2} {:.2} Td", tx(x) + anchor_shift, ty(y))
+                        };
                         stream.push_str(&format!(
-                            "BT {r:.3} {g:.3} {b:.3} rg /F1 {fs:.2} Tf {:.2} {:.2} Td ({body}) Tj ET\n",
-                            tx(x) + anchor_shift,
-                            ty(y)
+                            "BT {r:.3} {g:.3} {b:.3} rg /F1 {fs:.2} Tf {place} ({body}) Tj ET\n"
                         ));
                     }
                 }
