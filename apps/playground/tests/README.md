@@ -38,7 +38,7 @@ Written before the code. Each line names the test that covers it.
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
-| The free messages end in the middle of a conversation | The page says so and shows how to connect. The message goes out after that | `e2e/trial` |
+| The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |
 | The site has no free trial | The first message asks for a connection, and nothing is lost | `e2e/key`, `e2e/connect` |
 | Connecting OpenRouter loses the scene, or the browser blocks its window | The scene never leaves the page, and the button is also a link | `e2e/connect` |
 | Someone else's code connects this page | A code without the state of this page is ignored | `e2e/connect` |

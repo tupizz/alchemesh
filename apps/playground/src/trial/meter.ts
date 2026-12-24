@@ -7,7 +7,8 @@ export interface Limits {
   dollarsPerMonth: number;
 }
 
-export type Refusal = "busy" | "day" | "month";
+/** `person` has used their own messages of the day, and `day` means that everyone together did. */
+export type Refusal = "busy" | "person" | "day" | "month";
 
 export interface Admission {
   /** Replaces the reserved dollars with the real ones and lets the person ask again. */
@@ -47,7 +48,7 @@ export class Meter {
 
     // A person over their limit does not use up the day of the others.
     const own = await this.#count(`${this.#prefix}:${today}:${person}`, 1, TWO_DAYS);
-    if (own > this.#limits.perPerson) return this.#release(busy, "day");
+    if (own > this.#limits.perPerson) return this.#release(busy, "person");
     if ((await this.#count(`${this.#prefix}:${today}`, 1, TWO_DAYS)) > this.#limits.perDay) return this.#release(busy, "day");
 
     const dollars = `${this.#prefix}:dollars:${today.slice(0, 7)}`;

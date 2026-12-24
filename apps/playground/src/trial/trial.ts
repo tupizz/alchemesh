@@ -114,10 +114,15 @@ const limits = (env: TrialEnv): Limits => ({
   dollarsPerMonth: limit(env.FREE_TRIAL_DOLLARS_PER_MONTH, 18),
 });
 
-const refuse = (status: number, type: string, message: string) => Response.json({ type: "error", error: { type, message } }, { status, headers: { "x-should-retry": "false" } });
+const DAY_SECONDS = 86_400;
+const refuse = (status: number, type: string, message: string, headers: Record<string, string> = {}) =>
+  Response.json({ type: "error", error: { type, message } }, { status, headers: { "x-should-retry": "false", ...headers } });
 const closed = () => refuse(503, "trial_closed", "The free trial is closed right now.");
+/** The counters start again at midnight in UTC. */
+const untilTomorrow = () => ({ "retry-after": String(Math.ceil(DAY_SECONDS - ((Date.now() / 1000) % DAY_SECONDS))) });
 const REFUSALS: Record<Refusal, () => Response> = {
   busy: () => refuse(429, "trial_busy", "Your last message is still being answered."),
-  day: () => refuse(429, "trial_day_used_up", "The free messages of today are used up."),
+  person: () => refuse(429, "trial_person_used_up", "You used your free messages for today.", untilTomorrow()),
+  day: () => refuse(429, "trial_day_used_up", "The free messages for everyone are used up for today.", untilTomorrow()),
   month: () => refuse(429, "trial_month_used_up", "The free messages of this month are used up."),
 };
