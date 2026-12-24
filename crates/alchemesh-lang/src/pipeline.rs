@@ -1951,12 +1951,16 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_not_certified(&mut self) -> Result<PipeVal, String> {
-        if self.at_not_operator() {
+        let mut count = 0usize;
+        while self.at_not_operator() {
             self.bump();
-            let (v, _, _) = self.parse_not_certified()?;
-            return Ok((Val::Bool(!val_is_truthy(&v)), None, (None, None)));
+            count += 1;
         }
-        self.parse_pipe_impl(true)
+        let value = self.parse_pipe_impl(true)?;
+        if count == 0 {
+            return Ok(value);
+        }
+        Ok((Val::Bool(val_is_truthy(&value.0) == (count % 2 == 0)), None, (None, None)))
     }
 
     fn parse_pipe_impl(&mut self, allow_cmp: bool) -> Result<PipeVal, String> {

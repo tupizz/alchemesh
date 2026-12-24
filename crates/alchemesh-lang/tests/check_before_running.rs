@@ -14,3 +14,10 @@ fn a_line_that_ends_too_soon_is_reported_on_that_line() {
         assert!(error.starts_with(&format!("line {line}: unexpected end of line")), "{script:?}: {error}");
     }
 }
+
+#[test]
+fn a_long_run_of_not_does_not_take_the_program_down() {
+    let script = format!("a = {}1\nassert a", "not ".repeat(200_000));
+
+    assert_eq!(answer(&script).err(), None);
+}
