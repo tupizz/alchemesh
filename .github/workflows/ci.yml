@@ -54,6 +54,14 @@ jobs:
   playground:
     name: Playground
     runs-on: ubuntu-latest
+    services:
+      # Where the shared scenes are kept.
+      redis:
+        image: redis:8.4-alpine
+        ports: [6379:6379]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 2s --health-retries 15
+    env:
+      REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
