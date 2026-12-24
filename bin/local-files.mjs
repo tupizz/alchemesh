@@ -4,14 +4,35 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
-const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
+let maxImportBytes = 32 * 1024 * 1024;
+
+/** The value of `ALCHEMESH_<name>`, or of the `SCULTA_<name>` that it was before the rename. */
+export function setting(name) {
+  return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
+}
+
+/** The number in `text`, or undefined when it is not a positive integer. */
+export function positiveInteger(text) {
+  return /^\+?\d+$/.test(text) && Number(text) > 0 ? Number(text) : undefined;
+}
+
+/**
+ * Limit what scripts load. The environment has the limits that `options` does not, and a value there
+ * that is not a positive integer is ignored, as in the native programs.
+ */
+export function limitImports(engine, options = {}) {
+  const inEnvironment = (name) => positiveInteger(setting(name)?.trim());
+  const { maxBytes = inEnvironment("MAX_IMPORT_BYTES"), maxFaces = inEnvironment("MAX_FACES") } = options;
+  if (maxBytes) maxImportBytes = maxBytes;
+  engine.setImportLimits({ maxBytes, maxFaces });
+}
 
 export async function readAsset(path) {
   const info = await stat(path).catch((err) => {
     throw new Error(`cannot read '${path}': ${err.message}`);
   });
   if (!info.isFile()) throw new Error(`'${path}' is not a regular file`);
-  if (info.size > MAX_IMPORT_BYTES) throw new Error(`'${path}' exceeds max import size (${MAX_IMPORT_BYTES} bytes)`);
+  if (info.size > maxImportBytes) throw new Error(`'${path}' exceeds max import size (${maxImportBytes} bytes)`);
   return readFile(path);
 }
 

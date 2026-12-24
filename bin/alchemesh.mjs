@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-import { evalWithFiles, readAsset, unsupportedPath } from "./local-files.mjs";
+import { evalWithFiles, limitImports, readAsset, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -120,6 +120,7 @@ async function main() {
   }
 
   const engine = await loadAlchemesh();
+  limitImports(engine);
 
   if (cmd === "spec") {
     let dialect = "pipe";

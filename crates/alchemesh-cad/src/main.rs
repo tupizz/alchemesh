@@ -84,6 +84,7 @@ fn print_help() {
 }
 
 fn main() {
+    alchemesh_core::import::apply_env_import_limits();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || matches!(args[0].as_str(), "-h" | "--help" | "help") {
         print_help();

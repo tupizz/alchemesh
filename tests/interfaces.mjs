@@ -145,6 +145,9 @@ const COMMANDS = {
     err: /b.xyz: .*supported: .glb/,
     absent: "a.stl",
   },
+  "a face limit in the environment": {
+    args: ["eval", "cube.alchemesh"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
+  },
   "a missing file says so": {
     args: ["eval", "missing.alchemesh"],
     status: 1,
@@ -158,7 +161,22 @@ const COMMANDS = {
 };
 
 /** What an MCP server answers to one line, with the fields and the folder of `COMMANDS`. */
+const LOAD_CUBE = toolCall("eval", { code: 'm = load("cube.obj")' });
+const TOO_MANY_FACES = /exceeds max face budget \(5\)/;
 const CALLS = {
+  "a face limit": { args: ["--max-faces", "5"], input: LOAD_CUBE, out: TOO_MANY_FACES },
+  "a face limit in the environment": { env: { ALCHEMESH_MAX_FACES: "5" }, input: LOAD_CUBE, out: TOO_MANY_FACES },
+  "an option wins over the environment": {
+    args: ["--max-faces=6"], env: { ALCHEMESH_MAX_FACES: "5" }, input: LOAD_CUBE, out: "vol=1.000",
+  },
+  "a limit in the environment that is not a number is ignored": {
+    env: { ALCHEMESH_MAX_FACES: "many" }, input: LOAD_CUBE, out: "vol=1.000",
+  },
+  "a size limit": { args: ["--max-import-bytes=99"], input: LOAD_CUBE, out: /exceeds max (import )?size \(99 bytes\)/ },
+  "a line over 16 MiB is refused, and the next one is answered": {
+    input: `${toolCall("eval", { code: "#".repeat(16 * 1024 * 1024) })}\n${LOAD_CUBE}`,
+    out: /"code":-32600,"message":"request exceeds 16777216-byte frame limit"[^]*vol=1\.000/,
+  },
   "eval writes all its files or none": {
     input: toolCall("eval", { code: "p = box(1, 1, 1)", out: ["a.stl", "b.xyz"] }),
     out: /export 'b.xyz' failed after eval succeeded .*supported: .glb/,
@@ -173,6 +191,9 @@ const CALLS = {
 
 /** The programs with a `convert` command, with the fields and the folder of `COMMANDS`. */
 const CONVERSIONS = {
+  "a face limit in the environment": {
+    args: ["convert", "cube.alchemesh", "a.stl"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
+  },
   "include reads beside the script": { args: ["convert", "inside/main.alchemesh", "a.stl"], out: /size=\[2.00,2.00,2.00\]/ },
 };
 
@@ -192,6 +213,12 @@ const STARTS = {
   "a root that does not exist": { args: ["--root", "typo"], status: 2, err: "--root 'typo' is not a folder" },
   "one good root and one blank": { args: ["--root", "inside", "--root="], status: 2, err: "--root '' is not a folder" },
   "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, status: 2, err: "--root '' is not a folder" },
+  "a face limit of zero": { args: ["--max-faces", "0"], status: 2, err: "--max-faces must be a positive integer \\(got '0'\\)" },
+  "a bare face limit": { args: ["--max-faces"], status: 2, err: "--max-faces requires a positive integer" },
+  "a size limit in words": {
+    args: ["--max-import-bytes=big"],
+    status: 2, err: "--max-import-bytes must be a positive integer \\(got 'big'\\)",
+  },
   "a trailing separator in the environment": {
     env: { ALCHEMESH_MCP_ROOT: `inside${delimiter}` },
     status: 2, err: "--root '' is not a folder",
@@ -358,6 +385,7 @@ for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
 const FOLDER = {
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
+  "cube.alchemesh": 'm = load("cube.obj")\n',
   "missing.alchemesh": 'm = load("nothing.obj")\n',
   "lost.alchemesh": 'include("nothing.alchemesh")\n',
   "inside/main.alchemesh": 'include("lib.alchemesh")\nm = cube(2)\n',

@@ -10,10 +10,9 @@ import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "n
 import { appendFile, mkdir, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
-import { createInterface } from "node:readline";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-import { evalWithFiles, unsupportedPath } from "./local-files.mjs";
+import { evalWithFiles, limitImports, positiveInteger, setting, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -331,11 +330,6 @@ function realPath(p, hops = 0) {
   }
 }
 
-// Each ALCHEMESH_* variable can also be given under the SCULTA_* name it had before the rename.
-function setting(name) {
-  return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
-}
-
 /** Options that cannot be understood stop the server before it answers anything. */
 function startOrExit(read) {
   try {
@@ -345,6 +339,24 @@ function startOrExit(read) {
     process.exit(2);
   }
 }
+
+const LIMIT_FLAGS = new Map([["--max-faces", "maxFaces"], ["--max-import-bytes", "maxBytes"]]);
+
+function parseLimits(argv) {
+  const limits = {};
+  for (let i = 0; i < argv.length; i++) {
+    const [flag, value] = argv[i].split(/=(.*)/s);
+    const limit = LIMIT_FLAGS.get(flag);
+    if (!limit) continue;
+    const raw = value ?? argv[++i];
+    if (raw === undefined) throw new Error(`${flag} requires a positive integer`);
+    limits[limit] = positiveInteger(raw);
+    if (!limits[limit]) throw new Error(`${flag} must be a positive integer (got '${raw}')`);
+  }
+  return limits;
+}
+
+const LIMITS = startOrExit(() => parseLimits(process.argv.slice(2)));
 
 // Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 // Empty = unrestricted (previous behaviour).
@@ -745,6 +757,29 @@ async function appendJournal(logPath, recSeq, tool, args, session, isError, text
   }
 }
 
+const MAX_FRAME_BYTES = 16 * 1024 * 1024;
+
+/** The lines of `stream`. A line over `limit` bytes is dropped as it arrives, and `null` takes its place. */
+async function* readLines(stream, limit) {
+  let pieces = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    for (let start = 0; start < chunk.length; ) {
+      const end = chunk.indexOf("\n", start) + 1 || chunk.length;
+      size += end - start;
+      if (size > limit) pieces = [];
+      else pieces.push(chunk.subarray(start, end));
+      if (chunk[end - 1] === 0x0a) {
+        yield size > limit ? null : Buffer.concat(pieces).toString();
+        pieces = [];
+        size = 0;
+      }
+      start = end;
+    }
+  }
+  if (size > 0) yield size > limit ? null : Buffer.concat(pieces).toString();
+}
+
 async function runServer() {
   let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
   if (ROOTS.length > 0 && !insideRoots(realPath(process.cwd()))) {
@@ -753,6 +788,7 @@ async function runServer() {
     startOrExit(() => process.chdir(ROOTS[0]));
   }
   let engine = await loadAlchemesh();
+  limitImports(engine, LIMITS);
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
   const written = engine.formats().filter((f) => f.write).flatMap((f) => f.extensions);
   const tools = buildToolsSchema(specPipe, [...written, ...Object.keys(BLENDER_WRITERS)]);
@@ -761,10 +797,14 @@ async function runServer() {
   let journalWarningShown = false;
   let prevCallFailed = false;
 
-  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
 
-  for await (const line of rl) {
+  for await (const line of readLines(process.stdin, MAX_FRAME_BYTES)) {
+    if (line === null) {
+      const message = `request exceeds ${MAX_FRAME_BYTES}-byte frame limit`;
+      send({ jsonrpc: "2.0", id: null, error: { code: -32600, message } });
+      continue;
+    }
     const trimmed = line.trim();
     if (!trimmed) continue;
 
@@ -829,6 +869,7 @@ async function runServer() {
         : await handleToolCall(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
+        limitImports(engine, LIMITS);
         session = engine.createSession();
       }
       const isRetry = prevCallFailed && !isError;
