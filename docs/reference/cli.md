@@ -1,9 +1,9 @@
-# CLI reference (alchemesh and alchemesh)
+# CLI reference
 
 Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.7`):
 
-- `alchemesh`: native Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
-- `alchemesh` (alias `alchemesh` inside the npm package): Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
+- `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
+- `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
 
 ## Subcommands
 

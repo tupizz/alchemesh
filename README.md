@@ -345,7 +345,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 | Deploy `alchemesh-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy the engine (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
 | Author in `mm`/`in` or heal & decimate existing meshes | [How to work with units and process existing meshes](docs/how-to/units-and-mesh-processing.md) |
 | Move one object in a `.glb` you already have, with a review before saving | [How to change one object in a GLB you already have](docs/how-to/edit-existing-glb.md) |
-| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`alchemesh` and `alchemesh`)](docs/reference/cli.md) |
+| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI](docs/reference/cli.md) |
 | `Alchemesh-Pipe`, `Alchemesh-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
 | MCP schemas, JS/TS/Edge API, and HTTP endpoints & limits | [Reference: MCP, JS/TS/Edge, and HTTP APIs](docs/reference/apis.md) |
 | Design rationale, 6-crate workspace, and transactional kernel | [Why Alchemesh exists](docs/explanation/why-alchemesh.md) · [Architecture](docs/explanation/architecture.md) |
