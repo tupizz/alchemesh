@@ -2761,6 +2761,15 @@ impl FitCalloutSpec {
     }
 }
 
+impl std::fmt::Display for FitCalloutSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(diameter) = self.nominal_diameter {
+            write!(f, "{diameter}=")?;
+        }
+        f.write_str(&self.designation)
+    }
+}
+
 /// Opt-in engineering blueprint annotation options.
 ///
 /// [`BlueprintOptions::default`] leaves SVG output byte-for-byte identical to the baseline
@@ -2861,30 +2870,60 @@ fn detect_bolt_circle(pts: &[(f64, f64)], bore_dia: f64) -> Option<(f64, f64, f6
     check_center(ux, uy)
 }
 
-/// The fit for the holes of diameter `dia`. A nominal diameter is for the nearest of `diameters`,
-/// all the holes of the part, when that one is within 1 %.
-fn match_fit_designation<'a>(
+/// Which of `fits` is for the holes of diameter `dia`. A nominal diameter is for the nearest of
+/// `diameters`, all the holes of the part, when that one is within 1 %.
+fn match_fit(
     dia: f64,
     is_primary_standalone: bool,
-    fits: &'a [FitCalloutSpec],
+    fits: &[FitCalloutSpec],
     diameters: &[f64],
     whole: f64,
-) -> Option<&'a str> {
-    if let Some(spec) = fits.iter().find(|f| {
+) -> Option<usize> {
+    let nominal = fits.iter().position(|f| {
         f.nominal_diameter.is_some_and(|nom| {
             let off = (nom - dia).abs();
             let nearest = diameters.iter().map(|d| (nom - d).abs()).fold(f64::INFINITY, f64::min);
             off <= 0.01 * dia && (off <= nearest || same_length(off, nearest, whole))
         })
-    }) {
-        return Some(spec.designation.as_str());
-    }
-    if is_primary_standalone {
-        if let Some(spec) = fits.iter().find(|f| f.nominal_diameter.is_none()) {
-            return Some(spec.designation.as_str());
+    });
+    let primary = || fits.iter().position(|f| f.nominal_diameter.is_none());
+    nominal.or_else(|| is_primary_standalone.then(primary).flatten())
+}
+
+/// Refuses a fit that no callout shows: the person asked for a tolerance and the drawing would not
+/// have it.
+fn check_fits_shown(
+    fits: &[FitCalloutSpec],
+    shown: &[usize],
+    diameters: &[f64],
+    whole: f64,
+    unit: crate::units::Unit,
+) -> Result<(), String> {
+    let Some((at, fit)) = fits.iter().enumerate().find(|(at, _)| !shown.contains(at)) else {
+        return Ok(());
+    };
+    let mut sizes = diameters.to_vec();
+    sizes.sort_shared_by(|a, b| b.total_cmp(a));
+    sizes.dedup_by(|a, b| same_length(*a, *b, whole));
+    let name = |d: &f64| format!("Ø{}", format_callout_number(*d, unit));
+    let taken = sizes.iter().find_map(|&d| {
+        match_fit(d, false, std::slice::from_ref(fit), diameters, whole)?;
+        Some((d, &fits[match_fit(d, false, &fits[..at], diameters, whole)?]))
+    });
+    let names = || sizes.iter().map(name).collect::<Vec<_>>().join(", ");
+    Err(match taken {
+        _ if sizes.is_empty() => format!("fit {fit} has no effect: the part has no holes"),
+        Some((d, other)) => format!("fit {fit} has no effect: {} already has {}", name(&d), other.designation),
+        None if fit.nominal_diameter.is_some() => {
+            format!("fit {fit} matches no hole. The diameters are {}", names())
         }
-    }
-    None
+        None => format!(
+            "fit {fit} is for the largest hole that has no other fit or bolt circle, and there is none. \
+             Give it a diameter, such as {}={fit}. The diameters are {}",
+            format_callout_number(sizes[0], unit),
+            names()
+        ),
+    })
 }
 
 struct BlueprintViewFrame<'a> {
@@ -2904,9 +2943,10 @@ struct BlueprintViewFrame<'a> {
 
 fn emit_view_feature_callouts(
     svg: &mut String,
-    bores: &[&crate::features::CylindricalFeature],
+    bores: &[crate::features::CylindricalFeature],
     frame: &BlueprintViewFrame<'_>,
     fits: &[FitCalloutSpec],
+    fits_shown: &mut Vec<usize>,
 ) {
     let BlueprintViewFrame {
         cam,
@@ -2996,8 +3036,10 @@ fn emit_view_feature_callouts(
         let mean_d = g.iter().map(|&idx| aligned[idx].diameter).sum::<f64>() / (g.len() as f64);
         let d_str = format_callout_number(mean_d, unit);
         let is_primary = primary_standalone_group == Some(gi);
-        let fit_suffix = match_fit_designation(mean_d, is_primary, fits, &diameters, whole)
-            .map(|f| format!(" {}", escape_svg_text(f)))
+        let fit = match_fit(mean_d, is_primary, fits, &diameters, whole);
+        fits_shown.extend(fit);
+        let fit_suffix = fit
+            .map(|at| format!(" {}", escape_svg_text(&fits[at].designation)))
             .unwrap_or_default();
 
         for &idx in g {
@@ -3136,12 +3178,14 @@ pub fn render_blueprint_svg_string_with_options(
     let inv = crate::invariants::MeshInvariants::compute(mesh);
     let bb = mesh.aabb();
     let sz = bb.size();
-    let extracted_bores = if opts.wants_callouts() {
-        let feats = crate::features::extract_features(mesh);
-        Some(feats)
+    let bores: Vec<crate::features::CylindricalFeature> = if opts.wants_callouts() {
+        let mut cylinders = crate::features::extract_features(mesh).cylinders;
+        cylinders.retain(|c| c.kind == "bore" && c.arc_deg >= 175.0);
+        cylinders
     } else {
-        None
+        Vec::new()
     };
+    let mut fits_shown = Vec::new();
 
     // Collect crisp feature edges in deterministic lexicographic order (dihedral > 22 deg or boundary)
     let face_normals: Vec<Vec3> = (0..mesh.faces.len()).map(|fi| mesh.face_normal(fi)).collect();
@@ -3297,12 +3341,7 @@ pub fn render_blueprint_svg_string_with_options(
                     dx + 5.0, dx + 5.0
                 ));
             }
-            if let Some(ref feats) = extracted_bores {
-                let bores: Vec<&crate::features::CylindricalFeature> = feats
-                    .cylinders
-                    .iter()
-                    .filter(|c| c.kind == "bore" && c.arc_deg >= 175.0)
-                    .collect();
+            if !bores.is_empty() {
                 let frame = BlueprintViewFrame {
                     cam,
                     vx: *vx,
@@ -3316,10 +3355,13 @@ pub fn render_blueprint_svg_string_with_options(
                     whole,
                     unit,
                 };
-                emit_view_feature_callouts(&mut svg, &bores, &frame, &opts.fit_callouts);
+                emit_view_feature_callouts(&mut svg, &bores, &frame, &opts.fit_callouts, &mut fits_shown);
             }
         }
     }
+
+    let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
+    check_fits_shown(&opts.fit_callouts, &fits_shown, &diameters, whole, unit)?;
 
     // ISO Engineering Title Block
     let wt_str = if inv.watertight && inv.non_manifold_edges == 0 { "WATERTIGHT (NM=0)" } else { "NON-MANIFOLD" };

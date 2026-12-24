@@ -253,6 +253,29 @@ fn a_fit_goes_to_the_hole_of_its_diameter_only() {
 }
 
 #[test]
+fn a_fit_without_a_hole_is_refused_with_the_diameters_that_exist() {
+    let plate = "units(\"mm\")
+a = box(90, 60, 10) | cut(cyl(1, 20), at=[(-30, 0, 0), (-20, 5, 0)]) | cut(cyl(2.5, 20))
+";
+    let ring = "units(\"mm\")
+a = box(90, 90, 10) | cut(cyl(3, 20), at=[(30, 0, 0), (0, 30, 0), (-30, 0, 0)])
+";
+    // The part, the fits, and what the message has to say.
+    let cases: [(&str, &[&str], &[&str]); 5] = [
+        (plate, &["--fit", "9=H7"], &["fit 9=H7", "Ø5, Ø2"]),
+        (plate, &["--fit", "5=H7", "--fit", "9=H7"], &["fit 9=H7", "Ø5, Ø2"]),
+        (plate, &["--fit", "5=H7", "--fit", "5=G6"], &["fit 5=G6", "Ø5", "H7"]),
+        (ring, &["--fit", "H7"], &["fit H7", "Ø6"]),
+        ("a = box(1, 1, 1)\n", &["--fit", "H7"], &["fit H7", "no holes"]),
+    ];
+    for (part, options, words) in cases {
+        let error = draw(part, options, "svg").expect_err("a fit that would be left out");
+
+        assert!(words.iter().all(|word| error.contains(word)), "{options:?}: {error}");
+    }
+}
+
+#[test]
 fn holes_that_are_not_on_one_circle_have_no_bolt_circle() {
     // Three holes at 25 mm from the centre and one at 25.4 mm.
     let script = "a = box({70}, {70}, {8})
