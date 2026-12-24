@@ -29,6 +29,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
 
   return (
     <section className="area chat" aria-label="Claude">
+      {state.scripted && <p className="scripted">Scripted demo, not written by Claude</p>}
       {state.log.length > 0 ? (
         <Log studio={studio} state={state} />
       ) : (
@@ -40,7 +41,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           ))}
           <button type="button" className="prompt demo" onClick={() => void studio?.play(DEMO_REQUEST, DEMO)}>
             <Play />
-            Watch a demo
+            Watch a scripted demo
           </button>
         </div>
       )}
@@ -56,13 +57,15 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
         >
           <textarea ref={field} rows={1} value={draft} placeholder="What should Claude build?" aria-label="Message to Claude" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
           <div className="controls">
-            <select aria-label="Model" value={state.model} disabled={state.busy} onChange={(event) => studio?.chooseModel(event.target.value as ModelId)}>
-              {MODELS.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            {!(state.scripted && state.busy) && (
+              <select aria-label="Model" value={state.model} disabled={state.busy} onChange={(event) => studio?.chooseModel(event.target.value as ModelId)}>
+                {MODELS.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
             {state.hasKey && (
               <button type="button" className="icon" aria-label="API key" title="API key" onClick={() => studio?.askForKey()}>
                 <Key />

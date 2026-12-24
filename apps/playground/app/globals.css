@@ -475,6 +475,12 @@ h2 {
   color: var(--active);
 }
 
+.scripted {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--active);
+}
+
 .log {
   flex: 1;
   min-height: 0;

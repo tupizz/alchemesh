@@ -41,6 +41,8 @@ export interface State {
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];
+  /** The conversation is the demo, which was written in advance. */
+  scripted: boolean;
   /** Claude is working. */
   busy: boolean;
   dollars: number;
@@ -65,6 +67,7 @@ export const INITIAL: State = {
   canUndo: false,
   canRedo: false,
   log: [],
+  scripted: false,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",
@@ -238,13 +241,15 @@ export class Studio {
   async ask(text: string): Promise<void> {
     if (this.#state.busy) return;
     const key = readKey();
-    if (!key && HAS_TRIAL && this.#state.model === TRIAL_MODEL) return this.#converse(text, connectToTrial, this.#agent);
-    if (!key) {
+    const trial = !key && HAS_TRIAL && this.#state.model === TRIAL_MODEL;
+    if (!key && !trial) {
       this.#pendingMessage = text;
       this.#set({ asksForKey: true });
       return;
     }
-    await this.#converse(text, () => connect(key), this.#agent);
+    // Claude does not know what the demo said.
+    if (this.#state.scripted) this.#set({ scripted: false, log: [] });
+    await this.#converse(text, key ? () => connect(key) : connectToTrial, this.#agent);
   }
 
   useKey(key: string, keep: boolean): void {
@@ -293,6 +298,7 @@ export class Studio {
   /** Plays the demo. It has its own conversation, so a later message starts clean. */
   async play(request: string, answers: Answer[]): Promise<void> {
     if (this.#state.busy) return;
+    this.#set({ scripted: true });
     await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), this.#newAgent());
   }
 

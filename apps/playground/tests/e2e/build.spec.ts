@@ -87,11 +87,52 @@ test("Claude looks at the scene and measures it", async ({ playground, claude })
 });
 
 test("the demo builds a scene and asks Anthropic for nothing", async ({ playground, page, claude }) => {
-  await page.getByRole("button", { name: "Watch a demo" }).click();
+  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
 
   await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
   await expect(playground.partNames).toHaveText(["base", "collar", "pad", "plate", "post", "saddle"]);
   expect(claude.received).toHaveLength(0);
+});
+
+test("the demo never passes for Claude, and is gone from the conversation when Claude answers", async ({ playground, page, claude }) => {
+  const label = page.getByText("Scripted demo, not written by Claude");
+  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
+  await expect(playground.stop).toBeVisible();
+  await expect(label).toBeInViewport();
+  await expect(page.getByLabel("Model")).toBeHidden();
+  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
+  await expect(playground.send).toBeVisible();
+  await expect(label).toBeInViewport();
+
+  claude.willAnswer(say("It holds one pair."));
+  await playground.ask("How many pairs does it hold?");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("It holds one pair.");
+  await expect(label).toBeHidden();
+  await expect(playground.conversation).not.toContainText("263 mm tall");
+});
+
+test("the camera goes with Claude only when a part leaves the view", async ({ playground, page, claude }) => {
+  const edit = (from: string, to: string) => ({ blocks: [{ tool: "edit_script", input: { old_text: from, new_text: to } }] });
+  await playground.work('units("mm")\nplate = box(30, 30, 4)\n', "plate");
+  await playground.fit("7");
+  const { x, y, height } = await playground.middle();
+
+  claude.willAnswer(edit("box(30, 30, 4)", "box(6, 6, 4)"), say("Smaller."), edit("box(6, 6, 4)", "box(6, 6, 4) | move(500, 0, 0)"), say("Moved."));
+  await playground.ask("Smaller");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("Smaller.");
+  await expect(playground.send).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.mouse.click(x + height * 0.2, y);
+  await expect(playground.properties).toBeHidden();
+
+  await playground.ask("Move it away");
+  await expect(playground.conversation).toContainText("Moved.");
+  await expect(playground.send).toBeVisible();
+  await page.waitForTimeout(500);
+  await page.mouse.click(x, y);
+  await expect(playground.properties).toContainText("6 × 6 × 4 mm");
 });
 
 test("the start of the lines stays in sight after Claude writes a long one", async ({ playground, page, claude }) => {
