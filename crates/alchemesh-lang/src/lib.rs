@@ -18,12 +18,14 @@ macro_rules! limit {
 
 mod bare_expr;
 pub mod compact;
+mod operations;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
 
 use alchemesh_core::{Observation, Scene, SceneError};
 use std::fmt;
+use std::sync::LazyLock;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
@@ -237,52 +239,12 @@ Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/
 
 /// Compact 1-line usage signature for progressive-topic ops, attached inline on errors to save an `inspect(topic=...)` turn.
 pub fn op_usage_hint(name: &str) -> Option<&'static str> {
-    match name {
-        "solidify" => Some("solidify(t, offset=-1.0, open_top=false)"),
-        "deform" => Some("deform(\"bend\"|\"twist\"|\"taper\", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform(\"curve\", path=[(x,y,z),...], axis=x|y|z) | deform(\"lattice\", corners=[8 pts]) | deform(\"noise\", amount=0.2, scale=1.0, octaves=4, seed=0)"),
-        "bezier" => Some("bezier([(x,y,z),...], segs=24)"),
-        "nurbs" | "bspline" => Some("nurbs([(x,y,z),...], degree=3, segs=32, weights=)"),
-        "sweep" => Some("sweep(profile2d, path3d, scale_end=1.0, scales=, cap=\"flat\"|\"round\"|\"round_tip\", twist=0.0, closed=false, up=)"),
-        "unwrap" | "uv" => Some("unwrap(angle=45, margin=0.01)"),
-        "tangents" => Some("tangents(mode=\"mikk\"|\"radial\", origin=(x,y,z), axis=z)"),
-        "decal_anchor" | "anchor" => Some("decal_anchor(name, size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=)"),
-        "vcolor" | "bake_color" => Some("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)"),
-        "decimate" | "lod" => Some("decimate(ratio=0.5, faces=)"),
-        "remesh" => Some("remesh(voxel_size=0.0)"),
-        "repair" => Some("repair(weld_tol=0.0, fill_holes=true, fix_winding=true)"),
-        "smooth_add" | "sadd" => Some("smooth_add(other, r, voxel_size=0.0, at=)"),
-        "smooth_cut" | "scut" => Some("smooth_cut(other, r, voxel_size=0.0, at=)"),
-        "smooth_intersect" | "sintersect" => Some("smooth_intersect(other, r, voxel_size=0.0, at=)"),
-        "rect2d" => Some("rect2d(w, h, at=(0,0), r=0, segs=8)"),
-        "circle2d" => Some("circle2d(r, at=(0,0), segs=32)"),
-        "ellipse2d" => Some("ellipse2d(rx, ry, at=(0,0), segs=32)"),
-        "slot2d" => Some("slot2d(length, width, at=(0,0), segs=16)"),
-        "regpoly2d" => Some("regpoly2d(n, r, at=(0,0), rot=0)"),
-        "fillet2d" => Some("fillet2d(r, segs=6)"),
-        "chamfer2d" => Some("chamfer2d(d)"),
-        "offset2d" => Some("offset2d(d, join=\"miter\"|\"round\", segs=6)"),
-        "union2d" | "cut2d" | "intersect2d" => Some("cut2d(other_2d_profile)"),
-        "swing_clear" => Some("swing_clear(moving, obstacle, origin=(0,0,0), axis=z, deg=90, steps=24, tol=0)"),
-        "slide_clear" => Some("slide_clear(moving, obstacle, dir=x, dist=1.0, steps=24, tol=0)"),
-        "grounded" => Some("grounded(part, z=0, tol=1e-4)"),
-        "connected" => Some("connected([part], tol=1e-4)"),
-        "bisect" => Some("bisect(normal=(0,0,1), offset=0.0, clear_inner=false)"),
-        "load_scene" => Some("load_scene(\"path.glb\", yup=, frames=)"),
-        "load_solid" => Some("load_solid(\"path.glb\", yup=)"),
-        "load" | "import" => Some("load(\"path.glb|obj|stl\", yup=, union=false)"),
-        "intent" => Some("intent(\"seated\"|\"reveal\"|\"display\"|\"sheet\")"),
-        "noise" => Some("noise(x, y=0, z=0, seed=0)"),
-        "scatter" => Some("scatter(part, count, seed=0, faces=)"),
-        "group" => Some("group(\"parent/child\") or group(\"parent/child\", [\"a\", \"b\"])"),
-        "inst" | "instance" => Some("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"),
-        _ => None,
-    }
+    operations::find(name).filter(|op| op.hints_usage)?.usage
 }
 
-/// Progressive on-demand domain specs (loaded only when requested).
-pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
-    match topic.trim().to_lowercase().as_str() {
-        "deform" => Ok(
+/// The hand-written text of each topic. The table of operations adds what a text does not show.
+const TOPICS: [(&str, &str); 7] = [
+        ("deform",
             "Alchemesh-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
              - `solidify(t, offset=-1.0, open_top=false)` — true vertex-normal offset shell (safe on concave/curved shapes)\n\
              - `deform(\"bend\"|\"twist\"|\"taper\", axis=x|y|z, angle=45, factor=0.5, subdivs=0)` — auto-subdivides & deforms\n\
@@ -291,7 +253,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `deform(\"noise\", amount=0.2, scale=1.0, octaves=4, seed=0)` — deterministic fBM normal displacement (accepts `amp=` alias); pair with `noise(x, y=0, z=0, seed=0)` in expressions and `scatter(part, count, seed=0, faces=)` for terrain/rock scatter\n\
              - `smooth_add(other, r, voxel_size=0)` (`sadd`), `smooth_cut(other, r, voxel_size=0)` (`scut`), `smooth_intersect(other, r, voxel_size=0)` (`sintersect`) — C¹ polynomial SDF smooth-filleted booleans (guaranteed WT=ok NM=0 B=0; preserves materials)"
         ),
-        "curves" => Ok(
+        ("curves",
             "Alchemesh-Pipe // 2D Sketching, 2D Booleans & Curves:\n\
              - 2D primitives (return CCW loop): `rect2d(w, h, at=(0,0), r=0, segs=8)`, `circle2d(r, at=(0,0), segs=32)`, `ellipse2d(rx, ry, at=(0,0), segs=32)`, `slot2d(length, width, at=(0,0), segs=16)`, `regpoly2d(n, r, at=(0,0), rot=0)`\n\
              - 2D ops (pipeable or functional): `fillet2d(r, segs=6)`, `chamfer2d(d)`, `offset2d(d, join=\"miter\"|\"round\", segs=6)`, `union2d(b)`, `cut2d(b)`, `intersect2d(b)` — e.g. `rect2d(60, 40) | fillet2d(6) | cut2d(slot2d(20, 8)) | extrude2d(0, 5)`\n\
@@ -300,7 +262,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `extrude2d(profile_or_region, z0, z1, holes=[[(x,y),...], ...])` -> watertight extrusion with automatic multi-loop hole/island nesting\n\
              - `sweep(profile2d, path3d, scale_end=1.0, scales=, cap=\"flat\"|\"round\"|\"round_tip\", twist=0.0, closed=false, up=)` -> tapered/twisted 3D rail sweep (`scale_end=0` or PCHIP `scales=[...]` forms watertight apex; `up=(0,0,1)` keeps upright)"
         ),
-        "uv" | "normals" => Ok(
+        ("uv",
             "Alchemesh-Pipe // Smooth Normals, Tangents & LSCM UVs:\n\
              - `smooth(angle=35, weighted=true)` / `flat()` — auto-smooth & area/angle-weighted normals in GLB\n\
              - Bare `smooth(50)` or bare `flat()` (no part) changes the default for every part that never calls `smooth()`/`flat()`\n\
@@ -309,7 +271,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `vcolor(color=, low=, high=, ramp=[(pos, color), ...], axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake per-corner vertex colors (model-unit height ramps, gradients, directional/toon ramps, base/underside AO) exported as glTF 2.0 `COLOR_0`\n\
              - `decimate(ratio=0.5, faces=)` — Link-Condition QEM LOD reduction keeping WT=ok NM=0"
         ),
-        "remesh" => Ok(
+        ("remesh",
             "Alchemesh-Pipe // Remesh, Repair, Bisect & Import:\n\
              - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — topology-preserving mesh healing (welds vertices, removes degenerate/duplicate faces, splits boundary T-junctions, prunes non-manifold fins, fixes winding, caps holes while keeping original sharp CAD edges)\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
@@ -317,9 +279,9 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `load(\"path.glb|obj|stl\", union=false)` — import external 3D asset (pass `union=true` to union multi-shell imports into one solid)\n\
              - `features(part)` — compile & cache compact CAD facts (planes, bores/bosses, symmetry, wall thickness)"
         ),
-        "scene" => Ok(
+        ("scene",
             "Alchemesh-Pipe // Multi-Object Scene Graph, Contracts & Instancing:\n\
-             - `assert <expr> [, \"msg\"]` — declarative spatial & kinematic contract (supports `== != < <= > >=`; fails with invariant violation + rollback): `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x/y/z(part)`.\n\
+             - `assert <expr> [, \"msg\"]` — declarative spatial & kinematic contract (supports `== != < <= > >=`; fails with invariant violation + rollback): `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x(part)`, `size_y(part)`, `size_z(part)`.\n\
              - `part = expr | group(\"pavilion/drum\")` or `group(\"pavilion/drum\", [\"a\", \"b\"])` — build nested glTF parents. Both forms accept pivot=\"origin\" (default), \"base\", \"center\" or (x,y,z) in world units. Bounds include all descendants.\n\
              - `inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=..., group=\"pavilion/grille\", name=\"bar\")` — spawn lightweight instances sharing 1 `Arc<PolyMesh>` prototype (O(1) RAM, 1-line observe summary, shared glTF mesh).\n\
              - `part | decal_anchor(\"label\", size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=\"foil_sticker\")` — attach an OBB decal projection frame (auto-transforms with part & exports in glTF `extras` / `asset.extras.sculta_decals`).\n\
@@ -330,7 +292,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `part | intent(\"seated\"|\"reveal\"|\"display\"|\"sheet\")` — declare intentional assembly contacts/reveals/thin backdrops so `lint` logs matching findings as `Info` while keeping `clean: true`.\n\
              - Prefix temporary/helper meshes with `_` (e.g. `_bar = ...`) so they stay local and do not appear in `scene.parts` or `scene: true` exports; remove an existing named part or instance set with `del(\"name\")`."
         ),
-        "stdlib" | "lib" | "library" | "hardware" | "macros" | "idioms" => Ok(
+        ("stdlib",
             "Alchemesh-Pipe // Lazy Industrial-Design Standard Library (copy-paste `def` macros; all strict-watertight):\n\
              # 1. Counterbored fastener cutter (extends +/-eps to avoid coplanar caps):\n\
              def cbore_hole(r_thru, r_head, depth_head, h_total, eps=0.5) = cyl(r_thru, h_total + 2*eps, z0=-eps) | add(cyl(r_head, depth_head + 2*eps, z0=h_total - depth_head))\n\
@@ -349,7 +311,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              # 8. O-ring face/radial gland groove cutter (`z0=h - depth` with `depth + eps` for face gland):\n\
              def oring_groove(r_id, width, depth, z0=0) = pipe(r_id + width, r_id, depth, z0=z0)"
         ),
-        "limits" => Ok(concat!(
+        ("limits", concat!(
             "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
              - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
              - Faces per part / prototype: 200,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
@@ -360,8 +322,23 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - Segment ranges: `bevel` segs 1..8 (1..32 on vertical and rim edges); `revolve`/`pipe` segs 3..128; `loft` segs 8..128; `torus` segs 3..96, rings 3..48; `sphere` rings 3..48\n\
              - Imports (`load`/`load_scene`): 32 MB file size, 200,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
         )),
-        other => Err(format!("unknown spec topic '{other}' (valid: deform, curves, uv, remesh, scene, stdlib, limits)")),
-    }
+];
+
+/// Progressive on-demand domain specs (loaded only when requested).
+pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
+    static TEXTS: LazyLock<Vec<(&str, String)>> = LazyLock::new(|| {
+        TOPICS.iter().map(|(name, text)| (*name, operations::complete_topic(name, text))).collect()
+    });
+    let topic = topic.trim().to_lowercase();
+    let name = match topic.as_str() {
+        "normals" => "uv",
+        "lib" | "library" | "hardware" | "macros" | "idioms" => "stdlib",
+        name => name,
+    };
+    TEXTS.iter().find(|(known, _)| *known == name).map(|(_, text)| text.as_str()).ok_or_else(|| {
+        let valid = TOPICS.map(|(known, _)| known).join(", ");
+        format!("unknown spec topic '{topic}' (valid: {valid})")
+    })
 }
 
 /// Concise reference and EBNF for Alchemesh-DSL (compact positional notation).

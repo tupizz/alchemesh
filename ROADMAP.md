@@ -27,7 +27,7 @@ Each step leaves the program working.
 
 1. **A trustworthy CI.** Fix the tests that went stale, and test every crate.
 2. **One table of file formats.** Adding a format becomes one new file and one line. Output stays byte for byte the same. The core has the table, and the command line, MCP, HTTP and npm interfaces come next.
-3. **One table of language operations.** Names, arguments, suggestions and the GBNF grammar come from it.
+3. **One table of language operations.** Names, arguments, suggestions, topics and the [reference page](docs/reference/operations.md) come from it, and a test compares the GBNF grammar with it. The functions still live in two large matches, which come next.
 4. **One path for every interface.** CLI, MCP, HTTP and WebAssembly call the same evaluate and export code.
 5. **Smaller modules inside the core.** File input and output leave the scene module.
 

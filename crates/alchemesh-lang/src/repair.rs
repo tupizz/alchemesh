@@ -30,7 +30,7 @@ pub(crate) fn synonym(name: &str) -> Option<Synonym> {
         "donut" | "doughnut" => Rename("torus"),
         "difference" | "subtract" | "minus" => Rename("cut"),
         "intersection" => Rename("intersect"),
-        "fuse" | "join" | "merge" | "combine" => Rename("add"),
+        "fuse" | "join" | "combine" => Rename("add"),
         "translated" | "moved" => Rename("move"),
         "rotated" => Rename("rot"),
         "scaled" => Rename("scale"),
@@ -46,7 +46,6 @@ pub(crate) fn synonym(name: &str) -> Option<Synonym> {
         }
         "linear_extrude" | "polygon" | "polyline" => Hint("use extrude2d([(x,y),...], z0, z1)"),
         "rotate_extrude" => Hint("use revolve([(r,z),...])"),
-        "hull" => Hint("no hull op; use loft([(z,[(x,y),...]),...]) or revolve(...)"),
         "minkowski" => Hint("no minkowski op; use bevel(edges, w, segs=3) or shell(t)"),
         "workplane" => Hint("no workplanes: name = box(...) | cut(...)"),
         _ => return None,
@@ -600,6 +599,9 @@ fn find_call(line: &str, name: &str) -> Option<(usize, usize, usize)> {
 }
 
 fn rename_calls(line: &str, from: &str, to: &str) -> Option<String> {
+    if from == to {
+        return None;
+    }
     let mut out = line.to_string();
     let mut changed = false;
     while let Some((start, _, _)) = find_call(&out, from) {
@@ -890,5 +892,12 @@ mod tests {
             2
         );
         assert_eq!(split_binary_plus_minus("-2 * x").len(), 1);
+    }
+
+    #[test]
+    fn a_name_is_not_replaced_with_itself() {
+        // The table can offer a name that no code runs, while somebody is adding an operation.
+        let error = "line 1: | box(): unknown pipeline op 'box' (did you mean 'box'?)";
+        assert!(unknown_name("p = a | box()", error).is_none());
     }
 }

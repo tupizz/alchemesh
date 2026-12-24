@@ -76,7 +76,7 @@ Two subjects get a table:
 | Subject | State |
 | --- | --- |
 | File formats | [`formats/table.rs`](../../crates/alchemesh-core/src/formats/table.rs), used by the core and by every interface. [`formats/off.rs`](../../crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
-| Language operations | After formats. |
+| Language operations | [`operations.rs`](../../crates/alchemesh-lang/src/operations.rs) has one row of data per operation: names, arguments, usage line and topic. The functions are still in the matches of `pipeline.rs`, and a test fails when a match and the table disagree. |
 
 **Where it stops.**
 A trait with one implementation is a cost with no return.

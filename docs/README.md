@@ -47,6 +47,7 @@ flowchart LR
 | Move one object in a GLB you already have, with a review before saving | [How to change one object in a GLB you already have](how-to/edit-existing-glb.md) |
 | Look up CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (alchemesh and alchemesh)](reference/cli.md) |
 | Look up `Alchemesh-Pipe`, `Alchemesh-DSL`, spec topics, and formats | [Reference: Language, units, and formats](reference/language-and-formats.md) |
+| Look up one operation, with every name and keyword it accepts | [Reference: Operations](reference/operations.md) |
 | Look up MCP tool schemas, JS/TS/Edge API, and HTTP endpoints | [Reference: MCP, JS/TS, and HTTP APIs](reference/apis.md) |
 | Understand why Alchemesh uses polyhedral invariants and strict budgets | [Explanation: Why Alchemesh exists](explanation/why-alchemesh.md) |
 | Understand the workspace and transactional kernel | [Explanation: Architecture](explanation/architecture.md) |
