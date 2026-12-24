@@ -6,6 +6,7 @@ import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
 import { Cross, Key, Part, Play, Send, Stop } from "./icons.tsx";
 import { Log } from "./Log.tsx";
+import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State, Studio } from "./studio.ts";
 
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
@@ -56,6 +57,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               Watch a scripted demo
             </button>
           )}
+          <PrivacyLink />
         </div>
       )}
       <form

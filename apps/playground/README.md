@@ -80,6 +80,9 @@ Without either, the page has no "Invite".
 
 `next start` cannot open a WebSocket. `scripts/serve.mjs` can, and `npm start` uses it.
 
+[app/privacy/page.tsx](app/privacy/page.tsx) tells visitors what goes where.
+A change to what the server keeps, or to who gets a message, has to change that page too.
+
 ## Test it
 
 ```bash

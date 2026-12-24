@@ -1,0 +1,74 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { LIMITS } from "../../src/room/protocol.ts";
+
+export const metadata: Metadata = { title: "Privacy - Alchemesh" };
+
+/** tests/unit/privacy.test.ts and tests/e2e/privacy.spec.ts check what this says about the page and its server. */
+export default function Privacy() {
+  return (
+    <main className="privacy">
+      <article>
+        <h1>Privacy</h1>
+        <p>
+          This is about alchemesh.dev. A copy that someone else runs may work differently.
+        </p>
+        <p>
+          There are no accounts, cookies, ads or analytics. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
+        </p>
+
+        <h2>What you ask a model</h2>
+        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect.</p>
+        <ul>
+          <li>
+            <b>Free messages</b> go through the server of this site to the AI Gateway of Vercel. The gateway gives them to a company that runs Claude: Anthropic, Amazon or Google. The server does not store or log what you wrote. Vercel says that its gateway{" "}
+            <Out to="https://vercel.com/docs/ai-gateway/security-and-compliance/zdr">does not keep it either</Out>.
+          </li>
+          <li>
+            <b>OpenRouter</b> gets your messages straight from your browser, and gives them to a company that runs the model you chose. It says that it does not store them unless you turn that on,{" "}
+            <Out to="https://openrouter.ai/docs/guides/privacy/data-collection">with a few exceptions</Out>. Each of those companies has <Out to="https://openrouter.ai/docs/guides/privacy/provider-logging">its own rules</Out>.
+          </li>
+          <li>
+            <b>With your own Anthropic key</b>, messages go straight from your browser to Anthropic. It says that it deletes them within 30 days,{" "}
+            <Out to="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">with some exceptions</Out>, and that by default it{" "}
+            <Out to="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">does not train its models on them</Out>.
+          </li>
+        </ul>
+
+        <h2>Your key</h2>
+        <p>
+          A key lives in the memory of the page, and is gone when you close or reload it. If you tick “Keep in this browser”, an Anthropic key stays in this browser until you disconnect. Keys never go to the server of this site.
+        </p>
+
+        <h2>Shared scenes</h2>
+        <p>
+          Whoever has the link can see the scene, and the link to edit also lets them change it. People in the scene see your name there, your pointer and cursor, the part you selected and where you look from. They do not see your conversation with the model.
+        </p>
+        <p>
+          The server keeps the script and its changes, which can include text that you deleted, until {LIMITS.daysUnused} days after someone last used the scene. There is no button to delete it sooner. Names and pointers are passed on and not stored. A name that you choose stays in your browser for next time.
+        </p>
+        <p>“Copy link” is something else: the whole scene is inside the link, and the server keeps nothing.</p>
+
+        <h2>What is counted</h2>
+        <p>
+          Free messages and new shared scenes have limits, so the server counts them for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
+        </p>
+        <p>The counters and the shared scenes are in a database at Upstash.</p>
+
+        <h2>The site</h2>
+        <p>
+          Vercel hosts it and <Out to="https://vercel.com/docs/logs/runtime">logs requests to the server</Out>, with things like the time, the path and your browser. The code of a shared scene is never part of a path.
+        </p>
+        <p>
+          You can read <Out to="https://github.com/tupizz/alchemesh/tree/main/apps/playground">the code of all this</Out>. Questions go to the <Out to="https://github.com/tupizz/alchemesh/issues">issues on GitHub</Out>, which are public.
+        </p>
+      </article>
+    </main>
+  );
+}
+
+const Out = ({ to, children }: { to: string; children: ReactNode }) => (
+  <a href={to} target="_blank" rel="noreferrer">
+    {children}
+  </a>
+);

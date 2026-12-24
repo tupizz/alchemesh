@@ -57,6 +57,7 @@ Written before the code. Each line names the test that covers it.
 | Rooms fill the store, or people who never stop use up its commands | Limits for each person and for everyone, 30 days without use, and servers that speak less after a while | `unit/rooms`, `unit/room-store` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
+| The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |
 
 The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.

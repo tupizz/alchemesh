@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { copy } from "./clipboard.ts";
 import { Check, Invite, Link } from "./icons.tsx";
+import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State, Studio } from "./studio.ts";
 import type { RoomState, Somebody } from "./together.ts";
 
@@ -61,6 +62,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
               <button type="button" className="quiet" popoverTarget="invite" onClick={() => studio.leaveRoom()}>
                 Leave
               </button>
+              <PrivacyLink />
             </div>
           </>
         )}
