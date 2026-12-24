@@ -20,6 +20,17 @@ A quick look at what works today, what's up next, and where to jump in. See [`CO
 
 *Cross-Engine Retopology:* Curvature-aligned & loop-simple quad retopology lives in [`Hullyeah`](https://github.com/wrong-nebula/hullyeah) (`quadrify(retopo=true, all_quads=true)`), fed by Alchemesh's `.glb` analytic-surface & quad-pair `extras` handshake — see [`contribute/retopo.md`](contribute/retopo.md).
 
+## Restructuring
+
+Alchemesh is being moved, in small pull requests, to the shape described in [Engineering principles](docs/explanation/engineering-principles.md).
+Each step leaves the program working.
+
+1. **A trustworthy CI.** Fix the tests that went stale, and test every crate.
+2. **One table of file formats.** Adding a format becomes one new file and one line. Output stays byte for byte the same.
+3. **One table of language operations.** Names, arguments, suggestions and the GBNF grammar come from it.
+4. **One path for every interface.** CLI, MCP, HTTP and WebAssembly call the same evaluate and export code.
+5. **Smaller modules inside the core.** File input and output leave the scene module.
+
 ## Separate Companion Apps (Out of Core Scope)
 
 To keep Alchemesh's modeling kernel fast and tiny, these are planned as separate companion apps/addons that consume Alchemesh's `.glb` output rather than living in core:

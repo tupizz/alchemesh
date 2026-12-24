@@ -49,7 +49,9 @@ flowchart LR
 | Look up `Alchemesh-Pipe`, `Alchemesh-DSL`, spec topics, and formats | [Reference: Language, units, and formats](reference/language-and-formats.md) |
 | Look up MCP tool schemas, JS/TS/Edge API, and HTTP endpoints | [Reference: MCP, JS/TS, and HTTP APIs](reference/apis.md) |
 | Understand why Alchemesh uses polyhedral invariants and strict budgets | [Explanation: Why Alchemesh exists](explanation/why-alchemesh.md) |
-| Understand the 6-crate workspace and transactional kernel | [Explanation: Architecture](explanation/architecture.md) |
+| Understand the workspace and transactional kernel | [Explanation: Architecture](explanation/architecture.md) |
+| Decide where a change belongs before you write it | [Explanation: Engineering principles](explanation/engineering-principles.md) |
+| Write a test that a reviewer will accept | [How to write tests](how-to/write-tests.md) |
 
 ## Agent entry points
 
