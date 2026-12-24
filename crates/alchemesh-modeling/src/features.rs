@@ -4,15 +4,18 @@
 //! `.glb`, `.obj`, and `.stl` meshes) so AI agents can query mounting planes, cylindrical
 //! bores/bosses, symmetry, and wall thickness without blind coordinate guesswork.
 
-use alchemesh_geometry::fasthash::{map_with_capacity, FastMap, FastSet};
+use alchemesh_geometry::fasthash::{map_with_capacity, FastMap};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::analytic::AnalyticSurface;
+use alchemesh_geometry::bvh4::Bvh4;
 use alchemesh_geometry::cylinders::{cylinder_axial_span, group_cylinder_faces};
 use alchemesh_geometry::invariants::length_text;
 use alchemesh_geometry::math::{Aabb, Vec3};
 use alchemesh_geometry::mesh::PolyMesh;
+use alchemesh_geometry::spatial::closest_pt_on_tri;
 use alchemesh_geometry::units::Unit;
 use serde::{Deserialize, Serialize};
+use std::cell::LazyCell;
 use std::collections::VecDeque;
 
 /// A merged coplanar face region (e.g. a flat mounting face, plate top/bottom, or flange wall).
@@ -357,7 +360,8 @@ fn fit_circle_2d(pts: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
 }
 
 fn build_face_adjacency(mesh: &PolyMesh, face_valid: &[bool]) -> Vec<Vec<usize>> {
-    let mut edge_faces: FastMap<(usize, usize), Vec<usize>> = FastMap::default();
+    // Every edge of every face, sorted so the faces that share an edge are next to each other.
+    let mut edge_faces: Vec<(u64, u32)> = Vec::with_capacity(mesh.faces.len() * 4);
     for (fi, f) in mesh.faces.iter().enumerate() {
         if !face_valid[fi] {
             continue;
@@ -369,16 +373,15 @@ fn build_face_adjacency(mesh: &PolyMesh, face_valid: &[bool]) -> Vec<Vec<usize>>
             if u == v {
                 continue;
             }
-            let key = if u < v { (u, v) } else { (v, u) };
-            edge_faces.entry(key).or_default().push(fi);
+            edge_faces.push(((u.min(v) as u64) << 32 | u.max(v) as u64, fi as u32));
         }
     }
     let mut face_adj: Vec<Vec<usize>> = vec![Vec::new(); mesh.faces.len()];
-    for faces in edge_faces.values() {
-        for i in 0..faces.len() {
-            for j in (i + 1)..faces.len() {
-                let a = faces[i];
-                let b = faces[j];
+    edge_faces.sort_unstable();
+    for faces in edge_faces.chunk_by(|a, b| a.0 == b.0) {
+        for (i, &(_, a)) in faces.iter().enumerate() {
+            for &(_, b) in &faces[i + 1..] {
+                let (a, b) = (a as usize, b as usize);
                 if a != b {
                     face_adj[a].push(b);
                     face_adj[b].push(a);
@@ -608,6 +611,10 @@ fn detect_cylinders(
     let mut cylinders =
         detect_analytic_cylinders(mesh, patch_of_face, face_valid, face_c, diag, &mut claimed);
 
+    // The seed patch of the last cluster each patch, and each vertex, was found in.
+    let mut cluster_of = vec![usize::MAX; np];
+    let mut gathered_for = vec![usize::MAX; mesh.verts.len()];
+
     for p0 in 0..np {
         if claimed[p0] {
             continue;
@@ -633,16 +640,15 @@ fn detect_cylinders(
 
         // Grow connected patch cluster whose normals stay perpendicular to `init_axis`
         // and transition smoothly across shared edges.
-        let mut cluster_set: FastSet<usize> = FastSet::default();
         let mut cluster: Vec<usize> = Vec::new();
         let mut queue = VecDeque::new();
-        cluster_set.insert(p0);
+        cluster_of[p0] = p0;
         queue.push_back(p0);
 
         while let Some(cur) = queue.pop_front() {
             cluster.push(cur);
             for &nb in &patch_adj[cur] {
-                if claimed[nb] || cluster_set.contains(&nb) {
+                if claimed[nb] || cluster_of[nb] == p0 {
                     continue;
                 }
                 if patches[nb].normal.dot(init_axis).abs() > 0.05 {
@@ -650,7 +656,7 @@ fn detect_cylinders(
                 }
                 let dot = patches[cur].normal.dot(patches[nb].normal);
                 if dot >= min_cos {
-                    cluster_set.insert(nb);
+                    cluster_of[nb] = p0;
                     queue.push_back(nb);
                 }
             }
@@ -664,7 +670,7 @@ fn detect_cylinders(
         let mut axis_acc = Vec3::ZERO;
         for &a in &cluster {
             for &b in &patch_adj[a] {
-                if b > a && cluster_set.contains(&b) {
+                if b > a && cluster_of[b] == p0 {
                     let cross = patches[a].normal.cross(patches[b].normal);
                     if cross.len_sq() > 1e-10 {
                         let aligned = if cross.dot(init_axis) < 0.0 {
@@ -699,11 +705,16 @@ fn detect_cylinders(
         for &pid in &cluster {
             face_count += patches[pid].faces.len();
             for &fi in &patches[pid].faces {
-                vert_ids.extend_from_slice(&mesh.faces[fi].verts);
+                for &vi in &mesh.faces[fi].verts {
+                    if gathered_for[vi] != p0 {
+                        gathered_for[vi] = p0;
+                        vert_ids.push(vi);
+                    }
+                }
             }
         }
+        // The sums of the circle fit depend on the order.
         vert_ids.sort_unstable();
-        vert_ids.dedup();
         if vert_ids.len() < 6 {
             continue;
         }
@@ -800,7 +811,7 @@ fn detect_cylinders(
         for &pid in &cluster {
             let mut has_tilted = false;
             for &nb in &patch_adj[pid] {
-                if cluster_set.contains(&nb) {
+                if cluster_of[nb] == p0 {
                     continue;
                 }
                 let n_ax = patches[nb].normal.dot(axis);
@@ -921,7 +932,7 @@ fn face_surface_point(mesh: &PolyMesh, fi: usize, centroid: Vec3, tolerance: f64
         if !area_sq.is_finite() || area_sq <= 0.0 {
             continue;
         }
-        let closest = alchemesh_geometry::spatial::closest_pt_on_tri(centroid, a, b, c);
+        let closest = closest_pt_on_tri(centroid, a, b, c);
         if (centroid - closest).len_sq() <= tolerance * tolerance {
             return centroid;
         }
@@ -965,50 +976,39 @@ fn detect_symmetry(
         }
     }
 
-    let mut tris_cache: Option<Vec<([Vec3; 3], Aabb)>> = None;
-    let point_on_surface = |p: Vec3, cache: &mut Option<Vec<([Vec3; 3], Aabb)>>| -> bool {
-        let tris = cache.get_or_insert_with(|| {
-            let mut out = Vec::with_capacity(mesh.faces.len() * 2);
-            for (fi, &ok) in face_valid.iter().enumerate() {
-                if !ok {
-                    continue;
-                }
-                for [a, b, c] in mesh.triangulate_face(fi) {
-                    let va = mesh.verts[a];
-                    let vb = mesh.verts[b];
-                    let vc = mesh.verts[c];
-                    out.push((
-                        [va, vb, vc],
-                        Aabb {
-                            min: va.min(vb).min(vc),
-                            max: va.max(vb).max(vc),
-                        },
-                    ));
-                }
-            }
-            out
+    // Built on first use: most asymmetric parts are settled by their vertices alone.
+    let surface = LazyCell::new(|| {
+        let tris: Vec<[Vec3; 3]> = (0..mesh.faces.len())
+            .filter(|&fi| face_valid[fi])
+            .flat_map(|fi| mesh.triangulate_face(fi))
+            .map(|tri| tri.map(|vi| mesh.verts[vi]))
+            .collect();
+        let bvh = Bvh4::build(
+            tris.len(),
+            |i| Aabb {
+                min: tris[i][0].min(tris[i][1]).min(tris[i][2]),
+                max: tris[i][0].max(tris[i][1]).max(tris[i][2]),
+            },
+            |i| tris[i][0] + tris[i][1] + tris[i][2],
+        );
+        (tris, bvh)
+    });
+    let point_on_surface = |p: Vec3| -> bool {
+        let (tris, bvh) = &*surface;
+        let mut near = false;
+        bvh.for_each_aabb_overlap(&Aabb { min: p, max: p }, tol, |leaf| {
+            near = near
+                || leaf.iter().any(|&i| {
+                    let [a, b, c] = tris[i as usize];
+                    (p - closest_pt_on_tri(p, a, b, c)).len_sq() <= tol2
+                });
         });
-        for &(tri, ref tbb) in tris.iter() {
-            if p.x < tbb.min.x - tol
-                || p.x > tbb.max.x + tol
-                || p.y < tbb.min.y - tol
-                || p.y > tbb.max.y + tol
-                || p.z < tbb.min.z - tol
-                || p.z > tbb.max.z + tol
-            {
-                continue;
-            }
-            let q = alchemesh_geometry::spatial::closest_pt_on_tri(p, tri[0], tri[1], tri[2]);
-            if (p - q).len_sq() <= tol2 {
-                return true;
-            }
-        }
-        false
+        near
     };
 
     let v_stride = (mesh.verts.len() / 2048).max(1);
     let f_stride = (mesh.faces.len() / 1024).max(1);
-    let mut check_axis = |axis: usize| -> bool {
+    let check_axis = |axis: usize| -> bool {
         let mirror = |v: Vec3| -> Vec3 {
             match axis {
                 0 => Vec3::new(2.0 * center.x - v.x, v.y, v.z),
@@ -1044,7 +1044,7 @@ fn detect_symmetry(
                     }
                 }
             }
-            if !found && !point_on_surface(mirrored, &mut tris_cache) {
+            if !found && !point_on_surface(mirrored) {
                 misses += 1;
                 if misses > max_misses {
                     return false;
@@ -1069,7 +1069,7 @@ fn detect_symmetry(
                 continue;
             }
             f_checked += 1;
-            if !point_on_surface(mirror(c), &mut tris_cache) {
+            if !point_on_surface(mirror(c)) {
                 f_misses += 1;
                 if f_misses > max_f_misses {
                     return false;
