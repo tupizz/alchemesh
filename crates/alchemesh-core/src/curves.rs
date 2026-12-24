@@ -389,6 +389,41 @@ pub(crate) fn triangulate_polygon_with_holes_2d(
     ear_clip_2d(&stitched_pts, &stitched_idx)
 }
 
+/// Triangles of a flat polygon in space with holes, on the side of its outline. The loops are indices
+/// of `points`, and a hole can go around in any direction.
+pub(crate) fn triangulate_face_with_holes(
+    points: &[Vec3],
+    outline: &[usize],
+    holes: &[Vec<usize>],
+) -> Result<Vec<[usize; 3]>, String> {
+    let corner = |i: usize| points.get(i).copied().ok_or("a face vertex index is out of bounds");
+    let corners = outline.iter().map(|&i| corner(i)).collect::<Result<Vec<_>, _>>()?;
+    // The sum of the cross products is twice the area, along the normal of the outline.
+    let origin = corners.first().copied().ok_or("a polygon has no outline")?;
+    let mut normal = Vec3::ZERO;
+    for (i, &a) in corners.iter().enumerate() {
+        normal += (a - origin).cross(corners[(i + 1) % corners.len()] - origin);
+    }
+    let along = corners.iter().map(|&c| c - origin).find(|d| d.len_sq() > 0.0).unwrap_or(Vec3::X);
+    let v = normal.cross(along).normalized();
+    let u = v.cross(normal).normalized();
+    let flat = |ring: &[usize]| -> Result<HoleLoop2d, String> {
+        let place = |&i: &usize| Ok(((corner(i)? - origin).dot(u), (corner(i)? - origin).dot(v)));
+        Ok((ring.iter().map(place).collect::<Result<_, String>>()?, ring.to_vec()))
+    };
+    let (outer, outer_idx) = flat(outline)?;
+    let mut inner = holes.iter().filter(|hole| hole.len() >= 3).map(|hole| flat(hole)).collect::<Result<Vec<_>, _>>()?;
+    for (hole, idx) in &mut inner {
+        if poly_area_2d(hole) > 0.0 {
+            hole.reverse();
+            idx.reverse();
+        }
+    }
+    let rings: Vec<_> = inner.iter().map(|(hole, _)| hole.clone()).collect();
+    check_holes_disjoint(&outer, &rings)?;
+    Ok(triangulate_polygon_with_holes_2d(&outer, &outer_idx, &inner))
+}
+
 fn seg_dist2_2d(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
@@ -440,13 +475,13 @@ fn check_holes_disjoint(outer: &[(f64, f64)], holes: &[Vec<(f64, f64)>]) -> Resu
     for (i, h) in holes.iter().enumerate() {
         if loops_touch_2d(outer, h, eps2) || !pt_in_poly_2d(h[0], outer) {
             return Err(format!(
-                "extrude2d hole {i} must lie strictly inside the outline (it touches or crosses it, or lies outside)"
+                "hole {i} must lie strictly inside the outline (it touches or crosses it, or lies outside)"
             ));
         }
         for (j, g) in holes.iter().enumerate().take(i) {
             if loops_touch_2d(g, h, eps2) || pt_in_poly_2d(h[0], g) || pt_in_poly_2d(g[0], h) {
                 return Err(format!(
-                    "extrude2d holes {j} and {i} overlap or touch; merge them into one hole"
+                    "holes {j} and {i} overlap or touch; merge them into one hole"
                 ));
             }
         }
@@ -490,7 +525,7 @@ pub fn make_extrude_2d_with_holes(
         }
         holes.push(hv);
     }
-    check_holes_disjoint(&outer, &holes)?;
+    check_holes_disjoint(&outer, &holes).map_err(|e| format!("extrude2d {e}"))?;
 
     // Add all bottom and top vertices directly to PolyMesh
     let mut m = PolyMesh::new();

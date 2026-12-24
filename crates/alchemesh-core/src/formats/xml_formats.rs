@@ -10,6 +10,7 @@ use super::{
     MAX_IMPORT_VERTS,
 };
 use crate::codecs::read_zip_entries;
+use crate::curves::triangulate_face_with_holes;
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -199,6 +200,10 @@ struct DaeGeometry {
     material_symbol: Option<String>,
 }
 
+/// Sum, over the polygons with holes of a file, of the corners to the third power, which is how the
+/// time to cut them into triangles grows. This is about two seconds, or one polygon of 3,684 corners.
+const MAX_HOLE_WORK: u64 = 50_000_000_000;
+
 /// The error for a name in a `.dae` that leads nowhere.
 fn missing_id(user: &str, id: &str, kind: &str, missing: &str) -> String {
     format!("DAE {user} '{id}' uses the {kind} '{missing}', which is not in the file")
@@ -248,7 +253,13 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     let mut prim_max_offset: usize = 0;
     let mut prim_vcounts: Vec<usize> = Vec::new();
     let mut prim_p_chunks: Vec<Vec<usize>> = Vec::new();
+    // The outline and the holes of the current `<ph>`, and of all those in the primitive.
+    let mut cur_ph: Option<Vec<Vec<usize>>> = None;
+    let mut prim_ph: Vec<Vec<Vec<usize>>> = Vec::new();
     let mut cur_faces: Vec<SmallVec<[usize; 4]>> = Vec::new();
+    // Outline first. They become triangles when the positions of the geometry are known.
+    let mut cur_holed: Vec<Vec<Vec<usize>>> = Vec::new();
+    let mut hole_work = 0u64;
     let mut cur_pos_source: Option<String> = None;
 
     // Scene node hierarchy
@@ -338,14 +349,21 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                 prim_vcounts = parse_usize_list(&txt);
                             }
                         }
-                        "p" => {
+                        "p" | "h" => {
                             if let Some(txt) = captured {
-                                prim_p_chunks.push(parse_usize_list(&txt));
+                                cur_ph.as_mut().unwrap_or(&mut prim_p_chunks).push(parse_usize_list(&txt));
                             }
                         }
+                        "ph" => prim_ph.extend(cur_ph.take()),
                         "triangles" | "tristrips" | "trifans" | "polylist" | "polygons" => {
                             if let Some(kind) = in_prim.take() {
                                 let stride = prim_max_offset + 1;
+                                cur_holed.extend(prim_ph.drain(..).map(|loops| {
+                                    let corners = |p: Vec<usize>| {
+                                        p.chunks_exact(stride).map(|c| c[prim_vertex_offset]).collect::<Vec<_>>()
+                                    };
+                                    loops.into_iter().map(corners).collect()
+                                }));
                                 for p_vals in prim_p_chunks.drain(..) {
                                     if matches!(kind, "triangles" | "tristrips" | "trifans") {
                                         let corners: Vec<usize> =
@@ -429,6 +447,25 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                         .chunks_exact(3)
                                         .map(|c| Vec3::new(c[0], c[1], c[2]))
                                         .collect();
+                                    for loops in cur_holed.drain(..) {
+                                        let Some((outline, holes)) = loops.split_first().filter(|(outline, _)| outline.len() >= 3) else {
+                                            continue;
+                                        };
+                                        let corners: usize = loops.iter().map(Vec::len).sum();
+                                        hole_work = hole_work.saturating_add((corners as u64).saturating_pow(3));
+                                        if hole_work > MAX_HOLE_WORK {
+                                            return Err(format!(
+                                                "DAE geometry '{gid}' has polygons with holes of too many corners ({corners} in this one). Export it with triangles"
+                                            ));
+                                        }
+                                        let triangles = triangulate_face_with_holes(&positions, outline, holes)
+                                            .map_err(|e| format!("DAE geometry '{gid}' has a polygon with holes that cannot be read: {e}"))?;
+                                        total_faces += triangles.len();
+                                        if total_faces > MAX_IMPORT_FACES {
+                                            return Err(format!("DAE exceeds max face budget ({MAX_IMPORT_FACES})"));
+                                        }
+                                        cur_faces.extend(triangles.iter().map(|t| SmallVec::from_slice(t)));
+                                    }
                                     if !positions.is_empty() && !cur_faces.is_empty() {
                                         geometries.insert(
                                             gid.clone(),
@@ -447,6 +484,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             vertices_to_source.clear();
                             cur_pos_source = None;
                             cur_faces.clear();
+                            cur_holed.clear();
                         }
                         "matrix" => {
                             if let (Some((_, ref mut xf)), Some(txt)) =
@@ -619,6 +657,8 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                         prim_max_offset = 0;
                         prim_vcounts.clear();
                         prim_p_chunks.clear();
+                        prim_ph.clear();
+                        cur_ph = None;
                     }
                     "vcount" if !tag.is_self_closing => {
                         text_tag = Some("vcount".into());
@@ -626,6 +666,11 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                     }
                     "p" if !tag.is_self_closing => {
                         text_tag = Some("p".into());
+                        text_buf.clear();
+                    }
+                    "ph" if !tag.is_self_closing => cur_ph = Some(Vec::new()),
+                    "h" if cur_ph.is_some() && !tag.is_self_closing => {
+                        text_tag = Some("h".into());
                         text_buf.clear();
                     }
                     "visual_scene" => in_visual_scene = true,
