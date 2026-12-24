@@ -1,5 +1,6 @@
 //! Read-only boundary and relative winding analysis for indexed polygon loops (#900).
 
+use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::fasthash::FastMap;
 use std::collections::VecDeque;
 
@@ -104,7 +105,7 @@ fn build_winding_plan(loops: &[&[usize]], strict: bool) -> Result<WindingPlan, S
 
     // On a surface with one side, the order of the visit decides which faces turn.
     for neighbours in &mut face_adj {
-        neighbours.sort_unstable();
+        neighbours.sort_shared();
     }
 
     let mut visited = vec![false; nf];

@@ -4,6 +4,7 @@
 //! mesh, private ones included.
 
 use crate::mesh::{GeomHasher, PolyMesh};
+use crate::sorting::SharedSort as _;
 use std::fmt::Write as _;
 
 /// Inputs that mix more operations than this are not worth a key.
@@ -86,7 +87,7 @@ impl OpKeyBuilder {
     pub fn finish(mut self, base: u32) -> Option<OpKey> {
         // The ids' relative order, and which one is the "no operation" id 0.
         let mut order: Vec<usize> = (0..self.ids.len()).collect();
-        order.sort_unstable_by_key(|&i| self.ids[i]);
+        order.sort_shared_by_key(|&i| self.ids[i]);
         for i in order {
             let id = self.ids[i];
             self.hash.word(((i as u64) << 1) | u64::from(id == 0));

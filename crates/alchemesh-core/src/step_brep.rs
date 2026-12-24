@@ -12,6 +12,7 @@
 //!    `.F.`), guaranteeing a watertight `CLOSED_SHELL` / `MANIFOLD_SOLID_BREP` with zero external
 //!    CAD kernel dependencies.
 
+use crate::sorting::SharedSort as _;
 use crate::analytic::{
     intersection_tangent, ortho_ref_dir, project_2_surfaces, snap_3_surfaces, AnalyticSurface,
     SurfaceRef,
@@ -1449,7 +1450,7 @@ fn seam_free_surface_for_region(
     if angles.len() < 3 {
         return None;
     }
-    angles.sort_by(|a, b| a.total_cmp(b));
+    angles.sort_shared_by(f64::total_cmp);
     let mut max_gap = 0.0_f64;
     let mut gap_mid = 0.0_f64;
     for i in 0..angles.len() {

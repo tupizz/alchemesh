@@ -14,6 +14,7 @@ use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
+use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -447,7 +448,7 @@ pub(crate) fn check_allowed_kwargs(
     if unknown.is_empty() {
         return Ok(());
     }
-    unknown.sort_unstable();
+    unknown.sort_shared();
     let first = unknown[0];
     let suggestion = allowed
         .iter()
@@ -1244,7 +1245,7 @@ impl Evaluator<'_> {
                     .map(|owner| (check.line, name, owner))
             })
             .collect();
-        conflicts.sort_unstable();
+        conflicts.sort_shared();
         for (line, name, owner) in conflicts {
             self.scene.push_warning(format!(
                 "line {line}: mat(\"{name}\") with only a name creates a default material. To reuse the material on {owner}, repeat its arguments."
@@ -4136,7 +4137,7 @@ impl Evaluator<'_> {
         key.mesh(mesh);
         pos.iter().for_each(|v| v.hash_content(&mut key));
         let mut names: Vec<&String> = kw.keys().collect();
-        names.sort_unstable();
+        names.sort_shared();
         for name in names {
             key.text(name);
             kw[name].hash_content(&mut key);

@@ -325,7 +325,7 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
         .filter(|&(_, fs)| fs.len() > 2)
         .map(|(&e, _)| e)
         .collect();
-    nm_edges.sort_unstable();
+    nm_edges.sort_shared();
     for e in nm_edges {
         if let Some(fs) = edge_faces.get(&e) {
             let mut live: Vec<usize> = fs.iter().copied().filter(|&fi| !drop_face[fi]).collect();

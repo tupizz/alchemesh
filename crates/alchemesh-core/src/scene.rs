@@ -1936,7 +1936,7 @@ impl Scene {
         else {
             // This message has always named `.svg` last.
             let mut supported = List::Scene.names::<{ List::Scene.len() }>();
-            supported.sort_by_key(|name| *name == "svg");
+            supported.sort_shared_by_key(|name| *name == "svg");
             return Err(SceneError::OpFailed(unsupported_export_extension(
                 "scene export",
                 ext,

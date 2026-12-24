@@ -129,7 +129,7 @@ pub fn extrude_faces(
         .copied()
         .filter(|&(u, v)| !sel_dir_edges.contains(&(v, u)))
         .collect();
-    wall_edges.sort_unstable();
+    wall_edges.sort_shared();
     for (u, v) in wall_edges {
         let nu = dup_map[&u];
         let nv = dup_map[&v];
@@ -181,7 +181,7 @@ fn extrude_inward_pocket(
         .copied()
         .filter(|&(u, v)| !dir_edges.contains(&(v, u)))
         .collect();
-    walls.sort_unstable();
+    walls.sort_shared();
     for (u, v) in walls {
         tool.add_face(smallvec![top[&v], top[&u], bot[&u], bot[&v]], op_id, None);
     }
@@ -3238,7 +3238,7 @@ fn bevel_general_polyhedron(
     // 2. Emit bevel/fillet strips ONLY across selected edges (deterministic sorted order)
     let adj = mesh.build_adjacency();
     let mut sorted_sel: Vec<(usize, usize)> = sel_set.iter().copied().collect();
-    sorted_sel.sort_unstable();
+    sorted_sel.sort_shared();
     let mut strips_emitted = 0usize;
     for (u, v) in sorted_sel {
         let Some(inc_faces) = adj.edge_faces.get(&(u, v)) else {
@@ -5127,7 +5127,7 @@ pub fn grid_on_faces(
                 boundary_edges.push((u, v));
             }
         }
-        boundary_edges.sort_unstable();
+        boundary_edges.sort_shared();
         if boundary_edges.is_empty() {
             continue;
         }

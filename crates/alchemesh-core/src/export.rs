@@ -1,5 +1,6 @@
 //! Pure-Rust exporters, and the optional Blender CLI bridge. `formats/table.rs` lists the formats.
 
+use crate::sorting::SharedSort as _;
 use crate::analytic::ortho_ref_dir;
 use crate::fasthash::FastMap;
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
@@ -3953,7 +3954,7 @@ pub fn read_blend_to_glb_bytes(blend_path: &Path) -> Result<Vec<u8>, String> {
 pub(crate) fn file_extensions(scene: bool) -> Vec<&'static str> {
     if scene {
         let mut names = List::SceneFile.names::<{ List::SceneFile.len() }>().to_vec();
-        names.sort_by_key(|name| match *name {
+        names.sort_shared_by_key(|name| match *name {
             "glb" | "gltf" => 0,
             "blend" => 1,
             "obj" => 2,

@@ -16,6 +16,14 @@ pub trait SharedSort<T> {
     /// Same result as [`slice::sort_by`].
     fn sort_shared_by(&mut self, cmp: impl FnMut(&T, &T) -> Ordering);
 
+    /// Same result as [`slice::sort`].
+    fn sort_shared(&mut self)
+    where
+        T: Ord,
+    {
+        self.sort_shared_by(T::cmp);
+    }
+
     /// Same result as [`slice::sort_by_key`].
     fn sort_shared_by_key<K: Ord>(&mut self, mut key: impl FnMut(&T) -> K) {
         self.sort_shared_by(|a, b| key(a).cmp(&key(b)));
@@ -86,6 +94,11 @@ mod tests {
                 assert_eq!(a, b);
                 a.sort_shared_by_key(|x| x.0);
                 b.sort_by_key(|x| x.0);
+                assert_eq!(a, b);
+                a.reverse();
+                b.reverse();
+                a.sort_shared();
+                b.sort();
                 assert_eq!(a, b);
             }
         }

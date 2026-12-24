@@ -13,6 +13,7 @@
 //! - A fix keeps the meaning of the line. Running is not enough: `rotate_z(90)` as `rotate(90)`
 //!   runs, and turns the part around X. When the meaning is in doubt there is no fix.
 
+use alchemesh_core::sorting::SharedSort as _;
 use crate::operations;
 use crate::pipeline::{edit_distance, RENDER_SCENE_NAMES};
 use crate::syntax;
@@ -101,7 +102,7 @@ fn one_letter_off(written: &str, meant: &str) -> bool {
 fn is_typo(written: &str, meant: &str) -> bool {
     let letters = |s: &str| {
         let mut letters: Vec<char> = s.chars().collect();
-        letters.sort_unstable();
+        letters.sort_shared();
         letters
     };
     let shortest = match written.len().cmp(&meant.len()) {
