@@ -31,6 +31,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use thiserror::Error;
 
+mod replay;
+pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
+use replay::FileReads;
+
+/// `(overlap, self_ix)` verdicts of a mesh, when they are known.
+type KnownChecks = (Option<OverlapCheck>, Option<OverlapCheck>);
+
 /// What to do about overlapping shells. Only `mirror`, `array` and `radial` take `union=`.
 const OVERLAP_HINT: &str =
     "Split the shells into separate parts or use union=true with mirror, array or radial.";
@@ -74,6 +81,8 @@ struct CachedPart {
     mesh: Arc<PolyMesh>,
     inv: MeshInvariants,
     certs: (bool, bool),
+    /// What was known when the part was made. `checks` can learn more later.
+    given: KnownChecks,
     checks: Arc<PartChecks>,
     /// Cache key of the mesh, when the scene has an operation cache.
     content: Option<u128>,
@@ -110,6 +119,7 @@ impl CachedPart {
             mesh,
             inv,
             certs,
+            given: (overlap, self_ix),
             checks: Arc::new(checks),
             content: None,
         }
@@ -303,6 +313,7 @@ struct SceneMeta {
     scalars: BTreeMap<String, f64>,
     consumed_operands: BTreeSet<String>,
     fs_import_roots: Option<Box<[std::path::PathBuf]>>,
+    file_reads: Option<Arc<FileReads>>,
     script_dir: Option<std::path::PathBuf>,
     section_reports: Vec<SectionObservation>,
     chord_tol: Option<f64>,
@@ -582,6 +593,14 @@ impl Scene {
         self.assets.insert(key, bytes);
     }
 
+    fn attached(&self, key: &str) -> Option<&[u8]> {
+        let bytes = self.assets.get(key)?;
+        if let Some(reads) = &self.meta.file_reads {
+            reads.count_attached();
+        }
+        Some(bytes)
+    }
+
     /// Load a mesh from attached in-memory assets or (if `allow_fs_import`) from disk,
     /// with an optional explicit `yup` override of the axis of the file.
     pub fn load_asset_mesh_with_opts(
@@ -638,14 +657,14 @@ impl Scene {
         yup: Option<bool>,
         split: bool,
     ) -> Result<Loaded, String> {
-        let attached = self.assets.get(path_or_key);
+        let attached = self.attached(path_or_key);
         // An attached asset may have a bare key. It is a GLB then.
         let ext = Path::new(path_or_key).extension().and_then(|s| s.to_str());
         let mut ext = ext.unwrap_or(if attached.is_some() { "glb" } else { "" });
         let resolved;
         let mut roots = Vec::new();
         let (bytes, dir) = match attached {
-            Some(bytes) => (Cow::Borrowed(bytes.as_slice()), None),
+            Some(bytes) => (Cow::Borrowed(bytes), None),
             None => {
                 resolved = self.resolve_import_path(path_or_key)?;
                 // A root that does not exist holds no file, as in `resolve_import_path`.
@@ -695,7 +714,7 @@ impl Scene {
         base_dir: Option<&Path>,
     ) -> Result<(String, String, Option<std::path::PathBuf>), String> {
         const MAX_INCLUDE_BYTES: u64 = 2 * 1024 * 1024;
-        if let Some(bytes) = self.assets.get(path_or_key) {
+        if let Some(bytes) = self.attached(path_or_key) {
             if bytes.len() as u64 > MAX_INCLUDE_BYTES {
                 return Err(format!(
                     "include '{path_or_key}' exceeds maximum size ({MAX_INCLUDE_BYTES} bytes)"
@@ -712,7 +731,7 @@ impl Scene {
         if let Some(dir) = base_dir.or(self.meta.script_dir.as_deref()) {
             let joined_key = dir.join(path_or_key);
             if let Some(key_str) = joined_key.to_str() {
-                if let Some(bytes) = self.assets.get(key_str) {
+                if let Some(bytes) = self.attached(key_str) {
                     if bytes.len() as u64 > MAX_INCLUDE_BYTES {
                         return Err(format!(
                             "include '{path_or_key}' exceeds maximum size ({MAX_INCLUDE_BYTES} bytes)"
@@ -759,11 +778,11 @@ impl Scene {
     /// `--root` / `--allow-import-dir`), enforcing `max_import_bytes()` (#465, #471, #386).
     pub fn read_sandboxed_asset_bytes(&self, path_or_key: &str) -> Result<Vec<u8>, String> {
         let max_bytes = crate::import::max_import_bytes();
-        if let Some(bytes) = self.assets.get(path_or_key) {
+        if let Some(bytes) = self.attached(path_or_key) {
             if bytes.len() > max_bytes {
                 return Err(format!("asset '{path_or_key}' exceeds max size ({max_bytes} bytes)"));
             }
-            return Ok(bytes.clone());
+            return Ok(bytes.to_vec());
         }
         let path = self.resolve_import_path(path_or_key)?;
         use std::io::Read;
@@ -783,6 +802,9 @@ impl Scene {
     }
 
     fn resolve_import_path(&self, path_or_key: &str) -> Result<std::path::PathBuf, String> {
+        if let Some(reads) = &self.meta.file_reads {
+            reads.count_disk();
+        }
         let target = Path::new(path_or_key);
         if !self.allow_fs_import {
             if let Some(hint) = target
@@ -870,7 +892,7 @@ impl Scene {
     }
 
     fn glb_source(&self, path: &str) -> Result<std::borrow::Cow<'_, [u8]>, String> {
-        if let Some(bytes) = self.assets.get(path) {
+        if let Some(bytes) = self.attached(path) {
             return Ok(std::borrow::Cow::Borrowed(bytes));
         }
         crate::import::read_glb_file(&self.resolve_import_path(path)?).map(std::borrow::Cow::Owned)
@@ -2466,6 +2488,18 @@ impl Scene {
         self.set_named_part(name.into(), mesh, known_certs, known_checks)
     }
 
+    /// Whether the scene takes a part with this name now.
+    fn check_part_name(&self, name: &str) -> Result<(), SceneError> {
+        self.require_unperturbed_session()?;
+        if let Some(set) = self.instance_set_with_node(name) {
+            return Err(SceneError::OpFailed(format!(
+                "part '{name}' has the name of a node of instance set '{set}'. \
+                 Pick another part name or another inst(..., name=)"
+            )));
+        }
+        Ok(())
+    }
+
     // Not generic over the name, so the body is compiled once. Same for the helpers below.
     fn set_named_part(
         &mut self,
@@ -2474,13 +2508,7 @@ impl Scene {
         known_certs: Option<(bool, bool)>,
         known_checks: (Option<OverlapCheck>, Option<OverlapCheck>),
     ) -> Result<MeshInvariants, SceneError> {
-        self.require_unperturbed_session()?;
-        if let Some(set) = self.instance_set_with_node(&name) {
-            return Err(SceneError::OpFailed(format!(
-                "part '{name}' has the name of a node of instance set '{set}'. \
-                 Pick another part name or another inst(..., name=)"
-            )));
-        }
+        self.check_part_name(&name)?;
         if self.max_faces_per_part > 0 && mesh.faces.len() > self.max_faces_per_part {
             return Err(SceneError::OpFailed(format!(
                 "part '{name}' has {} faces, exceeding safety budget ({}). Lower segs/subsurf levels, decimate(), or split into separate parts / inst()",
@@ -2499,16 +2527,15 @@ impl Scene {
                 mesh.copy_certificates(certs);
             }
             let inv = known.inv.clone();
-            self.insert_part(
-                name,
-                CachedPart {
-                    mesh: Arc::new(mesh),
-                    inv: known.inv,
-                    certs: known.certs,
-                    checks: known.checks,
-                    content: key.map(|k| k.hash()),
-                },
-            );
+            let entry = CachedPart {
+                mesh: Arc::new(mesh),
+                inv: known.inv,
+                certs: known.certs,
+                given: known.given,
+                checks: known.checks,
+                content: key.map(|k| k.hash()),
+            };
+            self.insert_part(name, Arc::new(entry));
             return Ok(inv);
         }
         let mut flipped = false;
@@ -2569,23 +2596,24 @@ impl Scene {
                 let verdict = PartVerdict {
                     inv: inv.clone(),
                     certs: entry.certs,
+                    given: entry.given,
                     checks: Arc::clone(&entry.checks),
                 };
                 cache.put_part(&key, verdict);
             }
         }
-        self.insert_part(name, entry);
+        self.insert_part(name, Arc::new(entry));
         Ok(inv)
     }
 
-    fn insert_part(&mut self, name: String, entry: CachedPart) {
+    fn insert_part(&mut self, name: String, entry: Arc<CachedPart>) {
         if self.parts.contains_key(&name) {
             self.part_order.retain(|part| part != &name);
         }
         self.part_order.push(name.clone());
         self.meta.scalars.remove(&name);
         self.meta.consumed_operands.remove(&name);
-        self.parts.insert(name, Arc::new(entry));
+        self.parts.insert(name, entry);
         self.revision += 1;
     }
 

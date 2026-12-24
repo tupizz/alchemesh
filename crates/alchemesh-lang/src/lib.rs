@@ -20,6 +20,7 @@ mod bare_expr;
 pub mod compact;
 mod evaluate;
 mod lexer;
+pub mod live;
 mod operations;
 mod pipe_expr;
 pub mod pipeline;
@@ -137,9 +138,20 @@ pub fn eval_script_with_unit_typed(
     src: &str,
     unit: Option<alchemesh_core::Unit>,
 ) -> Result<Observation, LangError> {
+    evaluate_script(scene, dialect, src, unit, None)
+}
+
+/// `memory` gives back what an earlier run of a similar script already calculated.
+fn evaluate_script(
+    scene: &mut Scene,
+    dialect: Dialect,
+    src: &str,
+    unit: Option<alchemesh_core::Unit>,
+    mut memory: Option<&mut live::Memory>,
+) -> Result<Observation, LangError> {
     // Ignore a single UTF-8 BOM at the start of either dialect.
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
-    match eval_script_core(scene, dialect, src, unit, &mut 0) {
+    match eval_script_core(scene, dialect, src, unit, &mut 0, memory.as_deref_mut()) {
         Err(LangError::Message(msg)) if dialect == Dialect::Pipe => {
             // The failed transaction already rolled `scene` back to its pre-eval state.
             // Disable filesystem imports on the scratch copy so speculative hint verification
@@ -153,7 +165,7 @@ pub fn eval_script_with_unit_typed(
                     return Err("repair budget spent".to_string());
                 }
                 let mut scratch = base.clone();
-                eval_script_core(&mut scratch, dialect, patched, unit, &mut work)
+                eval_script_core(&mut scratch, dialect, patched, unit, &mut work, memory.as_deref_mut())
                     .map(|_| ())
                     .map_err(|e| e.to_string())
             })))
@@ -172,6 +184,7 @@ fn eval_script_core(
     src: &str,
     unit: Option<alchemesh_core::Unit>,
     work: &mut usize,
+    memory: Option<&mut live::Memory>,
 ) -> Result<Observation, LangError> {
     #[cfg(not(target_arch = "wasm32"))]
     let t0 = Instant::now();
@@ -186,7 +199,7 @@ fn eval_script_core(
         sc.take_warnings();
         sc.subsurf_seam_warnings.clear();
         let (_, events) = alchemesh_core::boolean::with_tool_nudge_report(|| match dialect {
-            Dialect::Pipe => pipeline::eval_pipe_inner(sc, src, work),
+            Dialect::Pipe => pipeline::eval_pipe_inner(sc, src, work, memory),
             Dialect::Compact => compact::eval_compact_inner(sc, src).map_err(|e| {
                 if is_invariant_violation_err(&e) {
                     LangError::InvariantViolation {
