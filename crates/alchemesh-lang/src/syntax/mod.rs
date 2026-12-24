@@ -3,14 +3,12 @@
 //! The reader answers one question: is this well written? It knows no scene, no operation and no
 //! value, so an unknown name or a wrong argument is still found while the script is evaluated.
 
-#[cfg(test)]
-mod agreement;
 mod reader;
 pub mod tree;
 
 pub(crate) use reader::{nesting_error, MAX_PARSE_DEPTH};
 
-use crate::lexer::{tokenize, Tok};
+use crate::lexer::tokenize;
 use reader::read_symbols;
 
 /// Read a whole script. The error is the first mistake of writing, as `line N: ...`.
@@ -22,12 +20,10 @@ use reader::read_symbols;
 /// assert!(read("a = 1\nb = a if a < 0 else 2 3").expect_err("a value too many").starts_with("line 2: "));
 /// ```
 pub fn read(src: &str) -> Result<tree::Script, String> {
-    read_symbols(&tokenize(src)?)
+    read_in(src, false)
 }
 
-/// The symbols of a script that has no mistake of writing in any line, for whoever calculates it.
-pub(crate) fn well_written(src: &str) -> Result<Vec<(Tok, usize)>, String> {
-    let symbols = tokenize(src)?;
-    read_symbols(&symbols)?;
-    Ok(symbols)
+/// Read a script for a scene. `not_is_a_name` says that a part or a variable of the scene is called `not`.
+pub(crate) fn read_in(src: &str, not_is_a_name: bool) -> Result<tree::Script, String> {
+    read_symbols(src, &tokenize(src)?, not_is_a_name)
 }

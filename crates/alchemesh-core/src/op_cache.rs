@@ -84,6 +84,11 @@ impl OpKeyBuilder {
         let _ = write!(self, "{value:?}");
     }
 
+    /// The result depends on something that has no key.
+    pub fn refuse(&mut self) {
+        self.ok = false;
+    }
+
     pub(crate) fn op_id(&mut self, id: u32) -> u64 {
         // Neighbouring faces mostly come from the same operation: look from the latest id back.
         if let Some(i) = self.ids.iter().rposition(|&x| x == id) {

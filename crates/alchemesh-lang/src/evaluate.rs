@@ -1,0 +1,794 @@
+//! Calculates a script by walking its tree: statements, expressions, macros and lambdas.
+//!
+//! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
+//! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
+
+use crate::pipe_expr;
+use crate::pipeline::{
+    apply_slice, attach_topic_usage_hint, check_allowed_kwargs, check_finite, edit_distance, eval_comparison,
+    is_bare_selector_kw, is_boolean_op, is_builtin_name, is_inplace_refinement_op, is_reserved_constant,
+    is_sketch_pipe_op, is_smooth_boolean_op, merge_of_list, val_is_truthy, ArgNames, CachedChecks, NameOnlyMaterial,
+    PipeVal, Val, MAX_BATCH_POINTS, MAX_COMP_ITERS, MAX_JOIN_BYTES, MAX_MACRO_CALLS, MAX_MACRO_DEPTH,
+    MAX_TOTAL_COMP_STEPS,
+};
+use crate::syntax::tree::{
+    Arithmetic, Call, Clause, Element, ElementKind, Expr, ExprKind, Parameter, Script, Statement, StatementKind, Term,
+};
+use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
+use std::collections::HashMap;
+use std::f64::consts::PI;
+use alchemesh_core::{Pivot, Scene};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Calculates one script in one scene.
+pub(crate) struct Evaluator<'a> {
+    /// The script that is calculated now: the main one, an included one or the one of a macro.
+    pub(crate) script: Arc<Script>,
+    pub(crate) scene: &'a mut Scene,
+    pub(crate) vars: HashMap<String, Val>,
+    pub(crate) macros: HashMap<String, MacroDef>,
+    depth: usize,
+    stmts: usize,
+    pub(crate) comp_steps: usize,
+    pub(crate) work: usize,
+    join_bytes_left: usize,
+    macro_depth: usize,
+    macro_calls: usize,
+    pub(crate) current_dir: Option<PathBuf>,
+    pub(crate) include_stack: Vec<String>,
+    pub(crate) last_stmt_bare_selector: Option<(usize, String, String)>,
+    /// The name that the current statement gives a value to.
+    pub(crate) current_target: Option<String>,
+    /// What `| group(...)` asked for the part of the current statement.
+    pub(crate) pending_group: Option<(String, Option<Pivot>)>,
+    bool_read_depth: usize,
+    /// The parts that the current statement used in a boolean, and the ones that it refined.
+    pub(crate) consumed_reads: Vec<String>,
+    pub(crate) refined_reads: Vec<String>,
+    pub(crate) invariant_err: Option<crate::LangError>,
+    /// First name-only assignment for each material in this evaluation.
+    pub(crate) name_only_mats: HashMap<String, NameOnlyMaterial>,
+}
+
+/// A `def` of a script.
+#[derive(Clone)]
+pub(crate) struct MacroDef {
+    script: Arc<Script>,
+    statement: usize,
+}
+
+/// The parameters and the body of the macro that a statement defines.
+fn macro_parts(script: &Script, statement: usize) -> (&[Parameter], &Expr) {
+    match &script.statements[statement].kind {
+        StatementKind::Macro { parameters, body, .. } => (parameters, body),
+        other => unreachable!("a macro is made from its own statement, not from {other:?}"),
+    }
+}
+
+impl MacroDef {
+    pub(crate) fn as_lambda(&self) -> LambdaDef {
+        let (parameters, _) = macro_parts(&self.script, self.statement);
+        LambdaDef {
+            params: parameters.iter().map(|parameter| parameter.name.clone()).collect(),
+            script: Arc::clone(&self.script),
+            body: Body::Macro(self.statement),
+        }
+    }
+}
+
+/// `(p, n) -> value`, or a macro given as a value.
+#[derive(Clone)]
+pub(crate) struct LambdaDef {
+    params: Vec<String>,
+    script: Arc<Script>,
+    body: Body,
+}
+
+#[derive(Clone, Copy)]
+enum Body {
+    /// One of the [`Script::lambda_bodies`]
+    Lambda(usize),
+    /// The statement of a macro
+    Macro(usize),
+}
+
+impl std::fmt::Debug for LambdaDef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Lambda(({}) -> ...)", self.params.join(", "))
+    }
+}
+
+const NOTHING_KNOWN: CachedChecks = (None, None);
+
+/// The values of a call, and the names that were written alone as values.
+#[derive(Default)]
+pub(crate) struct CallValues {
+    pub(crate) positional: Vec<Val>,
+    pub(crate) named: HashMap<String, Val>,
+    pub(crate) names: ArgNames,
+}
+
+impl<'a> Evaluator<'a> {
+    /// The variables of the scene are there from the start. The script comes later.
+    pub(crate) fn new(scene: &'a mut Scene) -> Self {
+        Self {
+            script: Arc::default(),
+            vars: scene.scalars().iter().map(|(name, value)| (name.clone(), Val::Num(*value))).collect(),
+            macros: HashMap::new(),
+            depth: 0,
+            stmts: 0,
+            comp_steps: 0,
+            work: 0,
+            join_bytes_left: MAX_JOIN_BYTES,
+            macro_depth: 0,
+            macro_calls: 0,
+            current_dir: scene.script_dir().map(PathBuf::from),
+            include_stack: Vec::new(),
+            last_stmt_bare_selector: None,
+            current_target: None,
+            pending_group: None,
+            bool_read_depth: 0,
+            consumed_reads: Vec::new(),
+            refined_reads: Vec::new(),
+            invariant_err: None,
+            name_only_mats: HashMap::new(),
+            scene,
+        }
+    }
+
+    /// Whether something is called `name`.
+    pub(crate) fn has_name(&self, name: &str) -> bool {
+        self.vars.contains_key(name) || self.macros.contains_key(name) || self.scene.get_part(name).is_ok()
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Statements
+    // ---------------------------------------------------------------------------------------
+
+    pub(crate) fn statements(&mut self) -> Result<(), String> {
+        let script = Arc::clone(&self.script);
+        for (index, statement) in script.statements.iter().enumerate() {
+            self.stmts += 1;
+            let max_stmts = self.scene.max_statements;
+            if max_stmts > 0 && self.stmts > max_stmts {
+                return Err(format!(
+                    "script exceeds maximum statement limit ({max_stmts}). \
+                     Use list comprehensions, at=[...], inst(), or split across multiple eval calls"
+                ));
+            }
+            self.statement(index, statement)?;
+        }
+        Ok(())
+    }
+
+    fn statement(&mut self, index: usize, statement: &Statement) -> Result<(), String> {
+        self.last_stmt_bare_selector = None;
+        self.current_target = None;
+        self.pending_group = None;
+        self.consumed_reads.clear();
+        self.refined_reads.clear();
+        let line = statement.line;
+        match &statement.kind {
+            StatementKind::Assign { name, value } => self.assign(line, name, value),
+            StatementKind::Macro { name, .. } => {
+                if is_builtin_name(name) {
+                    return Err(format!("line {line}: cannot redefine built-in '{name}'"));
+                }
+                self.macros.insert(name.clone(), MacroDef { script: Arc::clone(&self.script), statement: index });
+                Ok(())
+            }
+            StatementKind::Assert { condition, message } => self.assertion(line, condition, message.as_ref()),
+            StatementKind::Expression(value) => self.expression_alone(line, value),
+        }
+    }
+
+    fn assign(&mut self, line: usize, name: &str, value: &Expr) -> Result<(), String> {
+        if is_reserved_constant(name) {
+            return Err(format!("line {line}: cannot assign to built-in constant '{name}'"));
+        }
+        self.current_target = Some(name.to_string());
+        let (result, certs, checks) = self.certified(value)?;
+        if let (Some(word), Val::Str(text) | Val::BareAxis(text)) = (value.as_name(), &result) {
+            if is_bare_selector_kw(word) && text == word {
+                self.last_stmt_bare_selector = Some((line, name.to_string(), word.to_string()));
+            }
+        }
+        let is_helper = name.starts_with('_');
+        let stored = match result {
+            Val::Mesh(mesh) if !is_helper => Val::Mesh(self.assign_part(line, name, mesh, certs, checks)?),
+            Val::Mesh(mut mesh) => {
+                if let (Some((si, mf)), Some(mesh)) = (certs, Arc::get_mut(&mut mesh)) {
+                    mesh.add_certificates(si, mf);
+                }
+                Val::Mesh(mesh)
+            }
+            Val::Num(number) => {
+                if !is_helper && number.is_finite() {
+                    self.scene.set_scalar(name.to_string(), number);
+                }
+                Val::Num(number)
+            }
+            Val::List(items) if !is_helper && items.iter().any(Val::contains_mesh) => {
+                let existing = if self.scene.get_part(name).is_ok() {
+                    format!("; the earlier part '{name}' is still in the scene and will be exported")
+                } else {
+                    String::new()
+                };
+                self.scene.push_warning(format!(
+                    "line {line}: '{name}' holds a list of meshes, which is not a scene part and is not exported; use '{name} = union([...])' for one part, or name it '_{name}' if it is a helper{existing}"
+                ));
+                Val::List(items)
+            }
+            other => other,
+        };
+        self.vars.insert(name.to_string(), stored);
+        Ok(())
+    }
+
+    fn assertion(&mut self, line: usize, condition: &Expr, message: Option<&Expr>) -> Result<(), String> {
+        let ctx = format!("line {line}: assert");
+        let (holds, detail) = if let ExprKind::Comparison { left, sign, right, .. } = &condition.kind {
+            let left = self.nested(condition.line, |this| this.pipe(left))?.0;
+            let right = self.nested(right.line, |this| this.pipe(right))?.0;
+            eval_comparison(*sign, &left, &right, &ctx)?
+        } else {
+            (self.value(condition)?.as_bool(&ctx)?, "condition evaluated to false".to_string())
+        };
+        let message = message.map(|text| self.value(text)?.as_str(&ctx).map(str::to_string)).transpose()?;
+        if holds {
+            return Ok(());
+        }
+        let error = crate::LangError::InvariantViolation {
+            context: format!("line {line}"),
+            part: "assert".to_string(),
+            reason: match message {
+                Some(message) => format!("{message} ({detail})"),
+                None => detail,
+            },
+        };
+        let text = error.to_string();
+        self.invariant_err = Some(error);
+        Err(text)
+    }
+
+    fn expression_alone(&mut self, line: usize, value: &Expr) -> Result<(), String> {
+        let (result, certs, checks) = self.certified(value)?;
+        match result {
+            // A single standalone mesh in an empty scene is the implicit result.
+            Val::Mesh(mesh) if self.scene.last_part_name().is_none() => {
+                self.assign_part(line, "result", mesh, certs, checks)?;
+                Ok(())
+            }
+            Val::Mesh(_) => {
+                let head = match &value.kind {
+                    // Reading an existing part does not create geometry.
+                    ExprKind::Name(name) if self.scene.get_part(name).is_ok() => return Ok(()),
+                    ExprKind::Pipe { input, operations } => input
+                        .as_name()
+                        .filter(|name| !name.starts_with('_'))
+                        .map(|name| (name, operations[0].name.as_str(), operations.len() > 1)),
+                    _ => None,
+                };
+                Err(crate::bare_expr::discarded_expr_error(line, head))
+            }
+            Val::List(items) if items.iter().any(Val::contains_mesh) => Err(format!(
+                "line {line}: standalone mesh list would be discarded. Assign it to a variable or combine it with 'part = union([...])'."
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Conditions
+    // ---------------------------------------------------------------------------------------
+
+    /// Runs `calculate` one level deeper. The reader limits the nesting of a script, and this limits
+    /// the nesting of the macros and lambdas that call each other.
+    fn nested<T>(
+        &mut self,
+        line: usize,
+        calculate: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.depth += 1;
+        let result = if self.depth > MAX_PARSE_DEPTH { Err(nesting_error(line)) } else { calculate(self) };
+        self.depth -= 1;
+        result
+    }
+
+    pub(crate) fn value(&mut self, expr: &Expr) -> Result<Val, String> {
+        let (mut value, certs, _) = self.certified(expr)?;
+        if let (Val::Mesh(mesh), Some((si, mf))) = (&mut value, certs) {
+            if let Some(mesh) = Arc::get_mut(mesh) {
+                mesh.add_certificates(si, mf);
+            }
+        }
+        Ok(value)
+    }
+
+    /// A value, with what is already known about it when it is a mesh.
+    fn certified(&mut self, expr: &Expr) -> Result<PipeVal, String> {
+        let truth = |holds: bool| Ok((Val::Bool(holds), None, NOTHING_KNOWN));
+        match &expr.kind {
+            ExprKind::Conditional { branches, otherwise } => self.nested(expr.line, |this| {
+                for branch in branches {
+                    if val_is_truthy(&this.certified(&branch.condition)?.0) {
+                        return this.certified(&branch.value);
+                    }
+                }
+                this.certified(otherwise)
+            }),
+            ExprKind::Or(values) => {
+                for value in values {
+                    if val_is_truthy(&self.certified(value)?.0) {
+                        return truth(true);
+                    }
+                }
+                truth(false)
+            }
+            ExprKind::And(values) => {
+                for value in values {
+                    if !val_is_truthy(&self.certified(value)?.0) {
+                        return truth(false);
+                    }
+                }
+                truth(true)
+            }
+            ExprKind::Not(value) => truth(!val_is_truthy(&self.certified(value)?.0)),
+            ExprKind::Comparison { left, line, sign, right } => self.nested(expr.line, |this| {
+                let left = this.pipe(left)?.0;
+                let right = this.nested(right.line, |this| this.pipe(right))?.0;
+                truth(eval_comparison(*sign, &left, &right, &format!("line {line}: comparison"))?.0)
+            }),
+            _ => self.nested(expr.line, |this| this.pipe(expr)),
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Values
+    // ---------------------------------------------------------------------------------------
+
+    /// `input | op(...) | op(...)`, or a value alone.
+    fn pipe(&mut self, expr: &Expr) -> Result<PipeVal, String> {
+        let (input, operations) = match &expr.kind {
+            ExprKind::Pipe { input, operations } => (&**input, operations.as_slice()),
+            _ => (expr, [].as_slice()),
+        };
+        let value = self.sum(input)?;
+        let head = input.as_name();
+        let checks = match (head, &value) {
+            (Some(name), Val::Mesh(mesh)) => self.scene.part_checks_for_arc(name, mesh).unwrap_or(NOTHING_KNOWN),
+            _ => NOTHING_KNOWN,
+        };
+        if operations.is_empty() {
+            return Ok((value, None, checks));
+        }
+        let mut current = (value, None, checks);
+        for (index, step) in operations.iter().enumerate() {
+            current = self.step(current, step, head, index == 0)?;
+        }
+        if let Some(name) = head.filter(|name| self.scene.get_part(name).is_ok()) {
+            if operations.iter().any(|step| is_boolean_op(&step.name) || is_smooth_boolean_op(&step.name)) {
+                self.consumed_reads.push(name.to_string());
+            } else if operations.iter().any(|step| is_inplace_refinement_op(&step.name)) {
+                self.refined_reads.push(name.to_string());
+            }
+        }
+        Ok(current)
+    }
+
+    /// The values of a call. A part that is read inside a boolean is one of its operands.
+    fn call_values(&mut self, call: &Call) -> Result<CallValues, String> {
+        let is_boolean = is_boolean_op(&call.name) || is_smooth_boolean_op(&call.name);
+        self.bool_read_depth += usize::from(is_boolean);
+        let values = self.arguments(call);
+        self.bool_read_depth -= usize::from(is_boolean);
+        values
+    }
+
+    fn arguments(&mut self, call: &Call) -> Result<CallValues, String> {
+        let mut values = CallValues::default();
+        for argument in &call.arguments {
+            let value = self.value(&argument.value)?;
+            let written = argument.value.as_name().map(str::to_string);
+            match &argument.name {
+                Some(name) => {
+                    if let Some(written) = written {
+                        values.names.kw.insert(name.clone(), written);
+                    }
+                    values.named.insert(name.clone(), value);
+                }
+                None => {
+                    values.positional.push(value);
+                    values.names.pos.push(written);
+                }
+            }
+        }
+        Ok(values)
+    }
+
+    /// One `| op(...)`. `head` is the name before the first `|`, when there is only a name there.
+    fn step(&mut self, input: PipeVal, step: &Call, head: Option<&str>, is_first: bool) -> Result<PipeVal, String> {
+        let CallValues { positional, named, .. } = self.call_values(step)?;
+        let (current, certs, checks) = input;
+        let (line, name) = (step.line, step.name.as_str());
+        let plain = |value: Val| Ok((value, None, NOTHING_KNOWN));
+        if let Some(definition) = self.macros.get(name).cloned() {
+            let mut values = Vec::with_capacity(positional.len() + 1);
+            values.push(current);
+            values.extend(positional);
+            return plain(self.eval_macro_call(name, &definition, values, named, line)?);
+        }
+        if is_sketch_pipe_op(name) {
+            return plain(
+                self.apply_sketch_pipe_op(current, name, positional, named, line)
+                    .map_err(|err| attach_topic_usage_hint(name, err))?,
+            );
+        }
+        let whole_list = matches!(current, Val::List(_)) && positional.is_empty() && named.is_empty();
+        if whole_list && name == "hull" {
+            let ctx = format!("line {line}: | hull()");
+            return Ok((self.hull_of_list(&current, &ctx)?, Some((true, true)), NOTHING_KNOWN));
+        }
+        if whole_list && name == "merge" {
+            return plain(merge_of_list(&current, &format!("line {line}: | merge()"))?);
+        }
+        let base = self.mesh_or_union(current, &format!("line {line}: pipe into '{name}'"))?;
+        if whole_list && matches!(name, "add" | "union") {
+            return plain(Val::Mesh(base));
+        }
+        let (certs, checks) = match head.filter(|_| is_first) {
+            Some(head) => (
+                self.scene.part_certificates_for_arc(head, &base),
+                self.scene.part_checks_for_arc(head, &base).unwrap_or(NOTHING_KNOWN),
+            ),
+            None if is_first => (None, NOTHING_KNOWN),
+            None => (certs, checks),
+        };
+        let (mesh, certs, checks) =
+            self.apply_pipe_op_certified(base, certs, checks, name, positional, named, line, head, Some(step))?;
+        self.work += mesh.faces.len();
+        Ok((Val::Mesh(Arc::new(mesh)), certs, checks))
+    }
+
+    fn sum(&mut self, expr: &Expr) -> Result<Val, String> {
+        let ExprKind::Arithmetic { first, rest } = &expr.kind else {
+            return self.operand(expr);
+        };
+        let mut left = self.operand_of(rest, first)?;
+        for term in rest {
+            let right = self.operand_of(rest, &term.value)?;
+            left = self.arithmetic(term, left, right)?;
+        }
+        Ok(left)
+    }
+
+    /// A term of a sum can be a product without brackets. Any other sum or product is in brackets.
+    fn operand_of(&mut self, terms: &[Term], expr: &Expr) -> Result<Val, String> {
+        let is_sum = |terms: &[Term]| matches!(terms[0].sign, Arithmetic::Add | Arithmetic::Subtract);
+        match &expr.kind {
+            ExprKind::Arithmetic { rest, .. } if is_sum(terms) && !is_sum(rest) => self.sum(expr),
+            _ => self.operand(expr),
+        }
+    }
+
+    fn arithmetic(&mut self, term: &Term, left: Val, right: Val) -> Result<Val, String> {
+        let ctx = format!("line {}: arithmetic", term.line);
+        if term.sign == Arithmetic::Add {
+            // `"book_" + n` joins strings (and numbers) so a palette macro can
+            // mint a distinct material name per colour (#445). `-` never joins.
+            if matches!(left, Val::Str(_)) || matches!(right, Val::Str(_)) {
+                let mut text = left.into_concat_text(&ctx)?;
+                let suffix = right.into_concat_text(&ctx)?;
+                self.join_bytes_left = self
+                    .join_bytes_left
+                    .checked_sub(text.len().saturating_add(suffix.len()))
+                    .ok_or_else(|| format!("{ctx}: string joins exceed {MAX_JOIN_BYTES} bytes per evaluation"))?;
+                text.push_str(&suffix);
+                return Ok(Val::Str(text));
+            }
+            match (left, right) {
+                (Val::List(xs), Val::List(ys)) => {
+                    return Ok(Val::List(pipe_expr::concat_lists(xs, ys, MAX_BATCH_POINTS, &ctx)?));
+                }
+                (Val::List(_), _) | (_, Val::List(_)) => {
+                    return Err(format!("{ctx}: '+' requires two numbers or two lists"));
+                }
+                (left, right) => return finite(left.as_num(&ctx)? + right.as_num(&ctx)?, &ctx),
+            }
+        }
+        let (a, b) = (left.as_num(&ctx)?, right.as_num(&ctx)?);
+        let result = match term.sign {
+            Arithmetic::Add => a + b,
+            Arithmetic::Subtract => a - b,
+            Arithmetic::Multiply => a * b,
+            Arithmetic::Divide => a / b,
+            Arithmetic::FloorDivide => pipe_expr::floored_div(a, b).ok_or_else(|| format!("{ctx}: '//' by zero"))?,
+            Arithmetic::Remainder => pipe_expr::floored_rem(a, b).ok_or_else(|| format!("{ctx}: '%' by zero"))?,
+        };
+        finite(result, &ctx)
+    }
+
+    /// A value with nothing before or after it. What needs brackets to be here starts again from the
+    /// first level.
+    fn operand(&mut self, expr: &Expr) -> Result<Val, String> {
+        self.nested(expr.line, |this| match &expr.kind {
+            ExprKind::Number(number) => Ok(Val::Num(*number)),
+            ExprKind::Text(text) => Ok(Val::Str(text.clone())),
+            ExprKind::Name(name) => this.name(expr.line, name),
+            ExprKind::List(items) => {
+                items.iter().map(|item| this.value(item)).collect::<Result<_, _>>().map(Val::List)
+            }
+            ExprKind::Comprehension { item, clauses } => {
+                let ctx = format!("line {}: list comprehension", expr.line);
+                let mut items = Vec::new();
+                this.comprehension(clauses, item, &ctx, &mut items)?;
+                Ok(Val::List(items))
+            }
+            ExprKind::Call(call) => this.call(call),
+            ExprKind::Element { value, steps } => {
+                let value = this.operand(value)?;
+                steps.iter().try_fold(value, |value, step| this.element(value, step))
+            }
+            ExprKind::Negative(value) => match this.operand(value)? {
+                Val::Str(axis) | Val::BareAxis(axis) if matches!(axis.as_str(), "x" | "y" | "z") => {
+                    Ok(Val::Str(format!("-{axis}")))
+                }
+                other => Ok(Val::Num(-other.as_num(&format!("line {}: unary '-'", expr.line))?)),
+            },
+            ExprKind::Power { base, line, exponent } => {
+                let base = this.operand(base)?;
+                let exponent = this.operand(exponent)?;
+                let ctx = format!("line {line}: '**'");
+                finite(base.as_num(&ctx)?.powf(exponent.as_num(&ctx)?), &ctx)
+            }
+            ExprKind::Lambda { parameters, body } => Ok(Val::Lambda(LambdaDef {
+                params: parameters.clone(),
+                script: Arc::clone(&this.script),
+                body: Body::Lambda(*body),
+            })),
+            ExprKind::Arithmetic { .. }
+            | ExprKind::Pipe { .. }
+            | ExprKind::Comparison { .. }
+            | ExprKind::Not(_)
+            | ExprKind::And(_)
+            | ExprKind::Or(_)
+            | ExprKind::Conditional { .. } => this.value(expr),
+        })
+    }
+
+    fn call(&mut self, call: &Call) -> Result<Val, String> {
+        let CallValues { positional, named, names } = self.call_values(call)?;
+        if is_inplace_refinement_op(&call.name) {
+            if let Some(Some(source)) = names.pos.first() {
+                if self.scene.get_part(source).is_ok() {
+                    self.refined_reads.push(source.clone());
+                }
+            }
+        }
+        self.eval_call(&call.name, positional, named, &names, call.line)
+    }
+
+    fn name(&mut self, line: usize, name: &str) -> Result<Val, String> {
+        match name {
+            "true" | "True" => return Ok(Val::Bool(true)),
+            "false" | "False" => return Ok(Val::Bool(false)),
+            "pi" | "PI" => return Ok(Val::Num(PI)),
+            _ => {}
+        }
+        let part = self.scene.get_part(name).ok();
+        let found = self.vars.get(name).cloned().or_else(|| part.map(|mesh| Val::Mesh(Arc::clone(mesh))));
+        if let Some(value) = found {
+            if self.bool_read_depth > 0 && part.is_some() {
+                self.consumed_reads.push(name.to_string());
+            }
+            return Ok(value);
+        }
+        if let Some(definition) = self.macros.get(name) {
+            return Ok(Val::Lambda(definition.as_lambda()));
+        }
+        if matches!(name, "x" | "y" | "z") {
+            return Ok(Val::BareAxis(name.to_string()));
+        }
+        if is_bare_selector_kw(name) {
+            return Ok(Val::Str(name.to_string()));
+        }
+        Err(self.unknown_name(line, name))
+    }
+
+    fn unknown_name(&self, line: usize, name: &str) -> String {
+        let mut known: Vec<String> = self.vars.keys().cloned().collect();
+        known.extend(self.scene.part_names().into_iter().filter(|part| !self.vars.contains_key(part)));
+        let lower = name.to_lowercase();
+        let closest = known.iter().map(|k| (edit_distance(&lower, &k.to_lowercase()), k.as_str())).min();
+        let hint = match closest {
+            Some((distance, known)) if distance <= 2.max(name.len() / 3) => format!(" (did you mean '{known}'?)"),
+            _ if name.starts_with('_') => {
+                " (`_`-prefixed names are local to a single eval and are not saved to the scene)".into()
+            }
+            _ => String::new(),
+        };
+        format!("line {line}: unknown identifier '{name}'{hint}")
+    }
+
+    fn element(&mut self, value: Val, step: &Element) -> Result<Val, String> {
+        let line = step.line;
+        let mut whole = |bound: &Expr| -> Result<i64, String> {
+            let number = self.value(bound)?.as_num(&format!("line {line}: list index"))?;
+            if !number.is_finite() || number.fract() != 0.0 || number.abs() > 1e12 {
+                return Err(format!("line {line}: list index must be an integer, got {number}"));
+            }
+            Ok(number as i64)
+        };
+        let index = match &step.kind {
+            ElementKind::Index(index) => whole(index)?,
+            ElementKind::Slice { start, stop, step } => {
+                let mut bound = |bound: &Option<Expr>| bound.as_ref().map(&mut whole).transpose();
+                let (start, stop, step) = (bound(start)?, bound(stop)?, bound(step)?.unwrap_or(1));
+                if step == 0 {
+                    return Err(format!("line {line}: slice step cannot be zero"));
+                }
+                return apply_slice(value, start, stop, step, line);
+            }
+        };
+        let place = |length: usize, kind: &str| {
+            let at = if index < 0 { length as i64 + index } else { index };
+            usize::try_from(at)
+                .ok()
+                .filter(|at| *at < length)
+                .ok_or_else(|| format!("line {line}: index {index} out of range for {kind} of length {length}"))
+        };
+        let kind = match value {
+            Val::List(mut items) => {
+                let at = place(items.len(), "list")?;
+                return Ok(items.swap_remove(at));
+            }
+            Val::Str(text) => {
+                let letters: Vec<char> = text.chars().collect();
+                return Ok(Val::Str(letters[place(letters.len(), "string")?].to_string()));
+            }
+            Val::Num(_) => "number",
+            Val::Bool(_) => "boolean",
+            Val::BareAxis(_) => "axis",
+            Val::Mesh(_) => "mesh",
+            Val::Lambda(_) => "function",
+        };
+        Err(format!("line {line}: cannot index into {kind} with [...] (only lists, tuples and strings are indexable)"))
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Names that last for a while: loops, macros and lambdas
+    // ---------------------------------------------------------------------------------------
+
+    /// Puts back the value that each name had before, last name first.
+    fn restore(&mut self, shadowed: Vec<(String, Option<Val>)>) {
+        for (name, before) in shadowed.into_iter().rev() {
+            match before {
+                Some(value) => self.vars.insert(name, value),
+                None => self.vars.remove(&name),
+            };
+        }
+    }
+
+    fn comprehension(&mut self, clauses: &[Clause], item: &Expr, ctx: &str, out: &mut Vec<Val>) -> Result<(), String> {
+        let Some((clause, inner)) = clauses.split_first() else {
+            self.comp_steps += 1;
+            if self.comp_steps > MAX_TOTAL_COMP_STEPS {
+                return Err(format!(
+                    "{ctx}: total list comprehension iterations exceed limit ({MAX_TOTAL_COMP_STEPS}). \
+                     Reduce nested comprehension size, use array()/radial()/inst(), or split across eval calls"
+                ));
+            }
+            out.push(self.value(item)?);
+            return Ok(());
+        };
+        let values = match &clause.values.kind {
+            ExprKind::Call(call) if call.name == "range" => {
+                let CallValues { positional, named, .. } = self.arguments(call)?;
+                pipe_expr::expand_range(positional, named, MAX_COMP_ITERS, ctx)?
+            }
+            _ => pipe_expr::expect_comp_list(self.value(&clause.values)?, MAX_COMP_ITERS, ctx)?,
+        };
+        let names = &clause.names;
+        let shadowed = names.iter().map(|name| (name.clone(), self.vars.get(name).cloned())).collect();
+        let count = values.len();
+        let result = values.into_iter().enumerate().try_for_each(|(index, value)| {
+            if clause.unpack {
+                let values = pipe_expr::unpack_comp_item(value, names.len(), index, count, ctx)?;
+                self.vars.extend(names.iter().cloned().zip(values));
+            } else {
+                self.vars.insert(names[0].clone(), value);
+            }
+            self.comprehension(inner, item, ctx, out)
+        });
+        self.restore(shadowed);
+        result
+    }
+
+    pub(crate) fn eval_macro_call(
+        &mut self,
+        name: &str,
+        definition: &MacroDef,
+        pos: Vec<Val>,
+        kw: HashMap<String, Val>,
+        line: usize,
+    ) -> Result<Val, String> {
+        let ctx = format!("line {line}: {name}()");
+        if self.macro_depth >= MAX_MACRO_DEPTH {
+            return Err(format!(
+                "{ctx}: macro call depth exceeds limit ({MAX_MACRO_DEPTH}). \
+                 Check for recursion or flatten nested def calls"
+            ));
+        }
+        self.macro_calls += 1;
+        if self.macro_calls > MAX_MACRO_CALLS {
+            return Err(format!(
+                "{ctx}: total macro calls exceed limit ({MAX_MACRO_CALLS}). \
+                 Reuse one _proto mesh with at=[...] or inst() instead of calling a macro per copy"
+            ));
+        }
+        let (parameters, body) = macro_parts(&definition.script, definition.statement);
+        if pos.len() > parameters.len() {
+            return Err(format!(
+                "{ctx}: takes at most {} positional argument(s), got {}",
+                parameters.len(),
+                pos.len()
+            ));
+        }
+        let names: Vec<&str> = parameters.iter().map(|parameter| parameter.name.as_str()).collect();
+        check_allowed_kwargs(&kw, &names, &ctx)?;
+        if let Some(name) = names.iter().take(pos.len()).find(|name| kw.contains_key(**name)) {
+            return Err(format!("{ctx}: parameter '{name}' passed both positionally and by keyword"));
+        }
+        self.inside(&definition.script, |this, shadowed| {
+            let mut pos = pos.into_iter();
+            let mut kw = kw;
+            for Parameter { name, default, .. } in parameters {
+                let value = match (pos.next().or_else(|| kw.remove(name)), default) {
+                    (Some(given), _) => given,
+                    (None, Some(default)) => this.value(default)?,
+                    (None, None) => return Err(format!("{ctx}: missing required argument '{name}'")),
+                };
+                shadowed.push((name.clone(), this.vars.insert(name.clone(), value)));
+            }
+            this.value(body)
+        })
+    }
+
+    pub(crate) fn eval_lambda(&mut self, lambda: &LambdaDef, args: &[Val], line: usize) -> Result<Val, String> {
+        if self.macro_depth >= MAX_MACRO_DEPTH {
+            return Err(format!("line {line}: lambda evaluation depth exceeds limit ({MAX_MACRO_DEPTH})"));
+        }
+        let body = match lambda.body {
+            Body::Lambda(index) => &lambda.script.lambda_bodies[index],
+            Body::Macro(statement) => macro_parts(&lambda.script, statement).1,
+        };
+        self.inside(&lambda.script, |this, shadowed| {
+            for (name, value) in lambda.params.iter().zip(args) {
+                shadowed.push((name.clone(), this.vars.insert(name.clone(), value.clone())));
+            }
+            this.value(body)
+        })
+    }
+
+    /// Calculates one level of macros deeper, in the script that the body comes from. The names that
+    /// `calculate` leaves in the list go back to what they were.
+    fn inside(
+        &mut self,
+        script: &Arc<Script>,
+        calculate: impl FnOnce(&mut Self, &mut Vec<(String, Option<Val>)>) -> Result<Val, String>,
+    ) -> Result<Val, String> {
+        let caller = std::mem::replace(&mut self.script, Arc::clone(script));
+        self.macro_depth += 1;
+        let mut shadowed = Vec::new();
+        let result = calculate(self, &mut shadowed);
+        self.restore(shadowed);
+        self.macro_depth -= 1;
+        self.script = caller;
+        result
+    }
+}
+
+fn finite(value: f64, ctx: &str) -> Result<Val, String> {
+    Ok(Val::Num(check_finite(value, ctx)?))
+}
