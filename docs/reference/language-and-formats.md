@@ -53,6 +53,8 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 
 ## Core `Alchemesh-Pipe` primitives
 
+[Operations](operations.md) lists every operation of the language with all its names and keywords. This page explains the main ones.
+
 | Primitive | Signature | Notes |
 | --- | --- | --- |
 | `box` | `box(sx, sy, sz, at=, z0=)` | Centered at origin unless `at` or `z0` is given. |
@@ -139,6 +141,7 @@ Mesh origins and animation are not preserved.
 ## Progressive `spec_topic` domains
 
 Query via `alchemesh spec --topic <name>`, `GET /spec?topic=<name>`, `getSpecTopic(name)`, or MCP `inspect({ topic })`.
+A topic ends with the operations of its subject that its text does not explain, such as `light()` and `camera()` in `scene`.
 
 | Topic | Aliases | Exposed operators / behavior |
 | --- | --- | --- |

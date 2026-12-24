@@ -427,4 +427,67 @@ mod tests {
         let names: usize = TABLE.iter().map(|op| op.names.len()).sum();
         assert_eq!(BY_NAME.len(), names);
     }
+    fn code(names: &[&str]) -> String {
+        names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
+    }
+
+    /// `|` separates the columns of a Markdown table, also inside code.
+    fn usage(op: &Operation) -> String {
+        op.usage.map(|usage| format!("`{}`", usage.replace('|', "\\|"))).unwrap_or_default()
+    }
+
+    fn keywords(op: &Operation) -> String {
+        let lists: Vec<_> = [("function", &op.call), ("step", &op.step)]
+            .into_iter()
+            .filter_map(|(place, args)| Some((place, code(args.as_ref()?.keywords))))
+            .collect();
+        match lists.as_slice() {
+            [(_, one)] => one.clone(),
+            many => many.iter().map(|(place, list)| format!("{place}: {list}")).collect::<Vec<_>>().join("<br>"),
+        }
+    }
+
+    fn section(title: &str, topic: Option<&str>) -> String {
+        let rows = TABLE.iter().filter(|op| op.topic == topic).map(|op| {
+            let place = match (&op.call, &op.step) {
+                (Some(_), Some(_)) => "function or step",
+                (Some(_), None) => "function",
+                _ => "step",
+            };
+            format!("| {} | {place} | {} | {} |\n", code(op.names), usage(op), keywords(op))
+        });
+        format!("\n## {title}\n\n| Names | Written as | Usage | Keywords |\n|---|---|---|---|\n{}", rows.collect::<String>())
+    }
+
+    const INTRO: &str = "\
+# Operations of Alchemesh-Pipe
+
+Every operation, with every spelling and keyword that the program accepts.
+This page is written from the table in `crates/alchemesh-lang/src/operations.rs`, and a test compares the two, so change the table and not this page.
+
+A **function** starts a value: `p = box(1, 1, 1)`.
+A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
+The first name of a row is the one we teach. The others do the same.
+None of these names can be used for a `def`.
+
+[Language, units, and formats](language-and-formats.md) explains the core operations with examples.
+";
+
+    fn page() -> String {
+        let mut page = INTRO.to_string();
+        page += &section("Core operations, shown by `alchemesh spec`", None);
+        for (topic, _) in TOPICS {
+            page += &section(&format!("`alchemesh spec --topic {topic}`"), Some(topic));
+        }
+        page
+    }
+
+    #[test]
+    fn the_reference_page_shows_the_table() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/reference/operations.md");
+        let current = std::fs::read_to_string(path).unwrap_or_default();
+        let expected = std::env::temp_dir().join("operations.md");
+        std::fs::write(&expected, page()).expect("write the expected page");
+        assert!(current == page(), "the page is out of date, run: cp {} docs/reference/operations.md", expected.display());
+    }
 }
