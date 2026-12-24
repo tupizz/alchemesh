@@ -375,7 +375,7 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
         ),
         (
             Dialect::Pipe,
-            "p = box(1,1,1) | move(1,2,3) | mirror(\"xq\")",
+            "p = box(1,1,1) | move(1,2,3) | mirror(\"X\")",
             [-1.5, 1.5, 2.5],
         ),
         (
@@ -405,7 +405,7 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
         ),
         (
             Dialect::Pipe,
-            "p = box(1,1,1) | move(5,6,7) | align(\"zq\", min, 0)",
+            "p = box(1,1,1) | move(5,6,7) | align(\"z\", min, 0)",
             [4.5, 5.5, 0.0],
         ),
         (
@@ -639,7 +639,7 @@ fn pipe_deform_rejects_an_unknown_axis_letter() {
     ] {
         let e = pipe_err(src);
         assert!(
-            e.contains("line 1: | deform(): invalid deform axis 'q' (use x, y, z)"),
+            e.contains("line 1: | deform(): invalid axis 'q' (use x, y, z)"),
             "{src} -> {e}"
         );
         assert!(e.lines().count() == 1, "one-line message expected: {e}");
@@ -651,8 +651,7 @@ fn valid_radial_and_deform_axes_still_orient_the_part() {
     // radial(4, r=2) of a unit cube spans 5 x 5 across its axis and 1 along it. Twisting a
     // 0.4 x 0.4 bar 90 degrees turns its ends 45 degrees each way, so it is 0.4*sqrt(2) across
     // and keeps its length. A curve warp of such a bar along a straight path as long as the bar
-    // leaves its size as it was. Axes take either case and, as in mirror and align, only their
-    // first letter counts.
+    // leaves its size as it was. Axes take either case.
     let d = 0.4 * 2f64.sqrt();
     for (src, want) in [
         ("p = box(1,1,1) | radial(4, r=2)", [5.0, 5.0, 1.0]),
@@ -662,7 +661,7 @@ fn valid_radial_and_deform_axes_still_orient_the_part() {
             [5.0, 1.0, 5.0],
         ),
         (
-            "p = box(1,1,1) | pattern_radial(4, 2, axis=\"xq\")",
+            "p = box(1,1,1) | pattern_radial(4, 2, axis=\"X\")",
             [1.0, 5.0, 5.0],
         ),
         (
@@ -678,7 +677,7 @@ fn valid_radial_and_deform_axes_still_orient_the_part() {
             [d, 3.0, d],
         ),
         (
-            "p = box(3,0.4,0.4) | deform(\"twist\", axis=\"xq\", angle=90)",
+            "p = box(3,0.4,0.4) | deform(\"twist\", axis=\"X\", angle=90)",
             [3.0, d, d],
         ),
         (

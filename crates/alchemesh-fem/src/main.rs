@@ -1,11 +1,12 @@
 //! CLI and opt-in stdio MCP server for `alchemesh-fem`.
 
-use alchemesh_core::import::import_mesh_with_unit;
+use alchemesh_core::fs_roots::{parse_roots_from, root_env};
+use alchemesh_core::import::import_mesh_inside;
 use alchemesh_core::{written, Format, PolyMesh, Unit};
 use alchemesh_fem::{list_materials, solve_static_fem, BoundaryPlane, FemOptions};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The check ran and the part does not pass. `alchemesh-print` and `alchemesh-verify` use the same code.
 const CHECK_FAILED: i32 = 3;
@@ -43,7 +44,7 @@ fn main() {
             };
             let force_n = [force("fx", &args[5]), force("fy", &args[6]), force("fz", &args[7])];
             let path = &args[1];
-            let (mesh, scale_to_mm) = read_mesh(path).unwrap_or_else(|e| {
+            let (mesh, scale_to_mm) = read_mesh(path, &[]).unwrap_or_else(|e| {
                 eprintln!("failed to import {path}: {e}");
                 std::process::exit(1);
             });
@@ -79,7 +80,14 @@ fn main() {
             }
         }
         "mcp" => {
-            if let Err(e) = run_mcp_stdio() {
+            // A limit that cannot be read stops the server: starting without it would open every folder.
+            let roots = root_env()
+                .and_then(|env| parse_roots_from::<[&str; 0], _>([], env))
+                .unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                });
+            if let Err(e) = run_mcp_stdio(&roots) {
                 eprintln!("mcp error: {e}");
                 std::process::exit(1);
             }
@@ -115,9 +123,9 @@ fn read_options(arguments: &Value) -> Result<FemOptions, String> {
     serde_json::from_value(options).map_err(|e| e.to_string())
 }
 
-/// Read a mesh file, with the factor from its coordinates to millimetres.
-fn read_mesh(path: &str) -> Result<(PolyMesh, f64), String> {
-    let (mesh, unit) = import_mesh_with_unit(Path::new(path), None)?;
+/// Read a mesh file inside `roots`, with the factor from its coordinates to millimetres.
+fn read_mesh(path: &str, roots: &[PathBuf]) -> Result<(PolyMesh, f64), String> {
+    let (mesh, unit) = import_mesh_inside(roots, Path::new(path), None)?;
     let unit = unit.unwrap_or(Unit::Millimeter);
     Ok((mesh, unit.meters_per_unit() * 1000.0))
 }
@@ -130,7 +138,7 @@ fn input_help() -> String {
     )
 }
 
-fn run_mcp_stdio() -> io::Result<()> {
+fn run_mcp_stdio(roots: &[PathBuf]) -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -156,7 +164,7 @@ fn run_mcp_stdio() -> io::Result<()> {
                 "jsonrpc": "2.0", "id": id,
                 "result": { "tools": [
                     { "name": "fem_materials", "description": "List built-in isotropic materials (Young's modulus, Poisson's ratio, yield strength, density).", "inputSchema": { "type": "object", "properties": {} } },
-                    { "name": "fem_check", "description": format!("Run a static linear-elastic 3D FEM stress/deflection check on a mesh file ({}). scale_to_mm replaces the unit of the file.", input_help()), "inputSchema": { "type": "object", "properties": { "path": {"type":"string"}, "material": {"type":"string"}, "fixed": {"type":"string"}, "load_face": {"type":"string"}, "force_n": {"type":"array","items":{"type":"number"}}, "max_grid_cells": {"type":"integer"}, "scale_to_mm": {"type":"number"}, "target_safety_factor": {"type":"number"} }, "required": ["path", "material", "fixed", "load_face", "force_n"] } }
+                    { "name": "fem_check", "description": format!("Run a static linear-elastic 3D FEM stress/deflection check on a mesh file ({}). scale_to_mm replaces the unit of the file.", input_help()), "inputSchema": { "type": "object", "properties": { "path": {"type":"string"}, "material": {"type":"string"}, "fixed": {"type":"string"}, "load_face": {"type":"string"}, "force_n": {"type":"array","items":{"type":"number"}}, "max_grid_cells": {"type":"integer"}, "min_grid_cells": {"type":"integer"}, "scale_to_mm": {"type":"number"}, "target_safety_factor": {"type":"number"} }, "required": ["path", "material", "fixed", "load_face", "force_n"] } }
                 ]}
             }),
             "tools/call" => {
@@ -168,7 +176,7 @@ fn run_mcp_stdio() -> io::Result<()> {
                     "fem_check" => (|| -> Result<Value, String> {
                         let path = args.get("path").and_then(Value::as_str).ok_or("missing path")?;
                         let mut opts = read_options(&args)?;
-                        let (mesh, scale_to_mm) = read_mesh(path)?;
+                        let (mesh, scale_to_mm) = read_mesh(path, roots)?;
                         if args.get("scale_to_mm").is_none_or(Value::is_null) {
                             opts.scale_to_mm = scale_to_mm;
                         }

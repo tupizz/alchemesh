@@ -25,6 +25,7 @@ use crate::export_opts::{
     smoothed_for_export, write_glb_bytes_opts_named, write_obj_bytes_with_settings, GlbOptions,
 };
 use crate::import::{
+    Folder,
     detect_obj_yup_header, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
     GlbImportWarnings,
 };
@@ -75,7 +76,7 @@ pub(crate) struct Blender {
 pub(crate) struct ReadInput<'a> {
     pub bytes: &'a [u8],
     /// Folder that relative references inside the file start from.
-    pub base_dir: Option<&'a Path>,
+    pub folder: Option<Folder<'a>>,
     /// Part name for a file that stores none.
     pub name: &'a str,
     /// Keep the parts of the file apart.
@@ -404,7 +405,7 @@ const GLTF: FormatPlugin = FormatPlugin {
         read_gltf_family(input, |split, warnings| {
             read_gltf_geometry(
                 input.bytes,
-                input.base_dir,
+                input.folder,
                 input.yup,
                 split,
                 None,

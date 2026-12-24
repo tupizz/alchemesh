@@ -115,10 +115,10 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `decimate`, `lod` | step | `decimate(ratio=0.5, faces=)` | `ratio`, `faces`/`target_faces` |
+| `decimate`, `lod` | step | `decimate(ratio=0.5) or decimate(faces=500)` | `ratio`, `faces`/`target_faces` |
 | `vcolor`, `bake_color` | step | `vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` | `color`, `low`, `high`, `ramp`, `axis`, `sun`, `shadow`, `ambient`, `steps`, `ao`, `faces`/`tag`, `multiply`, `fn` |
 | `unwrap`, `uv` | step | `unwrap(angle=45, margin=0.01)` | `angle`, `margin`, `fn`, `faces`/`tag` |
-| `box_uv` | function or step | `box_uv(scale=1, axis=, rect=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`<br>step: `scale`/`s`, `rect`/`atlas`, `axis` |
+| `box_uv` | function or step | `box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`<br>step: `scale`/`s`, `rect`/`atlas`, `axis` |
 | `tangents` | function or step | `tangents(mode="mikk"\|"radial", origin=(x,y,z), axis=z)` | function: `mode`, `origin`/`at`, `axis`<br>step: `mode`, `origin`/`at`, `axis` |
 | `slope` | function | `slope(min_deg, max_deg)` | `min`/`min_deg`, `max`/`max_deg` |
 
@@ -201,3 +201,48 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
 | `chord_tol` | function | `chord_tol(max_deviation)` | `tol`/`tolerance`/`error` |
+
+## Arguments that do not go together
+
+Some arguments count only in one form of an operation.
+A call that gives one of them in another form is refused, with a message such as `'bore' has no effect with 'internal'`.
+An option with the value `false` counts as not given.
+
+| Operation | Arguments | Refused |
+|---|---|---|
+| `tube` | `cap` | with `closed` |
+| `tube` | `scale_end` | with `scales` |
+| `loft` | `segs`, `align` | with `exact` |
+| `loft` | `steps` | without `interp` |
+| `loft` | `steps` | with `interp="linear"` |
+| `facets` | `offset` | without `thickness` |
+| `sweep` | `cap` | with `closed` |
+| `sweep` | `scale_end` | with `scales` |
+| `gear` | `bore`, `helix`, `helix_steps` | with `internal` |
+| `gear` | `rim` | without `internal` |
+| `gear` | `helix_steps` | without `helix` |
+| `heightfield` | `cell` | with `cell_x` and `cell_y` |
+| `rect2d` | `segs` | without `r` |
+| `offset2d` | `segs` | with `join="miter"` |
+| `offset2d` | `segs` | without `join="round"` |
+| `deform` | `axis`, `subdivs` | with `mode="lattice"` or `mode="noise"` |
+| `deform` | `angle` | with `mode="taper"` or `mode="curve"` or `mode="lattice"` or `mode="noise"` |
+| `deform` | `factor` | with `mode="bend"` or `mode="twist"` or `mode="curve"` or `mode="lattice"` or `mode="noise"` |
+| `deform` | `path` | with `mode="bend"` or `mode="twist"` or `mode="taper"` or `mode="lattice"` or `mode="noise"` |
+| `deform` | `corners` | with `mode="bend"` or `mode="twist"` or `mode="taper"` or `mode="curve"` or `mode="noise"` |
+| `deform` | `amount`, `scale`, `octaves`, `seed` | with `mode="bend"` or `mode="twist"` or `mode="taper"` or `mode="curve"` or `mode="lattice"` |
+| `decimate` | `ratio` | with `faces` |
+| `mat` | `emissive_strength`, `emissive_texture` | without `emissive` |
+| `vcolor` | `color`, `low`, `high`, `ramp`, `axis`, `sun`, `shadow`, `ambient`, `steps`, `ao` | with `fn` |
+| `vcolor` | `color` | with `ramp` or `low` |
+| `vcolor` | `low`, `high` | with `ramp` |
+| `vcolor` | `axis` | without `ramp` or `low` |
+| `vcolor` | `ambient` | with `shadow` |
+| `vcolor` | `ambient` | without `sun` or `steps` |
+| `unwrap` | `angle`, `margin` | with `fn` |
+| `unwrap` | `faces` | without `fn` |
+| `box_uv` | `scale` | with `rect` |
+| `tangents` | `origin`, `axis` | with `mode="mikk"` |
+| `tangents` | `origin`, `axis` | without `mode="radial"` |
+| `light` | `inner_cone`, `outer_cone` | with `kind="point"` or `kind="directional"` |
+| `light` | `inner_cone`, `outer_cone` | without `kind="spot"` |

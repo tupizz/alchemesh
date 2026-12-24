@@ -8,7 +8,7 @@ use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -1361,7 +1361,7 @@ fn read_texture(
     gltf: &Value,
     buffer_views: &[Value],
     buffers: &[&[u8]],
-    base_dir: Option<&Path>,
+    folder: Option<Folder>,
     cache: &mut ImageCache,
 ) -> Option<Texture> {
     let info = info?;
@@ -1389,7 +1389,7 @@ fn read_texture(
                 bin.get(off..off.checked_add(len)?)?
             } else {
                 let uri = img.get("uri").and_then(Value::as_str)?;
-                owned = resolve_gltf_uri_bytes(uri, base_dir, *budget).ok()?;
+                owned = resolve_gltf_uri_bytes(uri, folder, *budget).ok()?;
                 &owned
             };
             // glTF 2.0 "Images": the first bytes identify the format.
@@ -1511,9 +1511,17 @@ fn buffer_slice<'a>(bv: &Value, buffers: &'a [&'a [u8]]) -> Result<&'a [u8], Str
         .ok_or_else(|| format!("glTF bufferView references missing buffer {idx}"))
 }
 
+/// Where a file was read from, for the files that it names.
+#[derive(Clone, Copy)]
+pub(crate) struct Folder<'a> {
+    pub dir: &'a Path,
+    /// The folders that may be read. Empty means every folder.
+    pub roots: &'a [PathBuf],
+}
+
 fn resolve_gltf_uri_bytes(
     uri: &str,
-    base_dir: Option<&Path>,
+    folder: Option<Folder>,
     max_bytes: usize,
 ) -> Result<Vec<u8>, String> {
     if let Some(rest) = uri.strip_prefix("data:") {
@@ -1522,7 +1530,7 @@ fn resolve_gltf_uri_bytes(
         };
         return crate::codecs::base64_decode(payload, max_bytes);
     }
-    let Some(dir) = base_dir else {
+    let Some(Folder { dir, roots }) = folder else {
         return Err(format!(
             "glTF external URI '{uri}' cannot be loaded from raw bytes; embed as a data URI or load from a file path"
         ));
@@ -1541,6 +1549,8 @@ fn resolve_gltf_uri_bytes(
         ));
     }
     let full = dir.join(rel);
+    // The path has no `..`, and a link can still lead out of the folder.
+    crate::fs_roots::check_inside_roots(roots, &full.to_string_lossy(), "glTF external file")?;
     use std::io::Read;
     let file = std::fs::File::open(&full)
         .map_err(|e| format!("read glTF buffer '{}': {e}", full.display()))?;
@@ -1558,7 +1568,7 @@ fn resolve_gltf_uri_bytes(
 
 struct GltfSources<'a> {
     buffers: &'a [&'a [u8]],
-    base_dir: Option<&'a Path>,
+    folder: Option<Folder<'a>>,
     image_budget: usize,
     restore_quads: bool,
 }
@@ -1628,7 +1638,7 @@ fn read_glb_geometry_with_quads(
     let buffers = [bin];
     let sources = GltfSources {
         buffers: &buffers,
-        base_dir: None,
+        folder: None,
         image_budget: bin.len(),
         restore_quads,
     };
@@ -1644,7 +1654,7 @@ fn read_glb_geometry_with_quads(
 
 pub(crate) fn read_gltf_geometry(
     bytes: &[u8],
-    base_dir: Option<&Path>,
+    folder: Option<Folder>,
     yup_override: Option<bool>,
     separate_parts: bool,
     frames: Option<&mut GroupFrames>,
@@ -1666,7 +1676,7 @@ pub(crate) fn read_gltf_geometry(
                 .get("uri")
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("glTF buffer[{i}] missing 'uri'"))?;
-            let decoded = resolve_gltf_uri_bytes(uri, base_dir, remaining)?;
+            let decoded = resolve_gltf_uri_bytes(uri, folder, remaining)?;
             remaining = remaining.saturating_sub(decoded.len());
             owned_buffers.push(decoded);
         }
@@ -1675,7 +1685,7 @@ pub(crate) fn read_gltf_geometry(
     let total_bufs: usize = refs.iter().map(|b| b.len()).sum();
     let sources = GltfSources {
         buffers: &refs,
-        base_dir,
+        folder,
         image_budget: total_bufs.max(bytes.len()).min(max_bytes),
         restore_quads: true,
     };
@@ -1698,7 +1708,7 @@ fn read_gltf_document(
     warnings: &mut GlbImportWarnings,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
     let buffers = sources.buffers;
-    let base_dir = sources.base_dir;
+    let folder = sources.folder;
     let image_budget = sources.image_budget;
     // Optional compression can coexist with uncompressed fallback data.
     if let Some(required) = gltf.get("extensionsRequired").and_then(Value::as_array) {
@@ -2274,7 +2284,7 @@ fn read_gltf_document(
                         gltf,
                         buffer_views,
                         buffers,
-                        base_dir,
+                        folder,
                         &mut images,
                     );
                     // Faces hold one UV set, so it takes the transform of the first image kept;
@@ -2289,7 +2299,7 @@ fn read_gltf_document(
                             gltf,
                             buffer_views,
                             buffers,
-                            base_dir,
+                            folder,
                             &mut images,
                         )
                     } else {
@@ -2850,11 +2860,11 @@ pub fn read_gltf_bytes_with_opts(
 
 pub(crate) fn read_gltf_with_warnings(
     bytes: &[u8],
-    base_dir: Option<&Path>,
+    folder: Option<Folder>,
     yup_override: Option<bool>,
     warnings: &mut GlbImportWarnings,
 ) -> Result<PolyMesh, String> {
-    read_gltf_geometry(bytes, base_dir, yup_override, false, None, warnings)?
+    read_gltf_geometry(bytes, folder, yup_override, false, None, warnings)?
         .pop()
         .map(|(_, _, mesh)| mesh)
         .ok_or_else(|| "glTF contained no triangle meshes".into())
@@ -2868,7 +2878,7 @@ pub fn read_gltf_parts_with_groups(
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
     read_gltf_geometry(
         bytes,
-        base_dir,
+        base_dir.map(|dir| Folder { dir, roots: &[] }),
         yup_override,
         true,
         None,
@@ -2920,13 +2930,13 @@ pub fn import_mesh_bytes_with_unit(
 pub(crate) fn read_format(
     bytes: &[u8],
     ext: &str,
-    base_dir: Option<&Path>,
+    folder: Option<Folder>,
     yup: Option<bool>,
     split: bool,
 ) -> Result<Loaded, String> {
     let input = ReadInput {
         bytes,
-        base_dir,
+        folder,
         name: "",
         split,
         yup,
@@ -2960,9 +2970,20 @@ pub fn import_mesh_with_unit(
     path: &Path,
     yup: Option<bool>,
 ) -> Result<(PolyMesh, Option<Unit>), String> {
+    import_mesh_inside(&[], path, yup)
+}
+
+/// Like [`import_mesh_with_unit`], for a file that must be inside one of `roots`, as every file that
+/// it names. No `roots` means no limit.
+pub fn import_mesh_inside(
+    roots: &[PathBuf],
+    path: &Path,
+    yup: Option<bool>,
+) -> Result<(PolyMesh, Option<Unit>), String> {
+    crate::fs_roots::check_inside_roots(roots, &path.to_string_lossy(), "input path")?;
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let loaded = read_format(&bytes, ext, path.parent(), yup, false)?;
+    let loaded = read_format(&bytes, ext, path.parent().map(|dir| Folder { dir, roots }), yup, false)?;
     let unit = loaded.unit;
     Ok((loaded.into_mesh()?, unit))
 }

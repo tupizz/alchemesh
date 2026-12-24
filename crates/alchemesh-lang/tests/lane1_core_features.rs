@@ -388,7 +388,7 @@ fn issue_167_box_uv_atlas_subrect() {
     eval_pipe(
         &mut scene,
         r#"
-        tile = box(2, 2, 2) | box_uv(scale=1.0, rect=(0.25, 0.5, 0.5, 0.75))
+        tile = box(2, 2, 2) | box_uv(rect=(0.25, 0.5, 0.5, 0.75))
         "#,
     )
     .expect("box_uv rect failed");

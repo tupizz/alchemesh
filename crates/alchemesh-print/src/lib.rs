@@ -48,7 +48,7 @@ pub use units::{
 use alchemesh_core::export::{
     export_mesh_bytes, write_glb_bytes_with_unit, write_scene_glb_bytes_with_options,
 };
-use alchemesh_core::import::{import_mesh_bytes_with_unit, import_mesh_with_unit};
+use alchemesh_core::import::{import_mesh_bytes_with_unit, import_mesh_inside};
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::{Format, PolyMesh, Scene, Unit};
 use alchemesh_lang::{eval_script, Dialect};
@@ -884,7 +884,7 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
         }
         ext if Format::LOAD_EXTENSIONS.contains(&ext) => {
             validate_mesh_bytes(&std::fs::read(path)?, ext)?;
-            let read = import_mesh_with_unit(path, None).map_err(PrintError::InvalidMesh)?;
+            let read = import_mesh_inside(roots, path, None).map_err(PrintError::InvalidMesh)?;
             Ok(loaded_mesh(read, stem))
         }
         _ => {

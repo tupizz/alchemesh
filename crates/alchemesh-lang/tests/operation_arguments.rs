@@ -117,7 +117,7 @@ c = box(1, 1, 1, at=(6, 0, 0)) | vcolor(color=(255, 128, 0))"#,
     let obs = eval_script(
         &mut scene,
         Dialect::Pipe,
-        r#"a = box(1, 1, 1) | mat("o", color=(1, 0.5, 0), metallic=1, roughness=0, ior=1.5, emissive_strength=2)"#,
+        r#"a = box(1, 1, 1) | mat("o", color=(1, 0.5, 0), metallic=1, roughness=0, ior=1.5, emissive=(1, 1, 1), emissive_strength=2)"#,
     )
     .unwrap();
     assert!(obs.warnings.is_empty(), "{:?}", obs.warnings);

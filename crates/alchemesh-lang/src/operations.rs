@@ -23,6 +23,31 @@ pub(crate) struct Operation {
     pub(crate) usage: Option<&'static str>,
     /// Whether errors end with the usage line.
     pub(crate) hints_usage: bool,
+    /// The arguments that the operation would ignore, and when.
+    pub(crate) no_effect: &'static [NoEffect],
+}
+
+/// Arguments, by the first of their names, that have no effect in a form of the operation.
+/// A call that gives one of them in that form is refused.
+pub(crate) struct NoEffect {
+    pub(crate) arguments: &'static [&'static str],
+    pub(crate) when: When,
+}
+
+/// Each text is an argument, `"faces"`, or an argument with one of its values and the other
+/// spellings of the value, `"join=round/arc"`.
+pub(crate) enum When {
+    /// One of them is given.
+    With(&'static [&'static str]),
+    /// All of them are given.
+    WithAll(&'static [&'static str]),
+    /// None of them is given. A value here is the one that would make the arguments count.
+    Without(&'static [&'static str]),
+}
+use When::{With, WithAll, Without};
+
+const fn no_effect(arguments: &'static [&'static str], when: When) -> NoEffect {
+    NoEffect { arguments, when }
 }
 
 pub(crate) struct Args {
@@ -71,6 +96,7 @@ const fn call(names: &'static [&'static str], call: Args) -> Operation {
         topic: None,
         usage: None,
         hints_usage: true,
+        no_effect: &[],
     }
 }
 
@@ -82,6 +108,7 @@ const fn step(names: &'static [&'static str], step: Args) -> Operation {
         topic: None,
         usage: None,
         hints_usage: true,
+        no_effect: &[],
     }
 }
 
@@ -93,10 +120,18 @@ const fn both(names: &'static [&'static str], call: Args, step: Args) -> Operati
         topic: None,
         usage: None,
         hints_usage: true,
+        no_effect: &[],
     }
 }
 
 impl Operation {
+    /// The names, in the function form, of the value that a step takes from its left.
+    pub(crate) fn value(&self) -> &'static str {
+        let first = self.call.as_ref().and_then(|args| args.arguments.first()).copied().unwrap_or_default();
+        let is_of_the_step = self.step.as_ref().is_some_and(|args| args.arguments.contains(&first));
+        if is_of_the_step { "" } else { first }
+    }
+
     const fn topic(mut self, topic: &'static str) -> Self {
         self.topic = Some(topic);
         self
@@ -104,6 +139,11 @@ impl Operation {
 
     const fn usage(mut self, usage: &'static str) -> Self {
         self.usage = Some(usage);
+        self
+    }
+
+    const fn ignores(mut self, no_effect: &'static [NoEffect]) -> Self {
+        self.no_effect = no_effect;
         self
     }
 
@@ -130,32 +170,53 @@ const TABLE: &[Operation] = &[
     call(&["torus"], args(3, &["R major", "r minor", "segs segments", "rings", "rot rotate", "at center", "z0"])),
     call(&["revolve"], args(2, &["profile points pts", "segs segments", "rot rotate", "at center", "z0"])),
     call(&["arc_tube"], args(7, &["center at", "rx r_x", "rz r_z", "start start_deg a0", "end end_deg a1", "r tube_r radius", "segs segments arc_segs", "rot rotate", "z0"])),
-    call(&["tube"], args(3, &["points pts", "r radius", "segs segments", "closed", "scale_end taper", "scales", "cap", "rot rotate", "at center", "z0"])),
+    call(&["tube"], args(3, &["points pts", "r radius", "segs segments", "closed", "scale_end taper", "scales", "cap", "rot rotate", "at center", "z0"]))
+        .ignores(&[
+            no_effect(&["cap"], With(&["closed"])),
+            no_effect(&["scale_end"], With(&["scales"])),
+        ]),
     both(&["extrude2d"], args(3, &["points pts", "z0", "z1", "holes", "rot rotate", "at center"]), args(2, &["z0", "z1", "holes", "rot rotate", "at center"])),
-    call(&["loft"], args(3, &["sections profiles", "segs segments", "thickness t wall", "align", "exact", "interp interpolation", "steps subdivs", "rot rotate", "at center", "z0"])),
+    call(&["loft"], args(3, &["sections profiles", "segs segments", "thickness t wall", "align", "exact", "interp interpolation", "steps subdivs", "rot rotate", "at center", "z0"]))
+        .ignores(&[
+            no_effect(&["segs", "align"], With(&["exact"])),
+            no_effect(&["steps"], Without(&["interp"])),
+            no_effect(&["steps"], With(&["interp=linear/none"])),
+        ]),
     call(&["sheet"], args(3, &["rows grid points pts", "thickness t wall", "wrap_u closed", "open", "rot rotate", "at center", "z0"])),
     call(&["nurbs_surface"], args(6, &["grid points pts ctrl", "degree_u deg_u", "degree_v deg_v", "tol tolerance", "thickness t wall", "wrap_u closed", "weights", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("nurbs_surface([[(x,y,z),...],...], degree_u=2, degree_v=2, thickness=0.05, wrap_u=false)"),
     call(&["facets"], args(3, &["points pts verts", "faces", "thickness t wall", "offset", "tags", "rot rotate", "at center", "z0"]))
-        .topic("curves").usage("facets([(x,y,z),...], [[i,j,k,...],...], thickness=)"),
+        .topic("curves").usage("facets([(x,y,z),...], [[i,j,k,...],...], thickness=)")
+        .ignores(&[no_effect(&["offset"], Without(&["thickness"]))]),
     call(&["thread", "helix"], args(5, &["r_minor r_min r_in r0 r minor", "r_major r_maj r_out r1 major", "pitch p", "turns n length h height", "segs segments", "rot rotate", "at center", "z0"])),
     call(&["sweep"], args(2, &["profile", "path", "closed", "scale_end taper", "scales", "cap", "twist twist_deg", "up", "rot rotate", "at center", "z0"]))
         .topic("curves")
-        .usage(r#"sweep(profile2d, path3d, scale_end=1.0, scales=, cap="flat"|"round"|"round_tip", twist=0.0, closed=false, up=)"#),
+        .usage(r#"sweep(profile2d, path3d, scale_end=1.0, scales=, cap="flat"|"round"|"round_tip", twist=0.0, closed=false, up=)"#)
+        .ignores(&[
+            no_effect(&["cap"], With(&["closed"])),
+            no_effect(&["scale_end"], With(&["scales"])),
+        ]),
     call(&["text3d", "text"], args(4, &["text", "size h height", "depth d t", "font fontfile", "rot rotate", "at center", "z0"])),
-    call(&["gear"], args(7, &["teeth z n", "module m", "h height", "pressure_angle pa", "bore bore_r", "helix helix_angle", "helix_steps steps", "internal", "rim rim_thickness", "rot rotate", "at center", "z0"])),
+    call(&["gear"], args(7, &["teeth z n", "module m", "h height", "pressure_angle pa", "bore bore_r", "helix helix_angle", "helix_steps steps", "internal", "rim rim_thickness", "rot rotate", "at center", "z0"]))
+        .ignores(&[
+            no_effect(&["bore", "helix", "helix_steps"], With(&["internal"])),
+            no_effect(&["rim"], Without(&["internal"])),
+            no_effect(&["helix_steps"], Without(&["helix"])),
+        ]),
     call(&["bevel_gear"], args(6, &["teeth z n", "module m", "cone cone_angle", "face_width fw w", "pressure_angle pa", "bore bore_r", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("bevel_gear(teeth, m=1, cone=45, face_width=, bore=0)"),
     call(&["worm"], args(4, &["module m", "starts", "length len l h", "pitch_radius rp r", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("worm(m=1, starts=1, length=20*m, pitch_radius=)"),
     call(&["heightfield"], args(4, &["source path file grid heights", "cell", "base base_z", "z_scale scale_z", "cell_x", "cell_y", "rot rotate", "at center", "z0"]))
-        .topic("curves").usage(r#"heightfield([[z,...],...] or "file.asc", cell=1, base=0, z_scale=1)"#),
+        .topic("curves").usage(r#"heightfield([[z,...],...] or "file.asc", cell=1, base=0, z_scale=1)"#)
+        .ignores(&[no_effect(&["cell"], WithAll(&["cell_x", "cell_y"]))]),
     call(&["conform"], args(5, &["profile points pts", "onto target mesh", "t thickness", "dir direction", "offset", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("conform([(x,y),...], onto, t=0.05, dir=(0,0,-1), offset=0)"),
 
     // Profiles
     call(&["rect2d", "rrect"], args(4, &["w width", "h height", "r radius", "segs segments", "at center"]))
-        .topic("curves").usage("rect2d(w, h, at=(0,0), r=0, segs=8)"),
+        .topic("curves").usage("rect2d(w, h, at=(0,0), r=0, segs=8)")
+        .ignores(&[no_effect(&["segs"], Without(&["r"]))]),
     call(&["circle2d"], args(2, &["r radius", "segs segments", "at center"]))
         .topic("curves").usage("circle2d(r, at=(0,0), segs=32)"),
     call(&["ellipse2d", "ellipse"], args(3, &["rx", "ry", "segs segments", "at center"]))
@@ -173,7 +234,11 @@ const TABLE: &[Operation] = &[
     both(&["chamfer2d"], args(2, &["points pts profile", "d dist distance"]), args(1, &["d dist distance"]))
         .topic("curves").usage("chamfer2d(d)"),
     both(&["offset2d"], args(4, &["points pts profile", "d delta dist", "join", "segs segments"]), args(3, &["d delta dist", "join", "segs segments"]))
-        .topic("curves").usage(r#"offset2d(d, join="miter"|"round", segs=6)"#),
+        .topic("curves").usage(r#"offset2d(d, join="miter"|"round", segs=6)"#)
+        .ignores(&[
+            no_effect(&["segs"], With(&["join=miter/sharp"])),
+            no_effect(&["segs"], Without(&["join=round"])),
+        ]),
     both(&["union2d"], args(2, &["a", "b other"]), args(1, &["other b"]))
         .topic("curves").usage("union2d(other_2d_profile)"),
     both(&["cut2d"], args(2, &["a", "b other"]), args(1, &["other b"]))
@@ -216,7 +281,15 @@ const TABLE: &[Operation] = &[
         .topic("deform").usage("solidify(t, offset=-1.0, open_top=false)"),
     step(&["deform"], args(5, &["mode", "axis", "path", "corners", "angle", "factor", "subdivs", "amount amp", "scale", "octaves", "seed"]).moving())
         .topic("deform")
-        .usage(r#"deform("bend"|"twist"|"taper", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform("curve", path=[(x,y,z),...], axis=x|y|z) | deform("lattice", corners=[8 pts]) | deform("noise", amount=0.2, scale=1.0, octaves=4, seed=0)"#),
+        .usage(r#"deform("bend"|"twist"|"taper", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform("curve", path=[(x,y,z),...], axis=x|y|z) | deform("lattice", corners=[8 pts]) | deform("noise", amount=0.2, scale=1.0, octaves=4, seed=0)"#)
+        .ignores(&[
+            no_effect(&["axis", "subdivs"], With(&["mode=lattice", "mode=noise"])),
+            no_effect(&["angle"], With(&["mode=taper", "mode=curve", "mode=lattice", "mode=noise"])),
+            no_effect(&["factor"], With(&["mode=bend", "mode=twist", "mode=curve", "mode=lattice", "mode=noise"])),
+            no_effect(&["path"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=lattice", "mode=noise"])),
+            no_effect(&["corners"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=noise"])),
+            no_effect(&["amount", "scale", "octaves", "seed"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=lattice"])),
+        ]),
     step(&["mirror"], args(2, &["axis", "union"])),
     step(&["array", "pattern_linear"], args(3, &["count n", "step", "union"])),
     step(&["radial", "pattern_radial"], args(3, &["count n", "r radius", "axis", "union"]).moving()),
@@ -231,7 +304,8 @@ const TABLE: &[Operation] = &[
     step(&["remesh"], args(1, &["voxel_size size"]))
         .topic("remesh").usage("remesh(voxel_size=0.0)"),
     step(&["decimate", "lod"], args(1, &["ratio", "faces target_faces"]))
-        .topic("uv").usage("decimate(ratio=0.5, faces=)"),
+        .topic("uv").usage("decimate(ratio=0.5) or decimate(faces=500)")
+        .ignores(&[no_effect(&["ratio"], With(&["faces"]))]),
     step(&["bisect"], args(3, &["normal", "offset", "clear_inner"]))
         .topic("remesh").usage("bisect(normal=(0,0,1), offset=0.0, clear_inner=false)"),
 
@@ -246,19 +320,37 @@ const TABLE: &[Operation] = &[
         .topic("scene"),
 
     // Appearance
-    step(&["mat", "material"], args(5, &["name", "color", "metallic m", "roughness r", "alpha opacity a", "emissive", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"])),
+    step(&["mat", "material"], args(5, &["name", "color", "metallic m", "roughness r", "alpha opacity a", "emissive", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"]))
+        .ignores(&[no_effect(&["emissive_strength", "emissive_texture"], Without(&["emissive"]))]),
     step(&["color"], args(4, &["alpha opacity a", "faces tag"]).moving()),
     step(&["vcolor", "bake_color"], args(1, &["color", "low", "high", "ramp", "axis", "sun", "shadow", "ambient", "steps", "ao", "faces tag", "multiply", "fn"]))
         .topic("uv")
-        .usage("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)"),
+        .usage("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)")
+        .ignores(&[
+            no_effect(&["color", "low", "high", "ramp", "axis", "sun", "shadow", "ambient", "steps", "ao"], With(&["fn"])),
+            no_effect(&["color"], With(&["ramp", "low"])),
+            no_effect(&["low", "high"], With(&["ramp"])),
+            no_effect(&["axis"], Without(&["ramp", "low"])),
+            no_effect(&["ambient"], With(&["shadow"])),
+            no_effect(&["ambient"], Without(&["sun", "steps"])),
+        ]),
     both(&["smooth"], args(3, &["angle", "weighted"]).moving(), args(2, &["angle", "weighted"])),
     both(&["flat"], args(1, &[]), args(0, &[])),
     step(&["unwrap", "uv"], args(2, &["angle", "margin", "fn", "faces tag"]))
-        .topic("uv").usage("unwrap(angle=45, margin=0.01)"),
+        .topic("uv").usage("unwrap(angle=45, margin=0.01)")
+        .ignores(&[
+            no_effect(&["angle", "margin"], With(&["fn"])),
+            no_effect(&["faces"], Without(&["fn"])),
+        ]),
     both(&["box_uv"], args(3, &["mesh part", "scale s", "rect atlas", "axis"]), args(2, &["scale s", "rect atlas", "axis"]))
-        .topic("uv").usage("box_uv(scale=1, axis=, rect=)"),
+        .topic("uv").usage("box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=)")
+        .ignores(&[no_effect(&["scale"], With(&["rect"]))]),
     both(&["tangents"], args(4, &["mode", "origin at", "axis"]).moving(), args(3, &["mode", "origin at", "axis"]))
-        .topic("uv").usage(r#"tangents(mode="mikk"|"radial", origin=(x,y,z), axis=z)"#),
+        .topic("uv").usage(r#"tangents(mode="mikk"|"radial", origin=(x,y,z), axis=z)"#)
+        .ignores(&[
+            no_effect(&["origin", "axis"], With(&["mode=mikk/uv/auto"])),
+            no_effect(&["origin", "axis"], Without(&["mode=radial"])),
+        ]),
     both(&["decal_anchor", "anchor"], args(6, &["part", "name", "size", "at origin", "normal", "up", "mode"]).moving(), args(6, &["name", "size", "at origin", "normal", "up", "mode"]))
         .topic("scene")
         .usage("decal_anchor(name, size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=)"),
@@ -278,7 +370,11 @@ const TABLE: &[Operation] = &[
     call(&["camera"], args(4, &["eye at pos", "target look_at", "up", "fov fov_deg", "znear", "zfar", "name"]))
         .topic("scene").usage("camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)"),
     call(&["light"], args(5, &["kind type", "at pos", "target look_at", "color", "intensity", "inner_cone", "outer_cone", "name"]).moving())
-        .topic("scene").usage(r#"light("point"|"spot"|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)"#),
+        .topic("scene").usage(r#"light("point"|"spot"|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)"#)
+        .ignores(&[
+            no_effect(&["inner_cone", "outer_cone"], With(&["kind=point/omni", "kind=directional/sun/dir"])),
+            no_effect(&["inner_cone", "outer_cone"], Without(&["kind=spot"])),
+        ]),
     call(&["sun"], args(4, &["at pos dir", "target", "color", "intensity", "name"]))
         .topic("scene").usage("sun(at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, name=)"),
     call(&["units", "unit"], args(1, &["name unit"])),
@@ -505,6 +601,52 @@ mod tests {
         format!("\n## {title}\n\n| Names | Written as | Usage | Keywords |\n|---|---|---|---|\n{}", rows.collect::<String>())
     }
 
+    /// `with `join="round"``, `without `ramp` or `low``.
+    fn when(when: &When) -> String {
+        let one = |condition: &&str| match condition.split_once('=') {
+            Some((name, value)) => format!("`{name}=\"{}\"`", value.split('/').next().unwrap_or(value)),
+            None => format!("`{condition}`"),
+        };
+        let all = |conditions: &[&str], word: &str| conditions.iter().map(one).collect::<Vec<_>>().join(word);
+        match when {
+            With(any) => format!("with {}", all(any, " or ")),
+            WithAll(every) => format!("with {}", all(every, " and ")),
+            Without(any) => format!("without {}", all(any, " or ")),
+        }
+    }
+
+    fn no_effect_section() -> String {
+        let rows = TABLE.iter().flat_map(|op| {
+            op.no_effect
+                .iter()
+                .map(|rule| format!("| `{}` | {} | {} |\n", op.names[0], code(rule.arguments), when(&rule.when)))
+        });
+        format!("{NO_EFFECT}\n| Operation | Arguments | Refused |\n|---|---|---|\n{}", rows.collect::<String>())
+    }
+
+    #[test]
+    fn a_rule_names_arguments_of_its_operation() {
+        for op in TABLE {
+            let args = op.step.as_ref().or(op.call.as_ref()).expect("an operation can stand somewhere");
+            let known: Vec<_> = args.arguments.iter().filter_map(|argument| argument.split(' ').next()).collect();
+            for rule in op.no_effect {
+                let (With(conditions) | WithAll(conditions) | Without(conditions)) = &rule.when;
+                let conditions = conditions.iter().filter_map(|condition| condition.split('=').next());
+                for name in rule.arguments.iter().copied().chain(conditions) {
+                    assert!(known.contains(&name), "{:?} has no argument {name}", op.names);
+                }
+            }
+        }
+    }
+
+    const NO_EFFECT: &str = "
+## Arguments that do not go together
+
+Some arguments count only in one form of an operation.
+A call that gives one of them in another form is refused, with a message such as `'bore' has no effect with 'internal'`.
+An option with the value `false` counts as not given.
+";
+
     const INTRO: &str = "\
 # Operations of Alchemesh-Pipe
 
@@ -529,6 +671,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
         for (topic, _) in TOPICS {
             page += &section(&format!("`alchemesh spec --topic {topic}`"), Some(topic));
         }
+        page += &no_effect_section();
         page
     }
 

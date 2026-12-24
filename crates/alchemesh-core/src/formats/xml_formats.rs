@@ -242,7 +242,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     let mut vertices_to_source: HashMap<String, Option<String>> = HashMap::new();
     let mut cur_vertices_id: Option<String> = None;
 
-    // Primitive state (`triangles`, `polylist`, `polygons`)
+    // Primitive state (`triangles`, `tristrips`, `trifans`, `polylist`, `polygons`)
     let mut in_prim: Option<&'static str> = None;
     let mut prim_vertex_offset: usize = 0;
     let mut prim_max_offset: usize = 0;
@@ -343,25 +343,30 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                 prim_p_chunks.push(parse_usize_list(&txt));
                             }
                         }
-                        "triangles" | "polylist" | "polygons" => {
+                        "triangles" | "tristrips" | "trifans" | "polylist" | "polygons" => {
                             if let Some(kind) = in_prim.take() {
                                 let stride = prim_max_offset + 1;
                                 for p_vals in prim_p_chunks.drain(..) {
-                                    if kind == "triangles" {
-                                        let tri_stride = stride * 3;
-                                        for chunk in p_vals.chunks_exact(tri_stride) {
-                                            if total_faces >= MAX_IMPORT_FACES {
-                                                return Err(format!(
-                                                    "DAE exceeds max face budget ({MAX_IMPORT_FACES})"
-                                                ));
-                                            }
-                                            cur_faces.push(SmallVec::from_slice(&[
-                                                chunk[prim_vertex_offset],
-                                                chunk[stride + prim_vertex_offset],
-                                                chunk[2 * stride + prim_vertex_offset],
-                                            ]));
-                                            total_faces += 1;
+                                    if matches!(kind, "triangles" | "tristrips" | "trifans") {
+                                        let corners: Vec<usize> =
+                                            p_vals.chunks_exact(stride).map(|c| c[prim_vertex_offset]).collect();
+                                        let count = match kind {
+                                            "triangles" => corners.len() / 3,
+                                            _ => corners.len().saturating_sub(2),
+                                        };
+                                        total_faces += count;
+                                        if total_faces > MAX_IMPORT_FACES {
+                                            return Err(format!("DAE exceeds max face budget ({MAX_IMPORT_FACES})"));
                                         }
+                                        cur_faces.extend((0..count).map(|i| {
+                                            let places = match kind {
+                                                "triangles" => [3 * i, 3 * i + 1, 3 * i + 2],
+                                                "trifans" => [0, i + 1, i + 2],
+                                                // Every second triangle of a strip turns the other way.
+                                                _ => [i + i % 2, i + 1 - i % 2, i + 2],
+                                            };
+                                            SmallVec::from_slice(&places.map(|place| corners[place]))
+                                        }));
                                     } else if kind == "polylist" {
                                         let mut cursor = 0usize;
                                         for &vc in &prim_vcounts {
@@ -599,9 +604,11 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             }
                         }
                     }
-                    "triangles" | "polylist" | "polygons" if !tag.is_self_closing => {
+                    "triangles" | "tristrips" | "trifans" | "polylist" | "polygons" if !tag.is_self_closing => {
                         in_prim = Some(match local {
                             "triangles" => "triangles",
+                            "tristrips" => "tristrips",
+                            "trifans" => "trifans",
                             "polylist" => "polylist",
                             _ => "polygons",
                         });

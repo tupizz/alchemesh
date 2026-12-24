@@ -54,7 +54,7 @@ fn issue_167_box_uv_atlas_strip_along_grain_axis() {
     eval_pipe(
         &mut scene,
         r#"
-        plank = box(3.0, 0.4, 0.1) | box_uv(scale=1.0, axis=x, rect=(0.55, 0.0, 0.95, 1.0))
+        plank = box(3.0, 0.4, 0.1) | box_uv(axis=x, rect=(0.55, 0.0, 0.95, 1.0))
         "#,
     )
     .expect("box_uv axis+rect script failed");
