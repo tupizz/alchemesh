@@ -104,3 +104,13 @@ fn two_swapped_letters_count_as_one_mistake() {
     let error = error_of("v = ellipsiod(1, 2, 3)");
     assert!(error.contains("did you mean 'ellipsoid'?"), "{error}");
 }
+
+#[test]
+fn a_two_dimensional_boolean_shows_its_own_name_in_the_usage_line() {
+    for name in ["union2d", "cut2d", "intersect2d"] {
+        for script in [format!("v = {name}(rect2d(2, 2))"), format!("v = rect2d(2, 2) | {name}()")] {
+            let error = error_of(&script);
+            assert!(error.contains(&format!("(usage: {name}(")), "{script}: {error}");
+        }
+    }
+}

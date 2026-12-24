@@ -116,11 +116,11 @@ const TABLE: &[Operation] = &[
     both(&["offset2d"], args(4, &["points", "pts", "profile", "d", "delta", "dist", "join", "segs", "segments"]), args(3, &["d", "delta", "dist", "join", "segs", "segments"]))
         .usage(r#"offset2d(d, join="miter"|"round", segs=6)"#),
     both(&["union2d"], args(2, &["a", "b", "other"]), args(1, &["other", "b"]))
-        .usage("cut2d(other_2d_profile)"),
+        .usage("union2d(other_2d_profile)"),
     both(&["cut2d"], args(2, &["a", "b", "other"]), args(1, &["other", "b"]))
         .usage("cut2d(other_2d_profile)"),
     both(&["intersect2d"], args(2, &["a", "b", "other"]), args(1, &["other", "b"]))
-        .usage("cut2d(other_2d_profile)"),
+        .usage("intersect2d(other_2d_profile)"),
 
     // Curves
     call(&["bezier"], args(2, &["points", "pts", "segs", "segments"]))

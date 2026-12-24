@@ -2166,7 +2166,9 @@ impl<'a> Parser<'a> {
                     first_pipe = false;
                     pipe_certs = None;
                     pipe_checks = (None, None);
-                    cur = self.apply_sketch_pipe_op(cur, &op_name, pos_args, kw_args, line)?;
+                    cur = self
+                        .apply_sketch_pipe_op(cur, &op_name, pos_args, kw_args, line)
+                        .map_err(|err| attach_topic_usage_hint(&op_name, err))?;
                     continue;
                 }
                 let was_list = matches!(cur, Val::List(_));
