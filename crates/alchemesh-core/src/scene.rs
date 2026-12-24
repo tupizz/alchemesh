@@ -14,7 +14,7 @@ use crate::convert::ConvertOptions;
 use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
-use crate::import::{read_format, GlbImportWarnings};
+use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{length_text, point_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
@@ -632,10 +632,13 @@ impl Scene {
         let ext = Path::new(path_or_key).extension().and_then(|s| s.to_str());
         let mut ext = ext.unwrap_or(if attached.is_some() { "glb" } else { "" });
         let resolved;
-        let (bytes, base_dir) = match attached {
+        let mut roots = Vec::new();
+        let (bytes, dir) = match attached {
             Some(bytes) => (Cow::Borrowed(bytes.as_slice()), None),
             None => {
                 resolved = self.resolve_import_path(path_or_key)?;
+                // A root that does not exist holds no file, as in `resolve_import_path`.
+                roots.extend(self.fs_import_root.iter().chain(self.fs_import_roots()).filter_map(|r| r.canonicalize().ok()));
                 let blender = Format::find(ext).and_then(|f| f.plugin().blender.as_ref()?.read);
                 let bytes = if let Some(read) = blender.filter(|_| split) {
                     ext = "glb";
@@ -649,7 +652,8 @@ impl Scene {
                 (Cow::Owned(bytes), resolved.parent())
             }
         };
-        let mut loaded = read_format(&bytes, ext, base_dir, yup, split)?;
+        let folder = dir.map(|dir| Folder { dir, roots: &roots });
+        let mut loaded = read_format(&bytes, ext, folder, yup, split)?;
         if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {

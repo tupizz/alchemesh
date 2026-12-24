@@ -7,7 +7,7 @@
 
 use crate::export_opts::ExportSettings;
 use crate::formats::table::{write_glb_scene, List, ReadInput, SceneInput};
-use crate::import::import_route;
+use crate::import::{import_route, Folder};
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -483,7 +483,7 @@ fn load_scene_internal(
     };
     let input = ReadInput {
         bytes: input,
-        base_dir,
+        folder: base_dir.map(|dir| Folder { dir, roots: &[] }),
         name: default_part_name,
         split: preserve,
         yup,
