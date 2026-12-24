@@ -49,6 +49,7 @@ export class Studio {
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
+  #demo: Answer[] = [];
   #turn = 0;
   #rows: Row[];
   #operations: Operations;
@@ -425,10 +426,11 @@ export class Studio {
     this.#abort?.abort();
   }
 
-  /** Sends the last message again. */
+  /** Sends the last message again, to who had it the first time. */
   retry(): void {
+    const { scripted } = this.#state;
     const text = this.#takeBackLast();
-    if (text) void this.ask(text);
+    if (text) void (scripted ? this.play(text, this.#demo) : this.ask(text));
   }
 
   /** Removes the last message of the person, and what came after it, from the conversation. */
@@ -444,6 +446,7 @@ export class Studio {
   /** Plays the demo. It has its own conversation, so a later message starts clean. */
   async play(request: string, answers: Answer[]): Promise<void> {
     if (this.#state.busy) return;
+    this.#demo = answers;
     this.#set({ scripted: true });
     await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
   }
