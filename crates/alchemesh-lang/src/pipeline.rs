@@ -564,8 +564,8 @@ impl Val {
     }
 }
 
-const MAX_PARSE_DEPTH: usize = 128;
-const MAX_BATCH_POINTS: usize = 512;
+const MAX_PARSE_DEPTH: usize = limit!(parse_depth);
+const MAX_BATCH_POINTS: usize = limit!(batch);
 
 /// Every item of a non-empty list as a mesh (a list piped or passed where a mesh is expected).
 fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
@@ -590,10 +590,18 @@ fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
 }
 // Keep repeated string joins bounded across loops and macro calls in one evaluation.
 const MAX_JOIN_BYTES: usize = 16 * 1024 * 1024;
-const MAX_COMP_ITERS: usize = 2048;
-const MAX_TOTAL_COMP_STEPS: usize = 32_768;
-const MAX_MACRO_DEPTH: usize = 16;
-const MAX_MACRO_CALLS: usize = 8192;
+const MAX_COMP_ITERS: usize = limit!(range);
+const MAX_TOTAL_COMP_STEPS: usize = limit!(comp_steps);
+const MAX_MACRO_DEPTH: usize = limit!(macro_depth);
+const MAX_MACRO_CALLS: usize = limit!(macro_calls);
+/// The limits text states these as plain words. Change the text in `lib.rs` when this stops compiling.
+const _: () = {
+    assert!(MAX_PARSE_DEPTH / 2 - 1 == 63);
+    assert!(MAX_JOIN_BYTES == 16 * 1024 * 1024);
+    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_FACES == 200_000);
+    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_BYTES == 32 * 1024 * 1024);
+    assert!(alchemesh_core::primitives::MAX_ICOSPHERE_SUBDIV == 5);
+};
 const MAX_LAMBDA_EVALS: usize = 262_144;
 
 /// Count-like arguments must be whole non-negative integers.
