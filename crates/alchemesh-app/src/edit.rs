@@ -1,0 +1,111 @@
+//! A change of a part, as an interface asks for it in JSON, and the new script.
+
+use alchemesh_core::Scene;
+use alchemesh_lang::edit::{self, Change};
+use serde_json::{json, Value};
+
+/// The script with one part changed. `scene` is what the script makes: a turn or a size without
+/// `around` goes around the middle of the part.
+///
+/// The change is one of `{"move": [x, y, z]}`, `{"rotate": [x, y, z]}` in degrees, `{"scale": [x, y, z]}`,
+/// `{"color": [r, g, b]}` in sRGB from 0 to 1, or `{"number": index, "value": n}`.
+pub fn edit_script(scene: &Scene, script: &str, part: &str, change: &Value) -> Result<String, String> {
+    edit::edit(script, part, &read_change(scene, part, change)?)
+}
+
+fn read_change(scene: &Scene, part: &str, change: &Value) -> Result<Change, String> {
+    let fields = change.as_object().ok_or("a change is an object, such as {\"move\": [1, 0, 0]}")?;
+    let (kind, other): (&str, &[&str]) = match fields {
+        _ if fields.contains_key("move") => ("move", &[]),
+        _ if fields.contains_key("rotate") => ("rotate", &["around"]),
+        _ if fields.contains_key("scale") => ("scale", &["around"]),
+        _ if fields.contains_key("color") => ("color", &[]),
+        _ if fields.contains_key("number") => ("number", &["value"]),
+        _ => return Err("a change has one of `move`, `rotate`, `scale`, `color` and `number`".to_string()),
+    };
+    if let Some(unknown) = fields.keys().find(|name| *name != kind && !other.contains(&name.as_str())) {
+        return Err(format!("a change with `{kind}` takes no `{unknown}`"));
+    }
+    let point = |name: &str| {
+        let values = fields[name].as_array().map(|values| values.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
+        values.and_then(|values| <[f64; 3]>::try_from(values).ok()).ok_or(format!("`{name}` is a list of three numbers"))
+    };
+    let around = || match fields.contains_key("around") {
+        true => point("around"),
+        false => {
+            let mesh = scene.get_part(part).map_err(|_| format!("the scene has no part '{part}' to take the middle of: give `around`"))?;
+            Ok(mesh.aabb().center().to_array())
+        }
+    };
+    Ok(match kind {
+        "move" => Change::Move(point("move")?),
+        "rotate" => Change::Rotate { degrees: point("rotate")?, around: around()? },
+        "scale" => Change::Scale { factors: point("scale")?, around: around()? },
+        "color" => Change::Color(point("color")?),
+        _ => Change::Number {
+            index: fields["number"].as_u64().ok_or("`number` is the place of the number in the list")? as usize,
+            value: fields.get("value").and_then(Value::as_f64).ok_or("`value` is a number")?,
+        },
+    })
+}
+
+/// The numbers that shape a part, in the order that `{"number": index}` counts them. `from` and `to`
+/// say where each is written, in the units that JavaScript counts text in.
+pub fn numbers(script: &str, part: &str) -> Result<Value, String> {
+    let place = |at: usize| script[..at].encode_utf16().count();
+    let found = edit::numbers(script, part)?.into_iter().map(|number| {
+        json!({
+            "operation": number.operation,
+            "argument": number.argument,
+            "value": number.value,
+            "variable": number.variable,
+            "from": place(number.span.start),
+            "to": place(number.span.end),
+        })
+    });
+    Ok(found.collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alchemesh_lang::{eval_script, Dialect};
+
+    fn change(script: &str, change: Value) -> Result<String, String> {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, script)?;
+        edit_script(&scene, script, "a", &change)
+    }
+
+    #[test]
+    fn a_turn_without_a_point_goes_around_the_middle_of_the_part() {
+        let script = "a = box(2, 6, 2, at=(10, 0, 0))";
+
+        assert_eq!(change(script, json!({"rotate": [0, 0, 180]})).unwrap(), format!("{script} | rot(0, 0, 180) | move(20, 0, 0)"));
+        assert_eq!(change(script, json!({"scale": [2, 2, 2]})).unwrap(), format!("{script} | scale(2) | move(-10, 0, 0)"));
+        assert_eq!(change(script, json!({"scale": [2, 2, 2], "around": [0, 0, 0]})).unwrap(), format!("{script} | scale(2)"));
+    }
+
+    #[test]
+    fn a_change_that_is_not_one_says_what_it_should_be() {
+        for (wrong, expected) in [
+            (json!([1, 0, 0]), "object"),
+            (json!({"shift": [1, 0, 0]}), "`move`"),
+            (json!({"move": [1, 0]}), "three numbers"),
+            (json!({"move": [1, 0, "0"]}), "three numbers"),
+            (json!({"move": [1, 0, 0], "around": [0, 0, 0]}), "takes no `around`"),
+            (json!({"number": -1, "value": 2}), "place"),
+            (json!({"number": 0}), "`value`"),
+        ] {
+            let error = change("a = box(1, 1, 1)", wrong.clone()).expect_err("not a change");
+            assert!(error.contains(expected), "{wrong}: {error}");
+        }
+    }
+
+    #[test]
+    fn places_count_as_javascript_counts() {
+        let found = numbers("# 😀 é\na = box(7, 1, 1)", "a").unwrap();
+
+        assert_eq!((&found[0]["from"], &found[0]["to"]), (&json!(15), &json!(16)));
+    }
+}

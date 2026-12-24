@@ -165,6 +165,29 @@ session.free();
 
 Z is up and lengths are in the unit of the script. The colours of the materials are linear.
 
+## Change a part in the script
+
+When a person drags a part, `session.edit()` writes the gesture into its statement and leaves the rest of the text as it is, comments included:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+
+const session = (await loadAlchemesh()).createSession();
+let script = "peg = cyl(0.5, 2)  # oak";
+session.run(script);
+
+script = session.edit(script, "peg", { move: [1, 0, 0] });
+script = session.edit(script, "peg", { move: [0.5, 0, 0] });
+console.log(script); // peg = cyl(0.5, 2) | move(1.5, 0, 0)  # oak
+
+const [radius] = session.numbers(script, "peg");
+script = session.edit(script, "peg", { number: 0, value: radius.value * 2 });
+console.log(script); // peg = cyl(1, 2) | move(1.5, 0, 0)  # oak
+session.free();
+```
+
+A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the part, unless it has a point in `around`.
+
 ## Query the compiled spec and GBNF grammar at runtime
 
 ```js

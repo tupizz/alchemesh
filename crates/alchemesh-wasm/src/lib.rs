@@ -2,6 +2,7 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
+use alchemesh_app::edit::{edit_script, numbers};
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{Format, MeshInvariants, PreviewOptions, Scene};
@@ -444,6 +445,51 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
         // The arrays do not move with the struct that holds them.
         s.mesh = mesh;
         s.set_ok_str(answer.to_string())
+    })
+}
+
+/// The script with one part changed, and every other character as it was. `change_ptr` is the change
+/// in JSON, or nothing: then the result is the list of the numbers that shape the part.
+///
+/// # Safety
+///
+/// Each pointer must be readable for its corresponding nonzero length.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_edit(
+    id: u32,
+    code_ptr: *const u8,
+    code_len: usize,
+    part_ptr: *const u8,
+    part_len: usize,
+    change_ptr: *const u8,
+    change_len: usize,
+) -> u32 {
+    let texts = [
+        // SAFETY: Caller upholds the `# Safety` contract for `code_ptr`/`code_len`.
+        unsafe { read_utf8(code_ptr, code_len) },
+        // SAFETY: Caller upholds the `# Safety` contract for `part_ptr`/`part_len`.
+        unsafe { read_utf8(part_ptr, part_len) },
+        // SAFETY: Caller upholds the `# Safety` contract for `change_ptr`/`change_len`.
+        unsafe { read_utf8(change_ptr, change_len) },
+    ];
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let [Ok(code), Ok(part), Ok(change)] = texts else {
+            return s.set_err("the script, the part and the change are UTF-8 texts");
+        };
+        let Some(scene) = s.scene(id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let answer = match change.is_empty() {
+            true => numbers(&code, &part).map(|found| found.to_string()),
+            false => serde_json::from_str(&change)
+                .map_err(|e| format!("the change is not JSON: {e}"))
+                .and_then(|change| edit_script(scene, &code, &part, &change)),
+        };
+        match answer {
+            Ok(text) => s.set_ok_str(text),
+            Err(e) => s.set_err(e),
+        }
     })
 }
 

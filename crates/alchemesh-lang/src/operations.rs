@@ -107,6 +107,15 @@ impl Args {
             count => &self.arguments[..count.min(self.arguments.len())],
         }
     }
+
+    /// The same, also when the places depend on the arguments. Those operations start with a selector
+    /// or a part that can be left out, and then the first value is a number and nothing is known.
+    pub(crate) fn usual_places(&self, starts_with_number: bool) -> &'static [&'static str] {
+        match self.moving && !starts_with_number {
+            true => &self.arguments[..self.positional.min(self.arguments.len())],
+            false => self.places(),
+        }
+    }
 }
 
 /// The names in the text of an argument: `r` and `radius` in `"r radius: size = 1"`.
