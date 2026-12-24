@@ -5,12 +5,14 @@
 //! a case run one after the other in one session, and each answer is compared with a new scene.
 
 use alchemesh_core::invariants::LintOptions;
+use alchemesh_core::mesh::{Face, PolyMesh};
 use alchemesh_core::{Observation, Scene};
 use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
 use alchemesh_lang::{eval_script_typed, Dialect, LangError};
 use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write;
 use std::hash::Hasher;
+use std::mem::size_of;
 use std::path::Path;
 
 /// Writes everything that a script leaves: the meshes with their operation ids and certificates, the
@@ -530,6 +532,16 @@ fn the_results_stay_inside_the_memory_of_the_session() {
         most = most.max(session.bytes());
     }
     assert!(most > budget / 4 && most <= budget / 2, "{most} bytes");
+}
+
+/// A Boolean reserves room for more faces than it leaves, and that room is memory too.
+#[test]
+fn the_room_that_a_mesh_reserves_counts() {
+    let mut mesh = PolyMesh::new();
+    let before = mesh.heap_bytes();
+    mesh.faces.reserve_exact(1000);
+    mesh.verts.reserve_exact(1000);
+    assert!(mesh.heap_bytes() - before >= 1000 * (size_of::<Face>() + 3 * size_of::<f64>()));
 }
 
 /// Takes a text and keeps only its hash, because a scene in words has megabytes.
