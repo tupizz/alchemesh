@@ -57,6 +57,8 @@ export class Studio {
   #together: Together | null = null;
   /** The room to go into before there is anything to show. */
   #invited: Key | null;
+  /** The person put another scene in the place of the last one, and it is not on the screen yet. */
+  #isAnother = false;
   #typing = 0;
   #lateError = 0;
   #entry = 0;
@@ -67,8 +69,8 @@ export class Studio {
     this.#rows = rows;
     this.#operations = describe(rows, "");
     this.document = new ScriptDocument(script, {
-      typed: () => this.#editedByHand(),
-      restored: () => this.#editedByHand(),
+      typed: (isAll) => this.#editedByHand(isAll),
+      restored: (isAll) => this.#editedByHand(isAll),
       cursor: (at) => this.#selectAt(at),
       changed: (changes) => this.#together?.wrote(changes),
       focused: (range) => {
@@ -565,8 +567,9 @@ export class Studio {
 
   // The script
 
-  #editedByHand(): void {
-    this.#viewer?.follow("nothing");
+  #editedByHand(isAll: boolean): void {
+    this.#isAnother ||= isAll;
+    this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text), TYPING_MS);
@@ -592,6 +595,7 @@ export class Studio {
     clearTimeout(this.#lateError);
     if (result.ok) {
       this.#show(result);
+      this.#isAnother = false;
       this.document.markError(null);
       this.#set({ error: null, warnings: result.warnings });
       return result;

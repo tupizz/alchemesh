@@ -72,6 +72,7 @@ Written before the code. Each line names the test that covers it.
 | A shortcut takes a key from the person who writes | Only the search and the explanation work there | `unit/commands`, `e2e/hands` |
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
 | A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
+| Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 
 The models are simulated in these tests.

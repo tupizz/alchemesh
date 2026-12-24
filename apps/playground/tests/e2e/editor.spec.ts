@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./playground.ts";
 
 test("an error marks its line and the last good scene stays", async ({ playground, page }) => {
@@ -77,12 +78,58 @@ test("a part that gets smaller by hand looks smaller, because the camera stays",
   await page.mouse.click(x + height * 0.2, y);
   await expect(playground.properties).toContainText("30 × 30 × 4 mm");
 
-  await playground.replaceScript('units("mm")\nplate = box(6, 6, 4)\n');
+  await playground.script.getByText("30", { exact: true }).first().dblclick();
+  await page.keyboard.type("6");
+  await playground.script.getByText("30", { exact: true }).dblclick();
+  await page.keyboard.type("6");
   await playground.parts.getByRole("button", { name: "plate", exact: true }).click();
   await expect(playground.properties).toContainText("6 × 6 × 4 mm");
   await playground.cameraStops();
   await page.mouse.click(x + height * 0.2, y);
   await expect(playground.properties).toBeHidden();
+});
+
+/** The most that a colour of one picture is away from the other, of 255. */
+const difference = (page: Page, one: Buffer, other: Buffer): Promise<number> =>
+  page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (picture) => {
+          const image = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (byte) => byte.charCodeAt(0))]));
+          const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      return a.reduce((most, value, at) => Math.max(most, Math.abs(value - b[at])), 0);
+    },
+    [one.toString("base64"), other.toString("base64")],
+  );
+
+test("another scene pasted over the whole script is in the view, and so is the old one after an undo", async ({ playground, page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const canvas = page.locator("canvas");
+  await playground.cameraStops();
+  const lamp = await canvas.screenshot();
+
+  // The first scene is hundreds of units tall and this one three, so the old place of the camera shows a dot.
+  await page.evaluate(() => navigator.clipboard.writeText('units("m")\nground = box(12, 10, 0.2) | align(z, max, 0)\nwall = box(5, 4, 2.8, z0=0)\nroof = box(6, 5, 0.3, z0=2.8)\n'));
+  await playground.script.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("ControlOrMeta+V");
+  await expect(playground.partNames).toHaveText(["ground", "roof", "wall"]);
+  await playground.cameraStops();
+  const house = await canvas.screenshot();
+  await page.getByRole("button", { name: "Frame all" }).click();
+  await playground.script.hover();
+  await playground.cameraStops();
+  expect(await difference(page, house, await canvas.screenshot())).toBeLessThan(8);
+
+  await playground.script.click();
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.partNames).toContainText(["shade"]);
+  await playground.cameraStops();
+  expect(await difference(page, lamp, await canvas.screenshot())).toBeLessThan(8);
 });
 
 test("a long line is read to its end without scrolling", async ({ playground, page }) => {
