@@ -5,7 +5,7 @@
 Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Instead, report vulnerabilities privately through GitHub's Private Vulnerability Reporting:
-1. Open the repository's **Security** tab on GitHub (`https://github.com/wrong-nebula/sculta/security/advisories/new`).
+1. Open the repository's **Security** tab on GitHub (`https://github.com/tupizz/alchemesh/security/advisories/new`).
 2. Describe the affected component (`alchemesh` CLI, `alchemesh-mcp`, `alchemesh-server`, `alchemesh-cad`, `alchemesh-print`, or the `alchemesh` npm/WASM package), reproduction steps, and potential impact.
 
 We will acknowledge reports and coordinate a fix before public disclosure.
