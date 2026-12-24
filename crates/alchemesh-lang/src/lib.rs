@@ -18,6 +18,7 @@ macro_rules! limit {
 
 mod bare_expr;
 pub mod compact;
+mod evaluate;
 mod lexer;
 mod operations;
 mod pipe_expr;

@@ -44,6 +44,9 @@ fn an_assert_reads_the_whole_condition() {
         ("1 > 2 if false else 3 > 2", true),
         ("not false and 2 > 1", true),
         ("not 2 > 1", false),
+        ("not (2 > 1 and 1 > 2)", true),
+        ("not(2 > 1)", false),
+        ("not (1 > 2) and not (2 > 3)", true),
         ("max(1, 2) > 1 or [1, 2] == [3]", true),
     ] {
         let plain = eval(&format!("assert {condition}"));
@@ -63,4 +66,32 @@ fn a_simple_comparison_that_fails_still_shows_both_values() {
     let error = eval("assert 1 > 2").expect_err("1 is not above 2");
 
     assert!(error.contains("expected 1.000000 > 2.000000 (delta=-1.000000)"), "{error}");
+}
+
+#[test]
+fn a_macro_called_not_is_still_called() {
+    for script in ["def not(a) = a + 1\nassert not (1) == 2", "def not(a) = a + 1\nassert not(1) == 2"] {
+        assert_eq!(eval(script).err(), None, "{script}");
+    }
+}
+
+/// In Python, `(a)` is `a`.
+#[test]
+fn brackets_around_a_name_change_nothing() {
+    for (bare, bracketed) in [
+        ("a = box(2, 2, 2)\nb = a | cut(cyl(0.5, 3))", "a = box(2, 2, 2)\nb = (a) | cut(cyl(0.5, 3))"),
+        ("a = box(2, 2, 2) | bevel(edges=top, 0.1)", "a = box(2, 2, 2) | bevel(edges=(top), 0.1)"),
+        ("a = z", "a = (z)"),
+        ("assert 1 > 2", "assert (1 > 2)"),
+    ] {
+        let run = |script: &str| {
+            let mut scene = Scene::new();
+            let answer = eval_script(&mut scene, Dialect::Pipe, script)?;
+            // The first line has the time that it took.
+            let parts = answer.text.split_once('\n').map_or(String::new(), |(_, parts)| parts.to_string());
+            Ok::<_, String>((parts, answer.warnings))
+        };
+
+        assert_eq!(run(bracketed), run(bare), "{bracketed}");
+    }
 }

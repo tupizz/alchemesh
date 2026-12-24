@@ -53,6 +53,8 @@ fn quoted_words() -> BTreeSet<String> {
 fn that_run(script: &str, unknown: &str) -> BTreeSet<String> {
     quoted_words()
         .into_iter()
+        // `not()` is the operator before an empty list.
+        .filter(|word| word != "not")
         .filter(|word| {
             let error = error_of(&script.replace("NAME", word));
             // An operation without its arguments either works or complains about itself.

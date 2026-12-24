@@ -8,20 +8,20 @@
 //! `for = box(1, 1, 1)`. A word is therefore read by its place, and is a name wherever a value goes.
 
 use super::tree::{
-    Argument, Arithmetic, Branch, Call, Clause, Comparison, Element, Expr, ExprKind, Parameter, Script, Statement,
-    StatementKind,
+    Argument, Arithmetic, Branch, Call, Clause, Comparison, Element, ElementKind, Expr, ExprKind, Parameter, Script, Span,
+    Statement, StatementKind, Term,
 };
-use crate::lexer::Tok;
+use crate::lexer::{Symbol, Tok};
 use crate::pipe_expr;
 use std::collections::{HashSet, VecDeque};
 
 /// How deep the evaluator and this reader go into nested expressions.
 pub(crate) const MAX_PARSE_DEPTH: usize = limit!(parse_depth);
 
-type Symbol = (Tok, usize);
 type Read<T> = Result<T, String>;
 
-pub(crate) fn read_symbols(symbols: &[Symbol]) -> Read<Script> {
+/// `not_is_a_name` says that something outside the script is called `not`.
+pub(crate) fn read_symbols(source: &str, symbols: &[Symbol], not_is_a_name: bool) -> Read<Script> {
     let mut reader = Reader {
         symbols,
         at: 0,
@@ -29,12 +29,51 @@ pub(crate) fn read_symbols(symbols: &[Symbol]) -> Read<Script> {
         bodies: Vec::new(),
         waiting: VecDeque::new(),
         breaks: Vec::new(),
-        not_is_a_name: false,
-        not_was_unclear: false,
+        not_is_a_name: not_is_a_name || names_something_not(symbols),
     };
     let statements = reader.statements()?;
     let lambda_bodies = reader.bodies.into_iter().flatten().collect();
-    Ok(Script { statements, lambda_bodies })
+    Ok(Script { source: source.into(), statements, lambda_bodies })
+}
+
+/// Whether the script calls something `not`: a variable, a macro, a parameter or the value of a loop.
+fn names_something_not(symbols: &[Symbol]) -> bool {
+    /// What a name is for, from here on.
+    #[derive(PartialEq)]
+    enum Names {
+        Values,
+        /// Between `for` and `in`
+        Loop,
+        /// Between `def` and the `=` before the body
+        Macro,
+    }
+    let mut names = Names::Values;
+    let mut before = &Tok::Newline;
+    // Whether `not` is in a list of names in brackets, which are parameters when `->` comes after it.
+    let mut listed = false;
+    for (at, Symbol { tok, .. }) in symbols.iter().enumerate() {
+        let next = symbols.get(at + 1).map_or(&Tok::Eof, |symbol| &symbol.tok);
+        let is_item = matches!(before, Tok::LParen | Tok::Comma) && matches!(next, Tok::Comma | Tok::RParen);
+        match tok {
+            Tok::Ident(word) => match word.as_str() {
+                "not" if matches!(next, Tok::Eq | Tok::Arrow) || before.is("def") || names == Names::Loop => return true,
+                "not" if is_item && names == Names::Macro => return true,
+                "not" => listed |= is_item,
+                "def" if *before == Tok::Newline => names = Names::Macro,
+                "for" if matches!(next, Tok::Ident(_) | Tok::LParen) => names = Names::Loop,
+                "in" if names == Names::Loop => names = Names::Values,
+                _ => {}
+            },
+            Tok::Arrow if listed => return true,
+            Tok::RParen if *next == Tok::Eq => names = Names::Values,
+            Tok::RParen => listed &= *next == Tok::Arrow,
+            Tok::Newline => names = Names::Values,
+            Tok::Comma => {}
+            _ => listed = false,
+        }
+        before = tok;
+    }
+    false
 }
 
 pub(crate) fn nesting_error(line: usize) -> String {
@@ -58,14 +97,8 @@ struct Reader<'a> {
     waiting: VecDeque<(usize, usize, usize)>,
     /// The answers of [`Reader::next_break`], empty until something asks.
     breaks: Vec<usize>,
-    /// How to read a `not` that could be the operator or a name, and whether there was one.
+    /// Whether something is called `not`. Then `not - 1` is a subtraction and `not (x)` a call.
     not_is_a_name: bool,
-    not_was_unclear: bool,
-}
-
-/// Whether a value can start with this symbol.
-fn starts_value(symbol: &Tok) -> bool {
-    matches!(symbol, Tok::Ident(_) | Tok::Num(_) | Tok::Str(_) | Tok::LParen | Tok::LBracket | Tok::Minus | Tok::Plus)
 }
 
 /// The words that go between values. Any of them can also be a name.
@@ -105,15 +138,26 @@ fn comparison_sign(symbol: &Tok) -> Option<Comparison> {
 
 impl Reader<'_> {
     fn peek(&self) -> &Tok {
-        &self.symbols[self.at].0
+        &self.symbols[self.at].tok
     }
 
     fn peek_after(&self, count: usize) -> &Tok {
-        self.symbols.get(self.at + count).map_or(&Tok::Eof, |(symbol, _)| symbol)
+        self.symbols.get(self.at + count).map_or(&Tok::Eof, |symbol| &symbol.tok)
     }
 
     fn line(&self) -> usize {
-        self.symbols[self.at].1
+        self.symbols[self.at].line
+    }
+
+    /// Where the next symbol starts.
+    fn start(&self) -> usize {
+        self.symbols[self.at].start
+    }
+
+    /// From `start` to the end of the last symbol that was read.
+    fn since(&self, start: usize) -> Span {
+        let end = self.at.checked_sub(1).map_or(start, |last| self.symbols[last].end);
+        Span { start, end }
     }
 
     fn advance(&mut self) {
@@ -123,7 +167,7 @@ impl Reader<'_> {
     }
 
     fn at_word(&self, word: &str) -> bool {
-        matches!(self.peek(), Tok::Ident(name) if name == word)
+        self.peek().is(word)
     }
 
     /// Moves past `symbol` if it is the next one.
@@ -163,8 +207,8 @@ impl Reader<'_> {
 
     /// The word at `position` is where a value should be.
     fn no_value_before(&self, position: usize) -> String {
-        let (symbol, line) = &self.symbols[position];
-        format!("line {line}: unknown {}", symbol.describe())
+        let Symbol { tok, line, .. } = &self.symbols[position];
+        format!("line {line}: unknown {}", tok.describe())
     }
 
     /// Runs `read` one level deeper. Every cycle between the functions of this file passes here, and
@@ -191,37 +235,15 @@ impl Reader<'_> {
         }
     }
 
-    /// The evaluator knows whether something is called `not`, and this reader does not. Reads with
-    /// `not` as the operator, and when that is a mistake, as a name. If both are, the mistake that
-    /// comes last in the script is the one that matters.
     fn statement(&mut self) -> Read<Statement> {
-        let (start, bodies) = (self.at, self.bodies.len());
-        self.not_was_unclear = false;
-        let first = self.statement_one_way();
-        if first.is_ok() || !self.not_was_unclear {
-            return first;
-        }
-        let reached = self.at;
-        self.at = start;
-        self.bodies.truncate(bodies);
-        self.waiting.clear();
-        self.not_is_a_name = true;
-        let second = self.statement_one_way();
-        self.not_is_a_name = false;
-        if second.is_err() && self.at <= reached {
-            return first;
-        }
-        second
-    }
-
-    fn statement_one_way(&mut self) -> Read<Statement> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let kind = self.statement_kind()?;
         if !matches!(self.peek(), Tok::Newline | Tok::Eof) {
             return Err(self.unexpected("after end of statement (one statement per line, or separate with ';')"));
         }
+        let span = self.since(start);
         self.lambda_bodies()?;
-        Ok(Statement { line, kind })
+        Ok(Statement { line, span, kind })
     }
 
     fn statement_kind(&mut self) -> Read<StatementKind> {
@@ -315,7 +337,7 @@ impl Reader<'_> {
     /// one of those lines would hide the real one.
     fn check_macro_brackets(&self, name: &str, line: usize) -> Read<()> {
         let (mut round, mut square) = (0usize, 0usize);
-        for (symbol, line) in &self.symbols[self.at..] {
+        for Symbol { tok: symbol, line, .. } in &self.symbols[self.at..] {
             let open = match symbol {
                 Tok::LParen | Tok::RParen => &mut round,
                 Tok::LBracket | Tok::RBracket => &mut square,
@@ -342,7 +364,7 @@ impl Reader<'_> {
 
     /// `value if condition else value if condition else otherwise`
     fn conditional(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, from) = (self.line(), self.start());
         let mut branches = Vec::new();
         loop {
             let start = self.at;
@@ -355,7 +377,8 @@ impl Reader<'_> {
                 if first {
                     return Ok(value);
                 }
-                return Ok(Expr { line, kind: ExprKind::Conditional { branches, otherwise: Box::new(value) } });
+                let kind = ExprKind::Conditional { branches, otherwise: Box::new(value) };
+                return Ok(Expr { line, span: self.since(from), kind });
             };
             self.at = if_at + 1;
             let condition = if self.at == else_at { None } else { Some(read(self)?) };
@@ -387,8 +410,8 @@ impl Reader<'_> {
     fn if_and_else(&self, from: usize) -> Option<(usize, usize)> {
         let mut depth = 0usize;
         let mut if_at = None;
-        for (position, (symbol, _)) in self.symbols.iter().enumerate().skip(from) {
-            match symbol {
+        for (position, symbol) in self.symbols.iter().enumerate().skip(from) {
+            match &symbol.tok {
                 Tok::LParen | Tok::LBracket => depth += 1,
                 Tok::RParen | Tok::RBracket if depth > 0 => depth -= 1,
                 _ if depth > 0 => {}
@@ -412,19 +435,19 @@ impl Reader<'_> {
     fn bracket_error(&self, from: usize) -> Option<String> {
         let mut open: Vec<&Symbol> = Vec::new();
         for symbol in &self.symbols[from..] {
-            match &symbol.0 {
+            match &symbol.tok {
                 Tok::LParen | Tok::LBracket => open.push(symbol),
                 close @ (Tok::RParen | Tok::RBracket) => {
-                    let (opened, _) = open.pop()?;
+                    let Symbol { tok: opened, .. } = open.pop()?;
                     if matches!(opened, Tok::LParen) != matches!(close, Tok::RParen) {
-                        return Some(format!("line {}: {} is closed by {}", symbol.1, opened.describe(), close.describe()));
+                        return Some(format!("line {}: {} is closed by {}", symbol.line, opened.describe(), close.describe()));
                     }
                 }
                 Tok::Comma | Tok::Colon | Tok::Newline if open.is_empty() => return None,
                 _ => {}
             }
         }
-        open.last().map(|(bracket, line)| format!("line {line}: {} is never closed", bracket.describe()))
+        open.last().map(|bracket| format!("line {}: {} is never closed", bracket.line, bracket.tok.describe()))
     }
 
     fn or(&mut self) -> Read<Expr> {
@@ -436,7 +459,7 @@ impl Reader<'_> {
     }
 
     fn joined(&mut self, word: &str, read: fn(&mut Self) -> Read<Expr>, kind: fn(Vec<Expr>) -> ExprKind) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let first = read(self)?;
         if !self.at_word(word) {
             return Ok(first);
@@ -445,11 +468,11 @@ impl Reader<'_> {
         while self.accept_word(word) {
             values.push(self.maybe_skipped(read)?);
         }
-        Ok(Expr { line, kind: kind(values) })
+        Ok(Expr { line, span: self.since(start), kind: kind(values) })
     }
 
     fn not(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let mut count = 0usize;
         while self.at_not_operator() {
             self.advance();
@@ -458,20 +481,13 @@ impl Reader<'_> {
         let mut value = self.comparison()?;
         // A pair of `not` only turns the value into true or false, however many pairs there are.
         for _ in 0..count.min(2 - count % 2) {
-            value = Expr { line, kind: ExprKind::Not(Box::new(value)) };
+            value = Expr { line, span: self.since(start), kind: ExprKind::Not(Box::new(value)) };
         }
         Ok(value)
     }
 
-    /// `not(x)` is a call, and before anything that starts no value `not` is a name. In any other
-    /// place it depends on the scene. See [`Reader::statement`].
-    fn at_not_operator(&mut self) -> bool {
-        let next = self.peek_after(1);
-        if !self.at_word("not") || !starts_value(next) || matches!(next, Tok::LParen) {
-            return false;
-        }
-        self.not_was_unclear = true;
-        !self.not_is_a_name
+    fn at_not_operator(&self) -> bool {
+        self.at_word("not") && !self.not_is_a_name
     }
 
     // ---------------------------------------------------------------------------------------
@@ -479,33 +495,35 @@ impl Reader<'_> {
     // ---------------------------------------------------------------------------------------
 
     fn comparison(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         self.nested(|reader| {
             let left = reader.pipe()?;
             let Some(sign) = comparison_sign(reader.peek()) else {
                 return Ok(left);
             };
+            let sign_line = reader.line();
             reader.advance();
             let right = reader.nested(Self::pipe)?;
-            Ok(Expr { line, kind: ExprKind::Comparison { left: Box::new(left), sign, right: Box::new(right) } })
+            let kind = ExprKind::Comparison { left: Box::new(left), line: sign_line, sign, right: Box::new(right) };
+            Ok(Expr { line, span: reader.since(start), kind })
         })
     }
 
     fn pipe(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let input = self.sum()?;
         let mut operations = Vec::new();
         while self.accept(&Tok::Pipe) {
-            let line = self.line();
+            let (line, start) = (self.line(), self.start());
             let Some(name) = self.accept_name() else {
                 return Err(format!("line {line}: expected op name after '|', got {}", self.peek().describe()));
             };
-            operations.push(self.call(line, name)?);
+            operations.push(self.call(line, start, name)?);
         }
         if operations.is_empty() {
             return Ok(input);
         }
-        Ok(Expr { line, kind: ExprKind::Pipe { input: Box::new(input), operations } })
+        Ok(Expr { line, span: self.since(start), kind: ExprKind::Pipe { input: Box::new(input), operations } })
     }
 
     fn sum(&mut self) -> Read<Expr> {
@@ -527,65 +545,70 @@ impl Reader<'_> {
     }
 
     fn arithmetic(&mut self, read: fn(&mut Self) -> Read<Expr>, sign: fn(&Tok) -> Option<Arithmetic>) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let first = read(self)?;
         let mut rest = Vec::new();
         while let Some(sign) = sign(self.peek()) {
+            let line = self.line();
             self.advance();
-            rest.push((sign, read(self)?));
+            rest.push(Term { line, sign, value: read(self)? });
         }
         if rest.is_empty() {
             return Ok(first);
         }
-        Ok(Expr { line, kind: ExprKind::Arithmetic { first: Box::new(first), rest } })
+        Ok(Expr { line, span: self.since(start), kind: ExprKind::Arithmetic { first: Box::new(first), rest } })
     }
 
     fn unary(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         self.nested(|reader| {
             if reader.accept(&Tok::Minus) {
-                return Ok(Expr { line, kind: ExprKind::Negative(Box::new(reader.unary()?)) });
+                let value = Box::new(reader.unary()?);
+                return Ok(Expr { line, span: reader.since(start), kind: ExprKind::Negative(value) });
             }
             if reader.accept(&Tok::Plus) {
-                return reader.unary();
+                let value = reader.unary()?;
+                return Ok(Expr { span: reader.since(start), ..value });
             }
             reader.power()
         })
     }
 
     fn power(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let base = self.element()?;
+        let sign_line = self.line();
         if !self.accept(&Tok::StarStar) {
             return Ok(base);
         }
         let exponent = self.unary()?;
-        Ok(Expr { line, kind: ExprKind::Power { base: Box::new(base), exponent: Box::new(exponent) } })
+        let kind = ExprKind::Power { base: Box::new(base), line: sign_line, exponent: Box::new(exponent) };
+        Ok(Expr { line, span: self.since(start), kind })
     }
 
     fn element(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, from) = (self.line(), self.start());
         let value = self.atom()?;
         let mut steps = Vec::new();
         while matches!(self.peek(), Tok::LBracket) {
             let line = self.line();
             self.advance();
             let first = self.bound()?;
-            let step = if self.accept(&Tok::Colon) {
+            let kind = if self.accept(&Tok::Colon) {
                 let stop = self.bound()?;
                 let step = if self.accept(&Tok::Colon) { self.bound()? } else { None };
                 self.expect(&Tok::RBracket)?;
-                Element::Slice { start: first, stop, step }
+                ElementKind::Slice { start: first, stop, step }
             } else {
                 self.expect(&Tok::RBracket)?;
-                Element::Index(first.ok_or_else(|| format!("line {line}: missing list index"))?)
+                ElementKind::Index(first.ok_or_else(|| format!("line {line}: missing list index"))?)
             };
-            steps.push(step);
+            steps.push(Element { line, kind });
         }
         if steps.is_empty() {
             return Ok(value);
         }
-        Ok(Expr { line, kind: ExprKind::Element { value: Box::new(value), steps } })
+        Ok(Expr { line, span: self.since(from), kind: ExprKind::Element { value: Box::new(value), steps } })
     }
 
     fn bound(&mut self) -> Read<Option<Expr>> {
@@ -596,7 +619,7 @@ impl Reader<'_> {
     }
 
     fn atom(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         let kind = match self.peek().clone() {
             Tok::Num(value) => ExprKind::Number(value),
             Tok::Str(text) => ExprKind::Text(text),
@@ -606,32 +629,32 @@ impl Reader<'_> {
             other => return Err(format!("line {line}: unexpected {}", other.describe())),
         };
         self.advance();
-        Ok(Expr { line, kind })
+        Ok(Expr { line, span: self.since(start), kind })
     }
 
     fn name(&mut self, name: String) -> Read<Expr> {
-        let (line, start) = (self.line(), self.at);
+        let (line, start, position) = (self.line(), self.start(), self.at);
         self.advance();
         let kind = match self.peek() {
             Tok::Arrow => {
                 self.advance();
-                return Ok(self.lambda(line, vec![name]));
+                return Ok(self.lambda(line, start, vec![name]));
             }
-            Tok::LParen => ExprKind::Call(self.call(line, name)?),
+            Tok::LParen => ExprKind::Call(self.call(line, start, name)?),
             // In `1 + if a else b` the value after `+` is missing, and `if` is no name.
-            next if is_word(&name) && is_lone_value(next) => return Err(self.no_value_before(start)),
+            next if is_word(&name) && is_lone_value(next) => return Err(self.no_value_before(position)),
             _ => ExprKind::Name(name),
         };
-        Ok(Expr { line, kind })
+        Ok(Expr { line, span: self.since(start), kind })
     }
 
-    /// The arguments of a call, whose name was just read.
-    fn call(&mut self, line: usize, name: String) -> Read<Call> {
+    /// The arguments of a call, whose name was just read and starts at `start`.
+    fn call(&mut self, line: usize, start: usize, name: String) -> Read<Call> {
         self.expect(&Tok::LParen)?;
         let mut arguments = Vec::new();
         let mut names = HashSet::new();
         while !matches!(self.peek(), Tok::RParen | Tok::Eof) {
-            let line = self.line();
+            let (line, start) = (self.line(), self.start());
             let named = matches!(self.peek_after(1), Tok::Eq);
             let name = if named { self.accept_name() } else { None };
             if let Some(name) = &name {
@@ -640,42 +663,43 @@ impl Reader<'_> {
                 }
                 self.advance();
             }
-            arguments.push(Argument { name, value: self.conditional()? });
+            let value = self.conditional()?;
+            arguments.push(Argument { span: self.since(start), name, value });
             if !self.accept(&Tok::Comma) {
                 break;
             }
         }
         self.expect(&Tok::RParen)?;
-        Ok(Call { line, name, arguments })
+        Ok(Call { line, span: self.since(start), name, arguments })
     }
 
     /// `()`, `(value)`, `(a, b)` or `(x, y) -> body`
     fn round_brackets(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, start) = (self.line(), self.start());
         self.advance();
         if let Some((parameters, body)) = self.lambda_parameters() {
             self.at = body;
-            return Ok(self.lambda(line, parameters));
+            return Ok(self.lambda(line, start, parameters));
         }
         if self.accept(&Tok::RParen) {
-            return Ok(Expr { line, kind: ExprKind::List(Vec::new()) });
+            return Ok(Expr { line, span: self.since(start), kind: ExprKind::List(Vec::new()) });
         }
         let first = self.conditional()?;
         if !matches!(self.peek(), Tok::Comma) {
             self.expect(&Tok::RParen)?;
-            return Ok(first);
+            return Ok(Expr { span: self.since(start), ..first });
         }
         let mut items = vec![first];
         while self.accept(&Tok::Comma) && !matches!(self.peek(), Tok::RParen) {
             items.push(self.conditional()?);
         }
         self.expect(&Tok::RParen)?;
-        Ok(Expr { line, kind: ExprKind::List(items) })
+        Ok(Expr { line, span: self.since(start), kind: ExprKind::List(items) })
     }
 
     /// `[a, b]` or `[item for x in xs]`
     fn square_brackets(&mut self) -> Read<Expr> {
-        let line = self.line();
+        let (line, from) = (self.line(), self.start());
         self.advance();
         if self.at_word("for") {
             return Err(format!("line {line}: list comprehension: missing expression before 'for'"));
@@ -686,7 +710,7 @@ impl Reader<'_> {
             let item = self.conditional()?;
             if items.is_empty() && !matches!(self.peek(), Tok::Comma | Tok::RBracket) {
                 if self.at_word("for") {
-                    return self.comprehension(line, item);
+                    return self.comprehension(line, from, item);
                 }
                 if self.has_loop(start) {
                     return Err(self.unexpected("before 'for' in list comprehension"));
@@ -698,14 +722,14 @@ impl Reader<'_> {
             }
         }
         self.expect(&Tok::RBracket)?;
-        Ok(Expr { line, kind: ExprKind::List(items) })
+        Ok(Expr { line, span: self.since(from), kind: ExprKind::List(items) })
     }
 
     /// Whether the first item of the list at `from` is followed by `for`.
     fn has_loop(&self, from: usize) -> bool {
         let mut depth = 0usize;
-        for (symbol, _) in &self.symbols[from..] {
-            match symbol {
+        for symbol in &self.symbols[from..] {
+            match &symbol.tok {
                 Tok::LParen | Tok::LBracket => depth += 1,
                 Tok::RParen | Tok::RBracket if depth > 0 => depth -= 1,
                 _ if depth > 0 => {}
@@ -717,7 +741,7 @@ impl Reader<'_> {
         false
     }
 
-    fn comprehension(&mut self, line: usize, item: Expr) -> Read<Expr> {
+    fn comprehension(&mut self, line: usize, start: usize, item: Expr) -> Read<Expr> {
         let context = format!("line {line}: list comprehension");
         let mut clauses = Vec::new();
         while self.accept_word("for") {
@@ -741,7 +765,7 @@ impl Reader<'_> {
             clauses.push(Clause { names, unpack, values });
         }
         self.expect(&Tok::RBracket)?;
-        Ok(Expr { line, kind: ExprKind::Comprehension { item: Box::new(item), clauses } })
+        Ok(Expr { line, span: self.since(start), kind: ExprKind::Comprehension { item: Box::new(item), clauses } })
     }
 
     /// `x`, `x, z`, `(x, z)` or `(x,)`, and whether there was a comma, which unpacks each value.
@@ -785,7 +809,7 @@ impl Reader<'_> {
     /// After `(`, the names of `x, y) ->` and where the body starts.
     fn lambda_parameters(&self) -> Option<(Vec<String>, usize)> {
         let mut parameters = Vec::new();
-        let mut symbols = self.symbols.iter().enumerate().skip(self.at).map(|(position, (symbol, _))| (position, symbol));
+        let mut symbols = self.symbols.iter().enumerate().skip(self.at).map(|(position, symbol)| (position, &symbol.tok));
         loop {
             match symbols.next()?.1 {
                 Tok::RParen => break,
@@ -804,17 +828,17 @@ impl Reader<'_> {
 
     /// Moves past the body of a lambda. The evaluator calculates it later, from a level that has
     /// nothing to do with this one, so the body waits until the statement ends and starts from zero.
-    fn lambda(&mut self, line: usize, parameters: Vec<String>) -> Expr {
+    fn lambda(&mut self, line: usize, from: usize, parameters: Vec<String>) -> Expr {
         let start = self.at;
         let mut end = self.next_break(start);
-        while matches!(self.symbols[end].0, Tok::Colon) {
+        while matches!(self.symbols[end].tok, Tok::Colon) {
             end = self.next_break(end + 1);
         }
         let body = self.bodies.len();
         self.bodies.push(None);
         self.waiting.push_back((body, start, end));
         self.at = end;
-        Expr { line, kind: ExprKind::Lambda { parameters, body } }
+        Expr { line, span: self.since(from), kind: ExprKind::Lambda { parameters, body } }
     }
 
     fn lambda_bodies(&mut self) -> Read<()> {
@@ -840,8 +864,8 @@ impl Reader<'_> {
             self.breaks = vec![last; self.symbols.len()];
             let mut outer = Vec::new();
             let mut next = last;
-            for (at, (symbol, _)) in self.symbols.iter().enumerate().rev() {
-                match symbol {
+            for (at, symbol) in self.symbols.iter().enumerate().rev() {
+                match symbol.tok {
                     Tok::RParen | Tok::RBracket => {
                         outer.push(next);
                         next = at;

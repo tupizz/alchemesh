@@ -130,3 +130,11 @@ fn mapping_world_vertices_preserves_group_pivot_settings() {
     let doc = gltf(&mapped.export_scene_glb_bytes(true).unwrap());
     assert_eq!(node(&doc, "rig")["translation"], json!([8.0, 10.0, -10.0]));
 }
+
+/// `box(1, 2, 3)` alone makes the part `result`, and its steps count as they do with a name.
+#[test]
+fn a_part_without_a_name_goes_into_its_group() {
+    let s = scene(r#"box(1, 2, 3) | group("g")"#);
+
+    assert_eq!(s.part_group("result"), Some("g"));
+}

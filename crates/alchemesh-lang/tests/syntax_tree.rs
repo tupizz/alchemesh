@@ -1,7 +1,7 @@
 //! The reader says whether a script is well written, and what it says, without calculating it.
 
 use alchemesh_lang::syntax::read;
-use alchemesh_lang::syntax::tree::{Arithmetic, Call, Comparison, Element, Expr, ExprKind, StatementKind};
+use alchemesh_lang::syntax::tree::{Arithmetic, Call, ElementKind, Expr, ExprKind, Span, StatementKind};
 
 /// Writes an expression with a bracket around every operation, so its shape can be read.
 fn show(e: &Expr) -> String {
@@ -20,16 +20,16 @@ fn show(e: &Expr) -> String {
         }
         ExprKind::Call(call) => show_call(call),
         ExprKind::Element { value, steps } => {
-            let step = |s: &Element| match s {
-                Element::Index(i) => format!("[{}]", show(i)),
-                Element::Slice { start, stop, step } => format!("[{}:{}:{}]", bound(start), bound(stop), bound(step)),
+            let step = |kind: &ElementKind| match kind {
+                ElementKind::Index(i) => format!("[{}]", show(i)),
+                ElementKind::Slice { start, stop, step } => format!("[{}:{}:{}]", bound(start), bound(stop), bound(step)),
             };
-            format!("{}{}", show(value), steps.iter().map(step).collect::<String>())
+            format!("{}{}", show(value), steps.iter().map(|s| step(&s.kind)).collect::<String>())
         }
         ExprKind::Negative(v) => format!("(-{})", show(v)),
-        ExprKind::Power { base, exponent } => format!("({} ** {})", show(base), show(exponent)),
-        ExprKind::Arithmetic { first, rest } => rest.iter().fold(show(first), |left, (sign, right)| {
-            let sign = match sign {
+        ExprKind::Power { base, exponent, .. } => format!("({} ** {})", show(base), show(exponent)),
+        ExprKind::Arithmetic { first, rest } => rest.iter().fold(show(first), |left, term| {
+            let sign = match term.sign {
                 Arithmetic::Add => "+",
                 Arithmetic::Subtract => "-",
                 Arithmetic::Multiply => "*",
@@ -37,21 +37,13 @@ fn show(e: &Expr) -> String {
                 Arithmetic::FloorDivide => "//",
                 Arithmetic::Remainder => "%",
             };
-            format!("({left} {sign} {})", show(right))
+            format!("({left} {sign} {})", show(&term.value))
         }),
         ExprKind::Pipe { input, operations } => {
             operations.iter().fold(show(input), |left, call| format!("({left} | {})", show_call(call)))
         }
-        ExprKind::Comparison { left, sign, right } => {
-            let sign = match sign {
-                Comparison::Equal => "==",
-                Comparison::NotEqual => "!=",
-                Comparison::Less => "<",
-                Comparison::LessOrEqual => "<=",
-                Comparison::Greater => ">",
-                Comparison::GreaterOrEqual => ">=",
-            };
-            format!("({} {sign} {})", show(left), show(right))
+        ExprKind::Comparison { left, sign, right, .. } => {
+            format!("({} {} {})", show(left), sign.symbol(), show(right))
         }
         ExprKind::Not(v) => format!("(not {})", show(v)),
         ExprKind::And(values) => format!("({})", all(values, " and ")),
@@ -100,6 +92,10 @@ fn operators_bind_as_in_python() {
         ("a + 1 < b * 2", "((a + 1) < (b * 2))"),
         ("not a and b or c", "(((not a) and b) or c)"),
         ("a or b and not c == d", "(a or (b and (not (c == d))))"),
+        ("not (a and b)", "(not (a and b))"),
+        ("not(a) and b", "((not a) and b)"),
+        ("not (a) == b", "(not (a == b))"),
+        ("not (a, b)", "(not [a, b])"),
         ("a if b else c if d else e", "(a if b else c if d else e)"),
         ("(a if b else c) if d else e", "((a if b else c) if d else e)"),
         ("a or b if c and d else e", "((a or b) if (c and d) else e)"),
@@ -209,10 +205,40 @@ fn a_word_of_the_language_is_a_name_where_a_value_goes() {
     }
 }
 
-/// `not` depends on the scene: it is a name when a part or a variable has it. Both ways of reading
-/// these scripts are well written, and the reader does not know which one applies.
+/// A script that calls something `not` keeps the name everywhere, and any other script has the operator.
 #[test]
-fn not_is_accepted_as_an_operator_and_as_a_name() {
+fn not_is_a_name_only_in_a_script_that_gives_it_to_something() {
+    for (script, last) in [
+        ("def not(a) = a\nnot (1)", "not(1)"),
+        ("not = 3\nnot - 1", "(not - 1)"),
+        ("not = [1]\nnot[0]", "not[0]"),
+        ("def f(a, not) = a\nnot (1)", "not(1)"),
+        ("[a for (b, not) in []]\nnot (1)", "not(1)"),
+        ("f((a, not) -> a)\nnot (1)", "not(1)"),
+        ("def f(a, b=max(not (1), 2)) = not (a)\nnot (1)", "(not 1)"),
+        ("f((a, not b), a -> a)\nnot (1)", "(not 1)"),
+        ("f((a, not), a -> a)\nnot (1)", "line 1: unexpected ')'"),
+        ("not_ = 3\nnot (1)", "(not 1)"),
+        ("not (1)", "(not 1)"),
+        ("not - 1", "(not (-1))"),
+        ("not [0]", "(not [0])"),
+    ] {
+        let read = match read(script) {
+            Ok(read) => read,
+            Err(error) => {
+                assert_eq!(error, last, "{script}");
+                continue;
+            }
+        };
+        let Some(StatementKind::Expression(e)) = read.statements.last().map(|s| &s.kind) else {
+            unreachable!("{script}")
+        };
+        assert_eq!(show(e), last, "{script}");
+    }
+}
+
+#[test]
+fn not_is_accepted_wherever_a_value_goes() {
     for script in [
         "a = not true",
         "a = not not 1 > 2",
@@ -283,5 +309,91 @@ fn no_script_exhausts_the_stack_or_the_patience() {
 
     for (what, accepted, expected) in answers {
         assert_eq!(accepted, expected, "{what}");
+    }
+}
+
+/// Every expression of a script, from the outside to the inside.
+fn walk<'a>(e: &'a Expr, visit: &mut impl FnMut(&'a Expr)) {
+    visit(e);
+    let mut call = |c: &'a Call| c.arguments.iter().for_each(|a| walk(&a.value, visit));
+    match &e.kind {
+        ExprKind::Number(_) | ExprKind::Text(_) | ExprKind::Name(_) | ExprKind::Lambda { .. } => {}
+        ExprKind::Call(c) => call(c),
+        ExprKind::Pipe { input, operations } => {
+            operations.iter().for_each(call);
+            walk(input, visit);
+        }
+        ExprKind::List(items) | ExprKind::And(items) | ExprKind::Or(items) => items.iter().for_each(|i| walk(i, visit)),
+        ExprKind::Comprehension { item, clauses } => {
+            walk(item, visit);
+            clauses.iter().for_each(|c| walk(&c.values, visit));
+        }
+        ExprKind::Element { value, steps } => {
+            walk(value, visit);
+            for step in steps {
+                match &step.kind {
+                    ElementKind::Index(i) => walk(i, visit),
+                    ElementKind::Slice { start, stop, step } => {
+                        [start, stop, step].into_iter().flatten().for_each(|b| walk(b, visit));
+                    }
+                }
+            }
+        }
+        ExprKind::Negative(v) | ExprKind::Not(v) => walk(v, visit),
+        ExprKind::Power { base: left, exponent: right, .. } | ExprKind::Comparison { left, right, .. } => {
+            walk(left, visit);
+            walk(right, visit);
+        }
+        ExprKind::Arithmetic { first, rest } => {
+            walk(first, visit);
+            rest.iter().for_each(|t| walk(&t.value, visit));
+        }
+        ExprKind::Conditional { branches, otherwise } => {
+            branches.iter().for_each(|b| [&b.value, &b.condition].into_iter().for_each(|e| walk(e, visit)));
+            walk(otherwise, visit);
+        }
+    }
+}
+
+/// Reading only the text of a node gives that node back, so a tool can change it and nothing else.
+#[test]
+fn the_text_of_every_value_is_that_value() {
+    let source = "# caf\u{e9}\nplate = ( box( 4, w = -2 ** 2,\n  0.4 ) ) # 'x'\n  | cut( cyl(0.5, 1) | move(1 , 0, (a+b)*2 ) ) ; \
+                  v = [x + 1 for x in xs[1: :2]] if not (a and b) else 'caf\u{e9}' ;assert 1<2 , \"m\"\nplate|rot( 0,0,xs[ 0 ])\n";
+    let script = read(source).expect("well written");
+    let text = |span: Span| &source[span.start..span.end];
+    let mut seen = Vec::new();
+
+    for statement in &script.statements {
+        let values: Vec<&Expr> = match &statement.kind {
+            StatementKind::Assign { value, .. } | StatementKind::Expression(value) => vec![value],
+            StatementKind::Assert { condition, message } => [condition].into_iter().chain(message).collect(),
+            StatementKind::Macro { .. } => unreachable!("the script has no macro"),
+        };
+        for value in values {
+            walk(value, &mut |e| {
+                seen.push(text(e.span));
+                assert_eq!(shape(text(e.span)), show(e), "{:?}", text(e.span));
+            });
+        }
+    }
+
+    let statements: Vec<&str> = script.statements.iter().map(|s| text(s.span)).collect();
+    assert!(statements[0].starts_with("plate = (") && statements[0].ends_with("*2 ) )"), "{statements:?}");
+    assert!(statements[1].starts_with("v = [") && statements[1].ends_with("'caf\u{e9}'"), "{statements:?}");
+    assert_eq!(statements[2..], ["assert 1<2 , \"m\"", "plate|rot( 0,0,xs[ 0 ])"]);
+    let StatementKind::Assign { value: Expr { kind: ExprKind::Pipe { input, operations }, .. }, .. } =
+        &script.statements[0].kind
+    else {
+        unreachable!("{:?}", script.statements[0])
+    };
+    let ExprKind::Call(plate) = &input.kind else { unreachable!("{input:?}") };
+    let arguments: Vec<&str> = plate.arguments.iter().map(|a| text(a.span)).collect();
+    assert_eq!(arguments, ["4", "w = -2 ** 2", "0.4"]);
+    assert_eq!(text(plate.span), "box( 4, w = -2 ** 2,\n  0.4 )");
+    assert_eq!(text(input.span), "( box( 4, w = -2 ** 2,\n  0.4 ) )");
+    assert_eq!(text(operations[0].span), "cut( cyl(0.5, 1) | move(1 , 0, (a+b)*2 ) )");
+    for value in ["(a+b)*2", "(a+b)", "-2 ** 2", "2 ** 2", "xs[1: :2]", "x + 1", "not (a and b)", "(a and b)", "1<2", "\"m\""] {
+        assert!(seen.contains(&value), "{value}: {seen:?}");
     }
 }
