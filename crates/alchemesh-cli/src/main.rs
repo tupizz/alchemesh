@@ -526,7 +526,8 @@ fn main() {
             scene.unit = unit;
             // Files with several parts are welded per part, so touching parts keep separate vertices
             // and each part is reported individually.
-            let loaded = scene.load_asset_parts(&path_str, yup).map(|parts| {
+            let mut left_out = alchemesh_core::import::GlbImportWarnings::default();
+            let loaded = scene.load_asset_parts_with_warnings(&path_str, yup, &mut left_out).map(|parts| {
                 let named = parts.len() > 1;
                 let mut mesh = alchemesh_core::PolyMesh::new();
                 let mut invs = Vec::new();
@@ -576,9 +577,15 @@ fn main() {
                                 .map(|(n, i)| serde_json::json!({ "name": n, "invariants": i }))
                                 .collect();
                         }
+                        if let Some(warning) = left_out.message() {
+                            report["warnings"] = serde_json::json!([warning]);
+                        }
                         write_stdout_line(&report.to_string());
                     } else {
                         write_stdout_line(&text);
+                        if let Some(warning) = left_out.message() {
+                            eprintln!("WARN: {warning}");
+                        }
                     }
                 }
                 Err(e) => {

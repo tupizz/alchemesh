@@ -6,6 +6,7 @@ use super::{
     scale_parts, unit_from_meters, MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use crate::codecs::{read_zip_entries, write_zip_aligned_stored};
+use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -224,6 +225,32 @@ pub fn write_usdz_bytes_with_unit(
 // OpenUSD ASCII (.usda) & USDZ (.usdz) importer
 // ---------------------------------------------------------------------------
 
+/// Types of prim.
+const USD_LEFT_OUT: &LeftOut = &[
+    ("Camera", "cameras"),
+    ("CylinderLight", "lights"),
+    ("DiskLight", "lights"),
+    ("DistantLight", "lights"),
+    ("DomeLight", "lights"),
+    ("RectLight", "lights"),
+    ("SphereLight", "lights"),
+    ("Capsule", OTHER_SHAPES),
+    ("Cone", OTHER_SHAPES),
+    ("Cube", OTHER_SHAPES),
+    ("Cylinder", OTHER_SHAPES),
+    ("NurbsPatch", OTHER_SHAPES),
+    ("Plane", OTHER_SHAPES),
+    ("Sphere", OTHER_SHAPES),
+    ("BasisCurves", "lines and points"),
+    ("NurbsCurves", "lines and points"),
+    ("Points", "lines and points"),
+    ("PointInstancer", "instances"),
+    ("GeomSubset", "materials"),
+    ("Skeleton", "skeletons and skin weights"),
+    ("SkelAnimation", "animations"),
+];
+const OTHER_SHAPES: &str = "shapes other than Mesh";
+
 fn strip_usda_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut in_str = false;
@@ -402,15 +429,30 @@ fn eval_usd_xform_op(own_body: &str, op: &str) -> Option<[[f64; 4]; 4]> {
             tr[2][3] = nums[2];
             return Some(tr);
         }
-    } else if op == "xformOp:rotateXYZ" || op.starts_with("xformOp:rotateXYZ:") {
-        let r = extract_paren_attr(own_body, op)?;
-        let nums = parse_numbers(r);
-        if nums.len() >= 3 {
-            let rx = mat4_from_axis_angle(Vec3::X, nums[0].to_radians());
-            let ry = mat4_from_axis_angle(Vec3::Y, nums[1].to_radians());
-            let rz = mat4_from_axis_angle(Vec3::Z, nums[2].to_radians());
-            return Some(mat4_mul(rz, mat4_mul(ry, rx)));
+    } else if let Some(order) = op.strip_prefix("xformOp:rotate").and_then(|rest| rest.split(':').next()).filter(|axes| axes.len() == 3) {
+        let nums = parse_numbers(extract_paren_attr(own_body, op)?);
+        // The first letter of the name turns first.
+        return order.chars().try_fold(mat4_identity(), |turned, axis| {
+            let (axis, degrees) = match axis {
+                'X' => (Vec3::X, nums.first()),
+                'Y' => (Vec3::Y, nums.get(1)),
+                'Z' => (Vec3::Z, nums.get(2)),
+                _ => return None,
+            };
+            Some(mat4_mul(mat4_from_axis_angle(axis, degrees?.to_radians()), turned))
+        });
+    } else if op == "xformOp:orient" || op.starts_with("xformOp:orient:") {
+        // A quaternion with its real part first.
+        if let [w, x, y, z] = parse_numbers(extract_paren_attr(own_body, op)?)[..] {
+            let axis = Vec3::new(x, y, z);
+            return Some(mat4_from_axis_angle(axis, 2.0 * axis.len().atan2(w)));
         }
+    } else if let Some(pivot) = op.strip_prefix("!invert!").filter(|op| op.starts_with("xformOp:translate")) {
+        let mut back = eval_usd_xform_op(own_body, pivot)?;
+        for row in &mut back[..3] {
+            row[3] = -row[3];
+        }
+        return Some(back);
     } else if op == "xformOp:rotateX" || op.starts_with("xformOp:rotateX:") {
         let deg = extract_scalar_attr(own_body, op)?;
         return Some(mat4_from_axis_angle(Vec3::X, deg.to_radians()));
@@ -434,7 +476,7 @@ fn eval_usd_xform_op(own_body: &str, op: &str) -> Option<[[f64; 4]; 4]> {
     None
 }
 
-fn parse_prim_local_xform(own_body: &str) -> [[f64; 4]; 4] {
+fn parse_prim_local_xform(own_body: &str, left_out: &mut GlbImportWarnings) -> [[f64; 4]; 4] {
     if let Some(order_str) = extract_bracket_attr(own_body, "xformOpOrder") {
         let mut m = mat4_identity();
         let mut cursor = order_str;
@@ -442,8 +484,9 @@ fn parse_prim_local_xform(own_body: &str) -> [[f64; 4]; 4] {
             let rest = &cursor[q1 + 1..];
             let Some(q2) = rest.find('"') else { break };
             let op = rest[..q2].trim();
-            if let Some(op_mat) = eval_usd_xform_op(own_body, op) {
-                m = mat4_mul(m, op_mat);
+            match eval_usd_xform_op(own_body, op) {
+                Some(op_mat) => m = mat4_mul(m, op_mat),
+                None => left_out.record("some transforms"),
             }
             cursor = &rest[q2 + 1..];
         }
@@ -510,8 +553,9 @@ fn split_own_and_children(body: &str) -> (String, Vec<(&str, &str, &str)>) {
     (own_text, children)
 }
 
-struct UsdParseCtx {
+struct UsdParseCtx<'a> {
     is_yup: bool,
+    left_out: &'a mut GlbImportWarnings,
     parts: Vec<(String, PolyMesh)>,
     used_names: HashSet<String>,
     total_faces: usize,
@@ -521,7 +565,7 @@ fn parse_usda_block(
     body: &str,
     parent_xf: [[f64; 4]; 4],
     depth: usize,
-    ctx: &mut UsdParseCtx,
+    ctx: &mut UsdParseCtx<'_>,
 ) -> Result<(), String> {
     if depth > 64 {
         return Err("USDA prim hierarchy exceeds max nesting depth".into());
@@ -529,13 +573,14 @@ fn parse_usda_block(
     // Separate direct statements from child `def` / `over` blocks so parent attributes don't match children.
     let (own_text, children) = split_own_and_children(body);
 
-    let local_xf = parse_prim_local_xform(&own_text);
+    let local_xf = parse_prim_local_xform(&own_text, ctx.left_out);
     let world_xf = mat4_mul(parent_xf, local_xf);
 
     for (kind, name, child_body) in children {
+        ctx.left_out.seen(kind, USD_LEFT_OUT);
         if kind == "Mesh" {
             let (mesh_own, _) = split_own_and_children(child_body);
-            let child_xf = mat4_mul(world_xf, parse_prim_local_xform(&mesh_own));
+            let child_xf = mat4_mul(world_xf, parse_prim_local_xform(&mesh_own, ctx.left_out));
             let pts_str = extract_bracket_attr(&mesh_own, "points");
             let counts_str = extract_bracket_attr(&mesh_own, "faceVertexCounts");
             let indices_str = extract_bracket_attr(&mesh_own, "faceVertexIndices");
@@ -561,8 +606,18 @@ fn parse_usda_block(
                 }
 
                 let mut mesh = PolyMesh::new();
-                if let Some(dcol) = extract_bracket_attr(&mesh_own, "primvars:displayColor") {
+                if mesh_own.contains("primvars:st") {
+                    ctx.left_out.record("UV coordinates");
+                }
+                let display_color = extract_bracket_attr(&mesh_own, "primvars:displayColor");
+                if display_color.is_none() && mesh_own.contains("material:binding") {
+                    ctx.left_out.record("materials");
+                }
+                if let Some(dcol) = display_color {
                     let cvals = parse_numbers(dcol);
+                    if cvals.len() > 3 {
+                        ctx.left_out.record("vertex colors");
+                    }
                     if cvals.len() >= 3 {
                         let alpha = extract_bracket_attr(&mesh_own, "primvars:displayOpacity")
                             .and_then(|s| parse_numbers(s).first().copied())
@@ -656,6 +711,11 @@ fn parse_usda_block(
 ///
 /// Returned geometry is normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
+    read_usda(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_usda_parts`], which also says what it leaves out.
+pub(super) fn read_usda(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("USDA exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -695,8 +755,15 @@ pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
         }
     }
 
+    for composed in ["references", "payload", "subLayers"] {
+        let named = |(at, _): (usize, &str)| clean[at + composed.len()..].trim_start().starts_with('=');
+        if clean.match_indices(composed).any(named) {
+            left_out.record("referenced files");
+        }
+    }
     let mut ctx = UsdParseCtx {
         is_yup,
+        left_out,
         parts: Vec::new(),
         used_names: HashSet::new(),
         total_faces: 0,
@@ -724,6 +791,11 @@ pub fn read_usda_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
 /// Import an Apple `.usdz` archive containing a `.usda` layer.
 pub fn read_usdz_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
+    read_usdz(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_usdz_parts`], which also says what it leaves out.
+pub(super) fn read_usdz(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("USDZ exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -732,7 +804,7 @@ pub fn read_usdz_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
         .iter()
         .find(|(n, _)| n.to_ascii_lowercase().ends_with(".usda"))
     {
-        return read_usda_parts(data);
+        return read_usda(data, left_out);
     }
     if entries.iter().any(|(n, _)| {
         n.to_ascii_lowercase().ends_with(".usdc") || n.to_ascii_lowercase().ends_with(".usd")

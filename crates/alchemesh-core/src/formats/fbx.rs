@@ -10,6 +10,7 @@ use super::{
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use crate::codecs::inflate_zlib;
+use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -535,11 +536,34 @@ struct FbxModel {
     local_xf: [[f64; 4]; 4],
 }
 
-fn parse_model_local_xf(node: &FbxNode) -> [[f64; 4]; 4] {
+/// Objects by the name of their node, and the layers of a geometry.
+const FBX_NODES_LEFT_OUT: &LeftOut = &[
+    ("Texture", "images"),
+    ("Video", "images"),
+    ("AnimationCurve", "animations"),
+    ("LayerElementColor", "vertex colors"),
+    ("LayerElementUV", "UV coordinates"),
+];
+/// Objects by their type, the last text in front of their fields.
+const FBX_TYPES_LEFT_OUT: &LeftOut = &[
+    ("Camera", "cameras"),
+    ("Light", "lights"),
+    ("Skin", "skeletons and skin weights"),
+    ("BlendShape", "morph targets"),
+    ("Line", OTHER_SURFACES),
+    ("NurbsCurve", OTHER_SURFACES),
+    ("NurbsSurface", OTHER_SURFACES),
+    ("Patch", OTHER_SURFACES),
+    ("TrimNurbsSurface", OTHER_SURFACES),
+];
+const OTHER_SURFACES: &str = "surfaces other than meshes";
+
+fn parse_model_local_xf(node: &FbxNode, left_out: &mut GlbImportWarnings) -> [[f64; 4]; 4] {
     let mut trans = [0.0f64; 3];
     let mut pre_rot = [0.0f64; 3];
     let mut rot = [0.0f64; 3];
     let mut scale = [1.0f64; 3];
+    let (mut moved, mut pivoted) = (false, false);
 
     if let Some(p70) = node
         .child("Properties70")
@@ -558,9 +582,18 @@ fn parse_model_local_xf(node: &FbxNode) -> [[f64; 4]; 4] {
                 "PreRotation" => pre_rot = [x, y, z],
                 "Lcl Rotation" => rot = [x, y, z],
                 "Lcl Scaling" => scale = [x, y, z],
+                "RotationPivot" | "ScalingPivot" => pivoted |= [x, y, z] != [0.0; 3],
+                "GeometricScaling" => moved |= [x, y, z] != [1.0; 3],
+                "GeometricTranslation" | "GeometricRotation" | "PostRotation" | "RotationOffset" | "ScalingOffset" => {
+                    moved |= [x, y, z] != [0.0; 3];
+                }
                 _ => {}
             }
         }
+    }
+    // A pivot matters only to a part that turns or changes size.
+    if moved || pivoted && (rot != [0.0; 3] || pre_rot != [0.0; 3] || scale != [1.0; 3]) {
+        left_out.record("some transforms");
     }
 
     let euler_xyz = |deg: [f64; 3]| -> [[f64; 4]; 4] {
@@ -659,6 +692,11 @@ fn parse_global_settings(roots: &[FbxNode]) -> (Unit, f64, i64) {
 ///
 /// Coordinates are normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
+    read_fbx(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_fbx_parts`], which also says what it leaves out.
+pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("FBX exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -684,6 +722,10 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     if let Some(objs) = roots.iter().find(|n| n.name == "Objects") {
         let mut synthetic_id = -1i64;
         for child in &objs.children {
+            for name in std::iter::once(&child.name).chain(child.children.iter().map(|field| &field.name)) {
+                left_out.seen(name, FBX_NODES_LEFT_OUT);
+            }
+            left_out.seen(child.prop_str(2).unwrap_or(""), FBX_TYPES_LEFT_OUT);
             if child.name == "Geometry" {
                 let (id, name_idx) = match child.prop_i64(0) {
                     Some(id) => (id, 1),
@@ -726,7 +768,7 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                         .prop_str(1)
                         .map(clean_fbx_name)
                         .unwrap_or_else(|| format!("model_{id}"));
-                    let local_xf = parse_model_local_xf(child);
+                    let local_xf = parse_model_local_xf(child, left_out);
                     models.insert(id, FbxModel { name, local_xf });
                 }
             } else if child.name == "Material" {
@@ -757,6 +799,9 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
             if geom_map.contains_key(&src) && models.contains_key(&dst) {
                 geom_to_models.entry(src).or_default().push(dst);
             } else if materials.contains_key(&src) && models.contains_key(&dst) {
+                if model_to_mat.contains_key(&dst) {
+                    left_out.record("all materials of a model but the first");
+                }
                 model_to_mat.entry(dst).or_insert(src);
             } else if models.contains_key(&src) && models.contains_key(&dst) {
                 model_parent.insert(src, dst);

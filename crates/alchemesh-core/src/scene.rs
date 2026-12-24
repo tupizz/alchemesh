@@ -611,11 +611,22 @@ impl Scene {
         path_or_key: &str,
         yup: Option<bool>,
     ) -> Result<Vec<(String, PolyMesh)>, String> {
-        let parts = self.read_asset(path_or_key, yup, true)?.parts;
-        if parts.is_empty() {
+        self.load_asset_parts_with_warnings(path_or_key, yup, &mut GlbImportWarnings::default())
+    }
+
+    /// Like [`Scene::load_asset_parts`], and report what the parts do not keep from the file.
+    pub fn load_asset_parts_with_warnings(
+        &self,
+        path_or_key: &str,
+        yup: Option<bool>,
+        warnings: &mut GlbImportWarnings,
+    ) -> Result<Vec<(String, PolyMesh)>, String> {
+        let loaded = self.read_asset(path_or_key, yup, true)?;
+        *warnings = loaded.warnings;
+        if loaded.parts.is_empty() {
             return Err("file contained no meshes".into());
         }
-        Ok(parts.into_iter().map(|(name, _, mesh)| (name, mesh)).collect())
+        Ok(loaded.parts.into_iter().map(|(name, _, mesh)| (name, mesh)).collect())
     }
 
     /// Read an attached asset or a file. One that declares its unit keeps its real size in the active

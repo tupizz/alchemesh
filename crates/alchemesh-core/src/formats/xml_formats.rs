@@ -10,6 +10,8 @@ use super::{
     MAX_IMPORT_VERTS,
 };
 use crate::codecs::read_zip_entries;
+use crate::curves::triangulate_face_with_holes;
+use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -199,6 +201,126 @@ struct DaeGeometry {
     material_symbol: Option<String>,
 }
 
+const DAE_LEFT_OUT: &LeftOut = &[
+    ("instance_camera", "cameras"),
+    ("instance_light", "lights"),
+    ("instance_controller", "skinned and morphed meshes"),
+    ("instance_node", "library nodes"),
+    ("skew", "skew and lookat transforms"),
+    ("lookat", "skew and lookat transforms"),
+    ("lines", "lines and points"),
+    ("linestrips", "lines and points"),
+    ("spline", "splines"),
+    ("texture", "images"),
+    ("animation", "animations"),
+];
+
+const AMF_LEFT_OUT: &LeftOut = &[
+    ("constellation", "constellations"),
+    ("texture", "images"),
+    ("composite", "composite materials"),
+];
+
+/// Nodes of X3D and of VRML 2.0, which is its older form. The kind of a surface node of X3D that
+/// VRML does not have is the same.
+pub(super) const VRML_LEFT_OUT: &LeftOut = &[
+    ("Viewpoint", "cameras"),
+    ("OrthoViewpoint", "cameras"),
+    ("DirectionalLight", "lights"),
+    ("PointLight", "lights"),
+    ("SpotLight", "lights"),
+    ("Box", OTHER_SHAPES),
+    ("Sphere", OTHER_SHAPES),
+    ("Cylinder", OTHER_SHAPES),
+    ("Cone", OTHER_SHAPES),
+    ("ElevationGrid", OTHER_SHAPES),
+    ("Extrusion", OTHER_SHAPES),
+    ("Text", OTHER_SHAPES),
+    ("TriangleSet", OTHER_SHAPES),
+    ("TriangleFanSet", OTHER_SHAPES),
+    ("TriangleStripSet", OTHER_SHAPES),
+    ("IndexedTriangleFanSet", OTHER_SHAPES),
+    ("IndexedTriangleStripSet", OTHER_SHAPES),
+    ("QuadSet", OTHER_SHAPES),
+    ("IndexedQuadSet", OTHER_SHAPES),
+    ("IndexedLineSet", "lines and points"),
+    ("LineSet", "lines and points"),
+    ("PointSet", "lines and points"),
+    ("Inline", "files named by Inline"),
+    ("ImageTexture", "images"),
+    ("PixelTexture", "images"),
+    ("MovieTexture", "images"),
+    ("Color", "vertex colors"),
+    ("ColorRGBA", "vertex colors"),
+    ("TextureCoordinate", "UV coordinates"),
+    ("PositionInterpolator", "animations"),
+    ("OrientationInterpolator", "animations"),
+    ("CoordinateInterpolator", "animations"),
+];
+const OTHER_SHAPES: &str = "shapes other than face sets";
+pub(super) const REPEATED_NODES: &str = "nodes repeated with USE";
+
+/// The fields of a `Transform` node of X3D and VRML.
+pub(super) struct VrmlTransform {
+    translation: [f64; 3],
+    center: [f64; 3],
+    /// Axis and radians.
+    rotation: [f64; 4],
+    scale: [f64; 3],
+    scale_orientation: [f64; 4],
+}
+
+impl Default for VrmlTransform {
+    fn default() -> Self {
+        Self {
+            translation: [0.0; 3],
+            center: [0.0; 3],
+            rotation: [0.0, 0.0, 1.0, 0.0],
+            scale: [1.0; 3],
+            scale_orientation: [0.0, 0.0, 1.0, 0.0],
+        }
+    }
+}
+
+impl VrmlTransform {
+    /// Set a field by its name. A list that is too short leaves it as it is.
+    pub fn set(&mut self, field: &str, values: &[f64]) {
+        let target: &mut [f64] = match field {
+            "translation" => &mut self.translation,
+            "center" => &mut self.center,
+            "rotation" => &mut self.rotation,
+            "scale" => &mut self.scale,
+            "scaleOrientation" => &mut self.scale_orientation,
+            _ => return,
+        };
+        if let Some(values) = values.get(..target.len()) {
+            target.copy_from_slice(values);
+        }
+    }
+
+    /// Turn and scale around the center, and then move: `T C R O S O' C'`, where `'` undoes.
+    pub fn matrix(&self) -> [[f64; 4]; 4] {
+        let shift = |[x, y, z]: [f64; 3]| [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z], [0.0, 0.0, 0.0, 1.0]];
+        let turn = |[x, y, z, angle]: [f64; 4], sign: f64| mat4_from_axis_angle(Vec3::new(x, y, z), sign * angle);
+        let [sx, sy, sz] = self.scale;
+        let scale = [[sx, 0.0, 0.0, 0.0], [0.0, sy, 0.0, 0.0], [0.0, 0.0, sz, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        [
+            shift(self.center),
+            turn(self.rotation, 1.0),
+            turn(self.scale_orientation, 1.0),
+            scale,
+            turn(self.scale_orientation, -1.0),
+            shift(self.center.map(|c| -c)),
+        ]
+        .into_iter()
+        .fold(shift(self.translation), mat4_mul)
+    }
+}
+
+/// Sum, over the polygons with holes of a file, of the corners to the third power, which is how the
+/// time to cut them into triangles grows. This is about two seconds, or one polygon of 3,684 corners.
+const MAX_HOLE_WORK: u64 = 50_000_000_000;
+
 /// The error for a name in a `.dae` that leads nowhere.
 fn missing_id(user: &str, id: &str, kind: &str, missing: &str) -> String {
     format!("DAE {user} '{id}' uses the {kind} '{missing}', which is not in the file")
@@ -208,6 +330,11 @@ fn missing_id(user: &str, id: &str, kind: &str, missing: &str) -> String {
 ///
 /// Returned geometry is normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
+    read_dae(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_dae_parts`], which also says what it leaves out.
+pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DAE exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -248,7 +375,13 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     let mut prim_max_offset: usize = 0;
     let mut prim_vcounts: Vec<usize> = Vec::new();
     let mut prim_p_chunks: Vec<Vec<usize>> = Vec::new();
+    // The outline and the holes of the current `<ph>`, and of all those in the primitive.
+    let mut cur_ph: Option<Vec<Vec<usize>>> = None;
+    let mut prim_ph: Vec<Vec<Vec<usize>>> = Vec::new();
     let mut cur_faces: Vec<SmallVec<[usize; 4]>> = Vec::new();
+    // Outline first. They become triangles when the positions of the geometry are known.
+    let mut cur_holed: Vec<Vec<Vec<usize>>> = Vec::new();
+    let mut hole_work = 0u64;
     let mut cur_pos_source: Option<String> = None;
 
     // Scene node hierarchy
@@ -338,14 +471,21 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                 prim_vcounts = parse_usize_list(&txt);
                             }
                         }
-                        "p" => {
+                        "p" | "h" => {
                             if let Some(txt) = captured {
-                                prim_p_chunks.push(parse_usize_list(&txt));
+                                cur_ph.as_mut().unwrap_or(&mut prim_p_chunks).push(parse_usize_list(&txt));
                             }
                         }
+                        "ph" => prim_ph.extend(cur_ph.take()),
                         "triangles" | "tristrips" | "trifans" | "polylist" | "polygons" => {
                             if let Some(kind) = in_prim.take() {
                                 let stride = prim_max_offset + 1;
+                                cur_holed.extend(prim_ph.drain(..).map(|loops| {
+                                    let corners = |p: Vec<usize>| {
+                                        p.chunks_exact(stride).map(|c| c[prim_vertex_offset]).collect::<Vec<_>>()
+                                    };
+                                    loops.into_iter().map(corners).collect()
+                                }));
                                 for p_vals in prim_p_chunks.drain(..) {
                                     if matches!(kind, "triangles" | "tristrips" | "trifans") {
                                         let corners: Vec<usize> =
@@ -429,6 +569,25 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                         .chunks_exact(3)
                                         .map(|c| Vec3::new(c[0], c[1], c[2]))
                                         .collect();
+                                    for loops in cur_holed.drain(..) {
+                                        let Some((outline, holes)) = loops.split_first().filter(|(outline, _)| outline.len() >= 3) else {
+                                            continue;
+                                        };
+                                        let corners: usize = loops.iter().map(Vec::len).sum();
+                                        hole_work = hole_work.saturating_add((corners as u64).saturating_pow(3));
+                                        if hole_work > MAX_HOLE_WORK {
+                                            return Err(format!(
+                                                "DAE geometry '{gid}' has polygons with holes of too many corners ({corners} in this one). Export it with triangles"
+                                            ));
+                                        }
+                                        let triangles = triangulate_face_with_holes(&positions, outline, holes)
+                                            .map_err(|e| format!("DAE geometry '{gid}' has a polygon with holes that cannot be read: {e}"))?;
+                                        total_faces += triangles.len();
+                                        if total_faces > MAX_IMPORT_FACES {
+                                            return Err(format!("DAE exceeds max face budget ({MAX_IMPORT_FACES})"));
+                                        }
+                                        cur_faces.extend(triangles.iter().map(|t| SmallVec::from_slice(t)));
+                                    }
                                     if !positions.is_empty() && !cur_faces.is_empty() {
                                         geometries.insert(
                                             gid.clone(),
@@ -447,6 +606,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             vertices_to_source.clear();
                             cur_pos_source = None;
                             cur_faces.clear();
+                            cur_holed.clear();
                         }
                         "matrix" => {
                             if let (Some((_, ref mut xf)), Some(txt)) =
@@ -518,6 +678,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                 }
 
                 // Start / self-closing tag
+                left_out.seen(local, DAE_LEFT_OUT);
                 match local {
                     "unit" => {
                         if let Some(m) = tag.attr("meter").and_then(|v| v.parse::<f64>().ok()) {
@@ -592,6 +753,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             if off > prim_max_offset {
                                 prim_max_offset = off;
                             }
+                            left_out.seen(sem, &[("COLOR", "vertex colors"), ("TEXCOORD", "UV coordinates")]);
                             if sem.eq_ignore_ascii_case("VERTEX") {
                                 prim_vertex_offset = off;
                                 let vertices = vertices_to_source.get(src).ok_or_else(|| {
@@ -612,13 +774,19 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             "polylist" => "polylist",
                             _ => "polygons",
                         });
-                        if cur_geom_mat.is_none() {
-                            cur_geom_mat = tag.attr("material").map(str::to_string);
+                        match (cur_geom_mat.as_deref(), tag.attr("material")) {
+                            (None, material) => cur_geom_mat = material.map(str::to_string),
+                            (Some(first), Some(other)) if first != other => {
+                                left_out.record("all materials of a geometry but the first");
+                            }
+                            _ => {}
                         }
                         prim_vertex_offset = 0;
                         prim_max_offset = 0;
                         prim_vcounts.clear();
                         prim_p_chunks.clear();
+                        prim_ph.clear();
+                        cur_ph = None;
                     }
                     "vcount" if !tag.is_self_closing => {
                         text_tag = Some("vcount".into());
@@ -626,6 +794,11 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                     }
                     "p" if !tag.is_self_closing => {
                         text_tag = Some("p".into());
+                        text_buf.clear();
+                    }
+                    "ph" if !tag.is_self_closing => cur_ph = Some(Vec::new()),
+                    "h" if cur_ph.is_some() && !tag.is_self_closing => {
+                        text_tag = Some("h".into());
                         text_buf.clear();
                     }
                     "visual_scene" => in_visual_scene = true,
@@ -874,6 +1047,11 @@ fn parse_amf_unit(s: &str) -> Unit {
 
 /// Import an `.amf` file (either plain XML or ZIP-compressed `.amf`) as `(Unit, Vec<(String, PolyMesh)>)`.
 pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
+    read_amf(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_amf_parts`], which also says what it leaves out.
+pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("AMF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -912,6 +1090,7 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
     let mut cur_tri = [0usize; 3];
     let mut cur_rgba = [1.0f32; 4];
     let mut in_color = false;
+    let mut in_corner = false;
     let mut in_meta_name = false;
     let mut text_tag: Option<&'static str> = None;
     let mut text_buf = String::new();
@@ -933,6 +1112,7 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
                     } else {
                         None
                     };
+                    in_corner &= !matches!(local, "vertex" | "triangle");
                     match local {
                         "metadata" if in_meta_name => {
                             in_meta_name = false;
@@ -1096,6 +1276,7 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
                     continue;
                 }
 
+                left_out.seen(local, AMF_LEFT_OUT);
                 if tag.is_self_closing {
                     if local == "amf" {
                         if let Some(u) = tag.attr("unit") {
@@ -1124,11 +1305,14 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
                         vol_color = None;
                         vol_mat_id = None;
                     }
-                    "volume" if in_object => {
-                        if vol_mat_id.is_none() {
-                            vol_mat_id = tag.attr("materialid").map(str::to_string);
+                    "volume" if in_object => match (vol_mat_id.as_deref(), tag.attr("materialid")) {
+                        (None, material) => vol_mat_id = material.map(str::to_string),
+                        (Some(first), Some(other)) if first != other => {
+                            left_out.record("all materials of an object but the first");
                         }
-                    }
+                        _ => {}
+                    },
+                    "vertex" | "triangle" => in_corner = true,
                     "metadata" if in_object => {
                         if tag
                             .attr("type")
@@ -1142,6 +1326,9 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
                     "color" if in_object || cur_amf_mat_id.is_some() => {
                         in_color = true;
                         cur_rgba = [1.0; 4];
+                        if in_corner {
+                            left_out.record("vertex and triangle colors");
+                        }
                     }
                     "x" => {
                         text_tag = Some("x");
@@ -1294,6 +1481,11 @@ pub fn write_x3d_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
 ///
 /// X3D uses Y-up by specification; `convert_yup` converts Y-up to Alchemesh's Z-up when `true`.
 pub fn read_x3d_parts(bytes: &[u8], convert_yup: bool) -> Result<Vec<(String, PolyMesh)>, String> {
+    read_x3d(bytes, convert_yup, &mut GlbImportWarnings::default())
+}
+
+/// [`read_x3d_parts`], which also says what it leaves out.
+pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImportWarnings) -> Result<Vec<(String, PolyMesh)>, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("X3D exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -1450,36 +1642,20 @@ pub fn read_x3d_parts(bytes: &[u8], convert_yup: bool) -> Result<Vec<(String, Po
             continue;
         }
 
+        left_out.seen(local, VRML_LEFT_OUT);
+        if tag.attr("USE").is_some() {
+            left_out.record(REPEATED_NODES);
+        }
         match local {
             "Transform" if !tag.is_self_closing => {
-                let mut m = *xf_stack.last().unwrap_or(&mat4_identity());
-                if let Some(t) = tag.attr("translation") {
-                    let v = parse_f64_list(t);
-                    if v.len() >= 3 {
-                        let mut tr = mat4_identity();
-                        tr[0][3] = v[0];
-                        tr[1][3] = v[1];
-                        tr[2][3] = v[2];
-                        m = mat4_mul(m, tr);
+                let mut placed = VrmlTransform::default();
+                for field in ["translation", "center", "rotation", "scale", "scaleOrientation"] {
+                    if let Some(values) = tag.attr(field) {
+                        placed.set(field, &parse_f64_list(values));
                     }
                 }
-                if let Some(r) = tag.attr("rotation") {
-                    let v = parse_f64_list(r);
-                    if v.len() >= 4 {
-                        m = mat4_mul(m, mat4_from_axis_angle(Vec3::new(v[0], v[1], v[2]), v[3]));
-                    }
-                }
-                if let Some(s) = tag.attr("scale") {
-                    let v = parse_f64_list(s);
-                    if v.len() >= 3 {
-                        let mut sc = mat4_identity();
-                        sc[0][0] = v[0];
-                        sc[1][1] = v[1];
-                        sc[2][2] = v[2];
-                        m = mat4_mul(m, sc);
-                    }
-                }
-                xf_stack.push(m);
+                let parent = *xf_stack.last().unwrap_or(&mat4_identity());
+                xf_stack.push(mat4_mul(parent, placed.matrix()));
                 name_stack.push(tag.attr("DEF").unwrap_or("").to_string());
             }
             "Group" if !tag.is_self_closing => {
