@@ -309,6 +309,36 @@ const MANIFOLD_MASK: [bool; 256] = {
     tbl
 };
 
+/// The box that a smooth boolean samples. Difference and Intersection live inside A's bounds.
+fn blend_domain(a: &Aabb, b: &Aabb, op: SmoothBoolOp, radius: f64) -> Aabb {
+    let pad = radius * 1.25;
+    match op {
+        SmoothBoolOp::Union => Aabb {
+            min: a.min.min(b.min) - Vec3::splat(pad),
+            max: a.max.max(b.max) + Vec3::splat(pad),
+        },
+        SmoothBoolOp::Difference => Aabb {
+            min: a.min - Vec3::splat(pad * 0.5),
+            max: a.max + Vec3::splat(pad * 0.5),
+        },
+        SmoothBoolOp::Intersection => Aabb {
+            min: a.min.max(b.min) - Vec3::splat(pad),
+            max: a.max.min(b.max) + Vec3::splat(pad),
+        },
+    }
+}
+
+/// The longest side of the box has at most 96 cells.
+fn finest_voxel_in(domain: &Aabb) -> f64 {
+    let size = domain.size();
+    size.x.max(size.y).max(size.z) / 96.0
+}
+
+/// The smallest voxel that `smooth_boolean` uses for these parts and this radius.
+pub fn finest_voxel(a: &PolyMesh, b: &PolyMesh, op: SmoothBoolOp, radius: f64) -> f64 {
+    finest_voxel_in(&blend_domain(&a.aabb(), &b.aabb(), op, radius))
+}
+
 /// Execute a smooth SDF boolean (`Union`, `Difference`, or `Intersection`) between `a` and `b`
 /// with smooth fillet radius `radius`.
 ///
@@ -339,22 +369,7 @@ pub fn smooth_boolean(
     let sdf_a = SdfMesh::build(a)?;
     let sdf_b = SdfMesh::build(b)?;
 
-    // Domain bounds depend on the operation: Difference and Intersection live inside A's bounds!
-    let pad = radius * 1.25;
-    let domain = match op {
-        SmoothBoolOp::Union => Aabb {
-            min: sdf_a.bounds.min.min(sdf_b.bounds.min) - Vec3::splat(pad),
-            max: sdf_a.bounds.max.max(sdf_b.bounds.max) + Vec3::splat(pad),
-        },
-        SmoothBoolOp::Difference => Aabb {
-            min: sdf_a.bounds.min - Vec3::splat(pad * 0.5),
-            max: sdf_a.bounds.max + Vec3::splat(pad * 0.5),
-        },
-        SmoothBoolOp::Intersection => Aabb {
-            min: sdf_a.bounds.min.max(sdf_b.bounds.min) - Vec3::splat(pad),
-            max: sdf_a.bounds.max.min(sdf_b.bounds.max) + Vec3::splat(pad),
-        },
-    };
+    let domain = blend_domain(&sdf_a.bounds, &sdf_b.bounds, op, radius);
     let sz = domain.size();
     if sz.x <= 1e-12 || sz.y <= 1e-12 || sz.z <= 1e-12 {
         return Err("smooth boolean: empty domain".into());
@@ -362,16 +377,14 @@ pub fn smooth_boolean(
     let max_axis = sz.x.max(sz.y).max(sz.z);
     let diag = sz.len();
 
-    let mut h = if voxel_size > 1e-6 {
+    let h = if voxel_size > 0.0 {
         voxel_size
     } else if radius > 1e-6 {
         (radius / 2.5).clamp(max_axis / 72.0, diag / 28.0)
     } else {
         diag / 32.0
-    };
-    if max_axis / h > 96.0 {
-        h = max_axis / 96.0;
     }
+    .max(finest_voxel_in(&domain));
 
     let nx = ((sz.x / h).ceil() as usize + 5).max(6);
     let ny = ((sz.y / h).ceil() as usize + 5).max(6);

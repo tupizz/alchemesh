@@ -7,6 +7,15 @@ use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use smallvec::smallvec;
 
+/// The smallest and the largest voxel that `remesh_voxel` uses for `mesh`.
+/// The longest side has at most 128 cells.
+pub fn voxel_limits(mesh: &PolyMesh) -> (f64, f64) {
+    let size = mesh.aabb().size();
+    let coarsest = size.len().max(1e-4) * 2.0;
+    let finest = size.x.max(size.y).max(size.z) / 128.0;
+    (finest.min(coarsest), coarsest)
+}
+
 /// Fast exact X-scanline Jordan-curve ray-triangle parity voxelizer + Surface Nets dual contourer.
 /// Computes exact triangle crossings per `(y, z)` scanline in O(T * tri_bbox_yz + N^3) — 20x-100x faster
 /// than brute-force O(N^3 * T) winding numbers while staying 100% watertight and deterministic!
@@ -22,10 +31,12 @@ pub fn remesh_voxel(mesh: &PolyMesh, voxel_size: f64, op_id: u32) -> Result<Poly
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
         return Err("remesh: empty mesh".into());
     }
-    let bb = mesh.aabb();
-    let sz = bb.size();
-    let diag = sz.len().max(1e-4);
-    let base_h = if voxel_size > 1e-5 { voxel_size } else { diag / 28.0 };
+    let base_h = if voxel_size > 0.0 {
+        let (finest, coarsest) = voxel_limits(mesh);
+        voxel_size.clamp(finest, coarsest)
+    } else {
+        mesh.aabb().size().len().max(1e-4) / 28.0
+    };
 
     let mut last_err: Option<String> = None;
     let mut fallback_mesh: Option<PolyMesh> = None;
@@ -55,16 +66,8 @@ pub fn remesh_voxel(mesh: &PolyMesh, voxel_size: f64, op_id: u32) -> Result<Poly
 fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<PolyMesh, String> {
     let bb = mesh.aabb();
     let sz = bb.size();
-    let diag = sz.len().max(1e-4);
-    let mut h = requested_h;
-    let max_axis = sz.x.max(sz.y).max(sz.z);
-    if max_axis / h > 128.0 {
-        h = max_axis / 128.0;
-    }
-    let max_h = diag * 2.0;
-    if !h.is_finite() || h > max_h {
-        h = max_h;
-    }
+    let (finest, coarsest) = voxel_limits(mesh);
+    let h = requested_h.clamp(finest, coarsest);
 
     let c = bb.center();
     let inv_h = 1.0 / h;

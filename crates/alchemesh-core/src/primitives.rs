@@ -3965,13 +3965,18 @@ pub fn make_gear_internal(
     if !rim_thickness.is_finite() || rim_thickness <= 1e-4 {
         return Err(format!("internal gear: rim thickness must be > 0 (got {rim_thickness})"));
     }
+    if !pressure_angle_deg.is_finite() || !(5.0..=45.0).contains(&pressure_angle_deg) {
+        return Err(format!(
+            "internal gear: pressure_angle must be in 5..=45 degrees (got {pressure_angle_deg})"
+        ));
+    }
     let z = teeth as f64;
     let rp = module * z * 0.5;
     // Internal gear: tooth tips point inward (ri = rp - 1.0*m), root circle outward (rf = rp + 1.25*m).
     let r_tip_in = (rp - module).max(0.2 * rp);
     let r_root_out = rp + 1.25 * module;
     let r_outer = r_root_out + rim_thickness;
-    let alpha = pressure_angle_deg.clamp(5.0, 45.0).to_radians();
+    let alpha = pressure_angle_deg.to_radians();
     let rb = rp * alpha.cos();
     let inv_p = alpha.tan() - alpha;
     // Slight positive clearance in internal tooth spaces so a matching external pinion meshes cleanly.
@@ -4011,6 +4016,16 @@ pub fn make_gear_internal(
     crate::curves::make_extrude_2d_with_holes(&outer_loop, &[inner_loop], -hz, hz, op_id)
 }
 
+fn pitch_cone_length(teeth: usize, module: f64, cone_angle_deg: f64) -> f64 {
+    module * (teeth as f64) * 0.5 / cone_angle_deg.to_radians().sin()
+}
+
+/// The narrowest and the widest face that `make_bevel_gear` cuts.
+pub fn bevel_gear_face_limits(teeth: usize, module: f64, cone_angle_deg: f64) -> (f64, f64) {
+    let length = pitch_cone_length(teeth, module, cone_angle_deg);
+    (0.1 * length, 0.45 * length)
+}
+
 /// Straight bevel gear with conical pitch frustum (`cone_angle_deg` in 10..=80°) (#466).
 pub fn make_bevel_gear(
     teeth: usize,
@@ -4030,10 +4045,10 @@ pub fn make_bevel_gear(
     if !module.is_finite() || module <= 1e-6 {
         return Err("bevel_gear: module must be > 0".into());
     }
-    let rp_back = module * (teeth as f64) * 0.5;
     let cone_rad = cone_angle_deg.to_radians();
-    let cone_dist = rp_back / cone_rad.sin();
-    let fw = face_width.clamp(0.1 * cone_dist, 0.45 * cone_dist);
+    let cone_dist = pitch_cone_length(teeth, module, cone_angle_deg);
+    let (narrowest, widest) = bevel_gear_face_limits(teeth, module, cone_angle_deg);
+    let fw = face_width.clamp(narrowest, widest);
     let scale_front = ((cone_dist - fw) / cone_dist).clamp(0.35, 0.98);
     let height = fw * cone_rad.cos();
 

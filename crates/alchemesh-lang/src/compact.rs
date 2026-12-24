@@ -1,5 +1,6 @@
 //! Alchemesh-DSL: Compact EBNF-specified positional line-oriented modeling dialect.
 
+use crate::pipeline::{warn_if_clamped, whole_count_named};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
@@ -70,6 +71,13 @@ fn is_axis_tok(tok: &str) -> bool {
     parse_axis_tok(tok).is_some()
 }
 
+/// A segment count, with a warning when the primitive uses fewer or more.
+fn parse_segs(scene: &mut Scene, op: &str, tok: &str, line: usize, lo: usize, hi: usize) -> Result<usize, String> {
+    let segs = whole_count_named(parse_f(tok, line)?, "segs", &format!("line {line}: {op}"))?;
+    warn_if_clamped(scene, &format!("line {line}: {op}"), "segs", segs, lo, hi);
+    Ok(segs)
+}
+
 /// Parse a primitive expression starting at `tokens[idx]`, returning `(mesh, next_idx, multi_at)`.
 fn parse_prim(
     scene: &mut Scene,
@@ -110,7 +118,7 @@ fn parse_prim(
             }
             let mut segs = 32usize;
             if idx < tokens.len() && !is_opt_kw(tokens[idx]) && !is_axis_tok(tokens[idx]) {
-                segs = parse_f(tokens[idx], line)? as usize;
+                segs = parse_segs(scene, "cyl", tokens[idx], line, 3, 128)?;
                 idx += 1;
             }
             if idx < tokens.len() && is_axis_tok(tokens[idx]) {
@@ -135,7 +143,7 @@ fn parse_prim(
             }
             let mut segs = 32usize;
             if idx < tokens.len() && !is_opt_kw(tokens[idx]) && !is_axis_tok(tokens[idx]) {
-                segs = parse_f(tokens[idx], line)? as usize;
+                segs = parse_segs(scene, "cone", tokens[idx], line, 3, 128)?;
                 idx += 1;
             }
             if idx < tokens.len() && is_axis_tok(tokens[idx]) {
@@ -158,7 +166,7 @@ fn parse_prim(
             }
             let mut segs = 32usize;
             if idx < tokens.len() && !is_opt_kw(tokens[idx]) {
-                segs = parse_f(tokens[idx], line)? as usize;
+                segs = parse_segs(scene, "sph", tokens[idx], line, 4, 96)?;
                 idx += 1;
             }
             alchemesh_core::primitives::make_sphere(r, segs, (segs / 2).max(12), op_id)
@@ -190,7 +198,7 @@ fn parse_prim(
             if idx + 3 > tokens.len() {
                 return Err(format!("line {line}: rev requires segs r0,z0 r1,z1 ..."));
             }
-            let segs = parse_f(tokens[idx], line)? as usize;
+            let segs = parse_segs(scene, "rev", tokens[idx], line, 3, 128)?;
             idx += 1;
             let first = tokens[idx];
             let mut prof = Vec::new();
@@ -226,7 +234,7 @@ fn parse_prim(
             idx += 8;
             let mut segs = 16usize;
             if idx < tokens.len() && !is_opt_kw(tokens[idx]) {
-                segs = parse_f(tokens[idx], line)? as usize;
+                segs = parse_segs(scene, "arc", tokens[idx], line, 4, 128)?;
                 idx += 1;
             }
             alchemesh_core::primitives::make_arc_tube(c, rx, rz, a0, a1, r, segs, 12, op_id)
