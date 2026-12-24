@@ -3,14 +3,14 @@
 
 use super::read;
 use crate::lexer::tokenize;
-use crate::pipeline::eval_pipe_inner;
+use crate::pipeline;
 use alchemesh_core::Scene;
 use std::path::{Path, PathBuf};
 
-/// Runs the evaluator alone, which looks only at what it calculates.
+/// Runs the evaluator alone, without reading the script first. It looks only at what it calculates.
 fn calculate(script: &str) -> Result<Scene, String> {
     let mut scene = Scene::new();
-    eval_pipe_inner(&mut scene, script, &mut 0).map_err(|error| error.to_string())?;
+    pipeline::calculate(&mut scene, tokenize(script)?, &mut 0).map_err(|error| error.to_string())?;
     Ok(scene)
 }
 
@@ -18,8 +18,12 @@ fn calculate(script: &str) -> Result<Scene, String> {
 // Every script of the repository
 // -------------------------------------------------------------------------------------------
 
-/// Tests about mistakes in parts that are not calculated. The evaluator alone accepts them.
-const ABOUT_HIDDEN_MISTAKES: &[&str] = &["syntax_tree.rs", "agreement.rs"];
+/// Tests about mistakes in parts that are not calculated. The evaluator alone does not see those.
+const ABOUT_HIDDEN_MISTAKES: &[&str] =
+    &["syntax_tree.rs", "agreement.rs", "check_before_running.rs", "unclosed_brackets.rs", "interfaces.mjs"];
+
+/// The same mistakes in files that also have scripts that run.
+const HIDDEN_MISTAKES: &[&str] = &["xs = [1:2 for x in []]", "def f(a=1, b) = box(a,b,1)"];
 
 fn files(folder: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
@@ -122,6 +126,7 @@ fn every_script_of_the_repository_that_runs_is_well_written() {
             for script in scripts_of(&path).into_iter().filter(|text| text.contains(['(', '='])) {
                 match read(&script) {
                     Ok(_) => accepted += 1,
+                    Err(_) if HIDDEN_MISTAKES.contains(&script.as_str()) => {}
                     Err(error) if calculate(&script).is_ok() => wrong.push(format!("{}: {error}\n{script}", path.display())),
                     Err(_) => {}
                 }
@@ -130,7 +135,8 @@ fn every_script_of_the_repository_that_runs_is_well_written() {
         assert!(accepted > 0, "no script of {place} was read, so this test is not looking at them");
     }
 
-    assert!(wrong.is_empty(), "{} scripts run and are refused:\n{}", wrong.len(), wrong.join("\n\n"));
+    assert!(wrong.is_empty(), "{} scripts run and are refused. The reader is wrong, or a test is about a mistake that the evaluator does not \
+        see and belongs in HIDDEN_MISTAKES:\n{}", wrong.len(), wrong.join("\n\n"));
 }
 
 // -------------------------------------------------------------------------------------------
@@ -271,8 +277,10 @@ fn the_reader_never_refuses_what_the_evaluator_calculates_from_end_to_end() {
         match read(&script) {
             Err(error) => {
                 refused += 1;
+                // The evaluator never looks at a default when every call gives the value.
+                let unused = error.contains("missing default") || error.contains("follows default");
                 let runs = calculate_every_part(&script).iter().all(Result::is_ok);
-                assert!(!runs, "seed {seed}, case {case}: {script:?} runs, and the reader says {error:?}");
+                assert!(unused || !runs, "seed {seed}, case {case}: {script:?} runs, and the reader says {error:?}");
             }
             // `not > 2` is well written when something is called `not`.
             Ok(_) if script.contains("not") => {}

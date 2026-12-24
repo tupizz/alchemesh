@@ -7,10 +7,10 @@
 //!   call  := ID '(' [arg (',' arg)*] ')'
 //!   arg   := [ID '='] expr
 
-use crate::lexer::{tokenize, Tok};
+use crate::lexer::Tok;
 use crate::operations::{self, Args, Operation, When};
 use crate::pipe_expr;
-use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
+use crate::syntax::{nesting_error, well_written, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
@@ -1593,7 +1593,6 @@ impl<'a> Parser<'a> {
         }
         self.expect(&Tok::LParen)?;
         let mut params: Vec<MacroParam> = Vec::new();
-        let mut seen_default = false;
         while !matches!(self.peek(), Tok::RParen | Tok::Eof) {
             let p_line = self.line();
             let pname = match self.bump() {
@@ -1605,46 +1604,12 @@ impl<'a> Parser<'a> {
                     ))
                 }
             };
-            if params.iter().any(|p| p.name == pname) {
-                return Err(format!(
-                    "line {p_line}: duplicate parameter '{pname}' in macro '{macro_name}'"
-                ));
-            }
             let default_range = if matches!(self.peek(), Tok::Eq) {
                 self.bump(); // '='
                 let d_start = self.pos;
-                let mut p_depth = 0usize;
-                let mut b_depth = 0usize;
-                while !matches!(self.peek(), Tok::Eof) {
-                    if p_depth == 0
-                        && b_depth == 0
-                        && matches!(self.peek(), Tok::Comma | Tok::RParen)
-                    {
-                        break;
-                    }
-                    match self.peek() {
-                        Tok::LParen => p_depth += 1,
-                        Tok::RParen => p_depth = p_depth.saturating_sub(1),
-                        Tok::LBracket => b_depth += 1,
-                        Tok::RBracket => b_depth = b_depth.saturating_sub(1),
-                        _ => {}
-                    }
-                    self.bump();
-                }
-                let d_end = self.pos;
-                if d_start == d_end {
-                    return Err(format!(
-                        "line {p_line}: missing default expression for parameter '{pname}' in macro '{macro_name}'"
-                    ));
-                }
-                seen_default = true;
-                Some((d_start, d_end))
+                self.skip_operand(&[]);
+                Some((d_start, self.pos))
             } else {
-                if seen_default {
-                    return Err(format!(
-                        "line {p_line}: non-default parameter '{pname}' follows default parameter in macro '{macro_name}'"
-                    ));
-                }
                 None
             };
             params.push(MacroParam {
@@ -1660,45 +1625,8 @@ impl<'a> Parser<'a> {
         self.expect(&Tok::RParen)?;
         self.expect(&Tok::Eq)?;
         let body_start = self.pos;
-        let mut p_depth = 0usize;
-        let mut b_depth = 0usize;
-        while !matches!(self.peek(), Tok::Newline | Tok::Eof) {
-            match self.peek() {
-                Tok::LParen => p_depth += 1,
-                Tok::RParen => {
-                    if p_depth == 0 {
-                        return Err(format!(
-                            "line {}: unmatched ')' in macro '{macro_name}'",
-                            self.line()
-                        ));
-                    }
-                    p_depth -= 1;
-                }
-                Tok::LBracket => b_depth += 1,
-                Tok::RBracket => {
-                    if b_depth == 0 {
-                        return Err(format!(
-                            "line {}: unmatched ']' in macro '{macro_name}'",
-                            self.line()
-                        ));
-                    }
-                    b_depth -= 1;
-                }
-                _ => {}
-            }
-            self.bump();
-        }
-        if p_depth != 0 || b_depth != 0 {
-            return Err(format!(
-                "line {def_line}: unclosed delimiter in macro '{macro_name}'"
-            ));
-        }
+        self.skip_until(|t| matches!(t, Tok::Newline));
         let body_end = self.pos;
-        if body_start == body_end {
-            return Err(format!(
-                "line {def_line}: macro '{macro_name}' requires a body expression after '='"
-            ));
-        }
         self.macros.insert(
             macro_name,
             MacroDef {
@@ -1748,9 +1676,8 @@ impl<'a> Parser<'a> {
     /// is more than one value or one comparison.
     fn condition_has_a_word(&mut self) -> bool {
         let start = self.pos;
-        // A bracket that never closes is an error of the condition, which is read next.
-        let scan = self.skip_operand(&["and", "or", "if"]);
-        let found = scan.is_ok() && matches!(self.peek(), Tok::Ident(_));
+        self.skip_operand(&["and", "or", "if"]);
+        let found = matches!(self.peek(), Tok::Ident(_));
         self.pos = start;
         found || self.at_not_operator()
     }
@@ -1813,63 +1740,36 @@ impl<'a> Parser<'a> {
     }
 
     /// Moves past an operand that is not evaluated, up to the delimiter or the word that ends it.
-    fn skip_operand(&mut self, words: &[&str]) -> Result<(), String> {
+    /// The script was read before, so whatever is skipped is well written.
+    fn skip_operand(&mut self, words: &[&str]) {
         self.skip_until(|t| match t {
             Tok::Comma | Tok::Colon | Tok::Newline => true,
             Tok::Ident(s) => words.contains(&s.as_str()),
             _ => false,
-        })
+        });
     }
 
     /// Moves past the conditional expression after an `else` that is not evaluated: a value, and
-    /// for each `if` in the chain its `else` and the next value. An `if` without its `else` stays
-    /// for the caller to report, as when this side is evaluated.
-    fn skip_ternary(&mut self) -> Result<(), String> {
-        loop {
-            self.skip_operand(&["if", "else", "for"])?;
-            let if_pos = self.pos;
-            if !matches!(self.peek(), Tok::Ident(s) if s == "if") {
-                return Ok(());
-            }
+    /// for each `if` in the chain its `else` and the next value.
+    fn skip_ternary(&mut self) {
+        self.skip_operand(&["if", "else", "for"]);
+        while matches!(self.peek(), Tok::Ident(s) if s == "if" || s == "else") {
             self.pos += 1;
-            self.skip_operand(&["if", "else", "for"])?;
-            if !matches!(self.peek(), Tok::Ident(s) if s == "else") {
-                self.pos = if_pos;
-                return Ok(());
-            }
-            self.pos += 1;
+            self.skip_operand(&["if", "else", "for"]);
         }
     }
 
     /// Moves to the first token outside brackets for which `ends` is true, to the bracket that
     /// closes the enclosing expression, or to the end of the script.
-    fn skip_until(&mut self, ends: impl Fn(&Tok) -> bool) -> Result<(), String> {
-        let mut open = Vec::new();
+    fn skip_until(&mut self, ends: impl Fn(&Tok) -> bool) {
+        let mut open = 0usize;
         loop {
             match self.peek() {
-                Tok::LParen | Tok::LBracket => open.push(self.pos),
-                close @ (Tok::RParen | Tok::RBracket) => {
-                    let Some(at) = open.pop() else { return Ok(()) };
-                    let opened = &self.toks[at].0;
-                    if matches!(opened, Tok::LParen) != matches!(close, Tok::RParen) {
-                        return Err(format!(
-                            "line {}: {} is closed by {}",
-                            self.line(),
-                            opened.describe(),
-                            close.describe()
-                        ));
-                    }
-                }
-                Tok::Eof => {
-                    return match open.last() {
-                        Some(&at) => {
-                            let (bracket, line) = &self.toks[at];
-                            Err(format!("line {line}: {} is never closed", bracket.describe()))
-                        }
-                        None => Ok(()),
-                    };
-                }
-                t if open.is_empty() && ends(t) => return Ok(()),
+                Tok::Eof => return,
+                Tok::LParen | Tok::LBracket => open += 1,
+                Tok::RParen | Tok::RBracket if open == 0 => return,
+                Tok::RParen | Tok::RBracket => open -= 1,
+                t if open == 0 && ends(t) => return,
                 _ => {}
             }
             self.pos += 1;
@@ -1899,7 +1799,7 @@ impl<'a> Parser<'a> {
                         ));
                     }
                     self.pos = else_pos + 1;
-                    self.skip_ternary()?;
+                    self.skip_ternary();
                     Ok(then_res)
                 } else {
                     self.pos = else_pos + 1;
@@ -1917,7 +1817,7 @@ impl<'a> Parser<'a> {
         while matches!(self.peek(), Tok::Ident(s) if s == "or") {
             self.bump();
             if val_is_truthy(&lhs.0) {
-                self.skip_operand(&["if", "else", "for"])?;
+                self.skip_operand(&["if", "else", "for"]);
                 lhs = (Val::Bool(true), None, (None, None));
             } else {
                 let (rhs, _, _) = self.parse_and_certified()?;
@@ -1932,7 +1832,7 @@ impl<'a> Parser<'a> {
         while matches!(self.peek(), Tok::Ident(s) if s == "and") {
             self.bump();
             if !val_is_truthy(&lhs.0) {
-                self.skip_operand(&["if", "else", "for", "or"])?;
+                self.skip_operand(&["if", "else", "for", "or"]);
                 lhs = (Val::Bool(false), None, (None, None));
             } else {
                 let (rhs, _, _) = self.parse_not_certified()?;
@@ -2636,52 +2536,9 @@ impl<'a> Parser<'a> {
 
         let mut out = Vec::new();
         let eval_res = eval_clauses(self, &clauses, 0, body_start, for_pos, &ctx, &mut out);
-        if eval_res.is_ok() && out.is_empty() {
-            self.check_unevaluated_body(body_start, for_pos)?;
-        }
         self.pos = after_bracket;
         eval_res?;
         Ok(Val::List(out))
-    }
-
-    /// Parsing and evaluating are one step here, so the body of a comprehension over an empty
-    /// list is never parsed. Refuse only what would fail for every item: a token after the end of
-    /// the expression, two values with no operator between them, and an expression that stops at an
-    /// operator. The tokens show that only when the evaluator reads each of them. A lambda and the
-    /// words below can make it skip code, so a body that has one is accepted without a check.
-    fn check_unevaluated_body(&mut self, start: usize, for_pos: usize) -> Result<(), String> {
-        let may_skip_code = |t: &Tok| {
-            matches!(t, Tok::Arrow)
-                || matches!(t, Tok::Ident(s) if matches!(s.as_str(), "if" | "else" | "and" | "or" | "not" | "for"))
-        };
-        if self.toks[start..for_pos].iter().any(|(t, _)| may_skip_code(t)) {
-            return Ok(());
-        }
-        let starts_value = |t: &Tok| matches!(t, Tok::Ident(_) | Tok::Num(_) | Tok::Str(_));
-        let ends_value = |t: &Tok| starts_value(t) || matches!(t, Tok::RParen | Tok::RBracket);
-        self.pos = start;
-        self.skip_operand(&["for", "else"])?;
-        let body = &self.toks[start..for_pos];
-        let after_value = body.windows(2).position(|w| {
-            let call_on_value = matches!(w[1].0, Tok::LParen) && !matches!(w[0].0, Tok::Ident(_));
-            ends_value(&w[0].0) && (starts_value(&w[1].0) || call_on_value)
-        });
-        let stray = after_value.map_or(self.pos, |i| self.pos.min(start + i + 1));
-        if stray < for_pos {
-            let (tok, line) = &self.toks[stray];
-            return Err(format!(
-                "line {line}: unexpected {} before 'for' in list comprehension",
-                tok.describe()
-            ));
-        }
-        let (last, line) = &self.toks[for_pos - 1];
-        if !ends_value(last) {
-            return Err(format!(
-                "line {line}: expected a value after {} in list comprehension",
-                last.describe()
-            ));
-        }
-        Ok(())
     }
 
     /// Loop targets after `for`: `x`, `x, z`, `(x, z)`, `(x, z,)` or `(x,)`.
@@ -2857,7 +2714,7 @@ impl<'a> Parser<'a> {
     /// Reads `params -> body` with the parser on the first token of the body.
     fn parse_lambda_body(&mut self, params: Vec<String>) -> Result<Val, String> {
         let body_start = self.pos;
-        self.skip_until(|t| matches!(t, Tok::Comma | Tok::Pipe | Tok::Newline))?;
+        self.skip_until(|t| matches!(t, Tok::Comma | Tok::Pipe | Tok::Newline));
         Ok(Val::Lambda(LambdaDef {
             params,
             toks: Arc::clone(&self.toks),
@@ -3929,7 +3786,7 @@ impl<'a> Parser<'a> {
                     return Err(format!("{ctx}: include cycle detected for '{path}'"));
                 }
                 let inc_toks: Arc<[(Tok, usize)]> = Arc::from(
-                    tokenize(&inc_src).map_err(|e| format!("{ctx}: in '{path}': {e}"))?,
+                    well_written(&inc_src).map_err(|e| format!("{ctx}: in '{path}': {e}"))?,
                 );
                 self.include_stack.push(canon_key);
                 let saved_toks = std::mem::replace(&mut self.toks, inc_toks);
@@ -7487,7 +7344,17 @@ pub fn eval_pipe_typed(scene: &mut Scene, src: &str) -> Result<(), crate::LangEr
 /// comprehension item, call and step, plus the faces of the meshes that go in and come out.
 /// The same script on the same scene always gives the same number.
 pub(crate) fn eval_pipe_inner(scene: &mut Scene, src: &str, work: &mut usize) -> Result<(), crate::LangError> {
-    let toks: Arc<[(Tok, usize)]> = Arc::from(tokenize(src).map_err(crate::LangError::Message)?);
+    calculate(scene, well_written(src).map_err(crate::LangError::Message)?, work)
+}
+
+/// Runs a script that was read before. The evaluator goes only through the parts it calculates, so
+/// it cannot tell whether the others are well written.
+pub(crate) fn calculate(
+    scene: &mut Scene,
+    symbols: Vec<(Tok, usize)>,
+    work: &mut usize,
+) -> Result<(), crate::LangError> {
+    let toks: Arc<[(Tok, usize)]> = Arc::from(symbols);
     let mut vars = HashMap::new();
     for (k, &v) in scene.scalars() {
         vars.insert(k.clone(), Val::Num(v));
