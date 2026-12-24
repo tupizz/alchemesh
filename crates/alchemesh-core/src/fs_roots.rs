@@ -5,11 +5,16 @@
 //! resolved through symlinks (including dangling links) and `..` before it is compared, so
 //! neither existing nor newly-created files can escape a root.
 
+use std::env::VarError;
 use std::path::{Component, Path, PathBuf};
 
-/// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`.
-pub fn root_env() -> Result<String, std::env::VarError> {
-    crate::env::var("MCP_ROOT")
+/// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`. `None` when it is not set.
+pub fn root_env() -> Result<Option<String>, String> {
+    match crate::env::var("MCP_ROOT") {
+        Ok(roots) => Ok(Some(roots)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err("ALCHEMESH_MCP_ROOT is not valid UTF-8".into()),
+    }
 }
 
 const MAX_SYMLINK_HOPS: usize = 40;

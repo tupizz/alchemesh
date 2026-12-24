@@ -261,7 +261,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["--mcp", ..] => {
-            let roots = match parse_mcp_root_args(&args[1..], root_env().ok()) {
+            let roots = match root_env().and_then(|env| parse_mcp_root_args(&args[1..], env)) {
                 Ok(roots) => roots,
                 Err(why) => return wrong(&why),
             };

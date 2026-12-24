@@ -8,7 +8,7 @@ use alchemesh_sheet::{
 };
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const HELP: &str = "alchemesh-sheet: bend | materials | unfold <spec.json> [out.dxf] | fold <spec.json> [out.step] | mcp";
 
@@ -112,7 +112,14 @@ fn main() {
             println!("{}", describe(&folded));
         }
         "mcp" => {
-            if let Err(e) = run_mcp_stdio() {
+            // A limit that cannot be read stops the server: starting without it would open every folder.
+            let roots = root_env()
+                .and_then(|env| parse_roots_from::<[&str; 0], _>([], env))
+                .unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(2);
+                });
+            if let Err(e) = run_mcp_stdio(&roots) {
                 eprintln!("mcp error: {e}");
                 std::process::exit(1);
             }
@@ -161,7 +168,7 @@ fn read_part(arguments: &Value, names: &[&str]) -> Result<SheetPart, String> {
     serde_json::from_value(part).map_err(|e| e.to_string())
 }
 
-fn fold_tool(arguments: &Value) -> Result<Value, String> {
+fn fold_tool(arguments: &Value, roots: &[PathBuf]) -> Result<Value, String> {
     let part = read_part(arguments, &["part", "out"])?;
     let out = match arguments.get("out") {
         None | Some(Value::Null) => None,
@@ -169,8 +176,7 @@ fn fold_tool(arguments: &Value) -> Result<Value, String> {
         Some(other) => return Err(format!("out must be the path of a file, got {other}")),
     };
     if let Some(path) = out {
-        let roots = parse_roots_from::<[&str; 0], _>([], root_env().ok())?;
-        check_inside_roots(&roots, path, "output path")?;
+        check_inside_roots(roots, path, "output path")?;
     }
     let folded = fold(&part).map_err(|e| e.to_string())?;
     if let Some(path) = out {
@@ -193,7 +199,7 @@ fn read_bend(arguments: &Value) -> Result<[f64; 4], String> {
     Ok(bend)
 }
 
-fn run_mcp_stdio() -> io::Result<()> {
+fn run_mcp_stdio(roots: &[PathBuf]) -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -236,7 +242,7 @@ fn run_mcp_stdio() -> io::Result<()> {
                     "sheet_unfold" => read_part(&args, &["part"])
                         .and_then(|part| unfold(&part).map_err(|e| e.to_string()))
                         .map(|flat| json!({ "pattern": flat, "dxf": flat.to_r12_dxf() })),
-                    "sheet_fold" => fold_tool(&args),
+                    "sheet_fold" => fold_tool(&args, roots),
                     other => Err(format!("unknown tool '{other}'")),
                 };
                 let (payload, is_err) = match res {

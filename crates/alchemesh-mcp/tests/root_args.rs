@@ -172,3 +172,18 @@ fn the_sculta_root_variable_still_limits_the_server() {
     assert_eq!(start(&missing, base.to_str()), Some(0), "the new name wins");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Linux allows any bytes in the name of a folder. The server cannot read this one, so it must not start.
+#[cfg(unix)]
+#[test]
+fn a_root_variable_that_is_not_utf8_stops_the_server() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"))
+        .env("ALCHEMESH_MCP_ROOT", std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9"))
+        .stdin(Stdio::null())
+        .output()
+        .expect("spawn alchemesh-mcp");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("ALCHEMESH_MCP_ROOT is not valid UTF-8"), "{stderr}");
+}
