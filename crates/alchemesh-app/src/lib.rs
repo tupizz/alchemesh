@@ -3,9 +3,16 @@
 //! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
-use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+use alchemesh_core::render::{render_blueprint_svg_string_with_unit, render_view_png_with_options, PreviewOptions};
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::path::Path;
+
+/// A scene for a script from someone else: it cannot read this machine's files.
+pub fn sandboxed_scene() -> Scene {
+    let mut scene = Scene::new();
+    scene.allow_fs_import = false;
+    scene
+}
 
 /// What to export or draw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +46,34 @@ pub fn render(scene: &Scene, what: Selection<'_>, preview: &Preview<'_>) -> Resu
     options.unit_label = options.unit_label.or(Some(scene.unit.symbol()));
     render_view_png_with_options(&what.mesh(scene)?, preview.size, preview.view, options)
         .map_err(SceneError::OpFailed)
+}
+
+/// Export to memory, in any format that can be written without Blender.
+pub fn export_bytes(
+    scene: &mut Scene,
+    extension: &str,
+    what: Selection<'_>,
+    preview: &Preview<'_>,
+) -> Result<Vec<u8>, String> {
+    if extension == "png" {
+        let bytes = render(scene, what, preview).map_err(|e| e.to_string())?;
+        scene.mark_rendered();
+        return Ok(bytes);
+    }
+    let bytes = match what {
+        Selection::Scene => scene.export_scene_bytes(extension).map_err(|e| e.to_string())?,
+        Selection::Part(name) if extension == "glb" => scene.export_part_glb_bytes(name).map_err(|e| e.to_string())?,
+        Selection::Part(name) => {
+            let mesh = scene.merged_mesh(name).map_err(|e| e.to_string())?;
+            if extension == "svg" {
+                render_blueprint_svg_string_with_unit(&mesh, name.unwrap_or("ALCHEMESH PART"), scene.unit)?.into_bytes()
+            } else {
+                scene.export_mesh_bytes(&mesh, extension)?
+            }
+        }
+    };
+    scene.mark_exported();
+    Ok(bytes)
 }
 
 /// What [`export_file`] wrote.
