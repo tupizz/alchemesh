@@ -35,8 +35,9 @@ pub use alchemesh_geometry::{
 use alchemesh_geometry::{fasthash, simd, sorting};
 pub use alchemesh_modeling::{
     boundary, box_grid, bridge, curves, deform, edge_split, features, ops, primitives,
-    quad_ring, remesh, repair, sdf_blend, sketch2d, ttf, uv, uv_policy,
+    quad_ring, repair, sketch2d, ttf,
 };
+pub use alchemesh_surface::{remesh, sdf_blend, uv, uv_policy};
 
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 pub use codecs::base64_encode;
