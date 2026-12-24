@@ -1,0 +1,40 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
+
+const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
+
+/** One entry per tool: what Claude reads, and the schema that its input must match before it runs. */
+export const TOOLS = {
+  write_script: {
+    description:
+      "Replace the whole script. Use it for a new model, or when most of the script changes. The person watches the text arrive, and each part appears when its line ends. Returns the size, volume and state of every part, or the error with its line.",
+    input: z.object({ script: z.string().describe("The complete Alchemesh-Pipe script.") }),
+  },
+  edit_script: {
+    description:
+      "Replace one piece of the script and keep the rest, comments included. Prefer it for changes. Returns the same report as write_script.",
+    input: z.object({
+      old_text: z.string().describe("Text to replace, copied exactly. It must appear once in the script."),
+      new_text: z.string().describe("The text that takes its place."),
+    }),
+  },
+  look: {
+    description: "See the scene as an image. `quad` shows front, right, top and iso at once.",
+    input: z.object({ view: z.enum(VIEWS) }),
+  },
+  check: {
+    description:
+      "Measure. With a part name: its planes, holes, symmetry and wall thickness. With an empty name: parts that float, collide or barely touch, across the whole scene.",
+    input: z.object({ part: z.string().describe("The name of a part, or an empty string for the scene.") }),
+  },
+} as const;
+
+export type ToolName = keyof typeof TOOLS;
+export type ToolInput<T extends ToolName> = z.infer<(typeof TOOLS)[T]["input"]>;
+
+export const isTool = (name: string): name is ToolName => Object.hasOwn(TOOLS, name);
+
+export const TOOL_DEFINITIONS: Anthropic.Tool[] = Object.entries(TOOLS).map(([name, { description, input }]) => {
+  const { $schema, ...schema } = z.toJSONSchema(input);
+  return { name, description, input_schema: schema as Anthropic.Tool.InputSchema, eager_input_streaming: true };
+});
