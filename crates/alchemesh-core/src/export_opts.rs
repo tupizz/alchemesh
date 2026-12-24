@@ -339,12 +339,7 @@ pub fn export_mesh_bytes_opts(
 ) -> Result<Vec<u8>, String> {
     write_part_bytes(
         ext,
-        &PartInput {
-            mesh,
-            name: None,
-            unit: opts.unit,
-            options: Some(opts),
-        },
+        &PartInput::new(mesh, None, opts.unit, Some(opts))?,
     )
 }
 
@@ -366,12 +361,7 @@ pub fn export_mesh_with_options_named(
 ) -> Result<(), String> {
     write_part_file(
         path,
-        &PartInput {
-            mesh,
-            name: Some(name),
-            unit: opts.unit,
-            options: Some(opts),
-        },
+        &PartInput::new(mesh, Some(name), opts.unit, Some(opts))?,
     )
 }
 

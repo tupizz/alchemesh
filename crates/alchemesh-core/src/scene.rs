@@ -13,7 +13,7 @@ use crate::export_opts::{
 use crate::convert::ConvertOptions;
 use crate::export::unsupported_export_extension;
 use crate::features::{extract_features, MeshFeatures};
-use crate::formats::table::{Format, List, SceneInput};
+use crate::formats::table::{Format, List, SceneInput, NO_FACES};
 use crate::import::{read_merged, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{DisplayVolume, MeshInvariants};
@@ -1649,13 +1649,19 @@ impl Scene {
     pub fn export_part_glb_bytes(&self, part: Option<&str>) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
         if let Some(name) = part.or_else(|| self.last_part_name()) {
-            if let Some(entry) = self.parts.get(name) {
-                return write_glb_bytes_opts_named(&entry.mesh, &self.glb_options(true), name)
-                    .and_then(|bytes| self.mark_approximate_glb(bytes))
-                    .map_err(SceneError::OpFailed);
-            }
-            if let Some(mesh) = self.resolve_instance_mesh(name) {
-                return write_glb_bytes_opts_named(&mesh, &self.glb_options(true), name)
+            let instance;
+            let mesh = match self.parts.get(name) {
+                Some(entry) => Some(&*entry.mesh),
+                None => {
+                    instance = self.resolve_instance_mesh(name);
+                    instance.as_ref()
+                }
+            };
+            if let Some(mesh) = mesh {
+                if mesh.faces.is_empty() {
+                    return Err(SceneError::OpFailed(NO_FACES.into()));
+                }
+                return write_glb_bytes_opts_named(mesh, &self.glb_options(true), name)
                     .and_then(|bytes| self.mark_approximate_glb(bytes))
                     .map_err(SceneError::OpFailed);
             }
@@ -1686,6 +1692,7 @@ impl Scene {
         opts: GlbSceneOptions,
     ) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
+        self.require_faces()?;
         // Each part is written relative to its pivot (its own, else the scene default) and its node
         // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
@@ -1829,6 +1836,17 @@ impl Scene {
         out
     }
 
+    /// Refuse a scene that would leave a file without geometry.
+    pub(crate) fn require_faces(&self) -> Result<(), SceneError> {
+        if self.placed_nodes().next().is_none() {
+            return Err(SceneError::EmptyScene);
+        }
+        if self.placed_nodes().all(|node| node.mesh.faces.is_empty()) {
+            return Err(SceneError::OpFailed(NO_FACES.into()));
+        }
+        Ok(())
+    }
+
     /// Collect every named scene part and transformed lightweight instance for multi-object export.
     pub(crate) fn collect_scene_meshes(
         &self,
@@ -1858,11 +1876,11 @@ impl Scene {
                 &supported,
             )));
         };
-        write(&SceneInput {
-            scene: self,
-            yup: format.is_yup_by_default(),
-            options: &ConvertOptions::default(),
-        })
+        write(&SceneInput::new(
+            self,
+            format.is_yup_by_default(),
+            &ConvertOptions::default(),
+        )?)
     }
 
     /// Export all named scene parts as a multi-part scene file

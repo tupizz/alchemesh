@@ -155,3 +155,25 @@ fn load_says_how_to_bring_in_a_blend_file() {
         "{error}"
     );
 }
+
+#[test]
+fn an_empty_part_gets_the_same_answer_for_a_mesh_a_drawing_and_a_preview() {
+    let dir = folder("empty");
+    let script = "gone = box(4, 4, 4) | cut(box(9, 9, 9))\n";
+    for name in ["gone.obj", "gone.glb", "gone.pdf", "gone.svg", "gone.png"] {
+        for scene in [false, true] {
+            let mut args = vec!["eval", "--no-strict", "--out", name, "-"];
+            if scene {
+                args.insert(1, "--scene");
+            }
+            let output = run(&dir, "no-blender", &args, script).expect("run");
+            let message = stderr(&output);
+            assert!(
+                message.trim_end().ends_with("nothing to export: the geometry has no faces"),
+                "{args:?}: {message}"
+            );
+            assert!(!output.status.success() && !dir.join(name).exists(), "{args:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

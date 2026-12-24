@@ -3602,12 +3602,7 @@ pub fn export_mesh_bytes_with_unit(
 ) -> Result<Vec<u8>, String> {
     write_part_bytes(
         ext,
-        &PartInput {
-            mesh,
-            name: None,
-            unit,
-            options: None,
-        },
+        &PartInput::new(mesh, None, unit, None)?,
     )
 }
 
@@ -4012,12 +4007,7 @@ pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
 pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
     write_part_file(
         path,
-        &PartInput {
-            mesh,
-            name: Some("sculta_mesh"),
-            unit,
-            options: None,
-        },
+        &PartInput::new(mesh, Some("sculta_mesh"), unit, None)?,
     )
 }
 

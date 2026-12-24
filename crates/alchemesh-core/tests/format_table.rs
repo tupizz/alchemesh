@@ -2,9 +2,11 @@
 //! as soon as it appears in the public lists.
 
 use alchemesh_core::convert::{
-    convert_bytes, load_scene_from_bytes, ConvertOptions, Format, PartMode, UpAxis,
+    convert_bytes, export_loaded_to_bytes, load_scene_from_bytes, ConvertOptions, Format,
+    LoadedConversion, PartMode, UpAxis,
 };
 use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
 use alchemesh_core::primitives::make_box;
 use alchemesh_core::scene::Scene;
 use alchemesh_core::units::Unit;
@@ -296,4 +298,52 @@ fn a_dxf_of_one_part_names_its_layer_after_the_part() {
         .collect();
     layers.dedup();
     assert_eq!(layers, ["plate"]);
+}
+
+#[test]
+fn an_empty_part_is_refused_by_every_format_with_the_same_message() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = false;
+    scene
+        .set_part("gone", PolyMesh::new())
+        .expect("an empty part is allowed outside strict mode");
+    let dir = folder("empty");
+    let opts = ConvertOptions::default();
+
+    let mut wrong = Vec::new();
+    for ext in spellings_to_write() {
+        let path = dir.join(format!("gone.{ext}"));
+        let format = Format::from_extension(ext).expect("a listed format");
+        let loaded =
+            LoadedConversion::from_scene(plate_with_pin(), "test", &opts).map(|mut loaded| {
+                loaded.scene = scene.clone();
+                loaded
+            });
+        let results = [
+            ("part", scene.export(&path, None).err().map(|e| e.to_string())),
+            (
+                "scene",
+                scene.export_scene_path(&path).err().map(|e| e.to_string()),
+            ),
+            (
+                "convert",
+                loaded
+                    .and_then(|loaded| export_loaded_to_bytes(&loaded, format, &opts))
+                    .err()
+                    .map(|e| e.to_string()),
+            ),
+        ];
+        for (kind, error) in results {
+            let error = error.unwrap_or_else(|| "written".into());
+            if !error.ends_with("failed: nothing to export: the geometry has no faces") {
+                wrong.push(format!("{kind} .{ext}: {error}"));
+            }
+        }
+        if path.exists() {
+            wrong.push(format!(".{ext} left a file"));
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -663,25 +663,14 @@ fn export_loaded_bytes(
             ".{format} export requires an output file path via local Blender bridge (use convert_file or export_loaded_to_file)"
         )));
     };
-    let input = SceneInput {
-        scene,
-        yup: opts.to_up.resolves_yup(format),
-        options: opts,
-    };
-    write(&input).map_err(|error| export_error(error, format, opts))
+    SceneInput::new(scene, opts.to_up.resolves_yup(format), opts)
+        .and_then(|input| write(&input))
+        .map_err(export_error)
 }
 
-/// Some formats have always reported the message of the writer alone, and the others put
-/// "operation failed" before it. Kept as it was, so that messages change in a change of their own.
-fn export_error(error: SceneError, format: Format, opts: &ConvertOptions) -> ConvertError {
-    let bare = match format {
-        Format::Stl | Format::Ply | Format::Vox => true,
-        Format::Usda | Format::Usdz | Format::Dae | Format::X3d | Format::Wrl => true,
-        Format::Dxf | Format::Svg => opts.section_z.is_some(),
-        _ => false,
-    };
+fn export_error(error: SceneError) -> ConvertError {
     match error {
-        SceneError::OpFailed(message) if bare => ConvertError::Export(message),
+        SceneError::OpFailed(message) => ConvertError::Export(message),
         error => ConvertError::Export(error.to_string()),
     }
 }
@@ -750,12 +739,10 @@ pub fn export_loaded_to_file(
     ensure_can_export(output_format)?;
 
     let bytes_written = if let Some(blender) = &output_format.plugin().blender {
-        let glb = write_glb_scene(&SceneInput {
-            scene: &loaded.scene,
-            yup: opts.to_up.resolves_yup(output_format),
-            options: opts,
-        })
-        .map_err(|e| ConvertError::Export(e.to_string()))?;
+        let yup = opts.to_up.resolves_yup(output_format);
+        let glb = SceneInput::new(&loaded.scene, yup, opts)
+            .and_then(|input| write_glb_scene(&input))
+            .map_err(export_error)?;
         (blender.write)(&glb, output).map_err(ConvertError::Export)?;
         std::fs::metadata(output).map_or(0, |m| m.len() as usize)
     } else {

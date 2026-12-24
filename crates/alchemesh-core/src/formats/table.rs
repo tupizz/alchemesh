@@ -95,7 +95,10 @@ pub(crate) struct Loaded {
     pub warnings: GlbImportWarnings,
 }
 
-/// What a single-part writer receives.
+/// The answer of every format to geometry without faces.
+pub(crate) const NO_FACES: &str = "nothing to export: the geometry has no faces";
+
+/// What a single-part writer receives. It always has faces.
 pub(crate) struct PartInput<'a> {
     pub mesh: &'a PolyMesh,
     /// `None` uses the default name of the format.
@@ -105,7 +108,7 @@ pub(crate) struct PartInput<'a> {
     pub options: Option<&'a GlbOptions>,
 }
 
-/// What a scene writer receives.
+/// What a scene writer receives. At least one part has faces.
 pub(crate) struct SceneInput<'a> {
     pub scene: &'a Scene,
     pub yup: bool,
@@ -140,7 +143,39 @@ impl Loaded {
     }
 }
 
-impl SceneInput<'_> {
+impl<'a> PartInput<'a> {
+    pub fn new(
+        mesh: &'a PolyMesh,
+        name: Option<&'a str>,
+        unit: Unit,
+        options: Option<&'a GlbOptions>,
+    ) -> Result<Self, String> {
+        if mesh.faces.is_empty() {
+            return Err(NO_FACES.into());
+        }
+        Ok(Self {
+            mesh,
+            name,
+            unit,
+            options,
+        })
+    }
+}
+
+impl<'a> SceneInput<'a> {
+    pub fn new(
+        scene: &'a Scene,
+        yup: bool,
+        options: &'a ConvertOptions,
+    ) -> Result<Self, SceneError> {
+        scene.require_faces()?;
+        Ok(Self {
+            scene,
+            yup,
+            options,
+        })
+    }
+
     /// The scene in the axis asked for, for formats that write coordinates as they are.
     pub(super) fn turned(&self) -> Cow<'_, Scene> {
         if !self.yup {
@@ -649,9 +684,6 @@ const STEP: FormatPlugin = FormatPlugin {
     write_part: Some(|input| write_step_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
         let scene = input.turned();
-        if scene.placed_nodes().next().is_none() {
-            return Err(SceneError::EmptyScene);
-        }
         let nodes: Vec<(&str, Option<&str>, Cow<PolyMesh>)> = scene
             .placed_nodes()
             .map(|node| (node.name, node.group, node.world_mesh()))
