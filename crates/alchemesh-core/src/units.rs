@@ -49,6 +49,11 @@ impl Unit {
         }
     }
 
+    /// Decimals that write a length to about a micrometre: 3 in millimetres, 6 in metres, 4 in inches.
+    pub fn micrometre_decimals(self) -> usize {
+        (self.meters_per_unit() / 1e-6).log10().round() as usize
+    }
+
     /// Short symbol (`mm`, `m`, ...).
     pub fn symbol(self) -> &'static str {
         match self {

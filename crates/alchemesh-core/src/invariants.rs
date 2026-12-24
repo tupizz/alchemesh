@@ -53,19 +53,29 @@ impl fmt::Display for DisplayVolume {
 /// `whole` is the size of what is measured: a value a million times smaller is what is left of a
 /// sum that should be zero.
 pub fn length_text(value: f64, whole: f64, decimals: usize) -> String {
+    precise_length_text(value, whole, decimals, decimals)
+}
+
+/// [`length_text`] with up to `precision` decimals. Zeros at the end are left out down to `decimals`.
+pub fn precise_length_text(value: f64, whole: f64, decimals: usize, precision: usize) -> String {
     let size = value.abs();
     let is_noise = size <= 1e-6 * whole.abs();
     if is_noise && size < 0.001 {
         return format!("{:.decimals$}", 0.0);
     }
-    if is_noise || size >= 1.0 || size.is_nan() {
+    if is_noise || size.is_nan() {
         return format!("{value:.decimals$}");
     }
     if size < 0.001 {
         return format!("{value:.2e}");
     }
-    let digits = if size >= 0.1 { 3 } else if size >= 0.01 { 4 } else { 5 };
-    let digits = digits.max(decimals);
+    let digits = match size {
+        1.0.. => decimals,
+        0.1.. => 3,
+        0.01.. => 4,
+        _ => 5,
+    };
+    let digits = digits.max(decimals).max(precision);
     let mut text = format!("{value:.digits$}");
     let shortest = text.len() - (digits - decimals);
     while text.len() > shortest && text.ends_with('0') {

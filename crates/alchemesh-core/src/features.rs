@@ -317,6 +317,16 @@ fn fit_circle_2d(pts: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
         b1 += z;
     }
 
+    // At size 1, so that a small circle is not taken for points in a line.
+    let size = ((sxx + syy) * inv_n).sqrt();
+    if !size.is_finite() || size <= 0.0 {
+        return None;
+    }
+    let (per2, per3) = (1.0 / (size * size), 1.0 / (size * size * size));
+    let (sxx, sxy, syy) = (sxx * per2, sxy * per2, syy * per2);
+    let (sx, sy) = (sx / size, sy / size);
+    let (bx, by, b1) = (bx * per3, by * per3, b1 * per2);
+
     // Solve [2*sxx 2*sxy sx; 2*sxy 2*syy sy; 2*sx 2*sy n] * [cx', cy', d'] = [bx, by, b1]
     let m = [
         [2.0 * sxx, 2.0 * sxy, sx],
@@ -331,7 +341,7 @@ fn fit_circle_2d(pts: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
     if !r2.is_finite() || r2 <= 0.0 {
         return None;
     }
-    Some((cx_rel + mx, cy_rel + my, r2.sqrt()))
+    Some((cx_rel * size + mx, cy_rel * size + my, r2.sqrt() * size))
 }
 
 fn build_face_adjacency(mesh: &PolyMesh, face_valid: &[bool]) -> Vec<Vec<usize>> {
@@ -371,6 +381,11 @@ fn build_face_adjacency(mesh: &PolyMesh, face_valid: &[bool]) -> Vec<Vec<usize>>
     face_adj
 }
 
+/// The area below which a face of a part with diagonal `diag` is only what rounding left.
+fn no_area(diag: f64) -> f64 {
+    1e-14 * diag * diag
+}
+
 fn segment_coplanar_patches(
     mesh: &PolyMesh,
     face_n: &[Vec3],
@@ -383,10 +398,11 @@ fn segment_coplanar_patches(
     let mut patch_of_face: Vec<Option<usize>> = vec![None; nf];
     let mut patches: Vec<CoplanarPatch> = Vec::new();
     let coplanar_cos = 1.5_f64.to_radians().cos();
-    let plane_tol = (1e-4 * diag).max(1e-6);
+    let plane_tol = 1e-4 * diag;
+    let no_area = no_area(diag);
 
     for seed in 0..nf {
-        if patch_of_face[seed].is_some() || face_a[seed] <= 1e-12 || face_n[seed].len_sq() < 0.5 {
+        if patch_of_face[seed].is_some() || face_a[seed] <= no_area || face_n[seed].len_sq() < 0.5 {
             continue;
         }
         let pid = patches.len();
@@ -414,7 +430,7 @@ fn segment_coplanar_patches(
             }
 
             for &nb in &face_adj[fi] {
-                if patch_of_face[nb].is_some() || face_a[nb] <= 1e-12 || face_n[nb].len_sq() < 0.5 {
+                if patch_of_face[nb].is_some() || face_a[nb] <= no_area || face_n[nb].len_sq() < 0.5 {
                     continue;
                 }
                 if n0.dot(face_n[nb]) < coplanar_cos {
@@ -435,16 +451,9 @@ fn segment_coplanar_patches(
             }
         }
 
-        let normal = if n_acc.len_sq() > 1e-18 {
-            n_acc.normalized()
-        } else {
-            n0
-        };
-        let centroid = if area_sum > 1e-18 {
-            c_acc / area_sum
-        } else {
-            face_c[seed]
-        };
+        // The seed has an area, so the sum has one.
+        let normal = (n_acc / area_sum).normalized();
+        let centroid = c_acc / area_sum;
         patches.push(CoplanarPatch {
             faces,
             normal,
@@ -555,7 +564,7 @@ fn detect_analytic_cylinders(
     if mesh.surfaces.is_empty() {
         return Vec::new();
     }
-    let merge_tol = (1e-4 * diag).max(1e-7);
+    let merge_tol = 1e-4 * diag;
 
     let groups = group_cylinder_faces(mesh, &|fi| face_valid[fi], merge_tol);
 
@@ -938,7 +947,7 @@ fn detect_cylinders(
                     continue;
                 }
                 let center = Vec3::from_array(c.center);
-                let half_h = 0.5 * c.height + (1e-3 * diag).max(1e-5);
+                let half_h = 0.5 * c.height + 1e-3 * diag;
                 let r_tol = (0.04 * c.radius).max(1e-4 * diag);
                 let on_cyl = p.faces.iter().all(|&fi| {
                     mesh.faces[fi].verts.iter().all(|&vi| {
@@ -1012,7 +1021,7 @@ fn detect_symmetry(
         return [false; 3];
     }
     let center = bb.center();
-    let tol = (1e-3 * diag).max(1e-5);
+    let tol = 1e-3 * diag;
     let tol2 = tol * tol;
     let inv_cell = 1.0 / tol;
 
@@ -1128,7 +1137,7 @@ fn detect_symmetry(
         let mut f_misses = 0usize;
         let max_f_misses = ((mesh.faces.len() / f_stride) / 100).max(1);
         for fi in (0..mesh.faces.len()).step_by(f_stride) {
-            if !face_valid[fi] || face_a[fi] <= 1e-10 {
+            if !face_valid[fi] || face_a[fi] <= no_area(diag) {
                 continue;
             }
             let c = face_c[fi];
@@ -1189,11 +1198,11 @@ fn ray_hits_aabb(orig: Vec3, dir: Vec3, aabb: &Aabb, t_max: f64) -> bool {
 
 #[inline]
 fn ray_tri_hit(orig: Vec3, dir: Vec3, tri: &RayTri, t_min: f64, t_max: f64) -> Option<f64> {
-    let pvec = dir.cross(tri.e2);
-    let det = tri.e1.dot(pvec);
-    if det.abs() < 1e-12 {
+    if tri.normal.dot(dir).abs() < 1e-12 {
         return None;
     }
+    let pvec = dir.cross(tri.e2);
+    let det = tri.e1.dot(pvec);
     let inv_det = 1.0 / det;
     let tvec = orig - tri.v0;
     let u = tvec.dot(pvec) * inv_det;
@@ -1262,7 +1271,7 @@ fn estimate_wall_thickness(
     // Deterministically pick top large faces + evenly strided faces so both major walls
     // and thinner ribs/flanges are sampled. Skip tiny boolean slivers when larger faces exist,
     // falling back to all positive-area faces for finely faceted micro-scale meshes.
-    let area_floor = (total_area * 1e-7).max(1e-12);
+    let area_floor = total_area * 1e-7;
     let mut valid_faces: Vec<usize> = (0..mesh.faces.len())
         .filter(|&fi| face_a[fi] >= area_floor && face_n[fi].len_sq() > 0.5)
         .collect();
@@ -1291,7 +1300,7 @@ fn estimate_wall_thickness(
         }
     }
 
-    let eps = (1e-5 * diag).max(1e-7);
+    let eps = 1e-5 * diag;
     let mut distances: Vec<f64> = Vec::with_capacity(sample_faces.len());
 
     for fi in sample_faces {
@@ -1402,7 +1411,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
     let (cylinders, claimed_by_cyl) =
         detect_cylinders(mesh, &patches, &patch_of_face, &face_adj, &face_valid, &face_c, diag);
 
-    let area_floor = (total_area * 1e-5).max(1e-10);
+    let area_floor = total_area * 1e-5;
     let mut planes: Vec<PlanarRegion> = patches
         .iter()
         .enumerate()
@@ -1436,7 +1445,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
     let surface_c: Vec<Vec3> = (0..nf)
         .map(|fi| {
             if face_valid[fi] && mesh.faces[fi].verts.len() > 3 {
-                face_surface_point(mesh, fi, face_c[fi], (diag * 1e-9).max(1e-12))
+                face_surface_point(mesh, fi, face_c[fi], diag * 1e-9)
             } else {
                 face_c[fi]
             }
@@ -1468,7 +1477,7 @@ fn exact_analytic_plane(mesh: &PolyMesh, patch: &CoplanarPatch, diag: f64) -> Op
     let AnalyticSurface::Plane { origin, .. } = first_surf else {
         return None;
     };
-    let tol = (1e-4 * diag).max(1e-7);
+    let tol = 1e-4 * diag;
     let n = first_surf.oriented_normal(origin, first_sr.same_sense);
     if n.dot(patch.normal) < 0.999 {
         return None;

@@ -329,18 +329,19 @@ fn closest_pts_seg_seg(p1: Vec3, q1: Vec3, p2: Vec3, q2: Vec3) -> (Vec3, Vec3) {
     let a = d1.len_sq();
     let e = d2.len_sq();
     let f = d2.dot(r);
-    let (s, t) = if a <= 1e-14 && e <= 1e-14 {
+    let (s, t) = if a <= 0.0 && e <= 0.0 {
         (0.0, 0.0)
-    } else if a <= 1e-14 {
+    } else if a <= 0.0 {
         (0.0, (f / e).clamp(0.0, 1.0))
     } else {
         let c = d1.dot(r);
-        if e <= 1e-14 {
+        if e <= 0.0 {
             ((-c / a).clamp(0.0, 1.0), 0.0)
         } else {
             let b = d1.dot(d2);
             let denom = a * e - b * b;
-            let mut s = if denom.abs() > 1e-14 {
+            // `denom` is `a * e` times the square of the sine of the angle between them.
+            let mut s = if denom.abs() > 1e-14 * a * e {
                 ((b * f - c * e) / denom).clamp(0.0, 1.0)
             } else {
                 0.0
@@ -707,8 +708,8 @@ fn extract_analytic_cylinders(mesh: &PolyMesh) -> Vec<AnalyticCylRecord> {
         return Vec::new();
     }
     let bb = mesh.aabb();
-    let diag = bb.size().len().max(1e-9);
-    let merge_tol = (1e-4 * diag).max(1e-7);
+    let diag = bb.size().len();
+    let merge_tol = 1e-4 * diag;
 
     let groups = group_cylinder_faces(mesh, &|fi| mesh.faces[fi].verts.len() >= 3, merge_tol);
 
@@ -723,7 +724,7 @@ fn extract_analytic_cylinders(mesh: &PolyMesh) -> Vec<AnalyticCylRecord> {
         else {
             continue;
         };
-        if !radius.is_finite() || radius <= 1e-9 {
+        if !radius.is_finite() || radius <= 1e-9 * diag {
             continue;
         }
         let axis = canonical_cyl_axis(raw_axis);
@@ -731,7 +732,7 @@ fn extract_analytic_cylinders(mesh: &PolyMesh) -> Vec<AnalyticCylRecord> {
         else {
             continue;
         };
-        if !(t_max - t_min).is_finite() || t_max - t_min <= 1e-9 {
+        if !(t_max - t_min).is_finite() || t_max - t_min <= 1e-9 * diag {
             continue;
         }
         // Compute minimum radial distance from cylinder axis to any edge midpoint of `g.faces`
@@ -746,7 +747,7 @@ fn extract_analytic_cylinders(mesh: &PolyMesh) -> Vec<AnalyticCylRecord> {
                     let mid = (p0 + p1) * 0.5;
                     let d = mid - origin;
                     let mr = (d - axis * d.dot(axis)).len();
-                    if mr > 1e-9 && mr < inner_poly_r {
+                    if mr > 1e-9 * diag && mr < inner_poly_r {
                         inner_poly_r = mr;
                     }
                 }
@@ -808,7 +809,7 @@ pub fn clearance_analytic(a: &PolyMesh, b: &PolyMesh) -> AnalyticClearanceReport
                        r_lo: f64,
                        r_hi: f64|
      -> bool {
-        let eps = 1e-6 * r_hi.max(1.0);
+        let eps = 1e-6 * r_hi;
         for (idx, c) in cyls.iter().enumerate() {
             if idx == skip_idx {
                 continue;
@@ -817,7 +818,7 @@ pub fn clearance_analytic(a: &PolyMesh, b: &PolyMesh) -> AnalyticClearanceReport
                 continue;
             }
             let overlap = c.t_max.min(t1) - c.t_min.max(t0);
-            if overlap <= 1e-9 {
+            if overlap <= 1e-9 * r_hi {
                 continue;
             }
             let d = c.origin - ref_origin;
@@ -858,7 +859,7 @@ pub fn clearance_analytic(a: &PolyMesh, b: &PolyMesh) -> AnalyticClearanceReport
                 };
                 let t0 = bore.t_min.max(st0);
                 let t1 = bore.t_max.min(st1);
-                if t1 - t0 <= 1e-9 {
+                if t1 - t0 <= 1e-9 * bore.radius {
                     continue;
                 }
                 let delta = shaft.origin - bore.origin;
@@ -880,7 +881,7 @@ pub fn clearance_analytic(a: &PolyMesh, b: &PolyMesh) -> AnalyticClearanceReport
                 let t_mid = 0.5 * (t0 + t1);
                 let c_bore = bore.origin + u * (t_mid - bore.origin.dot(u));
                 let c_shaft = shaft.origin + u * (t_mid - shaft.origin.dot(u));
-                let radial_dir = if axis_offset > 1e-12 {
+                let radial_dir = if axis_offset > 1e-12 * bore.radius {
                     (c_shaft - c_bore).normalized()
                 } else {
                     ortho_ref_dir(u, None)
@@ -960,7 +961,7 @@ pub fn clearance_analytic(a: &PolyMesh, b: &PolyMesh) -> AnalyticClearanceReport
                     let axial = u * d.dot(u);
                     let radial = d - axial;
                     let rl = radial.len();
-                    if rl > 1e-12 && rl <= r_tol {
+                    if rl > 1e-12 * scale && rl <= r_tol {
                         *p = orig + axial + radial * factor;
                     }
                 }
@@ -1140,7 +1141,7 @@ pub struct PartContact {
 fn strict_piercing_witness(edges: &[Vec3; 3], face: &[Vec3; 3], eps: f64, nudge: f64) -> Option<Vec3> {
     let normal = (face[1] - face[0]).cross(face[2] - face[0]);
     let nlen = normal.len();
-    if nlen < 1e-14 {
+    if nlen <= 0.0 {
         return None;
     }
     let n_hat = normal * (1.0 / nlen);
@@ -1155,14 +1156,14 @@ fn strict_piercing_witness(edges: &[Vec3; 3], face: &[Vec3; 3], eps: f64, nudge:
         let strictly_inside = (0..3).all(|k| {
             let e = face[(k + 1) % 3] - face[k];
             let elen = e.len();
-            elen > 1e-14 && e.cross(p - face[k]).dot(n_hat) > eps * elen
+            elen > 0.0 && e.cross(p - face[k]).dot(n_hat) > eps * elen
         });
         if strictly_inside {
             // Step from `p` along the piercing segment into the inward (-n_hat) half-space of `face`.
             let inward_end = if a < 0.0 { edges[i] } else { edges[j] };
             let dir = inward_end - p;
             let dlen = dir.len();
-            if dlen > 1e-12 {
+            if dlen > 0.0 {
                 let step = nudge.min(0.5 * dlen);
                 return Some(p + dir * (step / dlen));
             }
@@ -1180,8 +1181,8 @@ fn has_deep_penetration(
     bbb: &Aabb,
     scale: f64,
 ) -> bool {
-    let eps = (1e-4 * scale).max(1e-9);
-    let nudge = (2e-4 * scale).max(1e-7);
+    let eps = 1e-4 * scale;
+    let nudge = 2e-4 * scale;
     let min_clear_sq = (eps * 0.25) * (eps * 0.25);
     let is_strictly_inside = |p: Vec3, dst: &[FastTri], dst_bvh: &SpatialBvh, dst_bb: &Aabb| -> bool {
         if !dst_bb.overlaps(&Aabb { min: p, max: p }, 0.0) || !point_inside_tris(dst, p) {
@@ -1223,7 +1224,7 @@ fn has_deep_penetration(
             let c = (t.v[0] + t.v[1] + t.v[2]) * (1.0 / 3.0);
             let n = (t.v[1] - t.v[0]).cross(t.v[2] - t.v[0]);
             let nl = n.len();
-            if nl < 1e-14 {
+            if nl <= 0.0 {
                 continue;
             }
             let p_in = c - n * (nudge / nl);
@@ -1272,7 +1273,7 @@ pub fn classify_contact(
     };
     let (d2, _, _) = closest_surfaces_with_bvh(&tris_a, &tris_b, bvh_b.as_ref(), &bbb);
     let cscale = bba.size().len().max(bbb.size().len()).max(1e-12);
-    let contact_eps = (1e-5 * cscale).min(1e-5);
+    let contact_eps = 1e-6 * cscale;
     let intersecting = d2 < contact_eps * contact_eps
         || (d2.is_finite()
             && bba.overlaps(&bbb, 0.0)

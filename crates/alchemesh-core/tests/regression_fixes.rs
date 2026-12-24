@@ -1041,7 +1041,8 @@ fn a_report_shows_the_real_size_of_a_small_part() {
     assert_eq!(drawing.matches(">4.00e-4 m</text>").count(), 2, "height in the front and in the right view");
 }
 
-/// A part of everyday size reads the same three decimals as always.
+/// A part of everyday size reads the same three decimals as always. A drawing gives the micrometre in
+/// every unit, so a length in metres has up to six.
 #[test]
 fn a_report_of_a_part_of_everyday_size_keeps_its_text() {
     use alchemesh_core::features::extract_features;
@@ -1056,7 +1057,7 @@ fn a_report_of_a_part_of_everyday_size_keeps_its_text() {
 
     assert!(facts.contains("size=[12.346,4.000,0.500] center=[0.000,0.000,0.000]"), "{facts}");
     assert_eq!(section, "section(block, z=0.000): loops=1 area=49.3824 perim=32.6912 xy=[-6.173,-2.000]..[6.173,2.000] size=[12.346,4.000]");
-    assert!(drawing.contains("SIZE: 12.346 x 4.000 x 0.500 m"), "title block of the drawing");
+    assert!(drawing.contains("SIZE: 12.3456 x 4.000 x 0.500 m"), "title block of the drawing");
 }
 
 #[test]
