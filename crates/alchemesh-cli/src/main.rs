@@ -1,6 +1,7 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
 use alchemesh_app::{export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
+use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
@@ -219,32 +220,15 @@ fn main() {
                 .and_then(|p| std::fs::metadata(p).ok())
                 .map(|m| m.len());
 
-            let env_root = alchemesh_core::fs_roots::root_env();
-            let (mcp_root_ok, mcp_root_status, mcp_roots, mcp_root_err) = match env_root {
-                Err(std::env::VarError::NotPresent) => {
-                    (true, "unrestricted", Vec::<String>::new(), None)
-                }
-                Err(std::env::VarError::NotUnicode(_)) => (
-                    false,
-                    "error",
-                    Vec::new(),
-                    Some("ALCHEMESH_MCP_ROOT is not valid UTF-8".into()),
+            let env_roots = root_env().and_then(|env| parse_roots_from(std::iter::empty::<&str>(), env));
+            let (mcp_root_ok, mcp_root_status, mcp_roots, mcp_root_err) = match env_roots {
+                Ok(roots) => (
+                    true,
+                    if roots.is_empty() { "unrestricted" } else { "ok" },
+                    roots.into_iter().map(|p| p.display().to_string()).collect(),
+                    None,
                 ),
-                Ok(ref raw) if raw.is_empty() => {
-                    (true, "unrestricted", Vec::<String>::new(), None)
-                }
-                Ok(raw) => match alchemesh_core::fs_roots::parse_roots_from(
-                    std::iter::empty::<&str>(),
-                    Some(raw),
-                ) {
-                    Ok(roots) => (
-                        true,
-                        "ok",
-                        roots.into_iter().map(|p| p.display().to_string()).collect(),
-                        None,
-                    ),
-                    Err(e) => (false, "error", Vec::new(), Some(e)),
-                },
+                Err(e) => (false, "error", Vec::<String>::new(), Some(e)),
             };
 
             let ok = mcp_root_ok;

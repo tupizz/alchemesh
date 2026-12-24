@@ -179,7 +179,8 @@ function parseRoots(argv, envRoot) {
       given.push(argv[i].slice("--root=".length));
     }
   }
-  if (envRoot) given.push(...envRoot.split(delimiter));
+  if (envRoot === "") throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it for no limit");
+  if (envRoot !== undefined) given.push(...envRoot.split(delimiter));
   return given.map((value) => {
     const dir = value.trim();
     if (!dir || !statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {

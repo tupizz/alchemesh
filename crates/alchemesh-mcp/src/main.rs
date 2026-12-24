@@ -22,7 +22,7 @@ use std::time::Instant;
 /// Empty = unrestricted (previous behaviour).
 static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
-use alchemesh_core::fs_roots::parse_roots_from;
+use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 
 fn check_inside_roots(roots: &[PathBuf], p: &str, what: &str) -> Result<(), String> {
     alchemesh_core::fs_roots::check_inside_roots(roots, p, what).map_err(|e| format!("ERR: {e}"))
@@ -758,7 +758,7 @@ fn main() {
     }
     let mut log_path = parse_log_path_from(std::env::args().skip(1), alchemesh_core::env::var("MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would start with no limit.
-    let roots = match parse_roots_from(std::env::args().skip(1), alchemesh_core::fs_roots::root_env().ok()) {
+    let roots = match root_env().and_then(|env| parse_roots_from(std::env::args().skip(1), env)) {
         Ok(roots) => roots,
         Err(e) => {
             eprintln!("ERR: {e}");

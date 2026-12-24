@@ -9,6 +9,7 @@ use alchemesh_cad::{
     probe_mesh_surface, probe_scene_surface, with_warnings, CadError, CncCheckStatus, CncMachine, CncMaterial,
     CncOptions, LoadedCadInput, ProbedSurfaceKind,
 };
+use alchemesh_core::fs_roots::{parse_mcp_root_args, root_env};
 use alchemesh_core::invariants::point_text;
 use alchemesh_core::Format;
 use serde_json::json;
@@ -109,10 +110,7 @@ fn main() {
                     process::exit(ExitCode::UsageErr as i32);
                 }
             };
-        let roots = match alchemesh_core::fs_roots::parse_mcp_root_args(
-            &root_args,
-            alchemesh_core::fs_roots::root_env().ok(),
-        ) {
+        let roots = match root_env().and_then(|env| parse_mcp_root_args(&root_args, env)) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("error: {e}");

@@ -40,6 +40,9 @@ fn bad_roots_exit_2() {
         (vec![], Some(sep), "--root '' is not a folder"),
         (vec![], Some(&trailing), "--root '' is not a folder"),
         (vec!["--root", &dir, "--root="], None, "--root '' is not a folder"),
+        // What `docker run -e ALCHEMESH_MCP_ROOT=$FOLDER` gives when FOLDER is not set.
+        (vec![], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
+        (vec!["--root", &dir], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
     ];
     for (args, env, message) in cases {
         let out = run(&args, env);
@@ -48,11 +51,10 @@ fn bad_roots_exit_2() {
         assert!(stderr.contains(message), "{args:?} env={env:?}: {stderr}");
     }
 
-    // Still accepted: a real folder, no root at all, and an empty ALCHEMESH_MCP_ROOT.
+    // Still accepted: a real folder, and no root at all.
     for (args, env) in [
         (vec!["--root", dir.as_str()], None),
         (vec![], None),
-        (vec![], Some("")),
         (vec![], Some(dir.as_str())),
     ] {
         let out = run(&args, env);
@@ -171,4 +173,19 @@ fn the_sculta_root_variable_still_limits_the_server() {
     assert_eq!(start(&missing, None), Some(2), "a bad old root must stop the server");
     assert_eq!(start(&missing, base.to_str()), Some(0), "the new name wins");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Linux allows any bytes in the name of a folder. The server cannot read this one, so it must not start.
+#[cfg(unix)]
+#[test]
+fn a_root_variable_that_is_not_utf8_stops_the_server() {
+    use std::os::unix::ffi::OsStrExt;
+    let out = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"))
+        .env("ALCHEMESH_MCP_ROOT", std::ffi::OsStr::from_bytes(b"/tmp/caf\xe9"))
+        .stdin(Stdio::null())
+        .output()
+        .expect("spawn alchemesh-mcp");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("ALCHEMESH_MCP_ROOT is not valid UTF-8"), "{stderr}");
 }

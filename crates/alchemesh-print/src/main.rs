@@ -1,6 +1,7 @@
 //! alchemesh-print: CLI and opt-in MCP binary for 3D printing DFM audit,
 //! orientation, diagnostic heatmaps, and slicer-ready .3mf / .step export.
 
+use alchemesh_core::fs_roots::{parse_mcp_root_args, root_env};
 use alchemesh_core::Format;
 use alchemesh_print::{
     compute_checked_pose, default_material_for_printer, get_material, get_printer,
@@ -985,11 +986,9 @@ fn run() -> Result<ExitCode, CliErr> {
             let (log_path, root_args) =
                 mcp::extract_log_arg(&args[1..], alchemesh_core::env::var("MCP_LOG").ok())
                     .map_err(CliErr::usage)?;
-            let roots = alchemesh_core::fs_roots::parse_mcp_root_args(
-                &root_args,
-                alchemesh_core::fs_roots::root_env().ok(),
-            )
-            .map_err(CliErr::usage)?;
+            let roots = root_env()
+                .and_then(|env| parse_mcp_root_args(&root_args, env))
+                .map_err(CliErr::usage)?;
             mcp::run_mcp_stdio_with_roots_and_log(&roots, log_path.as_deref())?;
             Ok(ExitCode::Ok)
         }

@@ -5,11 +5,16 @@
 //! resolved through symlinks (including dangling links) and `..` before it is compared, so
 //! neither existing nor newly-created files can escape a root.
 
+use std::env::VarError;
 use std::path::{Component, Path, PathBuf};
 
-/// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`.
-pub fn root_env() -> Result<String, std::env::VarError> {
-    crate::env::var("MCP_ROOT")
+/// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`. `None` when it is not set.
+pub fn root_env() -> Result<Option<String>, String> {
+    match crate::env::var("MCP_ROOT") {
+        Ok(roots) => Ok(Some(roots)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err("ALCHEMESH_MCP_ROOT is not valid UTF-8".into()),
+    }
 }
 
 const MAX_SYMLINK_HOPS: usize = 40;
@@ -89,11 +94,11 @@ pub fn normalize_lexically(p: &Path) -> PathBuf {
 /// Collect roots from `--root DIR` / `--root=DIR` arguments (other arguments are skipped)
 /// plus the `ALCHEMESH_MCP_ROOT` value, resolved to canonical folders.
 ///
-/// This fails closed: a bare `--root`, a blank value, a blank piece of a non-empty
-/// `ALCHEMESH_MCP_ROOT` (`":"`, `"dir:"`, `"a::b"`) or a value that is not an existing folder is
-/// an error, never a dropped root. Dropping one used to start the server with no limit at all,
-/// or with a limit that looked set but allowed nothing. No `--root` and an unset or empty
-/// `ALCHEMESH_MCP_ROOT` give an empty list: unrestricted, as before.
+/// This fails closed: a bare `--root`, a blank value, an empty `ALCHEMESH_MCP_ROOT` or a blank
+/// piece of it (`":"`, `"dir:"`, `"a::b"`), or a value that is not an existing folder is an error,
+/// never a dropped root. Dropping one used to start the server with no limit at all, or with a
+/// limit that looked set but allowed nothing. Only no `--root` and an unset `ALCHEMESH_MCP_ROOT`
+/// give an empty list: unrestricted.
 pub fn parse_roots_from<I, S>(args: I, env_root: Option<String>) -> Result<Vec<PathBuf>, String>
 where
     I: IntoIterator<Item = S>,
@@ -112,7 +117,10 @@ where
             raw.push(rest.to_string());
         }
     }
-    if let Some(env) = env_root.filter(|e| !e.is_empty()) {
+    if let Some(env) = env_root {
+        if env.is_empty() {
+            return Err("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it for no limit".into());
+        }
         raw.extend(std::env::split_paths(&env).map(|p| p.to_string_lossy().into_owned()));
     }
     raw.iter()
@@ -208,9 +216,8 @@ mod tests {
         let missing = std::env::temp_dir().join("alchemesh-no-such-root-folder");
         let missing = missing.to_str().unwrap();
 
-        // Unset or empty: unrestricted, as before.
+        // Unset: unrestricted.
         assert!(parse_roots_from::<_, &str>([], None).unwrap().is_empty());
-        assert!(parse_roots_from::<_, &str>([], Some(String::new())).unwrap().is_empty());
         assert_eq!(parse_roots_from(["--root", dir], None).unwrap().len(), 1);
         assert_eq!(parse_roots_from::<_, &str>([], Some(dir.into())).unwrap().len(), 1);
 
@@ -222,6 +229,8 @@ mod tests {
             (vec!["--root="], None),
             (vec!["--root", missing], None),
             (vec!["--root", dir, "--root="], None),
+            (vec![], Some(String::new())),
+            (vec!["--root", dir], Some(String::new())),
             (vec![], Some(sep.to_string())),
             (vec![], Some(format!("{dir}{sep}"))),
             (vec![], Some(format!("{dir}{sep}{sep}{dir}"))),
