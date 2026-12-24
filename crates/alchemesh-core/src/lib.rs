@@ -24,6 +24,7 @@ pub mod convert;
 pub mod curves;
 pub mod deform;
 pub mod edge_split;
+pub mod env;
 pub mod export;
 pub mod export_opts;
 mod fasthash;

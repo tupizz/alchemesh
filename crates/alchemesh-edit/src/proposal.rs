@@ -21,6 +21,8 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 const PREFIX: &str = ".alchemesh-proposal-";
+/// Folders prepared before the rename can still be confirmed or discarded.
+const OLD_PREFIX: &str = ".sculta-proposal-";
 const RECORD: &str = "proposal.json";
 pub const CANDIDATE: &str = "candidate.glb";
 
@@ -334,9 +336,10 @@ pub fn prepare(edit: &Edit, roots: Roots) -> Result<Proposal, Failure> {
 fn proposal_folder(path: &Path, roots: Roots) -> Result<PathBuf, Failure> {
     let folder = roots.resolve(path, "proposal")?;
     let found = path.symlink_metadata().is_ok_and(|m| m.is_dir());
-    let named = folder
-        .file_name()
-        .is_some_and(|n| n.to_string_lossy().starts_with(PREFIX));
+    let named = folder.file_name().is_some_and(|n| {
+        let name = n.to_string_lossy();
+        name.starts_with(PREFIX) || name.starts_with(OLD_PREFIX)
+    });
     if found && named {
         return Ok(folder);
     }

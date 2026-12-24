@@ -1,7 +1,7 @@
 //! `alchemesh-edit`: move one node of a GLB into a new file that was checked before it appeared.
 mod mcp;
 
-use alchemesh_core::fs_roots::{parse_mcp_root_args, ROOT_ENV};
+use alchemesh_core::fs_roots::{parse_mcp_root_args, root_env};
 use alchemesh_edit::proposal::{
     axes, confirm, discard, list, prepare, request, review, save, Edit, Failure, Problem, Proposal,
     Roots, CANDIDATE,
@@ -261,7 +261,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["--mcp", ..] => {
-            let roots = match parse_mcp_root_args(&args[1..], std::env::var(ROOT_ENV).ok()) {
+            let roots = match parse_mcp_root_args(&args[1..], root_env().ok()) {
                 Ok(roots) => roots,
                 Err(why) => return wrong(&why),
             };

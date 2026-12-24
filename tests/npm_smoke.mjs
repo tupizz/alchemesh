@@ -1440,6 +1440,30 @@ section(flange, 0.0)
   assert.equal(prResps[5].result.resources.length, 7);
   assert.ok(prResps[6].result.contents[0].text.includes("deform("));
   assert.equal(prResps[7].error.code, -32602);
+  // Settings and files made for Sculta: the old root variable still limits the server, the old
+  // resource scheme answers, and a .sculta script runs.
+  const oldEnv = { ...process.env, SCULTA_MCP_ROOT: rootDir, SCULTA_MCP_LOG: join(tmp, "old-name.jsonl") };
+  delete oldEnv.ALCHEMESH_MCP_ROOT;
+  delete oldEnv.ALCHEMESH_MCP_LOG;
+  const oldReqs = [
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "eval", arguments: { code: "b = box(1,1,1)", out: [join(tmp, "old-escape.glb")] } } },
+    { jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "sculta://spec/deform" } },
+  ];
+  const oldRun = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
+    input: oldReqs.map((r) => JSON.stringify(r)).join("\n") + "\n",
+    encoding: "utf-8",
+    env: oldEnv,
+  });
+  const [oldEscape, oldSpec] = oldRun.stdout.trim().split("\n").map((l) => JSON.parse(l));
+  assert.match(oldEscape.result.content[0].text, /outside the allowed --root/);
+  assert.equal(existsSync(join(tmp, "old-escape.glb")), false);
+  assert.ok(existsSync(join(tmp, "old-name.jsonl")));
+  assert.equal(oldSpec.result.contents[0].uri, "sculta://spec/deform");
+  assert.equal(oldSpec.result.contents[0].text, prResps[6].result.contents[0].text);
+  const oldScript = join(tmp, "old.sculta");
+  writeFileSync(oldScript, "p = box(1,1,1)\n");
+  const oldEval = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh.mjs"), "eval", "--json", oldScript], { encoding: "utf-8" });
+  assert.equal(JSON.parse(oldEval.stdout).ok, true, oldEval.stderr);
   console.log("PASS 6/6: MCP --root confinement (writes, symlinks, dangling symlinks, '..' after a symlink, .blend, load())");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

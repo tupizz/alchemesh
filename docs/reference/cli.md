@@ -149,7 +149,20 @@ Use the opt-in native Rust addon [`alchemesh-print`](../../contribute/alchemesh-
 | Variable | Surface | Default | Effect |
 | --- | --- | --- | --- |
 | `BLENDER_BIN` | Native `alchemesh`/`alchemesh-mcp` and Node `alchemesh`/`alchemesh-mcp` | `blender` on `PATH` (or macOS `/Applications/Blender.app/Contents/MacOS/Blender`) | Path to local Blender binary invoked when exporting `.blend`. |
+| `ALCHEMESH_MCP_ROOT` | Every MCP server | Unrestricted | Folders the server may read and write, separated like `PATH`. |
+| `ALCHEMESH_MCP_LOG` | `alchemesh-mcp`, `alchemesh-print --mcp`, `alchemesh-cad --mcp` | No journal | Path of the JSONL session journal. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
+
+## Names from Sculta
+
+Alchemesh was named Sculta before 2026-12-23. These old names still work:
+
+- `.sculta` script files, and `--from sculta` in `convert`.
+- `SCULTA_MCP_ROOT`, `SCULTA_MCP_LOG`, `SCULTA_OP_CACHE`, `SCULTA_MAX_FACES`, `SCULTA_MAX_IMPORT_BYTES`, `SCULTA_BIND` and `SCULTA_WORKERS`. When both names are set, `ALCHEMESH_*` wins.
+- `sculta://spec` resources, the `sculta-pipe` and `sculta-dsl` dialect names, and `X-Sculta-*` response headers.
+- Files exported by Sculta. New files keep its metadata keys, such as `sculta_yup`, so both programs read them.
+
+The commands, the Python and JavaScript modules, and `SCULTA_BIN` have no old name: `SCULTA_BIN` would point to a different program.
 
 ## Native vs WASM parity matrix
 

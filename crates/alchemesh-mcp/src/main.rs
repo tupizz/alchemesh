@@ -206,7 +206,12 @@ fn resources_list() -> Value {
 }
 
 fn resource_read(uri: &str) -> Result<Value, String> {
-    if uri == "alchemesh://spec" {
+    // `sculta://` is the scheme these resources had before the rename.
+    let path = uri
+        .strip_prefix("alchemesh://")
+        .or_else(|| uri.strip_prefix("sculta://"))
+        .unwrap_or_default();
+    if path == "spec" {
         return Ok(json!({
             "contents": [{
                 "uri": uri,
@@ -215,7 +220,7 @@ fn resource_read(uri: &str) -> Result<Value, String> {
             }]
         }));
     }
-    if let Some(topic) = uri.strip_prefix("alchemesh://spec/") {
+    if let Some(topic) = path.strip_prefix("spec/") {
         if SPEC_RESOURCE_TOPICS.iter().any(|&(t, _)| t == topic) {
             let text = spec_topic(topic)?;
             return Ok(json!({
@@ -1023,9 +1028,9 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
-    let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_LOG").ok());
+    let mut log_path = parse_log_path_from(std::env::args().skip(1), alchemesh_core::env::var("MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would start with no limit.
-    let roots = match parse_roots_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_ROOT").ok()) {
+    let roots = match parse_roots_from(std::env::args().skip(1), alchemesh_core::fs_roots::root_env().ok()) {
         Ok(roots) => roots,
         Err(e) => {
             eprintln!("ERR: {e}");
@@ -1041,7 +1046,7 @@ fn main() {
     let stdout = io::stdout();
     let mut scene = Scene::new();
     // Agents resend a whole script for every small edit: recompute only what changed.
-    if std::env::var_os("ALCHEMESH_OP_CACHE").is_none_or(|v| v != "0") {
+    if alchemesh_core::env::var("OP_CACHE").as_deref() != Ok("0") {
         scene.enable_op_cache(OP_CACHE_BYTES);
     }
     scene.set_fs_import_roots(roots);
@@ -1270,6 +1275,13 @@ mod tests {
             let body = resource_read(uri).unwrap();
             assert_eq!(body["contents"][0]["uri"], uri);
             assert!(!body["contents"][0]["text"].as_str().unwrap().is_empty());
+        }
+        // Clients configured for Sculta ask for the old scheme and get an answer under that name.
+        for old in ["sculta://spec", "sculta://spec/deform"] {
+            let body = resource_read(old).unwrap();
+            let new = resource_read(&old.replace("sculta", "alchemesh")).unwrap();
+            assert_eq!(body["contents"][0]["uri"], old);
+            assert_eq!(body["contents"][0]["text"], new["contents"][0]["text"]);
         }
         let bad_u = resource_read("alchemesh://spec/bogus").unwrap_err();
         assert!(bad_u.contains("alchemesh://spec/deform"));

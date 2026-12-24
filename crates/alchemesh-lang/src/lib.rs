@@ -78,8 +78,8 @@ pub enum Dialect {
 impl Dialect {
     pub fn parse_name(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
-            "pipe" | "alchemesh-pipe" | "a" | "default" => Ok(Self::Pipe),
-            "compact" | "dsl" | "alchemesh-dsl" | "b" => Ok(Self::Compact),
+            "pipe" | "alchemesh-pipe" | "sculta-pipe" | "a" | "default" => Ok(Self::Pipe),
+            "compact" | "dsl" | "alchemesh-dsl" | "sculta-dsl" | "b" => Ok(Self::Compact),
             _ => Err(format!("unknown dialect '{s}' (use 'pipe' or 'compact')")),
         }
     }

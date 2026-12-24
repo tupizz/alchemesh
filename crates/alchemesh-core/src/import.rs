@@ -45,14 +45,14 @@ pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
 
 /// Apply `ALCHEMESH_MAX_IMPORT_BYTES` and `ALCHEMESH_MAX_FACES` environment overrides if present.
 pub fn apply_env_import_limits() {
-    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_IMPORT_BYTES") {
+    if let Ok(raw) = crate::env::var("MAX_IMPORT_BYTES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
             }
         }
     }
-    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_FACES") {
+    if let Ok(raw) = crate::env::var("MAX_FACES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
@@ -1736,7 +1736,10 @@ fn read_gltf_document(
             .and_then(|a| a.get("generator"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        !(gen.starts_with("sculta-core 0.2") || gen.starts_with("sculta-core 0.4"))
+        // `alchemesh-core 0.4` is the renamed `sculta-core 0.4` and is read the same way.
+        !["sculta-core 0.2", "sculta-core 0.4", "alchemesh-core 0.4"]
+            .iter()
+            .any(|old| gen.starts_with(old))
     };
 
     let accessors = gltf

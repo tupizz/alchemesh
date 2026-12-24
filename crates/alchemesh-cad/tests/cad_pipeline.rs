@@ -786,3 +786,24 @@ END-ISO-10303-21;
     );
     assert!(!res.is_watertight());
 }
+
+#[test]
+fn sculta_scripts_load_and_convert_like_alchemesh_scripts() {
+    let dir = std::env::temp_dir().join(format!("alchemesh_cad_old_script_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let step = |name: &str| {
+        let input = dir.join(name);
+        std::fs::write(&input, "units(\"mm\")\np = box(20, 10, 5) | cut(cyl(2, 10))\n").unwrap();
+        alchemesh_cad::load_cad_path(&input).unwrap();
+        let output = dir.join(format!("{name}.step"));
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_alchemesh-cad"))
+            .arg("convert")
+            .args([&input, &output])
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+        std::fs::read(output).unwrap()
+    };
+    assert!(step("part.sculta") == step("part.alchemesh"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

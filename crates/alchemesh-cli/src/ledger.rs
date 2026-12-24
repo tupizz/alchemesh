@@ -171,7 +171,7 @@ pub fn classify_error(tool: &str, text: &str) -> &'static str {
         return "limit_hit";
     }
     if lower.contains("invariant violation")
-        || lower.contains("alchemesh_boolean_approximate")
+        || lower.contains("_boolean_approximate")
         || lower.contains("non-manifold")
         || lower.contains("watertight")
     {

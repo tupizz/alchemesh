@@ -707,3 +707,16 @@ fn test_heatmap_orient_3mf_deflate_and_step_e2e() {
     assert!(step_str.contains("MANIFOLD_SOLID_BREP"));
     assert!(step_str.trim_end().ends_with("END-ISO-10303-21;"));
 }
+
+#[test]
+fn sculta_scripts_load_like_alchemesh_scripts() {
+    let dir = TempDirGuard::new("old_script");
+    let step = |name: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, "units(\"mm\")\np = box(20, 10, 5) | cut(cyl(2, 10))\n").unwrap();
+        let loaded = load_input_path(path.to_str().unwrap()).unwrap();
+        assert!(loaded.is_alchemesh_source);
+        export_step_mm_bytes(&loaded.to_merged_mesh()).unwrap()
+    };
+    assert!(step("part.sculta") == step("part.alchemesh"));
+}

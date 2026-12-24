@@ -762,6 +762,25 @@ fn one_confirmation_wins_when_several_want_the_same_output() {
     assert_eq!(dir.listing().len(), 2, "leftovers");
 }
 
+/// A proposal prepared before the rename is unsaved work.
+#[test]
+fn a_proposal_folder_with_the_sculta_name_can_be_confirmed_or_discarded() {
+    for action in ["confirm", "discard"] {
+        let dir = Folder::new();
+        let (folder, id) = dir.proposed("in.glb", "out.glb", 120.0);
+        let old = folder.replace(".alchemesh-proposal-", ".sculta-proposal-");
+        assert_ne!(old, folder);
+        std::fs::rename(&folder, &old).expect("rename");
+        let mut args = vec![action, "--proposal", &old];
+        if action == "confirm" {
+            args.extend(["--id", &id]);
+        }
+        let r = dir.run(&args);
+        assert_eq!(r.code, Some(OK), "{action}: {}", r.stderr);
+        assert_eq!(dir.has("out.glb"), action == "confirm");
+    }
+}
+
 #[test]
 fn discarding_drops_the_proposal_and_nothing_else() {
     let dir = Folder::new();

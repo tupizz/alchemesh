@@ -133,7 +133,7 @@ pub fn load_cad_bytes_with_roots(
             let mesh = import_mesh_bytes(bytes, ext).map_err(CadError::InvalidGeometry)?;
             Ok(LoadedCadInput::Mesh(mesh))
         }
-        "alchemesh" | "" => {
+        "alchemesh" | "sculta" | "" => {
             let src = std::str::from_utf8(bytes)
                 .map_err(|e| CadError::Lang(format!("non-UTF8 Alchemesh script: {e}")))?;
             eval_alchemesh_scene(src, roots)
@@ -209,7 +209,7 @@ pub fn load_cad_conversion(
             alchemesh_core::convert::LoadedConversion::from_scene(imported.scene, "step", opts)
                 .map_err(|e| CadError::InvalidGeometry(e.to_string()))
         }
-        "alchemesh" => {
+        "alchemesh" | "sculta" => {
             let src = std::fs::read_to_string(input)?;
             let mut scene = Scene::new();
             scene.strict_manifold = false;

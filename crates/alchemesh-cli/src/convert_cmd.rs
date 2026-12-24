@@ -273,12 +273,12 @@ pub(crate) fn run(args: &[String]) {
     }
 
     let is_alchemesh_input = match from_fmt_raw.as_deref() {
-        Some("alchemesh") => true,
+        Some("alchemesh" | "sculta") => true,
         Some(_) => false,
         None => input_path
             .extension()
             .and_then(|s| s.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("alchemesh")),
+            .is_some_and(|e| ["alchemesh", "sculta"].iter().any(|ext| e.eq_ignore_ascii_case(ext))),
     };
     let from_fmt: Option<Format> = if is_alchemesh_input {
         None

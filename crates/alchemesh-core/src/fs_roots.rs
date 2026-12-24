@@ -7,8 +7,10 @@
 
 use std::path::{Component, Path, PathBuf};
 
-/// Environment variable naming the allowed roots, separated like `PATH`.
-pub const ROOT_ENV: &str = "ALCHEMESH_MCP_ROOT";
+/// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`.
+pub fn root_env() -> Result<String, std::env::VarError> {
+    crate::env::var("MCP_ROOT")
+}
 
 const MAX_SYMLINK_HOPS: usize = 40;
 

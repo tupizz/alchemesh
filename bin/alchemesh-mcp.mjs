@@ -137,7 +137,9 @@ function buildResourcesList() {
 }
 
 function readResource(uri, specPipe, engine) {
-  if (uri === "alchemesh://spec") {
+  // `sculta://` is the scheme these resources had before the rename.
+  const path = typeof uri === "string" ? uri.replace(/^(alchemesh|sculta):\/\//, "alchemesh://") : uri;
+  if (path === "alchemesh://spec") {
     return {
       ok: true,
       result: {
@@ -145,8 +147,8 @@ function readResource(uri, specPipe, engine) {
       },
     };
   }
-  if (typeof uri === "string" && uri.startsWith("alchemesh://spec/")) {
-    const topic = uri.slice("alchemesh://spec/".length);
+  if (typeof path === "string" && path.startsWith("alchemesh://spec/")) {
+    const topic = path.slice("alchemesh://spec/".length);
     if (SPEC_RESOURCE_TOPICS.some(([t]) => t === topic)) {
       return {
         ok: true,
@@ -317,9 +319,14 @@ function realPath(p, hops = 0) {
   }
 }
 
+// Each ALCHEMESH_* variable can also be given under the SCULTA_* name it had before the rename.
+function setting(name) {
+  return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
+}
+
 // Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 // Empty = unrestricted (previous behaviour).
-const ROOTS = parseRoots(process.argv.slice(2), process.env.ALCHEMESH_MCP_ROOT);
+const ROOTS = parseRoots(process.argv.slice(2), setting("MCP_ROOT"));
 
 function insideRoots(real) {
   return (
@@ -785,7 +792,7 @@ async function appendJournal(logPath, recSeq, tool, args, session, isError, text
 }
 
 async function runServer() {
-  let logPath = parseLogPath(process.argv.slice(2), process.env.ALCHEMESH_MCP_LOG);
+  let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
   if (ROOTS.dirs.length > 0 && !insideRoots(realPath(process.cwd()))) {
     // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
     if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;

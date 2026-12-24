@@ -215,7 +215,7 @@ fn main() {
                 .and_then(|p| std::fs::metadata(p).ok())
                 .map(|m| m.len());
 
-            let env_root = std::env::var("ALCHEMESH_MCP_ROOT");
+            let env_root = alchemesh_core::fs_roots::root_env();
             let (mcp_root_ok, mcp_root_status, mcp_roots, mcp_root_err) = match env_root {
                 Err(std::env::VarError::NotPresent) => {
                     (true, "unrestricted", Vec::<String>::new(), None)

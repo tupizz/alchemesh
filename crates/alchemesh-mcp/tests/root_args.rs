@@ -149,3 +149,26 @@ fn relative_paths_land_in_the_root_when_started_outside_it() {
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Reading only the new name would start a server configured for Sculta with no limit at all.
+#[test]
+fn the_sculta_root_variable_still_limits_the_server() {
+    let base = std::env::temp_dir().join(format!("alchemesh_mcp_old_root_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let start = |old: &std::path::Path, new: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"));
+        cmd.env_remove("ALCHEMESH_MCP_ROOT")
+            .env("SCULTA_MCP_ROOT", old)
+            .stdin(Stdio::null());
+        if let Some(root) = new {
+            cmd.env("ALCHEMESH_MCP_ROOT", root);
+        }
+        cmd.output().expect("spawn alchemesh-mcp").status.code()
+    };
+    let missing = base.join("no-such-folder");
+    assert_eq!(start(&base, None), Some(0));
+    assert_eq!(start(&missing, None), Some(2), "a bad old root must stop the server");
+    assert_eq!(start(&missing, base.to_str()), Some(0), "the new name wins");
+    let _ = std::fs::remove_dir_all(&base);
+}

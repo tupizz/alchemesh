@@ -12,7 +12,7 @@
 > It is an independent project under the same license, `GPL-3.0-or-later`, and not an official Sculta release.
 > See [what changed](#changes-from-sculta) and [`NOTICE`](NOTICE).
 
-**Names stay `alchemesh*` for now.** The programs, crates, npm package and Alchemesh-Pipe language keep their names in this first release, so existing CLI, MCP and WASM recipes still work. Renaming the crates is planned as a separate change.
+**Coming from Sculta?** The programs, crates, npm package and language are now named `alchemesh*`. `.sculta` scripts, `SCULTA_*` settings and files exported by Sculta still work ([what still works](docs/reference/cli.md#names-from-sculta)).
 
 **Build from source for now.** Alchemesh has no packaged release yet. The `sculta-3d` npm package, `npx` commands, install scripts and GitHub Releases mentioned below are Sculta's own and do not include the changes listed here. To get those, [build this repository](#option-2--build-from-this-repository).
 
@@ -23,7 +23,7 @@ Alchemesh replaces headless Blender's 3D mesh modeling, boolean, and studio-prev
 | **Cold-Start Eval + GLB Export** | 1,306.8 ms | **15.3 ms** 8-model suite (`3.9 ms` batch flange) | **~77×–89× faster** |
 | **Completion Tokens (12-model avg)** | 294,661 total | **84,551 total** | **3.49× fewer** (up to **15.5×**) |
 | **Pass Rate (12 models / 9 labs)** | 79.1% (`bpy`) | **95.5% – 100%** | **+16.4 pp** |
-| **Binary / Install Footprint** | 953 MB | **4.28 MB** native on macOS arm64 (**2.76 MB** WASM) | **~220× smaller** |
+| **Binary / Install Footprint** | 953 MB | **4.28 MB** native on macOS arm64 (**2.46 MB** WASM) | **~220× smaller** |
 | **Peak Memory RSS** | 223 MB | **~6–14 MB** (`6.1 MB` macOS / `13.5 MB` Linux) | **~16×–36× less RAM** |
 | **MCP Tool Schema Budget** | — | **1,241 `o200k` tokens** (4 tools, Native = WASM) | Fused 1-turn `eval+out[]` |
 
@@ -148,16 +148,16 @@ Use a single Sculta producer for a CAD export, or pass its mesh directly to a co
 
 Available engines include [Clipen](https://github.com/wrong-nebula/clipen) for 2D vector CAD, Sculta for 3D geometry and CAD export, [Hullyeah](https://github.com/wrong-nebula/hullyeah) for pure-quad retopology, UV/PBR baking, mesh conditioning and collision hulls, [BoneDry](https://github.com/wrong-nebula/bonedry) for rigging and animation, [Jolteon](https://github.com/wrong-nebula/jolteon) for lighting and rendering, and [RootCause](https://github.com/wrong-nebula/sculta/blob/main/examples/goal-planner/README.md#rootcause-environments) for procedural terrain and flora.
 
-### MCP Server Setup (`sculta-mcp` / `npx -p sculta-3d sculta-mcp`)
+### MCP Server Setup (`alchemesh-mcp`)
 
 Add the `alchemesh-mcp` server (4 tools: `eval`, `inspect`, `tx`, `export` — **1,241 `o200k` tokens** total, with fused `eval(out=[])`, batched `export(paths=[])`, named `view`, `inspect(part/lint)`, delta-first `observe()`, staleness `sync:`, and opt-in `--log` JSONL session journaling across native & WASM) to any MCP client:
 
 ```json
 {
   "mcpServers": {
-    "sculta": {
-      "command": "npx",
-      "args": ["-y", "-p", "sculta-3d", "sculta-mcp", "--root", "/path/to/project"]
+    "alchemesh": {
+      "command": "/path/to/alchemesh/target/release/alchemesh-mcp",
+      "args": ["--root", "/path/to/project"]
     }
   }
 }
@@ -348,7 +348,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 | CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`alchemesh` and `alchemesh`)](docs/reference/cli.md) |
 | `Alchemesh-Pipe`, `Alchemesh-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
 | MCP schemas, JS/TS/Edge API, and HTTP endpoints & limits | [Reference: MCP, JS/TS/Edge, and HTTP APIs](docs/reference/apis.md) |
-| Design rationale, 6-crate workspace, and transactional kernel | [Why Sculta exists](docs/explanation/why-alchemesh.md) · [Architecture](docs/explanation/architecture.md) |
+| Design rationale, 6-crate workspace, and transactional kernel | [Why Alchemesh exists](docs/explanation/why-alchemesh.md) · [Architecture](docs/explanation/architecture.md) |
 
 ---
 
@@ -437,7 +437,6 @@ Known problems in this release:
 
 - 11 tests fail, and the same 11 fail on Sculta `88c2e18c`. They expect older limits, messages or tool counts.
 - The static Linux x86_64 `alchemesh` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
-- The committed `wasm/alchemesh.wasm` is still Sculta's file. Run `npm run build:wasm` to build it from this source.
 
 ---
 
@@ -455,4 +454,4 @@ Alchemesh is free software under the GNU General Public License v3.0 or later (`
 
 The engine is the work of [wrong-nebula](https://github.com/wrong-nebula/sculta) and the other Sculta contributors, whose commits and authorship are kept in this repository's history. [`NOTICE`](NOTICE) records the origin, the modifications and their date.
 
-"Sculta" is the name of the original project. It appears here to credit it and because the commands still use it.
+"Sculta" is the name of the original project. It appears here to credit it, and in the names that Alchemesh still reads for compatibility.

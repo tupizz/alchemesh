@@ -87,7 +87,7 @@ fn main() {
     }
     if args[0] == "--mcp" {
         let (log_path, root_args) =
-            match mcp::extract_log_arg(&args[1..], std::env::var("ALCHEMESH_MCP_LOG").ok()) {
+            match mcp::extract_log_arg(&args[1..], alchemesh_core::env::var("MCP_LOG").ok()) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("error: {e}");
@@ -96,7 +96,7 @@ fn main() {
             };
         let roots = match alchemesh_core::fs_roots::parse_mcp_root_args(
             &root_args,
-            std::env::var(alchemesh_core::fs_roots::ROOT_ENV).ok(),
+            alchemesh_core::fs_roots::root_env().ok(),
         ) {
             Ok(r) => r,
             Err(e) => {
