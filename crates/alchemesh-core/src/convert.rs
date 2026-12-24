@@ -11,7 +11,7 @@
 
 use crate::export_opts::ExportSettings;
 use crate::formats::table::{write_glb_scene, List, ReadInput, SceneInput};
-use crate::import::step_import_hint;
+use crate::import::import_route;
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -39,7 +39,7 @@ impl Format {
     /// Returns [`ConvertError::UnsupportedFormat`] if the extension is not recognized.
     pub fn from_extension(ext: &str) -> Result<Self, ConvertError> {
         let ext = ext.trim();
-        Self::for_input(ext).ok_or_else(|| ConvertError::UnsupportedFormat {
+        Self::find(ext).ok_or_else(|| ConvertError::UnsupportedFormat {
             ext: ext.trim_start_matches('.').to_ascii_lowercase(),
             import_list: format!(".{}", Self::IMPORT_EXTENSIONS.join(", .")),
             export_list: format!(".{}", Self::EXPORT_EXTENSIONS.join(", .")),
@@ -440,7 +440,7 @@ fn ensure_can_import(format: Format) -> Result<(), ConvertError> {
     if format.can_import() {
         return Ok(());
     }
-    let hint = match step_import_hint(format.extension()) {
+    let hint = match import_route(format.extension()) {
         Some(h) => format!(". {h} or run `alchemesh-cad convert`"),
         None => String::new(),
     };

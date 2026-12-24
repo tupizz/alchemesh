@@ -743,7 +743,7 @@ impl Scene {
             if let Some(hint) = target
                 .extension()
                 .and_then(|s| s.to_str())
-                .and_then(crate::import::step_import_hint)
+                .and_then(crate::import::import_route)
             {
                 return Err(format!(
                     "filesystem import disabled in sandboxed mode. {hint}, then attach the GLB as an asset or load it with native alchemesh"
@@ -1846,7 +1846,7 @@ impl Scene {
     /// (`glb`, `gltf`, `obj`, `stl`, `3mf`, `ply`, `off`, `step`, `stp`, `png`, `svg`).
     pub fn export_scene_bytes(&self, ext: &str) -> Result<Vec<u8>, SceneError> {
         self.require_unperturbed_session()?;
-        let Some((format, write)) = Format::for_output(ext)
+        let Some((format, write)) = Format::find(ext)
             .and_then(|format| Some((format, format.plugin().write_scene?)))
         else {
             // This message has always named `.svg` last.
@@ -1872,8 +1872,8 @@ impl Scene {
     pub fn export_scene_path(&self, path: &Path) -> Result<usize, SceneError> {
         self.require_unperturbed_session()?;
         let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-        let plugin = Format::for_output(ext).map(Format::plugin);
-        if let Some(blender) = plugin.and_then(|p| p.blender_output()) {
+        let plugin = Format::find(ext).map(Format::plugin);
+        if let Some(blender) = plugin.and_then(|p| p.blender.as_ref()) {
             let glb = self.export_scene_glb_bytes(true)?;
             (blender.write)(&glb, path).map_err(SceneError::OpFailed)?;
             return Ok(std::fs::metadata(path).map_or(0, |m| m.len() as usize));

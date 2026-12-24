@@ -31,6 +31,15 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
+/// Every spelling of every format that is written without the help of a Blender installation.
+fn spellings_to_write() -> Vec<&'static str> {
+    let by_blender = [Format::Blend, Format::Fbx];
+    let written = Format::ALL
+        .iter()
+        .filter(|format| format.can_export() && !by_blender.contains(format));
+    written.flat_map(|format| format.names()).collect()
+}
+
 fn write_and_read_back(scene: &Scene, ext: &str) -> Scene {
     let bytes = scene
         .export_scene_bytes(ext)
@@ -195,4 +204,31 @@ fn a_pdf_drawing_is_written_for_a_part_and_for_a_scene() {
     let _ = std::fs::remove_dir_all(dir);
     assert!(part.starts_with(b"%PDF-") && all.starts_with(b"%PDF-"));
     assert_ne!(part, all, "the scene also shows the pin");
+}
+
+#[test]
+fn a_part_and_a_scene_are_written_under_every_spelling_of_a_format() {
+    let scene = plate_with_pin();
+    let dir = folder("spellings");
+
+    let mut refused = Vec::new();
+    for ext in spellings_to_write() {
+        let (part, all) = (
+            dir.join(format!("part.{ext}")),
+            dir.join(format!("all.{ext}")),
+        );
+        let results = [
+            ("part", scene.export(&part, None).map(|_| ())),
+            ("scene", scene.export_scene_path(&all).map(|_| ())),
+        ];
+        for ((kind, result), path) in results.into_iter().zip([part, all]) {
+            let size = std::fs::metadata(path).map_or(0, |file| file.len());
+            if result.is_err() || size == 0 {
+                refused.push(format!("{kind} .{ext}: {size} bytes, {result:?}"));
+            }
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(dir);
+    assert!(refused.is_empty(), "{}", refused.join("\n"));
 }

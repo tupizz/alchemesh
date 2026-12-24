@@ -2822,13 +2822,19 @@ pub fn union_glb_parts(parts: Vec<(String, PolyMesh)>) -> Result<PolyMesh, Strin
     })
 }
 
-pub(crate) fn step_import_hint(ext: &str) -> Option<String> {
+/// How to bring in a file that this crate does not read by itself.
+pub(crate) fn import_route(ext: &str) -> Option<String> {
     let ext = ext.to_ascii_lowercase();
-    matches!(ext.as_str(), "step" | "stp").then(|| {
-        format!(
+    match ext.as_str() {
+        "step" | "stp" => Some(format!(
             "Convert STEP with the optional CLI `alchemesh-cad import-step part.{ext} --out part.glb`"
-        )
-    })
+        )),
+        // A script that loads a file must not start another program.
+        "blend" => Some(
+            "Convert it with `alchemesh convert part.blend part.glb`, which needs Blender".into(),
+        ),
+        _ => None,
+    }
 }
 
 /// Import a glTF 2.0 JSON (`.gltf`) mesh from bytes (with embedded `data:` URIs).
@@ -2916,11 +2922,11 @@ pub(crate) fn read_merged(
     base_dir: Option<&Path>,
     yup: Option<bool>,
 ) -> Result<Merged, String> {
-    let Some(read) = Format::for_input(ext).and_then(|format| format.plugin().read) else {
+    let Some(read) = Format::find(ext).and_then(|format| format.plugin().read) else {
         let ext = ext.trim_start_matches('.').to_lowercase();
         let supported = List::Read.names::<{ List::Read.len() }>().join(", .");
         let mut error = format!("unsupported import extension '.{ext}' (supported: .{supported})");
-        if let Some(hint) = step_import_hint(&ext) {
+        if let Some(hint) = import_route(&ext) {
             error.push_str(&format!(". {hint}, then use load(\"part.glb\")"));
         }
         return Err(error);

@@ -4,7 +4,7 @@
 //! analytic B-Rep `.step`/`.stp`, and optional Blender CLI bridge (`.blend`/`.fbx`).
 
 use crate::analytic::ortho_ref_dir;
-use crate::formats::table::{write_glb_part, Format, FormatPlugin, List, PartInput};
+use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
@@ -3489,14 +3489,13 @@ pub fn write_step_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<
 
 /// Known unsupported export requests, mapped to the closest format this build can write.
 ///
-/// `.fbx` is the common DCC and game-engine ask: the documented route is to write `.glb`
-/// and convert it in Blender or another DCC tool, so the error names that route.
+/// `.fbx` is the common DCC and game-engine ask. Only a local Blender writes it, and only to a
+/// file, so an export to memory names the route through `.glb`.
 const EXPORT_ROUTES: &[(&str, &str)] = &[
     ("3ds", "glb"),
     ("blend", "glb"),
     ("fbx", "glb"),
     ("usd", "usda"),
-    ("vrml", "wrl"),
 ];
 
 /// Build the error for an export extension this build cannot write.
@@ -3614,7 +3613,7 @@ pub fn export_mesh_bytes_with_unit(
 
 /// Write one part in the format with the extension `ext`.
 pub(crate) fn write_part_bytes(ext: &str, input: &PartInput) -> Result<Vec<u8>, String> {
-    let write = Format::for_output(ext).and_then(|format| format.plugin().write_part);
+    let write = Format::find(ext).and_then(|format| format.plugin().write_part);
     match write {
         Some(write) => write(input),
         None => Err(unsupported_export_extension(
@@ -3929,7 +3928,7 @@ pub fn write_fbx_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), Stri
     );
     let res = run_blender_python(&py, ".fbx export");
     let _ = std::fs::remove_file(&tmp_glb);
-    res
+    res.map_err(|e| format!("{e}. Or export .glb and convert it in another DCC tool."))
 }
 
 /// Convert an existing Blender `.blend` file into `.glb` bytes via local Blender CLI.
@@ -4025,12 +4024,12 @@ pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result
 /// Write one part to `path` in the format of its extension.
 pub(crate) fn write_part_file(path: &Path, input: &PartInput) -> Result<(), String> {
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let plugin = Format::for_output(ext).map(Format::plugin);
+    let plugin = Format::find(ext).map(Format::plugin);
     if let Some(write) = plugin.and_then(|p| p.write_part) {
         let bytes = write(input)?;
         return std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()));
     }
-    match plugin.and_then(FormatPlugin::blender_output) {
+    match plugin.and_then(|p| p.blender.as_ref()) {
         Some(blender) => (blender.write)(&write_glb_part(input)?, path),
         None => Err(unsupported_export_extension(
             "export",

@@ -30,7 +30,10 @@ use crate::import::{
 };
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::render::{render_blueprint_pdf_bytes_with_options, BlueprintOptions};
+use crate::render::{
+    render_blueprint_pdf_bytes_with_options, render_blueprint_svg_string_with_unit,
+    render_quad_png_bytes, BlueprintOptions,
+};
 use crate::scene::{Scene, SceneError};
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
@@ -47,7 +50,7 @@ type GlbToFile = fn(&[u8], &Path) -> Result<(), String>;
 pub(crate) struct FormatPlugin {
     /// File extensions without the dot, the canonical one first.
     pub names: &'static [&'static str],
-    /// Spellings that `load()` and `convert` also accept. No list shows them and `--out` refuses them.
+    /// Other spellings that every command accepts. No list shows them.
     pub aliases: &'static [&'static str],
     /// Coordinates are Y-up unless the caller asks for something else.
     pub yup: bool,
@@ -59,21 +62,10 @@ pub(crate) struct FormatPlugin {
     pub blender: Option<Blender>,
 }
 
-impl FormatPlugin {
-    /// The way through Blender when `--out` may take it.
-    pub fn blender_output(&self) -> Option<&Blender> {
-        self.blender
-            .as_ref()
-            .filter(|blender| !blender.only_convert)
-    }
-}
-
 /// How a format goes through a local Blender, which exchanges `.glb` with us.
 pub(crate) struct Blender {
     pub read: Option<FileToGlb>,
     pub write: GlbToFile,
-    /// Only `convert` writes the format; `--out` refuses it.
-    pub only_convert: bool,
 }
 
 /// What a reader receives.
@@ -236,17 +228,10 @@ impl Format {
         plugin.names.iter().chain(plugin.aliases).copied()
     }
 
-    /// The format that reads the extension `ext`, given with or without the dot in any case.
-    pub(crate) fn for_input(ext: &str) -> Option<Self> {
+    /// The format of the extension `ext`, given with or without the dot in any case.
+    pub(crate) fn find(ext: &str) -> Option<Self> {
         let ext = ext.trim_start_matches('.').to_lowercase();
         let named = |format: &Self| format.names().any(|name| name == ext);
-        Self::ALL.iter().copied().find(named)
-    }
-
-    /// Like [`Format::for_input`], without the aliases that `--out` refuses.
-    pub(crate) fn for_output(ext: &str) -> Option<Self> {
-        let ext = ext.trim_start_matches('.').to_lowercase();
-        let named = |format: &Self| format.plugin().names.contains(&ext.as_str());
         Self::ALL.iter().copied().find(named)
     }
 }
@@ -278,8 +263,7 @@ impl List {
             }
             (Self::Part | Self::PartFile, _, false) => format.write_part.is_some(),
             (Self::ConvertInput, Some(blender), true) => blender.read.is_some(),
-            (Self::ConvertOutput, Some(_), true) => true,
-            (Self::PartFile | Self::SceneFile, Some(blender), true) => !blender.only_convert,
+            (Self::ConvertOutput | Self::PartFile | Self::SceneFile, Some(_), true) => true,
             _ => false,
         }
     }
@@ -580,7 +564,6 @@ const BLEND: FormatPlugin = FormatPlugin {
     blender: Some(Blender {
         read: Some(crate::export::read_blend_to_glb_bytes),
         write: crate::export::write_blend_from_glb_bytes,
-        only_convert: false,
     }),
     ..NOTHING
 };
@@ -597,7 +580,6 @@ const FBX: FormatPlugin = FormatPlugin {
     blender: Some(Blender {
         read: None,
         write: crate::export::write_fbx_from_glb_bytes,
-        only_convert: true,
     }),
     ..NOTHING
 };
@@ -688,6 +670,10 @@ const SVG: FormatPlugin = FormatPlugin {
         let mesh = read_svg_extruded(input.bytes, input.extrude_depth)?;
         Ok(Loaded::one(input, mesh))
     }),
+    write_part: Some(|input| {
+        let title = input.name.unwrap_or("sculta_part");
+        render_blueprint_svg_string_with_unit(input.mesh, title, input.unit).map(String::into_bytes)
+    }),
     write_scene: Some(|input| match input.options.section_z {
         Some(z) => write_merged(input.scene, |mesh| write_svg_section_bytes(mesh, z)),
         None => input
@@ -701,6 +687,9 @@ const SVG: FormatPlugin = FormatPlugin {
 const PNG: FormatPlugin = FormatPlugin {
     names: &["png"],
     many_parts: true,
+    write_part: Some(|input| {
+        render_quad_png_bytes(input.mesh, ConvertOptions::default().render_size)
+    }),
     write_scene: Some(|input| {
         let options = input.options;
         input
