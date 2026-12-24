@@ -2,11 +2,11 @@
 //! each result. Not a test: a search for deterministic fixtures per `ToolNudgeKind` and a check
 //! that no result in the sweep is approximate without a report.
 //!
-//!     cargo run --release -p sculta-core --example nudge_sweep
-use sculta_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudgeKind};
-use sculta_core::math::Vec3;
-use sculta_core::primitives::{make_box, make_cylinder};
-use sculta_core::PolyMesh;
+//!     cargo run --release -p alchemesh-core --example nudge_sweep
+use alchemesh_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudgeKind};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::{make_box, make_cylinder};
+use alchemesh_core::PolyMesh;
 use std::collections::BTreeMap;
 
 fn tool(kind: usize, s: f64) -> PolyMesh {
@@ -15,8 +15,8 @@ fn tool(kind: usize, s: f64) -> PolyMesh {
         1 => make_box(2.0 * s, 2.0 * s, 2.0 * s, 2),
         2 => make_cylinder(1.0 * s, 2.0 * s, 64, 2),
         3 => make_cylinder(1.0 * s, 1.0 * s, 4, 2),
-        4 => sculta_core::primitives::make_sphere(0.5 * s, 16, 8, 2),
-        _ => sculta_core::primitives::make_cone(0.5 * s, 0.0, 1.0 * s, 24, 2),
+        4 => alchemesh_core::primitives::make_sphere(0.5 * s, 16, 8, 2),
+        _ => alchemesh_core::primitives::make_cone(0.5 * s, 0.0, 1.0 * s, 24, 2),
     }
 }
 
@@ -46,7 +46,7 @@ fn main() {
             } else if base == 2 {
                 make_cylinder(1.0 * s, 2.0 * s, 64, 1)
             } else if base == 3 {
-                sculta_core::primitives::make_sphere(1.0 * s, 32, 16, 1)
+                alchemesh_core::primitives::make_sphere(1.0 * s, 32, 16, 1)
             } else {
                 let mut bx = make_box(4.0 * s, 4.0 * s, 1.0 * s, 1);
                 let hole = make_box(2.0 * s, 2.0 * s, 2.0 * s, 1);
@@ -96,7 +96,7 @@ fn main() {
                                                 if rep.is_empty() { "unreported" } else { "reported" }
                                             )
                                         }
-                                        Err(e) if e.contains("SCULTA_BOOLEAN_APPROXIMATE") => "refused_approx".into(),
+                                        Err(e) if e.contains("ALCHEMESH_BOOLEAN_APPROXIMATE") => "refused_approx".into(),
                                         Err(_) => "refused_other".into(),
                                     };
                                     *audit.entry(key.clone()).or_default() += 1;
@@ -132,7 +132,7 @@ fn main() {
                                         }
                                     }
                                     Err(e) => {
-                                        let k = if e.contains("SCULTA_BOOLEAN_APPROXIMATE") {
+                                        let k = if e.contains("ALCHEMESH_BOOLEAN_APPROXIMATE") {
                                             "ERR_approx".to_string()
                                         } else {
                                             "error".to_string()

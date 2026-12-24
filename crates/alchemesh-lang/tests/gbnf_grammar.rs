@@ -1,14 +1,14 @@
-//! `grammar/sculta_pipe.gbnf` is what constrained decoders get from `sculta spec --gbnf`, MCP and
+//! `grammar/alchemesh_pipe.gbnf` is what constrained decoders get from `alchemesh spec --gbnf`, MCP and
 //! `/spec?gbnf=1`. These tests run that grammar over every script in the repository, so a rule
 //! that drifts from the parser fails here instead of inside someone's decoder.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use sculta_lang::SPEC_PIPE_GBNF;
+use alchemesh_lang::SPEC_PIPE_GBNF;
 
 /// The fixture the CLI end-to-end tests use for a syntax error; the grammar must refuse it too.
-const INVALID_FIXTURE: &str = "tests/e2e/fixtures/invalid_syntax.sculta";
+const INVALID_FIXTURE: &str = "tests/e2e/fixtures/invalid_syntax.alchemesh";
 
 /// Folders that hold build output, packages or local notes, not scripts of the repository.
 const SKIPPED_DIRS: &[&str] = &["target", "node_modules", "notes", "caulker"];
@@ -373,14 +373,14 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
             if !name.starts_with('.') && !SKIPPED_DIRS.contains(&name) {
                 walk(&path, out)?;
             }
-        } else if ty.is_file() && (name.ends_with(".sculta") || name.ends_with(".md")) {
+        } else if ty.is_file() && (name.ends_with(".alchemesh") || name.ends_with(".md")) {
             out.push(path);
         }
     }
     Ok(())
 }
 
-/// Every `.sculta` file and every ```` ```sculta ```` block in a Markdown file, labelled by
+/// Every `.alchemesh` file and every ```` ```alchemesh ```` block in a Markdown file, labelled by
 /// repository path (and the block's first line).
 fn repo_scripts() -> Result<Vec<(String, String)>, String> {
     let root = repo_root();
@@ -395,14 +395,14 @@ fn repo_scripts() -> Result<Vec<(String, String)>, String> {
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.ends_with(".sculta") {
+        if rel.ends_with(".alchemesh") {
             scripts.push((rel, text));
             continue;
         }
         let mut block: Option<(usize, String)> = None;
         for (i, line) in text.lines().enumerate() {
             match block.take() {
-                None if line.trim() == "```sculta" => block = Some((i + 2, String::new())),
+                None if line.trim() == "```alchemesh" => block = Some((i + 2, String::new())),
                 None => {}
                 Some((first, body)) if line.trim() == "```" => {
                     scripts.push((format!("{rel}:{first}"), body))
@@ -421,20 +421,20 @@ fn repo_scripts() -> Result<Vec<(String, String)>, String> {
 #[test]
 fn the_grammar_accepts_every_script_in_the_repository() {
     let grammar =
-        Grammar::parse(SPEC_PIPE_GBNF).unwrap_or_else(|e| panic!("grammar/sculta_pipe.gbnf: {e}"));
+        Grammar::parse(SPEC_PIPE_GBNF).unwrap_or_else(|e| panic!("grammar/alchemesh_pipe.gbnf: {e}"));
     let scripts = repo_scripts().expect("read script corpus");
     let valid: Vec<&(String, String)> = scripts
         .iter()
         .filter(|(label, _)| label != INVALID_FIXTURE)
         .collect();
     assert!(
-        valid.iter().any(|(l, _)| l.ends_with(".sculta")),
-        "no .sculta files found under {}",
+        valid.iter().any(|(l, _)| l.ends_with(".alchemesh")),
+        "no .alchemesh files found under {}",
         repo_root().display()
     );
     assert!(
-        valid.iter().any(|(l, _)| l.starts_with("skills/sculta/SKILL.md:")),
-        "no ```sculta blocks found in skills/sculta/SKILL.md"
+        valid.iter().any(|(l, _)| l.starts_with("skills/alchemesh/SKILL.md:")),
+        "no ```alchemesh blocks found in skills/alchemesh/SKILL.md"
     );
     let mut refused = Vec::new();
     for (label, script) in &valid {
@@ -448,7 +448,7 @@ fn the_grammar_accepts_every_script_in_the_repository() {
     }
     assert!(
         refused.is_empty(),
-        "grammar/sculta_pipe.gbnf refuses {} of {} scripts in the repository:\n{}",
+        "grammar/alchemesh_pipe.gbnf refuses {} of {} scripts in the repository:\n{}",
         refused.len(),
         valid.len(),
         refused.join("\n")
@@ -482,10 +482,10 @@ fn the_grammar_refuses_the_invalid_syntax_fixture_where_it_breaks() {
 
 #[test]
 fn grammar_and_parser_agree_on_comments_strings_and_comprehensions() {
-    use sculta_core::Scene;
-    use sculta_lang::{eval_script, Dialect};
+    use alchemesh_core::Scene;
+    use alchemesh_lang::{eval_script, Dialect};
 
-    let grammar = Grammar::parse(SPEC_PIPE_GBNF).expect("Sculta-Pipe grammar");
+    let grammar = Grammar::parse(SPEC_PIPE_GBNF).expect("Alchemesh-Pipe grammar");
     let mut refused = Vec::new();
     for script in [
         "p = box(1,1,1) # no final newline",

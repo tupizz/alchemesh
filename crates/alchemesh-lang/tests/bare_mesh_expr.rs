@@ -1,7 +1,7 @@
 //! #367: standalone mesh expressions must not silently discard geometry after a part exists.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn single_standalone_mesh_still_saves_as_result() {
@@ -122,6 +122,6 @@ plate
     .unwrap();
     assert!(obs.ok, "{}", obs.text);
     assert_eq!(s.part_names(), vec!["other", "plate"]);
-    assert_eq!(s.unit, sculta_core::Unit::Millimeter);
+    assert_eq!(s.unit, alchemesh_core::Unit::Millimeter);
     assert_eq!(s.export_settings.smooth_deg, Some(35.0));
 }

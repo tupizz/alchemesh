@@ -3,12 +3,12 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sculta-api"
+name = "alchemesh-api"
 version = "0.4.8"
-description = "Typed zero-dependency Python CAD API for Sculta"
+description = "Typed zero-dependency Python CAD API for Alchemesh"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-or-later" }
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["sculta_api*"]
+include = ["alchemesh_api*"]

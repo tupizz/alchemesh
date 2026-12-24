@@ -1,14 +1,14 @@
-//! sculta-mcp: Compact stdio JSON-RPC 2.0 MCP server (~1,000 o200k tokens across 4 tools).
+//! alchemesh-mcp: Compact stdio JSON-RPC 2.0 MCP server (~1,000 o200k tokens across 4 tools).
 //!
 //! Tools:
-//!   1. `eval`    — Execute transactional Sculta-Pipe code; returns compact state & spatial diff
+//!   1. `eval`    — Execute transactional Alchemesh-Pipe code; returns compact state & spatial diff
 //!   2. `inspect` — Return scene invariants/tags or a domain topic spec without mutating state
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  — Export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or 4-view `.png`
 
-use sculta_core::invariants::DisplayVolume;
-use sculta_core::{Scene, SceneError};
-use sculta_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
+use alchemesh_core::invariants::DisplayVolume;
+use alchemesh_core::{Scene, SceneError};
+use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -16,14 +16,14 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// Opt-in file-access roots (`--root DIR`, repeatable, or `SCULTA_MCP_ROOT=DIR[:DIR]`).
+/// Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 /// Empty = unrestricted (previous behaviour).
 static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
-use sculta_core::fs_roots::parse_roots_from;
+use alchemesh_core::fs_roots::parse_roots_from;
 
 fn check_inside_roots(roots: &[PathBuf], p: &str, what: &str) -> Result<(), String> {
-    sculta_core::fs_roots::check_inside_roots(roots, p, what).map_err(|e| format!("ERR: {e}"))
+    alchemesh_core::fs_roots::check_inside_roots(roots, p, what).map_err(|e| format!("ERR: {e}"))
 }
 
 fn check_out_paths(paths: &[String]) -> Result<(), String> {
@@ -39,7 +39,7 @@ struct ExportOptions<'a> {
     is_scene: bool,
     size: usize,
     view: &'a str,
-    mode: sculta_core::RenderMode,
+    mode: alchemesh_core::RenderMode,
     inline: bool,
 }
 
@@ -145,7 +145,7 @@ fn prompt_get(name: &str, args: &Value) -> Result<Value, String> {
                     "content": {
                         "type": "text",
                         "text": format!(
-                            "Design {part} in Sculta-Pipe using units(\"mm\"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call."
+                            "Design {part} in Alchemesh-Pipe using units(\"mm\"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call."
                         )
                     }
                 }]
@@ -189,15 +189,15 @@ fn prompt_get(name: &str, args: &Value) -> Result<Value, String> {
 
 fn resources_list() -> Value {
     let mut items = vec![json!({
-        "uri": "sculta://spec",
-        "name": "Sculta-Pipe compact specification",
-        "description": "Compact zero-shot Sculta-Pipe language reference",
+        "uri": "alchemesh://spec",
+        "name": "Alchemesh-Pipe compact specification",
+        "description": "Compact zero-shot Alchemesh-Pipe language reference",
         "mimeType": "text/plain"
     })];
     for &(topic, desc) in SPEC_RESOURCE_TOPICS {
         items.push(json!({
-            "uri": format!("sculta://spec/{topic}"),
-            "name": format!("Sculta-Pipe topic: {topic}"),
+            "uri": format!("alchemesh://spec/{topic}"),
+            "name": format!("Alchemesh-Pipe topic: {topic}"),
             "description": desc,
             "mimeType": "text/plain"
         }));
@@ -206,7 +206,7 @@ fn resources_list() -> Value {
 }
 
 fn resource_read(uri: &str) -> Result<Value, String> {
-    if uri == "sculta://spec" {
+    if uri == "alchemesh://spec" {
         return Ok(json!({
             "contents": [{
                 "uri": uri,
@@ -215,7 +215,7 @@ fn resource_read(uri: &str) -> Result<Value, String> {
             }]
         }));
     }
-    if let Some(topic) = uri.strip_prefix("sculta://spec/") {
+    if let Some(topic) = uri.strip_prefix("alchemesh://spec/") {
         if SPEC_RESOURCE_TOPICS.iter().any(|&(t, _)| t == topic) {
             let text = spec_topic(topic)?;
             return Ok(json!({
@@ -227,11 +227,11 @@ fn resource_read(uri: &str) -> Result<Value, String> {
             }));
         }
     }
-    let mut valid: Vec<String> = vec!["sculta://spec".into()];
+    let mut valid: Vec<String> = vec!["alchemesh://spec".into()];
     valid.extend(
         SPEC_RESOURCE_TOPICS
             .iter()
-            .map(|&(t, _)| format!("sculta://spec/{t}")),
+            .map(|&(t, _)| format!("alchemesh://spec/{t}")),
     );
     Err(format!(
         "unknown resource URI '{uri}' (valid: {})",
@@ -243,7 +243,7 @@ fn tools_schema() -> Value {
     json!([
         {
             "name": "eval",
-            "description": format!("Run Sculta-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{SPEC_PIPE}"),
+            "description": format!("Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{SPEC_PIPE}"),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -409,7 +409,7 @@ fn export_options<'a>(args: &'a Value, paths: &[String]) -> Result<ExportOptions
         .unwrap_or(512.0);
     let view = opt_arg(args, "view", "a string", Value::as_str)?.unwrap_or("quad").trim();
     let mode_raw = opt_arg(args, "mode", "a string", Value::as_str)?.unwrap_or("shaded").trim();
-    let mode = sculta_core::RenderMode::parse(mode_raw).map_err(|e| format!("ERR: {e}"))?;
+    let mode = alchemesh_core::RenderMode::parse(mode_raw).map_err(|e| format!("ERR: {e}"))?;
     if paths.iter().any(|p| Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))) {
         if !(0.0..=u32::MAX as f64).contains(&size) {
             return Err(format!("ERR: 'size' must be a non-negative 32-bit integer, got {size}"));
@@ -439,7 +439,7 @@ fn export_single_path(
     is_scene: bool,
     size: usize,
     view: &str,
-    mode: sculta_core::RenderMode,
+    mode: alchemesh_core::RenderMode,
 ) -> Result<(String, Option<Vec<u8>>), String> {
     let path = PathBuf::from(p);
     if let Some(parent) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
@@ -464,7 +464,7 @@ fn export_single_path(
                 .map_err(|e| format!("ERR: {e}"))?;
             scene.mark_rendered();
             let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-            let mode_tag = if mode == sculta_core::RenderMode::Shaded {
+            let mode_tag = if mode == alchemesh_core::RenderMode::Shaded {
                 String::new()
             } else {
                 format!(" [{}]", mode.as_str())
@@ -510,7 +510,7 @@ fn export_single_path(
             .map_err(|e| format!("ERR: {e}"))?;
         scene.mark_rendered();
         let (w, h) = png_dimensions(&bytes).unwrap_or((size as u32, size as u32));
-        let mode_tag = if mode == sculta_core::RenderMode::Shaded {
+        let mode_tag = if mode == alchemesh_core::RenderMode::Shaded {
             String::new()
         } else {
             format!(" [{}]", mode.as_str())
@@ -703,7 +703,7 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             scene.strict_manifold = opt_bool(args, "strict")?.unwrap_or(true);
             let obs = eval_script(scene, Dialect::Pipe, code).map_err(|e| format!("ERR: {e}"))?;
             let mut lines = vec![obs.text];
-            if let Some(crit) = scene.lint(sculta_core::LintOptions::default()).critique_text() {
+            if let Some(crit) = scene.lint(alchemesh_core::LintOptions::default()).critique_text() {
                 lines.push(crit);
             }
             if out_paths.is_empty() {
@@ -720,7 +720,7 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
                     .map(ToolOk::text)
                     .map_err(|e| format!("ERR: {e}"))
             } else if lint {
-                let rep = scene.lint(sculta_core::LintOptions::default());
+                let rep = scene.lint(alchemesh_core::LintOptions::default());
                 Ok(ToolOk::text(rep.full_text()))
             } else if let Some(part) = part {
                 let mut text = scene.observe_part(part).map_err(|e| format!("ERR: {e}"))?;
@@ -902,7 +902,7 @@ fn write_line(out: &io::Stdout, payload: &Value) -> bool {
     writeln!(lock, "{payload}").is_ok() && lock.flush().is_ok()
 }
 
-const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024; // matches sculta-server's request cap
+const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024; // matches alchemesh-server's request cap
 
 enum Frame {
     Line(String),
@@ -961,7 +961,7 @@ fn start_inside_roots(roots: &[PathBuf], log_path: &mut Option<PathBuf>) -> Resu
         return Ok(());
     };
     let cwd = std::env::current_dir().map_err(|e| format!("cannot resolve launch directory: {e}"))?;
-    let real = sculta_core::fs_roots::canonical_path(&cwd)?;
+    let real = alchemesh_core::fs_roots::canonical_path(&cwd)?;
     if roots.iter().any(|root| real.starts_with(root)) {
         return Ok(());
     }
@@ -976,7 +976,7 @@ fn start_inside_roots(roots: &[PathBuf], log_path: &mut Option<PathBuf>) -> Resu
 const OP_CACHE_BYTES: usize = 32 << 20;
 
 fn apply_mcp_limit_args() -> Result<(), String> {
-    sculta_core::import::apply_env_import_limits();
+    alchemesh_core::import::apply_env_import_limits();
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         if let Some(raw) = arg.strip_prefix("--max-faces=") {
@@ -985,7 +985,7 @@ fn apply_mcp_limit_args() -> Result<(), String> {
                 .ok()
                 .filter(|&v| v > 0)
                 .ok_or_else(|| format!("--max-faces must be a positive integer (got '{raw}')"))?;
-            sculta_core::import::set_import_limits(None, Some(n));
+            alchemesh_core::import::set_import_limits(None, Some(n));
         } else if arg == "--max-faces" {
             let raw = it
                 .next()
@@ -995,14 +995,14 @@ fn apply_mcp_limit_args() -> Result<(), String> {
                 .ok()
                 .filter(|&v| v > 0)
                 .ok_or_else(|| format!("--max-faces must be a positive integer (got '{raw}')"))?;
-            sculta_core::import::set_import_limits(None, Some(n));
+            alchemesh_core::import::set_import_limits(None, Some(n));
         } else if let Some(raw) = arg.strip_prefix("--max-import-bytes=") {
             let n = raw
                 .parse::<usize>()
                 .ok()
                 .filter(|&v| v > 0)
                 .ok_or_else(|| format!("--max-import-bytes must be a positive integer (got '{raw}')"))?;
-            sculta_core::import::set_import_limits(Some(n), None);
+            alchemesh_core::import::set_import_limits(Some(n), None);
         } else if arg == "--max-import-bytes" {
             let raw = it
                 .next()
@@ -1012,7 +1012,7 @@ fn apply_mcp_limit_args() -> Result<(), String> {
                 .ok()
                 .filter(|&v| v > 0)
                 .ok_or_else(|| format!("--max-import-bytes must be a positive integer (got '{raw}')"))?;
-            sculta_core::import::set_import_limits(Some(n), None);
+            alchemesh_core::import::set_import_limits(Some(n), None);
         }
     }
     Ok(())
@@ -1023,9 +1023,9 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
-    let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("SCULTA_MCP_LOG").ok());
+    let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would start with no limit.
-    let roots = match parse_roots_from(std::env::args().skip(1), std::env::var("SCULTA_MCP_ROOT").ok()) {
+    let roots = match parse_roots_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_ROOT").ok()) {
         Ok(roots) => roots,
         Err(e) => {
             eprintln!("ERR: {e}");
@@ -1041,7 +1041,7 @@ fn main() {
     let stdout = io::stdout();
     let mut scene = Scene::new();
     // Agents resend a whole script for every small edit: recompute only what changed.
-    if std::env::var_os("SCULTA_OP_CACHE").is_none_or(|v| v != "0") {
+    if std::env::var_os("ALCHEMESH_OP_CACHE").is_none_or(|v| v != "0") {
         scene.enable_op_cache(OP_CACHE_BYTES);
     }
     scene.set_fs_import_roots(roots);
@@ -1108,7 +1108,7 @@ fn main() {
                 "result": {
                     "protocolVersion": "2024-11-05",
                     "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
-                    "serverInfo": { "name": "sculta-mcp", "version": env!("CARGO_PKG_VERSION") }
+                    "serverInfo": { "name": "alchemesh-mcp", "version": env!("CARGO_PKG_VERSION") }
                 }
             }),
             "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
@@ -1192,7 +1192,7 @@ fn main() {
                             journal_warning_shown = true;
                             let _ = writeln!(
                                 io::stderr(),
-                                "WARN: Sculta could not write the MCP journal '{}': {err}",
+                                "WARN: Alchemesh could not write the MCP journal '{}': {err}",
                                 lp.display()
                             );
                         }
@@ -1257,13 +1257,13 @@ mod tests {
         assert_eq!(
             uris,
             [
-                "sculta://spec",
-                "sculta://spec/deform",
-                "sculta://spec/curves",
-                "sculta://spec/uv",
-                "sculta://spec/normals",
-                "sculta://spec/remesh",
-                "sculta://spec/scene",
+                "alchemesh://spec",
+                "alchemesh://spec/deform",
+                "alchemesh://spec/curves",
+                "alchemesh://spec/uv",
+                "alchemesh://spec/normals",
+                "alchemesh://spec/remesh",
+                "alchemesh://spec/scene",
             ]
         );
         for uri in uris {
@@ -1271,14 +1271,14 @@ mod tests {
             assert_eq!(body["contents"][0]["uri"], uri);
             assert!(!body["contents"][0]["text"].as_str().unwrap().is_empty());
         }
-        let bad_u = resource_read("sculta://spec/bogus").unwrap_err();
-        assert!(bad_u.contains("sculta://spec/deform"));
+        let bad_u = resource_read("alchemesh://spec/bogus").unwrap_err();
+        assert!(bad_u.contains("alchemesh://spec/deform"));
     }
 
     #[test]
     fn issue_490_mcp_reports_perturbed_boolean() {
         let code = "p=box(2,2,2)|add(box(1,1,1)|rot(0,0,0.0000001),at=(1.499999,1,1.5))";
-        let marker = "SCULTA_BOOLEAN_APPROXIMATE";
+        let marker = "ALCHEMESH_BOOLEAN_APPROXIMATE";
         let mut scene = Scene::new();
         let strict = handle_tool_call(&mut scene, "eval", &json!({"code":code}));
         assert!(strict.is_error && strict.text.contains(marker), "{}", strict.text);
@@ -1295,7 +1295,7 @@ mod tests {
             &json!({"code":"p=box(2,2,2)|add(box(2,2,2),at=(1,0,0))","strict":true}),
         );
         assert!(
-            !exact.is_error && !exact.text.contains("SCULTA_BOOLEAN_APPROXIMATE"),
+            !exact.is_error && !exact.text.contains("ALCHEMESH_BOOLEAN_APPROXIMATE"),
             "{}",
             exact.text
         );
@@ -1305,7 +1305,7 @@ mod tests {
 
     #[test]
     fn root_confinement_refuses_outside_paths() {
-        let base = std::env::temp_dir().join(format!("sculta_mcp_root_{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("alchemesh_mcp_root_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
         let outside = base.join("outside");
@@ -1445,7 +1445,7 @@ mod tests {
         assert!(bad.text.contains("eval, inspect, tx, export"), "{}", bad.text);
 
         // PNG export (single & scene) includes inline image/png base64 block.
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-test-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-test-{}", std::process::id()));
         std::fs::create_dir_all(&tmp_dir).unwrap();
         for (fname, is_scene) in [("part.png", false), ("scene.png", true)] {
             let p = tmp_dir.join(fname);
@@ -1469,7 +1469,7 @@ mod tests {
 
     #[test]
     fn preview_preflight_and_partial_export_receipts() {
-        let dir = std::env::temp_dir().join(format!("sculta-mcp-partial-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alchemesh-mcp-partial-{}", std::process::id()));
         let first = dir.join("first.glb");
         let blocked = dir.join("blocked.stl");
         let last = dir.join("last.PNG");
@@ -1526,7 +1526,7 @@ mod tests {
 
     #[test]
     fn unknown_tool_arguments_are_refused_with_the_valid_names() {
-        let tmp = std::env::temp_dir().join(format!("sculta-mcp-unknown-args-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("alchemesh-mcp-unknown-args-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let mut scene = Scene::new();
         let r = handle_tool_call(&mut scene, "eval", &json!({ "code": "b = box(1, 1, 1)" }));
@@ -1602,7 +1602,7 @@ mod tests {
         );
         assert_eq!(export["inputSchema"]["properties"]["paths"]["type"], json!("array"));
 
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-batch-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-batch-{}", std::process::id()));
         std::fs::create_dir_all(&tmp_dir).unwrap();
 
         let mut scene = Scene::new();
@@ -1738,7 +1738,7 @@ mod tests {
 
     #[test]
     fn delta_first_eval_and_fused_eval_out_one_turn_workflow() {
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-fused-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-fused-{}", std::process::id()));
         std::fs::create_dir_all(&tmp_dir).unwrap();
         let p_png = tmp_dir.join("fused_iso.png");
         let p_glb = tmp_dir.join("fused.glb");
@@ -1814,7 +1814,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
 
     #[test]
     fn fuzz_250_mcp_session_state_machine_invariants() {
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-fuzz-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-fuzz-{}", std::process::id()));
         std::fs::create_dir_all(&tmp_dir).unwrap();
         let log_file = tmp_dir.join("fuzz_session.jsonl");
         let views = ["quad", "front", "back", "right", "left", "top", "iso"];
@@ -2113,7 +2113,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
             json!(["quad", "front", "back", "right", "left", "top", "iso"])
         );
 
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-ax-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-ax-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
 
         let mut scene = Scene::new();
@@ -2201,7 +2201,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
 
     #[test]
     fn wrong_typed_arguments_are_refused_not_defaulted() {
-        let tmp = std::env::temp_dir().join(format!("sculta-mcp-arg-types-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("alchemesh-mcp-arg-types-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).expect("temp dir");
         let mut scene = Scene::new();
@@ -2280,7 +2280,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
 
     #[test]
     fn issue_171_preview_success_text_reports_clamped_png_dimensions() {
-        let tmp_dir = std::env::temp_dir().join(format!("sculta-mcp-size-{}", std::process::id()));
+        let tmp_dir = std::env::temp_dir().join(format!("alchemesh-mcp-size-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).unwrap();
 
@@ -2395,7 +2395,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
 
     #[test]
     fn issue_809_inspect_and_export_address_lint_instance_names() {
-        let dir = std::env::temp_dir().join(format!("sculta-mcp-809-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alchemesh-mcp-809-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let out_glb = dir.join("s_1.glb");
@@ -2424,7 +2424,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
         );
         assert!(!exp.is_error, "{}", exp.text);
         let bytes = std::fs::read(&out_glb).unwrap();
-        let loaded = sculta_core::import::read_glb_bytes(&bytes).unwrap();
+        let loaded = alchemesh_core::import::read_glb_bytes(&bytes).unwrap();
         let bb = loaded.aabb();
         assert!((bb.min.x - 1.5).abs() < 1e-4 && (bb.max.x - 2.5).abs() < 1e-4, "{bb:?}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -2432,7 +2432,7 @@ p4 = cyl(0.5, 1, at=(12, 0, 0))";
 
     #[test]
     fn issue_808_single_export_note_lists_omitted_parts_and_instances() {
-        let dir = std::env::temp_dir().join(format!("sculta-mcp-808-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("alchemesh-mcp-808-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p1 = dir.join("one.glb");

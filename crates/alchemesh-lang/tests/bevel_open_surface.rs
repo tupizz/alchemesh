@@ -1,8 +1,8 @@
 //! A bevel whose width collapses to ~0 (no room between the selected edges) tore a closed solid
 //! open. It now reports that instead of returning an open surface.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn bevel_never_opens_a_closed_solid() {

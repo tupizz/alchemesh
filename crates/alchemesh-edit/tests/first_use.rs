@@ -57,7 +57,7 @@ impl Folder {
         use std::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("sculta first use {}-{id}", std::process::id());
+        let name = format!("alchemesh first use {}-{id}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&dir).expect("temp dir");
         let dir = Self(dir.canonicalize().expect("real path"));
@@ -73,14 +73,14 @@ impl Folder {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta-edit"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-edit"));
         cmd.current_dir(&self.0).args(args);
-        cmd.env_remove("SCULTA_MCP_ROOT");
+        cmd.env_remove("ALCHEMESH_MCP_ROOT");
         cmd
     }
 
     fn run(&self, args: &[&str]) -> Output {
-        self.command(args).output().expect("run sculta-edit")
+        self.command(args).output().expect("run alchemesh-edit")
     }
 
     /// The text of a command that has to work.
@@ -232,7 +232,7 @@ fn the_review_says_which_file_to_open() {
 /// The summary has to come from the file. Repeating the request would hide a deviation.
 #[test]
 fn the_summary_is_measured_and_only_given_with_an_approval() {
-    use sculta_verify::{verify, Request, Unit, Up};
+    use alchemesh_verify::{verify, Request, Unit, Up};
     let request = |tolerance| Request {
         node: "BottleA".into(),
         translation: [45.0, 0.0, 0.0],
@@ -350,7 +350,7 @@ fn a_client_of_the_server_can_find_the_object_and_see_what_moves() {
 #[test]
 fn the_server_lists_only_inside_its_roots_and_keeps_big_answers_short() {
     let dir = Folder::with(&shelf());
-    let outside = std::env::temp_dir().join(format!("sculta outside {}.glb", std::process::id()));
+    let outside = std::env::temp_dir().join(format!("alchemesh outside {}.glb", std::process::id()));
     std::fs::write(&outside, glb(&shelf())).expect("write");
     let (failed, r) = dir.mcp(&json!({"action": "list", "input": outside}));
     std::fs::remove_file(&outside).expect("remove");

@@ -3,11 +3,11 @@
 //! Supports arbitrary clamped/unclamped B-spline and rational NURBS patches
 //! (`B_SPLINE_SURFACE_WITH_KNOTS` / `RATIONAL_B_SPLINE_SURFACE`), exact first
 //! partial derivatives via Cox-de Boor recursion, Coons patch construction, and
-//! deterministic quad-grid tessellation into [`sculta_core::PolyMesh`].
+//! deterministic quad-grid tessellation into [`alchemesh_core::PolyMesh`].
 
 use crate::{CadError, Result};
-use sculta_core::math::Vec3;
-use sculta_core::PolyMesh;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::PolyMesh;
 use smallvec::smallvec;
 
 /// Tessellation controls for [`NurbsSurface::tessellate`].

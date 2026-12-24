@@ -1,4 +1,4 @@
-use sculta_core::{
+use alchemesh_core::{
     boolean::{boolean_op_with_corner_map, boolean_op_with_uvs, BoolOp, BooleanSource},
     export::{write_glb_bytes, write_step_bytes},
     export_opts::{
@@ -300,7 +300,7 @@ fn issue_836_hlr_step_and_inplace_boolean_smoke() {
         for iy in 0..4 {
             let mut hole = make_cylinder(0.4, 2.0, 16, op_id);
             hole.translate(Vec3::new(-4.5 + 3.0 * ix as f64, -4.5 + 3.0 * iy as f64, 0.0));
-            plate = sculta_core::boolean::boolean_op(&plate, &hole, BoolOp::Difference, None, op_id)
+            plate = alchemesh_core::boolean::boolean_op(&plate, &hole, BoolOp::Difference, None, op_id)
                 .expect("plate hole cut");
             op_id += 1;
         }
@@ -310,7 +310,7 @@ fn issue_836_hlr_step_and_inplace_boolean_smoke() {
     assert!(step.contains("CLOSED_SHELL"));
     assert!(step.contains("ADVANCED_FACE"));
 
-    let svg_path = std::env::temp_dir().join("sculta_issue_836_smoke.svg");
+    let svg_path = std::env::temp_dir().join("alchemesh_issue_836_smoke.svg");
     write_blueprint_svg_with_options(
         &plate,
         "plate",

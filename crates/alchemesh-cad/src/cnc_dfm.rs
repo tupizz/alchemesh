@@ -1,5 +1,5 @@
-//! Subtractive / CNC machinability DFM auditor powered by `sculta-core`'s exact
-//! [`sculta_core::AnalyticSurface`] table and [`sculta_core::features::extract_features`].
+//! Subtractive / CNC machinability DFM auditor powered by `alchemesh-core`'s exact
+//! [`alchemesh_core::AnalyticSurface`] table and [`alchemesh_core::features::extract_features`].
 //!
 //! Runs 6 deterministic checks in millimetres:
 //! 1. `watertight_solid` — Closed manifold solid check.
@@ -10,12 +10,12 @@
 //! 6. `setup_accessibility` — Estimates required fixture setups from distinct bore & planar approach axes.
 
 use crate::{CadError, Result};
-use sculta_core::analytic::AnalyticSurface;
-use sculta_core::bvh4::Bvh4;
-use sculta_core::features::extract_features;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::{Aabb, Vec3};
-use sculta_core::{PolyMesh, Scene, Unit};
+use alchemesh_core::analytic::AnalyticSurface;
+use alchemesh_core::bvh4::Bvh4;
+use alchemesh_core::features::extract_features;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::{PolyMesh, Scene, Unit};
 use serde::Serialize;
 
 /// Supported CNC machine classes.
@@ -642,7 +642,7 @@ fn is_standard_metric_drill(diameter_mm: f64) -> bool {
         .any(|&d| (diameter_mm - d).abs() <= 0.03)
 }
 
-fn count_distinct_bore_axes(bores: &[&sculta_core::features::CylindricalFeature]) -> usize {
+fn count_distinct_bore_axes(bores: &[&alchemesh_core::features::CylindricalFeature]) -> usize {
     let mut axes: Vec<Vec3> = Vec::new();
     for b in bores {
         let a = Vec3::from_array(b.axis).normalized();

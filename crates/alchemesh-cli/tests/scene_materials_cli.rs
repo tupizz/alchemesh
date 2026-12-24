@@ -1,7 +1,7 @@
-use sculta_core::export::write_glb_bytes;
-use sculta_core::import::read_glb_bytes;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
+use alchemesh_core::export::write_glb_bytes;
+use alchemesh_core::import::read_glb_bytes;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -210,13 +210,13 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
     assert!(scene_spec.contains(".3mf"));
     assert!(scene_spec.contains(".step"));
 
-    let bin = env!("CARGO_BIN_EXE_sculta");
-    let help = Command::new(bin).arg("--help").output().expect("sculta --help");
+    let bin = env!("CARGO_BIN_EXE_alchemesh");
+    let help = Command::new(bin).arg("--help").output().expect("alchemesh --help");
     assert!(help.status.success());
     let help_text = String::from_utf8_lossy(&help.stdout);
     assert!(help_text.contains("KEY OPTIONS:") && help_text.contains("--scene"));
 
-    let dir = std::env::temp_dir().join(format!("sculta_cli_scene_test_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh_cli_scene_test_{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     let script = r#"
         floor = box(4, 4, 0.2, z0=0) | mat("wood", color=(0.24, 0.16, 0.10))
@@ -231,7 +231,7 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta");
+        .expect("spawn alchemesh");
     child.stdin.as_mut().unwrap().write_all(script.as_bytes()).unwrap();
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
@@ -259,7 +259,7 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta --scene");
+        .expect("spawn alchemesh --scene");
     child2.stdin.as_mut().unwrap().write_all(script.as_bytes()).unwrap();
     let out2 = child2.wait_with_output().unwrap();
     assert!(out2.status.success(), "stderr={}", String::from_utf8_lossy(&out2.stderr));

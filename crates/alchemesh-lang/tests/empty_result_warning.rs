@@ -2,8 +2,8 @@
 //! part. It now gets the same explanation strict mode gives, and so does an open or
 //! non-manifold part.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn issue_242_empty_result_is_explained() {

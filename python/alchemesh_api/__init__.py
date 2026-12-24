@@ -1,10 +1,10 @@
-"""Typed, immutable Python CAD API for Sculta (#886).
+"""Typed, immutable Python CAD API for Alchemesh (#886).
 
-Compiles composable Python shape trees into Sculta-Pipe and evaluates them via the
-native `sculta` CLI (with zero external Python dependencies).
+Compiles composable Python shape trees into Alchemesh-Pipe and evaluates them via the
+native `alchemesh` CLI (with zero external Python dependencies).
 
 Example:
-    from sculta_api import box, cylinder
+    from alchemesh_api import box, cylinder
 
     plate = box(40, 30, 6, unit="mm")
     for i, x in enumerate((-12, 12)):
@@ -29,8 +29,8 @@ from pathlib import Path
 from typing import Any, Sequence
 
 
-class ScultaOperationError(RuntimeError):
-    """Raised when a Sculta evaluation fails, identifying the failing operation label."""
+class AlchemeshOperationError(RuntimeError):
+    """Raised when an Alchemesh evaluation fails, identifying the failing operation label."""
 
     def __init__(self, message: str, *, operation: str | None = None, script: str = "") -> None:
         super().__init__(message)
@@ -69,24 +69,24 @@ def _fmt(v: float) -> str:
     return f"{float(v):.12g}"
 
 
-def _find_sculta_bin(explicit: str | os.PathLike[str] | None = None) -> str:
+def _find_alchemesh_bin(explicit: str | os.PathLike[str] | None = None) -> str:
     if explicit is not None:
         return str(explicit)
-    if env := os.environ.get("SCULTA_BIN"):
+    if env := os.environ.get("ALCHEMESH_BIN"):
         return env
-    if found := shutil.which("sculta"):
+    if found := shutil.which("alchemesh"):
         return found
     repo_root = Path(__file__).resolve().parents[2]
-    for rel in ("target/release/sculta", "target/debug/sculta"):
+    for rel in ("target/release/alchemesh", "target/debug/alchemesh"):
         cand = repo_root / rel
         if cand.is_file():
             return str(cand)
     raise FileNotFoundError(
-        "Could not locate `sculta` binary. Build with `cargo build -p sculta-cli` or set SCULTA_BIN."
+        "Could not locate `alchemesh` binary. Build with `cargo build -p alchemesh-cli` or set ALCHEMESH_BIN."
     )
 
 
-def _run_sculta(
+def _run_alchemesh(
     script: str,
     *,
     strict: bool = True,
@@ -96,7 +96,7 @@ def _run_sculta(
     bin_path: str | os.PathLike[str] | None = None,
     op_labels: Sequence[tuple[int, str]] = (),
 ) -> dict[str, Any]:
-    binary = _find_sculta_bin(bin_path)
+    binary = _find_alchemesh_bin(bin_path)
     cmd = [binary, "eval", "--json", "--strict" if strict else "--no-strict"]
     if scene:
         cmd.append("--scene")
@@ -134,7 +134,7 @@ def _run_sculta(
         elif op_labels:
             failing_op = op_labels[-1][1]
         prefix = f"operation '{failing_op}' failed: " if failing_op else ""
-        raise ScultaOperationError(f"{prefix}{raw_err}", operation=failing_op, script=script)
+        raise AlchemeshOperationError(f"{prefix}{raw_err}", operation=failing_op, script=script)
     return payload
 
 
@@ -185,7 +185,7 @@ class _Step:
 
 
 class Shape:
-    """Immutable composable 3D solid expression compiled to Sculta-Pipe."""
+    """Immutable composable 3D solid expression compiled to Alchemesh-Pipe."""
 
     def __init__(
         self,
@@ -295,7 +295,7 @@ class Shape:
 
     def inspect(self, *, strict: bool = True) -> PartStats:
         script, labels = self.to_pipe("part")
-        res = _run_sculta(script, strict=strict, bin_path=self._bin_path, op_labels=labels)
+        res = _run_alchemesh(script, strict=strict, bin_path=self._bin_path, op_labels=labels)
         p = res["parts"]["part"]
         return PartStats(
             volume=float(p["volume"]),
@@ -316,7 +316,7 @@ class Shape:
     def bores(self, *, axis: str | None = None, strict: bool = True) -> list[Bore]:
         script, labels = self.to_pipe("part")
         script += "features(part)\n"
-        res = _run_sculta(script, strict=strict, bin_path=self._bin_path, op_labels=labels)
+        res = _run_alchemesh(script, strict=strict, bin_path=self._bin_path, op_labels=labels)
         text = str(res.get("text", ""))
         found: list[Bore] = []
         for kind, ax_str, r_str, d_str, _h_str, cen_str in _CYL_RE.findall(text):
@@ -332,7 +332,7 @@ class Shape:
 
     def export(self, path: str | os.PathLike[str], *, strict: bool = True) -> PartStats:
         script, labels = self.to_pipe("part")
-        res = _run_sculta(
+        res = _run_alchemesh(
             script, strict=strict, out=path, bin_path=self._bin_path, op_labels=labels
         )
         p = res["parts"]["part"]
@@ -360,7 +360,7 @@ class Shape:
 
     def render_png(self, path: str | os.PathLike[str], *, strict: bool = True) -> PartStats:
         script, labels = self.to_pipe("part")
-        res = _run_sculta(
+        res = _run_alchemesh(
             script, strict=strict, render=path, bin_path=self._bin_path, op_labels=labels
         )
         p = res["parts"]["part"]
@@ -404,7 +404,7 @@ class Assembly:
 
     def export(self, path: str | os.PathLike[str], *, strict: bool = True) -> dict[str, Any]:
         script, labels = self.to_pipe()
-        return _run_sculta(
+        return _run_alchemesh(
             script, strict=strict, scene=True, out=path, bin_path=self._bin_path, op_labels=labels
         )
 

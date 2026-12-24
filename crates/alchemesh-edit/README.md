@@ -1,4 +1,4 @@
-# sculta-edit
+# alchemesh-edit
 
 Moves one node of a GLB and saves the result as a new file.
 
@@ -7,10 +7,10 @@ This opt-in crate edits the original file instead.
 It rewrites the numbers of one translation and copies everything else, so the geometry, images, materials and hierarchy stay as they were.
 
 ```bash
-cargo build --release -p sculta-edit
+cargo build --release -p alchemesh-edit
 
-target/release/sculta-edit list --input cabinet.glb        # names, places and sizes
-target/release/sculta-edit \
+target/release/alchemesh-edit list --input cabinet.glb        # names, places and sizes
+target/release/alchemesh-edit \
   --input cabinet.glb --output cabinet-2.glb \
   --node Left/HandleLeft --move 0,0,120 --unit mm
 ```
@@ -34,14 +34,14 @@ To edit again, pass the new file as the next `--input`.
 ## With a pause for review
 
 ```bash
-sculta-edit prepare --input cabinet.glb --output cabinet-2.glb \
+alchemesh-edit prepare --input cabinet.glb --output cabinet-2.glb \
   --node Left/HandleLeft --move 0,0,120 --unit mm      # prints a folder and an id
-sculta-edit review  --proposal <folder>                # checks it again, writes nothing
-sculta-edit confirm --proposal <folder> --id <id>      # creates cabinet-2.glb
-sculta-edit discard --proposal <folder>                # instead of confirming
+alchemesh-edit review  --proposal <folder>                # checks it again, writes nothing
+alchemesh-edit confirm --proposal <folder> --id <id>      # creates cabinet-2.glb
+alchemesh-edit discard --proposal <folder>                # instead of confirming
 ```
 
-`prepare` writes a folder named `.sculta-proposal-...` next to the output, with the finished candidate and a record of the request, both paths and the SHA-256 of the input and of the candidate.
+`prepare` writes a folder named `.alchemesh-proposal-...` next to the output, with the finished candidate and a record of the request, both paths and the SHA-256 of the input and of the candidate.
 Open `candidate.glb` in any viewer before you decide.
 
 `prepare` and `review` also say what the candidate moves, as measured in the file:
@@ -69,21 +69,21 @@ It is no undo for a saved file: the way back from one is the input, which is nev
 ## As an MCP server
 
 ```bash
-sculta-edit --mcp --root /path/to/models
+alchemesh-edit --mcp --root /path/to/models
 ```
 
 This is a JSON-RPC server over stdio with one tool, `edit_glb`, and the same actions: `list`, `prepare`, `review`, `confirm` and `discard`.
 `list` returns at most 100 objects and says how many it left out, so narrow it with `find` in a large scene.
 It runs the same code as the terminal, and a proposal from one can be confirmed in the other.
-It is separate from `sculta-mcp`, whose four tools stay as they are.
+It is separate from `alchemesh-mcp`, whose four tools stay as they are.
 
 `--root` limits every path to that folder, links included, and can be repeated.
-`SCULTA_MCP_ROOT` does the same.
-Without either there is no limit, as in the other Sculta servers.
+`ALCHEMESH_MCP_ROOT` does the same.
+Without either there is no limit, as in the other Alchemesh servers.
 
 ## What gets saved
 
-The new file is written under a temporary name in the output folder, read back from the disk and checked with [`sculta-verify`](../sculta-verify/README.md) against the input.
+The new file is written under a temporary name in the output folder, read back from the disk and checked with [`alchemesh-verify`](../alchemesh-verify/README.md) against the input.
 It gets its final name only if every check passes.
 The check reads both files with its own code. It shares the request with the edit, and no reading or placement code.
 The input is read once more right before that, and a version that changed meanwhile is refused.
@@ -109,14 +109,14 @@ What this relies on, and where it ends:
 - A program that saves over the input between the last read and that step is not noticed. The output is then still a verified edit of the version you reviewed.
 - Folders can be swapped for links between the check of `--root` and the write. `--root` limits what a client can ask for. It does not contain another program that can write in the same folders.
 - After a power cut the new name can be missing. The content is synced first.
-- A process that is killed can leave a `.sculta-proposal-...` folder or a `.sculta-edit-....tmp` file. Discard the first. Delete the second without opening it for writing: it can be a second name of a finished output.
+- A process that is killed can leave a `.alchemesh-proposal-...` folder or a `.alchemesh-edit-....tmp` file. Discard the first. Delete the second without opening it for writing: it can be a second name of a finished output.
 
 ## Limits
 
 - One translation of one node per run. No rotation, scale or geometry edits.
-- Everything `sculta-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
+- Everything `alchemesh-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
 - Also refused: parents that flatten the node or have a skewed `matrix`, a node with both a `matrix` and a translation, rotation or scale, and fields given twice.
-- Positions are stored in single precision, as most readers keep them. Tens to hundreds of metres from the origin that can be coarser than the default tolerance of 0.01 mm. The edit is then refused, and a larger `--tolerance` accepts the coarser result. [`sculta-verify`](../sculta-verify/README.md#two-readings-of-every-position) explains when.
+- Positions are stored in single precision, as most readers keep them. Tens to hundreds of metres from the origin that can be coarser than the default tolerance of 0.01 mm. The edit is then refused, and a larger `--tolerance` accepts the coarser result. [`alchemesh-verify`](../alchemesh-verify/README.md#two-readings-of-every-position) explains when.
 - A parent whose rotation is not exactly a unit quaternion, such as one typed as `0.707`, puts the move in different places in Blender and in three.js. The edit is refused when that difference exceeds the tolerance.
 - Contact and intersection between objects are not checked. A move can be verified and still push a handle into a door.
 - Extensions at the root of the file are copied without being understood.

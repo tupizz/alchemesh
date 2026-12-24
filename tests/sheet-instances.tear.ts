@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { copies: number; rise: number };
-const scene = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { copies, rise }) {
     s.eval(`_tile = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,${rise})]], t=0.05)
   | vcolor(color=(0.2,0.5,0.8)) | tangents()

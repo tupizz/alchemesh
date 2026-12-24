@@ -1,5 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const pair = "box(1,1,1, at=[(0,0,0),(3,0,0)])";
 const parts = {
@@ -11,8 +11,8 @@ const parts = {
 };
 type Action = { op: keyof typeof parts };
 
-const scene = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op }) {
     s.eval("p = " + parts[op], { strict: true });
     return s.lint().findings.some(f => f.part === "p" && f.code === "FLOATING_SHELL");

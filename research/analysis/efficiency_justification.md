@@ -180,4 +180,4 @@ cargo test -p sculta-print
 - **KB & RAG Validation Suite:** [`research/scripts/validate_kb.py`](../scripts/validate_kb.py) and [`research/rag/query_rag.py`](../rag/query_rag.py)
 - **M1 Inspection & Telemetry Baselines:** [`research/reports/nurb_inspection.md`](../reports/nurb_inspection.md)
 - **Core CAD Benchmarks:** [`docs/PHASE1_BASELINE_REPORT.md`](../../docs/PHASE1_BASELINE_REPORT.md), [`docs/PHASE2_LANGUAGE_ABLATION.md`](../../docs/PHASE2_LANGUAGE_ABLATION.md), [`docs/EXTENDED_BENCHMARK_REPORT.md`](../../docs/EXTENDED_BENCHMARK_REPORT.md), [`docs/VERIFICATION_REPORT.md`](../../docs/VERIFICATION_REPORT.md), [`docs/AUTORESEARCH_HILLCLIMB.md`](../../docs/AUTORESEARCH_HILLCLIMB.md)
-- **Tier 1–3 Architecture & Roadmap:** [`contribute/sculta-print.md`](../../contribute/sculta-print.md)
+- **Tier 1–3 Architecture & Roadmap:** [`contribute/alchemesh-print.md`](../../contribute/alchemesh-print.md)

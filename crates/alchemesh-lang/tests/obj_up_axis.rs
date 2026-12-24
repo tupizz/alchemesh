@@ -1,7 +1,7 @@
-use sculta_core::export::{write_obj_bytes, write_obj_bytes_with_yup};
-use sculta_core::import::{read_obj_bytes, read_obj_bytes_with_opts, read_obj_parts_with_opts};
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::export::{write_obj_bytes, write_obj_bytes_with_yup};
+use alchemesh_core::import::{read_obj_bytes, read_obj_bytes_with_opts, read_obj_parts_with_opts};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 const TALL_YUP_OBJ: &str = "\
 v -0.5 0 -0.5
@@ -37,7 +37,7 @@ fn issue_801_obj_load_yup_and_header_detection() {
     );
     assert!(yup_mesh.signed_volume() > 0.0);
 
-    // 2. Sculta-Pipe load("tall_yup.obj", yup=true|false) via uploaded asset.
+    // 2. Alchemesh-Pipe load("tall_yup.obj", yup=true|false) via uploaded asset.
     let mut scene = Scene::new();
     scene
         .assets
@@ -61,7 +61,7 @@ p_zup = load("tall_yup.obj", yup=false)
     assert!((s_zup.y - 3.0).abs() < 1e-6 && (s_zup.z - 1.0).abs() < 1e-6);
 
     // 3. Export emits `# up: Z` by default and `# up: Y` when yup=true; re-import auto-detects both.
-    let tall_z = sculta_core::primitives::make_box(1.0, 1.0, 3.0, 1);
+    let tall_z = alchemesh_core::primitives::make_box(1.0, 1.0, 3.0, 1);
     let z_bytes = write_obj_bytes(&tall_z).unwrap();
     let z_text = std::str::from_utf8(&z_bytes).unwrap();
     assert!(z_text.contains("# up: Z"), "missing # up: Z header");

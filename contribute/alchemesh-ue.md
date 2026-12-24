@@ -1,34 +1,34 @@
-# `sculta-ue`: Optional Unreal Engine 5.4–5.6 & OpenUSD Addon Specification
+# `alchemesh-ue`: Optional Unreal Engine 5.4–5.6 & OpenUSD Addon Specification
 
 - **Status:** Approved Technical Spec — Implementation Tracked in [#87](https://github.com/wrong-nebula/sculta/issues/87)
-- **Target Crate:** `crates/sculta-ue` (opt-in workspace member, excluded from `default-members`)
-- **Core Impact:** `0 bytes` on core `sculta` / `sculta.wasm`, `0 tokens` on core `sculta-mcp`, `0` new external crates
+- **Target Crate:** `crates/alchemesh-ue` (opt-in workspace member, excluded from `default-members`)
+- **Core Impact:** `0 bytes` on core `alchemesh` / `alchemesh.wasm`, `0 tokens` on core `alchemesh-mcp`, `0` new external crates
 - **Default Profile:** `classic` (universal UE 5.4–5.6 compatibility: LOD chain + lightmap UV1 + collision + tangents), with `--profile nanite` and `--profile mobile`
 - **Tracks:** [Milestone #3](https://github.com/wrong-nebula/sculta/milestone/3) · Proposal [#87](https://github.com/wrong-nebula/sculta/issues/87) · Bridges [#65](https://github.com/wrong-nebula/sculta/issues/65) (`COLOR_0`), [#67](https://github.com/wrong-nebula/sculta/issues/67) (`box_uv`), [#68](https://github.com/wrong-nebula/sculta/issues/68) (non-boolean merge & hierarchies)
 
 > [!IMPORTANT]
-> **Zero-Bloat Guarantee:** `crates/sculta-ue` sits in `workspace.members` but is excluded from `default-members` (the exact same pattern proven by `crates/sculta-print` and `crates/sculta-server`). When not built or enabled, it adds **`0 bytes`** to core `sculta` / `sculta-mcp` / `sculta.wasm` and **`0 tokens`** to `sculta-mcp`'s `<800`-token schema.
+> **Zero-Bloat Guarantee:** `crates/alchemesh-ue` sits in `workspace.members` but is excluded from `default-members` (the exact same pattern proven by `crates/alchemesh-print` and `crates/alchemesh-server`). When not built or enabled, it adds **`0 bytes`** to core `alchemesh` / `alchemesh-mcp` / `alchemesh.wasm` and **`0 tokens`** to `alchemesh-mcp`'s `<800`-token schema.
 
 ---
 
 ## 1. Design Goals & Constraints
 
-`sculta-ue` is an opt-in, pure-Rust **Unreal Engine 5.4–5.6 Static Mesh semantic compiler & offline preflight verifier** built directly on `sculta-core` and `sculta-lang`.
+`alchemesh-ue` is an opt-in, pure-Rust **Unreal Engine 5.4–5.6 Static Mesh semantic compiler & offline preflight verifier** built directly on `alchemesh-core` and `alchemesh-lang`.
 
 | Constraint | Requirement |
 |---|---|
 | **Workspace isolation** | Listed in root `Cargo.toml` under `workspace.members`, **excluded** from `default-members`. `cargo build --release` (default) adds `0 bytes`. |
-| **Zero core edits (Tier 1)** | Zero edits to `sculta-core`, `sculta-lang`, `sculta-cli`, `sculta-mcp`, `sculta-wasm`, or `package.json` in Tier 1. |
-| **Zero new external crates** | Only workspace-existing deps: `sculta-core`, `sculta-lang`, `serde`, `serde_json`, `thiserror`. No C++ USD SDK, no FBX SDK, no C/C++ FFI. |
+| **Zero core edits (Tier 1)** | Zero edits to `alchemesh-core`, `alchemesh-lang`, `alchemesh-cli`, `alchemesh-mcp`, `alchemesh-wasm`, or `package.json` in Tier 1. |
+| **Zero new external crates** | Only workspace-existing deps: `alchemesh-core`, `alchemesh-lang`, `serde`, `serde_json`, `thiserror`. No C++ USD SDK, no FBX SDK, no C/C++ FFI. |
 | **Deterministic & headless** | Pure-Rust, bit-reproducible `.glb`, `.usda`, and JSON manifests/reports in milliseconds without booting Unreal Editor. |
-| **Opt-in MCP budget** | `sculta-ue --mcp` exposes 3 compact tools totaling **`<= 350 o200k` tokens** (`0` tokens on core `sculta-mcp`). |
+| **Opt-in MCP budget** | `alchemesh-ue --mcp` exposes 3 compact tools totaling **`<= 350 o200k` tokens** (`0` tokens on core `alchemesh-mcp`). |
 | **Honest verification boundary** | Offline verification guarantees portable container, geometry, UV, tangent, collision-hull, and policy correctness; final UE Interchange / `DataValidation` commandlet checks remain an optional studio CI stage. |
 
 ---
 
 ## 2. Critical Format Contract: `.glb` (Interchange) vs. `.usda` (OpenUSD)
 
-UE 5.4, 5.5, and 5.6 **Interchange glTF** and **OpenUSD** have **different** import contracts. `sculta-ue` must never conflate them.
+UE 5.4, 5.5, and 5.6 **Interchange glTF** and **OpenUSD** have **different** import contracts. `alchemesh-ue` must never conflate them.
 
 | Capability | `.glb` (UE 5.4–5.6 Interchange glTF 2.0) | `.usda` (UE 5.4–5.6 USD Stage / Interchange USD) |
 |---|---|---|
@@ -42,14 +42,14 @@ UE 5.4, 5.5, and 5.6 **Interchange glTF** and **OpenUSD** have **different** imp
 | **Vertex colors / masks** | `COLOR_0` (`VEC4` normalized `u8` or `f32`, **linear `[0, 1]`**, never sRGB-encoded). | `color3f[] primvars:displayColor` + `float[] primvars:displayOpacity` (linear Rec.709), plus optional purpose-named `float[]` primvars (`primvars:ao`, `primvars:edgeWear`, `primvars:height`, `primvars:blend`). |
 
 > [!WARNING]
-> **Runtime Packaged GLB Collision Caveat:** Editor-time Interchange GLB collision works when enabled, while packaged/runtime GLB import has had known collision limitations across UE 5.4–5.6. `sculta-ue` targets **editor / CI asset ingestion** (`InterchangeGenericMeshPipeline` / USD Stage).
+> **Runtime Packaged GLB Collision Caveat:** Editor-time Interchange GLB collision works when enabled, while packaged/runtime GLB import has had known collision limitations across UE 5.4–5.6. `alchemesh-ue` targets **editor / CI asset ingestion** (`InterchangeGenericMeshPipeline` / USD Stage).
 
 ---
 
 ## 3. Unit Conversion, Coordinate Frames & Pivots
 
 ### 3.1 Unit Normalization (`units.rs`)
-Read `Scene.unit` via `sculta_core::units::Unit` (default `Meter`, matching `crates/sculta-print/src/units.rs`):
+Read `Scene.unit` via `alchemesh_core::units::Unit` (default `Meter`, matching `crates/alchemesh-print/src/units.rs`):
 - Convert coordinates to **metres** (`scale_to_m`) for `.glb` export and to **centimetres** (`scale_to_cm = scale_to_m * 100.0`) for `.usda`, collision tolerances, grid-snap checks, and manifest dimensions.
 - Warn in `verify` / `export` on suspicious physical extents (`< 1 cm` or `> 100 m` under default `Meter`).
 
@@ -84,12 +84,12 @@ Configurable prefix policy defaulting to `SM_` (supporting Allar's `S_` via `--p
   - `|n_y|` dominant (Y-facing wall): `u = sign_y * q_x`, `v = q_z` (`sign_y = -1` for `+Y`, `+1` for `-Y`).
   - `|n_z|` dominant (floor/ceiling): `u = q_x`, `v = q_y`.
 - Keeps brick/wood grain upright on all four walls with zero upside-down flips.
-- Modes: `--uv0 box`, `--uv0 lscm` (reuses `sculta_core::uv`), or `--uv0 preserve` (fallback to `box` if missing).
+- Modes: `--uv0 box`, `--uv0 lscm` (reuses `alchemesh_core::uv`), or `--uv0 preserve` (fallback to `box` if missing).
 
 ### 4.3 Lightmap UV1 (`uv_lightmap.rs` → `TEXCOORD_1` / `primvars:st1`)
 Required on `classic` (default) and `mobile` profiles; optional on `nanite`:
 - Every triangle maps to **unique, non-overlapping, non-wrapping** coordinates strictly inside `[0, 1]²`.
-- Reuses `sculta_core::uv` crease-split charting (`angle_deg = 66°` default) with uniform area normalization (`A_uv / A_3 ≈ const`) and deterministic packing.
+- Reuses `alchemesh_core::uv` crease-split charting (`angle_deg = 66°` default) with uniform area normalization (`A_uv / A_3 ≈ const`) and deterministic packing.
 - Target lightmap resolution `R ∈ {64, 128, 256, 512}` (default `128`), **`P = 4` texels** minimum inter-chart gutter (`margin >= 4 / R` for DXT 4×4 blocks), and optional Epic usable-grid snapping `g'_R = 1 / (R - 2)` (`1/62`, `1/126`, `1/254`, `1/510`).
 
 ### 4.4 MikkTSpace Tangents (`tangent.rs` → `.glb` `TANGENT`)
@@ -112,7 +112,7 @@ Pure-Rust implementation following Morten S. Mikkelsen's reference specification
   - Pure-Rust V-HACD-style recursive voxel plane-splitting (zero C++ deps) for concave assets (pipes, arches, doorways, brackets) using volume concavity `C_vol(S) = [3 * (Vol(CH(S)) - Vol(S)) / (4 * π)]^(1/3)`.
 
 ### 4.6 Auto-LOD Chain (`lod.rs`) & Profiles
-Reuses `sculta_core::ops::decimate_mesh()` (Link-Condition QEM, preserving `mat_id`):
+Reuses `alchemesh_core::ops::decimate_mesh()` (Link-Condition QEM, preserving `mat_id`):
 
 | Profile | Default? | LOD Ratios | Lightmap UV1 | Collision | Extra Checks |
 |---|---|---|---|---|---|
@@ -137,7 +137,7 @@ Reuses `sculta_core::ops::decimate_mesh()` (Link-Condition QEM, preserving `mat_
     defaultPrim = "SM_Wall_A_01"
     upAxis = "Z"
     metersPerUnit = 0.01
-    doc = "Exported by sculta-ue"
+    doc = "Exported by alchemesh-ue"
 )
 
 def Xform "SM_Wall_A_01" (
@@ -221,7 +221,7 @@ def Xform "SM_Wall_A_01" (
 
 ## 6. Offline Preflight Verifier (`verify.rs`) & Kit Manifest
 
-`sculta-ue verify <asset.glb|asset.usda> [--profile classic|nanite|mobile] [--strict] [--json]` runs deterministic offline QA checks and returns exit code `0` on pass or non-zero on hard errors:
+`alchemesh-ue verify <asset.glb|asset.usda> [--profile classic|nanite|mobile] [--strict] [--json]` runs deterministic offline QA checks and returns exit code `0` on pass or non-zero on hard errors:
 
 | Category | Check | Gate |
 |---|---|---|
@@ -234,7 +234,7 @@ def Xform "SM_Wall_A_01" (
 | **Nanite Policy** | On `nanite`: flags translucent materials (`opacity < 1.0`). | **Error** |
 | **Studio Budgets** | Material-slot count (warn `> 4`, configurable `--max-materials`), triangle budget, modular grid-snap check (`--grid-cm 10\|50\|100`), naming prefix check. | **Warn** (`--strict` Error) |
 
-Optional `--manifest <path.json>` emits a versioned `sculta-ue.kit.v1` JSON sidecar listing `profile`, `units: "cm"`, `grid_cm`, `recommended_interchange` flags, per-asset dimensions/pivots/LODs/material slots/collision/sockets, and `sha256` hashes for UE Interchange Python automation.
+Optional `--manifest <path.json>` emits a versioned `alchemesh-ue.kit.v1` JSON sidecar listing `profile`, `units: "cm"`, `grid_cm`, `recommended_interchange` flags, per-asset dimensions/pivots/LODs/material slots/collision/sockets, and `sha256` hashes for UE Interchange Python automation.
 
 ---
 
@@ -242,23 +242,23 @@ Optional `--manifest <path.json>` emits a versioned `sculta-ue.kit.v1` JSON side
 
 ```bash
 # Default profile (classic): LODs, lightmap UV1, MikkTSpace tangents, auto collision
-sculta-ue export model.sculta --pivot bottom-center --uv0 box --uv-period-cm 100 \
+alchemesh-ue export model.alchemesh --pivot bottom-center --uv0 box --uv-period-cm 100 \
   --collision auto --out SM_Crate_01.glb --usd SM_Crate_01.usda --manifest kit.json
 
 # Modular kit split (Nanite profile, corner pivots snapped to 100 cm grid)
-sculta-ue export kit.sculta --split-parts --profile nanite --pivot corner --grid-cm 100 \
+alchemesh-ue export kit.alchemesh --split-parts --profile nanite --pivot corner --grid-cm 100 \
   --out-dir ./ue_export --manifest ./ue_export/kit.json
 
 # Offline preflight QA
-sculta-ue verify SM_Crate_01.glb --profile classic --json
-sculta-ue verify SM_Crate_01.usda --profile classic --strict --json
+alchemesh-ue verify SM_Crate_01.glb --profile classic --json
+alchemesh-ue verify SM_Crate_01.usda --profile classic --strict --json
 
-# Opt-in stdio MCP server (<= 350 o200k tokens; 0 tokens on core sculta-mcp)
-sculta-ue --mcp
+# Opt-in stdio MCP server (<= 350 o200k tokens; 0 tokens on core alchemesh-mcp)
+alchemesh-ue --mcp
 ```
 
-**Opt-in MCP tools (`sculta-ue --mcp`):**
-1. `ue_export` — Compile `.sculta` source/file → `.glb` and/or `.usda` + optional kit manifest.
+**Opt-in MCP tools (`alchemesh-ue --mcp`):**
+1. `ue_export` — Compile `.alchemesh` source/file → `.glb` and/or `.usda` + optional kit manifest.
 2. `ue_verify` — Offline UE5 preflight QA returning compact pass/fail diagnostics + metrics.
 3. `ue_profiles` — List profile presets (`classic`, `nanite`, `mobile`), defaults, and recommended UE Interchange pipeline flags.
 
@@ -266,16 +266,16 @@ sculta-ue --mcp
 
 ## 8. Phased Implementation Plan
 
-1. **Tier 1 MVP (`crates/sculta-ue`, standalone CLI + library, `0` core edits)**
+1. **Tier 1 MVP (`crates/alchemesh-ue`, standalone CLI + library, `0` core edits)**
    - Crate scaffold in `workspace.members` only (excluded from `default-members`, `0` new external crates).
    - `units.rs`, `pivot.rs`, `naming.rs`, `merge.rs`, `uv_box.rs`, `uv_lightmap.rs`, `tangent.rs`, `collision.rs` (`UBX_` AABB + `f64` 3D QuickHull `UCX_`), `lod.rs`, `export_glb.rs`, `export_usda.rs`, `verify.rs`, `manifest.rs`, and unit/integration tests.
 2. **Tier 2 Advanced & Opt-In MCP**
    - Concave V-HACD voxel convex decomposition (`--collision decomp`).
    - Procedural linear `COLOR_0` / USD primvar vertex masks (`color_mask.rs`).
    - Modular kit split mode (`--split-parts`), `SOCKET_` helpers, and grid-snap checks.
-   - Opt-in `sculta-ue --mcp` server with automated `<= 350 o200k` token-budget test.
+   - Opt-in `alchemesh-ue --mcp` server with automated `<= 350 o200k` token-budget test.
 3. **Optional follow-up — CLI Dispatch & Validation Harness**
-   - Optional `sculta ue ...` subcommand dispatch in `crates/sculta-cli` (or `--features ue`) once `sculta-ue` is proven.
+   - Optional `alchemesh ue ...` subcommand dispatch in `crates/alchemesh-cli` (or `--features ue`) once `alchemesh-ue` is proven.
    - Optional CI fixture validation with Khronos `glTF-Validator` / OpenUSD `usdchecker` and sample UE5 Interchange Python import script.
 
 ---

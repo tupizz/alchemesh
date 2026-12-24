@@ -1,12 +1,12 @@
 //! Kernel invariant tests for multi-shell overlap checks, extreme-ratio CSG,
 //! self-intersection guards, exact inset geometry, text3d glyph validation, and revolve bounds.
-use sculta_core::boolean::{
+use alchemesh_core::boolean::{
     check_overlapping_components, has_overlapping_components, OverlapCheck,
 };
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::PolyMesh;
-use sculta_core::Scene;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
+use alchemesh_core::Scene;
 use std::time::Instant;
 
 fn add_tet(m: &mut PolyMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
@@ -244,7 +244,7 @@ fn overlap_check_detects_crossing_contained_and_coplanar_shells() {
 
 #[test]
 fn cut_resolves_small_cutter_in_large_part() {
-    use sculta_core::boolean::BoolOp;
+    use alchemesh_core::boolean::BoolOp;
     // 32-gon prism area for r = 1.
     let ngon_area = 0.5 * 32.0 * (2.0 * std::f64::consts::PI / 32.0).sin();
     for size in [1.0e3, 1.0e4, 1.0e5, 1.0e6] {
@@ -269,7 +269,7 @@ fn cut_resolves_small_cutter_in_large_part() {
 
 #[test]
 fn millimetre_plate_small_hole_is_clean() {
-    use sculta_core::boolean::{has_self_intersections, BoolOp};
+    use alchemesh_core::boolean::{has_self_intersections, BoolOp};
     let mut s = Scene::new();
     s.strict_manifold = true;
     s.add_box("p", 500.0, 300.0, 4.0, Vec3::ZERO).unwrap();
@@ -287,7 +287,7 @@ fn millimetre_plate_small_hole_is_clean() {
 
 #[test]
 fn unresolvable_ratio_fails_loudly_never_silently() {
-    use sculta_core::boolean::BoolOp;
+    use alchemesh_core::boolean::BoolOp;
     // Far past f64-resolvable ratios the cut must either work or say why: never return the box.
     for size in [1.0e9, 1.0e12, 1.0e15] {
         let mut s = Scene::new();
@@ -320,9 +320,9 @@ fn unresolvable_ratio_fails_loudly_never_silently() {
 
 #[test]
 fn strict_rejects_single_shell_self_intersection() {
-    use sculta_core::boolean::has_self_intersections;
+    use alchemesh_core::boolean::has_self_intersections;
     // One closed, consistently wound shell whose corner is dragged through the opposite faces.
-    let mut m = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 1);
+    let mut m = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 1);
     let corner = m
         .verts
         .iter()
@@ -355,8 +355,8 @@ fn strict_rejects_single_shell_self_intersection() {
 
 #[test]
 fn negative_extrude_cuts_a_pocket_instead_of_folding_walls() {
-    use sculta_core::boolean::has_self_intersections;
-    use sculta_core::selector::FaceSelector;
+    use alchemesh_core::boolean::has_self_intersections;
+    use alchemesh_core::selector::FaceSelector;
     let mut s = Scene::new();
     s.strict_manifold = true;
     s.add_box("p", 2.0, 2.0, 1.0, Vec3::ZERO).unwrap();
@@ -383,21 +383,21 @@ fn negative_extrude_cuts_a_pocket_instead_of_folding_walls() {
     assert!(err.contains("extrude") && err.contains("-2"), "{err}");
 
     // Same rule without strict: the kernel op itself refuses.
-    let b = sculta_core::primitives::make_box(2.0, 2.0, 1.0, 1);
-    assert!(sculta_core::ops::extrude_faces(&b, &FaceSelector::Top, -2.0, None, 2).is_err());
-    let pocket = sculta_core::ops::extrude_faces(&b, &FaceSelector::Top, -0.25, None, 2).unwrap();
+    let b = alchemesh_core::primitives::make_box(2.0, 2.0, 1.0, 1);
+    assert!(alchemesh_core::ops::extrude_faces(&b, &FaceSelector::Top, -2.0, None, 2).is_err());
+    let pocket = alchemesh_core::ops::extrude_faces(&b, &FaceSelector::Top, -0.25, None, 2).unwrap();
     assert!(!has_self_intersections(&pocket));
     assert!((pocket.signed_volume() - 3.0).abs() < 1e-6);
 }
 
 #[test]
 fn extrude_zero_distance_is_rejected() {
-    use sculta_core::selector::FaceSelector;
+    use alchemesh_core::selector::FaceSelector;
     // A zero distance used to return the part with four zero-area wall quads and a
     // duplicated cap (V=12 F=10 for a box), and it still passed --strict.
-    let b = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 1);
+    let b = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 1);
     for d in [0.0, -0.0] {
-        let err = sculta_core::ops::extrude_faces(&b, &FaceSelector::Top, d, None, 2)
+        let err = alchemesh_core::ops::extrude_faces(&b, &FaceSelector::Top, d, None, 2)
             .expect_err("zero extrude");
         assert!(err.contains("extrude") && err.contains("non-zero"), "{err}");
     }
@@ -415,8 +415,8 @@ fn extrude_zero_distance_is_rejected() {
 
 #[test]
 fn tube_repeated_closing_and_foldback_paths() {
-    use sculta_core::boolean::has_self_intersections;
-    use sculta_core::primitives::make_tube;
+    use alchemesh_core::boolean::has_self_intersections;
+    use alchemesh_core::primitives::make_tube;
     let p = |x: f64, y: f64| Vec3::new(x, y, 0.0);
     // Repeated point: same solid as the path without it.
     let dup = make_tube(
@@ -486,8 +486,8 @@ fn has_vertex(m: &PolyMesh, p: Vec3) -> bool {
 /// `make_sweep` and `make_sweep_advanced` without taper or twist, which must build the same rings.
 fn both_sweeps(profile: &[(f64, f64)], path: &[Vec3], closed: bool) -> [PolyMesh; 2] {
     let plain =
-        sculta_core::primitives::make_sweep(profile, path, closed, 1).expect("make_sweep succeeds");
-    let adv = sculta_core::curves::make_sweep_advanced(profile, path, 1.0, 0.0, closed, 1)
+        alchemesh_core::primitives::make_sweep(profile, path, closed, 1).expect("make_sweep succeeds");
+    let adv = alchemesh_core::curves::make_sweep_advanced(profile, path, 1.0, 0.0, closed, 1)
         .expect("make_sweep_advanced succeeds");
     assert_eq!(plain.verts.len(), adv.verts.len());
     for (i, (a, b)) in plain.verts.iter().zip(&adv.verts).enumerate() {
@@ -501,8 +501,8 @@ fn both_sweeps(profile: &[(f64, f64)], path: &[Vec3], closed: bool) -> [PolyMesh
 
 #[test]
 fn tube_and_sweep_keep_their_full_width_through_a_right_angle() {
-    use sculta_core::primitives::make_tube;
-    use sculta_core::spatial::section_z;
+    use alchemesh_core::primitives::make_tube;
+    use alchemesh_core::spatial::section_z;
     let l_path = [xyz(0.0, 0.0, 0.0), xyz(2.0, 0.0, 0.0), xyz(2.0, 2.0, 0.0)];
     let tube = make_tube(&l_path, 0.2, 12, false, 1).unwrap();
     assert_near(section_z(&tube, 0.0).area, 1.6, "tube L section"); // 0.4 wide, 4 long
@@ -517,7 +517,7 @@ fn tube_and_sweep_keep_their_full_width_through_a_right_angle() {
 
 #[test]
 fn closed_square_tube_and_sweep_reach_full_radius_at_every_corner() {
-    use sculta_core::primitives::make_tube;
+    use alchemesh_core::primitives::make_tube;
     let square = [
         xyz(0.0, 0.0, 0.0),
         xyz(2.0, 0.0, 0.0),
@@ -541,8 +541,8 @@ fn closed_square_tube_and_sweep_reach_full_radius_at_every_corner() {
 
 #[test]
 fn corners_sit_on_the_true_bisector_for_unequal_legs_and_sharp_turns() {
-    use sculta_core::primitives::make_tube;
-    use sculta_core::spatial::section_z;
+    use alchemesh_core::primitives::make_tube;
+    use alchemesh_core::spatial::section_z;
     // Legs of 2 and 0.6: the inner corner is r in from both walls, not tilted toward the long leg.
     let t = make_tube(
         &[xyz(0.0, 0.0, 0.0), xyz(2.0, 0.0, 0.0), xyz(2.0, 0.6, 0.0)],
@@ -587,7 +587,7 @@ fn corners_sit_on_the_true_bisector_for_unequal_legs_and_sharp_turns() {
 /// start at +Z and turn toward -Y, and sweep profiles map x to -Y and y to -Z.
 #[test]
 fn straight_paths_keep_their_rings_and_frame_orientation() {
-    use sculta_core::primitives::make_tube;
+    use alchemesh_core::primitives::make_tube;
     use std::f64::consts::PI;
     let line = [xyz(0.0, 0.0, 0.0), xyz(1.0, 0.0, 0.0), xyz(3.0, 0.0, 0.0)];
     let tube = make_tube(&line, 0.2, 12, false, 1).unwrap();
@@ -652,8 +652,8 @@ fn closed_vertical_loops_keep_their_profile_roll() {
 
 #[test]
 fn a_finely_segmented_arc_keeps_its_section() {
-    use sculta_core::primitives::make_tube;
-    use sculta_core::spatial::section_z;
+    use alchemesh_core::primitives::make_tube;
+    use alchemesh_core::spatial::section_z;
     use std::f64::consts::PI;
     // 16 chords of a quarter circle of radius 2; every joint turns 5.625 degrees.
     let arc: Vec<Vec3> = (0..=16)
@@ -709,8 +709,8 @@ fn a_non_planar_sweep_keeps_the_exact_profile_along_every_run() {
 
 #[test]
 fn a_path_that_turns_straight_back_is_a_named_error() {
-    use sculta_core::curves::make_sweep_advanced;
-    use sculta_core::primitives::{make_sweep, make_tube};
+    use alchemesh_core::curves::make_sweep_advanced;
+    use alchemesh_core::primitives::{make_sweep, make_tube};
     // A 180-degree turn has no miter plane; it must not become a spike or a self-intersection.
     let back = [xyz(0.0, 0.0, 0.0), xyz(2.0, 0.0, 0.0), xyz(1.0, 0.0, 0.0)];
     let err = make_tube(&back, 0.1, 12, false, 1).unwrap_err();
@@ -744,8 +744,8 @@ fn a_path_that_turns_straight_back_is_a_named_error() {
 
 #[test]
 fn a_segment_too_short_for_its_miter_is_a_named_error() {
-    use sculta_core::curves::make_sweep_advanced;
-    use sculta_core::primitives::{make_sweep, make_tube};
+    use alchemesh_core::curves::make_sweep_advanced;
+    use alchemesh_core::primitives::{make_sweep, make_tube};
     // After a 120-degree turn the miter's inner corner sits r * tan(60) = 0.346 along the next
     // segment, which is only 0.3 long: that edge would run backwards and fold the solid over
     // itself, a fold the triangle-pair self-intersection test can miss.
@@ -820,15 +820,15 @@ fn a_segment_too_short_for_its_miter_is_a_named_error() {
 /// zero-thickness perturbation skin.
 #[test]
 fn cut_or_intersect_with_empty_result_never_returns_a_skin() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    let a = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 1);
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    let a = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 1);
     let same = boolean_op(&a, &a.clone(), BoolOp::Difference, None, 2).unwrap();
     assert!(
         same.faces.is_empty(),
         "box minus itself is empty, got {} faces",
         same.faces.len()
     );
-    let bigger = sculta_core::primitives::make_box(3.0, 3.0, 3.0, 1);
+    let bigger = alchemesh_core::primitives::make_box(3.0, 3.0, 3.0, 1);
     assert!(boolean_op(&a, &bigger, BoolOp::Difference, None, 2)
         .unwrap()
         .faces
@@ -859,7 +859,7 @@ fn cut_or_intersect_with_empty_result_never_returns_a_skin() {
 
 #[test]
 fn inset_border_is_exactly_amount_wide_on_every_side() {
-    use sculta_core::selector::FaceSelector;
+    use alchemesh_core::selector::FaceSelector;
     // 4 x 1 top face, border 0.3, floor 0.5 down: the floor is exactly 3.4 x 0.4 and the rim
     // slopes from the face outline to it, so the pocket is a prismatoid.
     let mut s = Scene::new();
@@ -899,8 +899,8 @@ fn inset_border_is_exactly_amount_wide_on_every_side() {
     }
 
     // Small positive inset amounts are preserved verbatim without silent clamping.
-    let b = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 1);
-    let tiny = sculta_core::ops::inset_faces(&b, &FaceSelector::Top, 1e-4, 0.0, 2).unwrap();
+    let b = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 1);
+    let tiny = alchemesh_core::ops::inset_faces(&b, &FaceSelector::Top, 1e-4, 0.0, 2).unwrap();
     let max_x = tiny
         .faces
         .iter()
@@ -915,20 +915,20 @@ fn inset_border_is_exactly_amount_wide_on_every_side() {
 
 #[test]
 fn inset_that_cannot_fit_or_is_not_positive_is_an_error() {
-    use sculta_core::selector::FaceSelector;
-    let b = sculta_core::primitives::make_box(4.0, 1.0, 1.0, 1);
+    use alchemesh_core::selector::FaceSelector;
+    let b = alchemesh_core::primitives::make_box(4.0, 1.0, 1.0, 1);
     // 0.5 collapses the 1-wide face completely and must return an error.
-    let err = sculta_core::ops::inset_faces(&b, &FaceSelector::Top, 0.5, 0.0, 2).unwrap_err();
+    let err = alchemesh_core::ops::inset_faces(&b, &FaceSelector::Top, 0.5, 0.0, 2).unwrap_err();
     assert!(
         err.starts_with("inset:") && err.contains("does not fit") && err.contains("0.5"),
         "{err}"
     );
-    assert!(sculta_core::ops::inset_faces(&b, &FaceSelector::Top, 0.49, 0.0, 2).is_ok());
+    assert!(alchemesh_core::ops::inset_faces(&b, &FaceSelector::Top, 0.49, 0.0, 2).is_ok());
     for bad in [0.0, -0.1, f64::NAN, f64::INFINITY] {
-        let e = sculta_core::ops::inset_faces(&b, &FaceSelector::Top, bad, 0.0, 2).unwrap_err();
+        let e = alchemesh_core::ops::inset_faces(&b, &FaceSelector::Top, bad, 0.0, 2).unwrap_err();
         assert!(e.starts_with("inset: amount"), "{bad}: {e}");
     }
-    assert!(sculta_core::ops::inset_faces(&b, &FaceSelector::Top, 0.1, f64::NAN, 2).is_err());
+    assert!(alchemesh_core::ops::inset_faces(&b, &FaceSelector::Top, 0.1, f64::NAN, 2).is_err());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -937,7 +937,7 @@ fn inset_that_cannot_fit_or_is_not_positive_is_an_error() {
 
 #[test]
 fn text3d_names_unsupported_characters() {
-    use sculta_core::primitives::make_text_3d;
+    use alchemesh_core::primitives::make_text_3d;
     assert!(make_text_3d("Acao 12-3.4_5:6", 0.5, 0.1, 1).is_ok());
     let err = make_text_3d("A\u{e7}\u{e3}o \u{f1} \u{20ac}", 0.5, 0.1, 1).unwrap_err();
     assert!(err.starts_with("text3d: unsupported character"), "{err}");
@@ -953,7 +953,7 @@ fn text3d_names_unsupported_characters() {
 
 #[test]
 fn loft_rejects_duplicate_section_elevations() {
-    use sculta_core::primitives::make_loft;
+    use alchemesh_core::primitives::make_loft;
     let sq = || vec![(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
     let err = make_loft(&[(0.0, sq()), (1.0, sq()), (1.0, sq())], 24, 1).unwrap_err();
     assert!(
@@ -968,7 +968,7 @@ fn loft_rejects_duplicate_section_elevations() {
 
 #[test]
 fn revolve_rejects_negative_and_non_finite_radii() {
-    use sculta_core::primitives::make_revolve;
+    use alchemesh_core::primitives::make_revolve;
     let err = make_revolve(&[(0.0, 0.0), (1.0, 0.0), (-0.5, 1.0), (0.0, 1.0)], 32, 1).unwrap_err();
     assert!(
         err.starts_with("revolve:") && err.contains("negative radius") && err.contains("point 2"),
@@ -981,10 +981,10 @@ fn revolve_rejects_negative_and_non_finite_radii() {
 
 #[test]
 fn remesh_bisect_direct_watertight_across_offsets_and_hollow_shells() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::ops::shell_solid;
-    use sculta_core::primitives::{make_box, make_sphere};
-    use sculta_core::remesh::{bisect_mesh, remesh_voxel};
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::ops::shell_solid;
+    use alchemesh_core::primitives::{make_box, make_sphere};
+    use alchemesh_core::remesh::{bisect_mesh, remesh_voxel};
 
     let b = make_box(2.0, 2.0, 2.0, 1);
     let sp = make_sphere(1.25, 24, 16, 2);
@@ -1039,8 +1039,8 @@ fn remesh_bisect_direct_watertight_across_offsets_and_hollow_shells() {
 
 #[test]
 fn issue_188_blueprint_draws_outlines_of_smooth_surfaces() {
-    use sculta_core::primitives::{make_cylinder, make_sphere};
-    use sculta_core::render::render_blueprint_svg_string;
+    use alchemesh_core::primitives::{make_cylinder, make_sphere};
+    use alchemesh_core::render::render_blueprint_svg_string;
     let geometry_lines = |svg: &str| {
         let g = svg
             .split(r##"<g stroke="#0f172a""##)
@@ -1071,10 +1071,10 @@ fn loop_area(p: &[(f64, f64)]) -> f64 {
 }
 
 fn assert_plate(outer: &[(f64, f64)], holes: &[Vec<(f64, f64)>], label: &str) {
-    use sculta_core::curves::make_extrude_2d_with_holes;
+    use alchemesh_core::curves::make_extrude_2d_with_holes;
     let m = make_extrude_2d_with_holes(outer, holes, 0.0, 1.0, 1)
         .unwrap_or_else(|e| panic!("{label}: {e}"));
-    let inv = sculta_core::MeshInvariants::compute(&m);
+    let inv = alchemesh_core::MeshInvariants::compute(&m);
     assert!(
         inv.watertight && inv.non_manifold_edges == 0,
         "{label}: {inv:?}"
@@ -1191,8 +1191,8 @@ fn seeded_plates_with_many_holes_stay_watertight() {
 
 #[test]
 fn bisect_preserves_the_open_boundary_of_a_missing_face() {
-    use sculta_core::primitives::make_box;
-    use sculta_core::remesh::bisect_mesh;
+    use alchemesh_core::primitives::make_box;
+    use alchemesh_core::remesh::bisect_mesh;
 
     let mut solid = make_box(2.0, 2.0, 2.0, 1);
     solid.add_certificates(false, true);
@@ -1323,10 +1323,10 @@ fn mixed_material_glb() -> Vec<u8> {
 
 #[test]
 fn issue_187_glb_primitive_without_material_keeps_the_default() {
-    let m = sculta_core::import::import_mesh_bytes_with_opts(&mixed_material_glb(), "glb", None)
+    let m = alchemesh_core::import::import_mesh_bytes_with_opts(&mixed_material_glb(), "glb", None)
         .unwrap();
     assert_eq!(m.materials.len(), 2, "default slot + red");
-    assert_eq!(m.materials[0], sculta_core::Material::default());
+    assert_eq!(m.materials[0], alchemesh_core::Material::default());
     assert!(
         (m.materials[1].color[0] - 1.0).abs() < 1e-5 && m.materials[1].color[1] < 1e-5,
         "{:?}",
@@ -1337,19 +1337,19 @@ fn issue_187_glb_primitive_without_material_keeps_the_default() {
     assert_eq!((plain, red), (12, 12));
 
     // The per-part reader (scene import) keeps the default slot too.
-    let parts = sculta_core::import::read_glb_parts(&mixed_material_glb(), None).unwrap();
+    let parts = alchemesh_core::import::read_glb_parts(&mixed_material_glb(), None).unwrap();
     assert_eq!(parts.len(), 1);
     let p = &parts[0].1;
     assert_eq!(p.materials.len(), 2, "default slot + red");
-    assert_eq!(p.materials[0], sculta_core::Material::default());
+    assert_eq!(p.materials[0], alchemesh_core::Material::default());
     assert_eq!(p.faces.iter().filter(|f| f.mat_id == 0).count(), 12);
 }
 
 #[test]
 fn issue_282_shell_open_top_on_cone_is_byte_deterministic() {
-    use sculta_core::export::export_mesh_bytes;
-    use sculta_core::ops::shell_solid;
-    use sculta_core::primitives::{make_cone, make_loft};
+    use alchemesh_core::export::export_mesh_bytes;
+    use alchemesh_core::ops::shell_solid;
+    use alchemesh_core::primitives::{make_cone, make_loft};
 
     let cone = make_cone(0.6, 1.6, 2.4, 32, 1);
     let loft = make_loft(
@@ -1423,8 +1423,8 @@ fn test_issue_183_concave_quad_triangulation_and_glb() {
             assert_near(area, 5.0, "direct concave quad triangle area");
         }
 
-        let glb = sculta_core::export::write_glb_bytes(&prism, true).expect("write glb");
-        let imported = sculta_core::import::read_glb_bytes(&glb).expect("read glb");
+        let glb = alchemesh_core::export::write_glb_bytes(&prism, true).expect("write glb");
+        let imported = alchemesh_core::import::read_glb_bytes(&glb).expect("read glb");
         let mut top_areas = Vec::new();
         for fi in 0..imported.faces.len() {
             for [ia, ib, ic] in imported.triangulate_face(fi) {
@@ -1447,9 +1447,9 @@ fn test_issue_183_concave_quad_triangulation_and_glb() {
 
 #[test]
 fn test_issue_186_section_loops_scale_invariant() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::primitives::make_cylinder;
-    use sculta_core::spatial::section_z;
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::primitives::make_cylinder;
+    use alchemesh_core::spatial::section_z;
 
     let rod_m = make_cylinder(0.001, 0.02, 64, 1);
     let rod_mm = make_cylinder(1.0, 20.0, 64, 1);
@@ -1491,11 +1491,11 @@ fn test_issue_186_section_loops_scale_invariant() {
 
 #[test]
 fn issue_281_gear_shell_top_tear() {
-    let gear26 = sculta_core::primitives::make_gear(26, 0.81, 0.27, 20.0, 0.0, 1).unwrap();
+    let gear26 = alchemesh_core::primitives::make_gear(26, 0.81, 0.27, 20.0, 0.0, 1).unwrap();
     for t in [
         0.07, 0.08, 0.09, 0.10, 0.105, 0.11, 0.115, 0.12, 0.13, 0.14, 0.15,
     ] {
-        let shelled = sculta_core::ops::shell_solid(&gear26, t, true, 2).unwrap();
+        let shelled = alchemesh_core::ops::shell_solid(&gear26, t, true, 2).unwrap();
         let inv = MeshInvariants::compute(&shelled);
         assert!(
             inv.watertight
@@ -1515,9 +1515,9 @@ fn issue_281_gear_shell_top_tear() {
         );
     }
     for z in [12_usize, 20, 21, 30, 40] {
-        let g = sculta_core::primitives::make_gear(z, 0.81, 0.27, 20.0, 0.0, 1).unwrap();
+        let g = alchemesh_core::primitives::make_gear(z, 0.81, 0.27, 20.0, 0.0, 1).unwrap();
         for open in [true, false] {
-            let shelled = sculta_core::ops::shell_solid(&g, 0.11, open, 2).unwrap();
+            let shelled = alchemesh_core::ops::shell_solid(&g, 0.11, open, 2).unwrap();
             let inv = MeshInvariants::compute(&shelled);
             assert!(
                 inv.watertight
@@ -1542,7 +1542,7 @@ fn stl_over_face_budget_says_too_many_triangles() {
     let n: usize = 200_001;
     let mut bytes = vec![0u8; 84 + n * 50];
     bytes[80..84].copy_from_slice(&(n as u32).to_le_bytes());
-    let err = sculta_core::import::read_stl_bytes(&bytes).unwrap_err();
+    let err = alchemesh_core::import::read_stl_bytes(&bytes).unwrap_err();
     assert!(
         err.contains("max face budget") && err.contains("200001"),
         "{err}"
@@ -1551,9 +1551,9 @@ fn stl_over_face_budget_says_too_many_triangles() {
 
 #[test]
 fn issue_398_loft_preserves_profile_corners() {
-    use sculta_core::ops::bevel_edges;
-    use sculta_core::primitives::{make_extrude_2d, make_loft};
-    use sculta_core::selector::EdgeSelector;
+    use alchemesh_core::ops::bevel_edges;
+    use alchemesh_core::primitives::{make_extrude_2d, make_loft};
+    use alchemesh_core::selector::EdgeSelector;
 
     let tray = vec![
         (0.0, 0.0),
@@ -1619,7 +1619,7 @@ fn issue_398_loft_preserves_profile_corners() {
 
 #[test]
 fn obj_and_stl_weld_coincident_vertices_without_losing_small_triangles() {
-    use sculta_core::import::{read_obj_bytes, read_stl_bytes};
+    use alchemesh_core::import::{read_obj_bytes, read_stl_bytes};
 
     let obj = b"v 0 0 0\nv 0.000001 0 0\nv 0 1 0\nf 1 2 3\n";
     let stl = b"solid micro\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0.000001 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid micro\n";
@@ -1649,9 +1649,9 @@ fn obj_and_stl_weld_coincident_vertices_without_losing_small_triangles() {
 
 #[test]
 fn relief_band_keeps_both_cut_planes() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::import::read_obj_bytes;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::import::read_obj_bytes;
+    use alchemesh_core::primitives::make_box;
 
     // #455. One seam left open edges, the other produced a closed but displaced band.
     let tile = read_obj_bytes(include_bytes!("fixtures/relief-grid.obj")).unwrap();
@@ -1676,7 +1676,7 @@ fn relief_band_keeps_both_cut_planes() {
 
 #[test]
 fn glb_import_accepts_indexed_and_nonindexed_triangle_strips() {
-    use sculta_core::import::read_glb_bytes_with_opts;
+    use alchemesh_core::import::read_glb_bytes_with_opts;
     use serde_json::{json, Value};
 
     for indexed in [true, false] {
@@ -1751,9 +1751,9 @@ fn glb_import_accepts_indexed_and_nonindexed_triangle_strips() {
 
 #[test]
 fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
-    use sculta_core::export::{export_mesh_bytes, export_mesh_with_unit};
-    use sculta_core::primitives::make_box;
-    use sculta_core::Unit;
+    use alchemesh_core::export::{export_mesh_bytes, export_mesh_with_unit};
+    use alchemesh_core::primitives::make_box;
+    use alchemesh_core::Unit;
 
     let mesh = make_box(2.0, 2.0, 2.0, 1);
 
@@ -1806,7 +1806,7 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
         assert!(!bytes.is_empty(), "{ext}");
     }
 
-    let path = std::env::temp_dir().join(format!("sculta-474-mesh-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-474-mesh-{}.fbx", std::process::id()));
     let err = export_mesh_with_unit(&mesh, &path, Unit::Meter).unwrap_err();
     assert!(err.contains("Closest supported format is .glb"), "{err}");
     assert!(err.contains("Blender"), "{err}");
@@ -1814,7 +1814,7 @@ fn issue_474_unsupported_mesh_exports_name_the_supported_route() {
 
 #[test]
 fn issue_474_unsupported_scene_exports_name_the_supported_route() {
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::primitives::make_box;
 
     let mut scene = Scene::new();
     scene.set_part("cube", make_box(2.0, 2.0, 2.0, 1)).unwrap();
@@ -1837,7 +1837,7 @@ fn issue_474_unsupported_scene_exports_name_the_supported_route() {
         assert!(err.contains("Blender"), "{ext}: {err}");
     }
 
-    let path = std::env::temp_dir().join(format!("sculta-474-scene-{}.fbx", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-474-scene-{}.fbx", std::process::id()));
     let err = scene.export_scene_path(&path).unwrap_err().to_string();
     assert!(err.contains("supported: .glb, .gltf, .blend"), "{err}");
     assert!(err.contains("Closest supported format is .glb"), "{err}");
@@ -1857,10 +1857,10 @@ fn issue_474_unsupported_scene_exports_name_the_supported_route() {
 
 #[test]
 fn issue_795_scale_invariant_selectors_and_uppercase_coord_axes() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::math::Vec3;
-    use sculta_core::primitives::make_box;
-    use sculta_core::selector::{EdgeSelector, FaceSelector};
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::math::Vec3;
+    use alchemesh_core::primitives::make_box;
+    use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 
     // 1. Sub-mm box in metres: max_z must select only the top face (1 quad), same as mm.
     let box_m = make_box(0.01, 0.01, 0.001, 1);
@@ -1912,9 +1912,9 @@ fn issue_795_scale_invariant_selectors_and_uppercase_coord_axes() {
 
 #[test]
 fn issue_825_importers_share_single_imported_tag_allocation() {
-    use sculta_core::export::export_mesh_bytes;
-    use sculta_core::import::{import_mesh_bytes, read_stl_bytes};
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::export::export_mesh_bytes;
+    use alchemesh_core::import::{import_mesh_bytes, read_stl_bytes};
+    use alchemesh_core::primitives::make_box;
 
     let cube = make_box(2.0, 2.0, 2.0, 1);
     for ext in ["obj", "stl", "glb", "gltf", "3mf", "ply", "off", "dae", "amf", "x3d", "wrl", "usda"] {
@@ -1947,8 +1947,8 @@ fn issue_825_importers_share_single_imported_tag_allocation() {
 
 #[test]
 fn issue_819_strict_rejects_inverted_outer_shell_but_allows_cavities() {
-    use sculta_core::boolean::{boolean_op, has_inverted_outer_shell, BoolOp};
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::boolean::{boolean_op, has_inverted_outer_shell, BoolOp};
+    use alchemesh_core::primitives::make_box;
 
     // 1. Two disjoint boxes where the second outer shell is inverted (net volume stays > 0).
     let mut big = make_box(4.0, 4.0, 4.0, 1);
@@ -1987,11 +1987,11 @@ fn issue_819_strict_rejects_inverted_outer_shell_but_allows_cavities() {
 
 #[test]
 fn issue_799_inset_merges_coplanar_regions_on_boolean_and_bisected_faces() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::ops::inset_faces;
-    use sculta_core::primitives::{make_box, make_cylinder};
-    use sculta_core::remesh::bisect_mesh;
-    use sculta_core::selector::FaceSelector;
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::ops::inset_faces;
+    use alchemesh_core::primitives::{make_box, make_cylinder};
+    use alchemesh_core::remesh::bisect_mesh;
+    use alchemesh_core::selector::FaceSelector;
 
     // 1. Box with through-hole: top face is boolean-triangulated into 36 triangles around the bore.
     let base = boolean_op(
@@ -2079,7 +2079,7 @@ fn issue_799_inset_merges_coplanar_regions_on_boolean_and_bisected_faces() {
 
 #[test]
 fn issue_775_extrude2d_rejects_holes_outside_touching_or_overlapping() {
-    use sculta_core::curves::make_extrude_2d_with_holes;
+    use alchemesh_core::curves::make_extrude_2d_with_holes;
     let outer = [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)];
     let sq = |x0: f64, y0: f64, x1: f64, y1: f64| vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
     for (holes, needle) in [
@@ -2116,7 +2116,7 @@ fn issue_775_extrude2d_rejects_holes_outside_touching_or_overlapping() {
 
 #[test]
 fn issue_818_invariants_tri_fast_path_matches_general_path() {
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::primitives::make_box;
 
     // Adding a disjoint valid quad cube forces the general path while shifting counts by exact constants.
     let assert_matches_general = |tri_mesh: &PolyMesh, label: &str| {
@@ -2205,10 +2205,10 @@ fn issue_829_pinched_vertex_skips_bad_edge_diagnosis_with_identical_message() {
 
 #[test]
 fn issue_828_817_823_self_intersection_predicates_and_bvh_self_walk_agree() {
-    use sculta_core::boolean::{
+    use alchemesh_core::boolean::{
         check_self_intersections_with_witness, face_pairs_self_intersect, SELF_INTERSECTION_BUDGET,
     };
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::primitives::make_box;
 
     // Quad box + triangulated box: clean in both full check and all-pairs check.
     let qbox = make_box(2.0, 2.0, 2.0, 1);
@@ -2250,7 +2250,7 @@ fn issue_828_817_823_self_intersection_predicates_and_bvh_self_walk_agree() {
     assert!(!face_pairs_self_intersect(&crossing, &[(0, 0), (999, 0), (0, 999)]));
 
     // Subdivided clean mesh (~6k tris) clears cleanly through the zero-Tri-copy BVH self-walk.
-    let dense = sculta_core::ops::subsurf_catmull_clark(&qbox, 4, 2);
+    let dense = alchemesh_core::ops::subsurf_catmull_clark(&qbox, 4, 2);
     let (ov, wit) = check_self_intersections_with_witness(&dense, SELF_INTERSECTION_BUDGET);
     assert_eq!(ov, OverlapCheck::Clear);
     assert!(wit.is_none());
@@ -2258,9 +2258,9 @@ fn issue_828_817_823_self_intersection_predicates_and_bvh_self_walk_agree() {
 
 #[test]
 fn issue_826_827_stl_binary_and_ascii_fast_paths_preserve_weld_and_errors() {
-    use sculta_core::export::write_stl_binary_bytes;
-    use sculta_core::import::read_stl_bytes;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::export::write_stl_binary_bytes;
+    use alchemesh_core::import::read_stl_bytes;
+    use alchemesh_core::primitives::make_box;
 
     // 1. Binary STL roundtrip preserves exact vertex count and watertightness.
     let cube = make_box(2.0, 2.0, 2.0, 1);
@@ -2313,11 +2313,11 @@ fn issue_826_827_stl_binary_and_ascii_fast_paths_preserve_weld_and_errors() {
 
 #[test]
 fn issue_820_indexed_triangles_export_and_glb_roundtrip() {
-    use sculta_core::export::{
+    use alchemesh_core::export::{
         export_indexed_triangles, write_glb_bytes, write_indexed_triangles_bytes,
     };
-    use sculta_core::import::read_glb_bytes;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::import::read_glb_bytes;
+    use alchemesh_core::primitives::make_box;
 
     let mut cube = make_box(2.0, 2.0, 2.0, 1);
     cube.translate(Vec3::new(1.0e7, 0.0, 0.0));
@@ -2351,12 +2351,12 @@ fn issue_767_gear_shell_survives_tooth_neck_pinch_band() {
         (8, 0.1, 0.5, [0.089, 0.091, 0.093, 0.095, 0.097]),
         (12, 0.1, 0.5, [0.095, 0.097, 0.099, 0.101, 0.103]),
     ] {
-        let g = sculta_core::primitives::make_gear(z, m, h, 20.0, 0.0, 1).unwrap();
+        let g = alchemesh_core::primitives::make_gear(z, m, h, 20.0, 0.0, 1).unwrap();
         let g_vol = MeshInvariants::compute(&g).volume;
         let mut prev_vol = 0.0;
         for t in band {
             for open in [true, false] {
-                let shelled = sculta_core::ops::shell_solid(&g, t, open, 2)
+                let shelled = alchemesh_core::ops::shell_solid(&g, t, open, 2)
                     .unwrap_or_else(|e| panic!("gear({z}, m={m})|shell({t}, open={open}): {e}"));
                 let inv = MeshInvariants::compute(&shelled);
                 assert!(
@@ -2378,9 +2378,9 @@ fn issue_767_gear_shell_survives_tooth_neck_pinch_band() {
 
 #[test]
 fn issue_763_many_vertex_360pt_knob_boolean_exact_without_shift() {
-    use sculta_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp};
-    use sculta_core::curves::make_extrude_2d_with_holes;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp};
+    use alchemesh_core::curves::make_extrude_2d_with_holes;
+    use alchemesh_core::primitives::make_box;
 
     let mut plate = make_box(30.0, 30.0, 3.0, 1);
     plate.translate(Vec3::new(0.0, 0.0, 1.5));
@@ -2425,10 +2425,10 @@ fn issue_763_many_vertex_360pt_knob_boolean_exact_without_shift() {
 
 #[test]
 fn issue_788_symmetric_bevel_miter_creases_and_2x_ssaa() {
-    use sculta_core::ops::bevel_edges;
-    use sculta_core::primitives::make_box;
-    use sculta_core::render::{render_view_png_with_options, PreviewOptions};
-    use sculta_core::selector::EdgeSelector;
+    use alchemesh_core::ops::bevel_edges;
+    use alchemesh_core::primitives::make_box;
+    use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+    use alchemesh_core::selector::EdgeSelector;
 
     let b = make_box(200.0, 140.0, 200.0, 1);
     let b1 = bevel_edges(&b, &EdgeSelector::Vertical, 24.0, 1, 2).expect("vertical bevel");
@@ -2482,8 +2482,8 @@ fn issue_788_symmetric_bevel_miter_creases_and_2x_ssaa() {
 
 #[test]
 fn issue_146_svg_blueprint_hlr_and_adaptive_vol() {
-    use sculta_core::primitives::make_box;
-    use sculta_core::render::render_blueprint_svg_string;
+    use alchemesh_core::primitives::make_box;
+    use alchemesh_core::render::render_blueprint_svg_string;
 
     // 1. Isometric panel removes the 3 hidden back edges of a box (9 visible edges, not 12).
     let cube = make_box(2.0, 2.0, 2.0, 1);
@@ -2513,7 +2513,7 @@ fn issue_146_svg_blueprint_hlr_and_adaptive_vol() {
 
 #[test]
 fn issue_845_obj_import_handles_cr_only_records() {
-    use sculta_core::import::{read_obj_bytes, read_obj_bytes_with_opts, read_obj_parts};
+    use alchemesh_core::import::{read_obj_bytes, read_obj_bytes_with_opts, read_obj_parts};
 
     for eol in ["\r", "\n", "\r\n"] {
         let obj = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "f 1 2 3"].join(eol);
@@ -2534,9 +2534,9 @@ fn issue_845_obj_import_handles_cr_only_records() {
 
 #[test]
 fn issue_838_839_bevel_all_skips_flat_diagonals_and_rim_warns_skipped_holes() {
-    use sculta_core::curves::make_extrude_2d_with_holes;
-    use sculta_core::ops::bevel_edges_with_warning;
-    use sculta_core::selector::EdgeSelector;
+    use alchemesh_core::curves::make_extrude_2d_with_holes;
+    use alchemesh_core::ops::bevel_edges_with_warning;
+    use alchemesh_core::selector::EdgeSelector;
 
     let outer = vec![(0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)];
     let hole = vec![(1.0, 1.0), (1.0, 2.0), (3.0, 2.0), (3.0, 1.0)];
@@ -2581,8 +2581,8 @@ fn issue_838_839_bevel_all_skips_flat_diagonals_and_rim_warns_skipped_holes() {
 
 #[test]
 fn issue_853_planar_triangle_joins_plans_corners_angle_uv_and_mat() {
-    use sculta_core::math::Vec3;
-    use sculta_core::mesh::PolyMesh;
+    use alchemesh_core::math::Vec3;
+    use alchemesh_core::mesh::PolyMesh;
 
     let make_pair = |z3: f64| {
         let mut m = PolyMesh::new();
@@ -2638,9 +2638,9 @@ fn issue_853_planar_triangle_joins_plans_corners_angle_uv_and_mat() {
 
 #[test]
 fn issue_850_facets_mitred_roof_winding_check_and_tags() {
-    use sculta_core::invariants::MeshInvariants;
-    use sculta_core::math::Vec3;
-    use sculta_core::primitives::make_facets;
+    use alchemesh_core::invariants::MeshInvariants;
+    use alchemesh_core::math::Vec3;
+    use alchemesh_core::primitives::make_facets;
 
     let pts = vec![
         Vec3::new(0.0, 0.0, 0.0),
@@ -2697,12 +2697,12 @@ fn issue_850_facets_mitred_roof_winding_check_and_tags() {
 
 #[test]
 fn issue_852_grid_on_faces_clips_leaning_tapered_and_holed_faces() {
-    use sculta_core::curves::make_extrude_2d_with_holes;
-    use sculta_core::invariants::MeshInvariants;
-    use sculta_core::math::Vec3;
-    use sculta_core::ops::{grid_on_faces, FaceGridOptions};
-    use sculta_core::primitives::make_facets;
-    use sculta_core::selector::FaceSelector;
+    use alchemesh_core::curves::make_extrude_2d_with_holes;
+    use alchemesh_core::invariants::MeshInvariants;
+    use alchemesh_core::math::Vec3;
+    use alchemesh_core::ops::{grid_on_faces, FaceGridOptions};
+    use alchemesh_core::primitives::make_facets;
+    use alchemesh_core::selector::FaceSelector;
 
     // Leaning, tapering trapezoidal facade built from explicit corners.
     let pts = vec![

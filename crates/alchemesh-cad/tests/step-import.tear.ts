@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta } from "../../../lib/index.mjs";
+import { loadAlchemesh } from "../../../lib/index.mjs";
 
 type Action = { op: "box" | "offset" | "allow-partial" };
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const importer = host<string, Action, boolean>({
-  open: () => mkdtempSync(join(tmpdir(), "sculta-step-")),
+  open: () => mkdtempSync(join(tmpdir(), "alchemesh-step-")),
   async act(dir, { op }) {
-    const s = (await loadSculta()).createSession();
+    const s = (await loadAlchemesh()).createSession();
     const input = join(dir, "box.step");
     const output = join(dir, "box.glb");
     try {
@@ -28,7 +28,7 @@ const importer = host<string, Action, boolean>({
     }
     const args = ["import-step", input, "--out", output, "--json"];
     if (op === "allow-partial") args.push("--no-strict");
-    const r = spawnSync("cargo", ["run", "--locked", "-q", "-p", "sculta-cad", "--", ...args],
+    const r = spawnSync("cargo", ["run", "--locked", "-q", "-p", "alchemesh-cad", "--", ...args],
       { cwd: root, encoding: "utf8" });
     if (r.error) throw r.error;
     if (op === "box") return r.status === 0 && existsSync(output);

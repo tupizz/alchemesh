@@ -2,9 +2,9 @@
 //! axis and filled solid with no diagnostic. It now warns and says how to get the ring. Ending the
 //! profile on its first point revolves it as a ring.
 
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn eval(script: &str) -> (Scene, Vec<String>) {
     let mut s = Scene::new();
@@ -91,7 +91,7 @@ fn scene_warns_for_translated_profile_after_removing_duplicates() {
     let z = 10_000_000.0;
     let profile = [(5., z), (5., z), (10., z), (10., z + 5.), (5., z + 5.)];
     let inv = s
-        .add_revolve("ring", &profile, 32, sculta_core::math::Vec3::ZERO)
+        .add_revolve("ring", &profile, 32, alchemesh_core::math::Vec3::ZERO)
         .unwrap();
     assert_eq!(inv.genus, 0);
     let warnings = s.take_warnings();

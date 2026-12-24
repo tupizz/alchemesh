@@ -1,12 +1,12 @@
-use sculta_core::boolean::BoolOp;
-use sculta_core::export::export_mesh_bytes_with_unit;
-use sculta_core::features::extract_features;
-use sculta_core::import::import_mesh_bytes;
-use sculta_core::math::Vec3;
-use sculta_core::ops::bevel_edges;
-use sculta_core::primitives::{make_box, make_cylinder, make_extrude_2d, make_pipe, make_sphere, make_torus};
-use sculta_core::selector::EdgeSelector;
-use sculta_core::{Scene, Unit};
+use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::export::export_mesh_bytes_with_unit;
+use alchemesh_core::features::extract_features;
+use alchemesh_core::import::import_mesh_bytes;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::ops::bevel_edges;
+use alchemesh_core::primitives::{make_box, make_cylinder, make_extrude_2d, make_pipe, make_sphere, make_torus};
+use alchemesh_core::selector::EdgeSelector;
+use alchemesh_core::{Scene, Unit};
 
 #[test]
 fn concave_extrusion_detects_only_actual_symmetry() {
@@ -90,7 +90,7 @@ fn flange_with_five_holes_survives_stl_and_glb_roundtrip() {
     assert_eq!(n2, "flange");
     assert!(std::ptr::eq(p1, p2), "expected cached MeshFeatures pointer");
 
-    let verify_flange = |label: &str, f: &sculta_core::MeshFeatures| {
+    let verify_flange = |label: &str, f: &alchemesh_core::MeshFeatures| {
         assert_eq!(f.planes.len(), 6, "{label}: expected 6 planes, got {:?}", f.planes);
         let bores: Vec<_> = f.cylinders.iter().filter(|c| c.kind == "bore").collect();
         assert_eq!(bores.len(), 5, "{label}: expected 5 bores, got {:?}", f.cylinders);

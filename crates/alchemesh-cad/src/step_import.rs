@@ -1,6 +1,6 @@
 //! Pure-Rust ISO 10303-21 STEP AP203/AP214/AP242 parser, inspector, and analytic importer.
 //!
-//! Reads STEP Part 21 files (including Sculta's own analytic B-Rep exports and external CAD
+//! Reads STEP Part 21 files (including Alchemesh's own analytic B-Rep exports and external CAD
 //! exports) to extract:
 //! - Model length unit (`SI_UNIT` / `CONVERSION_BASED_UNIT`)
 //! - `PRODUCT` & `NEXT_ASSEMBLY_USAGE_OCCURRENCE` assembly hierarchy
@@ -8,15 +8,15 @@
 //! - Analytic surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`,
 //!   `TOROIDAL_SURFACE`, `B_SPLINE_SURFACE_WITH_KNOTS`) and boundary curves (`LINE`, `CIRCLE`,
 //!   `ELLIPSE`, `B_SPLINE_CURVE_WITH_KNOTS`)
-//! - Reconstructed [`sculta_core::Scene`] with named parts, AP214 materials, and [`AnalyticSurface`]
+//! - Reconstructed [`alchemesh_core::Scene`] with named parts, AP214 materials, and [`AnalyticSurface`]
 //!   provenance preserved on tessellated faces.
 
 use crate::nurbs::{eval_bspline_curve_step, NurbsSurface, NurbsTessOptions};
 use crate::{CadError, Result};
-use sculta_core::analytic::{AnalyticSurface, SurfaceRef};
-use sculta_core::math::Vec3;
-use sculta_core::mesh::Material;
-use sculta_core::{PolyMesh, Scene, Unit};
+use alchemesh_core::analytic::{AnalyticSurface, SurfaceRef};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::Material;
+use alchemesh_core::{PolyMesh, Scene, Unit};
 use serde::Serialize;
 use smallvec::SmallVec;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -93,7 +93,7 @@ pub struct StepDocumentSummary {
     pub total_curves: BTreeMap<String, usize>,
 }
 
-/// Result of [`import_step_bytes`]: a ready-to-use Sculta [`Scene`] plus STEP metadata.
+/// Result of [`import_step_bytes`]: a ready-to-use Alchemesh [`Scene`] plus STEP metadata.
 #[derive(Debug, Clone)]
 pub struct StepImportedScene {
     pub summary: StepDocumentSummary,
@@ -166,7 +166,7 @@ pub fn inspect_step_bytes(bytes: &[u8]) -> Result<StepDocumentSummary> {
     Ok(doc.summarize())
 }
 
-/// Import an ISO 10303-21 STEP file into a [`sculta_core::Scene`] with named parts, AP214 colors,
+/// Import an ISO 10303-21 STEP file into an [`alchemesh_core::Scene`] with named parts, AP214 colors,
 /// declared model units, and preserved [`AnalyticSurface`] tags.
 pub fn import_step_bytes(bytes: &[u8]) -> Result<StepImportedScene> {
     if bytes.len() > MAX_STEP_BYTES {

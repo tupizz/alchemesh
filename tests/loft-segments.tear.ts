@@ -1,10 +1,10 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "segs" | "segments"; count: number };
 const rings = "[(0,[(0,0),(4,0),(4,4),(0,4)]),(5,[(0,0),(4,0),(2,4)])]";
-const loft = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const loft = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, count }) {
     s.eval(`p = loft(${rings}, segs=8)`, { strict: true });
     const control = Buffer.from(s.exportBytes("glb"));

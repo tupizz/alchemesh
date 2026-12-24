@@ -15,7 +15,7 @@ pub(crate) fn discarded_expr_error(
 
 /// Record consumed and overlapping refined operands against the newly committed destination part.
 pub(crate) fn mark_provenance(
-    scene: &mut sculta_core::Scene,
+    scene: &mut alchemesh_core::Scene,
     dst: &str,
     consumed: Vec<String>,
     refined: Vec<String>,

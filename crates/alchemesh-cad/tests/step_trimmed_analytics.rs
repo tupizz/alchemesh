@@ -1,5 +1,5 @@
-use sculta_cad::step_import::import_step_bytes;
-use sculta_core::invariants::MeshInvariants;
+use alchemesh_cad::step_import::import_step_bytes;
+use alchemesh_core::invariants::MeshInvariants;
 
 /// #855: exact `sphere_cap.step` from the issue (sphere R=5 cut at z=2) must import as a
 /// watertight spherical cap (z in 2..5, volume ~113.097 mm^3), NOT a full untrimmed sphere.

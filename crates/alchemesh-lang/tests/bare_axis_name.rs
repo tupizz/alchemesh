@@ -1,6 +1,6 @@
 //! Bare axis selectors have a specific diagnostic in numeric contexts.
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn pipe_err(src: &str) -> String {
     let mut s = Scene::new();

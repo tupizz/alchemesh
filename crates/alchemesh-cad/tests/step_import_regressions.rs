@@ -1,7 +1,7 @@
-use sculta_cad::step_import::{import_step_bytes, inspect_step_bytes};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::scene::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_cad::step_import::{import_step_bytes, inspect_step_bytes};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::scene::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 use std::time::Instant;
 
 #[test]
@@ -50,7 +50,7 @@ fn issue_867_trimmed_bspline_import_is_deterministic() {
     let step = r#"ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('Domed BSpline'),'2;1');
-FILE_NAME('dome.step','2026-12-23T00:00:00',('Author'),(''),'sculta','sculta','');
+FILE_NAME('dome.step','2026-12-23T00:00:00',('Author'),(''),'alchemesh','alchemesh','');
 FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
 ENDSEC;
 DATA;
@@ -702,7 +702,7 @@ part = _base | add(_front)
 /// before parsing/tessellation.
 #[test]
 fn test_issue_911_step_dedup_and_budgets() {
-    use sculta_cad::step_import::MAX_STEP_BYTES;
+    use alchemesh_cad::step_import::MAX_STEP_BYTES;
 
     // 1. 50,000 repeated references to one triangular ADVANCED_FACE in CLOSED_SHELL must
     //    produce 1 triangle (not 50,000) and finish in milliseconds.

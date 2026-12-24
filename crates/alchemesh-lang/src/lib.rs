@@ -1,8 +1,8 @@
-//! sculta-lang: Parsers and transactional evaluators for Sculta's modeling languages.
+//! alchemesh-lang: Parsers and transactional evaluators for Alchemesh's modeling languages.
 //!
-//! - `pipeline` (`Sculta-Pipe`, default): Declarative pipe notation
+//! - `pipeline` (`Alchemesh-Pipe`, default): Declarative pipe notation
 //!   (`name = prim(...) | op(...)`) with named keyword arguments and semantic selectors.
-//! - `compact` (`Sculta-DSL`): Positional line-oriented notation
+//! - `compact` (`Alchemesh-DSL`): Positional line-oriented notation
 //!   (`new f box 4 2 .4` / `sub f cyl .5 1 @ ...`).
 
 mod bare_expr;
@@ -11,7 +11,7 @@ mod pipe_expr;
 pub mod pipeline;
 mod repair;
 
-use sculta_core::{Observation, Scene, SceneError};
+use alchemesh_core::{Observation, Scene, SceneError};
 use std::fmt;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -78,8 +78,8 @@ pub enum Dialect {
 impl Dialect {
     pub fn parse_name(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
-            "pipe" | "sculta-pipe" | "a" | "default" => Ok(Self::Pipe),
-            "compact" | "dsl" | "sculta-dsl" | "b" => Ok(Self::Compact),
+            "pipe" | "alchemesh-pipe" | "a" | "default" => Ok(Self::Pipe),
+            "compact" | "dsl" | "alchemesh-dsl" | "b" => Ok(Self::Compact),
             _ => Err(format!("unknown dialect '{s}' (use 'pipe' or 'compact')")),
         }
     }
@@ -106,20 +106,20 @@ pub fn eval_script_with_unit(
     scene: &mut Scene,
     dialect: Dialect,
     src: &str,
-    unit: Option<sculta_core::Unit>,
+    unit: Option<alchemesh_core::Unit>,
 ) -> Result<Observation, String> {
     eval_script_with_unit_typed(scene, dialect, src, unit).map_err(|e| e.to_string())
 }
 
 /// Typed variant of [`eval_script_with_unit`] using `Scene::with_transaction`.
 ///
-/// When a Sculta-Pipe script fails, the error gains a verified `; fix: <corrected line>`
+/// When an Alchemesh-Pipe script fails, the error gains a verified `; fix: <corrected line>`
 /// (see `repair`). Scripts that evaluate today are unaffected: repair runs only on failure.
 pub fn eval_script_with_unit_typed(
     scene: &mut Scene,
     dialect: Dialect,
     src: &str,
-    unit: Option<sculta_core::Unit>,
+    unit: Option<alchemesh_core::Unit>,
 ) -> Result<Observation, LangError> {
     // Ignore a single UTF-8 BOM at the start of either dialect.
     let src = src.strip_prefix('\u{feff}').unwrap_or(src);
@@ -156,7 +156,7 @@ fn eval_script_core(
     scene: &mut Scene,
     dialect: Dialect,
     src: &str,
-    unit: Option<sculta_core::Unit>,
+    unit: Option<alchemesh_core::Unit>,
 ) -> Result<Observation, LangError> {
     #[cfg(not(target_arch = "wasm32"))]
     let t0 = Instant::now();
@@ -170,7 +170,7 @@ fn eval_script_core(
         sc.take_notes();
         sc.take_warnings();
         sc.subsurf_seam_warnings.clear();
-        let (_, events) = sculta_core::boolean::with_tool_nudge_report(|| match dialect {
+        let (_, events) = alchemesh_core::boolean::with_tool_nudge_report(|| match dialect {
             Dialect::Pipe => pipeline::eval_pipe_inner(sc, src),
             Dialect::Compact => compact::eval_compact_inner(sc, src).map_err(|e| {
                 if is_invariant_violation_err(&e) {
@@ -205,11 +205,11 @@ pub fn is_invariant_violation_err(err: &str) -> bool {
 }
 
 /// Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp / XGrammar / vLLM).
-pub const SPEC_PIPE_GBNF: &str = include_str!("../../../grammar/sculta_pipe.gbnf");
+pub const SPEC_PIPE_GBNF: &str = include_str!("../../../grammar/alchemesh_pipe.gbnf");
 
-/// Concise reference for Sculta-Pipe (~485 o200k tokens).
+/// Concise reference for Alchemesh-Pipe (~485 o200k tokens).
 /// Keeps core MCP tool schemas strictly under 800 tokens; advanced topics load on demand via `spec_topic`.
-pub const SPEC_PIPE: &str = r#"Sculta-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
+pub const SPEC_PIPE: &str = r#"Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
 name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in range(n)], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
 Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
 box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) torus(R,r,segs=32,rings=) pipe(ro,ri,h)
@@ -271,7 +271,7 @@ pub fn op_usage_hint(name: &str) -> Option<&'static str> {
 pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
     match topic.trim().to_lowercase().as_str() {
         "deform" => Ok(
-            "Sculta-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
+            "Alchemesh-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
              - `solidify(t, offset=-1.0, open_top=false)` — true vertex-normal offset shell (safe on concave/curved shapes)\n\
              - `deform(\"bend\"|\"twist\"|\"taper\", axis=x|y|z, angle=45, factor=0.5, subdivs=0)` — auto-subdivides & deforms\n\
              - `deform(\"curve\", path=[(x,y,z),...], axis=x|y|z)` — parallel-transport curve warp (accepts `bezier()`/`nurbs()`)\n\
@@ -280,7 +280,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `smooth_add(other, r, voxel_size=0)` (`sadd`), `smooth_cut(other, r, voxel_size=0)` (`scut`), `smooth_intersect(other, r, voxel_size=0)` (`sintersect`) — C¹ polynomial SDF smooth-filleted booleans (guaranteed WT=ok NM=0 B=0; preserves materials)"
         ),
         "curves" => Ok(
-            "Sculta-Pipe // 2D Sketching, 2D Booleans & Curves:\n\
+            "Alchemesh-Pipe // 2D Sketching, 2D Booleans & Curves:\n\
              - 2D primitives (return CCW loop): `rect2d(w, h, at=(0,0), r=0, segs=8)`, `circle2d(r, at=(0,0), segs=32)`, `ellipse2d(rx, ry, at=(0,0), segs=32)`, `slot2d(length, width, at=(0,0), segs=16)`, `regpoly2d(n, r, at=(0,0), rot=0)`\n\
              - 2D ops (pipeable or functional): `fillet2d(r, segs=6)`, `chamfer2d(d)`, `offset2d(d, join=\"miter\"|\"round\", segs=6)`, `union2d(b)`, `cut2d(b)`, `intersect2d(b)` — e.g. `rect2d(60, 40) | fillet2d(6) | cut2d(slot2d(20, 8)) | extrude2d(0, 5)`\n\
              - `bezier([(x,y,z),...], segs=24)` -> returns 3D path list for `tube()`, `sweep()`, `deform(\"curve\")`\n\
@@ -289,7 +289,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `sweep(profile2d, path3d, scale_end=1.0, scales=, cap=\"flat\"|\"round\"|\"round_tip\", twist=0.0, closed=false, up=)` -> tapered/twisted 3D rail sweep (`scale_end=0` or PCHIP `scales=[...]` forms watertight apex; `up=(0,0,1)` keeps upright)"
         ),
         "uv" | "normals" => Ok(
-            "Sculta-Pipe // Smooth Normals, Tangents & LSCM UVs:\n\
+            "Alchemesh-Pipe // Smooth Normals, Tangents & LSCM UVs:\n\
              - `smooth(angle=35, weighted=true)` / `flat()` — auto-smooth & area/angle-weighted normals in GLB\n\
              - Bare `smooth(50)` or bare `flat()` (no part) changes the default for every part that never calls `smooth()`/`flat()`\n\
              - `unwrap(angle=45, margin=0.01)` — pure-Rust LSCM conformal UV unwrap + MaxRects atlas pack into [0,1]^2 (auto-emits MikkTSpace glTF `TANGENT`)\n\
@@ -298,7 +298,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `decimate(ratio=0.5, faces=)` — Link-Condition QEM LOD reduction keeping WT=ok NM=0"
         ),
         "remesh" => Ok(
-            "Sculta-Pipe // Remesh, Repair, Bisect & Import:\n\
+            "Alchemesh-Pipe // Remesh, Repair, Bisect & Import:\n\
              - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — topology-preserving mesh healing (welds vertices, removes degenerate/duplicate faces, splits boundary T-junctions, prunes non-manifold fins, fixes winding, caps holes while keeping original sharp CAD edges)\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — plane cut with a planar cap unless an existing opening survives\n\
@@ -306,7 +306,7 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - `features(part)` — compile & cache compact CAD facts (planes, bores/bosses, symmetry, wall thickness)"
         ),
         "scene" => Ok(
-            "Sculta-Pipe // Multi-Object Scene Graph, Contracts & Instancing:\n\
+            "Alchemesh-Pipe // Multi-Object Scene Graph, Contracts & Instancing:\n\
              - `assert <expr> [, \"msg\"]` — declarative spatial & kinematic contract (supports `== != < <= > >=`; fails with invariant violation + rollback): `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x/y/z(part)`.\n\
              - `part = expr | group(\"pavilion/drum\")` or `group(\"pavilion/drum\", [\"a\", \"b\"])` — build nested glTF parents. Both forms accept pivot=\"origin\" (default), \"base\", \"center\" or (x,y,z) in world units. Bounds include all descendants.\n\
              - `inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=..., group=\"pavilion/grille\", name=\"bar\")` — spawn lightweight instances sharing 1 `Arc<PolyMesh>` prototype (O(1) RAM, 1-line observe summary, shared glTF mesh).\n\
@@ -314,12 +314,12 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              - For three instances, use `scale=[(sx,sy,sz)]` for a shared scale or `scale=[(s,s,s), ...]` for individual sizes. A flat triple of unequal numbers is ambiguous.\n\
              - Automatic O(V) GLB deduplication also collapses identical/translated/rotated/scaled parts into 1 shared glTF mesh automatically.\n\
              - Engine-ready GLB nodes: bare `pivot(\"base\"|\"center\"|\"origin\")` sets every part's origin (geometry is stored relative to it; world placement unchanged); per part `| pivot(\"base\")` or a hinge point `| pivot((x,y,z))` (set last). A scene that uses part pivots keeps one mesh per part (no deduplication).\n\
-             - Pass `scene: true` to MCP `export` (or `--scene` in `sculta eval` / `sculta render` / `sculta draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n\
+             - Pass `scene: true` to MCP `export` (or `--scene` in `alchemesh eval` / `alchemesh render` / `alchemesh draw`) to export ALL named parts & instances together (`.glb`/`.blend` hierarchy, `.obj` `o <name>` groups, multi-`<object>` `.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg` previews). Without `--scene`, only the last-modified part exports.\n\
              - `part | intent(\"seated\"|\"reveal\"|\"display\"|\"sheet\")` — declare intentional assembly contacts/reveals/thin backdrops so `lint` logs matching findings as `Info` while keeping `clean: true`.\n\
              - Prefix temporary/helper meshes with `_` (e.g. `_bar = ...`) so they stay local and do not appear in `scene.parts` or `scene: true` exports; remove an existing named part or instance set with `del(\"name\")`."
         ),
         "stdlib" | "lib" | "library" | "hardware" | "macros" | "idioms" => Ok(
-            "Sculta-Pipe // Lazy Industrial-Design Standard Library (copy-paste `def` macros; all strict-watertight):\n\
+            "Alchemesh-Pipe // Lazy Industrial-Design Standard Library (copy-paste `def` macros; all strict-watertight):\n\
              # 1. Counterbored fastener cutter (extends +/-eps to avoid coplanar caps):\n\
              def cbore_hole(r_thru, r_head, depth_head, h_total, eps=0.5) = cyl(r_thru, h_total + 2*eps, z0=-eps) | add(cyl(r_head, depth_head + 2*eps, z0=h_total - depth_head))\n\
              # 2. Heat-set threaded insert boss (e.g. M3: r_od=4.0, r_insert=2.0, h=8, depth_insert=5.5):\n\
@@ -338,8 +338,8 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
              def oring_groove(r_id, width, depth, z0=0) = pipe(r_id + width, r_id, depth, z0=z0)"
         ),
         "limits" => Ok(
-            "Sculta-Pipe // Script, Geometry & Import Limits:\n\
-             - Statements per eval: 4,096 default (1,024 in sculta-server); split across eval calls or use comprehensions/at=[]/inst()\n\
+            "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
+             - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
              - Faces per part / prototype: 200,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
              - Lists, `range()`, `at=[...]`, and boolean batches: 512 items max per call (multi-tool boolean: `tools * placements <= 512`); 8,192 total comprehension steps/eval\n\
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\
@@ -351,8 +351,8 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
     }
 }
 
-/// Concise reference and EBNF for Sculta-DSL (compact positional notation).
-pub const SPEC_COMPACT: &str = r#"Sculta-DSL (Z-up, default meters, watertight 3D line DSL; last modified part exports):
+/// Concise reference and EBNF for Alchemesh-DSL (compact positional notation).
+pub const SPEC_COMPACT: &str = r#"Alchemesh-DSL (Z-up, default meters, watertight 3D line DSL; last modified part exports):
 # starts a comment.
 EBNF:
   stmt := 'new' ID prim | ('add'|'sub'|'int') ID (ID|prim) ['@' x y z (',' x y z)*] | mod | tx
@@ -428,7 +428,7 @@ mod tests {
             let mut s = Scene::new();
             s.strict_manifold = true;
             let obs = eval_script(&mut s, dialect, script).unwrap();
-            assert_eq!(s.unit, sculta_core::Unit::Millimeter, "script: {script}");
+            assert_eq!(s.unit, alchemesh_core::Unit::Millimeter, "script: {script}");
             assert!(obs.text.contains("unit=mm"), "obs={}", obs.text);
             let mesh = s.merged_mesh(None).unwrap();
             let step = String::from_utf8(s.export_mesh_bytes(&mesh, "step").unwrap()).unwrap();
@@ -442,7 +442,7 @@ mod tests {
     fn test_units_default_and_errors_roll_back() {
         let mut s = Scene::new();
         let obs = eval_script(&mut s, Dialect::Pipe, "p = box(1, 1, 1)").unwrap();
-        assert_eq!(s.unit, sculta_core::Unit::Meter);
+        assert_eq!(s.unit, alchemesh_core::Unit::Meter);
         assert!(
             !obs.text.contains("unit="),
             "default metre scenes omit the unit= suffix"
@@ -460,7 +460,7 @@ mod tests {
             "units(\"in\")\nq = box(1, 1, nope=2)"
         )
         .is_err());
-        assert_eq!(s.unit, sculta_core::Unit::Meter);
+        assert_eq!(s.unit, alchemesh_core::Unit::Meter);
     }
 
     #[test]

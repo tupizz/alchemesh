@@ -1,4 +1,4 @@
-//! sculta-server: Zero-dependency multi-threaded headless HTTP/1.1 3D microservice.
+//! alchemesh-server: Zero-dependency multi-threaded headless HTTP/1.1 3D microservice.
 //!
 //! Designed as a lightweight (~1.3 MB, <5 MB scratch container) drop-in runtime service
 //! replacing heavy headless cloud Blender workers for procedural 3D synthesis and runtime
@@ -6,12 +6,12 @@
 //!
 //! Endpoints:
 //!   GET  /health                              -> {"status":"ok","version":"...","workers":N}
-//!   GET  /spec[?dialect=compact|gbnf=1|topic=] -> Sculta-Pipe/DSL spec, topic spec, or GBNF grammar
-//!   POST /v1/eval                             -> Evaluate Sculta-Pipe with optional base64 `assets` and `unit` (default m)
+//!   GET  /spec[?dialect=compact|gbnf=1|topic=] -> Alchemesh-Pipe/DSL spec, topic spec, or GBNF grammar
+//!   POST /v1/eval                             -> Evaluate Alchemesh-Pipe with optional base64 `assets` and `unit` (default m)
 //!   POST /v1/process                          -> Direct asset processor (import -> scale/center_z0/decimate -> export; optional `unit`)
 
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -93,11 +93,11 @@ struct Config {
 
 fn parse_args() -> Config {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut bind = std::env::var("SCULTA_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let mut bind = std::env::var("ALCHEMESH_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let default_workers = thread::available_parallelism()
         .map(|n| n.get().clamp(1, 8))
         .unwrap_or(4);
-    let env_workers = std::env::var("SCULTA_WORKERS").ok();
+    let env_workers = std::env::var("ALCHEMESH_WORKERS").ok();
     let mut workers = parse_worker_count(env_workers.as_deref(), default_workers);
 
     let mut i = 0;
@@ -113,8 +113,8 @@ fn parse_args() -> Config {
             }
             "-h" | "--help" => {
                 println!(
-                    "sculta-server {VERSION} — headless pure-Rust 3D HTTP microservice\n\
-                     USAGE: sculta-server [--bind 127.0.0.1:8080] [--workers 4]\n\
+                    "alchemesh-server {VERSION} — headless pure-Rust 3D HTTP microservice\n\
+                     USAGE: alchemesh-server [--bind 127.0.0.1:8080] [--workers 4]\n\
                      ENDPOINTS:\n\
                        GET  /health\n\
                        GET  /spec[?dialect=compact|gbnf=1|topic=deform|curves|uv|remesh|scene]\n\
@@ -246,7 +246,7 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
     let mut scene = Scene::new();
     scene.strict_manifold = strict;
     if let Some(u) = req.get("unit").and_then(|v| v.as_str()) {
-        match sculta_core::Unit::parse(u) {
+        match alchemesh_core::Unit::parse(u) {
             Ok(unit) => scene.unit = unit,
             Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
         }
@@ -280,7 +280,7 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
 
     if format == "text" {
         let mut resp = HttpResponse::text(200, "OK", obs.text);
-        resp.headers.push(("X-Sculta-Exec-Ms".into(), format!("{ms:.2}")));
+        resp.headers.push(("X-Alchemesh-Exec-Ms".into(), format!("{ms:.2}")));
         return resp;
     }
     if format == "json" {
@@ -297,7 +297,7 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
                 "warnings": obs.warnings,
             }),
         );
-        resp.headers.push(("X-Sculta-Exec-Ms".into(), format!("{ms:.2}")));
+        resp.headers.push(("X-Alchemesh-Exec-Ms".into(), format!("{ms:.2}")));
         return resp;
     }
 
@@ -307,7 +307,7 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
             "Unprocessable Entity",
             json!({
                 "ok": false,
-                "error": "SCULTA_BOOLEAN_APPROXIMATE: request format=json to review the shifted Boolean before exporting",
+                "error": "ALCHEMESH_BOOLEAN_APPROXIMATE: request format=json to review the shifted Boolean before exporting",
                 "warnings": obs.warnings,
             }),
         );
@@ -318,8 +318,8 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
     };
     let inv = MeshInvariants::compute(&mesh);
     let out_bytes = match format.as_str() {
-        "png" => sculta_core::render::render_quad_png_bytes(&mesh, size),
-        "svg" => sculta_core::render::render_blueprint_svg_string_with_unit(&mesh, part.unwrap_or("SCULTA PART"), scene.unit)
+        "png" => alchemesh_core::render::render_quad_png_bytes(&mesh, size),
+        "svg" => alchemesh_core::render::render_blueprint_svg_string_with_unit(&mesh, part.unwrap_or("ALCHEMESH PART"), scene.unit)
             .map(|s| s.into_bytes()),
         other => scene.export_mesh_bytes(&mesh, other),
     };
@@ -329,11 +329,11 @@ fn handle_eval(body: &[u8]) -> HttpResponse {
             reason: "OK",
             content_type: content_type_for(&format),
             headers: vec![
-                ("X-Sculta-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
-                ("X-Sculta-Watertight".into(), inv.watertight.to_string()),
-                ("X-Sculta-NonManifold".into(), inv.non_manifold_edges.to_string()),
-                ("X-Sculta-Verts".into(), inv.verts.to_string()),
-                ("X-Sculta-Faces".into(), inv.faces.to_string()),
+                ("X-Alchemesh-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
+                ("X-Alchemesh-Watertight".into(), inv.watertight.to_string()),
+                ("X-Alchemesh-NonManifold".into(), inv.non_manifold_edges.to_string()),
+                ("X-Alchemesh-Verts".into(), inv.verts.to_string()),
+                ("X-Alchemesh-Faces".into(), inv.faces.to_string()),
             ],
             body: bytes,
         },
@@ -364,23 +364,23 @@ fn handle_process(body: &[u8]) -> HttpResponse {
         Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
     };
     let yup = req.get("yup").and_then(|v| v.as_bool());
-    let mut mesh = match sculta_core::import::import_mesh_bytes_with_opts(&raw, in_fmt, yup) {
+    let mut mesh = match alchemesh_core::import::import_mesh_bytes_with_opts(&raw, in_fmt, yup) {
         Ok(m) => m,
         Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
     };
     let out_unit = match req.get("unit").and_then(|v| v.as_str()) {
-        Some(u) => match sculta_core::Unit::parse(u) {
+        Some(u) => match alchemesh_core::Unit::parse(u) {
             Ok(unit) => unit,
             Err(e) => return HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
         },
-        None => sculta_core::Unit::default(),
+        None => alchemesh_core::Unit::default(),
     };
     // glTF positions are always metres (and `.glb` export scales back to metres), so
     // convert them to the requested unit like `load()` does. `.obj`/`.stl` carry no
     // unit and are read as model units, matching their export.
     let k = out_unit.meters_per_unit();
     if in_fmt.trim_start_matches('.').eq_ignore_ascii_case("glb") && k != 1.0 {
-        mesh.scale(sculta_core::math::Vec3::new(1.0 / k, 1.0 / k, 1.0 / k));
+        mesh.scale(alchemesh_core::math::Vec3::new(1.0 / k, 1.0 / k, 1.0 / k));
     }
 
     if let Some(scale_val) = req.get("scale") {
@@ -408,18 +408,18 @@ fn handle_process(body: &[u8]) -> HttpResponse {
                 json!({ "ok": false, "error": "'scale' values must be finite and non-zero" }),
             );
         }
-        mesh.scale(sculta_core::math::Vec3::new(sx, sy, sz));
+        mesh.scale(alchemesh_core::math::Vec3::new(sx, sy, sz));
     }
     if req.get("center_z0").and_then(|v| v.as_bool()).unwrap_or(false) {
         let bb = mesh.aabb();
         let c = bb.center();
-        mesh.translate(sculta_core::math::Vec3::new(-c.x, -c.y, -bb.min.z));
+        mesh.translate(alchemesh_core::math::Vec3::new(-c.x, -c.y, -bb.min.z));
     }
     let decimate_ratio = req.get("decimate").and_then(|v| v.as_f64());
     let target_faces = req.get("target_faces").and_then(|v| v.as_u64()).map(|n| n as usize);
     if decimate_ratio.is_some() || target_faces.is_some() {
         let ratio = decimate_ratio.unwrap_or(1.0);
-        mesh = match sculta_core::ops::decimate_mesh(&mesh, ratio, target_faces, 1) {
+        mesh = match alchemesh_core::ops::decimate_mesh(&mesh, ratio, target_faces, 1) {
             Ok(m) => m,
             Err(e) => return HttpResponse::json(422, "Unprocessable Entity", json!({ "ok": false, "error": e })),
         };
@@ -427,10 +427,10 @@ fn handle_process(body: &[u8]) -> HttpResponse {
 
     let inv = MeshInvariants::compute(&mesh);
     let out_bytes = match out_fmt.as_str() {
-        "png" => sculta_core::render::render_quad_png_bytes(&mesh, size),
-        "svg" => sculta_core::render::render_blueprint_svg_string_with_unit(&mesh, "PROCESSED ITEM", out_unit)
+        "png" => alchemesh_core::render::render_quad_png_bytes(&mesh, size),
+        "svg" => alchemesh_core::render::render_blueprint_svg_string_with_unit(&mesh, "PROCESSED ITEM", out_unit)
             .map(|s| s.into_bytes()),
-        other => sculta_core::export::export_mesh_bytes_with_unit(&mesh, other, out_unit),
+        other => alchemesh_core::export::export_mesh_bytes_with_unit(&mesh, other, out_unit),
     };
     match out_bytes {
         Ok(bytes) => HttpResponse {
@@ -438,11 +438,11 @@ fn handle_process(body: &[u8]) -> HttpResponse {
             reason: "OK",
             content_type: content_type_for(&out_fmt),
             headers: vec![
-                ("X-Sculta-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
-                ("X-Sculta-Watertight".into(), inv.watertight.to_string()),
-                ("X-Sculta-NonManifold".into(), inv.non_manifold_edges.to_string()),
-                ("X-Sculta-Verts".into(), inv.verts.to_string()),
-                ("X-Sculta-Faces".into(), inv.faces.to_string()),
+                ("X-Alchemesh-Exec-Ms".into(), format!("{:.2}", t0.elapsed().as_secs_f64() * 1000.0)),
+                ("X-Alchemesh-Watertight".into(), inv.watertight.to_string()),
+                ("X-Alchemesh-NonManifold".into(), inv.non_manifold_edges.to_string()),
+                ("X-Alchemesh-Verts".into(), inv.verts.to_string()),
+                ("X-Alchemesh-Faces".into(), inv.faces.to_string()),
             ],
             body: bytes,
         },
@@ -661,7 +661,7 @@ fn main() {
         eprintln!("ERR: failed to bind {}: {e}", cfg.bind);
         std::process::exit(1);
     });
-    eprintln!("sculta-server {VERSION} listening on http://{} (workers={})", cfg.bind, cfg.workers);
+    eprintln!("alchemesh-server {VERSION} listening on http://{} (workers={})", cfg.bind, cfg.workers);
 
     // Bounded worker pool using standard library channels (zero external crates)
     let (tx, rx) = mpsc::sync_channel::<TcpStream>(cfg.workers * 8);
@@ -719,7 +719,7 @@ mod tests {
             let response = handle_eval(request.to_string().as_bytes());
             assert_eq!(response.status, expected);
             let payload: Value = serde_json::from_slice(&response.body).expect("JSON");
-            assert!(payload.to_string().contains("SCULTA_BOOLEAN_APPROXIMATE"), "{payload}");
+            assert!(payload.to_string().contains("ALCHEMESH_BOOLEAN_APPROXIMATE"), "{payload}");
             if expected == 200 {
                 assert_eq!(payload["boolean_approximate"], true);
             } else {
@@ -781,9 +781,9 @@ mod tests {
 
     #[test]
     fn process_converts_glb_metres_to_the_requested_unit() {
-        use sculta_core::export::export_mesh_bytes;
-        use sculta_core::math::Vec3;
-        use sculta_core::primitives::make_box;
+        use alchemesh_core::export::export_mesh_bytes;
+        use alchemesh_core::math::Vec3;
+        use alchemesh_core::primitives::make_box;
 
         let process = |in_fmt: &str, asset: &[u8], out_fmt: &str, unit: &str| {
             let body = json!({
@@ -794,13 +794,13 @@ mod tests {
             });
             let resp = handle_process(body.to_string().as_bytes());
             assert_eq!(resp.status, 200, "{in_fmt}->{out_fmt} unit={unit}");
-            sculta_core::import::import_mesh_bytes(&resp.body, out_fmt).unwrap().aabb().size()
+            alchemesh_core::import::import_mesh_bytes(&resp.body, out_fmt).unwrap().aabb().size()
         };
         let close = |a: Vec3, b: Vec3| (a - b).len() < 1e-6 * b.len();
 
         // A GLB is in metres on both ends, so GLB -> GLB keeps its size for every unit.
         let glb = export_mesh_bytes(&make_box(0.1, 0.2, 0.3, 1), "glb").unwrap();
-        let metres = sculta_core::import::read_glb_bytes(&glb).unwrap().aabb().size();
+        let metres = alchemesh_core::import::read_glb_bytes(&glb).unwrap().aabb().size();
         for unit in ["m", "cm", "mm", "in"] {
             let size = process("glb", &glb, "glb", unit);
             assert!(close(size, metres), "unit={unit}: {size:?} != {metres:?}");

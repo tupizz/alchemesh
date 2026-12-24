@@ -1,15 +1,15 @@
 //! Spatial grounding for CAD assemblies: point-at-the-part surface probing and
 //! persistent Named Spot anchor verification across parametric rebuilds.
 //!
-//! Powered by `sculta-core`'s exact [`AnalyticSurface`] tags so clicking or querying any 3D
+//! Powered by `alchemesh-core`'s exact [`AnalyticSurface`] tags so clicking or querying any 3D
 //! point immediately identifies whether the surface is planar, cylindrical (with exact bore/boss
 //! diameter and axis), conical, spherical, toroidal, or freeform — and verifying named surface
 //! anchors after a parametric edit immediately detects when a surface drifted or disappeared.
 
 use crate::{CadError, Result};
-use sculta_core::analytic::AnalyticSurface;
-use sculta_core::math::Vec3;
-use sculta_core::{PolyMesh, Scene};
+use alchemesh_core::analytic::AnalyticSurface;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{PolyMesh, Scene};
 use serde::{Deserialize, Serialize};
 
 /// Classified geometric surface at a probed point.

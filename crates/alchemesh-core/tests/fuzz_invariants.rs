@@ -3,17 +3,17 @@
 //! Verifies:
 //! 1. Zero panics/crashes across 10,000+ randomized modeling operations (primitives, transforms,
 //!    semantic selectors, extrude, inset, bevel, Catmull-Clark subsurf, shell, mirror, booleans,
-//!    checkpoints, rollbacks, undos, and both Sculta-Pipe & Sculta-DSL parser fuzzing).
+//!    checkpoints, rollbacks, undos, and both Alchemesh-Pipe & Alchemesh-DSL parser fuzzing).
 //! 2. Zero NaNs / infinite coordinates ever produced.
 //! 3. 100% deterministic byte-identical `.glb` export on repeated replays.
 //! 4. <50 ms typical script evaluation + export latency proof.
 
-use sculta_core::boolean::BoolOp;
-use sculta_core::export::write_glb;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::selector::{EdgeSelector, FaceSelector};
-use sculta_core::Scene;
+use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::export::write_glb;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::selector::{EdgeSelector, FaceSelector};
+use alchemesh_core::Scene;
 use std::time::Instant;
 
 /// Deterministic xorshift64* PRNG (zero external crate dependency, 100% reproducible).
@@ -281,7 +281,7 @@ fn test_deterministic_byte_identical_glb_replay() {
         s.add_cyl("hole", 0.25, 2.0, 24, Vec3::new(0.4, 0.0, 0.0), 'z').unwrap();
         s.boolean_parts("enc", "hole", BoolOp::Difference, false).unwrap();
         let mesh = s.merged_mesh(None).unwrap();
-        let p = std::env::temp_dir().join("sculta_det_test.glb");
+        let p = std::env::temp_dir().join("alchemesh_det_test.glb");
         write_glb(&mesh, &p, false).unwrap();
         std::fs::read(&p).unwrap()
     };
@@ -296,7 +296,7 @@ fn test_deterministic_byte_identical_glb_replay() {
 //
 // Every chain must end in a valid solid or a clean error: never a panic, never a hang, never a
 // part that strict accepts while it is open, non-manifold, inside out, non-finite or
-// self-intersecting. `SCULTA_FUZZ_CHAINS=<n>` runs a longer soak (default 300 chains).
+// self-intersecting. `ALCHEMESH_FUZZ_CHAINS=<n>` runs a longer soak (default 300 chains).
 // ---------------------------------------------------------------------------------------------
 
 fn extreme(rng: &mut Rng) -> f64 {
@@ -340,12 +340,12 @@ fn vec3(rng: &mut Rng, lo: f64, hi: f64) -> Vec3 {
 }
 
 fn chain_primitive(s: &mut Scene, name: &str, rng: &mut Rng) -> Result<MeshInvariants, String> {
-    use sculta_core::primitives as prim;
+    use alchemesh_core::primitives as prim;
     let op = s.next_op();
     let at = if rng.usize(4) == 0 { vec3(rng, -1.0, 1.0) } else { Vec3::ZERO };
     let axis = ['x', 'y', 'z', 'q'][rng.usize(4)];
     let kind = rng.usize(14);
-    if std::env::var_os("SCULTA_FUZZ_TRACE").is_some() {
+    if std::env::var_os("ALCHEMESH_FUZZ_TRACE").is_some() {
         eprintln!("  primitive kind {kind} as '{name}'");
     }
     let r = match kind {
@@ -458,7 +458,7 @@ fn chain_primitive(s: &mut Scene, name: &str, rng: &mut Rng) -> Result<MeshInvar
         }
         _ => {
             if rng.usize(2) == 0 {
-                let texts = ["A1", "SCULTA", "x-9.z", "", " ", "\u{e9}t\u{e9}", "A\tB", "0123456789012345678901234567890123456789012345678901234567890123456789"];
+                let texts = ["A1", "ALCHEMESH", "x-9.z", "", " ", "\u{e9}t\u{e9}", "A\tB", "0123456789012345678901234567890123456789012345678901234567890123456789"];
                 return prim::make_text_3d(texts[rng.usize(texts.len())], val(rng, 0.2, 1.0), val(rng, 0.05, 0.3), op)
                     .and_then(|m| s.set_part(name, m).map_err(|e| e.to_string()));
             }
@@ -478,7 +478,7 @@ fn chain_op(s: &mut Scene, rng: &mut Rng) -> Result<MeshInvariants, String> {
     let faces = [FaceSelector::Top, FaceSelector::Bottom, FaceSelector::Sides, FaceSelector::All, FaceSelector::Left];
     let edges = [EdgeSelector::Vertical, EdgeSelector::TopRim, EdgeSelector::All, EdgeSelector::Sharp { min_deg: 30.0 }, EdgeSelector::BottomRim];
     let kind = rng.usize(15);
-    if std::env::var_os("SCULTA_FUZZ_TRACE").is_some() {
+    if std::env::var_os("ALCHEMESH_FUZZ_TRACE").is_some() {
         eprintln!("  op kind {kind} on {}", s.get_part("p").map(|m| MeshInvariants::compute(m).summary_line("p")).unwrap_or_default());
     }
     let r = match kind {
@@ -501,7 +501,7 @@ fn chain_op(s: &mut Scene, rng: &mut Rng) -> Result<MeshInvariants, String> {
             let src = std::sync::Arc::clone(s.get_part("p").map_err(|e| e.to_string())?);
             let op = s.next_op();
             let target = if rng.usize(2) == 0 { Some(count(rng, &[8, 40, 200])) } else { None };
-            return sculta_core::ops::decimate_mesh(&src, val(rng, 0.1, 0.9), target, op).and_then(|m| s.set_part("p", m).map_err(|e| e.to_string()));
+            return alchemesh_core::ops::decimate_mesh(&src, val(rng, 0.1, 0.9), target, op).and_then(|m| s.set_part("p", m).map_err(|e| e.to_string()));
         }
         12 => s.subsurf("p", count(rng, &[1, 1, 2])),
         _ => {
@@ -524,10 +524,10 @@ fn chain_audit(s: &Scene) -> Option<String> {
             return Some(format!("part '{name}' is not a valid solid: {}", inv.summary_line(&name)));
         }
         if m.faces.len() <= 20_000 {
-            if sculta_core::boolean::has_self_intersections(m) {
+            if alchemesh_core::boolean::has_self_intersections(m) {
                 return Some(format!("part '{name}' self-intersects"));
             }
-            if inv.components > 1 && sculta_core::boolean::has_overlapping_components(m) {
+            if inv.components > 1 && alchemesh_core::boolean::has_overlapping_components(m) {
                 return Some(format!("part '{name}' has overlapping shells"));
             }
         }
@@ -572,8 +572,8 @@ fn run_chain(seed: u64) -> Result<(), String> {
 fn test_seeded_extreme_argument_chains_end_valid_or_in_a_clean_error() {
     use std::sync::mpsc;
     use std::time::Duration;
-    let chains: u64 = std::env::var("SCULTA_FUZZ_CHAINS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
-    let first: u64 = std::env::var("SCULTA_FUZZ_FIRST").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
+    let chains: u64 = std::env::var("ALCHEMESH_FUZZ_CHAINS").ok().and_then(|v| v.parse().ok()).unwrap_or(300);
+    let first: u64 = std::env::var("ALCHEMESH_FUZZ_FIRST").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
     struct PanicHookGuard(Option<PanicHook>);
     impl Drop for PanicHookGuard {
@@ -590,7 +590,7 @@ fn test_seeded_extreme_argument_chains_end_valid_or_in_a_clean_error() {
     std::panic::set_hook(Box::new(|_| {}));
 
     // Adaptive per-chain timeout: calibrate CPU speed + available parallelism (capped at 6x),
-    // unless `SCULTA_FUZZ_TIMEOUT` supplies an exact override in seconds (#761).
+    // unless `ALCHEMESH_FUZZ_TIMEOUT` supplies an exact override in seconds (#761).
     let cal_t0 = Instant::now();
     let mut cal_acc = 0u64;
     for k in 0..200_000u64 {
@@ -601,7 +601,7 @@ fn test_seeded_extreme_argument_chains_end_valid_or_in_a_clean_error() {
     let par = std::thread::available_parallelism().map_or(2, |n| n.get()) as f64;
     let speed_factor = (cal_ms / 1.5).clamp(1.0, 4.0) * (4.0 / par.min(4.0)).clamp(1.0, 2.0);
     let adaptive_scale = speed_factor.clamp(1.0, 6.0);
-    let env_timeout: Option<u64> = std::env::var("SCULTA_FUZZ_TIMEOUT")
+    let env_timeout: Option<u64> = std::env::var("ALCHEMESH_FUZZ_TIMEOUT")
         .ok()
         .and_then(|v| v.parse().ok());
     let chain_timeout_s: u64 = env_timeout.unwrap_or_else(|| (20.0 * adaptive_scale).ceil() as u64);
@@ -661,7 +661,7 @@ fn test_seeded_extreme_argument_chains_end_valid_or_in_a_clean_error() {
 /// concurrent worker threads, and through the boolean's threaded path (>= 8,000 triangles).
 #[test]
 fn test_exports_are_byte_identical_across_runs_and_threads() {
-    use sculta_core::export::export_mesh_bytes;
+    use alchemesh_core::export::export_mesh_bytes;
     fn build() -> Vec<(String, Vec<u8>)> {
         let mut s = Scene::new();
         s.strict_manifold = true;
@@ -686,7 +686,7 @@ fn test_exports_are_byte_identical_across_runs_and_threads() {
         s.boolean_parts("ball", "bite", BoolOp::Difference, false).unwrap();
         let ball = std::sync::Arc::clone(s.get_part("ball").unwrap());
         let op = s.next_op();
-        let lod = sculta_core::ops::decimate_mesh(&ball, 0.4, None, op).unwrap();
+        let lod = alchemesh_core::ops::decimate_mesh(&ball, 0.4, None, op).unwrap();
         s.set_part("lod", lod).unwrap();
 
         s.add_cyl("knob", 0.5, 0.6, 12, Vec3::ZERO, 'z').unwrap();
@@ -730,11 +730,11 @@ fn test_exports_are_byte_identical_across_runs_and_threads() {
 /// with zero panics and zero NaN/Inf coordinates.
 #[test]
 fn test_import_parsers_adversarial_fuzz_zero_panics_zero_nans() {
-    use sculta_core::export::export_mesh_bytes;
-    use sculta_core::import::{
+    use alchemesh_core::export::export_mesh_bytes;
+    use alchemesh_core::import::{
         import_mesh_bytes, read_glb_bytes, read_gltf_bytes, read_obj_bytes, read_stl_bytes,
     };
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::primitives::make_box;
 
     let seed_mesh = make_box(2.0, 1.5, 1.0, 1);
     let valid_obj = export_mesh_bytes(&seed_mesh, "obj").expect("seed obj");
@@ -747,7 +747,7 @@ fn test_import_parsers_adversarial_fuzz_zero_panics_zero_nans() {
 
     let mut rng = Rng(0x2580_F022_CAFE_1234);
 
-    let assert_mesh_safe = |label: &str, res: Result<sculta_core::PolyMesh, String>| {
+    let assert_mesh_safe = |label: &str, res: Result<alchemesh_core::PolyMesh, String>| {
         if let Ok(m) = res {
             assert!(
                 m.verts.iter().all(|v| v.is_finite()),
@@ -856,9 +856,9 @@ fn test_import_parsers_adversarial_fuzz_zero_panics_zero_nans() {
 /// the input unchanged.
 #[test]
 fn test_issue_245_bevel_vertical_on_boolean_union_produces_bevel_strips() {
-    use sculta_core::boolean::boolean_op;
-    use sculta_core::ops::bevel_edges_with_warning;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::boolean::boolean_op;
+    use alchemesh_core::ops::bevel_edges_with_warning;
+    use alchemesh_core::primitives::make_box;
 
     let a1 = make_box(1.0, 1.0, 1.0, 1);
     let mut b1 = make_box(1.0, 1.0, 1.0, 2);
@@ -889,8 +889,8 @@ fn test_issue_245_bevel_vertical_on_boolean_union_produces_bevel_strips() {
 /// `"all"`, `"top"`, etc.) in addition to literal face tags.
 #[test]
 fn test_issue_172_assign_material_honors_sides_and_all_selectors() {
-    use sculta_core::mesh::Material;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::mesh::Material;
+    use alchemesh_core::primitives::make_box;
 
     let base = Material { name: "base".into(), color: [0.1, 0.2, 0.3, 1.0], ..Material::default() };
     let accent = Material { name: "accent".into(), color: [0.9, 0.2, 0.1, 1.0], ..Material::default() };

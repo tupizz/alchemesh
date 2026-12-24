@@ -11,8 +11,8 @@
 //! new process can finish what another one started.
 use crate::save::{taken, write_new, Pending};
 use crate::{move_node, Request};
-use sculta_core::fs_roots::{canonical_path, check_inside_roots};
-use sculta_verify::{
+use alchemesh_core::fs_roots::{canonical_path, check_inside_roots};
+use alchemesh_verify::{
     outline, verify, FileId, Outline, Report, Status, Unit, Up, DEFAULT_TOLERANCE_M,
 };
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-const PREFIX: &str = ".sculta-proposal-";
+const PREFIX: &str = ".alchemesh-proposal-";
 const RECORD: &str = "proposal.json";
 pub const CANDIDATE: &str = "candidate.glb";
 
@@ -146,7 +146,7 @@ pub struct Proposal {
     pub report: Report,
 }
 
-/// Folders the caller may use. Empty means no limit, as everywhere else in Sculta.
+/// Folders the caller may use. Empty means no limit, as everywhere else in Alchemesh.
 #[derive(Clone, Copy)]
 pub struct Roots<'a>(pub &'a [PathBuf]);
 

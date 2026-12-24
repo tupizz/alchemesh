@@ -1,12 +1,12 @@
-//! `sculta-edit`: move one node of a GLB into a new file that was checked before it appeared.
+//! `alchemesh-edit`: move one node of a GLB into a new file that was checked before it appeared.
 mod mcp;
 
-use sculta_core::fs_roots::{parse_mcp_root_args, ROOT_ENV};
-use sculta_edit::proposal::{
+use alchemesh_core::fs_roots::{parse_mcp_root_args, ROOT_ENV};
+use alchemesh_edit::proposal::{
     axes, confirm, discard, list, prepare, request, review, save, Edit, Failure, Problem, Proposal,
     Roots, CANDIDATE,
 };
-use sculta_verify::Report;
+use alchemesh_verify::Report;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
@@ -16,7 +16,7 @@ const HELP: &str = "\
 Move one node of a GLB and save the result as a new file.
 
 USAGE:
-  sculta-edit --input <a.glb> --output <new.glb>
+  alchemesh-edit --input <a.glb> --output <new.glb>
               --node <name> --move <x,y,z> --unit <m|cm|mm|um|in|ft>
               [--up <z|y>] [--tolerance <distance>] [--expect-input <sha256>] [--json]
 
@@ -30,19 +30,19 @@ USAGE:
   --json          one JSON object with the outcome and the full verification
 
 WHAT IS IN A FILE, and whether it can be edited:
-  sculta-edit list --input <a.glb> [--find <text>] [--unit <mm>] [--up <z|y>] [--json]
+  alchemesh-edit list --input <a.glb> [--find <text>] [--unit <mm>] [--up <z|y>] [--json]
 
 IN TWO STEPS, with time to look at the result:
-  sculta-edit prepare <the same arguments>            prints a proposal and its id
-  sculta-edit review  --proposal <folder>             checks it again, writes nothing
-  sculta-edit confirm --proposal <folder> --id <id>   saves the output
-  sculta-edit discard --proposal <folder>             drops it, before a confirmation
+  alchemesh-edit prepare <the same arguments>            prints a proposal and its id
+  alchemesh-edit review  --proposal <folder>             checks it again, writes nothing
+  alchemesh-edit confirm --proposal <folder> --id <id>   saves the output
+  alchemesh-edit discard --proposal <folder>             drops it, before a confirmation
 
 AS AN MCP SERVER over stdio:
-  sculta-edit --mcp [--root <folder>]...              limits every path to the folders
+  alchemesh-edit --mcp [--root <folder>]...              limits every path to the folders
 
 Only the translation of that node changes. Everything else in the file is copied as it is.
-The new file is read back and checked with sculta-verify, and gets its name only if every
+The new file is read back and checked with alchemesh-verify, and gets its name only if every
 check passes. Contact and intersection between objects are not checked.
 
 EXIT CODES:
@@ -141,7 +141,7 @@ fn describe(status: &str, proposal: &Proposal) -> Done {
         } else {
             format!(
                 "PREPARED, nothing saved yet\nproposal {folder}\nid {id}\ninput {input}\noutput {output}\ncandidate {candidate}\n{report}\n\
-                 To save it: sculta-edit confirm --proposal '{folder}' --id {id}"
+                 To save it: alchemesh-edit confirm --proposal '{folder}' --id {id}"
             )
         },
         json: json!({"status": status, "proposal": folder.to_string(), "id": id, "input": input,
@@ -246,7 +246,7 @@ fn main() -> ExitCode {
     let wrong = |why: &str| {
         say(
             std::io::stderr(),
-            &format!("error: {why}\nTry 'sculta-edit --help'."),
+            &format!("error: {why}\nTry 'alchemesh-edit --help'."),
         );
         ExitCode::from(2)
     };
@@ -257,7 +257,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["--version" | "-V"] => {
-            say(out, concat!("sculta-edit ", env!("CARGO_PKG_VERSION")));
+            say(out, concat!("alchemesh-edit ", env!("CARGO_PKG_VERSION")));
             return ExitCode::SUCCESS;
         }
         ["--mcp", ..] => {

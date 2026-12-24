@@ -1,12 +1,12 @@
-//! `sculta-verify`: did the saved GLB get the requested move, and only that?
-use sculta_verify::{verify, Request, Status, Unit, Up, DEFAULT_TOLERANCE_M};
+//! `alchemesh-verify`: did the saved GLB get the requested move, and only that?
+use alchemesh_verify::{verify, Request, Status, Unit, Up, DEFAULT_TOLERANCE_M};
 use std::process::ExitCode;
 
 const HELP: &str = "\
 Check that a saved GLB contains one requested node move and left everything else alone.
 
 USAGE:
-  sculta-verify --original <a.glb> --candidate <b.glb> [--control <c.glb>]
+  alchemesh-verify --original <a.glb> --candidate <b.glb> [--control <c.glb>]
                 --node <name> --move <x,y,z> --unit <m|cm|mm|um|in|ft>
                 [--up <z|y>] [--tolerance <distance>] [--json]
 
@@ -134,7 +134,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         ["--version" | "-V"] => {
-            println!("sculta-verify {}", env!("CARGO_PKG_VERSION"));
+            println!("alchemesh-verify {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         _ => {}
@@ -148,7 +148,7 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
         Err(Failure::Usage(message)) => {
-            eprintln!("error: {message}\nTry 'sculta-verify --help'.");
+            eprintln!("error: {message}\nTry 'alchemesh-verify --help'.");
             ExitCode::from(2)
         }
     }

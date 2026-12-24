@@ -1,4 +1,4 @@
-//! sculta-core: Headless, transactional, agent-native 3D polyhedral modeling kernel.
+//! alchemesh-core: Headless, transactional, agent-native 3D polyhedral modeling kernel.
 //!
 //! Designed around:
 //! - Double-precision polyhedral meshes with persistent topological lineage/tags

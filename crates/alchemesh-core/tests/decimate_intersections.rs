@@ -1,9 +1,9 @@
-use sculta_core::boolean::{check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET};
-use sculta_core::math::Vec3;
-use sculta_core::mesh::{Material, PolyMesh};
-use sculta_core::ops::decimate_mesh;
-use sculta_core::primitives::{make_pipe, make_sphere, make_torus};
-use sculta_core::Scene;
+use alchemesh_core::boolean::{check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::{Material, PolyMesh};
+use alchemesh_core::ops::decimate_mesh;
+use alchemesh_core::primitives::{make_pipe, make_sphere, make_torus};
+use alchemesh_core::Scene;
 
 fn strict_decimation(mesh: PolyMesh) -> PolyMesh {
     let mut scene = Scene::new();

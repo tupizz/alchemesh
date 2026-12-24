@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { unit: "mm" | "cm" | "m"; scene: boolean };
-const file = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const file = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { unit, scene }) {
     const before = s.eval(`units("${unit}")\np = box(21.3,7,4)`).parts.p;
     const write = (ext: "glb" | "3mf") => scene ? s.exportSceneBytes(ext) : s.exportBytes(ext);

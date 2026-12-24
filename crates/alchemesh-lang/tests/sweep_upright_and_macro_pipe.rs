@@ -1,10 +1,10 @@
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 /// Returns the tilt angle (in degrees) from horizontal (`Z = 0`) of the widest edge of a cap face.
-fn cap_wide_edge_tilt_deg(mesh: &sculta_core::PolyMesh, tag: &str) -> f64 {
+fn cap_wide_edge_tilt_deg(mesh: &alchemesh_core::PolyMesh, tag: &str) -> f64 {
     let face = mesh
         .faces
         .iter()

@@ -1,8 +1,8 @@
 //! #241: a bevel squeezed to ~0 width folded faces through each other. The surface stayed
 //! closed, so the next boolean failed with a hint about the cutter. bevel now reports it.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn issue_241_squeezed_bevel_reports_folded_faces() {

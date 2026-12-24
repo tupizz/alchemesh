@@ -1,4 +1,4 @@
-//! Error-path repair for Sculta-Pipe: turn a failed line into one verified, corrected line.
+//! Error-path repair for Alchemesh-Pipe: turn a failed line into one verified, corrected line.
 //!
 //! An agent that has never read the spec writes what it already knows (OpenSCAD, CadQuery,
 //! bpy habits). Instead of answering with the full list of accepted names, a failed eval
@@ -14,9 +14,9 @@
 /// What a known-but-foreign name maps to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Synonym {
-    /// Same meaning under a Sculta name; the rename is offered as the fix.
+    /// Same meaning under an Alchemesh name; the rename is offered as the fix.
     Rename(&'static str),
-    /// No direct equivalent; a short pointer to the Sculta way.
+    /// No direct equivalent; a short pointer to the Alchemesh way.
     Hint(&'static str),
 }
 
@@ -145,7 +145,7 @@ pub(crate) fn annotate(
             format!("fix line {n}")
         };
         if fixed.trim().is_empty() {
-            out.push_str(&format!("; {label}: delete line {n} (not Sculta-Pipe)"));
+            out.push_str(&format!("; {label}: delete line {n} (not Alchemesh-Pipe)"));
         } else {
             out.push_str(&format!("; {label}: {}", fixed.trim()));
         }

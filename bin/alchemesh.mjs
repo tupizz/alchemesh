@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * sculta CLI — cross-platform pure-WASM headless 3D polyhedral modeling engine.
+ * alchemesh CLI — cross-platform pure-WASM headless 3D polyhedral modeling engine.
  */
 
 import { readFileSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { extname } from "node:path";
-import { loadSculta } from "../lib/index.mjs";
+import { loadAlchemesh } from "../lib/index.mjs";
 import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
 
 const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
@@ -66,7 +66,7 @@ async function preloadLocalAssets(session, code, seen = new Set(), depth = 0) {
         await preloadLocalAssets(session, bytes.toString("utf-8"), seen, depth + 1);
       }
     } catch {
-      // Let Sculta's own load()/include() report missing/invalid files cleanly
+      // Let Alchemesh's own load()/include() report missing/invalid files cleanly
     }
   }
 }
@@ -79,21 +79,21 @@ const scriptOptions = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--strict|--
 const previewOptions = "[--size PX] [--view quad|front|back|right|left|top|iso]";
 const scriptUsage = `${scriptOptions} [--out|-o FILE] [--render PNG] [--draw SVG] ${previewOptions} [file|-]`;
 const commandUsage = new Map([
-  ["eval", `sculta eval ${scriptUsage}`],
-  ["lint", `sculta lint ${scriptUsage}`],
-  ["render", `sculta render ${scriptOptions} (--out|-o|--render) PNG [--draw SVG] ${previewOptions} [file|-]`],
-  ["draw", `sculta draw ${scriptOptions} (--out|-o|--draw) SVG [--render PNG] ${previewOptions} [file|-]`],
-  ["inspect", "sculta inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
-  ["spec", "sculta spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
-  ["mcp", "sculta mcp [--root DIR]... [--log FILE]"],
-  ["version", "sculta version | sculta --version | sculta -V"],
+  ["eval", `alchemesh eval ${scriptUsage}`],
+  ["lint", `alchemesh lint ${scriptUsage}`],
+  ["render", `alchemesh render ${scriptOptions} (--out|-o|--render) PNG [--draw SVG] ${previewOptions} [file|-]`],
+  ["draw", `alchemesh draw ${scriptOptions} (--out|-o|--draw) SVG [--render PNG] ${previewOptions} [file|-]`],
+  ["inspect", "alchemesh inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
+  ["spec", "alchemesh spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
+  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE]"],
+  ["version", "alchemesh version | alchemesh --version | alchemesh -V"],
 ]);
 
 function printHelp() {
   process.stdout.write(
-    `sculta ${VERSION} (WASM) — pure-Rust headless 3D polyhedral modeling engine for AI agents\n\n` +
+    `alchemesh ${VERSION} (WASM) — pure-Rust headless 3D polyhedral modeling engine for AI agents\n\n` +
       `USAGE:\n  ${[...commandUsage.values()].join("\n  ")}\n` +
-      `  sculta help [subcommand]\n  sculta --help\n\n` +
+      `  alchemesh help [subcommand]\n  alchemesh --help\n\n` +
       `KEY OPTIONS:\n` +
       `  --scene               Export/render/draw ALL named parts together\n` +
       `                        (default without --scene exports ONLY the last-modified part)\n` +
@@ -108,8 +108,8 @@ function printHelp() {
       `  --profile PROFILE     Lint threshold profile: general|mechanical|print (default: general)\n` +
       `  --json                Emit machine-readable JSON observation to stdout\n\n` +
       `EXAMPLES:\n` +
-      `  sculta eval --scene --out scene.glb --render preview.png scene.sculta\n` +
-      `  sculta spec --topic deform   # also: curves, uv, remesh, scene\n\n` +
+      `  alchemesh eval --scene --out scene.glb --render preview.png scene.alchemesh\n` +
+      `  alchemesh spec --topic deform   # also: curves, uv, remesh, scene\n\n` +
       `EXIT CODES:\n` +
       `  0  Success\n` +
       `  1  Script, I/O, or export error\n` +
@@ -146,9 +146,9 @@ function isHelp(arg) {
 
 function unknownCommand(cmd) {
   if (cmd === "docs") {
-    usageErr("unknown subcommand 'docs'. Run `sculta spec` for the language reference or `sculta --help` for usage.");
+    usageErr("unknown subcommand 'docs'. Run `alchemesh spec` for the language reference or `alchemesh --help` for usage.");
   }
-  usageErr(`unknown subcommand '${cmd}'. Run \`sculta --help\`.`);
+  usageErr(`unknown subcommand '${cmd}'. Run \`alchemesh --help\`.`);
 }
 
 async function main() {
@@ -170,17 +170,17 @@ async function main() {
   }
 
   if (cmd === "version" || cmd === "--version" || cmd === "-V") {
-    process.stdout.write(`sculta ${VERSION}\n`);
+    process.stdout.write(`alchemesh ${VERSION}\n`);
     return;
   }
 
   if (!commandUsage.has(cmd)) unknownCommand(cmd);
   if (cmd === "mcp") {
-    await import("./sculta-mcp.mjs");
+    await import("./alchemesh-mcp.mjs");
     return;
   }
 
-  const engine = await loadSculta();
+  const engine = await loadAlchemesh();
 
   if (cmd === "spec") {
     let dialect = "pipe";
@@ -195,11 +195,11 @@ async function main() {
       } else if (a === "--gbnf") {
         gbnf = true;
       } else if (a.startsWith("-")) {
-        usageErr(`unknown flag '${a}' for 'sculta spec'. Run 'sculta --help'.`);
+        usageErr(`unknown flag '${a}' for 'alchemesh spec'. Run 'alchemesh --help'.`);
       } else if (topic === null) {
         topic = a;
       } else {
-        usageErr(`unexpected argument '${a}' for 'sculta spec'. Run 'sculta --help'.`);
+        usageErr(`unexpected argument '${a}' for 'alchemesh spec'. Run 'alchemesh --help'.`);
       }
     }
     try {
@@ -232,14 +232,14 @@ async function main() {
       } else if (!optionsEnded && a === "--json") {
         asJson = true;
       } else if (!optionsEnded && a.startsWith("-")) {
-        usageErr(`unknown flag '${a}' for 'sculta inspect'. Run 'sculta --help'.`);
+        usageErr(`unknown flag '${a}' for 'alchemesh inspect'. Run 'alchemesh --help'.`);
       } else if (filePath === null) {
         filePath = a;
       } else {
-        usageErr(`unexpected extra argument '${a}' for 'sculta inspect'`);
+        usageErr(`unexpected extra argument '${a}' for 'alchemesh inspect'`);
       }
     }
-    if (!filePath) usageErr("'sculta inspect' requires an input file path");
+    if (!filePath) usageErr("'alchemesh inspect' requires an input file path");
     let session;
     try {
       const info = await stat(filePath);
@@ -379,7 +379,7 @@ async function main() {
         usageErr(`--smooth requires an angle in degrees (e.g. 35; 0 = flat), got '${raw}'`);
       }
     } else if (a.startsWith("-") && a !== "-") {
-      usageErr(`unknown flag '${a}'. Run 'sculta --help'.`);
+      usageErr(`unknown flag '${a}'. Run 'alchemesh --help'.`);
     } else if (inFile !== null) {
       usageErr(`unexpected extra input file '${a}' (only one script file is accepted)`);
     } else {
@@ -389,10 +389,10 @@ async function main() {
 
   if (inFile === "") usageErr("empty input path (use - for stdin)");
   if (cmd === "render" && !renderPath) {
-    usageErr("'sculta render' requires '--out preview.png'");
+    usageErr("'alchemesh render' requires '--out preview.png'");
   }
   if (cmd === "draw" && !drawPath) {
-    usageErr("'sculta draw' requires '--out blueprint.svg'");
+    usageErr("'alchemesh draw' requires '--out blueprint.svg'");
   }
   // The render path always gets PNG bytes and the draw path always gets SVG, whatever the file is called.
   const requireExt = (flag, p, ext) => {

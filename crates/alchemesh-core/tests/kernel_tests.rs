@@ -1,8 +1,8 @@
-use sculta_core::boolean::BoolOp;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::selector::{EdgeSelector, FaceSelector};
-use sculta_core::Scene;
+use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::selector::{EdgeSelector, FaceSelector};
+use alchemesh_core::Scene;
 use std::time::Instant;
 
 #[test]
@@ -56,7 +56,7 @@ fn test_semantic_selectors_extrude_inset_subsurf() {
 
 #[test]
 fn test_all_12_benchmark_geometries_and_export() {
-    let out_dir = std::env::temp_dir().join("sculta_kernel_selfcheck");
+    let out_dir = std::env::temp_dir().join("alchemesh_kernel_selfcheck");
     std::fs::create_dir_all(&out_dir).unwrap();
 
     let mut failures = Vec::new();
@@ -395,7 +395,7 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
     // Apply PBR steel material + cut 5 holes via batch boolean
     let mut base = (**s.get_part("flange").unwrap()).clone();
     base.assign_material(
-        sculta_core::Material {
+        alchemesh_core::Material {
             name: "brushed_steel".into(),
             color: [0.72, 0.76, 0.82, 1.0],
             metallic: 0.9,
@@ -404,16 +404,16 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
         },
         None,
     );
-    let mut holes = vec![sculta_core::primitives::make_cylinder(0.5, 1.0, 32, 2)];
+    let mut holes = vec![alchemesh_core::primitives::make_cylinder(0.5, 1.0, 32, 2)];
     for &x in &[-1.4, 1.4] {
         for &y in &[-0.5, 0.5] {
-            let mut h = sculta_core::primitives::make_cylinder(0.25, 1.0, 24, 3);
+            let mut h = alchemesh_core::primitives::make_cylinder(0.25, 1.0, 24, 3);
             h.translate(Vec3::new(x, y, 0.0));
             holes.push(h);
         }
     }
     let drilled =
-        sculta_core::boolean::boolean_batch(&base, &holes, BoolOp::Difference, Some("hole"), 4)
+        alchemesh_core::boolean::boolean_batch(&base, &holes, BoolOp::Difference, Some("hole"), 4)
             .unwrap();
     let inv = s.set_part("flange", drilled).unwrap();
     assert!(inv.watertight && inv.non_manifold_edges == 0);
@@ -448,11 +448,11 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
     );
 
     let mut cap_placed = (**s.get_part("cap").unwrap()).clone();
-    sculta_core::spatial::place_on_mesh(&mut cap_placed, s.get_part("flange").unwrap(), 0.0);
+    alchemesh_core::spatial::place_on_mesh(&mut cap_placed, s.get_part("flange").unwrap(), 0.0);
     assert!((cap_placed.aabb().min.z - 0.2).abs() < 1e-6);
 
     // Verify GLB contains PBR materials, omits unused TEXCOORD_0 when un-unwrapped, and emits TEXCOORD_0 after unwrap
-    let glb_path = std::env::temp_dir().join("sculta_pbr_test.glb");
+    let glb_path = std::env::temp_dir().join("alchemesh_pbr_test.glb");
     s.export(&glb_path, Some("flange")).unwrap();
     let glb_bytes = std::fs::read(&glb_path).unwrap();
     let glb_str = String::from_utf8_lossy(&glb_bytes);
@@ -466,8 +466,8 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
     );
 
     let mut unwrapped_flange = (**s.get_part("flange").unwrap()).clone();
-    sculta_core::uv::unwrap_lscm(&mut unwrapped_flange, 45.0, 0.01).unwrap();
-    let unwrapped_glb = sculta_core::export::write_glb_bytes(&unwrapped_flange, true).unwrap();
+    alchemesh_core::uv::unwrap_lscm(&mut unwrapped_flange, 45.0, 0.01).unwrap();
+    let unwrapped_glb = alchemesh_core::export::write_glb_bytes(&unwrapped_flange, true).unwrap();
     let unwrapped_str = String::from_utf8_lossy(&unwrapped_glb);
     assert!(
         unwrapped_str.contains("TEXCOORD_0"),
@@ -475,7 +475,7 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
     );
 
     // Verify pure-Rust <5ms headless PNG software renderer
-    let png_path = std::env::temp_dir().join("sculta_preview_test.png");
+    let png_path = std::env::temp_dir().join("alchemesh_preview_test.png");
     let t_r = Instant::now();
     s.render_preview(&png_path, Some("flange"), 512).unwrap();
     let render_ms = t_r.elapsed().as_secs_f64() * 1000.0;
@@ -509,7 +509,7 @@ fn test_pbr_materials_spatial_queries_and_headless_png_renderer() {
 #[test]
 fn test_pipe_loft_thread_creased_subsurf_and_3mf_export() {
     // 1. Pipe primitive: exact genus=1, watertight, 0 non-manifold edges
-    let pipe = sculta_core::primitives::make_pipe(0.6, 0.4, 2.0, 32, 1).unwrap();
+    let pipe = alchemesh_core::primitives::make_pipe(0.6, 0.4, 2.0, 32, 1).unwrap();
     let pinv = MeshInvariants::compute(&pipe);
     assert!(
         pinv.watertight && pinv.non_manifold_edges == 0 && pinv.genus == 1,
@@ -524,7 +524,7 @@ fn test_pipe_loft_thread_creased_subsurf_and_3mf_export() {
             (0.6 * a.cos(), 0.6 * a.sin())
         })
         .collect();
-    let loft = sculta_core::primitives::make_loft(&[(0.0, sq), (2.0, oct)], 24, 2).unwrap();
+    let loft = alchemesh_core::primitives::make_loft(&[(0.0, sq), (2.0, oct)], 24, 2).unwrap();
     let linv = MeshInvariants::compute(&loft);
     assert!(
         linv.watertight && linv.non_manifold_edges == 0 && linv.volume > 2.5,
@@ -532,7 +532,7 @@ fn test_pipe_loft_thread_creased_subsurf_and_3mf_export() {
     );
 
     // 3. Helical screw thread shaft
-    let bolt = sculta_core::primitives::make_thread(0.4, 0.5, 0.25, 5.0, 28, 3).unwrap();
+    let bolt = alchemesh_core::primitives::make_thread(0.4, 0.5, 0.25, 5.0, 28, 3).unwrap();
     let tinv = MeshInvariants::compute(&bolt);
     assert!(
         tinv.watertight && tinv.non_manifold_edges == 0 && tinv.genus == 0,
@@ -540,8 +540,8 @@ fn test_pipe_loft_thread_creased_subsurf_and_3mf_export() {
     );
 
     // 4. Crease-preserving Catmull-Clark subsurf preserves exact bounding box on sharp cube
-    let cube = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 4);
-    let creased = sculta_core::ops::subsurf_catmull_clark_creased(&cube, 2, Some(55.0), 5);
+    let cube = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 4);
+    let creased = alchemesh_core::ops::subsurf_catmull_clark_creased(&cube, 2, Some(55.0), 5);
     let cinv = MeshInvariants::compute(&creased);
     assert!(cinv.watertight && cinv.non_manifold_edges == 0);
     assert!(
@@ -551,8 +551,8 @@ fn test_pipe_loft_thread_creased_subsurf_and_3mf_export() {
     );
 
     // 5. Pure-Rust 3MF export (valid ZIP OPC container with 3D/3dmodel.model)
-    let path_3mf = std::env::temp_dir().join("sculta_bolt_test.3mf");
-    sculta_core::export::export_mesh(&bolt, &path_3mf).unwrap();
+    let path_3mf = std::env::temp_dir().join("alchemesh_bolt_test.3mf");
+    alchemesh_core::export::export_mesh(&bolt, &path_3mf).unwrap();
     let bytes = std::fs::read(&path_3mf).unwrap();
     assert_eq!(
         &bytes[0..4],
@@ -575,7 +575,7 @@ fn test_step_blueprint_svg_sweep_and_text3d() {
         Vec3::new(1.0, 0.0, 0.0),
         Vec3::new(1.0, 1.0, 0.0),
     ];
-    let sw = sculta_core::primitives::make_sweep(&prof, &path, false, 1).unwrap();
+    let sw = alchemesh_core::primitives::make_sweep(&prof, &path, false, 1).unwrap();
     let sinv = MeshInvariants::compute(&sw);
     assert!(
         sinv.watertight && sinv.non_manifold_edges == 0,
@@ -583,7 +583,7 @@ fn test_step_blueprint_svg_sweep_and_text3d() {
     );
 
     // 2. Watertight 3D extruded typography
-    let txt = sculta_core::primitives::make_text_3d("SCULTA", 0.5, 0.1, 2).unwrap();
+    let txt = alchemesh_core::primitives::make_text_3d("ALCHEMESH", 0.5, 0.1, 2).unwrap();
     let tinv = MeshInvariants::compute(&txt);
     assert!(
         tinv.watertight && tinv.non_manifold_edges == 0 && tinv.volume > 0.01,
@@ -591,8 +591,8 @@ fn test_step_blueprint_svg_sweep_and_text3d() {
     );
 
     // 3. ISO 10303-21 STEP AP214 export
-    let step_path = std::env::temp_dir().join("sculta_sweep_test.step");
-    sculta_core::export::export_mesh(&sw, &step_path).unwrap();
+    let step_path = std::env::temp_dir().join("alchemesh_sweep_test.step");
+    alchemesh_core::export::export_mesh(&sw, &step_path).unwrap();
     let step_txt = std::fs::read_to_string(&step_path).unwrap();
     assert!(step_txt.starts_with("ISO-10303-21;"));
     assert!(
@@ -602,8 +602,8 @@ fn test_step_blueprint_svg_sweep_and_text3d() {
     );
 
     // 4. Vector SVG Engineering Blueprint export
-    let svg_path = std::env::temp_dir().join("sculta_sweep_blueprint.svg");
-    sculta_core::render::write_blueprint_svg(&sw, "L_RAIL", &svg_path).unwrap();
+    let svg_path = std::env::temp_dir().join("alchemesh_sweep_blueprint.svg");
+    alchemesh_core::render::write_blueprint_svg(&sw, "L_RAIL", &svg_path).unwrap();
     let svg_txt = std::fs::read_to_string(&svg_path).unwrap();
     assert!(
         svg_txt.starts_with("<svg ")
@@ -644,22 +644,22 @@ fn test_strict_patterns_zero_vol_and_scale_invariant_csg() {
     assert!(inv_d.is_valid_solid() && inv_d.components == 3 && (inv_d.volume - 3.0).abs() < 1e-4);
 
     // 2. Radial pattern: r=0 overlapping vs r=2.0 disjoint
-    let cyl = sculta_core::primitives::make_cylinder(1.0, 0.2, 16, 1);
-    let rad_u = sculta_core::ops::array_radial_with_radius(&cyl, 6, 0.0, true, 2).unwrap();
+    let cyl = alchemesh_core::primitives::make_cylinder(1.0, 0.2, 16, 1);
+    let rad_u = alchemesh_core::ops::array_radial_with_radius(&cyl, 6, 0.0, true, 2).unwrap();
     let mut sr = Scene::new();
     sr.strict_manifold = true;
     let inv_ru = sr.set_part("ru", rad_u).unwrap();
     assert!(inv_ru.is_valid_solid() && inv_ru.components == 1);
 
-    let rad_bad = sculta_core::ops::array_radial_with_radius(&cyl, 6, 0.0, false, 3).unwrap();
+    let rad_bad = alchemesh_core::ops::array_radial_with_radius(&cyl, 6, 0.0, false, 3).unwrap();
     assert!(
         sr.set_part("rb", rad_bad).is_err(),
         "overlapping radial pattern with union=false must fail strict mode"
     );
 
-    let small_cyl = sculta_core::primitives::make_cylinder(0.25, 0.5, 16, 4);
+    let small_cyl = alchemesh_core::primitives::make_cylinder(0.25, 0.5, 16, 4);
     let rad_disjoint =
-        sculta_core::ops::array_radial_with_radius(&small_cyl, 6, 2.0, true, 5).unwrap();
+        alchemesh_core::ops::array_radial_with_radius(&small_cyl, 6, 2.0, true, 5).unwrap();
     let inv_rd = sr.set_part("rd", rad_disjoint).unwrap();
     assert!(inv_rd.is_valid_solid() && inv_rd.components == 6);
 
@@ -676,9 +676,9 @@ fn test_strict_patterns_zero_vol_and_scale_invariant_csg() {
     assert!(sv.add_torus("z5", 1.0, 1.0, 16, 8, Vec3::ZERO).is_err());
     assert!(sv.add_torus("z6", 1.0, 2.0, 16, 8, Vec3::ZERO).is_err());
     for r in [1.0, 2.0] {
-        assert!(sculta_core::primitives::make_torus(1.0, r, 16, 8, 1).faces.is_empty());
+        assert!(alchemesh_core::primitives::make_torus(1.0, r, 16, 8, 1).faces.is_empty());
     }
-    assert!(sculta_core::primitives::make_extrude_2d(
+    assert!(alchemesh_core::primitives::make_extrude_2d(
         &[(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)],
         0.0,
         0.0,
@@ -691,7 +691,7 @@ fn test_strict_patterns_zero_vol_and_scale_invariant_csg() {
         .is_err());
 
     // 4. Inconsistent winding rejected by watertight & strict mode
-    let mut bad_wind = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 10);
+    let mut bad_wind = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 10);
     bad_wind.faces[0].verts.reverse();
     let bw_inv = MeshInvariants::compute(&bad_wind);
     assert!(!bw_inv.consistent_winding && !bw_inv.watertight);
@@ -728,11 +728,11 @@ fn test_strict_patterns_zero_vol_and_scale_invariant_csg() {
 
 #[test]
 fn test_glb_yup_roundtrip_legacy_compat_and_import_fixes() {
-    use sculta_core::export::{export_mesh_bytes, write_glb_bytes};
-    use sculta_core::import::{read_glb_bytes, read_glb_bytes_with_opts, read_obj_bytes};
+    use alchemesh_core::export::{export_mesh_bytes, write_glb_bytes};
+    use alchemesh_core::import::{read_glb_bytes, read_glb_bytes_with_opts, read_obj_bytes};
 
-    // 1. Asymmetric box at asymmetric offset: Sculta Z-up -> GLB Y-up -> Sculta Z-up exact round-trip
-    let mut orig = sculta_core::primitives::make_box(4.0, 2.0, 1.0, 1);
+    // 1. Asymmetric box at asymmetric offset: Alchemesh Z-up -> GLB Y-up -> Alchemesh Z-up exact round-trip
+    let mut orig = alchemesh_core::primitives::make_box(4.0, 2.0, 1.0, 1);
     orig.translate(Vec3::new(0.5, -1.0, 3.0));
     let orig_bb = orig.aabb();
 
@@ -747,14 +747,14 @@ fn test_glb_yup_roundtrip_legacy_compat_and_import_fixes() {
     let gltf_dz = acc_max[2].as_f64().unwrap() - acc_min[2].as_f64().unwrap();
     assert!(
         (gltf_dy - 1.0).abs() < 1e-4,
-        "glTF Y extent should be Sculta Z=1.0, got {gltf_dy}"
+        "glTF Y extent should be Alchemesh Z=1.0, got {gltf_dy}"
     );
     assert!(
         (gltf_dz - 2.0).abs() < 1e-4,
-        "glTF Z extent should be Sculta Y=2.0, got {gltf_dz}"
+        "glTF Z extent should be Alchemesh Y=2.0, got {gltf_dz}"
     );
 
-    // Round-trip back into Sculta Z-up
+    // Round-trip back into Alchemesh Z-up
     let rt = read_glb_bytes(&glb_yup).unwrap();
     let rt_inv = MeshInvariants::compute(&rt);
     assert!(
@@ -858,7 +858,7 @@ fn test_glb_yup_roundtrip_legacy_compat_and_import_fixes() {
 #[test]
 fn test_ergonomics_radial_axis_disjoint_array_caps_and_high_segs() {
     // 1. High-resolution wheel rim (segs=96)
-    let rim = sculta_core::primitives::make_pipe(1.0, 0.88, 0.14, 96, 1).unwrap();
+    let rim = alchemesh_core::primitives::make_pipe(1.0, 0.88, 0.14, 96, 1).unwrap();
     let rinv = MeshInvariants::compute(&rim);
     assert!(
         rinv.is_valid_solid() && rinv.genus == 1 && rinv.faces == 96 * 4,
@@ -866,8 +866,8 @@ fn test_ergonomics_radial_axis_disjoint_array_caps_and_high_segs() {
     );
 
     // 2. Vertical wheel spoke/rivet ring via radial(axis='x') & radial(axis='y')
-    let rivet = sculta_core::primitives::make_box(0.06, 0.04, 0.04, 2);
-    let ring_x = sculta_core::ops::array_radial_ex(&rivet, 80, 0.95, 'x', true, 3).unwrap();
+    let rivet = alchemesh_core::primitives::make_box(0.06, 0.04, 0.04, 2);
+    let ring_x = alchemesh_core::ops::array_radial_ex(&rivet, 80, 0.95, 'x', true, 3).unwrap();
     let xinv = MeshInvariants::compute(&ring_x);
     assert!(
         xinv.is_valid_solid() && xinv.components == 80,
@@ -879,7 +879,7 @@ fn test_ergonomics_radial_axis_disjoint_array_caps_and_high_segs() {
         "axis=x ring should lie in YZ plane: {xbb:?}"
     );
 
-    let ring_y = sculta_core::ops::array_radial_ex(&rivet, 12, 1.0, 'y', true, 4).unwrap();
+    let ring_y = alchemesh_core::ops::array_radial_ex(&rivet, 12, 1.0, 'y', true, 4).unwrap();
     let yinv = MeshInvariants::compute(&ring_y);
     assert!(yinv.is_valid_solid() && yinv.components == 12);
     let ybb = ring_y.aabb();
@@ -889,9 +889,9 @@ fn test_ergonomics_radial_axis_disjoint_array_caps_and_high_segs() {
     );
 
     // 3. 100-instance disjoint linear array passes via O(1) AABB fast-path
-    let plank = sculta_core::primitives::make_box(0.05, 1.0, 0.02, 5);
+    let plank = alchemesh_core::primitives::make_box(0.05, 1.0, 0.02, 5);
     let deck =
-        sculta_core::ops::array_linear(&plank, 100, Vec3::new(0.1, 0.0, 0.0), true, 6).unwrap();
+        alchemesh_core::ops::array_linear(&plank, 100, Vec3::new(0.1, 0.0, 0.0), true, 6).unwrap();
     let dinv = MeshInvariants::compute(&deck);
     assert!(
         dinv.is_valid_solid() && dinv.components == 100,
@@ -901,7 +901,7 @@ fn test_ergonomics_radial_axis_disjoint_array_caps_and_high_segs() {
 
 #[test]
 fn test_bevel_xy_clamping_solidify_guard_and_bvh_self_intersection() {
-    use sculta_core::boolean::has_self_intersections;
+    use alchemesh_core::boolean::has_self_intersections;
 
     // 1. Wide top_rim bevel on a thin bar (0.2 x 4.0 x 4.0) MUST clamp in XY without self-intersection
     let mut s = Scene::new();
@@ -949,18 +949,18 @@ fn test_bevel_xy_clamping_solidify_guard_and_bvh_self_intersection() {
         "open shell exceeding full height must err"
     );
 
-    let thin_box = sculta_core::primitives::make_box(0.4, 0.4, 1.0, 1);
+    let thin_box = alchemesh_core::primitives::make_box(0.4, 0.4, 1.0, 1);
     assert!(
-        sculta_core::deform::solidify_mesh(&thin_box, 0.35, -1.0, true, 2).is_err(),
+        alchemesh_core::deform::solidify_mesh(&thin_box, 0.35, -1.0, true, 2).is_err(),
         "excessive solidify thickness inverting inner wall must err"
     );
 
     // 5. BVH self-intersection detector: false on clean box, true when top cap plunges through bottom cap
-    let clean = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 3);
+    let clean = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 3);
     assert!(!has_self_intersections(&clean));
     // Extrude top face up by 1.0, then plunge those top vertices down to z = -2.0 through the bottom face!
     let mut plunged =
-        sculta_core::ops::extrude_faces(&clean, &FaceSelector::Top, 1.0, None, 4).unwrap();
+        alchemesh_core::ops::extrude_faces(&clean, &FaceSelector::Top, 1.0, None, 4).unwrap();
     assert!(!has_self_intersections(&plunged));
     for v in &mut plunged.verts {
         if v.z > 1.5 {
@@ -975,8 +975,8 @@ fn test_bevel_xy_clamping_solidify_guard_and_bvh_self_intersection() {
 
 #[test]
 fn test_rim_breaking_scallop_cuts() {
-    use sculta_core::boolean::boolean_batch;
-    use sculta_core::primitives::make_cylinder;
+    use alchemesh_core::boolean::boolean_batch;
+    use alchemesh_core::primitives::make_cylinder;
 
     // Hollow ring base: cyl(0.6, 0.5, segs=48) | cut(cyl(0.25, 1))
     let mut base_s = Scene::new();
@@ -1005,7 +1005,7 @@ fn test_rim_breaking_scallop_cuts() {
     let mut c120 = make_cylinder(0.05, 0.7, 32, 10);
     c120.translate(pts[2]);
     let single =
-        sculta_core::boolean::boolean_op(&base, &c120, BoolOp::Difference, None, 11).unwrap();
+        alchemesh_core::boolean::boolean_op(&base, &c120, BoolOp::Difference, None, 11).unwrap();
     let sinv = MeshInvariants::compute(&single);
     assert!(
         sinv.is_valid_solid() && sinv.genus == 1,
@@ -1031,7 +1031,7 @@ fn test_rim_breaking_scallop_cuts() {
     // 3. All 6 sequential cuts
     let mut seq = base;
     for (i, t) in tools.iter().enumerate() {
-        seq = sculta_core::boolean::boolean_op(&seq, t, BoolOp::Difference, None, 20 + i as u32)
+        seq = alchemesh_core::boolean::boolean_op(&seq, t, BoolOp::Difference, None, 20 + i as u32)
             .unwrap();
     }
     let qinv = MeshInvariants::compute(&seq);
@@ -1043,8 +1043,8 @@ fn test_rim_breaking_scallop_cuts() {
 
 #[test]
 fn test_batch_hole_rows_8_to_20_holes_all_scales() {
-    use sculta_core::boolean::boolean_batch;
-    use sculta_core::primitives::{make_box, make_cylinder};
+    use alchemesh_core::boolean::boolean_batch;
+    use alchemesh_core::primitives::{make_box, make_cylinder};
 
     for &n in &[8usize, 12, 20] {
         let len = (n + 1) as f64;
@@ -1096,7 +1096,7 @@ fn test_twisted_loft_shell_cut_and_scale_invariant_vol() {
     s_vol.strict_manifold = true;
     let tiny_inv = s_vol.add_box("tiny", 1e-4, 1e-4, 1e-4, Vec3::ZERO).unwrap();
     assert!(tiny_inv.is_valid_solid());
-    let pancake = sculta_core::primitives::make_box(1000.0, 1000.0, 1e-10, 1);
+    let pancake = alchemesh_core::primitives::make_box(1000.0, 1000.0, 1e-10, 1);
     assert!(MeshInvariants::compute(&pancake).has_negligible_volume());
 
     // 2. Twisted rounded-triangle loft from Issues #10 & #11
@@ -1155,16 +1155,16 @@ fn test_twisted_loft_shell_cut_and_scale_invariant_vol() {
     // shell(0.01, open_top=true) and solidify on twisted loft at SUB=1, 2 -> g=0
     for sub in [1usize, 2] {
         let outer =
-            sculta_core::primitives::make_loft(&build_sections(0.065, 0.0, 0.30, sub), n, 10)
+            alchemesh_core::primitives::make_loft(&build_sections(0.065, 0.0, 0.30, sub), n, 10)
                 .unwrap();
-        let shelled = sculta_core::ops::shell_solid(&outer, 0.01, true, 11).unwrap();
+        let shelled = alchemesh_core::ops::shell_solid(&outer, 0.01, true, 11).unwrap();
         let sh_inv = MeshInvariants::compute(&shelled);
         assert!(
             sh_inv.is_valid_solid() && sh_inv.genus == 0,
             "twisted loft shell SUB={sub}: {sh_inv:?}"
         );
 
-        let solidified = sculta_core::deform::solidify_mesh(&outer, 0.01, -1.0, true, 12).unwrap();
+        let solidified = alchemesh_core::deform::solidify_mesh(&outer, 0.01, -1.0, true, 12).unwrap();
         let so_inv = MeshInvariants::compute(&solidified);
         assert!(
             so_inv.is_valid_solid() && so_inv.genus == 0,
@@ -1175,13 +1175,13 @@ fn test_twisted_loft_shell_cut_and_scale_invariant_vol() {
     // outer_loft | cut(inner_loft) at SUB=7, 8 -> WT=ok NM=0 g=0
     for sub in [7usize, 8] {
         let outer =
-            sculta_core::primitives::make_loft(&build_sections(0.065, 0.0, 0.30, sub), n, 20)
+            alchemesh_core::primitives::make_loft(&build_sections(0.065, 0.0, 0.30, sub), n, 20)
                 .unwrap();
         let inner =
-            sculta_core::primitives::make_loft(&build_sections(0.055, 0.01, 0.32, sub), n, 21)
+            alchemesh_core::primitives::make_loft(&build_sections(0.055, 0.01, 0.32, sub), n, 21)
                 .unwrap();
         let cut =
-            sculta_core::boolean::boolean_op(&outer, &inner, BoolOp::Difference, None, 22).unwrap();
+            alchemesh_core::boolean::boolean_op(&outer, &inner, BoolOp::Difference, None, 22).unwrap();
         let cinv = MeshInvariants::compute(&cut);
         assert!(
             cinv.is_valid_solid() && cinv.genus == 0,
@@ -1192,7 +1192,7 @@ fn test_twisted_loft_shell_cut_and_scale_invariant_vol() {
 
 #[test]
 fn test_strict_volume_floor_is_relative_to_the_part() {
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::primitives::make_box;
     let strict = || {
         let mut s = Scene::new();
         s.strict_manifold = true;
@@ -1415,11 +1415,11 @@ fn test_bevel_vertical_after_hole_cut_and_curved_wall_guard() {
     );
 
     // 3. Multi-segment general polyhedron bevel (segs > 1) produces watertight curved fillet strips & corner patches
-    let b = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 1);
+    let b = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 1);
     let (res1, warn1) =
-        sculta_core::ops::bevel_edges_with_warning(&b, &EdgeSelector::All, 0.3, 1, 2).unwrap();
+        alchemesh_core::ops::bevel_edges_with_warning(&b, &EdgeSelector::All, 0.3, 1, 2).unwrap();
     let (res4, warn4) =
-        sculta_core::ops::bevel_edges_with_warning(&b, &EdgeSelector::All, 0.3, 4, 3).unwrap();
+        alchemesh_core::ops::bevel_edges_with_warning(&b, &EdgeSelector::All, 0.3, 4, 3).unwrap();
     let inv1 = MeshInvariants::compute(&res1);
     let inv4 = MeshInvariants::compute(&res4);
     assert!(inv1.is_valid_solid() && inv4.is_valid_solid());
@@ -1460,9 +1460,9 @@ fn test_snapshot_restores_last_modified_and_mesh_materials() {
     assert_eq!(s.last_part_name(), Some("temp"));
 
     // 2. append_mesh must not bleed slot-0 custom material onto an uncolored appended mesh
-    let mut colored = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 1);
+    let mut colored = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 1);
     colored.assign_material(
-        sculta_core::Material {
+        alchemesh_core::Material {
             name: "red".into(),
             color: [1.0, 0.0, 0.0, 1.0],
             metallic: 0.0,
@@ -1471,12 +1471,12 @@ fn test_snapshot_restores_last_modified_and_mesh_materials() {
         },
         None,
     );
-    let mut plain = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 2);
+    let mut plain = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 2);
     plain.translate(Vec3::new(3.0, 0.0, 0.0));
     let plain_faces = plain.faces.len();
     colored.append_mesh(&plain);
     assert_eq!(colored.materials.len(), 2);
-    assert_eq!(colored.materials[1], sculta_core::Material::default());
+    assert_eq!(colored.materials[1], alchemesh_core::Material::default());
     for f in &colored.faces[(colored.faces.len() - plain_faces)..] {
         assert_eq!(f.mat_id, 1);
     }
@@ -1495,10 +1495,10 @@ fn test_snapshot_restores_last_modified_and_mesh_materials() {
     assert!(tri.faces.iter().any(|f| f.mat_id == 1));
 
     // 4. STEP exporter emits non-zero orthogonal ref_dir even if first face edge is zero-length
-    let mut poly = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 3);
+    let mut poly = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 3);
     let v0 = poly.faces[0].verts[0];
     poly.faces[0].verts.insert(1, v0); // repeated vertex on edge 0..1
-    let step = String::from_utf8(sculta_core::export::write_step_bytes(&poly).unwrap()).unwrap();
+    let step = String::from_utf8(alchemesh_core::export::write_step_bytes(&poly).unwrap()).unwrap();
     assert!(
         !step.contains("DIRECTION('',(0.00000000,0.00000000,0.00000000))"),
         "zero DIRECTION in STEP"
@@ -1546,8 +1546,8 @@ fn test_sweep_and_sweep_advanced_share_initial_frame() {
     // Non-square profile along +X so a 90-degree frame flip would swap Y and Z extents.
     let prof = [(-0.4, -0.1), (0.4, -0.1), (0.4, 0.1), (-0.4, 0.1)];
     let path = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 0.0)];
-    let plain = sculta_core::primitives::make_sweep(&prof, &path, false, 1).unwrap();
-    let adv = sculta_core::curves::make_sweep_advanced(&prof, &path, 1.0, 0.0, false, 2).unwrap();
+    let plain = alchemesh_core::primitives::make_sweep(&prof, &path, false, 1).unwrap();
+    let adv = alchemesh_core::curves::make_sweep_advanced(&prof, &path, 1.0, 0.0, false, 2).unwrap();
     let sz_plain = plain.aabb().size();
     let sz_adv = adv.aabb().size();
     assert!(
@@ -1558,7 +1558,7 @@ fn test_sweep_and_sweep_advanced_share_initial_frame() {
 
 #[test]
 fn test_deform_curve_on_3d_bezier_has_no_false_self_intersection() {
-    let path = sculta_core::curves::eval_bezier_3d(
+    let path = alchemesh_core::curves::eval_bezier_3d(
         &[
             Vec3::new(0.0, 0.0, 0.0),
             Vec3::new(1.0, 0.0, 1.2),
@@ -1568,8 +1568,8 @@ fn test_deform_curve_on_3d_bezier_has_no_false_self_intersection() {
         24,
     )
     .unwrap();
-    let beam = sculta_core::primitives::make_box(3.5, 0.3, 0.3, 1);
-    let curved = sculta_core::deform::deform_curve(&beam, &path, 'x', 2).unwrap();
+    let beam = alchemesh_core::primitives::make_box(3.5, 0.3, 0.3, 1);
+    let curved = alchemesh_core::deform::deform_curve(&beam, &path, 'x', 2).unwrap();
     let mut s = Scene::new();
     s.strict_manifold = true;
     let inv = s
@@ -1580,10 +1580,10 @@ fn test_deform_curve_on_3d_bezier_has_no_false_self_intersection() {
 
 #[test]
 fn test_issue_82_glb_base_color_srgb_to_linear_roundtrip() {
-    let mut b = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 1);
+    let mut b = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 1);
     let srgb = [0.5_f32, 0.2, 0.8, 0.75];
     b.assign_material(
-        sculta_core::Material {
+        alchemesh_core::Material {
             name: "swatch".into(),
             color: srgb,
             metallic: 0.2,
@@ -1611,7 +1611,7 @@ fn test_issue_82_glb_base_color_srgb_to_linear_roundtrip() {
     let expected_lin = [0.21404114_f64, 0.03310477, 0.60382734, 0.75];
 
     // Single-mesh GLB export
-    let single_glb = sculta_core::export::write_glb_bytes(&b, true).unwrap();
+    let single_glb = alchemesh_core::export::write_glb_bytes(&b, true).unwrap();
     let single_bc = parse_glb_base_color(&single_glb);
     for i in 0..4 {
         assert!(
@@ -1637,7 +1637,7 @@ fn test_issue_82_glb_base_color_srgb_to_linear_roundtrip() {
     }
 
     // Importing the GLB back converts linear -> sRGB losslessly
-    let reimported = sculta_core::import::read_glb_bytes_with_opts(&single_glb, None).unwrap();
+    let reimported = alchemesh_core::import::read_glb_bytes_with_opts(&single_glb, None).unwrap();
     assert_eq!(reimported.materials.len(), 1);
     for (i, &expected) in srgb.iter().enumerate() {
         assert!(
@@ -1650,24 +1650,24 @@ fn test_issue_82_glb_base_color_srgb_to_linear_roundtrip() {
 
 #[test]
 fn test_issue_93_open_top_requires_flat_top_face() {
-    let sph = sculta_core::primitives::make_sphere(1.0, 24, 16, 1);
-    let err = sculta_core::ops::shell_solid(&sph, 0.1, true, 2).unwrap_err();
+    let sph = alchemesh_core::primitives::make_sphere(1.0, 24, 16, 1);
+    let err = alchemesh_core::ops::shell_solid(&sph, 0.1, true, 2).unwrap_err();
     assert!(
         err.contains("open_top=true"),
         "expected open_top error on sphere, got {err}"
     );
-    let err2 = sculta_core::deform::solidify_mesh(&sph, 0.1, -1.0, true, 3).unwrap_err();
+    let err2 = alchemesh_core::deform::solidify_mesh(&sph, 0.1, -1.0, true, 3).unwrap_err();
     assert!(
         err2.contains("open_top=true"),
         "expected open_top error on solidify sphere, got {err2}"
     );
 
-    let mut hcyl = sculta_core::primitives::make_cylinder(1.0, 3.0, 24, 4);
+    let mut hcyl = alchemesh_core::primitives::make_cylinder(1.0, 3.0, 24, 4);
     hcyl.rotate_deg(0.0, 90.0, 0.0);
-    assert!(sculta_core::ops::shell_solid(&hcyl, 0.1, true, 5).is_err());
+    assert!(alchemesh_core::ops::shell_solid(&hcyl, 0.1, true, 5).is_err());
 
     // Closed shell (open_top=false) on sphere still works cleanly
-    let closed = sculta_core::ops::shell_solid(&sph, 0.1, false, 6).unwrap();
+    let closed = alchemesh_core::ops::shell_solid(&sph, 0.1, false, 6).unwrap();
     let cinv = MeshInvariants::compute(&closed);
     assert!(cinv.is_valid_solid() && cinv.components == 2);
 }
@@ -1675,11 +1675,11 @@ fn test_issue_93_open_top_requires_flat_top_face() {
 #[test]
 fn test_issue_94_bevel_general_polyhedron_is_deterministic() {
     let build = || -> Vec<u8> {
-        let mut m = sculta_core::primitives::make_box(2.0, 1.0, 1.0, 1);
-        m = sculta_core::ops::bevel_edges(&m, &EdgeSelector::All, 0.1, 1, 2).unwrap();
-        let stats = sculta_core::uv::unwrap_lscm(&mut m, 45.0, 0.01).unwrap();
+        let mut m = alchemesh_core::primitives::make_box(2.0, 1.0, 1.0, 1);
+        m = alchemesh_core::ops::bevel_edges(&m, &EdgeSelector::All, 0.1, 1, 2).unwrap();
+        let stats = alchemesh_core::uv::unwrap_lscm(&mut m, 45.0, 0.01).unwrap();
         assert_eq!(stats.inverted_tris, 0);
-        sculta_core::export::write_glb_bytes(&m, true).unwrap()
+        alchemesh_core::export::write_glb_bytes(&m, true).unwrap()
     };
     let first = build();
     for _ in 0..8 {
@@ -1694,17 +1694,17 @@ fn test_issue_94_bevel_general_polyhedron_is_deterministic() {
 #[test]
 fn test_issue_81_remesh_voxel_preserves_center_all_axes() {
     for &vs in &[0.03, 0.05, 0.1] {
-        let b = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 1);
-        let r = sculta_core::remesh::remesh_voxel(&b, vs, 2).unwrap();
+        let b = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 1);
+        let r = alchemesh_core::remesh::remesh_voxel(&b, vs, 2).unwrap();
         let c = r.aabb().center();
         assert!(
             c.len() < 1e-3,
             "voxel_size={vs}: expected center near (0,0,0), got {c:?}"
         );
     }
-    let mut b_off = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 3);
+    let mut b_off = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 3);
     b_off.translate(Vec3::new(10.0, 10.0, 10.0));
-    let r_off = sculta_core::remesh::remesh_voxel(&b_off, 0.1, 4).unwrap();
+    let r_off = alchemesh_core::remesh::remesh_voxel(&b_off, 0.1, 4).unwrap();
     let c_off = r_off.aabb().center();
     assert!(
         (c_off - Vec3::new(10.0, 10.0, 10.0)).len() < 1e-3,
@@ -1714,7 +1714,7 @@ fn test_issue_81_remesh_voxel_preserves_center_all_axes() {
 
 #[test]
 fn test_issue_78_high_res_twisted_loft_shell_and_cut() {
-    use sculta_core::boolean::has_self_intersections;
+    use alchemesh_core::boolean::has_self_intersections;
     use std::f64::consts::PI;
 
     let side = 0.20_f64;
@@ -1807,11 +1807,11 @@ fn test_issue_78_high_res_twisted_loft_shell_and_cut() {
     // Part 1: shell(0.01) must succeed even when vertical section spacing dz <= thickness (SUB >= 9..15)
     for (n, sub) in [(48usize, 9usize), (48, 10), (48, 12), (48, 15), (96, 12)] {
         let outer =
-            sculta_core::primitives::make_loft(&build_sections(n, sub, r_corner, 0.0, 0.30), n, 1)
+            alchemesh_core::primitives::make_loft(&build_sections(n, sub, r_corner, 0.0, 0.30), n, 1)
                 .unwrap();
         for open_top in [true, false] {
             let shelled =
-                sculta_core::ops::shell_solid(&outer, 0.01, open_top, 2).unwrap_or_else(|e| {
+                alchemesh_core::ops::shell_solid(&outer, 0.01, open_top, 2).unwrap_or_else(|e| {
                     panic!("shell(0.01, open_top={open_top}) failed at N={n} SUB={sub}: {e}")
                 });
             let inv = MeshInvariants::compute(&shelled);
@@ -1823,10 +1823,10 @@ fn test_issue_78_high_res_twisted_loft_shell_and_cut() {
     }
     // Excessive thickness (> 30 mm corner radius) must still be cleanly rejected
     let outer_48 =
-        sculta_core::primitives::make_loft(&build_sections(48, 12, r_corner, 0.0, 0.30), 48, 3)
+        alchemesh_core::primitives::make_loft(&build_sections(48, 12, r_corner, 0.0, 0.30), 48, 3)
             .unwrap();
     assert!(
-        sculta_core::ops::shell_solid(&outer_48, 0.045, true, 4).is_err(),
+        alchemesh_core::ops::shell_solid(&outer_48, 0.045, true, 4).is_err(),
         "shell exceeding corner radius must still return Err"
     );
 
@@ -1848,15 +1848,15 @@ fn test_issue_78_high_res_twisted_loft_shell_and_cut() {
         (128, 12),
     ] {
         let outer =
-            sculta_core::primitives::make_loft(&build_sections(n, sub, r_corner, 0.0, 0.30), n, 10)
+            alchemesh_core::primitives::make_loft(&build_sections(n, sub, r_corner, 0.0, 0.30), n, 10)
                 .unwrap();
-        let inner = sculta_core::primitives::make_loft(
+        let inner = alchemesh_core::primitives::make_loft(
             &build_sections(n, sub, r_corner - 0.01, 0.01, 0.32),
             n,
             11,
         )
         .unwrap();
-        let vase = sculta_core::boolean::boolean_op(&outer, &inner, BoolOp::Difference, None, 12)
+        let vase = alchemesh_core::boolean::boolean_op(&outer, &inner, BoolOp::Difference, None, 12)
             .unwrap_or_else(|e| panic!("loft cut failed at N={n} SUB={sub}: {e}"));
         let inv = MeshInvariants::compute(&vase);
         assert!(
@@ -1868,10 +1868,10 @@ fn test_issue_78_high_res_twisted_loft_shell_and_cut() {
 
 #[test]
 fn test_glb_analytic_surfaces_and_quads_roundtrip() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::export::{write_glb_bytes, write_scene_glb_bytes};
-    use sculta_core::import::{read_glb_bytes, read_glb_parts};
-    use sculta_core::primitives::{make_box, make_cone, make_cylinder, make_sphere, make_torus};
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::export::{write_glb_bytes, write_scene_glb_bytes};
+    use alchemesh_core::import::{read_glb_bytes, read_glb_parts};
+    use alchemesh_core::primitives::{make_box, make_cone, make_cylinder, make_sphere, make_torus};
     use std::sync::Arc;
 
     // 1a. Quad-authored meshes (box + torus) preserve 100% of 4-vertex quad faces + AnalyticSurfaces

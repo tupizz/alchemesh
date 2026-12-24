@@ -1,5 +1,5 @@
 {
-  "name": "sculta-3d",
+  "name": "alchemesh",
   "version": "0.4.8-dev",
   "description": "Lightweight pure-Rust headless 3D polyhedral modeling engine built for AI agents — CLI, ~0.8 MB WASM library, and MCP server.",
   "license": "GPL-3.0-or-later",
@@ -25,30 +25,28 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/workerd.mjs"
     },
-    "./sculta.wasm": {
+    "./alchemesh.wasm": {
       "types": "./lib/wasm.d.ts",
-      "default": "./wasm/sculta.wasm"
+      "default": "./wasm/alchemesh.wasm"
     },
     "./wasm": {
       "types": "./lib/wasm.d.ts",
-      "default": "./wasm/sculta.wasm"
+      "default": "./wasm/alchemesh.wasm"
     },
-    "./wasm/sculta.wasm": "./wasm/sculta.wasm"
+    "./wasm/alchemesh.wasm": "./wasm/alchemesh.wasm"
   },
   "bin": {
-    "sculta": "bin/sculta.mjs",
-    "sculta-3d": "bin/sculta.mjs",
-    "sculta-mcp": "bin/sculta-mcp.mjs",
-    "sculta-3d-mcp": "bin/sculta-mcp.mjs"
+    "alchemesh": "bin/alchemesh.mjs",
+    "alchemesh-mcp": "bin/alchemesh-mcp.mjs"
   },
   "files": [
     "bin/",
     "lib/",
     "docs/",
     "!docs/assets/",
-    "wasm/sculta.wasm",
-    "grammar/sculta_pipe.gbnf",
-    "skills/sculta/SKILL.md",
+    "wasm/alchemesh.wasm",
+    "grammar/alchemesh_pipe.gbnf",
+    "skills/alchemesh/SKILL.md",
     "AGENTS.md",
     "llms.txt",
     "README.md",
@@ -56,7 +54,7 @@
     "NOTICE"
   ],
   "scripts": {
-    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home -C target-feature=+simd128\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p sculta-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm wasm/sculta.wasm && (command -v wasm-opt >/dev/null 2>&1 && wasm-opt -Oz --converge --low-memory-unused --enable-simd --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int wasm/sculta.wasm -o wasm/sculta.wasm || true)",
+    "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home -C target-feature=+simd128\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p alchemesh-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/alchemesh_wasm.wasm wasm/alchemesh.wasm && (command -v wasm-opt >/dev/null 2>&1 && wasm-opt -Oz --converge --low-memory-unused --enable-simd --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int wasm/alchemesh.wasm -o wasm/alchemesh.wasm || true)",
     "test": "node tests/boolean_nudge_policy.mjs && node tests/npm_smoke.mjs && node tests/npm_docs_examples.mjs",
     "test:tear": "tear test tests/*.tear.ts --runs 100 --keep-going"
   },
@@ -75,15 +73,15 @@
     "stl",
     "wasm",
     "rust",
-    "sculta"
+    "alchemesh"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wrong-nebula/sculta.git"
+    "url": "git+https://github.com/tupizz/alchemesh.git"
   },
-  "homepage": "https://github.com/wrong-nebula/sculta#readme",
+  "homepage": "https://github.com/tupizz/alchemesh#readme",
   "bugs": {
-    "url": "https://github.com/wrong-nebula/sculta/issues"
+    "url": "https://github.com/tupizz/alchemesh/issues"
   },
   "engines": {
     "node": ">=18.0.0"

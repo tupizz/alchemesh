@@ -1,4 +1,4 @@
-//! Sculta-Pipe: Declarative pipeline modeling dialect (`name = prim(...) | op(...)`).
+//! Alchemesh-Pipe: Declarative pipeline modeling dialect (`name = prim(...) | op(...)`).
 //!
 //! Grammar overview:
 //!   stmt  := ID '=' expr | expr
@@ -8,11 +8,11 @@
 //!   arg   := [ID '='] expr
 
 use crate::pipe_expr;
-use sculta_core::boolean::BoolOp;
-use sculta_core::math::{Aabb, Vec3};
-use sculta_core::op_cache::{OpKey, OpKeyBuilder};
-use sculta_core::selector::{EdgeSelector, FaceSelector};
-use sculta_core::{PolyMesh, Scene};
+use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
+use alchemesh_core::selector::{EdgeSelector, FaceSelector};
+use alchemesh_core::{PolyMesh, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::f64::consts::PI;
@@ -347,8 +347,8 @@ fn tokenize(src: &str) -> Result<Vec<(Tok, usize)>, String> {
 }
 
 type CachedChecks = (
-    Option<sculta_core::boolean::OverlapCheck>,
-    Option<sculta_core::boolean::OverlapCheck>,
+    Option<alchemesh_core::boolean::OverlapCheck>,
+    Option<alchemesh_core::boolean::OverlapCheck>,
 );
 type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
 type CertifiedMesh = (PolyMesh, Option<(bool, bool)>, CachedChecks);
@@ -436,12 +436,12 @@ impl Val {
             _ => Err(format!("{ctx}: expected string")),
         }
     }
-    fn as_pivot(&self, ctx: &str) -> Result<sculta_core::Pivot, String> {
+    fn as_pivot(&self, ctx: &str) -> Result<alchemesh_core::Pivot, String> {
         if let Val::List(_) = self {
             let p = self.as_vec3(ctx)?;
-            Ok(sculta_core::Pivot::Point([p.x, p.y, p.z]))
+            Ok(alchemesh_core::Pivot::Point([p.x, p.y, p.z]))
         } else {
-            sculta_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| format!("{ctx}: {e}"))
+            alchemesh_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| format!("{ctx}: {e}"))
         }
     }
     fn into_concat_text(self, ctx: &str) -> Result<String, String> {
@@ -612,7 +612,7 @@ fn whole_count(v: f64, ctx: &str) -> Result<usize, String> {
 
 /// Both dialects validate the level before casting it to an integer.
 pub(crate) fn make_icosphere(r: f64, level: f64, op_id: u32, ctx: &str) -> Result<PolyMesh, String> {
-    use sculta_core::primitives::{icosphere_face_count, MAX_ICOSPHERE_SUBDIV as MAX};
+    use alchemesh_core::primitives::{icosphere_face_count, MAX_ICOSPHERE_SUBDIV as MAX};
     if !r.is_finite() || r <= 1e-9 {
         return Err(format!("{ctx}: icosphere requires positive radius (r={r})"));
     }
@@ -624,7 +624,7 @@ pub(crate) fn make_icosphere(r: f64, level: f64, op_id: u32, ctx: &str) -> Resul
             icosphere_face_count(MAX),
         ));
     }
-    Ok(sculta_core::primitives::make_icosphere(r, subdiv, op_id))
+    Ok(alchemesh_core::primitives::make_icosphere(r, subdiv, op_id))
 }
 
 /// Orients a z-axis primitive (cyl/cone/pipe) along `axis=` x, y or z in any case (default z).
@@ -780,9 +780,9 @@ fn resolve_circular_segs(
     default_hi: usize,
 ) -> usize {
     if let Some(tol) = scene.chord_tol() {
-        let max_segs = sculta_core::primitives::MAX_CHORD_SEGS;
+        let max_segs = alchemesh_core::primitives::MAX_CHORD_SEGS;
         let (segs, capped) =
-            sculta_core::primitives::segs_for_chord_tol(radius, tol, requested, max_segs);
+            alchemesh_core::primitives::segs_for_chord_tol(radius, tol, requested, max_segs);
         if capped {
             let achieved = radius * (1.0 - (std::f64::consts::PI / (max_segs as f64)).cos());
             scene.record_chord_cap_exceeded(format!(
@@ -1213,7 +1213,7 @@ const PIPE_OP_NAMES: &[&str] = &[
 const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
 ];
-const RENDER_SCENE_HINT: &str = " (frame a preview with the native CLI `sculta render --camera frame.json --out preview.png scene.sculta`. \
+const RENDER_SCENE_HINT: &str = " (frame a preview with the native CLI `alchemesh render --camera frame.json --out preview.png scene.alchemesh`. \
      Add lights in a renderer such as Jolteon)";
 
 /// " — did you mean 'x'?" for the closest known name, plus the full list of accepted names.
@@ -1522,7 +1522,7 @@ struct MacroDef {
 
 struct NameOnlyMaterial {
     line: usize,
-    material: sculta_core::Material,
+    material: alchemesh_core::Material,
     used: bool,
     other_owner: Option<String>,
 }
@@ -1545,7 +1545,7 @@ struct Parser<'a> {
     macros: HashMap<String, MacroDef>,
     last_stmt_bare_selector: Option<(usize, String, String)>,
     current_target: Option<String>,
-    pending_group: Option<(String, Option<sculta_core::Pivot>)>,
+    pending_group: Option<(String, Option<alchemesh_core::Pivot>)>,
     bool_read_depth: usize,
     consumed_reads: Vec<String>,
     refined_reads: Vec<String>,
@@ -2097,7 +2097,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn map_scene_err(&mut self, ctx: &str, err: sculta_core::SceneError) -> String {
+    fn map_scene_err(&mut self, ctx: &str, err: alchemesh_core::SceneError) -> String {
         let typed = crate::LangError::from_scene(ctx, err);
         let msg = typed.to_string();
         if typed.is_invariant_violation() {
@@ -2681,7 +2681,7 @@ impl<'a> Parser<'a> {
                     let mut pts = Vec::new();
                     collect_hull_points(&cur, &mut pts, &format!("line {line}: | hull()"))?;
                     let op_id = self.scene.next_op();
-                    let h = sculta_core::ops::convex_hull_points(&pts, op_id)
+                    let h = alchemesh_core::ops::convex_hull_points(&pts, op_id)
                         .map_err(|e| format!("line {line}: | hull(): {e}"))?;
                     first_pipe = false;
                     pipe_certs = Some((true, true));
@@ -3859,7 +3859,7 @@ impl<'a> Parser<'a> {
                 let z = get_num(2, "z", Some(0.0))?;
                 let seed = rand_arg(get_num(3, "seed", Some(0.0))?, "seed", &ctx)?;
                 return finite_result(
-                    sculta_core::deform::noise3(x, y, z, seed as u64),
+                    alchemesh_core::deform::noise3(x, y, z, seed as u64),
                     &ctx,
                 );
             }
@@ -3893,7 +3893,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                let pts = sculta_core::ops::scatter_points(
+                let pts = alchemesh_core::ops::scatter_points(
                     &target_mesh,
                     count,
                     seed as u64,
@@ -3936,7 +3936,7 @@ impl<'a> Parser<'a> {
                 let (ctrl, is_2d) = parse_curve_points(ctrl_val, &ctx)?;
                 let segs = whole_count(get_num_any(1, &["segs", "segments"], Some(24.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "bezier", "segs", segs, 4, 128);
-                let pts = sculta_core::curves::eval_bezier_3d(&ctrl, segs)
+                let pts = alchemesh_core::curves::eval_bezier_3d(&ctrl, segs)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
@@ -3958,7 +3958,7 @@ impl<'a> Parser<'a> {
                     })
                     .transpose()?;
                 let pts =
-                    sculta_core::curves::eval_nurbs_3d(&ctrl, weights.as_deref(), degree, segs)
+                    alchemesh_core::curves::eval_nurbs_3d(&ctrl, weights.as_deref(), degree, segs)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
@@ -3973,7 +3973,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                let pts = sculta_core::curves::eval_catmull_rom_3d(&ctrl, segs, closed)
+                let pts = alchemesh_core::curves::eval_catmull_rom_3d(&ctrl, segs, closed)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
@@ -4018,7 +4018,7 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .unwrap_or(false);
                 if analytic {
-                    let rep = sculta_core::spatial::clearance_analytic(&ma, &mb);
+                    let rep = alchemesh_core::spatial::clearance_analytic(&ma, &mb);
                     self.scene.push_note(rep.summary(a_name, b_name));
                     return Ok(Val::Num(if rep.intersecting {
                         -1e-6
@@ -4026,7 +4026,7 @@ impl<'a> Parser<'a> {
                         rep.min_distance
                     }));
                 }
-                let rep = sculta_core::spatial::clearance(&ma, &mb);
+                let rep = alchemesh_core::spatial::clearance(&ma, &mb);
                 self.scene.push_note(rep.summary(a_name, b_name));
                 return Ok(Val::Num(if rep.intersecting { -1e-6 } else { rep.min_distance }));
             }
@@ -4079,7 +4079,7 @@ impl<'a> Parser<'a> {
                         let mut areas = Vec::with_capacity(items.len());
                         for item in items {
                             let z = item.as_num(&ctx)?;
-                            let rep = sculta_core::spatial::section_z(&m, z);
+                            let rep = alchemesh_core::spatial::section_z(&m, z);
                             areas.push(Val::Num(rep.area));
                             self.scene.push_section(part_name, rep);
                         }
@@ -4087,7 +4087,7 @@ impl<'a> Parser<'a> {
                     }
                     _ => {
                         let z = get_num(1, "z", Some(0.0))?;
-                        let rep = sculta_core::spatial::section_z(&m, z);
+                        let rep = alchemesh_core::spatial::section_z(&m, z);
                         let area = rep.area;
                         self.scene.push_section(part_name, rep);
                         return Ok(Val::Num(area));
@@ -4121,7 +4121,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let m = val.as_mesh(&ctx)?;
-                let rep = sculta_core::features::extract_features(&m);
+                let rep = alchemesh_core::features::extract_features(&m);
                 let count = (rep.planes.len() + rep.cylinders.len()) as f64;
                 self.scene
                     .push_note(rep.summary(part_name.unwrap_or("part"), self.scene.unit));
@@ -4181,7 +4181,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_str(&ctx).map(str::to_string))
                     .transpose()?
                     .unwrap_or_else(|| format!("camera_{}", self.scene.cameras().len()));
-                self.scene.add_camera(sculta_core::SceneCamera {
+                self.scene.add_camera(alchemesh_core::SceneCamera {
                     name: cam_name,
                     eye,
                     target,
@@ -4194,7 +4194,7 @@ impl<'a> Parser<'a> {
             }
             "light" | "sun" => {
                 let (kind, pos_shift) = if name == "sun" {
-                    (sculta_core::SceneLightKind::Directional, 0usize)
+                    (alchemesh_core::SceneLightKind::Directional, 0usize)
                 } else {
                     let kind_str = kw
                         .get_any(&["kind", "type"])
@@ -4203,9 +4203,9 @@ impl<'a> Parser<'a> {
                         .transpose()?
                         .unwrap_or("directional");
                     let k = match kind_str.to_ascii_lowercase().as_str() {
-                        "directional" | "sun" | "dir" => sculta_core::SceneLightKind::Directional,
-                        "point" | "omni" => sculta_core::SceneLightKind::Point,
-                        "spot" => sculta_core::SceneLightKind::Spot,
+                        "directional" | "sun" | "dir" => alchemesh_core::SceneLightKind::Directional,
+                        "point" | "omni" => alchemesh_core::SceneLightKind::Point,
+                        "spot" => alchemesh_core::SceneLightKind::Spot,
                         other => {
                             return Err(format!(
                                 "{ctx}: unknown light kind '{other}' (expected directional, point, or spot)"
@@ -4259,7 +4259,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_str(&ctx).map(str::to_string))
                     .transpose()?
                     .unwrap_or_else(|| format!("{}_{}", kind.as_str(), self.scene.lights().len()));
-                self.scene.add_light(sculta_core::SceneLight {
+                self.scene.add_light(alchemesh_core::SceneLight {
                     name: lname,
                     kind,
                     color,
@@ -4276,7 +4276,7 @@ impl<'a> Parser<'a> {
                     .ok_or(format!("{ctx}: missing unit name (m, cm, mm, um, in, ft)"))?
                     .as_str(&ctx)?;
                 let parsed =
-                    sculta_core::Unit::parse(name).map_err(|e| format!("{ctx}: {e}"))?;
+                    alchemesh_core::Unit::parse(name).map_err(|e| format!("{ctx}: {e}"))?;
                 if (self.scene.last_part_name().is_some() || self.scene.total_instance_count() > 0)
                     && self.scene.unit != parsed
                 {
@@ -4301,7 +4301,7 @@ impl<'a> Parser<'a> {
             }
             "undo" => {
                 self.scene.undo().map_err(|e| match e {
-                    sculta_core::SceneError::NothingToUndo => format!(
+                    alchemesh_core::SceneError::NothingToUndo => format!(
                         "{ctx}: {e}. Undo reverts a whole earlier eval. \
                          Within this script, use checkpoint(\"x\") before editing and rollback(\"x\") to restore it."
                     ),
@@ -4334,7 +4334,7 @@ impl<'a> Parser<'a> {
                             return Err(format!("{ctx}: a point pivot applies to one part: `part | pivot((x, y, z))`"));
                         }
                         self.scene.export_settings.pivot =
-                            sculta_core::Pivot::parse(v.as_str(&ctx)?)
+                            alchemesh_core::Pivot::parse(v.as_str(&ctx)?)
                                 .map_err(|e| format!("{ctx}: {e}"))?;
                     }
                     "smooth" => {
@@ -4344,7 +4344,7 @@ impl<'a> Parser<'a> {
                         let angle = kw.get("angle").or(pos.first())
                             .map(|v| v.as_num(&ctx))
                             .transpose()?
-                            .unwrap_or(sculta_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG);
+                            .unwrap_or(alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG);
                         self.scene.export_settings.smooth_deg = Some(angle.clamp(0.0, 180.0));
                     }
                     // Bare `flat()`: parts are flat-shaded unless they call `smooth()` themselves.
@@ -4489,9 +4489,9 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .unwrap_or(default_name)
                     .to_string();
-                let transforms: Vec<sculta_core::instancing::Trs> = (0..n)
+                let transforms: Vec<alchemesh_core::instancing::Trs> = (0..n)
                     .map(|i| {
-                        sculta_core::instancing::Trs::from_translation_rot_deg_scale(
+                        alchemesh_core::instancing::Trs::from_translation_rot_deg_scale(
                             positions[i],
                             rots[i],
                             scales[i],
@@ -4532,7 +4532,7 @@ impl<'a> Parser<'a> {
             }
             "include" => {
                 let path = kw.get_any(&["path", "file"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing file path (e.g. include(\"lib.sculta\"))"))?
+                    .ok_or_else(|| format!("{ctx}: missing file path (e.g. include(\"lib.alchemesh\"))"))?
                     .as_str(&ctx)?
                     .to_string();
                 if self.include_stack.len() >= MAX_INCLUDE_DEPTH {
@@ -4717,7 +4717,7 @@ impl<'a> Parser<'a> {
                         "{ctx}: box requires finite dimensions > 1e-9 (sx={sx}, sy={sy}, sz={sz})"
                     ));
                 }
-                sculta_core::primitives::make_box(sx, sy, sz, op_id)
+                alchemesh_core::primitives::make_box(sx, sy, sz, op_id)
             }
             "cyl" | "cylinder" | "prism" => {
                 let r = get_num_any(0, &["r", "radius"], None)?;
@@ -4733,11 +4733,11 @@ impl<'a> Parser<'a> {
                 )?;
                 let segs = resolve_circular_segs(self.scene, "cyl", r, segs_req, 3, 128);
                 let max_segs = if self.scene.chord_tol().is_some() {
-                    sculta_core::primitives::MAX_CHORD_SEGS
+                    alchemesh_core::primitives::MAX_CHORD_SEGS
                 } else {
                     128
                 };
-                let mut m = sculta_core::primitives::make_cylinder_with_max_segs(
+                let mut m = alchemesh_core::primitives::make_cylinder_with_max_segs(
                     r, h, segs, max_segs, op_id,
                 );
                 orient_along_axis(&mut m, kw.get("axis").or(pos.get(3)), &ctx)?;
@@ -4761,11 +4761,11 @@ impl<'a> Parser<'a> {
                     whole_count(get_num_any(3, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "cone", r0.max(r1), segs_req, 3, 128);
                 let max_segs = if self.scene.chord_tol().is_some() {
-                    sculta_core::primitives::MAX_CHORD_SEGS
+                    alchemesh_core::primitives::MAX_CHORD_SEGS
                 } else {
                     128
                 };
-                let mut m = sculta_core::primitives::make_cone_with_max_segs(
+                let mut m = alchemesh_core::primitives::make_cone_with_max_segs(
                     r0, r1, h, segs, max_segs, op_id,
                 );
                 orient_along_axis(&mut m, kw.get("axis"), &ctx)?;
@@ -4791,13 +4791,13 @@ impl<'a> Parser<'a> {
                 };
                 let (max_u, max_v) = if self.scene.chord_tol().is_some() {
                     (
-                        sculta_core::primitives::MAX_CHORD_SEGS,
-                        sculta_core::primitives::MAX_CHORD_SEGS / 2,
+                        alchemesh_core::primitives::MAX_CHORD_SEGS,
+                        alchemesh_core::primitives::MAX_CHORD_SEGS / 2,
                     )
                 } else {
                     (96, 48)
                 };
-                sculta_core::primitives::make_sphere_with_max_segs(
+                alchemesh_core::primitives::make_sphere_with_max_segs(
                     r, segs, rings, max_u, max_v, op_id,
                 )
             }
@@ -4809,7 +4809,7 @@ impl<'a> Parser<'a> {
             "torus" => {
                 let maj = get_num_any(0, &["R", "major"], None)?;
                 let min = get_num_any(1, &["r", "minor"], None)?;
-                sculta_core::primitives::validate_torus_radii(maj, min).map_err(|e| format!("{ctx}: {e}"))?;
+                alchemesh_core::primitives::validate_torus_radii(maj, min).map_err(|e| format!("{ctx}: {e}"))?;
                 let segs_req =
                     whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "torus", maj + min, segs_req, 3, 96);
@@ -4825,13 +4825,13 @@ impl<'a> Parser<'a> {
                 };
                 let (max_maj, max_min) = if self.scene.chord_tol().is_some() {
                     (
-                        sculta_core::primitives::MAX_CHORD_SEGS,
-                        sculta_core::primitives::MAX_CHORD_SEGS / 2,
+                        alchemesh_core::primitives::MAX_CHORD_SEGS,
+                        alchemesh_core::primitives::MAX_CHORD_SEGS / 2,
                     )
                 } else {
                     (96, 48)
                 };
-                sculta_core::primitives::make_torus_with_max_segs(
+                alchemesh_core::primitives::make_torus_with_max_segs(
                     maj, min, segs, rings, max_maj, max_min, op_id,
                 )
             }
@@ -4843,12 +4843,12 @@ impl<'a> Parser<'a> {
                 let max_r = prof.iter().map(|&(r, _)| r.abs()).fold(0.0_f64, f64::max);
                 let segs = resolve_circular_segs(self.scene, "revolve", max_r, segs_req, 3, 128);
                 let max_segs = if self.scene.chord_tol().is_some() {
-                    sculta_core::primitives::MAX_CHORD_SEGS
+                    alchemesh_core::primitives::MAX_CHORD_SEGS
                 } else {
                     128
                 };
                 let (mesh, warning) =
-                    sculta_core::primitives::make_revolve_with_max_segs(&prof, segs, max_segs, op_id)
+                    alchemesh_core::primitives::make_revolve_with_max_segs(&prof, segs, max_segs, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                 if let Some(msg) = warning {
                     self.scene.push_warning(format!("line {line}: {msg}"));
@@ -4872,7 +4872,7 @@ impl<'a> Parser<'a> {
                     &ctx,
                 )?;
                 warn_if_clamped(self.scene, "arc_tube", "segs", segs, 4, 128);
-                sculta_core::primitives::make_arc_tube(
+                alchemesh_core::primitives::make_arc_tube(
                     center, rx, rz, start, end, r, segs, 12, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?
@@ -4902,10 +4902,10 @@ impl<'a> Parser<'a> {
                 }
                 let cap = parse_sweep_cap(kw.get("cap"), &ctx)?;
                 if scales.is_some()
-                    || cap != sculta_core::curves::SweepCap::Flat
+                    || cap != alchemesh_core::curves::SweepCap::Flat
                     || (scale_end - 1.0).abs() > 1e-6
                 {
-                    sculta_core::curves::make_tube_tapered(
+                    alchemesh_core::curves::make_tube_tapered(
                         &pts,
                         r,
                         segs,
@@ -4917,7 +4917,7 @@ impl<'a> Parser<'a> {
                     )
                     .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
-                    sculta_core::primitives::make_tube(&pts, r, segs, closed, op_id)
+                    alchemesh_core::primitives::make_tube(&pts, r, segs, closed, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 }
             }
@@ -4938,10 +4938,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 if loops.len() == 1 && explicit_holes.is_empty() {
-                    sculta_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
+                    alchemesh_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else if loops.len() == 1 {
-                    sculta_core::curves::make_extrude_2d_with_holes(
+                    alchemesh_core::curves::make_extrude_2d_with_holes(
                         &loops[0],
                         &explicit_holes,
                         z0,
@@ -4951,7 +4951,7 @@ impl<'a> Parser<'a> {
                     .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
                     loops.extend(explicit_holes);
-                    sculta_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
+                    alchemesh_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 }
             }
@@ -4962,11 +4962,11 @@ impl<'a> Parser<'a> {
                 let segs_req = whole_count(get_num_any(3, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "pipe", r_out, segs_req, 3, 128);
                 let max_segs = if self.scene.chord_tol().is_some() {
-                    sculta_core::primitives::MAX_CHORD_SEGS
+                    alchemesh_core::primitives::MAX_CHORD_SEGS
                 } else {
                     128
                 };
-                let mut m = sculta_core::primitives::make_pipe_with_max_segs(
+                let mut m = alchemesh_core::primitives::make_pipe_with_max_segs(
                     r_out, r_in, h, segs, max_segs, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?;
@@ -5018,21 +5018,21 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .unwrap_or(true);
                 let interp = if let Some(iv) = kw.get_any(&["interp", "interpolation"]) {
-                    sculta_core::primitives::LoftInterp::parse(iv.as_str(&ctx)?)
+                    alchemesh_core::primitives::LoftInterp::parse(iv.as_str(&ctx)?)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
-                    sculta_core::primitives::LoftInterp::Linear
+                    alchemesh_core::primitives::LoftInterp::Linear
                 };
                 let steps = if let Some(sv) = kw.get_any(&["steps", "subdivs"]) {
                     let s = whole_count(sv.as_num(&ctx)?, &ctx)?;
                     warn_if_clamped(self.scene, "loft", "steps", s, 1, 64);
                     s.clamp(1, 64)
-                } else if interp != sculta_core::primitives::LoftInterp::Linear {
+                } else if interp != alchemesh_core::primitives::LoftInterp::Linear {
                     6
                 } else {
                     1
                 };
-                sculta_core::primitives::make_loft_interp(
+                alchemesh_core::primitives::make_loft_interp(
                     &sections, segs, thickness, align, interp, steps, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?
@@ -5064,7 +5064,7 @@ impl<'a> Parser<'a> {
                             "{ctx}: open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)"
                         ));
                     }
-                    sculta_core::primitives::make_sheet_open(&grid, wrap_u, op_id)
+                    alchemesh_core::primitives::make_sheet_open(&grid, wrap_u, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
                     if thickness.abs() <= 1e-6 {
@@ -5072,7 +5072,7 @@ impl<'a> Parser<'a> {
                             "{ctx}: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)"
                         ));
                     }
-                    sculta_core::primitives::make_sheet(&grid, thickness, wrap_u, op_id)
+                    alchemesh_core::primitives::make_sheet(&grid, thickness, wrap_u, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 }
             }
@@ -5126,7 +5126,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                sculta_core::primitives::make_facets(
+                alchemesh_core::primitives::make_facets(
                     &points,
                     &face_indices,
                     thickness,
@@ -5224,14 +5224,14 @@ impl<'a> Parser<'a> {
                 };
                 let segs = whole_count(get_num_any(4, &["segs", "segments"], Some(28.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "thread", "segs", segs, 12, 96);
-                if turns.is_finite() && turns * sculta_core::primitives::THREAD_RINGS_PER_PITCH as f64 > sculta_core::primitives::THREAD_MAX_RINGS as f64 {
-                    let per = sculta_core::primitives::THREAD_MAX_RINGS as f64 / turns;
+                if turns.is_finite() && turns * alchemesh_core::primitives::THREAD_RINGS_PER_PITCH as f64 > alchemesh_core::primitives::THREAD_MAX_RINGS as f64 {
+                    let per = alchemesh_core::primitives::THREAD_MAX_RINGS as f64 / turns;
                     self.scene.push_warning(format!(
                         "thread: turns={turns} exceeds full resolution ({} turns); only {per:.1} rings per pitch, the profile is under-sampled: stack shorter thread() segments",
-                        sculta_core::primitives::THREAD_MAX_RINGS / sculta_core::primitives::THREAD_RINGS_PER_PITCH
+                        alchemesh_core::primitives::THREAD_MAX_RINGS / alchemesh_core::primitives::THREAD_RINGS_PER_PITCH
                     ));
                 }
-                sculta_core::primitives::make_thread(r_min, r_maj, pitch, turns, segs, op_id)
+                alchemesh_core::primitives::make_thread(r_min, r_maj, pitch, turns, segs, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "sweep" => {
@@ -5267,11 +5267,11 @@ impl<'a> Parser<'a> {
                     .map(|v| parse_dir_vec(v, &ctx))
                     .transpose()?;
                 if scales.is_some()
-                    || cap != sculta_core::curves::SweepCap::Flat
+                    || cap != alchemesh_core::curves::SweepCap::Flat
                     || (scale_end - 1.0).abs() > 1e-6
                     || twist_deg.abs() > 1e-6
                 {
-                    sculta_core::curves::make_sweep_advanced_ex(
+                    alchemesh_core::curves::make_sweep_advanced_ex(
                         &prof,
                         &path,
                         scale_end,
@@ -5284,7 +5284,7 @@ impl<'a> Parser<'a> {
                     )
                     .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
-                    sculta_core::primitives::make_sweep_with_up(&prof, &path, closed, up, op_id)
+                    alchemesh_core::primitives::make_sweep_with_up(&prof, &path, closed, up, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 }
             }
@@ -5304,10 +5304,10 @@ impl<'a> Parser<'a> {
                         .scene
                         .read_sandboxed_asset_bytes(fp)
                         .map_err(|e| format!("{ctx}: {e}"))?;
-                    sculta_core::ttf::make_text_3d_ttf(txt, &font_bytes, h, d, op_id)
+                    alchemesh_core::ttf::make_text_3d_ttf(txt, &font_bytes, h, d, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
-                    let mesh = sculta_core::primitives::make_text_3d(txt, h, d, op_id)
+                    let mesh = alchemesh_core::primitives::make_text_3d(txt, h, d, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                     if txt.chars().any(|c| c.is_ascii_lowercase()) {
                         self.scene.push_warning(format!(
@@ -5337,7 +5337,7 @@ impl<'a> Parser<'a> {
                         .map(|v| v.as_num(&ctx))
                         .transpose()?
                         .unwrap_or(2.5 * module);
-                    sculta_core::primitives::make_gear_internal(teeth, module, h, pa, rim, op_id)
+                    alchemesh_core::primitives::make_gear_internal(teeth, module, h, pa, rim, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
                     let bore = get_num_any(4, &["bore", "bore_r"], Some(0.0))?;
@@ -5347,7 +5347,7 @@ impl<'a> Parser<'a> {
                     } else {
                         None
                     };
-                    sculta_core::primitives::make_gear_helical(
+                    alchemesh_core::primitives::make_gear_helical(
                         teeth, module, h, pa, bore, helix, helix_steps, op_id,
                     )
                     .map_err(|e| format!("{ctx}: {e}"))?
@@ -5365,7 +5365,7 @@ impl<'a> Parser<'a> {
                 let fw = get_num_any(3, &["face_width", "fw", "w"], Some(default_fw))?;
                 let pa = get_num_any(4, &["pressure_angle", "pa"], Some(20.0))?;
                 let bore = get_num_any(5, &["bore", "bore_r"], Some(0.0))?;
-                sculta_core::primitives::make_bevel_gear(teeth, module, cone, fw, pa, bore, op_id)
+                alchemesh_core::primitives::make_bevel_gear(teeth, module, cone, fw, pa, bore, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "worm" => {
@@ -5377,7 +5377,7 @@ impl<'a> Parser<'a> {
                 )?;
                 let length = get_num_any(2, &["length", "len", "l", "h"], Some(20.0 * module))?;
                 let rp = get_num_any(3, &["pitch_radius", "rp", "r"], Some(0.0))?;
-                sculta_core::primitives::make_worm(module, starts, length, rp, op_id)
+                alchemesh_core::primitives::make_worm(module, starts, length, rp, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "heightfield" => {
@@ -5401,7 +5401,7 @@ impl<'a> Parser<'a> {
                         let text = std::str::from_utf8(&bytes)
                             .map_err(|_| format!("{ctx}: '{path}' is not valid UTF-8"))?;
                         if text.to_ascii_lowercase().contains("ncols") {
-                            sculta_core::primitives::parse_esri_ascii_grid(text)
+                            alchemesh_core::primitives::parse_esri_ascii_grid(text)
                                 .map_err(|e| format!("{ctx}: {e}"))?
                         } else {
                             let mut rows = Vec::new();
@@ -5464,7 +5464,7 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .or(explicit_cell)
                     .unwrap_or(default_cell);
-                sculta_core::primitives::make_heightfield_from_grid(
+                alchemesh_core::primitives::make_heightfield_from_grid(
                     &grid, cell_x, cell_y, base_z, z_scale, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?
@@ -5487,7 +5487,7 @@ impl<'a> Parser<'a> {
                     Vec3::new(0.0, 0.0, -1.0)
                 };
                 let offset = get_num_any(4, &["offset"], Some(0.0))?;
-                sculta_core::ops::conform_profile_onto_mesh(
+                alchemesh_core::ops::conform_profile_onto_mesh(
                     &prof, &target, dir, thickness, offset, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?
@@ -5499,7 +5499,7 @@ impl<'a> Parser<'a> {
                 let segs = whole_count(get_num_any(3, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let default_rings = (segs / 2).clamp(12, 48) as f64;
                 let rings = whole_count(get_num(4, "rings", Some(default_rings))?, &ctx)?;
-                sculta_core::primitives::make_ellipsoid(rx, ry, rz, segs, rings, op_id)
+                alchemesh_core::primitives::make_ellipsoid(rx, ry, rz, segs, rings, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "capsule" => {
@@ -5515,7 +5515,7 @@ impl<'a> Parser<'a> {
                     .chars()
                     .next()
                     .unwrap_or('z');
-                sculta_core::primitives::make_capsule(r, h, segs, axis, op_id)
+                alchemesh_core::primitives::make_capsule(r, h, segs, axis, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "merge" => {
@@ -5536,7 +5536,7 @@ impl<'a> Parser<'a> {
                 for v in &pos {
                     collect_hull_points(v, &mut pts, &ctx)?;
                 }
-                sculta_core::ops::convex_hull_points(&pts, op_id)
+                alchemesh_core::ops::convex_hull_points(&pts, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
             "nurbs_surface" => {
@@ -5577,7 +5577,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                sculta_core::primitives::make_nurbs_surface(
+                alchemesh_core::primitives::make_nurbs_surface(
                     &ctrl,
                     weights.as_deref(),
                     deg_u,
@@ -5596,11 +5596,11 @@ impl<'a> Parser<'a> {
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|value| value.as_bool(&ctx))
                     .transpose()?;
-                let mut warnings = sculta_core::import::GlbImportWarnings::default();
+                let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
                 if name == "load_solid" {
                     let parts = self.scene.load_glb_parts_with_warnings(path, yup, &mut warnings)
                         .map_err(|e| format!("{ctx}: {e}"))?;
-                    let mesh = sculta_core::import::union_glb_parts(parts)
+                    let mesh = alchemesh_core::import::union_glb_parts(parts)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                     if let Some(w) = warnings.message() {
                         self.scene.push_warning(format!("{ctx}: {w}"));
@@ -5632,14 +5632,14 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                let mut warnings = sculta_core::import::GlbImportWarnings::default();
+                let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
                 let mut mesh = self.scene.load_asset_mesh_with_warnings(path_or_key, yup, &mut warnings)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 if let Some(w) = warnings.message() {
                     self.scene.push_warning(format!("{ctx}: {w}"));
                 }
                 if do_union {
-                    mesh = sculta_core::boolean::union_components(&mesh, op_id)
+                    mesh = alchemesh_core::boolean::union_components(&mesh, op_id)
                         .map_err(|e| format!("{ctx}: union failed: {e}"))?;
                 }
                 mesh
@@ -5692,7 +5692,7 @@ impl<'a> Parser<'a> {
                         if combined.faces.is_empty() {
                             combined = inst;
                         } else if inst_bbs.iter().any(|b| b.overlaps(&ibb, 1e-5)) {
-                            combined = sculta_core::boolean::boolean_op(
+                            combined = alchemesh_core::boolean::boolean_op(
                                 &combined,
                                 &inst,
                                 BoolOp::Union,
@@ -5810,7 +5810,7 @@ impl<'a> Parser<'a> {
                 let deg = get_num_any(4, &["deg", "angle", "max_deg"], Some(90.0))?;
                 let steps = whole_count(get_num(5, "steps", Some(24.0))?, ctx)?;
                 let tol = get_num(6, "tol", Some(0.0))?;
-                let rep = sculta_core::spatial::swing_clearance(
+                let rep = alchemesh_core::spatial::swing_clearance(
                     &moving, &obs, origin, axis, deg, steps, tol,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?;
@@ -5859,7 +5859,7 @@ impl<'a> Parser<'a> {
                 let steps = whole_count(get_num(4, "steps", Some(24.0))?, ctx)?;
                 let tol = get_num(5, "tol", Some(0.0))?;
                 let rep =
-                    sculta_core::spatial::slide_clearance(&moving, &obs, dir, dist, steps, tol)
+                    alchemesh_core::spatial::slide_clearance(&moving, &obs, dir, dist, steps, tol)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                 self.scene
                     .push_note(rep.summary("slide_clear", m_name, o_name, ""));
@@ -5882,7 +5882,7 @@ impl<'a> Parser<'a> {
                 {
                     let m = v.as_mesh(ctx)?;
                     return Ok(Val::Bool(
-                        sculta_core::MeshInvariants::compute(&m).components == 1,
+                        alchemesh_core::MeshInvariants::compute(&m).components == 1,
                     ));
                 }
                 let names = self.scene.part_names();
@@ -5892,14 +5892,14 @@ impl<'a> Parser<'a> {
                     .collect();
                 let refs: Vec<(&str, &PolyMesh)> =
                     meshes.iter().map(|(n, m)| (n.as_str(), m.as_ref())).collect();
-                let (ok, _) = sculta_core::spatial::is_assembly_connected(&refs, tol);
+                let (ok, _) = alchemesh_core::spatial::is_assembly_connected(&refs, tol);
                 Ok(Val::Bool(ok))
             }
             "section_loops" | "section_area" => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
                     .ok_or_else(|| format!("{ctx}: missing part"))?
                     .as_mesh(ctx)?;
-                let extract = |rep: &sculta_core::spatial::SectionReport| {
+                let extract = |rep: &alchemesh_core::spatial::SectionReport| {
                     if name == "section_loops" {
                         rep.loops as f64
                     } else {
@@ -5917,14 +5917,14 @@ impl<'a> Parser<'a> {
                         let mut vals = Vec::with_capacity(items.len());
                         for item in items {
                             let z = item.as_num(ctx)?;
-                            let rep = sculta_core::spatial::section_z(&m, z);
+                            let rep = alchemesh_core::spatial::section_z(&m, z);
                             vals.push(Val::Num(extract(&rep)));
                         }
                         Ok(Val::List(vals))
                     }
                     _ => {
                         let z = get_num(1, "z", Some(0.0))?;
-                        let rep = sculta_core::spatial::section_z(&m, z);
+                        let rep = alchemesh_core::spatial::section_z(&m, z);
                         Ok(Val::Num(extract(&rep)))
                     }
                 }
@@ -5934,7 +5934,7 @@ impl<'a> Parser<'a> {
                     .ok_or_else(|| format!("{ctx}: missing part"))?
                     .as_mesh(ctx)?;
                 let v = match name {
-                    "volume" => sculta_core::MeshInvariants::compute(&m).signed_volume.abs(),
+                    "volume" => alchemesh_core::MeshInvariants::compute(&m).signed_volume.abs(),
                     "size_x" => m.aabb().size().x,
                     "size_y" => m.aabb().size().y,
                     _ => m.aabb().size().z,
@@ -5994,47 +5994,47 @@ impl<'a> Parser<'a> {
                 } else {
                     segs_req
                 };
-                sculta_core::sketch2d::rect_2d(w, h, at, r, segs)
+                alchemesh_core::sketch2d::rect_2d(w, h, at, r, segs)
             }
             "circle2d" => {
                 let r = get_num_any(0, &["r", "radius"], None)?;
                 let segs_req =
                     whole_count(get_num_any(1, &["segs", "segments"], Some(32.0))?, ctx)?;
                 let segs = resolve_circular_segs(self.scene, "circle2d", r, segs_req, 3, 256);
-                sculta_core::sketch2d::circle_2d(r, at, segs)
+                alchemesh_core::sketch2d::circle_2d(r, at, segs)
             }
             "ellipse2d" | "ellipse" => {
                 let rx = get_num(0, "rx", None)?;
                 let ry = get_num(1, "ry", None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, ctx)?;
-                sculta_core::sketch2d::ellipse_2d(rx, ry, at, segs)
+                alchemesh_core::sketch2d::ellipse_2d(rx, ry, at, segs)
             }
             "superellipse" => {
                 let a = get_num_any(0, &["a", "rx"], None)?;
                 let b = get_num_any(1, &["b", "ry"], Some(a))?;
                 let n = get_num_any(2, &["n", "exp"], Some(2.5))?;
                 let segs = whole_count(get_num_any(3, &["segs", "segments"], Some(48.0))?, ctx)?;
-                sculta_core::curves::make_superellipse_2d(a, b, n, segs)
+                alchemesh_core::curves::make_superellipse_2d(a, b, n, segs)
                     .map(|pts| pts.into_iter().map(|(x, y)| (x + at.0, y + at.1)).collect())
             }
             "lens" => {
                 let a = get_num_any(0, &["a", "length", "l"], None)?;
                 let b = get_num_any(1, &["b", "width", "w"], None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, ctx)?;
-                sculta_core::curves::make_lens_2d(a, b, segs)
+                alchemesh_core::curves::make_lens_2d(a, b, segs)
                     .map(|pts| pts.into_iter().map(|(x, y)| (x + at.0, y + at.1)).collect())
             }
             "slot2d" => {
                 let length = get_num_any(0, &["length", "len", "l"], None)?;
                 let width = get_num_any(1, &["width", "w"], None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(16.0))?, ctx)?;
-                sculta_core::sketch2d::slot_2d(length, width, at, segs)
+                alchemesh_core::sketch2d::slot_2d(length, width, at, segs)
             }
             _ => {
                 let n = whole_count(get_num_any(0, &["n", "sides"], None)?, ctx)?;
                 let r = get_num_any(1, &["r", "radius"], None)?;
                 let rot = get_num_any(2, &["rot", "rotate"], Some(0.0))?;
-                sculta_core::sketch2d::regpoly_2d(n, r, at, rot)
+                alchemesh_core::sketch2d::regpoly_2d(n, r, at, rot)
             }
         }
         .map_err(|e| format!("{ctx}: {e}"))?;
@@ -6100,7 +6100,7 @@ impl<'a> Parser<'a> {
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
                     out.push(
-                        sculta_core::sketch2d::fillet_2d(lp, r, segs)
+                        alchemesh_core::sketch2d::fillet_2d(lp, r, segs)
                             .map_err(|e| format!("{ctx}: {e}"))?,
                     );
                 }
@@ -6113,7 +6113,7 @@ impl<'a> Parser<'a> {
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
                     out.push(
-                        sculta_core::sketch2d::chamfer_2d(lp, d)
+                        alchemesh_core::sketch2d::chamfer_2d(lp, d)
                             .map_err(|e| format!("{ctx}: {e}"))?,
                     );
                 }
@@ -6127,7 +6127,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_str(&ctx))
                     .transpose()?
                     .unwrap_or("miter");
-                let join = sculta_core::sketch2d::JoinStyle2d::parse(join_str)
+                let join = alchemesh_core::sketch2d::JoinStyle2d::parse(join_str)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 let segs = whole_count(
                     kw.get_any(&["segs", "segments"]).or(pos.get(2))
@@ -6138,7 +6138,7 @@ impl<'a> Parser<'a> {
                 )?;
                 let mut out = Vec::new();
                 for lp in &region_a {
-                    let loops = sculta_core::sketch2d::offset_2d(lp, d, join, segs)
+                    let loops = alchemesh_core::sketch2d::offset_2d(lp, d, join, segs)
                         .map_err(|e| format!("{ctx}: {e}"))?;
                     out.extend(loops);
                 }
@@ -6149,11 +6149,11 @@ impl<'a> Parser<'a> {
                     .ok_or_else(|| format!("{ctx}: missing second 2D profile"))?;
                 let region_b = other_val.as_region_2d(&ctx)?;
                 let op = match op_name {
-                    "union2d" => sculta_core::sketch2d::BoolOp2d::Union,
-                    "cut2d" => sculta_core::sketch2d::BoolOp2d::Difference,
-                    _ => sculta_core::sketch2d::BoolOp2d::Intersection,
+                    "union2d" => alchemesh_core::sketch2d::BoolOp2d::Union,
+                    "cut2d" => alchemesh_core::sketch2d::BoolOp2d::Difference,
+                    _ => alchemesh_core::sketch2d::BoolOp2d::Intersection,
                 };
-                let loops = sculta_core::sketch2d::boolean_2d(&region_a, &region_b, op)
+                let loops = alchemesh_core::sketch2d::boolean_2d(&region_a, &region_b, op)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 Ok(region_2d_to_val(loops))
             }
@@ -6179,10 +6179,10 @@ impl<'a> Parser<'a> {
                 }
                 let op_id = self.scene.next_op();
                 let mut mesh = if loops.len() == 1 && explicit_holes.is_empty() {
-                    sculta_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
+                    alchemesh_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else if loops.len() == 1 {
-                    sculta_core::curves::make_extrude_2d_with_holes(
+                    alchemesh_core::curves::make_extrude_2d_with_holes(
                         &loops[0],
                         &explicit_holes,
                         z0,
@@ -6192,7 +6192,7 @@ impl<'a> Parser<'a> {
                     .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
                     loops.extend(explicit_holes);
-                    sculta_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
+                    alchemesh_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 };
                 if let Some(rot) = kw.get_any(&["rot", "rotate"]) {
@@ -6220,7 +6220,7 @@ impl<'a> Parser<'a> {
                     return Ok(Arc::new(first));
                 }
                 let op_id = self.scene.next_op();
-                sculta_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
+                alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
                     .map(Arc::new)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
@@ -6334,11 +6334,11 @@ impl<'a> Parser<'a> {
             if preserve_checks {
                 let mf = known_certs.is_some_and(|(_, m)| m);
                 let si = known_certs.is_some_and(|(s, _)| s)
-                    || known_checks.1 == Some(sculta_core::boolean::OverlapCheck::Clear);
+                    || known_checks.1 == Some(alchemesh_core::boolean::OverlapCheck::Clear);
                 let checks = (
                     known_checks.0,
                     known_checks.1.or_else(|| {
-                        si.then_some(sculta_core::boolean::OverlapCheck::Clear)
+                        si.then_some(alchemesh_core::boolean::OverlapCheck::Clear)
                     }),
                 );
                 let certs = (si || mf).then_some((si, mf));
@@ -6350,7 +6350,7 @@ impl<'a> Parser<'a> {
             (None, (None, None))
         };
 
-        let (res, events) = sculta_core::boolean::with_tool_nudge_report(|| {
+        let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
             if is_boolean_op(op_name) {
                 self.apply_boolean_op_certified(mesh, known_certs, op_name, pos, kw, line)
                     .map(|(m, certs)| (m, Some(certs), (None, None)))
@@ -6454,7 +6454,7 @@ impl<'a> Parser<'a> {
         };
         if kind == BoolOp::Intersect && others.len() > 1 {
             let first = others.remove(0);
-            let (u, _) = sculta_core::boolean::boolean_batch_owned_certified(
+            let (u, _) = alchemesh_core::boolean::boolean_batch_owned_certified(
                 first,
                 None,
                 &others,
@@ -6509,7 +6509,7 @@ impl<'a> Parser<'a> {
                 })
                 .collect();
             match Arc::try_unwrap(mesh) {
-                Ok(owned) => sculta_core::boolean::boolean_batch_owned_certified(
+                Ok(owned) => alchemesh_core::boolean::boolean_batch_owned_certified(
                     owned,
                     known_certs,
                     &tools,
@@ -6518,7 +6518,7 @@ impl<'a> Parser<'a> {
                     op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}")),
-                Err(shared) => sculta_core::boolean::boolean_batch_certified(
+                Err(shared) => alchemesh_core::boolean::boolean_batch_certified(
                     &shared,
                     known_certs,
                     &tools,
@@ -6534,7 +6534,7 @@ impl<'a> Parser<'a> {
                 inst.translate(p);
             }
             match Arc::try_unwrap(mesh) {
-                Ok(owned) => sculta_core::boolean::boolean_op_owned_certified(
+                Ok(owned) => alchemesh_core::boolean::boolean_op_owned_certified(
                     owned,
                     known_certs,
                     &inst,
@@ -6543,7 +6543,7 @@ impl<'a> Parser<'a> {
                     op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}")),
-                Err(shared) => sculta_core::boolean::boolean_op_certified(
+                Err(shared) => alchemesh_core::boolean::boolean_op_certified(
                     &shared,
                     known_certs,
                     &inst,
@@ -6580,7 +6580,7 @@ impl<'a> Parser<'a> {
         )?;
         let op_id = self.scene.next_op();
         match op_name {
-            "hull" => sculta_core::ops::convex_hull_points(&mesh.verts, op_id)
+            "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
                 .map_err(|e| format!("{ctx}: {e}")),
             "merge" => Ok(mesh),
             "box_uv" => {
@@ -6612,7 +6612,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                sculta_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
+                alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 Ok(mesh)
             }
@@ -6622,7 +6622,7 @@ impl<'a> Parser<'a> {
                     .or(pos.first())
                     .ok_or_else(|| format!("{ctx}: missing offset distance"))?
                     .as_num(&ctx)?;
-                sculta_core::ops::offset_mesh(&mesh, d, op_id)
+                alchemesh_core::ops::offset_mesh(&mesh, d, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "bevel" => {
@@ -6654,7 +6654,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.5);
-                let (out, warn) = sculta_core::ops::bevel_edges_with_shape(
+                let (out, warn) = alchemesh_core::ops::bevel_edges_with_shape(
                     &mesh, &sel, w, segs, shape, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?;
@@ -6675,7 +6675,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                sculta_core::ops::shell_solid(&mesh, t, open_top, op_id)
+                alchemesh_core::ops::shell_solid(&mesh, t, open_top, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "extrude" => {
@@ -6686,7 +6686,7 @@ impl<'a> Parser<'a> {
                 let dist = kw.get_any(&["dist", "d"]).or(pos.get(1))
                     .ok_or(format!("{ctx}: missing dist"))?
                     .as_num(&ctx)?;
-                sculta_core::ops::extrude_faces(&mesh, &sel, dist, None, op_id)
+                alchemesh_core::ops::extrude_faces(&mesh, &sel, dist, None, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "inset" => {
@@ -6701,7 +6701,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.0);
-                sculta_core::ops::inset_faces(&mesh, &sel, amt, depth, op_id)
+                alchemesh_core::ops::inset_faces(&mesh, &sel, amt, depth, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "subsurf" | "subdiv" => {
@@ -6741,11 +6741,11 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let before_sharp = if eff_lv > 0 && crease_deg.is_none() {
-                    Some(sculta_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
+                    Some(alchemesh_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
                 } else {
                     None
                 };
-                let out = sculta_core::ops::subsurf_catmull_clark_with_seam_creases(
+                let out = alchemesh_core::ops::subsurf_catmull_clark_with_seam_creases(
                     &mesh,
                     lv,
                     crease_deg,
@@ -6755,7 +6755,7 @@ impl<'a> Parser<'a> {
                 if let Some((conv_before, conc_before)) = before_sharp {
                     if conc_before >= 4 {
                         let (conv_after, _) =
-                            sculta_core::ops::count_sharp_dihedral_edges(&out, 15.0);
+                            alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12
                             && conv_after > conv_before.saturating_mul(2)
                         {
@@ -6867,7 +6867,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.0);
-                sculta_core::spatial::align_mesh(&mut mesh, ax, mode, val)
+                alchemesh_core::spatial::align_mesh(&mut mesh, ax, mode, val)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 Ok(mesh)
             }
@@ -6879,7 +6879,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.0);
-                sculta_core::spatial::place_on_mesh(&mut mesh, &base, gap);
+                alchemesh_core::spatial::place_on_mesh(&mut mesh, &base, gap);
                 Ok(mesh)
             }
             "mat" | "material" => {
@@ -6973,7 +6973,7 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                let mat = sculta_core::Material {
+                let mat = alchemesh_core::Material {
                     name: mname,
                     color: rgba,
                     metallic: metallic.clamp(0.0, 1.0),
@@ -7049,7 +7049,7 @@ impl<'a> Parser<'a> {
                 } else {
                     format!("rgb_{:.2}_{:.2}_{:.2}", rgba[0], rgba[1], rgba[2])
                 };
-                let mat = sculta_core::Material {
+                let mat = alchemesh_core::Material {
                     name,
                     color: rgba,
                     metallic: 0.0,
@@ -7070,7 +7070,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                sculta_core::ops::mirror_mesh(&mesh, ax, u, op_id)
+                alchemesh_core::ops::mirror_mesh(&mesh, ax, u, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "pattern_linear" | "array" => {
@@ -7092,7 +7092,7 @@ impl<'a> Parser<'a> {
                         "array: count={cnt} clamped to 256 (supported range 1..=256)"
                     ));
                 }
-                sculta_core::ops::array_linear_bounded(
+                alchemesh_core::ops::array_linear_bounded(
                     &mesh,
                     cnt.min(256),
                     step,
@@ -7131,7 +7131,7 @@ impl<'a> Parser<'a> {
                         "radial: count={cnt} clamped to 256 (supported range 1..=256)"
                     ));
                 }
-                sculta_core::ops::array_radial_ex_bounded(
+                alchemesh_core::ops::array_radial_ex_bounded(
                     &mesh,
                     cnt.min(256),
                     radius,
@@ -7158,7 +7158,7 @@ impl<'a> Parser<'a> {
                         }
                         x.max(4.0) as usize
                     });
-                sculta_core::ops::decimate_mesh(&mesh, ratio, target_faces, op_id)
+                alchemesh_core::ops::decimate_mesh(&mesh, ratio, target_faces, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "smooth" => {
@@ -7239,7 +7239,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                sculta_core::deform::solidify_mesh(&mesh, t, offset, open_top, op_id)
+                alchemesh_core::deform::solidify_mesh(&mesh, t, offset, open_top, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "deform" => {
@@ -7279,7 +7279,7 @@ impl<'a> Parser<'a> {
                         } else {
                             1
                         };
-                        sculta_core::deform::deform_curve_subdivs(
+                        alchemesh_core::deform::deform_curve_subdivs(
                             &mesh, &path, axis, subdivs, op_id,
                         )
                         .map_err(|e| format!("{ctx}: {e}"))
@@ -7294,7 +7294,7 @@ impl<'a> Parser<'a> {
                                 pts.len()
                             )
                         })?;
-                        sculta_core::deform::deform_lattice(&mesh, &corners, op_id)
+                        alchemesh_core::deform::deform_lattice(&mesh, &corners, op_id)
                             .map_err(|e| format!("{ctx}: {e}"))
                     }
                     "noise" => {
@@ -7327,7 +7327,7 @@ impl<'a> Parser<'a> {
                             "seed",
                             &ctx,
                         )?;
-                        sculta_core::deform::deform_noise(
+                        alchemesh_core::deform::deform_noise(
                             &mesh,
                             amount,
                             scale,
@@ -7354,7 +7354,7 @@ impl<'a> Parser<'a> {
                                 .unwrap_or(0.0),
                             &ctx,
                         )?;
-                        sculta_core::deform::deform_simple(
+                        alchemesh_core::deform::deform_simple(
                             &mesh, mode, axis, angle, factor, subdivs, op_id,
                         )
                         .map_err(|e| format!("{ctx}: {e}"))
@@ -7422,7 +7422,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.01) as f32;
-                let stats = sculta_core::uv::unwrap_lscm(&mut mesh, angle, margin)
+                let stats = alchemesh_core::uv::unwrap_lscm(&mut mesh, angle, margin)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 self.scene.push_note(format!(
                     "uv: charts={} util={:.1}% stretch={:.3} inv={}",
@@ -7449,7 +7449,7 @@ impl<'a> Parser<'a> {
                                 "{ctx}: origin=/axis= apply only to tangents(\"radial\", origin=, axis=)"
                             ));
                         }
-                        mesh.set_tangent_mode(Some(sculta_core::TangentMode::Mikk));
+                        mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Mikk));
                     }
                     "radial" | "spun" | "aniso_radial" => {
                         let (def_orig, def_axis) = mesh.infer_radial_axis();
@@ -7465,7 +7465,7 @@ impl<'a> Parser<'a> {
                         if axis.len_sq() <= 1e-18 {
                             return Err(format!("{ctx}: axis vector must be non-zero"));
                         }
-                        mesh.set_tangent_mode(Some(sculta_core::TangentMode::Radial {
+                        mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Radial {
                             origin,
                             axis: axis.normalized(),
                         }));
@@ -7552,7 +7552,7 @@ impl<'a> Parser<'a> {
                     }
                     return Ok(mesh);
                 }
-                let mut params = sculta_core::ops::VColorParams::default();
+                let mut params = alchemesh_core::ops::VColorParams::default();
                 if let Some(cv) = kw.get("color").or(pos.first()) {
                     let c = cv.as_rgba(&ctx)?;
                     warn_if_outside_unit(self.scene, &ctx, "color", &c[..3]);
@@ -7640,7 +7640,7 @@ impl<'a> Parser<'a> {
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
                 }
-                sculta_core::ops::op_vcolor(&mesh, &params).map_err(|e| format!("{ctx}: {e}"))
+                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| format!("{ctx}: {e}"))
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
@@ -7664,11 +7664,11 @@ impl<'a> Parser<'a> {
                     .transpose()?
                     .unwrap_or(0.0);
                 let op = match op_name {
-                    "smooth_add" | "sadd" => sculta_core::sdf_blend::SmoothBoolOp::Union,
-                    "smooth_cut" | "scut" => sculta_core::sdf_blend::SmoothBoolOp::Difference,
-                    _ => sculta_core::sdf_blend::SmoothBoolOp::Intersection,
+                    "smooth_add" | "sadd" => alchemesh_core::sdf_blend::SmoothBoolOp::Union,
+                    "smooth_cut" | "scut" => alchemesh_core::sdf_blend::SmoothBoolOp::Difference,
+                    _ => alchemesh_core::sdf_blend::SmoothBoolOp::Intersection,
                 };
-                sculta_core::sdf_blend::smooth_boolean(&mesh, &other, op, r, voxel_size, op_id)
+                alchemesh_core::sdf_blend::smooth_boolean(&mesh, &other, op, r, voxel_size, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "repair" => {
@@ -7684,12 +7684,12 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(true);
-                let opts = sculta_core::repair::RepairOptions {
+                let opts = alchemesh_core::repair::RepairOptions {
                     weld_tol,
                     fill_holes,
                     fix_winding,
                 };
-                let (repaired, report) = sculta_core::repair::repair_mesh(&mesh, &opts);
+                let (repaired, report) = alchemesh_core::repair::repair_mesh(&mesh, &opts);
                 let target = self.current_target.as_deref().unwrap_or("mesh");
                 self.scene.push_note(report.summary(target));
                 Ok(repaired)
@@ -7699,7 +7699,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.0);
-                sculta_core::remesh::remesh_voxel(&mesh, vs, op_id)
+                alchemesh_core::remesh::remesh_voxel(&mesh, vs, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "bisect" => {
@@ -7715,7 +7715,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                sculta_core::remesh::bisect_mesh(&mesh, n, offset, clear_inner, op_id)
+                alchemesh_core::remesh::bisect_mesh(&mesh, n, offset, clear_inner, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "imprint" => {
@@ -7741,7 +7741,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_str(&ctx))
                     .transpose()?
                     .unwrap_or("imprint");
-                sculta_core::ops::imprint_curves_on_faces(
+                alchemesh_core::ops::imprint_curves_on_faces(
                     &mesh,
                     &curves,
                     selector.as_ref(),
@@ -7782,7 +7782,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(1.0);
-                let opts = sculta_core::FaceGridOptions {
+                let opts = alchemesh_core::FaceGridOptions {
                     du,
                     dv,
                     width,
@@ -7790,7 +7790,7 @@ impl<'a> Parser<'a> {
                     origin,
                     offset,
                 };
-                sculta_core::ops::grid_on_faces(&mesh, &sel, opts, op_id)
+                alchemesh_core::ops::grid_on_faces(&mesh, &sel, opts, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "group" => {
@@ -7829,15 +7829,15 @@ fn parse_opt_scales(val: Option<&Val>, ctx: &str) -> Result<Option<Vec<f64>>, St
     Ok(Some(out))
 }
 
-fn parse_sweep_cap(val: Option<&Val>, ctx: &str) -> Result<sculta_core::curves::SweepCap, String> {
+fn parse_sweep_cap(val: Option<&Val>, ctx: &str) -> Result<alchemesh_core::curves::SweepCap, String> {
     let Some(v) = val else {
-        return Ok(sculta_core::curves::SweepCap::Flat);
+        return Ok(alchemesh_core::curves::SweepCap::Flat);
     };
     let s = v.as_str(ctx)?;
     match s.trim().to_ascii_lowercase().as_str() {
-        "flat" => Ok(sculta_core::curves::SweepCap::Flat),
-        "round" => Ok(sculta_core::curves::SweepCap::Round),
-        "round_tip" | "roundtip" => Ok(sculta_core::curves::SweepCap::RoundTip),
+        "flat" => Ok(alchemesh_core::curves::SweepCap::Flat),
+        "round" => Ok(alchemesh_core::curves::SweepCap::Round),
+        "round_tip" | "roundtip" => Ok(alchemesh_core::curves::SweepCap::RoundTip),
         _ => Err(format!(
             "{ctx}: unknown cap style '{s}' (expected \"flat\", \"round\", or \"round_tip\")"
         )),
@@ -7867,7 +7867,7 @@ fn parse_decal_anchor_val(
     kw: &HashMap<String, Val>,
     target_mesh: Option<&PolyMesh>,
     ctx: &str,
-) -> Result<sculta_core::DecalAnchor, String> {
+) -> Result<alchemesh_core::DecalAnchor, String> {
     let name = kw.get("name").or(pos.first())
         .ok_or_else(|| format!("{ctx}: missing anchor name"))?
         .as_str(ctx)?
@@ -7914,7 +7914,7 @@ fn parse_decal_anchor_val(
     let mode = kw.get("mode").or(pos.get(5))
         .map(|mv| mv.as_str(ctx).map(str::to_string))
         .transpose()?;
-    sculta_core::DecalAnchor::try_new(name, origin, normal, up, size, mode)
+    alchemesh_core::DecalAnchor::try_new(name, origin, normal, up, size, mode)
         .map_err(|e| format!("{ctx}: {e}"))
 }
 
@@ -7922,11 +7922,11 @@ fn parse_imprint_curves(
     val: &Val,
     explicit_closed: Option<bool>,
     ctx: &str,
-) -> Result<Vec<sculta_core::ops::ImprintCurve>, String> {
-    use sculta_core::ops::ImprintCurve;
+) -> Result<Vec<alchemesh_core::ops::ImprintCurve>, String> {
+    use alchemesh_core::ops::ImprintCurve;
     match val {
         Val::Mesh(m) => {
-            let segs = sculta_core::ops::extract_mesh_imprint_segments(m)
+            let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
                 .map_err(|e| format!("{ctx}: {e}"))?;
             Ok(vec![ImprintCurve::Segments2D(segs)])
         }
@@ -7946,7 +7946,7 @@ fn parse_imprint_curves(
                 for item in items {
                     match item {
                         Val::Mesh(m) => {
-                            let segs = sculta_core::ops::extract_mesh_imprint_segments(m)
+                            let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
                                 .map_err(|e| format!("{ctx}: {e}"))?;
                             out.push(ImprintCurve::Segments2D(segs));
                         }
@@ -7973,8 +7973,8 @@ fn parse_single_imprint_polyline(
     items: &[Val],
     explicit_closed: Option<bool>,
     ctx: &str,
-) -> Result<sculta_core::ops::ImprintCurve, String> {
-    use sculta_core::ops::ImprintCurve;
+) -> Result<alchemesh_core::ops::ImprintCurve, String> {
+    use alchemesh_core::ops::ImprintCurve;
     if items.len() < 2 {
         return Err(format!("{ctx}: imprint polyline requires at least 2 points"));
     }
@@ -8061,7 +8061,7 @@ fn load_texture_asset(
     scene: &Scene,
     path_or_key: &str,
     ctx: &str,
-) -> Result<sculta_core::Texture, String> {
+) -> Result<alchemesh_core::Texture, String> {
     let bytes = scene
         .read_sandboxed_asset_bytes(path_or_key)
         .map_err(|e| format!("{ctx}: {e}"))?;
@@ -8079,7 +8079,7 @@ fn load_texture_asset(
         .and_then(|s| s.to_str())
         .unwrap_or(path_or_key)
         .to_string();
-    Ok(sculta_core::Texture {
+    Ok(alchemesh_core::Texture {
         name,
         mime,
         data: Arc::from(bytes.into_boxed_slice()),

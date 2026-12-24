@@ -1,5 +1,5 @@
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script_typed, Dialect};
 
 /// Regression for #354: 3D convex `hull()` on parts, lists, piped parts, and 3D point clouds.
 #[test]

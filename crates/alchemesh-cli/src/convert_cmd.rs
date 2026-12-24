@@ -1,11 +1,11 @@
-//! `sculta convert` subcommand implementation.
+//! `alchemesh convert` subcommand implementation.
 
-use sculta_core::convert::{
+use alchemesh_core::convert::{
     export_loaded_to_file, load_scene_from_file, ConvertError, ConvertOptions, Encoding, Format,
     LoadedConversion, PartMode, UpAxis,
 };
-use sculta_core::{Pivot, Scene, Unit};
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_core::{Pivot, Scene, Unit};
+use alchemesh_lang::{eval_script_typed, Dialect};
 use std::path::PathBuf;
 use std::process;
 use std::time::Instant;
@@ -35,7 +35,7 @@ pub(crate) fn run(args: &[String]) {
             }
             "--from" => {
                 let Some(val) = option_value(args, i) else {
-                    eprintln!("ERR: --from requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg|blend|sculta)");
+                    eprintln!("ERR: --from requires a format (glb|gltf|obj|stl|3mf|ply|off|usda|usdz|dae|amf|x3d|wrl|fbx|vox|dxf|svg|blend|alchemesh)");
                     process::exit(2);
                 };
                 from_fmt_raw = Some(val.trim().trim_start_matches('.').to_ascii_lowercase());
@@ -235,7 +235,7 @@ pub(crate) fn run(args: &[String]) {
             }
             arg if arg.starts_with('-') => {
                 eprintln!(
-                    "ERR: unknown flag '{arg}' for `sculta convert`. Run `sculta help convert`."
+                    "ERR: unknown flag '{arg}' for `alchemesh convert`. Run `alchemesh help convert`."
                 );
                 process::exit(2);
             }
@@ -248,7 +248,7 @@ pub(crate) fn run(args: &[String]) {
 
     let (input_path, extra_out) = match positionals.len() {
         0 => {
-            eprintln!("ERR: `sculta convert` requires an input file and at least one output path");
+            eprintln!("ERR: `alchemesh convert` requires an input file and at least one output path");
             process::exit(2);
         }
         1 => (PathBuf::from(&positionals[0]), None),
@@ -268,19 +268,19 @@ pub(crate) fn run(args: &[String]) {
         out_paths.push(out);
     }
     if out_paths.is_empty() {
-        eprintln!("ERR: `sculta convert` requires an output path (positional or --out/-o)");
+        eprintln!("ERR: `alchemesh convert` requires an output path (positional or --out/-o)");
         process::exit(2);
     }
 
-    let is_sculta_input = match from_fmt_raw.as_deref() {
-        Some("sculta") => true,
+    let is_alchemesh_input = match from_fmt_raw.as_deref() {
+        Some("alchemesh") => true,
         Some(_) => false,
         None => input_path
             .extension()
             .and_then(|s| s.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("sculta")),
+            .is_some_and(|e| e.eq_ignore_ascii_case("alchemesh")),
     };
-    let from_fmt: Option<Format> = if is_sculta_input {
+    let from_fmt: Option<Format> = if is_alchemesh_input {
         None
     } else {
         from_fmt_raw.as_ref().map(|raw| {
@@ -318,7 +318,7 @@ pub(crate) fn run(args: &[String]) {
     }
 
     let t0 = Instant::now();
-    let loaded = if is_sculta_input {
+    let loaded = if is_alchemesh_input {
         let src = match std::fs::read_to_string(&input_path) {
             Ok(s) => s,
             Err(source) => fail_runtime(ConvertError::Io {
@@ -334,7 +334,7 @@ pub(crate) fn run(args: &[String]) {
         if let Err(e) = eval_script_typed(&mut scene, dialect, &src) {
             fail_runtime(ConvertError::Import(e.to_string()));
         }
-        match LoadedConversion::from_scene(scene, "sculta", &opts) {
+        match LoadedConversion::from_scene(scene, "alchemesh", &opts) {
             Ok(l) => l,
             Err(e) => fail_runtime(e),
         }

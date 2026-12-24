@@ -1,5 +1,5 @@
-//! Opt-in file-access roots shared by the MCP servers (`sculta-mcp`, `sculta-print --mcp`,
-//! `sculta-cad --mcp`): `--root DIR` (repeatable) or `SCULTA_MCP_ROOT=DIR[:DIR]`.
+//! Opt-in file-access roots shared by the MCP servers (`alchemesh-mcp`, `alchemesh-print --mcp`,
+//! `alchemesh-cad --mcp`): `--root DIR` (repeatable) or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`.
 //!
 //! An empty root list means unrestricted (the default). With roots set, every path is
 //! resolved through symlinks (including dangling links) and `..` before it is compared, so
@@ -8,7 +8,7 @@
 use std::path::{Component, Path, PathBuf};
 
 /// Environment variable naming the allowed roots, separated like `PATH`.
-pub const ROOT_ENV: &str = "SCULTA_MCP_ROOT";
+pub const ROOT_ENV: &str = "ALCHEMESH_MCP_ROOT";
 
 const MAX_SYMLINK_HOPS: usize = 40;
 
@@ -85,13 +85,13 @@ pub fn normalize_lexically(p: &Path) -> PathBuf {
 }
 
 /// Collect roots from `--root DIR` / `--root=DIR` arguments (other arguments are skipped)
-/// plus the `SCULTA_MCP_ROOT` value, resolved to canonical folders.
+/// plus the `ALCHEMESH_MCP_ROOT` value, resolved to canonical folders.
 ///
 /// This fails closed: a bare `--root`, a blank value, a blank piece of a non-empty
-/// `SCULTA_MCP_ROOT` (`":"`, `"dir:"`, `"a::b"`) or a value that is not an existing folder is
+/// `ALCHEMESH_MCP_ROOT` (`":"`, `"dir:"`, `"a::b"`) or a value that is not an existing folder is
 /// an error, never a dropped root. Dropping one used to start the server with no limit at all,
 /// or with a limit that looked set but allowed nothing. No `--root` and an unset or empty
-/// `SCULTA_MCP_ROOT` give an empty list: unrestricted, as before.
+/// `ALCHEMESH_MCP_ROOT` give an empty list: unrestricted, as before.
 pub fn parse_roots_from<I, S>(args: I, env_root: Option<String>) -> Result<Vec<PathBuf>, String>
 where
     I: IntoIterator<Item = S>,
@@ -124,7 +124,7 @@ where
         .collect()
 }
 
-/// Parse the arguments that follow `--mcp` for `sculta-print` / `sculta-cad`: only
+/// Parse the arguments that follow `--mcp` for `alchemesh-print` / `alchemesh-cad`: only
 /// `--root DIR` and `--root=DIR` are accepted, so a typo such as `--roots` fails loudly
 /// instead of starting an unrestricted server.
 pub fn parse_mcp_root_args<S: AsRef<str>>(
@@ -203,7 +203,7 @@ mod tests {
         let dir = std::env::temp_dir();
         let dir = dir.to_str().unwrap();
         let sep = if cfg!(windows) { ";" } else { ":" };
-        let missing = std::env::temp_dir().join("sculta-no-such-root-folder");
+        let missing = std::env::temp_dir().join("alchemesh-no-such-root-folder");
         let missing = missing.to_str().unwrap();
 
         // Unset or empty: unrestricted, as before.
@@ -229,7 +229,7 @@ mod tests {
                 parse_roots_from(args.iter(), env.clone()).is_err(),
                 "{args:?} env={env:?} must be refused"
             );
-            // sculta-print and sculta-cad read the same environment variable.
+            // alchemesh-print and alchemesh-cad read the same environment variable.
             if args.is_empty() {
                 assert!(parse_mcp_root_args::<&str>(&[], env.clone()).is_err(), "--mcp env={env:?}");
             }

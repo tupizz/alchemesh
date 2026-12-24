@@ -76,7 +76,7 @@ impl Folder {
         use std::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("sculta-confirm-test-{}-{id}", std::process::id());
+        let name = format!("alchemesh-confirm-test-{}-{id}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&dir).expect("temp dir");
         // Temporary folders are often behind a link, and proposals name the real place.
@@ -122,15 +122,15 @@ impl Folder {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta-edit"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-edit"));
         cmd.current_dir(&self.0).args(args);
-        cmd.env_remove("SCULTA_MCP_ROOT");
+        cmd.env_remove("ALCHEMESH_MCP_ROOT");
         cmd
     }
 
     fn run(&self, args: &[&str]) -> Outcome {
         let args = [args, &["--json"]].concat();
-        Outcome::of(&self.command(&args).output().expect("run sculta-edit"))
+        Outcome::of(&self.command(&args).output().expect("run alchemesh-edit"))
     }
 
     fn prepare(&self, input: &str, output: &str, up: f64) -> Outcome {
@@ -186,7 +186,7 @@ fn assert_refused(dir: &Folder, code: i32, what: &str, act: impl Fn() -> Outcome
     r
 }
 
-/// A running `sculta-edit --mcp`.
+/// A running `alchemesh-edit --mcp`.
 struct Session {
     child: Child,
     lines: std::io::Lines<BufReader<std::process::ChildStdout>>,
@@ -216,7 +216,7 @@ impl Session {
             "initialize",
             json!({"protocolVersion": "2024-11-05", "capabilities": {}}),
         );
-        assert_eq!(hello["result"]["serverInfo"]["name"], "sculta-edit-mcp");
+        assert_eq!(hello["result"]["serverInfo"]["name"], "alchemesh-edit-mcp");
         session.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string());
         session
     }
@@ -810,7 +810,7 @@ fn a_run_that_dies_leaves_no_output_and_the_next_one_recovers() {
         let script = format!("{prepare} ulimit -f 1; exec \"$@\"");
         let mut cmd = Command::new("sh");
         cmd.current_dir(&dir.0)
-            .args(["-c", &script, "sh", env!("CARGO_BIN_EXE_sculta-edit")])
+            .args(["-c", &script, "sh", env!("CARGO_BIN_EXE_alchemesh-edit")])
             .args(args);
         Outcome::of(&cmd.output().expect("run"))
     };
@@ -1097,7 +1097,7 @@ fn the_server_stays_inside_its_roots() {
         }
         assert!(before == dir.listing(), "{key}");
     }
-    // Relative names count from the first root, as in `sculta-mcp`.
+    // Relative names count from the first root, as in `alchemesh-mcp`.
     let relative = session.proposed("in.glb", "relative.glb", 120.0);
     assert!(!session.act("confirm", &relative).failed);
     assert!(dir.has("open/relative.glb"));

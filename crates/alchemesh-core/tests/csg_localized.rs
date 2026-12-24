@@ -3,12 +3,12 @@
 //! closed 2-manifold with the exact volume, and a certified result must pass the full
 //! self-intersection check from scratch.
 
-use sculta_core::analytic::SurfaceRef;
-use sculta_core::boolean::{boolean_batch, boolean_op, check_self_intersections, BoolOp, OverlapCheck};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::{Material, Pivot, PolyMesh, TangentMode};
-use sculta_core::primitives::{make_box, make_cylinder, make_sphere};
+use alchemesh_core::analytic::SurfaceRef;
+use alchemesh_core::boolean::{boolean_batch, boolean_op, check_self_intersections, BoolOp, OverlapCheck};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::{Material, Pivot, PolyMesh, TangentMode};
+use alchemesh_core::primitives::{make_box, make_cylinder, make_sphere};
 use std::f64::consts::PI;
 
 /// Deterministic xorshift stream in `[0, 1)`.
@@ -226,10 +226,10 @@ fn overlapping_cuts_case(seed: u64) {
     assert_no_self_intersections(&rev, &format!("seed {seed}: reverse"));
 }
 
-/// Two seeds by default; `SCULTA_CSG_FUZZ=<n>` runs `n` more.
+/// Two seeds by default; `ALCHEMESH_CSG_FUZZ=<n>` runs `n` more.
 #[test]
 fn overlapping_and_edge_cuts_commute() {
-    let extra: u64 = std::env::var("SCULTA_CSG_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let extra: u64 = std::env::var("ALCHEMESH_CSG_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     for seed in 1..=2 + extra {
         overlapping_cuts_case(seed);
     }

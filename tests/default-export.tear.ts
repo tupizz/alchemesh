@@ -1,11 +1,11 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "base" | "pin" } | { op: "temporary"; previous: string };
 
-const scene = host<ScultaSession, Action, string, string | null>({
+const scene = host<AlchemeshSession, Action, string, string | null>({
   async open() {
-    return (await loadSculta()).createSession();
+    return (await loadAlchemesh()).createSession();
   },
   act(session, { op }) {
     session.eval({

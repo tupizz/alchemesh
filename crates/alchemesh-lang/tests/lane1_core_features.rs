@@ -1,5 +1,5 @@
-use sculta_core::{Scene, Unit};
-use sculta_lang::pipeline::eval_pipe;
+use alchemesh_core::{Scene, Unit};
+use alchemesh_lang::pipeline::eval_pipe;
 
 /// Minimal valid 1x1 RGBA PNG bytes for texture attachment tests (#471).
 fn minimal_png_1x1() -> Vec<u8> {
@@ -288,8 +288,8 @@ fn issue_471_mat_texture_and_emissive_glb_roundtrip() {
     assert!(panel.materials[0].base_color_tex.is_some());
     assert!(panel.materials[0].emissive_tex.is_some());
 
-    let glb = sculta_core::export::export_mesh_bytes(panel, "glb").expect("glb export failed");
-    let reimported = sculta_core::import::import_mesh_bytes(&glb, "glb").expect("glb import failed");
+    let glb = alchemesh_core::export::export_mesh_bytes(panel, "glb").expect("glb export failed");
+    let reimported = alchemesh_core::import::import_mesh_bytes(&glb, "glb").expect("glb import failed");
     assert!(
         reimported
             .materials
@@ -369,7 +369,7 @@ fn issue_338_vector_pdf_blueprint_export() {
     .expect("flange failed");
 
     let flange = scene.get_part("flange").unwrap();
-    let pdf = sculta_core::export::export_mesh_bytes_with_unit(
+    let pdf = alchemesh_core::export::export_mesh_bytes_with_unit(
         flange,
         "pdf",
         Unit::Millimeter,

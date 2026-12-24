@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta } from "../../../lib/index.mjs";
+import { loadAlchemesh } from "../../../lib/index.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const shapes = {
@@ -18,15 +18,15 @@ const shapes = {
 type Action = { op: keyof typeof shapes };
 
 const cad = host<string, Action, string>({
-  open: () => mkdtempSync(join(tmpdir(), "sculta-curves-")),
+  open: () => mkdtempSync(join(tmpdir(), "alchemesh-curves-")),
   async act(dir, { op }) {
-    const s = (await loadSculta()).createSession();
+    const s = (await loadAlchemesh()).createSession();
     try {
       const p = s.eval("p = " + shapes[op], { strict: true }).parts.p;
       const input = join(dir, "part.step");
       const output = join(dir, "part.stl");
       writeFileSync(input, s.exportBytes("step"));
-      const r = spawnSync("cargo", ["run", "--locked", "-q", "-p", "sculta-cad", "--",
+      const r = spawnSync("cargo", ["run", "--locked", "-q", "-p", "alchemesh-cad", "--",
         "import-step", input, "--out", output, "--json"], { cwd: root, encoding: "utf8" });
       if (r.error) throw r.error;
       if (r.status === 3) return "incomplete STEP import";

@@ -1,9 +1,9 @@
-"""Generate the complete Sculta v0.4 launch video asset pack in `sculta/assets/launch/`.
+"""Generate the complete Sculta v0.4 launch video asset pack in `alchemesh/assets/launch/`.
 
 Produces:
-  1. 6x 1024x1024 4-view studio PNGs (rendered directly by pure-Rust `sculta`) + SVG blueprints + STEP/3MF exports
+  1. 6x 1024x1024 4-view studio PNGs (rendered directly by pure-Rust `alchemesh`) + SVG blueprints + STEP/3MF exports
   2. 3x 1920x1080 dark-mode PRISMATLAS broadcast charts (Hill-Climb Speedup, 12-Model Pareto, Footprint Card)
-  3. Standalone interactive HTML showcase (`sculta/docs/showcase.html`)
+  3. Standalone interactive HTML showcase (`alchemesh/docs/showcase.html`)
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-SCULTA_BIN = ROOT / "target/release/sculta"
+ALCHEMESH_BIN = ROOT / "target/release/alchemesh"
 OUT_DIR = ROOT / "assets/launch"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -78,7 +78,7 @@ def render_parts() -> None:
     print("=== Rendering 6x 1024px Studio PNGs + Blueprints + CAD Exports ===")
     for name, code, exts in PARTS:
         png = OUT_DIR / f"{name}.png"
-        cmd = [str(SCULTA_BIN), "eval", "--strict", "--size", "1024", "--render", str(png)]
+        cmd = [str(ALCHEMESH_BIN), "eval", "--strict", "--size", "1024", "--render", str(png)]
         if "svg" in exts:
             cmd += ["--draw", str(OUT_DIR / f"{name}.svg")]
         if "glb" in exts:
@@ -88,7 +88,7 @@ def render_parts() -> None:
         for ext in exts:
             if ext in ("step", "3mf"):
                 subprocess.run(
-                    [str(SCULTA_BIN), "eval", "--out", str(OUT_DIR / f"{name}.{ext}"), "-"],
+                    [str(ALCHEMESH_BIN), "eval", "--out", str(OUT_DIR / f"{name}.{ext}"), "-"],
                     input=code, text=True, capture_output=True, check=True,
                 )
         kb = png.stat().st_size / 1024.0
@@ -161,7 +161,7 @@ def build_charts() -> None:
     ]
     comp_gain = [15.47, 14.03, 12.77, 6.09, 5.25, 5.02, 3.64, 3.05, 3.04, 2.82, 2.28, 1.94]
     bpy_iou = [1.000, 0.159, 0.973, 0.970, 0.966, 0.968, 0.818, 0.807, 0.651, 0.970, 0.960, 0.167]
-    sculta_iou = [1.000, 0.924, 0.980, 0.978, 0.972, 0.972, 0.989, 0.978, 0.965, 0.974, 0.985, 0.661]
+    alchemesh_iou = [1.000, 0.924, 0.980, 0.978, 0.972, 0.972, 0.989, 0.978, 0.965, 0.974, 0.985, 0.661]
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16, 9), dpi=120, gridspec_kw={"width_ratios": [1.1, 1.1]})
     fig.suptitle("12 LATE-2026 MODELS · 10 LABS · SCULTA vs STOCK BLENDER 5.3 (bpy)", fontsize=21, fontweight="bold", y=0.95)
@@ -178,7 +178,7 @@ def build_charts() -> None:
         ax1.text(g + 0.25, b.get_y() + b.get_height() / 2, f"{g:.2f}×", va="center", fontsize=11, fontweight="bold", color=GOLD)
 
     ax2.barh(y + 0.18, bpy_iou, height=0.34, label="Stock Blender 5.3 (bpy)", color=CORAL, alpha=0.85)
-    ax2.barh(y - 0.18, sculta_iou, height=0.34, label="Sculta-Pipe", color=MINT)
+    ax2.barh(y - 0.18, alchemesh_iou, height=0.34, label="Alchemesh-Pipe", color=MINT)
     ax2.set_yticks(y)
     ax2.set_yticklabels([""] * len(models))
     ax2.invert_yaxis()
@@ -187,7 +187,7 @@ def build_charts() -> None:
     ax2.set_title("Higher Accuracy Across Every Model Family", fontsize=14, fontweight="bold", pad=12)
     ax2.legend(loc="lower right", facecolor=PANEL, edgecolor="#26334d", fontsize=11)
     ax2.grid(axis="x", color="#23314d", alpha=0.6)
-    for i, fi in enumerate(sculta_iou):
+    for i, fi in enumerate(alchemesh_iou):
         ax2.text(fi + 0.015, i - 0.18, f"{fi:.3f}", va="center", fontsize=10, fontweight="bold", color=TEXT)
 
     plt.tight_layout(rect=[0, 0.02, 1, 0.90])

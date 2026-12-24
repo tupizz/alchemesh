@@ -1,16 +1,16 @@
-"""Zero-dependency Python helper for running Sculta in air-gapped sandboxes.
+"""Zero-dependency Python helper for running Alchemesh in air-gapped sandboxes.
 
 Works out of the box in ChatGPT Code Interpreter (Advanced Data Analysis),
 AWS Lambda (Python runtime / Lambda Layers), Google Colab, Modal, E2B, boat.dev,
-and any offline Linux/macOS container where a static `sculta` binary is bundled.
+and any offline Linux/macOS container where a static `alchemesh` binary is bundled.
 
-Example (ChatGPT VM after uploading `sculta-sandbox-linux-x86_64.zip`):
+Example (ChatGPT VM after uploading `alchemesh-sandbox-linux-x86_64.zip`):
     import sys, zipfile
-    zipfile.ZipFile("/mnt/data/sculta-sandbox-linux-x86_64.zip").extractall("/tmp/sculta_kit")
-    sys.path.insert(0, "/tmp/sculta_kit")
-    import sculta
+    zipfile.ZipFile("/mnt/data/alchemesh-sandbox-linux-x86_64.zip").extractall("/tmp/alchemesh_kit")
+    sys.path.insert(0, "/tmp/alchemesh_kit")
+    import alchemesh
 
-    obs = sculta.eval_pipe(
+    obs = alchemesh.eval_pipe(
         "flange = box(4, 2, 0.4) | cut(cyl(0.5, 1))",
         out="/mnt/data/flange.glb",
         render="/mnt/data/flange.png",
@@ -64,7 +64,7 @@ def _ensure_executable(candidate: Path) -> str | None:
 
     # Fallback for noexec mounts (e.g. /mnt/data in ChatGPT VM or read-only layers):
     # copy to a writable temp directory and mark executable.
-    tmp_bin = Path(tempfile.gettempdir()) / "sculta"
+    tmp_bin = Path(tempfile.gettempdir()) / "alchemesh"
     try:
         if tmp_bin.resolve() != candidate.resolve():
             shutil.copy2(candidate, tmp_bin)
@@ -77,30 +77,30 @@ def _ensure_executable(candidate: Path) -> str | None:
 
 
 def find_binary(bin_path: str | os.PathLike[str] | None = None) -> str:
-    """Locate a runnable `sculta` binary, copying out of noexec mounts if needed."""
+    """Locate a runnable `alchemesh` binary, copying out of noexec mounts if needed."""
     global _CACHED_BIN
     if bin_path is not None:
         resolved = _ensure_executable(Path(bin_path))
         if resolved:
             return resolved
-        raise FileNotFoundError(f"Sculta binary at '{bin_path}' could not be executed.")
+        raise FileNotFoundError(f"Alchemesh binary at '{bin_path}' could not be executed.")
 
     if _CACHED_BIN and Path(_CACHED_BIN).is_file():
         return _CACHED_BIN
 
     here = Path(__file__).resolve().parent
     candidates: list[Path] = []
-    if env_bin := os.environ.get("SCULTA_BIN"):
+    if env_bin := os.environ.get("ALCHEMESH_BIN"):
         candidates.append(Path(env_bin))
     candidates.extend(
         [
-            here / "sculta",
-            Path(tempfile.gettempdir()) / "sculta",
-            Path("/opt/bin/sculta"),  # AWS Lambda Layer default bin path
-            Path("/mnt/data/sculta"),  # ChatGPT VM uploaded file path
+            here / "alchemesh",
+            Path(tempfile.gettempdir()) / "alchemesh",
+            Path("/opt/bin/alchemesh"),  # AWS Lambda Layer default bin path
+            Path("/mnt/data/alchemesh"),  # ChatGPT VM uploaded file path
         ]
     )
-    if which := shutil.which("sculta"):
+    if which := shutil.which("alchemesh"):
         candidates.append(Path(which))
 
     for cand in candidates:
@@ -110,8 +110,8 @@ def find_binary(bin_path: str | os.PathLike[str] | None = None) -> str:
             return resolved
 
     raise FileNotFoundError(
-        "Could not find a runnable `sculta` binary. Place `sculta` next to sculta.py, "
-        "set SCULTA_BIN, or pass bin_path=..."
+        "Could not find a runnable `alchemesh` binary. Place `alchemesh` next to alchemesh.py, "
+        "set ALCHEMESH_BIN, or pass bin_path=..."
     )
 
 
@@ -121,7 +121,7 @@ def spec(
     gbnf: bool = False,
     bin_path: str | os.PathLike[str] | None = None,
 ) -> str:
-    """Return the compact Sculta-Pipe spec (~355 tokens) or formal GBNF grammar."""
+    """Return the compact Alchemesh-Pipe spec (~355 tokens) or formal GBNF grammar."""
     args = [find_binary(bin_path), "spec", "--dialect", dialect]
     if gbnf:
         args.append("--gbnf")
@@ -146,7 +146,7 @@ def eval_pipe(
     as_json: bool = False,
     bin_path: str | os.PathLike[str] | None = None,
 ) -> str | dict[str, Any]:
-    """Evaluate a Sculta-Pipe script and optionally export mesh, PNG preview, and SVG."""
+    """Evaluate an Alchemesh-Pipe script and optionally export mesh, PNG preview, and SVG."""
     args = [
         find_binary(bin_path),
         "eval",
@@ -172,7 +172,7 @@ def eval_pipe(
     res = subprocess.run(args, input=code, capture_output=True, text=True, check=False)
     if res.returncode != 0:
         detail = (res.stderr or res.stdout).strip()
-        raise RuntimeError(f"sculta eval failed (exit {res.returncode}): {detail}")
+        raise RuntimeError(f"alchemesh eval failed (exit {res.returncode}): {detail}")
     return json.loads(res.stdout) if as_json else res.stdout
 
 
@@ -184,9 +184,9 @@ def export_mesh(
     dialect: str = "pipe",
     bin_path: str | os.PathLike[str] | None = None,
 ) -> bytes:
-    """Evaluate a Sculta-Pipe script and return exported bytes (.glb/.step/.3mf/.stl/.obj)."""
+    """Evaluate an Alchemesh-Pipe script and return exported bytes (.glb/.step/.3mf/.stl/.obj)."""
     ext = fmt.lstrip(".").lower()
-    with tempfile.TemporaryDirectory(prefix="sculta_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="alchemesh_") as tmp:
         out_path = Path(tmp) / f"part.{ext}"
         eval_pipe(code, strict=strict, dialect=dialect, out=out_path, bin_path=bin_path)
         return out_path.read_bytes()
@@ -200,8 +200,8 @@ def render_png(
     dialect: str = "pipe",
     bin_path: str | os.PathLike[str] | None = None,
 ) -> bytes:
-    """Evaluate a Sculta-Pipe script and return a 4-view studio PNG as bytes."""
-    with tempfile.TemporaryDirectory(prefix="sculta_") as tmp:
+    """Evaluate an Alchemesh-Pipe script and return a 4-view studio PNG as bytes."""
+    with tempfile.TemporaryDirectory(prefix="alchemesh_") as tmp:
         png_path = Path(tmp) / "preview.png"
         eval_pipe(
             code,
@@ -221,8 +221,8 @@ def draw_svg(
     dialect: str = "pipe",
     bin_path: str | os.PathLike[str] | None = None,
 ) -> str:
-    """Evaluate a Sculta-Pipe script and return a dimensioned 1200x900 SVG blueprint."""
-    with tempfile.TemporaryDirectory(prefix="sculta_") as tmp:
+    """Evaluate an Alchemesh-Pipe script and return a dimensioned 1200x900 SVG blueprint."""
+    with tempfile.TemporaryDirectory(prefix="alchemesh_") as tmp:
         svg_path = Path(tmp) / "blueprint.svg"
         eval_pipe(code, strict=strict, dialect=dialect, draw=svg_path, bin_path=bin_path)
         return svg_path.read_text(encoding="utf-8")

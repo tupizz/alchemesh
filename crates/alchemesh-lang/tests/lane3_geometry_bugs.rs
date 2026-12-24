@@ -1,5 +1,5 @@
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script_typed, Dialect};
 
 /// Exact repro from #161 (`boolean-mirror.forma`):
 /// `cut()` of a valid 36-section loft from a box in both unreflected (`left`) and
@@ -84,11 +84,11 @@ right2 = box(192.96, 70, 126, at=(0, 35, 63)) | scale(-1, 1, 1) | cut(_scoop) | 
     );
 }
 
-/// Regression for #783: strict `SCULTA_BOOLEAN_APPROXIMATE` rejections report the failing
+/// Regression for #783: strict `ALCHEMESH_BOOLEAN_APPROXIMATE` rejections report the failing
 /// operand pair and concrete fix guidance (extend/overlap, offset by a small epsilon, or split).
 #[test]
 fn test_issue_783_strict_boolean_approximate_reports_operands_and_fix() {
-    // 1. Sculta-Pipe strict rejection names the operand pair and all three remediation hints.
+    // 1. Alchemesh-Pipe strict rejection names the operand pair and all three remediation hints.
     let script = r#"
 _cutter = box(1, 1, 1) | rot(0, 0, 0.0000001)
 body = box(2, 2, 2) | add(_cutter, at=(1.499999, 1.0, 1.5))
@@ -98,7 +98,7 @@ body = box(2, 2, 2) | add(_cutter, at=(1.499999, 1.0, 1.5))
     let err = eval_script_typed(&mut scene, Dialect::Pipe, script)
         .expect_err("strict mode must reject shifted boolean");
     let msg = err.to_string();
-    assert!(msg.contains("SCULTA_BOOLEAN_APPROXIMATE"), "msg={msg}");
+    assert!(msg.contains("ALCHEMESH_BOOLEAN_APPROXIMATE"), "msg={msg}");
     assert!(
         msg.contains("[operands: body add _cutter]"),
         "expected failing operand pair in diagnostic: {msg}"
@@ -111,17 +111,17 @@ body = box(2, 2, 2) | add(_cutter, at=(1.499999, 1.0, 1.5))
     // 2. Direct `Scene::boolean_parts` strict rejection also reports the failing operand pair.
     let mut s2 = Scene::new();
     s2.strict_manifold = true;
-    let a = sculta_core::primitives::make_box(2.0, 2.0, 2.0, 1);
-    let mut b = sculta_core::primitives::make_box(1.0, 1.0, 1.0, 2);
+    let a = alchemesh_core::primitives::make_box(2.0, 2.0, 2.0, 1);
+    let mut b = alchemesh_core::primitives::make_box(1.0, 1.0, 1.0, 2);
     b.rotate_deg(0.0, 0.0, 1e-7);
-    b.translate(sculta_core::math::Vec3::new(1.499999, 1.0, 1.5));
+    b.translate(alchemesh_core::math::Vec3::new(1.499999, 1.0, 1.5));
     s2.set_part("hull", a).expect("hull");
     s2.set_part("rib_tool", b).expect("rib_tool");
     let err2 = s2
-        .boolean_parts("hull", "rib_tool", sculta_core::boolean::BoolOp::Union, false)
+        .boolean_parts("hull", "rib_tool", alchemesh_core::boolean::BoolOp::Union, false)
         .expect_err("strict boolean_parts must reject shifted tool");
     let msg2 = err2.to_string();
-    assert!(msg2.contains("SCULTA_BOOLEAN_APPROXIMATE"), "msg2={msg2}");
+    assert!(msg2.contains("ALCHEMESH_BOOLEAN_APPROXIMATE"), "msg2={msg2}");
     assert!(
         msg2.contains("[operands: hull add rib_tool]"),
         "expected operand pair in Scene::boolean_parts diagnostic: {msg2}"
@@ -132,15 +132,15 @@ body = box(2, 2, 2) | add(_cutter, at=(1.499999, 1.0, 1.5))
     );
 
     // 3. Fallback when centroid & coplanar plane are absent still suggests all three fixes.
-    let fallback = sculta_core::boolean::tool_nudge_warning(&[sculta_core::boolean::ToolNudge {
+    let fallback = alchemesh_core::boolean::tool_nudge_warning(&[alchemesh_core::boolean::ToolNudge {
         op_id: 1,
         attempt: 1,
-        kind: sculta_core::boolean::ToolNudgeKind::Localized,
+        kind: alchemesh_core::boolean::ToolNudgeKind::Localized,
         displacement: Some(1e-5),
         failure_centroid: None,
         coplanar_plane: None,
         suggested_delta: None,
-        op: Some(sculta_core::boolean::BoolOp::Difference),
+        op: Some(alchemesh_core::boolean::BoolOp::Difference),
     }])
     .expect("fallback warning");
     assert!(

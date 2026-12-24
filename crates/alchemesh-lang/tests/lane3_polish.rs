@@ -1,8 +1,8 @@
 //! Regression tests for Lane 3 language, lint, and modeling polish
 //! (#761, #760, #458, #396, #463, #464, #771).
 
-use sculta_core::{LintOptions, LintSeverity, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::{LintOptions, LintSeverity, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn issue_463_and_771_noise_expr_deform_noise_and_scatter() {

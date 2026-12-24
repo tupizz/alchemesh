@@ -1,7 +1,7 @@
 //! A scene with the operation cache must end up exactly like one without it.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn state(scene: &mut Scene) -> String {
     let mut out = String::new();

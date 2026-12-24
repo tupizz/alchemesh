@@ -2,9 +2,9 @@
 //! driven from named local frames (#885).
 
 use crate::{CadError, Result};
-use sculta_core::analytic::AnalyticSurface;
-use sculta_core::math::Vec3;
-use sculta_core::PolyMesh;
+use alchemesh_core::analytic::AnalyticSurface;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::PolyMesh;
 use serde::{Deserialize, Serialize};
 
 /// Named local coordinate frame attached to a host or child part (e.g., hinge bore axis,
@@ -35,7 +35,7 @@ impl JointFrame {
         }
         let z = a_raw.normalized();
         let pref = Vec3::new(self.ref_dir[0], self.ref_dir[1], self.ref_dir[2]);
-        let x = sculta_core::analytic::ortho_ref_dir(z, Some(pref));
+        let x = alchemesh_core::analytic::ortho_ref_dir(z, Some(pref));
         let y = z.cross(x).normalized();
         Ok((o, x, y, z))
     }
@@ -280,7 +280,7 @@ pub fn evaluate_joint_motion(
         let val = start + (end - start) * t;
         let posed = place_by_joint(moving, &joint.host, &joint.child, &joint.kind, val)?;
         for &(obs_name, obs_mesh) in &active_obstacles {
-            let rep = sculta_core::spatial::clearance(&posed, obs_mesh);
+            let rep = alchemesh_core::spatial::clearance(&posed, obs_mesh);
             let c = if rep.intersecting {
                 -1e-3
             } else if rep.flush_contact {

@@ -1,10 +1,10 @@
-//! Tests for opt-in `clearance(a, b, analytic=true)` in Sculta-Pipe (RFC-012 / issue #813).
+//! Tests for opt-in `clearance(a, b, analytic=true)` in Alchemesh-Pipe (RFC-012 / issue #813).
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
-fn sculta_pipe_analytic_clearance_is_opt_in_and_reports_source() {
+fn alchemesh_pipe_analytic_clearance_is_opt_in_and_reports_source() {
     let script = r#"
 units("mm")
 housing = box(40, 40, 10) | cut(cyl(10.0, 20.0, segs=32))

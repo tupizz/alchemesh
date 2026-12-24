@@ -1,7 +1,7 @@
-use sculta_core::ops::{bevel_edges, decimate_mesh};
-use sculta_core::primitives::make_box;
-use sculta_core::{EdgeSelector, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::ops::{bevel_edges, decimate_mesh};
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::{EdgeSelector, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn invalid_mesh_arguments_report_the_parameter() {
@@ -185,7 +185,7 @@ roof = add([tri(a1, a2, c2), tri(a1, c2, c1), tri(a1, c1b, n0), tri(n0, c1b, c4)
     assert!(!obs.boolean_approximate, "roof should join without perturbation");
     assert!(obs.warnings.is_empty(), "unexpected warnings: {:?}", obs.warnings);
     let roof = scene.get_part("roof").unwrap();
-    let inv = sculta_core::invariants::MeshInvariants::compute(roof);
+    let inv = alchemesh_core::invariants::MeshInvariants::compute(roof);
     assert!(inv.watertight && inv.non_manifold_edges == 0 && inv.boundary_edges == 0 && inv.genus == 0, "{inv:?}");
     assert!((inv.volume - 25.112).abs() < 0.05, "unexpected vol={}", inv.volume);
 }

@@ -1,4 +1,4 @@
-use sculta_core::{
+use alchemesh_core::{
     boundary::winding_plan,
     box_grid::box_frame,
     deform::{deform_simple, taper_positions, wave_heights, WaveMotion},

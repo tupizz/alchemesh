@@ -1,5 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const origins = {
   '"base"': [4, 5, -5],
@@ -9,8 +9,8 @@ const origins = {
 };
 type Action = { pivot: keyof typeof origins; pipe: boolean };
 
-const scene = host<ScultaSession, Action, number[] | string>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, number[] | string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { pivot, pipe }) {
     try {
       const group = pipe ? ' | group("rig", pivot=' : '\ngroup("rig", ["a"], pivot=';

@@ -1,7 +1,7 @@
 //! #490: exercises real geometry, not an injected warning or a fake kernel.
-use sculta_core::boolean::BOOLEAN_APPROXIMATE_CODE as CODE;
-use sculta_core::{Observation, Scene};
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_core::boolean::BOOLEAN_APPROXIMATE_CODE as CODE;
+use alchemesh_core::{Observation, Scene};
+use alchemesh_lang::{eval_script_typed, Dialect};
 
 const NEAR: &str = "p = box(2,2,2)|add(box(1,1,1)|rot(0,0,0.0000001),at=(1.499999,1,1.5))";
 const CORNER: &str = "p = box(2,2,2) | add(box(1,1,1), at=(1.5,1.5,1.5))";
@@ -171,10 +171,10 @@ fn failed_transaction_and_scene_switch_do_not_lose_or_leak_nudges() {
 fn direct_parser_public_entries_enforce_strict_mode() {
     let mut s = Scene::new();
     s.strict_manifold = true;
-    let err = sculta_lang::pipeline::eval_pipe_typed(&mut s, NEAR).expect_err("pipe direct");
+    let err = alchemesh_lang::pipeline::eval_pipe_typed(&mut s, NEAR).expect_err("pipe direct");
     assert!(err.is_invariant_violation() && err.to_string().contains(CODE));
     assert!(s.part_names().is_empty());
-    let err = sculta_lang::compact::eval_compact(
+    let err = alchemesh_lang::compact::eval_compact(
         &mut s,
         "new a box 2 2 2\nadd a box 1 1 1 rot 0 0 0.0000001 @ 1.499999 1 1.5",
     )

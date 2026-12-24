@@ -1,7 +1,7 @@
-use sculta_cad::step_import::{import_step_bytes, inspect_step_bytes};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_cad::step_import::{import_step_bytes, inspect_step_bytes};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 /// Helper: export a 10x10x10 mm box to STEP and locate the top (+Z) face & its PLANE surface ID.
 fn box_10mm_step_and_top_plane() -> (String, usize) {

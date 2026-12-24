@@ -718,7 +718,7 @@ fn default_sheet_aspect_max() -> f64 {
     200.0
 }
 
-/// Configuration for deterministic Layer A craftsmanship lint (`sculta lint` / `--critique`).
+/// Configuration for deterministic Layer A craftsmanship lint (`alchemesh lint` / `--critique`).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct LintOptions {
     /// Minimum `(2 * vol / area) / bbox_diag` ratio before flagging paper-thin walls (default `0.005`).
@@ -833,7 +833,7 @@ impl LintReport {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    /// Full formatted report for explicit `sculta lint` / MCP `inspect(lint=true)` calls.
+    /// Full formatted report for explicit `alchemesh lint` / MCP `inspect(lint=true)` calls.
     pub fn full_text(&self) -> String {
         let mut lines = Vec::new();
         if self.findings.is_empty() {

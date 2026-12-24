@@ -1,6 +1,6 @@
 //! Exhaustive ISO 286-1:2010 / ISO 286-2:2010 verification tests for RFC-012 / issue #811.
 
-use sculta_cad::{compute_iso_fit, FitClass};
+use alchemesh_cad::{compute_iso_fit, FitClass};
 use std::process::Command;
 
 /// ISO 286-1:2010 Table 1 — IT5..IT11 widths (µm) across the 13 main size steps (1..=500 mm).
@@ -126,11 +126,11 @@ fn issue_811_exact_reproductions_api_and_cli() {
     assert_eq!(h7_g6.max_clearance_um, 29.0);
     assert_eq!(h7_g6.fit_class, FitClass::Clearance);
 
-    let bin = env!("CARGO_BIN_EXE_sculta-cad");
+    let bin = env!("CARGO_BIN_EXE_alchemesh-cad");
     let out1 = Command::new(bin)
         .args(["fit", "20", "K7", "h6", "--json"])
         .output()
-        .expect("run sculta-cad fit 20 K7 h6");
+        .expect("run alchemesh-cad fit 20 K7 h6");
     assert!(out1.status.success());
     let j1: serde_json::Value = serde_json::from_slice(&out1.stdout).expect("json");
     assert_eq!(j1["hole"]["lower_um"], -15.0);
@@ -141,7 +141,7 @@ fn issue_811_exact_reproductions_api_and_cli() {
     let out2 = Command::new(bin)
         .args(["fit", "10", "H7", "g6", "--json"])
         .output()
-        .expect("run sculta-cad fit 10 H7 g6");
+        .expect("run alchemesh-cad fit 10 H7 g6");
     assert!(out2.status.success());
     let j2: serde_json::Value = serde_json::from_slice(&out2.stdout).expect("json");
     assert_eq!(j2["hole"]["lower_um"], 0.0);

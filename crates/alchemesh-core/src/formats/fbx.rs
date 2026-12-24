@@ -655,7 +655,7 @@ fn parse_global_settings(roots: &[FbxNode]) -> (Unit, i64) {
 
 /// Import an Autodesk `.fbx` file (Binary v7.1–7.7 or ASCII) as `(Unit, is_yup, Vec<(String, PolyMesh)>)`.
 ///
-/// Coordinates are normalized to Sculta's Z-up convention in the file's declared unit.
+/// Coordinates are normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("FBX exceeds max size ({MAX_IMPORT_BYTES} bytes)"));

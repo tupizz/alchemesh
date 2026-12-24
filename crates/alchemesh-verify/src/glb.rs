@@ -1,6 +1,6 @@
 //! Reads a GLB for comparison, keeping what the file says about each node.
 //!
-//! This reader is separate from `sculta-core` on purpose. The importer there bakes node
+//! This reader is separate from `alchemesh-core` on purpose. The importer there bakes node
 //! transforms into vertices, so a check built on it could not see a lost pivot.
 //! Anything this reader does not understand becomes an explicit reason, never a guess.
 use serde_json::{Map, Value};

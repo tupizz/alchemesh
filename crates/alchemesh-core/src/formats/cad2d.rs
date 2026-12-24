@@ -32,7 +32,7 @@ pub fn write_stl_ascii_bytes(mesh: &PolyMesh, name: &str) -> Result<Vec<u8>, Str
             }
         })
         .collect();
-    let solid_name = if clean.is_empty() { "sculta" } else { &clean };
+    let solid_name = if clean.is_empty() { "alchemesh" } else { &clean };
     let mut out = String::with_capacity(mesh.faces.len() * 200 + 64);
     let _ = writeln!(out, "solid {solid_name}");
     for fi in 0..mesh.faces.len() {

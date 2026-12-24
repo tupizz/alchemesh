@@ -1,19 +1,19 @@
 # Curvature-Aligned & Simple-Quad Retopology (`hullyeah` Integration)
 
-- **Status:** Implemented across the `Sculta ↔ Hullyeah` pipeline
+- **Status:** Implemented across the `Alchemesh ↔ Hullyeah` pipeline
 - **Engine Home:** [`Hullyeah`](https://github.com/wrong-nebula/hullyeah) (`quadrify(retopo=true, all_quads=true, quads=, size=)` + loop-simplicity contracts `assert sl >= ...`)
-- **Core Impact on Sculta:** `0` new crates, `0` MCP schema tokens; lossless glTF 2.0 `extras` handshake (`sculta_surfaces` + `quad_tris`) and analytic/structured `unwrap()` in `sculta-core`
+- **Core Impact on Alchemesh:** `0` new crates, `0` MCP schema tokens; lossless glTF 2.0 `extras` handshake (`sculta_surfaces` + `quad_tris`) and analytic/structured `unwrap()` in `alchemesh-core`
 
 ---
 
 ## 1. Division of Responsibility Across Engines
 
-1. **Inside `sculta-core`:**
-   - **Voxel Quad Remesh (`remesh(voxel_size=...)`, `remesh.rs`):** Pure-Rust Surface Nets voxel remesher emitting watertight, manifold **all-quad** meshes (`WT=ok NM=0`) in ~2–15 ms. Ideal for healing dirty imports, fusing overlapping solids, or establishing uniform grid density inside single-engine `Sculta-Pipe` scripts.
+1. **Inside `alchemesh-core`:**
+   - **Voxel Quad Remesh (`remesh(voxel_size=...)`, `remesh.rs`):** Pure-Rust Surface Nets voxel remesher emitting watertight, manifold **all-quad** meshes (`WT=ok NM=0`) in ~2–15 ms. Ideal for healing dirty imports, fusing overlapping solids, or establishing uniform grid density inside single-engine `Alchemesh-Pipe` scripts.
    - **Catmull-Clark Quad Subdivision (`subsurf`)** with crease weights + watertight **Link-Condition QEM Decimation (`decimate`)**.
    - **Analytic & Structured Quad-Grid UV Unwrapping (`unwrap()`, `uv.rs`):** Zero-distortion planar CAD projection, seamless `360°` & `180°` half-shell isometric cylinder/cone unrolling, single-sector polar paper-cone unrolling, 6-chart Cube-Sphere spherical unwrapping, 4-quadrant arc-length torus unwrapping, and structured `R × C` arc-length `(u, v)` unwrapping for open/periodic `loft`, `sweep`, and `sheet` quad grids (with LSCM fallback).
    - **Analytic Revolve & Sweep Surface Lifting (`primitives.rs`, `curves.rs`):** `make_revolve` lifts circular profile arcs on the Z axis to `AnalyticSurface::Sphere`, off-axis circular arcs (`r_c > r_arc`) to `AnalyticSurface::Torus`, and coalesces collinear `Plane`/`Cylinder`/`Cone` runs; `make_loft_ext`, `make_sweep`, and `make_sweep_advanced` tag planar end-caps and sharp prism walls with `AnalyticSurface::Plane`.
-   - **Lossless `.glb` B-Rep & Quad Handshake (`export.rs` / `import.rs`):** `.glb` exports embed compact Khronos-compliant `mesh.extras.sculta_surfaces` (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus` in mesh-local meters) and `primitive.extras.quad_tris` / `sculta_tri_surfaces` RLE runs. Standard glTF 2.0 viewers ignore `extras`, while `hullyeah` and `sculta` (`load` / `load_scene`) preserve exact analytic quadrics and 4-vertex quad faces across `.glb` round-trips.
+   - **Lossless `.glb` B-Rep & Quad Handshake (`export.rs` / `import.rs`):** `.glb` exports embed compact Khronos-compliant `mesh.extras.sculta_surfaces` (`Plane`, `Cylinder`, `Cone`, `Sphere`, `Torus` in mesh-local meters) and `primitive.extras.quad_tris` / `sculta_tri_surfaces` RLE runs. Standard glTF 2.0 viewers ignore `extras`, while `hullyeah` and `alchemesh` (`load` / `load_scene`) preserve exact analytic quadrics and 4-vertex quad faces across `.glb` round-trips.
 
 2. **Inside `hullyeah` (`quadrify`):**
    - **SQuadGen-Inspired Loop Simplicity Telemetry:** Exact area-weighted face-loop ($S_{fl}$), edge-loop ($S_{el}$), and overall loop simplicity ($S_l = \min(S_{fl}, S_{el})$), base-complex chart count ($N_c$), irregular vertex count ($N_I$), and Scaled Jacobian (`assert sl >= 0.75`).

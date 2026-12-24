@@ -1,7 +1,7 @@
-use sculta_core::math::Vec3;
-use sculta_core::{Material, Scene, SceneError};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{Material, Scene, SceneError};
 
-/// Minimal RFC 1951 fixed-Huffman + PNG Sub-filter RGB decoder matching `sculta_core::render`.
+/// Minimal RFC 1951 fixed-Huffman + PNG Sub-filter RGB decoder matching `alchemesh_core::render`.
 fn decode_png_rgb(png: &[u8]) -> (u32, u32, Vec<u8>) {
     assert!(png.len() > 33, "PNG too short");
     assert_eq!(&png[0..8], &[137, 80, 78, 71, 13, 10, 26, 10], "invalid PNG signature");
@@ -300,7 +300,7 @@ fn render_preview_scene_and_bytes_contain_both_part_colors() {
 
     // File output API writes a valid PNG containing both colors
     let tmp_path = std::env::temp_dir().join(format!(
-        "sculta_mcp_ergonomics_scene_{}.png",
+        "alchemesh_mcp_ergonomics_scene_{}.png",
         std::process::id()
     ));
     scene.render_preview_scene(&tmp_path, 256).unwrap();
@@ -331,7 +331,7 @@ fn export_blueprint_svg_scene_spans_all_parts() {
     assert!(svg.contains("VOL:  16.0000 m^3"), "expected combined volume in blueprint");
 
     let tmp_svg = std::env::temp_dir().join(format!(
-        "sculta_mcp_ergonomics_scene_{}.svg",
+        "alchemesh_mcp_ergonomics_scene_{}.svg",
         std::process::id()
     ));
     scene.export_blueprint_svg_scene(&tmp_svg).unwrap();

@@ -1,4 +1,4 @@
-//! Adversarial & randomized property-based fuzz suite for Sculta's universal 3D converter
+//! Adversarial & randomized property-based fuzz suite for Alchemesh's universal 3D converter
 //! and pure-Rust format codecs (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`).
 //!
 //! Verifies:
@@ -10,16 +10,16 @@
 //!    glTF edge cases behave safely.
 //! 4. All PLY scalar types & endianness variants and all OFF header variants round-trip cleanly.
 
-use sculta_core::convert::{convert_bytes, ConvertOptions, Format, PartMode, UpAxis};
-use sculta_core::export::{
+use alchemesh_core::convert::{convert_bytes, ConvertOptions, Format, PartMode, UpAxis};
+use alchemesh_core::export::{
     export_mesh_bytes_with_unit, write_ply_ascii_bytes, write_scene_3mf_bytes_with_unit,
     write_scene_obj_bytes,
 };
-use sculta_core::import::{import_mesh_bytes, read_3mf_parts, read_off_bytes, read_ply_bytes};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::primitives::{make_box, make_cone, make_cylinder, make_sphere, make_torus};
-use sculta_core::{ExportSettings, Material, Pivot, PolyMesh, Scene, Unit};
+use alchemesh_core::import::{import_mesh_bytes, read_3mf_parts, read_off_bytes, read_ply_bytes};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::{make_box, make_cone, make_cylinder, make_sphere, make_torus};
+use alchemesh_core::{ExportSettings, Material, Pivot, PolyMesh, Scene, Unit};
 
 struct Rng(u64);
 

@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "triangle" | "over-budget" | "mismatch" };
-const reader = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const reader = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op }) {
     const count = op === "over-budget" ? 200_001 : 1;
     const bytes = Buffer.alloc(84 + count * 50);

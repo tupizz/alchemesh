@@ -1,10 +1,10 @@
-//! `sculta-edit --mcp`: the same edits as one JSON-RPC 2.0 tool over stdio.
+//! `alchemesh-edit --mcp`: the same edits as one JSON-RPC 2.0 tool over stdio.
 //!
-//! A server of its own, so that the four tools of `sculta-mcp` keep their size and meaning.
-use sculta_edit::proposal::{
+//! A server of its own, so that the four tools of `alchemesh-mcp` keep their size and meaning.
+use alchemesh_edit::proposal::{
     axes, confirm, discard, list, prepare, request, review, Edit, Failure, Proposal, Roots,
 };
-use sculta_verify::{Outline, Status};
+use alchemesh_verify::{Outline, Status};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -214,7 +214,7 @@ fn answer(message: &Value, roots: Roots) -> Option<Value> {
         Some("initialize") => json!({
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "sculta-edit-mcp", "version": env!("CARGO_PKG_VERSION")},
+            "serverInfo": {"name": "alchemesh-edit-mcp", "version": env!("CARGO_PKG_VERSION")},
         }),
         Some("ping") => json!({}),
         Some("tools/list") => json!({"tools": tools()}),
@@ -237,7 +237,7 @@ fn answer(message: &Value, roots: Roots) -> Option<Value> {
 
 /// Answers one JSON object per line until the client closes the connection.
 pub(crate) fn serve(roots: &[PathBuf]) -> io::Result<()> {
-    // Clients can launch the server from anywhere. As in `sculta-mcp`, relative names count
+    // Clients can launch the server from anywhere. As in `alchemesh-mcp`, relative names count
     // from the first root unless the current folder is already inside one.
     if let Some(first) = roots.first() {
         let here = std::env::current_dir()?.canonicalize()?;

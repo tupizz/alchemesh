@@ -1,6 +1,6 @@
-use sculta_core::export::export_mesh_bytes_with_unit;
-use sculta_core::primitives::make_box;
-use sculta_core::Unit;
+use alchemesh_core::export::export_mesh_bytes_with_unit;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::Unit;
 use std::process::Command;
 
 #[test]
@@ -13,10 +13,10 @@ fn inspect_reports_geometry_in_the_requested_unit() {
         ("stl", "mm", 12.0, 960.0),
     ] {
         let path =
-            std::env::temp_dir().join(format!("sculta-inspect-units-{}.{ext}", std::process::id()));
+            std::env::temp_dir().join(format!("alchemesh-inspect-units-{}.{ext}", std::process::id()));
         let bytes = export_mesh_bytes_with_unit(&mesh, ext, Unit::Millimeter).unwrap();
         std::fs::write(&path, bytes).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_sculta"))
+        let output = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
             .args(["inspect", "--unit", unit, "--json"])
             .arg(&path)
             .output()

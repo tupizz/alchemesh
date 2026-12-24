@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "load" | "import"; ext: string; local?: boolean };
-const script = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const script = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, ext, local }) {
     const name = "part." + ext;
     if (!local) {
@@ -18,8 +18,8 @@ const script = host<ScultaSession, Action, string>({
       if (local) {
         if (!message.includes("filesystem import disabled") || message.includes("upload '" + name + "'")) return message;
       } else if (!message.includes("unsupported import extension")) return message;
-      if (ext === "igs") return message.includes("sculta-cad") ? "wrong hint" : "ok";
-      const command = "sculta-cad import-step part." + ext.toLowerCase() + " --out part.glb";
+      if (ext === "igs") return message.includes("alchemesh-cad") ? "wrong hint" : "ok";
+      const command = "alchemesh-cad import-step part." + ext.toLowerCase() + " --out part.glb";
       return message.includes(command) ? "ok" : "missing STEP conversion command";
     }
   },

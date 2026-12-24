@@ -1,4 +1,4 @@
-//! Behaviour of the `sculta-edit` binary on real files.
+//! Behaviour of the `alchemesh-edit` binary on real files.
 //!
 //! Expected placements come from the scene description: by hand where the numbers are
 //! simple, otherwise by composing the transforms forward. The code under test needs the
@@ -187,7 +187,7 @@ impl Folder {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir =
-            std::env::temp_dir().join(format!("sculta-edit-test-{}-{id}", std::process::id()));
+            std::env::temp_dir().join(format!("alchemesh-edit-test-{}-{id}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         Self(dir)
     }
@@ -238,13 +238,13 @@ impl Folder {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta-edit"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-edit"));
         cmd.current_dir(&self.0).args(args);
         cmd
     }
 
     fn run(&self, args: &[&str]) -> Outcome {
-        Outcome::of(self.command(args).output().expect("run sculta-edit"))
+        Outcome::of(self.command(args).output().expect("run alchemesh-edit"))
     }
 
     fn edit(&self, output: &str, node: &str, by: &str, more: &[&str]) -> Outcome {
@@ -898,7 +898,7 @@ fn a_failed_write_leaves_nothing_at_the_output() {
         let script = format!("{prepare} ulimit -f 1; exec \"$@\"");
         let mut cmd = Command::new("sh");
         cmd.current_dir(&dir.0)
-            .args(["-c", &script, "sh", env!("CARGO_BIN_EXE_sculta-edit")]);
+            .args(["-c", &script, "sh", env!("CARGO_BIN_EXE_alchemesh-edit")]);
         cmd.args([
             "--input", "in.glb", "--output", "out.glb", "--node", "LeftKnob", "--move", "0,0,120",
             "--unit", "mm",
@@ -922,15 +922,15 @@ fn reports_the_bytes_that_were_checked_and_saved() {
     assert_eq!(r.code, Some(SAVED), "{}", r.stderr);
     assert_eq!(r.report["saved"], true);
     // A second, separate verification of what is on disk names the same bytes.
-    let request = sculta_verify::Request {
+    let request = alchemesh_verify::Request {
         node: "LeftKnob".into(),
         translation: [0.0, 0.0, 120.0],
-        unit: sculta_verify::Unit::Mm,
-        up: sculta_verify::Up::Z,
+        unit: alchemesh_verify::Unit::Mm,
+        up: alchemesh_verify::Up::Z,
         tolerance: 0.01,
     };
-    let again = sculta_verify::verify(&request, &input, &dir.read("out.glb"), None);
-    assert_eq!(again.verdict, sculta_verify::Status::Verified);
+    let again = alchemesh_verify::verify(&request, &input, &dir.read("out.glb"), None);
+    assert_eq!(again.verdict, alchemesh_verify::Status::Verified);
     let files = &r.report["verification"]["files"];
     assert_eq!(files["original"]["sha256"], again.files.original.sha256);
     assert_eq!(files["candidate"]["sha256"], again.files.candidate.sha256);
@@ -1022,15 +1022,15 @@ fn explains_wrong_arguments() {
 
 #[test]
 fn never_panics_on_corrupted_bytes() {
-    let request = sculta_verify::Request {
+    let request = alchemesh_verify::Request {
         node: "LeftKnob".into(),
         translation: [0.0, 0.0, 120.0],
-        unit: sculta_verify::Unit::Mm,
-        up: sculta_verify::Up::Z,
+        unit: alchemesh_verify::Unit::Mm,
+        up: alchemesh_verify::Up::Z,
         tolerance: 0.01,
     };
     let good = pack(&scene());
-    sculta_edit::move_node(&request, &good).expect("the undamaged file works");
+    alchemesh_edit::move_node(&request, &good).expect("the undamaged file works");
     // A fixed linear congruential sequence keeps the run repeatable.
     let mut seed = 0x2026_1223_u64;
     let mut next = |below: usize| {
@@ -1050,7 +1050,7 @@ fn never_panics_on_corrupted_bytes() {
                 b"0123456789-.eE,[]{}\":"[next(21)]
             };
         }
-        if let Ok(candidate) = sculta_edit::move_node(&request, &bad) {
+        if let Ok(candidate) = alchemesh_edit::move_node(&request, &bad) {
             assert!(
                 unpack(&candidate).1 == unpack(&bad).1,
                 "data after the JSON changed"

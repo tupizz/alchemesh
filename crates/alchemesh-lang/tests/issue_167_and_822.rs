@@ -1,6 +1,6 @@
-use sculta_core::export_opts::ExportSettings;
-use sculta_core::Scene;
-use sculta_lang::pipeline::eval_pipe;
+use alchemesh_core::export_opts::ExportSettings;
+use alchemesh_core::Scene;
+use alchemesh_lang::pipeline::eval_pipe;
 
 #[test]
 fn issue_167_uv_and_vcolor_inline_lambdas_and_def_refs() {
@@ -166,7 +166,7 @@ fn issue_822_per_part_smooth_and_flat_shading_gaps_closed() {
         smooth_deg: Some(15.0),
         ..ExportSettings::default()
     };
-    let (eff_ang, _) = sculta_core::export_opts::effective_smoothing(both, &settings);
+    let (eff_ang, _) = alchemesh_core::export_opts::effective_smoothing(both, &settings);
     assert_eq!(eff_ang, None, "scene default must not overwrite merged smooth_spans");
 
     // 3. Piping merged mesh into `| flat()` or `| smooth(80)` clears stale spans and overrides cleanly.

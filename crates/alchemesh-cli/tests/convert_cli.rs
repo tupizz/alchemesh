@@ -1,15 +1,15 @@
-//! End-to-end CLI tests for `sculta convert` and expanded `sculta inspect` formats.
+//! End-to-end CLI tests for `alchemesh convert` and expanded `alchemesh inspect` formats.
 
 use std::path::PathBuf;
 use std::process::Command;
 
-fn sculta_bin() -> &'static str {
-    env!("CARGO_BIN_EXE_sculta")
+fn alchemesh_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_alchemesh")
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("sculta_cli_convert_{}_{}", tag, std::process::id()));
+        std::env::temp_dir().join(format!("alchemesh_cli_convert_{}_{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
@@ -17,33 +17,33 @@ fn temp_dir(tag: &str) -> PathBuf {
 
 #[test]
 fn convert_help_and_usage_errors() {
-    let help = Command::new(sculta_bin())
+    let help = Command::new(alchemesh_bin())
         .args(["help", "convert"])
         .output()
-        .expect("run sculta help convert");
+        .expect("run alchemesh help convert");
     assert!(help.status.success());
     let stdout = String::from_utf8_lossy(&help.stdout);
-    assert!(stdout.contains("sculta convert"));
+    assert!(stdout.contains("alchemesh convert"));
     assert!(stdout.contains("--from-unit"));
     assert!(stdout.contains("--to-up"));
 
-    let missing = Command::new(sculta_bin())
+    let missing = Command::new(alchemesh_bin())
         .args(["convert"])
         .output()
-        .expect("run sculta convert with no args");
+        .expect("run alchemesh convert with no args");
     assert_eq!(missing.status.code(), Some(2));
 
-    let bad_flag = Command::new(sculta_bin())
+    let bad_flag = Command::new(alchemesh_bin())
         .args(["convert", "--bogus-flag", "a.stl", "b.glb"])
         .output()
-        .expect("run sculta convert with bad flag");
+        .expect("run alchemesh convert with bad flag");
     assert_eq!(bad_flag.status.code(), Some(2));
 }
 
 #[test]
 fn convert_positional_multi_output_units_axes_and_inspect() {
     let dir = temp_dir("e2e");
-    let script = dir.join("assembly.sculta");
+    let script = dir.join("assembly.alchemesh");
     let src_3mf = dir.join("assembly.3mf");
     std::fs::write(
         &script,
@@ -51,8 +51,8 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
     )
     .expect("write script");
 
-    // 1. Author multi-part 3MF via `sculta eval --scene`
-    let eval_out = Command::new(sculta_bin())
+    // 1. Author multi-part 3MF via `alchemesh eval --scene`
+    let eval_out = Command::new(alchemesh_bin())
         .args([
             "eval",
             "--scene",
@@ -61,7 +61,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
             script.to_str().expect("utf8 path"),
         ])
         .output()
-        .expect("run sculta eval");
+        .expect("run alchemesh eval");
     assert!(
         eval_out.status.success(),
         "eval failed: {}",
@@ -70,14 +70,14 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
 
     // 2. Positional conversion: 3MF -> GLB (default unit/axis/part preservation)
     let out_glb = dir.join("assembly.glb");
-    let conv1 = Command::new(sculta_bin())
+    let conv1 = Command::new(alchemesh_bin())
         .args([
             "convert",
             src_3mf.to_str().expect("utf8"),
             out_glb.to_str().expect("utf8"),
         ])
         .output()
-        .expect("run sculta convert 3mf -> glb");
+        .expect("run alchemesh convert 3mf -> glb");
     assert!(
         conv1.status.success(),
         "convert failed: {}",
@@ -104,7 +104,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
         out_svg.display(),
         out_png.display()
     );
-    let conv_multi = Command::new(sculta_bin())
+    let conv_multi = Command::new(alchemesh_bin())
         .args([
             "convert",
             "--to-unit",
@@ -141,9 +141,9 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
         assert!(o["bytes_written"].as_u64().unwrap_or(0) > 0);
     }
 
-    // 4. Verify `sculta inspect` works on all newly supported formats (.gltf, .3mf, .ply, .off)
+    // 4. Verify `alchemesh inspect` works on all newly supported formats (.gltf, .3mf, .ply, .off)
     for path in [&src_3mf, &out_gltf, &out_ply, &out_off] {
-        let insp = Command::new(sculta_bin())
+        let insp = Command::new(alchemesh_bin())
             .args([
                 "inspect",
                 "--unit",
@@ -152,7 +152,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
                 path.to_str().expect("utf8"),
             ])
             .output()
-            .expect("run sculta inspect");
+            .expect("run alchemesh inspect");
         assert!(
             insp.status.success(),
             "inspect {} failed: {}",
@@ -172,7 +172,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
 
     // 5. Verify --merge flag collapses parts into 1
     let out_merged = dir.join("merged.glb");
-    let conv_merge = Command::new(sculta_bin())
+    let conv_merge = Command::new(alchemesh_bin())
         .args([
             "convert",
             "--merge",
@@ -191,7 +191,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
     // 6. Verify invalid output format in multi-output rejects BEFORE creating earlier files
     let untouched = dir.join("should_not_exist.stl");
     let bad_multi = format!("{},{}", untouched.display(), dir.join("bad.3ds").display());
-    let conv_bad = Command::new(sculta_bin())
+    let conv_bad = Command::new(alchemesh_bin())
         .args(["convert", "-o", &bad_multi, out_glb.to_str().expect("utf8")])
         .output()
         .expect("run bad convert");
@@ -201,8 +201,8 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
         "earlier output must not be written when a later output format is unsupported"
     );
 
-    // 7. Convert .sculta script directly to USD, USDZ, DAE, AMF, X3D, WRL, VOX, ASCII STL & 3D DXF
-    let sculta_outs = [
+    // 7. Convert .alchemesh script directly to USD, USDZ, DAE, AMF, X3D, WRL, VOX, ASCII STL & 3D DXF
+    let alchemesh_outs = [
         dir.join("from_script.usda"),
         dir.join("from_script.usdz"),
         dir.join("from_script.dae"),
@@ -213,12 +213,12 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
         dir.join("from_script.stl"),
         dir.join("from_script.dxf"),
     ];
-    let sculta_out_arg = sculta_outs
+    let alchemesh_out_arg = alchemesh_outs
         .iter()
         .map(|p| p.display().to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let conv_script = Command::new(sculta_bin())
+    let conv_script = Command::new(alchemesh_bin())
         .args([
             "convert",
             "--ascii",
@@ -226,14 +226,14 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
             "16",
             "--json",
             "-o",
-            &sculta_out_arg,
+            &alchemesh_out_arg,
             script.to_str().expect("utf8"),
         ])
         .output()
-        .expect("run sculta convert on .sculta script");
+        .expect("run alchemesh convert on .alchemesh script");
     assert!(
         conv_script.status.success(),
-        "sculta script convert failed: {}",
+        "alchemesh script convert failed: {}",
         String::from_utf8_lossy(&conv_script.stderr)
     );
     let sv: serde_json::Value =
@@ -246,7 +246,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
     // 8. 3D -> 2D --section DXF -> 3D --extrude GLB roundtrip via CLI
     let sec_dxf = dir.join("slice.dxf");
     let ext_glb = dir.join("extruded.glb");
-    let conv_sec = Command::new(sculta_bin())
+    let conv_sec = Command::new(alchemesh_bin())
         .args([
             "convert",
             "--section",
@@ -261,7 +261,7 @@ fn convert_positional_multi_output_units_axes_and_inspect() {
         "section convert failed: {}",
         String::from_utf8_lossy(&conv_sec.stderr)
     );
-    let conv_ext = Command::new(sculta_bin())
+    let conv_ext = Command::new(alchemesh_bin())
         .args([
             "convert",
             "--extrude",

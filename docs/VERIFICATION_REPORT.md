@@ -3,7 +3,7 @@
 
 # Phase 3.6 — Independent Automated Verification Report
 
-All gates below are executed independently of `sculta-core`'s internal assertions via [`bench/gate_verify.py`](../bench/gate_verify.py), [`bench/verify.py`](../bench/verify.py), and [`crates/sculta-core/tests/fuzz_invariants.rs`](../crates/sculta-core/tests/fuzz_invariants.rs).
+All gates below are executed independently of `sculta-core`'s internal assertions via [`bench/gate_verify.py`](../bench/gate_verify.py), [`bench/verify.py`](../bench/verify.py), and [`crates/alchemesh-core/tests/fuzz_invariants.rs`](../crates/alchemesh-core/tests/fuzz_invariants.rs).
 
 ---
 

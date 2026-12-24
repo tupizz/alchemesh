@@ -661,7 +661,7 @@ impl Scene {
         self.meta.script_dir.as_deref()
     }
 
-    /// Load a `.sculta` include file's UTF-8 source from in-memory `assets` or (when
+    /// Load a `.alchemesh` include file's UTF-8 source from in-memory `assets` or (when
     /// `allow_fs_import` is enabled) from disk, enforcing `fs_import_root`/`fs_import_roots`
     /// confinement and a 2 MiB size cap. Returns `(source_text, canonical_key, next_base_dir)`.
     pub fn load_include_text(
@@ -766,7 +766,7 @@ impl Scene {
                 .and_then(crate::import::step_import_hint)
             {
                 return Err(format!(
-                    "filesystem import disabled in sandboxed mode. {hint}, then attach the GLB as an asset or load it with native sculta"
+                    "filesystem import disabled in sandboxed mode. {hint}, then attach the GLB as an asset or load it with native alchemesh"
                 ));
             }
             return Err(format!(
@@ -1639,7 +1639,7 @@ impl Scene {
         inv: &MeshInvariants,
         yup: bool,
     ) -> serde_json::Value {
-        let mut sculta_meta = serde_json::json!({
+        let mut alchemesh_meta = serde_json::json!({
             "watertight": inv.watertight,
             "non_manifold_edges": inv.non_manifold_edges,
             "components": inv.components,
@@ -1654,9 +1654,9 @@ impl Scene {
                 .iter()
                 .map(|a| a.to_gltf_json(yup, mpu, None))
                 .collect();
-            sculta_meta["decal_anchors"] = serde_json::Value::Array(list);
+            alchemesh_meta["decal_anchors"] = serde_json::Value::Array(list);
         }
-        serde_json::json!({ "sculta": sculta_meta })
+        serde_json::json!({ "sculta": alchemesh_meta })
     }
 
     /// glTF writer options for this scene: model unit plus the scene's export settings.

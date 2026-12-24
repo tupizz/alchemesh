@@ -2,15 +2,15 @@ use std::process::Command;
 
 fn inspect_line(name: &str, obj: &str) -> String {
     let path = std::env::temp_dir().join(format!(
-        "sculta-wt-reason-{}-{name}.obj",
+        "alchemesh-wt-reason-{}-{name}.obj",
         std::process::id()
     ));
     std::fs::write(&path, obj).expect("write obj");
-    let out = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let out = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .arg("inspect")
         .arg(&path)
         .output()
-        .expect("run sculta inspect");
+        .expect("run alchemesh inspect");
     std::fs::remove_file(&path).expect("remove obj");
     assert!(
         out.status.success(),

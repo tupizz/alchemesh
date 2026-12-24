@@ -1,13 +1,13 @@
-use sculta_core::export::{
+use alchemesh_core::export::{
     export_mesh_bytes, export_mesh_bytes_with_unit, write_3mf_bytes, write_3mf_bytes_with_unit, write_step_bytes,
     write_step_bytes_with_unit,
 };
-use sculta_core::math::Vec3;
-use sculta_core::{PolyMesh, Scene, Unit};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{PolyMesh, Scene, Unit};
 
 /// A 100 x 50 x 20 box centred on the origin, authored in whatever unit the caller declares.
 fn slab() -> PolyMesh {
-    sculta_core::primitives::make_box(100.0, 50.0, 20.0, 1)
+    alchemesh_core::primitives::make_box(100.0, 50.0, 20.0, 1)
 }
 
 /// 3MF is written with stored (uncompressed) ZIP entries, so the model XML is searchable verbatim.
@@ -97,7 +97,7 @@ fn default_exports_stay_metres() {
             "default `.{ext}` export must equal explicit metre export"
         );
     }
-    let svg_mm = sculta_core::render::render_blueprint_svg_string_with_unit(&m, "slab", Unit::Millimeter).unwrap();
+    let svg_mm = alchemesh_core::render::render_blueprint_svg_string_with_unit(&m, "slab", Unit::Millimeter).unwrap();
     assert!(svg_mm.contains("100.000 mm"), "expected mm dimensions in blueprint SVG");
     assert!(svg_mm.contains("mm^3"), "expected mm^3 volume in blueprint SVG");
     assert!(!svg_mm.contains("100.000 m<"), "blueprint SVG must not label mm dimensions as metres");
@@ -108,10 +108,10 @@ fn an_fbx_export_names_the_glb_route() {
     let m = slab();
     let mut scene = Scene::new();
     scene.set_part("slab", slab()).expect("the slab is a valid part");
-    let path = std::env::temp_dir().join(format!("sculta_fbx_route_{}.FBX", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh_fbx_route_{}.FBX", std::process::id()));
     let errors = [
         export_mesh_bytes(&m, "fbx").err(),
-        sculta_core::export::export_mesh(&m, &path).err(),
+        alchemesh_core::export::export_mesh(&m, &path).err(),
         scene.export_scene_bytes("fbx").err().map(|e| e.to_string()),
         scene.export_scene_path(&path).err().map(|e| e.to_string()),
     ];
@@ -149,7 +149,7 @@ fn single_part_glb_preserves_the_selected_name_in_bytes_and_on_disk() {
     scene.set_part(first, slab()).unwrap();
     scene.set_part("last", slab()).unwrap();
 
-    let path = std::env::temp_dir().join(format!("sculta-named-part-{}.glb", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-named-part-{}.glb", std::process::id()));
     for (part, name) in [(None, "last"), (Some(first), first)] {
         let bytes = scene.export_part_glb_bytes(part).unwrap();
         let json = glb_json(&bytes);
@@ -166,7 +166,7 @@ fn single_part_glb_preserves_the_selected_name_in_bytes_and_on_disk() {
 #[test]
 fn single_part_glb_keeps_its_name_when_an_export_pivot_moves_the_node() {
     let mut scene = Scene::new();
-    scene.export_settings.pivot = sculta_core::Pivot::Base;
+    scene.export_settings.pivot = alchemesh_core::Pivot::Base;
     let mut raised = slab();
     for v in raised.verts.iter_mut() {
         v.z += 40.0;
@@ -178,7 +178,7 @@ fn single_part_glb_keeps_its_name_when_an_export_pivot_moves_the_node() {
     assert_eq!(json["nodes"][0]["name"], "lid");
     assert!(json["nodes"][0]["translation"].is_array(), "the pivot should translate the node: {}", json["nodes"][0]);
 
-    let path = std::env::temp_dir().join(format!("sculta-named-pivot-part-{}.glb", std::process::id()));
+    let path = std::env::temp_dir().join(format!("alchemesh-named-pivot-part-{}.glb", std::process::id()));
     scene.export(&path, Some("lid")).unwrap();
     let file_bytes = std::fs::read(&path).unwrap();
     std::fs::remove_file(&path).unwrap();
@@ -242,8 +242,8 @@ fn scene_unit_flows_through_export_and_snapshots() {
     assert!(s.observe(0.0, None).text.contains("unit=mm"));
 
     let dir = std::env::temp_dir();
-    let p3 = dir.join("sculta_units_scene.3mf");
-    let ps = dir.join("sculta_units_scene.step");
+    let p3 = dir.join("alchemesh_units_scene.3mf");
+    let ps = dir.join("alchemesh_units_scene.step");
     s.export(&p3, None).unwrap();
     s.export(&ps, None).unwrap();
     assert!(model_xml(&std::fs::read(&p3).unwrap()).contains("<model unit=\"millimeter\""));

@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "pipe" | "compact"; width: number };
-const box = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const box = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, width }) {
     const src = op === "pipe" ? `p = box(${width},1,1)` : `new p box ${width} 1 1`;
     try {

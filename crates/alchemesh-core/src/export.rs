@@ -76,7 +76,7 @@ fn build_vcolor_blend_material() -> serde_json::Value {
     })
 }
 
-/// Build a spec-compliant glTF 2.0 material JSON object from a Sculta `Material`.
+/// Build a spec-compliant glTF 2.0 material JSON object from an Alchemesh `Material`.
 /// Converts sRGB `color[0..3]` and `emissive[0..3]` to linear RGB per glTF 2.0,
 /// emits `alphaMode: "BLEND"` whenever `color[3] < 1.0`, and records any used KHR
 /// material extensions (`KHR_materials_transmission`, `KHR_materials_ior`,
@@ -927,7 +927,7 @@ fn pack_glb_primitives_with_mode(
                     } else {
                         triplanar_uv(v, proj_n)
                     };
-                    // glTF's V axis points down; Sculta's unwrap is V-up, so flip it here
+                    // glTF's V axis points down; Alchemesh's unwrap is V-up, so flip it here
                     // (without this every UV triangle arrives mirrored in Blender and other glTF tools).
                     Some([uv[0], 1.0 - uv[1]])
                 } else {
@@ -1491,7 +1491,7 @@ pub(crate) fn write_named_glb_bytes(
         )
     };
     let mut json_bytes = format!(
-        r#"{{"asset":{{"version":"2.0","generator":"sculta-core 0.4","extras":{{"sculta_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
+        r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"sculta_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
         yup_flag,
         asset_decals_json,
         node_extras_json,
@@ -1762,7 +1762,7 @@ pub(crate) fn write_grouped_scene_glb(
                 prim["material"] = serde_json::json!(mslot);
             } else if vcolor_blend {
                 let mslot = *mat_dedup
-                    .entry("__sculta_vcolor_blend__".to_string())
+                    .entry("__alchemesh_vcolor_blend__".to_string())
                     .or_insert_with(|| {
                         let idx = gltf_materials.len();
                         gltf_materials.push(build_vcolor_blend_material());
@@ -2116,7 +2116,7 @@ pub(crate) fn write_grouped_scene_glb(
     }
 
     let mut root = serde_json::json!({
-        "asset": {"version": "2.0", "generator": "sculta-core 0.4", "extras": {"sculta_yup": opts.yup}},
+        "asset": {"version": "2.0", "generator": "alchemesh-core 0.4", "extras": {"sculta_yup": opts.yup}},
         "scene": 0,
         "scenes": [{"nodes": root_node_indices}],
         "nodes": gltf_nodes,
@@ -2319,7 +2319,7 @@ pub fn write_obj_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
 /// including corner normals (`vn`) and optional UVs (`vt`).
 pub fn write_obj_bytes_with_yup(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(mesh.verts.len() * 64 + mesh.faces.len() * 32 + 64);
-    writeln!(out, "# Exported by sculta-core 0.4").map_err(|e| e.to_string())?;
+    writeln!(out, "# Exported by alchemesh-core 0.4").map_err(|e| e.to_string())?;
     writeln!(out, "# up: {}", if yup { "Y" } else { "Z" }).map_err(|e| e.to_string())?;
     let (mut v_off, mut vt_off, mut vn_off) = (0usize, 0usize, 0usize);
     write_obj_mesh_records(&mut out, mesh, yup, &mut v_off, &mut vt_off, &mut vn_off)?;
@@ -2345,7 +2345,7 @@ pub fn write_scene_obj_bytes_with_yup(
         return Err("scene had no non-empty meshes to export".into());
     }
     let mut out = Vec::with_capacity(total_v * 64 + total_f * 32 + parts.len() * 24 + 64);
-    writeln!(out, "# Exported by sculta-core 0.4 (multi-object scene)")
+    writeln!(out, "# Exported by alchemesh-core 0.4 (multi-object scene)")
         .map_err(|e| e.to_string())?;
     writeln!(out, "# up: {}", if yup { "Y" } else { "Z" }).map_err(|e| e.to_string())?;
     let (mut v_offset, mut vt_offset, mut vn_offset) = (0usize, 0usize, 0usize);
@@ -2403,7 +2403,7 @@ pub fn write_stl_binary_bytes(mesh: &PolyMesh) -> Result<Vec<u8>, String> {
     }
     let mut out = Vec::with_capacity(84 + tris.len() * 50);
     let mut header = [0u8; 80];
-    let msg = b"sculta-core 0.4 binary STL";
+    let msg = b"alchemesh-core 0.4 binary STL";
     header[..msg.len()].copy_from_slice(msg);
     out.extend_from_slice(&header);
     out.extend_from_slice(&(tris.len() as u32).to_le_bytes());
@@ -3233,8 +3233,8 @@ pub fn write_grouped_scene_step_bytes_with_unit(
     s.push_str(&format!(
         "ISO-10303-21;\n\
          HEADER;\n\
-         FILE_DESCRIPTION(('Sculta Pure-Rust Manifold Solid B-Rep'),'2;1');\n\
-         FILE_NAME('{rep_name}.step','2026-12-03T00:00:00',('sculta'),('sculta-core 0.4'),'sculta-core','sculta','');\n\
+         FILE_DESCRIPTION(('Alchemesh Pure-Rust Manifold Solid B-Rep'),'2;1');\n\
+         FILE_NAME('{rep_name}.step','2026-12-03T00:00:00',('alchemesh'),('alchemesh-core 0.4'),'alchemesh-core','alchemesh','');\n\
          FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\n\
          ENDSEC;\n\
          DATA;\n\
@@ -3674,7 +3674,7 @@ pub fn write_blend_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), St
 
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_glb = std::env::temp_dir().join(format!(
-        "sculta_blend_bridge_{}_{}.glb",
+        "alchemesh_blend_bridge_{}_{}.glb",
         std::process::id(),
         seq
     ));
@@ -3947,7 +3947,7 @@ pub fn write_fbx_from_glb_bytes(glb_bytes: &[u8], out: &Path) -> Result<(), Stri
     }
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_glb = std::env::temp_dir().join(format!(
-        "sculta_fbx_bridge_{}_{}.glb",
+        "alchemesh_fbx_bridge_{}_{}.glb",
         std::process::id(),
         seq
     ));
@@ -3980,7 +3980,7 @@ pub fn read_blend_to_glb_bytes(blend_path: &Path) -> Result<Vec<u8>, String> {
     };
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     let tmp_glb = std::env::temp_dir().join(format!(
-        "sculta_blend_import_{}_{}.glb",
+        "alchemesh_blend_import_{}_{}.glb",
         std::process::id(),
         seq
     ));

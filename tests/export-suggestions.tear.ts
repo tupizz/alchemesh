@@ -1,10 +1,10 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const routes = { USD: "usda", vrml: "wrl", "3ds": "glb", stepp: "step", unrelated: "" } as const;
 type Action = { ext: keyof typeof routes; scene: boolean };
-const exporter = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const exporter = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { ext, scene }) {
     s.eval("p = box(2,3,4)");
     const write = scene ? s.exportSceneBytes.bind(s) : s.exportBytes.bind(s);

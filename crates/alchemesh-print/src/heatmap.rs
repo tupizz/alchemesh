@@ -2,8 +2,8 @@
 
 use crate::dfm::{DfmReport, FaceSeverity};
 use crate::PrintError;
-use sculta_core::render::render_quad_png_bytes;
-use sculta_core::{Material, PolyMesh, Scene};
+use alchemesh_core::render::render_quad_png_bytes;
+use alchemesh_core::{Material, PolyMesh, Scene};
 
 /// 5-slot diagnostic severity palette mapped 1-to-1 from [`FaceSeverity`] (`0..=4`)
 /// onto `PolyMesh::materials` and `Face::mat_id`.
@@ -128,7 +128,7 @@ fn validate_mesh_for_render(mesh: &PolyMesh) -> crate::Result<()> {
 /// Render a 2x2 diagnostic heatmap PNG (`Front`, `Right`, `Top`, `Iso`).
 ///
 /// `size` is the total square image side in pixels (`size > 0`); nonzero sizes are
-/// clamped to `[128, 2048]` by `sculta_core::render::render_quad_png_bytes`
+/// clamped to `[128, 2048]` by `alchemesh_core::render::render_quad_png_bytes`
 /// (e.g. `512` renders four `256x256` quadrants).
 pub fn render_heatmap_png(
     mesh: &PolyMesh,
@@ -174,8 +174,8 @@ mod tests {
     use super::*;
     use crate::dfm::{audit_mesh, audit_scene, DfmOptions};
     use crate::profiles::{get_material, get_printer};
-    use sculta_core::math::Vec3;
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::math::Vec3;
+    use alchemesh_core::primitives::make_box;
 
     fn parse_png_ihdr(png: &[u8]) -> (u32, u32, u8, u8) {
         assert!(png.len() >= 33, "PNG too short: {} bytes", png.len());

@@ -1,5 +1,5 @@
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script_typed, Dialect};
 
 fn parse_glb_json(glb: &[u8]) -> serde_json::Value {
     assert!(glb.len() >= 20 && &glb[0..4] == b"glTF");
@@ -138,7 +138,7 @@ fn test_issue_473_compressed_glb_clear_error() {
     glb.extend_from_slice(&0u32.to_le_bytes());
     glb.extend_from_slice(&0x004E4942u32.to_le_bytes());
 
-    let err = sculta_core::import::read_glb_bytes(&glb).expect_err("draco GLB must fail clearly");
+    let err = alchemesh_core::import::read_glb_bytes(&glb).expect_err("draco GLB must fail clearly");
     assert!(
         err.contains("KHR_draco_mesh_compression") && err.contains("gltf-transform copy"),
         "unexpected error: {err}"

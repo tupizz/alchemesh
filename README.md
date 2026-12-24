@@ -12,11 +12,11 @@
 > It is an independent project under the same license, `GPL-3.0-or-later`, and not an official Sculta release.
 > See [what changed](#changes-from-sculta) and [`NOTICE`](NOTICE).
 
-**Names stay `sculta*` for now.** The programs, crates, npm package and Sculta-Pipe language keep their names in this first release, so existing CLI, MCP and WASM recipes still work. Renaming the crates is planned as a separate change.
+**Names stay `alchemesh*` for now.** The programs, crates, npm package and Alchemesh-Pipe language keep their names in this first release, so existing CLI, MCP and WASM recipes still work. Renaming the crates is planned as a separate change.
 
 **Build from source for now.** Alchemesh has no packaged release yet. The `sculta-3d` npm package, `npx` commands, install scripts and GitHub Releases mentioned below are Sculta's own and do not include the changes listed here. To get those, [build this repository](#option-2--build-from-this-repository).
 
-Alchemesh replaces headless Blender's 3D mesh modeling, boolean, and studio-preview workflow for AI agents with a single pure-Rust binary, trading the 953 MB desktop stack and brittle `bpy` scripting for a compact declarative pipe language (`Sculta-Pipe`), semantic edge/face selectors, strict-by-default manifold CSG booleans, transactional snapshots, and a built-in zero-GPU studio renderer.
+Alchemesh replaces headless Blender's 3D mesh modeling, boolean, and studio-preview workflow for AI agents with a single pure-Rust binary, trading the 953 MB desktop stack and brittle `bpy` scripting for a compact declarative pipe language (`Alchemesh-Pipe`), semantic edge/face selectors, strict-by-default manifold CSG booleans, transactional snapshots, and a built-in zero-GPU studio renderer.
 
 | Metric | Stock Headless Blender 5.3 (`bpy`) | **Sculta engine** | Improvement |
 |---|---:|---:|---:|
@@ -34,24 +34,24 @@ The sizes and the token budget were measured on this version. The other figures 
 ## Edit a GLB you already have
 
 You received a `.glb` and one object has to move, with nothing else disturbed.
-`sculta-edit` changes that one position, copies the rest of the file as it was, and shows you the result before it saves a new file.
+`alchemesh-edit` changes that one position, copies the rest of the file as it was, and shows you the result before it saves a new file.
 The original is only read.
 
 Build it once from a clone of this repository:
 
 ```bash
-cargo build --locked --release -p sculta-edit -p sculta-verify
+cargo build --locked --release -p alchemesh-edit -p alchemesh-verify
 export PATH="$PWD/target/release:$PATH"
 ```
 
 Then move a bottle 45 mm to the right:
 
 ```bash
-sculta-edit list --input display.glb --up y              # paths, pivots and sizes
-sculta-edit prepare --input display.glb --output display-2.glb \
+alchemesh-edit list --input display.glb --up y              # paths, pivots and sizes
+alchemesh-edit prepare --input display.glb --output display-2.glb \
   --node Display/BottleA --move 45,0,0 --unit mm --up y  # nothing saved yet
-sculta-edit confirm --proposal <folder> --id <id>        # creates display-2.glb
-sculta-edit discard --proposal <folder>                  # or drops the proposal
+alchemesh-edit confirm --proposal <folder> --id <id>        # creates display-2.glb
+alchemesh-edit discard --proposal <folder>                  # or drops the proposal
 ```
 
 `prepare` prints the folder, the id, and what the finished file moves:
@@ -65,7 +65,7 @@ stays: 6 other objects
 Read those lines before you confirm.
 The check proves that the file does what you typed, and it cannot know that you meant another object or another unit.
 
-`sculta-verify` runs the same check on a file that somebody else edited, and `sculta-edit --mcp --root <dir>` offers the same steps to an agent ([details](crates/sculta-edit/README.md#as-an-mcp-server)).
+`alchemesh-verify` runs the same check on a file that somebody else edited, and `alchemesh-edit --mcp --root <dir>` offers the same steps to an agent ([details](crates/alchemesh-edit/README.md#as-an-mcp-server)).
 The [step-by-step guide](docs/how-to/edit-existing-glb.md) also explains how to go back to an earlier version and what to do when an edit is refused.
 
 What it does not do:
@@ -81,12 +81,12 @@ What it does not do:
 
 ## Features
 
-- **Declarative `Sculta-Pipe` Language:** Chain primitives and ops cleanly (`box | bevel | shell | cut`) with semantic selectors (`vertical`, `top_rim`, `bottom_rim`, `outer_rim`, `top`, `sides`)—zero fragile integer vertex indices.
-- **Fast, Watertight Pure-Rust Kernel:** Double-precision polyhedral mesh kernel (watertight manifold polygons/triangles), BVH-localized booleans with automatic batch chunking & fallback for multi-hole patterns, **2D parametric sketch primitives & planar-arrangement 2D booleans** (`rect2d`, `circle2d`, `ellipse2d`, `slot2d`, `regpoly2d`, `fillet2d`, `chamfer2d`, `offset2d`, `union2d`, `cut2d`, `intersect2d` → `extrude2d`), **C¹ smooth SDF boolean blending** (`smooth_add`, `smooth_cut`, `smooth_intersect` — "fillet any boolean" with guaranteed `WT=ok NM=0 B=0` and material preservation), **topology-preserving mesh healing** (`| repair()` & `sculta convert --repair` welding, T-junction splitting, non-manifold pruning, winding fix & hole capping without destroying sharp CAD edges), Link-Condition coplanar mesh simplification, ring-preserving bevels, shell/solidify, crease-aware Catmull-Clark subsurf, `pipe`, `loft` (`segs` 8..128), helical `thread`, `sweep`, `text3d`, and `pattern_linear`/`pattern_radial`.
-- **Declarative `assert` Spatial & Kinematic Contracts, Feature Queries & Deterministic Lint:** Relational placement (`| on(base)`, `| align(axis, min|center|max, val)`), inline **`assert <expr> [, "msg"]`** contracts (`== != < <= > >=`, auto-rolling back with exact delta diagnostics and CLI exit code `3`), BVH-accelerated 3D `clearance(a, b)`, stateless articulation sweeps (**`swing_clear`**, **`slide_clear`**), **`grounded(part, z=0)`**, **`connected([part])`**, 2D `section(part, z)` / `section_loops` / `section_area`, `volume` / `size_x/y/z`, deterministic `features(part)` geometric fact extraction (planes, bores/bosses, symmetry, `min`/`p01`/`med` wall thickness — cached lazily per part and available via `sculta inspect <mesh>` or MCP `inspect(part=...)`), Euler genus (`g`) diagnostics, and `sculta lint` / `--critique` / MCP `inspect({ lint: true })` (zero-ML-weight craftsmanship checks + pairwise assembly contact graph: `INTERSECTING`, `CONTACT`, `NEAR_GAP`, `DISJOINT`; emits 0 extra tokens on clean builds).
-- **Zero-GPU Rendering & Blueprints:** Built-in 4-view (`quad`) or single-view (`front|back|right|left|top|iso`) studio PNG renderer with branchless SSAO-lite + depth silhouettes + L1-streaming pure-Rust Deflate compression (`~20–75 KB` PNG in ~2.8 ms), **diagnostic render modes** (`--mode shaded|section|wire|scale` — mid-plane hatched cutaway, matte clay wireframe overlay, and orthographic ruler ticks + scale bar), plus dimensioned 1200×900 vector SVG technical blueprints (`sculta draw`).
-- **Universal 3D & 2D↔3D Format Converter, Import & Export:** Pure-Rust, zero-new-dependency import and conversion across **20 formats**: `.glb`, `.gltf` (embedded data URIs & external `.bin`), `.obj` (multi-part `o`/`g`), `.stl` (binary & ASCII), `.3mf` (OPC ZIP with Store & DEFLATE, `model/@unit`, components, transforms & materials), `.ply` (ASCII, binary LE/BE & colors), `.off` (`OFF`/`COFF`/`NOFF`/`4OFF`), `.usda` (OpenUSD ASCII with Xform hierarchy & `metersPerUnit`), `.usdz` (Apple AR / Quick Look 64-byte-aligned uncompressed ZIP), `.dae` (Collada 1.4/1.5), `.amf` (plain XML & ZIP), `.x3d`, `.wrl` (VRML 2.0/97), `.fbx` (pure-Rust Binary v7100–v7700+ & ASCII importer; optional Blender bridge for `.fbx` export & `.blend` import), `.vox` (MagicaVoxel v150 import & voxelizer export via `--voxel-res`), `.dxf` & `.svg` (2D profile → watertight 3D extrusion with hole nesting via `--extrude`, 3D → 2D cross-section cut paths via `--section`, plus 3D `.dxf` `3DFACE` and orthographic `.svg` blueprints), `.sculta` scripts as converter inputs, `.step`/`.stp` (analytic B-Rep AP214 export in core + STEP import/convert via `sculta-cad convert`), `.png` studio previews, and `.blend` via local Blender bridge (see the [format matrix](docs/reference/language-and-formats.md#export-and-import-formats)). Includes automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), `--ascii` STL/PLY output, pivot/smoothing defaults, multi-part preservation (`--merge` to combine), and topology-preserving QEM decimation (`| decimate(0.5)`). Declare your model unit with `units("mm")` (or `sculta eval --unit mm`; default metres) and unit-bearing formats carry it automatically (see [what survives a `.glb` round trip](docs/reference/language-and-formats.md#what-survives-a-glb-import--export-round-trip)).
-- **Optional Headless Server (`sculta-server`):** Separate opt-in HTTP/1.1 worker crate (`cargo build --release -p sculta-server`, compact static binary, `< 5 MB` scratch `Dockerfile`) with zero impact on the core `sculta` CLI, `sculta-mcp`, or `sculta` npm/WASM bundle.
+- **Declarative `Alchemesh-Pipe` Language:** Chain primitives and ops cleanly (`box | bevel | shell | cut`) with semantic selectors (`vertical`, `top_rim`, `bottom_rim`, `outer_rim`, `top`, `sides`)—zero fragile integer vertex indices.
+- **Fast, Watertight Pure-Rust Kernel:** Double-precision polyhedral mesh kernel (watertight manifold polygons/triangles), BVH-localized booleans with automatic batch chunking & fallback for multi-hole patterns, **2D parametric sketch primitives & planar-arrangement 2D booleans** (`rect2d`, `circle2d`, `ellipse2d`, `slot2d`, `regpoly2d`, `fillet2d`, `chamfer2d`, `offset2d`, `union2d`, `cut2d`, `intersect2d` → `extrude2d`), **C¹ smooth SDF boolean blending** (`smooth_add`, `smooth_cut`, `smooth_intersect` — "fillet any boolean" with guaranteed `WT=ok NM=0 B=0` and material preservation), **topology-preserving mesh healing** (`| repair()` & `alchemesh convert --repair` welding, T-junction splitting, non-manifold pruning, winding fix & hole capping without destroying sharp CAD edges), Link-Condition coplanar mesh simplification, ring-preserving bevels, shell/solidify, crease-aware Catmull-Clark subsurf, `pipe`, `loft` (`segs` 8..128), helical `thread`, `sweep`, `text3d`, and `pattern_linear`/`pattern_radial`.
+- **Declarative `assert` Spatial & Kinematic Contracts, Feature Queries & Deterministic Lint:** Relational placement (`| on(base)`, `| align(axis, min|center|max, val)`), inline **`assert <expr> [, "msg"]`** contracts (`== != < <= > >=`, auto-rolling back with exact delta diagnostics and CLI exit code `3`), BVH-accelerated 3D `clearance(a, b)`, stateless articulation sweeps (**`swing_clear`**, **`slide_clear`**), **`grounded(part, z=0)`**, **`connected([part])`**, 2D `section(part, z)` / `section_loops` / `section_area`, `volume` / `size_x/y/z`, deterministic `features(part)` geometric fact extraction (planes, bores/bosses, symmetry, `min`/`p01`/`med` wall thickness — cached lazily per part and available via `alchemesh inspect <mesh>` or MCP `inspect(part=...)`), Euler genus (`g`) diagnostics, and `alchemesh lint` / `--critique` / MCP `inspect({ lint: true })` (zero-ML-weight craftsmanship checks + pairwise assembly contact graph: `INTERSECTING`, `CONTACT`, `NEAR_GAP`, `DISJOINT`; emits 0 extra tokens on clean builds).
+- **Zero-GPU Rendering & Blueprints:** Built-in 4-view (`quad`) or single-view (`front|back|right|left|top|iso`) studio PNG renderer with branchless SSAO-lite + depth silhouettes + L1-streaming pure-Rust Deflate compression (`~20–75 KB` PNG in ~2.8 ms), **diagnostic render modes** (`--mode shaded|section|wire|scale` — mid-plane hatched cutaway, matte clay wireframe overlay, and orthographic ruler ticks + scale bar), plus dimensioned 1200×900 vector SVG technical blueprints (`alchemesh draw`).
+- **Universal 3D & 2D↔3D Format Converter, Import & Export:** Pure-Rust, zero-new-dependency import and conversion across **20 formats**: `.glb`, `.gltf` (embedded data URIs & external `.bin`), `.obj` (multi-part `o`/`g`), `.stl` (binary & ASCII), `.3mf` (OPC ZIP with Store & DEFLATE, `model/@unit`, components, transforms & materials), `.ply` (ASCII, binary LE/BE & colors), `.off` (`OFF`/`COFF`/`NOFF`/`4OFF`), `.usda` (OpenUSD ASCII with Xform hierarchy & `metersPerUnit`), `.usdz` (Apple AR / Quick Look 64-byte-aligned uncompressed ZIP), `.dae` (Collada 1.4/1.5), `.amf` (plain XML & ZIP), `.x3d`, `.wrl` (VRML 2.0/97), `.fbx` (pure-Rust Binary v7100–v7700+ & ASCII importer; optional Blender bridge for `.fbx` export & `.blend` import), `.vox` (MagicaVoxel v150 import & voxelizer export via `--voxel-res`), `.dxf` & `.svg` (2D profile → watertight 3D extrusion with hole nesting via `--extrude`, 3D → 2D cross-section cut paths via `--section`, plus 3D `.dxf` `3DFACE` and orthographic `.svg` blueprints), `.alchemesh` scripts as converter inputs, `.step`/`.stp` (analytic B-Rep AP214 export in core + STEP import/convert via `alchemesh-cad convert`), `.png` studio previews, and `.blend` via local Blender bridge (see the [format matrix](docs/reference/language-and-formats.md#export-and-import-formats)). Includes automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), `--ascii` STL/PLY output, pivot/smoothing defaults, multi-part preservation (`--merge` to combine), and topology-preserving QEM decimation (`| decimate(0.5)`). Declare your model unit with `units("mm")` (or `alchemesh eval --unit mm`; default metres) and unit-bearing formats carry it automatically (see [what survives a `.glb` round trip](docs/reference/language-and-formats.md#what-survives-a-glb-import--export-round-trip)).
+- **Optional Headless Server (`alchemesh-server`):** Separate opt-in HTTP/1.1 worker crate (`cargo build --release -p alchemesh-server`, compact static binary, `< 5 MB` scratch `Dockerfile`) with zero impact on the core `alchemesh` CLI, `alchemesh-mcp`, or `alchemesh` npm/WASM bundle.
 
 ---
 
@@ -112,7 +112,7 @@ Requires Rust 1.82+ (for `mise` users, run `mise trust && mise install` first):
 git clone https://github.com/tupizz/alchemesh.git
 cd alchemesh
 cargo build --release
-./target/release/sculta eval --strict --out flange.glb --render flange.png --draw flange.svg <<'EOF'
+./target/release/alchemesh eval --strict --out flange.glb --render flange.png --draw flange.svg <<'EOF'
 flange = box(4, 2, 0.4)
   | mat("brushed_steel", color=(0.55, 0.68, 0.85), metallic=0.9, roughness=0.25)
   | cut(cyl(0.5, 1))
@@ -136,11 +136,11 @@ Alchemesh is designed for drop-in agent use via **MCP**, **CLI**, **Agent Skills
   Run `curl -fsSL https://raw.githubusercontent.com/wrong-nebula/sculta/main/docs/agent-setup.md`, read all of it, and set up Sculta for me.
   ```
 - **Agent setup runbook:** [`docs/agent-setup.md`](docs/agent-setup.md)
-- **LLM Agent Skill:** [`skills/sculta/SKILL.md`](skills/sculta/SKILL.md) (`npx skills add wrong-nebula/sculta`)
+- **LLM Agent Skill:** [`skills/alchemesh/SKILL.md`](skills/alchemesh/SKILL.md) (`npx skills add wrong-nebula/sculta`)
 - **Machine-readable index:** [`llms.txt`](llms.txt)
 - **Full agent integration guide:** [`AGENTS.md`](AGENTS.md)
 - **Export an assembly:** [Keep two named parts in one GLB with the CLI or MCP](AGENTS.md#export-two-named-parts-in-one-glb).
-- **Constrained-decoding grammar:** [`grammar/sculta_pipe.gbnf`](grammar/sculta_pipe.gbnf) (`sculta spec --gbnf`)
+- **Constrained-decoding grammar:** [`grammar/alchemesh_pipe.gbnf`](grammar/alchemesh_pipe.gbnf) (`alchemesh spec --gbnf`)
 
 ### Cross-engine goal planner
 
@@ -150,7 +150,7 @@ Available engines include [Clipen](https://github.com/wrong-nebula/clipen) for 2
 
 ### MCP Server Setup (`sculta-mcp` / `npx -p sculta-3d sculta-mcp`)
 
-Add the `sculta-mcp` server (4 tools: `eval`, `inspect`, `tx`, `export` — **1,241 `o200k` tokens** total, with fused `eval(out=[])`, batched `export(paths=[])`, named `view`, `inspect(part/lint)`, delta-first `observe()`, staleness `sync:`, and opt-in `--log` JSONL session journaling across native & WASM) to any MCP client:
+Add the `alchemesh-mcp` server (4 tools: `eval`, `inspect`, `tx`, `export` — **1,241 `o200k` tokens** total, with fused `eval(out=[])`, batched `export(paths=[])`, named `view`, `inspect(part/lint)`, delta-first `observe()`, staleness `sync:`, and opt-in `--log` JSONL session journaling across native & WASM) to any MCP client:
 
 ```json
 {
@@ -162,24 +162,24 @@ Add the `sculta-mcp` server (4 tools: `eval`, `inspect`, `tx`, `export` — **1,
   }
 }
 ```
-> `--root` (repeatable, or `SCULTA_MCP_ROOT`) confines `eval.out`, `export`, and `load()` to your project folder — recommended whenever an agent reads untrusted content.
+> `--root` (repeatable, or `ALCHEMESH_MCP_ROOT`) confines `eval.out`, `export`, and `load()` to your project folder — recommended whenever an agent reads untrusted content.
 
 Or invoke directly from any shell-capable agent:
 ```bash
-sculta spec                                                # ~485-token language reference
-sculta eval --strict --critique --out out.glb script.sculta # transactional eval + 0-tok clean critique
-sculta inspect part.usdz                                   # invariants + compiled CAD facts (17 mesh/2D formats)
-sculta convert in.fbx -o out.glb,out.usdz,out.step,preview.png # universal 20-format converter (units, Y/Z-up, 2D↔3D, voxel)
-sculta convert logo.svg --extrude 5 -o sign.3mf            # 2D SVG/DXF → watertight 3D extrusion (with holes)
-sculta-cad convert part.step -o part.glb,part.usdz,cut.dxf --section 0 # STEP AP214 → any format or 2D cut path
-sculta lint --json script.sculta                            # Layer A geometric lint + contact graph
-sculta render --mode section --out cutaway.png script.sculta # diagnostic modes: shaded|section|wire|scale
-sculta spec --topic stdlib                                  # lazy mechanical macro catalog (0 base-schema tokens)
-sculta draw --out blueprint.svg script.sculta               # dimensioned vector engineering blueprint
+alchemesh spec                                                # ~485-token language reference
+alchemesh eval --strict --critique --out out.glb script.alchemesh # transactional eval + 0-tok clean critique
+alchemesh inspect part.usdz                                   # invariants + compiled CAD facts (17 mesh/2D formats)
+alchemesh convert in.fbx -o out.glb,out.usdz,out.step,preview.png # universal 20-format converter (units, Y/Z-up, 2D↔3D, voxel)
+alchemesh convert logo.svg --extrude 5 -o sign.3mf            # 2D SVG/DXF → watertight 3D extrusion (with holes)
+alchemesh-cad convert part.step -o part.glb,part.usdz,cut.dxf --section 0 # STEP AP214 → any format or 2D cut path
+alchemesh lint --json script.alchemesh                            # Layer A geometric lint + contact graph
+alchemesh render --mode section --out cutaway.png script.alchemesh # diagnostic modes: shaded|section|wire|scale
+alchemesh spec --topic stdlib                                  # lazy mechanical macro catalog (0 base-schema tokens)
+alchemesh draw --out blueprint.svg script.alchemesh               # dimensioned vector engineering blueprint
 ```
 
 When a Boolean result depends on shifting the tool, strict evaluation rolls back
-with `SCULTA_BOOLEAN_APPROXIMATE`. The CLI defaults to strict mode, exits with
+with `ALCHEMESH_BOOLEAN_APPROXIMATE`. The CLI defaults to strict mode, exits with
 code 3 and writes no output for that operation.
 
 Use `--no-strict` or a session with `strict: false` to inspect the result. The
@@ -197,7 +197,7 @@ observation from `session.eval(code, { strict: false })` before calling
 
 ---
 
-## Universal 3D & 2D↔3D Converter (`sculta convert` & `sculta-cad convert`)
+## Universal 3D & 2D↔3D Converter (`alchemesh convert` & `alchemesh-cad convert`)
 
 Alchemesh doubles as a **pure-Rust, zero-new-dependency universal 3D & 2D↔3D converter** across **20 formats** with automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), multi-part scene & group preservation (`--merge` to combine), topology-preserving mesh healing (`--repair`), ASCII/binary selection (`--ascii`/`--binary`), single-pass multi-output (`-o a,b,c`), and automatic parent-directory creation.
 
@@ -206,23 +206,23 @@ Alchemesh doubles as a **pure-Rust, zero-new-dependency universal 3D & 2D↔3D c
 | **Web, Engines & Apple AR** | `.glb`, `.gltf`, `.usda`, `.usdz`, `.x3d`, `.wrl` | PBR materials, node/Xform hierarchies, 64-byte-aligned uncompressed Apple USDZ |
 | **3D Printing & Meshes** | `.3mf`, `.stl`, `.obj`, `.ply`, `.off`, `.amf` | Multi-object OPC ZIP `.3mf`, binary/ASCII `.stl` & `.ply`, plain/ZIP `.amf` |
 | **DCC & Voxels** | `.fbx`, `.dae`, `.vox`, `.blend` | Pure-Rust Binary (v7100–7700+, zlib, `PreRotation`, materials) & ASCII `.fbx` import; Collada 1.4/1.5; full-color MagicaVoxel `.vox` (`--voxel-res 4..=128`); optional local Blender bridge (`BLENDER_BIN`) for `.blend` ↔ `.fbx` |
-| **CAD, 2D Vector & Previews** | `.step`/`.stp`, `.dxf`, `.svg`, `.png`, `.sculta` | Analytic B-Rep `.step` export + `sculta-cad convert` STEP import; 2D `.dxf` (with bulge arcs) & `.svg` (with `A`/`S`/`T` & `<g transform>`) → watertight 3D extrusion (`--extrude`); 3D → 2D cross-sections (`--section <z>`); 3D `.dxf` `3DFACE`, `.svg` blueprints & `.png` studio renders |
+| **CAD, 2D Vector & Previews** | `.step`/`.stp`, `.dxf`, `.svg`, `.png`, `.alchemesh` | Analytic B-Rep `.step` export + `alchemesh-cad convert` STEP import; 2D `.dxf` (with bulge arcs) & `.svg` (with `A`/`S`/`T` & `<g transform>`) → watertight 3D extrusion (`--extrude`); 3D → 2D cross-sections (`--section <z>`); 3D `.dxf` `3DFACE`, `.svg` blueprints & `.png` studio renders |
 
 ```bash
 # Multi-output single pass (convert once to web, Apple AR, CAD, and studio PNG)
-sculta convert model.fbx -o web/model.glb,ar/model.usdz,cad/model.step,preview.png
+alchemesh convert model.fbx -o web/model.glb,ar/model.usdz,cad/model.step,preview.png
 
 # Unit + axis conversion with ASCII STL/PLY output
-sculta convert --from-unit in --to-unit mm --from-up y --ascii part.obj part_mm.stl
+alchemesh convert --from-unit in --to-unit mm --from-up y --ascii part.obj part_mm.stl
 
 # 2D SVG / DXF profile -> watertight 3D solid (automatic hole nesting)
-sculta convert logo.svg --extrude 5 -o sign.3mf,sign.glb
+alchemesh convert logo.svg --extrude 5 -o sign.3mf,sign.glb
 
 # 3D CAD STEP AP214 -> any format + 2D laser/CNC DXF cross-section at Z=0
-sculta-cad convert flange.step -o flange.glb,flange.usdz,cut_z0.dxf --section 0
+alchemesh-cad convert flange.step -o flange.glb,flange.usdz,cut_z0.dxf --section 0
 
-# Convert a Sculta-Pipe script or voxelize any mesh into full-color MagicaVoxel .vox
-sculta convert part.sculta -o part.usdz,part.vox --voxel-res 48
+# Convert an Alchemesh-Pipe script or voxelize any mesh into full-color MagicaVoxel .vox
+alchemesh convert part.alchemesh -o part.usdz,part.vox --voxel-res 48
 ```
 
 See the full [CLI reference](docs/reference/cli.md#convert) and [format matrix](docs/reference/language-and-formats.md#export-and-import-formats).
@@ -285,7 +285,7 @@ Because `wasm/sculta.wasm` is a **~2.8 MB zero-import WebAssembly module** (zero
 | **Edge & Browsers** | Cloudflare Workers, Vercel Edge, Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute, Chrome/Safari/Firefox | Zero-boilerplate on Cloudflare Workers (`workerd` auto-imports `sculta.wasm`); `sculta-3d/edge` + `sculta-3d/sculta.wasm` (or `fetch()`) everywhere else |
 | **Serverless & Containers** | AWS Lambda (`x86_64` & Graviton `aarch64`), ECS/Fargate, App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure, Railway, Render | `npm install sculta-3d` on Node runtimes, static `musl` binary, or the `< 5 MB` `FROM scratch` [`Dockerfile`](Dockerfile) (`sculta-server`) |
 | **Agent VMs & Notebooks** | `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces, Gitpod | `npx -y sculta-3d`, `cargo build --release`, or static Linux binary |
-| **No-Network Sandboxes** | ChatGPT VM (Code Interpreter / Custom GPTs), air-gapped AWS Lambda & containers | Upload `sculta-sandbox-linux-x86_64.zip` from GitHub Releases (static `sculta` + zero-dep [`sandbox/sculta.py`](sandbox/sculta.py) + `SKILL.md`) |
+| **No-Network Sandboxes** | ChatGPT VM (Code Interpreter / Custom GPTs), air-gapped AWS Lambda & containers | Upload `sculta-sandbox-linux-x86_64.zip` from GitHub Releases (static `sculta` + zero-dep [`sandbox/alchemesh.py`](sandbox/alchemesh.py) + `SKILL.md`) |
 
 ### Cloudflare Workers / Edge / Browsers
 
@@ -316,7 +316,7 @@ const engine = await loadSculta(fetch("/sculta.wasm"));
 
 ### No-Network Sandboxes (ChatGPT VM & AWS Lambda Python)
 
-GitHub Releases include static `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` binaries (`sculta` CLI, `sculta-mcp`, and `sculta-server`) plus a single-file offline kit (`sculta-sandbox-linux-x86_64.zip` containing `sculta`, [`sandbox/sculta.py`](sandbox/sculta.py), and `SKILL.md`). `sandbox/sculta.py` automatically copies the binary to `/tmp/sculta` with `chmod +x` when mounted on a `noexec` volume (such as `/mnt/data` in ChatGPT's VM):
+GitHub Releases include static `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` binaries (`sculta` CLI, `sculta-mcp`, and `sculta-server`) plus a single-file offline kit (`sculta-sandbox-linux-x86_64.zip` containing `sculta`, [`sandbox/alchemesh.py`](sandbox/alchemesh.py), and `SKILL.md`). `sandbox/sculta.py` automatically copies the binary to `/tmp/sculta` with `chmod +x` when mounted on a `noexec` volume (such as `/mnt/data` in ChatGPT's VM):
 
 ```python
 import sys, zipfile
@@ -341,14 +341,14 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 |---|---|
 | Build your first watertight 3D part step by step | [Tutorial: Build your first watertight 3D part](docs/tutorials/first-part.md) |
 | Connect Claude Code, Cursor, Codex, ChatGPT VM, or local LLMs | [How to connect AI agents (MCP, CLI, GBNF & Sandboxes)](docs/how-to/connect-ai-agents.md) |
-| Embed `sculta` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed sculta in JS, Edge, and Browsers](docs/how-to/embed-wasm-js.md) |
-| Deploy `sculta-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy the engine (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
+| Embed `alchemesh` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed alchemesh in JS, Edge, and Browsers](docs/how-to/embed-wasm-js.md) |
+| Deploy `alchemesh-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy the engine (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
 | Author in `mm`/`in` or heal & decimate existing meshes | [How to work with units and process existing meshes](docs/how-to/units-and-mesh-processing.md) |
 | Move one object in a `.glb` you already have, with a review before saving | [How to change one object in a GLB you already have](docs/how-to/edit-existing-glb.md) |
-| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`sculta` and `sculta`)](docs/reference/cli.md) |
-| `Sculta-Pipe`, `Sculta-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
+| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`alchemesh` and `alchemesh`)](docs/reference/cli.md) |
+| `Alchemesh-Pipe`, `Alchemesh-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
 | MCP schemas, JS/TS/Edge API, and HTTP endpoints & limits | [Reference: MCP, JS/TS/Edge, and HTTP APIs](docs/reference/apis.md) |
-| Design rationale, 6-crate workspace, and transactional kernel | [Why Sculta exists](docs/explanation/why-sculta.md) · [Architecture](docs/explanation/architecture.md) |
+| Design rationale, 6-crate workspace, and transactional kernel | [Why Sculta exists](docs/explanation/why-alchemesh.md) · [Architecture](docs/explanation/architecture.md) |
 
 ---
 
@@ -426,18 +426,18 @@ Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 
 | Change | Where | Measured result |
 |---|---|---|
-| Checked edits to an existing GLB, with review before saving, in the terminal and over MCP | new opt-in crates [`sculta-verify`](crates/sculta-verify/README.md) and [`sculta-edit`](crates/sculta-edit/README.md) | One object moves, and a change in anything else the check covers is reported |
-| Release profile tuned for size, with the geometry kernel still built for speed, and more `wasm-opt` passes | `Cargo.toml`, `package.json` | `sculta` on macOS arm64: 4,796,720 B to 4,275,360 B. Rebuilt WASM: 2,481,568 B to 2,465,637 B |
-| Compact preview triangles (`RenderTri`), 184 B to 88 B each | `crates/sculta-core/src/render.rs` | 13% less peak memory when rendering a dense scene |
-| Cheaper BVH4 median splits and self-overlap box tests | `crates/sculta-core/src/bvh4.rs` | 16.6% fewer instructions in the self-intersection pass |
+| Checked edits to an existing GLB, with review before saving, in the terminal and over MCP | new opt-in crates [`alchemesh-verify`](crates/alchemesh-verify/README.md) and [`alchemesh-edit`](crates/alchemesh-edit/README.md) | One object moves, and a change in anything else the check covers is reported |
+| Release profile tuned for size, with the geometry kernel still built for speed, and more `wasm-opt` passes | `Cargo.toml`, `package.json` | `alchemesh` on macOS arm64: 4,796,720 B to 4,275,360 B. Rebuilt WASM: 2,481,568 B to 2,465,637 B |
+| Compact preview triangles (`RenderTri`), 184 B to 88 B each | `crates/alchemesh-core/src/render.rs` | 13% less peak memory when rendering a dense scene |
+| Cheaper BVH4 median splits and self-overlap box tests | `crates/alchemesh-core/src/bvh4.rs` | 16.6% fewer instructions in the self-intersection pass |
 
 The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
 
 Known problems in this release:
 
 - 11 tests fail, and the same 11 fail on Sculta `88c2e18c`. They expect older limits, messages or tool counts.
-- The static Linux x86_64 `sculta` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
-- The committed `wasm/sculta.wasm` is still Sculta's file. Run `npm run build:wasm` to build it from this source.
+- The static Linux x86_64 `alchemesh` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
+- The committed `wasm/alchemesh.wasm` is still Sculta's file. Run `npm run build:wasm` to build it from this source.
 
 ---
 

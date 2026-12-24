@@ -4,8 +4,8 @@
 use crate::dfm::{audit_mesh, DfmCheckStatus, DfmOptions, DfmReport, FaceSeverity};
 use crate::profiles::{Kinematics, MaterialProfile, PrinterProfile, Tech};
 use crate::PrintError;
-use sculta_core::math::{Aabb, Vec3};
-use sculta_core::PolyMesh;
+use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::PolyMesh;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -1077,8 +1077,8 @@ pub fn auto_orient(
 mod tests {
     use super::*;
     use crate::profiles::{get_material, get_printer};
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::primitives::make_box;
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::primitives::make_box;
 
     fn make_t_bracket_flange_up() -> PolyMesh {
         // Flange at top (z in [25, 30], 40x40 mm), stem at bottom (z in [0, 25], 12x12 mm)
@@ -1120,14 +1120,14 @@ mod tests {
         // Single watertight 40x40x20 mm manifold block with a seam at x=0:
         // left half faces (x in [-20, 0]) get mat_id=0, right half faces (x in [0, 20]) get mat_id=1.
         let mut m = PolyMesh::new();
-        let mat_a = m.add_material(sculta_core::Material {
+        let mat_a = m.add_material(alchemesh_core::Material {
             name: "left_red".into(),
             color: [0.9, 0.2, 0.2, 1.0],
             metallic: 0.0,
             roughness: 0.5,
             ..Default::default()
         });
-        let mat_b = m.add_material(sculta_core::Material {
+        let mat_b = m.add_material(alchemesh_core::Material {
             name: "right_blue".into(),
             color: [0.2, 0.4, 0.9, 1.0],
             metallic: 0.0,
@@ -1376,12 +1376,12 @@ mod tests {
 
     #[test]
     fn test_orient_high_poly_cone_tip_down_flips_onto_base() {
-        use sculta_core::primitives::make_cylinder;
+        use alchemesh_core::primitives::make_cylinder;
         // High-poly (>512 verts) stepped assembly/cone: wide cylinder base + tapered cone inverted tip-down
         let mut base = make_cylinder(18.0, 10.0, 128, 1);
         base.translate(Vec3::new(0.0, 0.0, 5.0));
         // Tip-down frustum/cone using make_cone (r_bot=2, r_top=18)
-        let mut cone = sculta_core::primitives::make_cone(18.0, 2.0, 30.0, 128, 2);
+        let mut cone = alchemesh_core::primitives::make_cone(18.0, 2.0, 30.0, 128, 2);
         cone.rotate_deg(180.0, 0.0, 0.0); // now r=2 is at bottom (-Z), r=18 wide flat face is at top (+Z)
         cone.rotate_deg(13.0, -9.0, 0.0); // tilt off canonical axes
         assert!(cone.verts.len() > 250);
@@ -1395,7 +1395,7 @@ mod tests {
 
         // Also exercise >512 vertex Fibonacci hull downsampling with a 128-seg cylinder + 128-seg sphere
         let mut hi_poly = make_cylinder(15.0, 40.0, 128, 1);
-        let mut cap = sculta_core::primitives::make_sphere(15.0, 32, 16, 2);
+        let mut cap = alchemesh_core::primitives::make_sphere(15.0, 32, 16, 2);
         cap.translate(Vec3::new(0.0, 0.0, 20.0));
         hi_poly.append_mesh(&cap);
         assert!(hi_poly.verts.len() > 512);
@@ -1467,7 +1467,7 @@ mod tests {
     #[test]
     fn test_mbr_xy_yaw_large_hull_rotating_calipers() {
         // Exercise the >512 hull-vertex 4-caliper branch against a rotated elliptical cylinder
-        let mut ell = sculta_core::primitives::make_cylinder(50.0, 10.0, 600, 1);
+        let mut ell = alchemesh_core::primitives::make_cylinder(50.0, 10.0, 600, 1);
         for v in &mut ell.verts {
             v.y *= 0.4;
         }

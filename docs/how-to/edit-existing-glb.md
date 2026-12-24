@@ -4,11 +4,11 @@ Use this when you received a `.glb` and want to move one object without disturbi
 You get a new file.
 The original is only read.
 
-The tool is the opt-in `sculta-edit`.
-It is separate from `sculta` and from the npm package, so build it once and put it on your `PATH` for this terminal:
+The tool is the opt-in `alchemesh-edit`.
+It is separate from `alchemesh` and from the npm package, so build it once and put it on your `PATH` for this terminal:
 
 ```bash
-cargo build --locked --release -p sculta-edit -p sculta-verify
+cargo build --locked --release -p alchemesh-edit -p alchemesh-verify
 export PATH="$PWD/target/release:$PATH"
 ```
 
@@ -17,7 +17,7 @@ The examples move a bottle in `display.glb` 45 mm to the right.
 ## 1. Find the object
 
 ```bash
-sculta-edit list --input display.glb --up y
+alchemesh-edit list --input display.glb --up y
 ```
 
 ```text
@@ -38,7 +38,7 @@ It names the cause, such as a light, an animation or an object without a name.
 ## 2. Propose the move
 
 ```bash
-sculta-edit prepare --input display.glb --output display-2.glb \
+alchemesh-edit prepare --input display.glb --output display-2.glb \
   --node Display/BottleA --move 45,0,0 --unit mm --up y
 ```
 
@@ -58,14 +58,14 @@ Check the object, the distance and what goes with it, and open the `candidate` i
 It does not notice that you typed `m` instead of `mm` or picked the cap instead of the bottle.
 It does not look for collisions either.
 
-`sculta-edit review --proposal <folder>` shows the same again, also after a restart.
-The folder is hidden and sits next to the output: `ls -d .sculta-proposal-*` finds it.
+`alchemesh-edit review --proposal <folder>` shows the same again, also after a restart.
+The folder is hidden and sits next to the output: `ls -d .alchemesh-proposal-*` finds it.
 
 ## 4. Accept it or drop it
 
 ```bash
-sculta-edit confirm --proposal <folder> --id <id>    # creates display-2.glb
-sculta-edit discard --proposal <folder>              # drops the proposal
+alchemesh-edit confirm --proposal <folder> --id <id>    # creates display-2.glb
+alchemesh-edit discard --proposal <folder>              # drops the proposal
 ```
 
 `confirm` checks everything again and refuses if the original or the candidate changed since you looked.
@@ -81,13 +81,13 @@ With it you can prove which file is the good one, and refuse any other:
 
 ```bash
 shasum -a 256 display-2.glb
-sculta-edit prepare --input display-2.glb --expect-input <sha256> ...
+alchemesh-edit prepare --input display-2.glb --expect-input <sha256> ...
 ```
 
 ## Check a file that somebody else edited
 
 ```bash
-sculta-verify --original display.glb --candidate from-them.glb \
+alchemesh-verify --original display.glb --candidate from-them.glb \
   --node Display/BottleA --move 45,0,0 --unit mm --up y
 ```
 
@@ -104,4 +104,4 @@ Otherwise it names each object that is wrong and by how much.
 | `rotations as written` | A rotation was rounded, and Blender and three.js would put the object in different places. | Export with full precision, or accept the difference with `--tolerance`. |
 | `is not the expected version` | The original changed after you looked. | Prepare again. |
 
-The full rules are in the READMEs of [`sculta-edit`](../../crates/sculta-edit/README.md) and [`sculta-verify`](../../crates/sculta-verify/README.md).
+The full rules are in the READMEs of [`alchemesh-edit`](../../crates/alchemesh-edit/README.md) and [`alchemesh-verify`](../../crates/alchemesh-verify/README.md).

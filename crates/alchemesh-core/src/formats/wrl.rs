@@ -25,7 +25,7 @@ pub fn write_scene_wrl_bytes(parts: &[(&str, &PolyMesh)], yup: bool) -> Result<V
     let _ = writeln!(out, "#VRML V2.0 utf8");
     let _ = writeln!(
         out,
-        "# Exported by sculta-core {}",
+        "# Exported by alchemesh-core {}",
         env!("CARGO_PKG_VERSION")
     );
 

@@ -1,7 +1,7 @@
 //! Production GLB export: node pivots (`pivot(...)`) and the scene auto-smooth default (`smooth(35)`).
-use sculta_core::export_opts::ExportSettings;
-use sculta_core::{Pivot, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::export_opts::ExportSettings;
+use alchemesh_core::{Pivot, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 use serde_json::Value;
 
 fn glb_json(glb: &[u8]) -> Value {
@@ -173,11 +173,11 @@ fn glb_carries_provenance_and_per_node_qa_extras() {
     let asset = &json["asset"]["extras"];
     assert_eq!(asset["sculta_unit"], "mm");
     assert_eq!(asset["sculta_version"], env!("CARGO_PKG_VERSION"));
-    assert!(json["asset"]["generator"].as_str().unwrap().starts_with("sculta-core "));
-    let sculta = &node(&json, "bolt")["extras"]["sculta"];
-    assert_eq!(sculta["watertight"], true);
-    assert_eq!(sculta["non_manifold_edges"], 0);
-    assert_eq!(sculta["components"], 1);
-    assert_eq!(sculta["pivot"], "base");
-    assert!((sculta["size"][2].as_f64().unwrap() - 40.0).abs() < 1e-9, "size is in model units");
+    assert!(json["asset"]["generator"].as_str().unwrap().starts_with("alchemesh-core "));
+    let alchemesh = &node(&json, "bolt")["extras"]["sculta"];
+    assert_eq!(alchemesh["watertight"], true);
+    assert_eq!(alchemesh["non_manifold_edges"], 0);
+    assert_eq!(alchemesh["components"], 1);
+    assert_eq!(alchemesh["pivot"], "base");
+    assert!((alchemesh["size"][2].as_f64().unwrap() - 40.0).abs() < 1e-9, "size is in model units");
 }

@@ -3301,7 +3301,7 @@ pub fn render_blueprint_svg_string_with_options(
 <line x1="615" y1="825" x2="1170" y2="825" stroke="#1e293b" stroke-width="1"/>
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: {esc_title}</text>
-<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">SCULTA v{version} CAD</text>
+<text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">ALCHEMESH v{version} CAD</text>
 <text x="628" y="844" font-size="11" fill="#334155">SIZE: {:.3} x {:.3} x {:.3} {unit_sym}</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  {vol_str} {unit_sym}^3  |  GENUS: {}</text>
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>
@@ -3661,7 +3661,7 @@ pub fn write_blueprint_pdf_with_options(
 }
 
 fn svg_blueprint_to_pdf_bytes(svg: &str) -> Vec<u8> {
-    // Map Sculta's 1200x900 SVG coordinate space onto A4 landscape (842 x 595 pt) with clean margins.
+    // Map Alchemesh's 1200x900 SVG coordinate space onto A4 landscape (842 x 595 pt) with clean margins.
     let page_w = 842.0_f64;
     let page_h = 595.0_f64;
     let margin = 18.0_f64;

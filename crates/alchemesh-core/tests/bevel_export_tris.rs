@@ -3,14 +3,14 @@
 //! triangulated count that `MeshInvariants::tris` reports in memory, so any future export-time
 //! tessellation shows up in CI.
 
-use sculta_core::boolean::{boolean_op, BoolOp};
-use sculta_core::export::export_mesh_bytes;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::PolyMesh;
-use sculta_core::ops::bevel_edges;
-use sculta_core::primitives::{make_box, make_cylinder};
-use sculta_core::selector::EdgeSelector;
+use alchemesh_core::boolean::{boolean_op, BoolOp};
+use alchemesh_core::export::export_mesh_bytes;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
+use alchemesh_core::ops::bevel_edges;
+use alchemesh_core::primitives::{make_box, make_cylinder};
+use alchemesh_core::selector::EdgeSelector;
 
 fn box_with_hole() -> PolyMesh {
     let plate = make_box(2.0, 2.0, 1.0, 1);

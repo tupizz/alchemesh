@@ -1,5 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const edits = {
   reuse: 'mat("wood")',
@@ -10,9 +10,9 @@ const edits = {
 };
 type Action = { op: keyof typeof edits };
 
-const scene = host<ScultaSession, Action, boolean>({
+const scene = host<AlchemeshSession, Action, boolean>({
   async open() {
-    const s = (await loadSculta()).createSession();
+    const s = (await loadAlchemesh()).createSession();
     s.eval('a = box(1,1,1) | mat("wood",color=(1,0,0))');
     return s;
   },

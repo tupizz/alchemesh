@@ -164,7 +164,7 @@ pub fn add_glb_provenance_with_decals(
 ) -> Result<Vec<u8>, String> {
     patch_glb_json(glb, |root| {
         let asset = &mut root["asset"];
-        asset["generator"] = serde_json::json!(concat!("sculta-core ", env!("CARGO_PKG_VERSION")));
+        asset["generator"] = serde_json::json!(concat!("alchemesh-core ", env!("CARGO_PKG_VERSION")));
         if !asset["extras"].is_object() {
             asset["extras"] = serde_json::json!({});
         }

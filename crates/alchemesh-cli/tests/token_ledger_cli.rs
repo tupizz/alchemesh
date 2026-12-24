@@ -3,14 +3,14 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("sculta-ledger-cli-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh-ledger-cli-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
     dir
 }
 
 fn sibling_bin(name: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_BIN_EXE_sculta"))
+    std::path::PathBuf::from(env!("CARGO_BIN_EXE_alchemesh"))
         .with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
@@ -22,7 +22,7 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
     let png_path = dir.join("preview.png");
     let disk_only_png = dir.join("disk_only.png");
 
-    // 1. Run a real sculta-mcp session with a topic read, a limit error + retry, fused export+render, and inline=false.
+    // 1. Run a real alchemesh-mcp session with a topic read, a limit error + retry, fused export+render, and inline=false.
     let requests = [
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "inspect", "arguments": {"topic": "limits"}}}),
@@ -48,8 +48,8 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
         }}),
     ];
 
-    let mcp_bin = sibling_bin("sculta-mcp");
-    assert!(mcp_bin.exists(), "sculta-mcp binary missing at {}", mcp_bin.display());
+    let mcp_bin = sibling_bin("alchemesh-mcp");
+    assert!(mcp_bin.exists(), "alchemesh-mcp binary missing at {}", mcp_bin.display());
 
     let mut child = Command::new(&mcp_bin)
         .args(["--log", log_path.to_str().unwrap()])
@@ -57,14 +57,14 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta-mcp");
+        .expect("spawn alchemesh-mcp");
     {
         let stdin = child.stdin.as_mut().expect("stdin");
         for req in &requests {
             writeln!(stdin, "{req}").expect("write jsonrpc");
         }
     }
-    let out = child.wait_with_output().expect("wait sculta-mcp");
+    let out = child.wait_with_output().expect("wait alchemesh-mcp");
     assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
     let resps: Vec<Value> = String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -106,7 +106,7 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
         json!({
             "role": "user",
             "content": [
-                {"type": "tool_result", "tool_use_id": "tu_1", "content": "# Sculta Skill\nUse inst() for large counts and batch eval calls.\n"}
+                {"type": "tool_result", "tool_use_id": "tu_1", "content": "# Alchemesh Skill\nUse inst() for large counts and batch eval calls.\n"}
             ]
         }),
     ]
@@ -116,11 +116,11 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
     .join("\n");
     std::fs::write(&transcript, transcript_lines).expect("write transcript");
 
-    // 3. Run `sculta ledger --json --transcript ...` against the recorded session journal.
+    // 3. Run `alchemesh ledger --json --transcript ...` against the recorded session journal.
     let skill_stub = dir.join("SKILL_stub.md");
     std::fs::write(&skill_stub, "# Skill\nUse inst() for large counts.\n").expect("write stub");
 
-    let ledger_out = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let ledger_out = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args([
             "ledger",
             "--json",
@@ -131,7 +131,7 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
             log_path.to_str().unwrap(),
         ])
         .output()
-        .expect("run sculta ledger");
+        .expect("run alchemesh ledger");
     assert!(
         ledger_out.status.success(),
         "stderr={}",
@@ -162,10 +162,10 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
     }
 
     // 4. Human-readable output includes taxonomy, cache estimate, and host transcript line.
-    let text_out = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let text_out = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["ledger", "--transcript", transcript.to_str().unwrap(), log_path.to_str().unwrap()])
         .output()
-        .expect("run sculta ledger text");
+        .expect("run alchemesh ledger text");
     assert!(text_out.status.success());
     let text = String::from_utf8_lossy(&text_out.stdout);
     assert!(text.contains("TOKEN LEDGER"), "{text}");
@@ -182,8 +182,8 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
     let print_log = dir.join("print.jsonl");
     let cad_log = dir.join("cad.jsonl");
 
-    let print_bin = sibling_bin("sculta-print");
-    let cad_bin = sibling_bin("sculta-cad");
+    let print_bin = sibling_bin("alchemesh-print");
+    let cad_bin = sibling_bin("alchemesh-cad");
     if print_bin.exists() {
         let mut child = Command::new(&print_bin)
             .args(["--mcp", "--log", print_log.to_str().unwrap()])
@@ -191,7 +191,7 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn sculta-print --mcp");
+            .expect("spawn alchemesh-print --mcp");
         {
             let stdin = child.stdin.as_mut().expect("stdin");
             writeln!(
@@ -207,16 +207,16 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
             )
             .unwrap();
         }
-        let out = child.wait_with_output().expect("wait sculta-print");
+        let out = child.wait_with_output().expect("wait alchemesh-print");
         assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-        let led = Command::new(env!("CARGO_BIN_EXE_sculta"))
+        let led = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
             .args(["ledger", "--json", "--schema-tokens", "391", print_log.to_str().unwrap()])
             .output()
             .expect("ledger on print log");
         assert!(led.status.success());
         let rep: Value = serde_json::from_slice(&led.stdout).expect("parse print ledger");
         assert_eq!(rep["records"], json!(2));
-        assert_eq!(rep["servers"], json!(["sculta-print"]));
+        assert_eq!(rep["servers"], json!(["alchemesh-print"]));
         assert!(rep["buckets"]["skill_docs"].as_u64().unwrap() > 391);
         assert!(rep["buckets"]["diagnostics_renders"].as_u64().unwrap() > 0);
     }
@@ -228,7 +228,7 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn sculta-cad --mcp");
+            .expect("spawn alchemesh-cad --mcp");
         {
             let stdin = child.stdin.as_mut().expect("stdin");
             writeln!(
@@ -244,16 +244,16 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
             )
             .unwrap();
         }
-        let out = child.wait_with_output().expect("wait sculta-cad");
+        let out = child.wait_with_output().expect("wait alchemesh-cad");
         assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
-        let led = Command::new(env!("CARGO_BIN_EXE_sculta"))
+        let led = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
             .args(["ledger", "--json", "--schema-tokens", "500", cad_log.to_str().unwrap()])
             .output()
             .expect("ledger on cad log");
         assert!(led.status.success());
         let rep: Value = serde_json::from_slice(&led.stdout).expect("parse cad ledger");
         assert_eq!(rep["records"], json!(2));
-        assert_eq!(rep["servers"], json!(["sculta-cad"]));
+        assert_eq!(rep["servers"], json!(["alchemesh-cad"]));
     }
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -261,20 +261,20 @@ fn print_and_cad_mcp_servers_write_ledger_compatible_logs() {
 
 #[test]
 fn spec_limits_topic_and_spec_pipe_document_limits() {
-    let core = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let core = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["spec"])
         .output()
-        .expect("run sculta spec");
+        .expect("run alchemesh spec");
     assert!(core.status.success());
     let core_txt = String::from_utf8_lossy(&core.stdout);
     assert!(core_txt.contains("Limits:"), "{core_txt}");
     assert!(core_txt.contains("200k faces/part"), "{core_txt}");
     assert!(core_txt.contains("limits"), "{core_txt}");
 
-    let lim = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let lim = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["spec", "--topic", "limits"])
         .output()
-        .expect("run sculta spec --topic limits");
+        .expect("run alchemesh spec --topic limits");
     assert!(lim.status.success());
     let lim_txt = String::from_utf8_lossy(&lim.stdout);
     assert!(lim_txt.contains("4,096"), "{lim_txt}");

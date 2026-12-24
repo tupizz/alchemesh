@@ -1,5 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 import { texturedBox } from "./glb-fixture";
 
 type Action = { emissive: boolean; rotate: boolean; override: boolean };
@@ -16,8 +16,8 @@ function uvs(glb: Buffer) {
   });
 }
 
-const scene = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { emissive, rotate, override }) {
     const src = texturedBox(s, doc => {
       doc.extensionsUsed = ["KHR_texture_transform"];

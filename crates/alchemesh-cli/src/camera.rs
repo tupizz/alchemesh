@@ -1,5 +1,5 @@
-use sculta_core::render::{render_camera_png_bytes, Camera};
-use sculta_core::{Scene, SceneError};
+use alchemesh_core::render::{render_camera_png_bytes, Camera};
+use alchemesh_core::{Scene, SceneError};
 use std::fs;
 use std::path::Path;
 

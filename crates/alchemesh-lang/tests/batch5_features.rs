@@ -1,7 +1,7 @@
-use sculta_core::export::{write_glb_bytes, write_step_bytes};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::scene::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::export::{write_glb_bytes, write_step_bytes};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::scene::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn temp_dir(prefix: &str) -> std::path::PathBuf {
@@ -16,18 +16,18 @@ fn temp_dir(prefix: &str) -> std::path::PathBuf {
 
 #[test]
 fn issue_806_include_files_macros_overrides_and_sandbox() {
-    let root = temp_dir("sculta_inc_806");
+    let root = temp_dir("alchemesh_inc_806");
     let sub = root.join("lib");
     std::fs::create_dir_all(&sub).expect("mkdir sub");
 
     std::fs::write(
-        sub.join("palette.sculta"),
+        sub.join("palette.alchemesh"),
         "r_base = 5\naccent = (0.9, 0.2, 0.1)\ndef peg(r=r_base, h=10) = cyl(r, h, z0=0)\n",
     )
     .expect("write palette");
     std::fs::write(
-        root.join("parts.sculta"),
-        "include(\"lib/palette.sculta\")\nbase = box(20, 20, 4, z0=0)\n",
+        root.join("parts.alchemesh"),
+        "include(\"lib/palette.alchemesh\")\nbase = box(20, 20, 4, z0=0)\n",
     )
     .expect("write parts");
 
@@ -39,7 +39,7 @@ fn issue_806_include_files_macros_overrides_and_sandbox() {
         &mut s,
         Dialect::Pipe,
         r#"
-include("parts.sculta")
+include("parts.alchemesh")
 r_base = 3
 pin = peg(h=12) | mat("red", color=accent)
 "#,
@@ -56,11 +56,11 @@ pin = peg(h=12) | mat("red", color=accent)
     assert!(s.get_part("base").is_ok());
 
     // Cycle detection.
-    std::fs::write(root.join("cyc_a.sculta"), "include(\"cyc_b.sculta\")\n").expect("write cyc_a");
-    std::fs::write(root.join("cyc_b.sculta"), "include(\"cyc_a.sculta\")\n").expect("write cyc_b");
+    std::fs::write(root.join("cyc_a.alchemesh"), "include(\"cyc_b.alchemesh\")\n").expect("write cyc_a");
+    std::fs::write(root.join("cyc_b.alchemesh"), "include(\"cyc_a.alchemesh\")\n").expect("write cyc_b");
     let mut s_cyc = Scene::new();
     s_cyc.set_script_dir(Some(root.clone()));
-    let err = eval_script(&mut s_cyc, Dialect::Pipe, "include(\"cyc_a.sculta\")")
+    let err = eval_script(&mut s_cyc, Dialect::Pipe, "include(\"cyc_a.alchemesh\")")
         .expect_err("cycle must fail");
     assert!(err.contains("cycle"), "expected cycle error, got: {err}");
 
@@ -68,20 +68,20 @@ pin = peg(h=12) | mat("red", color=accent)
     let mut s_mem = Scene::new();
     s_mem.allow_fs_import = false;
     s_mem.assets.insert(
-        "mem_lib.sculta".to_string(),
+        "mem_lib.alchemesh".to_string(),
         b"w = 8\ndef cube(n) = box(n, n, n)\n".to_vec(),
     );
     eval_script(
         &mut s_mem,
         Dialect::Pipe,
-        "include(\"mem_lib.sculta\")\nb = cube(w)",
+        "include(\"mem_lib.alchemesh\")\nb = cube(w)",
     )
     .expect("in-memory asset include");
     let inv_b = MeshInvariants::compute(s_mem.get_part("b").expect("b"));
     assert!((inv_b.volume - 512.0).abs() < 1e-6);
 
     // Sandboxed filesystem include blocked when asset not attached.
-    let err_sb = eval_script(&mut s_mem, Dialect::Pipe, "include(\"parts.sculta\")")
+    let err_sb = eval_script(&mut s_mem, Dialect::Pipe, "include(\"parts.alchemesh\")")
         .expect_err("sandbox must block disk include");
     assert!(err_sb.contains("sandboxed"), "{err_sb}");
 

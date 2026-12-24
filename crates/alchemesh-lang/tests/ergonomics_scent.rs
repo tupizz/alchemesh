@@ -1,10 +1,10 @@
 //! Track 3 tests: cached Scene invariants, honest Observation status, error scent,
 //! named spatial query notes, and O(N) disjoint primitive `at=[...]` batching.
 
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -77,7 +77,7 @@ fn observe_prints_err_header_for_invalid_open_mesh_in_non_strict_scene() {
     assert!(obs.text.contains("WARN:"), "expected WARN line:\n{}", obs.text);
 
     // Also verify with non-default unit suffix.
-    s.unit = sculta_core::Unit::Millimeter;
+    s.unit = alchemesh_core::Unit::Millimeter;
     let obs_mm = s.observe(0.5, None);
     assert!(!obs_mm.ok);
     assert!(
@@ -104,7 +104,7 @@ fn unknown_checkpoint_lists_available_tags_when_non_empty() {
         "expected available checkpoint names in error, got: {err}"
     );
 
-    // Through Sculta-Pipe script as well.
+    // Through Alchemesh-Pipe script as well.
     let pipe_err = eval_script(&mut s, Dialect::Pipe, "rollback(\"nope\")").unwrap_err();
     assert!(
         pipe_err.contains("alpha") && pipe_err.contains("beta"),

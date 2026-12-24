@@ -1,13 +1,13 @@
 //! Compare against analytic box volumes at face, edge and corner contacts,
 //! including small gaps, thin intersections and nearly aligned diagonals.
-use sculta_core::boolean::{
+use alchemesh_core::boolean::{
     boolean_op, check_overlapping_components, check_self_intersections, BoolOp, OverlapCheck,
     SELF_INTERSECTION_BUDGET,
 };
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
-use sculta_core::Material;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::Material;
 
 #[test]
 fn near_contact_retains_box_volume_and_topology() {

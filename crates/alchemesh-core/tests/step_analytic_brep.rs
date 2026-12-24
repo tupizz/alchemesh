@@ -1,18 +1,18 @@
 //! Pure-Rust ISO 10303-21 (STEP AP214) B-Rep topology + geometry verifier and integration tests
 //! for polyhedral-witnessed analytic STEP lifting (`step_brep.rs`).
 
-use sculta_core::analytic::AnalyticSurface;
-use sculta_core::boolean::{boolean_batch, boolean_op, BoolOp};
-use sculta_core::export::{write_scene_step_bytes_with_unit, write_step_bytes, write_step_bytes_with_unit};
-use sculta_core::math::Vec3;
-use sculta_core::mesh::Material;
-use sculta_core::ops::{array_radial, bevel_edges, mirror_mesh, shell_solid, subsurf_catmull_clark};
-use sculta_core::primitives::{
+use alchemesh_core::analytic::AnalyticSurface;
+use alchemesh_core::boolean::{boolean_batch, boolean_op, BoolOp};
+use alchemesh_core::export::{write_scene_step_bytes_with_unit, write_step_bytes, write_step_bytes_with_unit};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::Material;
+use alchemesh_core::ops::{array_radial, bevel_edges, mirror_mesh, shell_solid, subsurf_catmull_clark};
+use alchemesh_core::primitives::{
     make_arc_tube, make_box, make_cone, make_cylinder, make_gear, make_pipe, make_revolve,
     make_sphere, make_torus, make_tube,
 };
-use sculta_core::selector::EdgeSelector;
-use sculta_core::Unit;
+use alchemesh_core::selector::EdgeSelector;
+use alchemesh_core::Unit;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]

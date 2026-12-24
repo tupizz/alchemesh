@@ -1,7 +1,7 @@
 export type WasmSource =
   | WebAssembly.Module
   | WebAssembly.Instance
-  | ScultaEngine
+  | AlchemeshEngine
   | ArrayBuffer
   | ArrayBufferView
   | Response
@@ -10,7 +10,7 @@ export type WasmSource =
   | Promise<
       | WebAssembly.Module
       | WebAssembly.Instance
-      | ScultaEngine
+      | AlchemeshEngine
       | ArrayBuffer
       | ArrayBufferView
       | Response
@@ -18,13 +18,13 @@ export type WasmSource =
       | string
     >;
 
-export type ScultaDialect = "pipe" | "sculta-pipe" | "a" | "default" | "compact" | "dsl" | "sculta-dsl" | "b";
-export type ScultaUnit = "m" | "cm" | "mm" | "um" | "in" | "ft";
-export type ScultaExportFormat = "glb" | "step" | "stp" | "3mf" | "stl" | "obj" | "svg" | "png";
-export type ScultaView = "quad" | "front" | "back" | "right" | "left" | "top" | "iso";
-export type ScultaRenderView = ScultaView;
+export type AlchemeshDialect = "pipe" | "alchemesh-pipe" | "a" | "default" | "compact" | "dsl" | "alchemesh-dsl" | "b";
+export type AlchemeshUnit = "m" | "cm" | "mm" | "um" | "in" | "ft";
+export type AlchemeshExportFormat = "glb" | "step" | "stp" | "3mf" | "stl" | "obj" | "svg" | "png";
+export type AlchemeshView = "quad" | "front" | "back" | "right" | "left" | "top" | "iso";
+export type AlchemeshRenderView = AlchemeshView;
 
-export interface ScultaSyncStatus {
+export interface AlchemeshSyncStatus {
   rev: number;
   stale_render: boolean;
   stale_export: boolean;
@@ -34,29 +34,29 @@ export interface ScultaSyncStatus {
   consumed_helpers?: string[];
 }
 
-export interface ScultaLintFinding {
+export interface AlchemeshLintFinding {
   severity: "warn" | "info";
   code: string;
   part: string;
   message: string;
 }
 
-export interface ScultaPartContact {
+export interface AlchemeshPartContact {
   a: string;
   b: string;
   kind: "Intersecting" | "FlushContact" | "NearGap" | "Disjoint";
   min_distance: number;
 }
 
-export interface ScultaLintReport {
+export interface AlchemeshLintReport {
   clean: boolean;
-  findings: ScultaLintFinding[];
-  contacts: ScultaPartContact[];
+  findings: AlchemeshLintFinding[];
+  contacts: AlchemeshPartContact[];
   text: string;
   critique: string | null;
 }
 
-export interface ScultaInvariants {
+export interface AlchemeshInvariants {
   verts: number;
   edges: number;
   faces: number;
@@ -79,7 +79,7 @@ export interface ScultaInvariants {
   tags: Record<string, number>;
 }
 
-export interface ScultaPlanarRegion {
+export interface AlchemeshPlanarRegion {
   orientation: string;
   normal: [number, number, number];
   offset: number;
@@ -91,7 +91,7 @@ export interface ScultaPlanarRegion {
   face_count: number;
 }
 
-export interface ScultaCylindricalFeature {
+export interface AlchemeshCylindricalFeature {
   kind: "bore" | "boss" | string;
   axis_label: string;
   axis: [number, number, number];
@@ -103,54 +103,54 @@ export interface ScultaCylindricalFeature {
   face_count: number;
 }
 
-export interface ScultaWallThickness {
+export interface AlchemeshWallThickness {
   min: number;
   median: number;
   samples: number;
 }
 
-export interface ScultaMeshFeatures {
+export interface AlchemeshMeshFeatures {
   bbox_min: [number, number, number];
   bbox_max: [number, number, number];
   size: [number, number, number];
   center: [number, number, number];
   surface_area: number;
   symmetry: [boolean, boolean, boolean];
-  wall_thickness: ScultaWallThickness | null;
-  planes: ScultaPlanarRegion[];
-  cylinders: ScultaCylindricalFeature[];
+  wall_thickness: AlchemeshWallThickness | null;
+  planes: AlchemeshPlanarRegion[];
+  cylinders: AlchemeshCylindricalFeature[];
 }
 
-export interface ScultaFeaturesResult {
+export interface AlchemeshFeaturesResult {
   part: string;
-  unit: ScultaUnit | string;
+  unit: AlchemeshUnit | string;
   text: string;
-  features: ScultaMeshFeatures;
+  features: AlchemeshMeshFeatures;
 }
 
-export interface ScultaObservation {
+export interface AlchemeshObservation {
   ok: boolean;
   /** A shifted Boolean was accepted in the current scene history. Undo and rollback restore this flag. */
   boolean_approximate: boolean;
   elapsed_ms: number;
-  parts: Record<string, ScultaInvariants>;
+  parts: Record<string, AlchemeshInvariants>;
   diff: string;
   warnings: string[];
   text: string;
 }
 
-export interface LoadScultaOptions {
+export interface LoadAlchemeshOptions {
   /** Create a fresh WebAssembly.Instance instead of reusing the cached engine. */
   fresh?: boolean;
 }
 
 export interface SessionEvalOptions {
   /** Modeling notation: `"pipe"` (default) or `"compact"`. */
-  dialect?: ScultaDialect;
+  dialect?: AlchemeshDialect;
   /** Roll back on strict manifold/invariant checks or known Boolean perturbation (default `true`). */
   strict?: boolean;
   /** Model unit (`m|cm|mm|um|in|ft`; defaults to current scene unit / `"m"`). */
-  unit?: ScultaUnit | string;
+  unit?: AlchemeshUnit | string;
 }
 
 export interface EvalOptions extends SessionEvalOptions {
@@ -166,13 +166,13 @@ export interface ExportOptions extends EvalOptions {
   /** Render resolution in pixels for PNG exports (default `512`). */
   size?: number;
   /** Camera view for PNG renders (`quad|front|back|right|left|top|iso`, default `"quad"`). */
-  view?: ScultaRenderView | string;
+  view?: AlchemeshRenderView | string;
   /** Diagnostic render mode for PNG renders (`shaded|section|wire|scale`, default `"shaded"`). */
   mode?: "shaded" | "section" | "wire" | "scale" | string;
 }
 
 export interface EngineSpecOptions {
-  dialect?: ScultaDialect;
+  dialect?: AlchemeshDialect;
   gbnf?: boolean;
 }
 
@@ -187,34 +187,34 @@ export interface TopicOptions {
 }
 
 /** Stateful transactional modeling session backed by the WASM engine. */
-export class ScultaSession {
+export class AlchemeshSession {
   /** Set the session model unit (`m`, `cm`, `mm`, `um`, `in`, `ft`). */
-  setUnit(unit: ScultaUnit | string): string;
+  setUnit(unit: AlchemeshUnit | string): string;
   /** Attach an in-memory binary asset (`.glb`, `.obj`, `.stl`) for `load("name")` calls in WASM. */
   insertAsset(name: string, bytes: Uint8Array): string;
   /** Evaluate a modeling script transactionally and return invariants + diff. */
-  eval(code: string, opts?: SessionEvalOptions): ScultaObservation;
+  eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation;
   /** Inspect current scene invariants without mutating state. */
-  inspect(): ScultaObservation;
+  inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */
   inspectPart(part: string): string;
   /** Return revision & render/export staleness status. */
-  syncStatus(): ScultaSyncStatus;
+  syncStatus(): AlchemeshSyncStatus;
   /** Run deterministic Layer A geometric craftsmanship lint & assembly contact graph. */
-  lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): ScultaLintReport;
+  lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): AlchemeshLintReport;
   /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. */
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   /** Export a part to `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, or `.png` bytes. */
-  exportBytes(format: ScultaExportFormat, opts?: { part?: string; size?: number; view?: ScultaRenderView | string }): Uint8Array;
+  exportBytes(format: AlchemeshExportFormat, opts?: { part?: string; size?: number; view?: AlchemeshRenderView | string }): Uint8Array;
   /** Export all named scene parts as bytes (`.glb` default; also `.obj`, `.3mf`, `.stl`, `.step`, `.svg`, `.png`). */
-  exportSceneBytes(format?: ScultaExportFormat): Uint8Array;
+  exportSceneBytes(format?: AlchemeshExportFormat): Uint8Array;
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
-  exportScenePngBytes(size?: number, view?: ScultaView | string): Uint8Array;
+  exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */
   exportViewPngBytes(opts?: {
     part?: string;
     size?: number;
-    view?: ScultaView | string;
+    view?: AlchemeshView | string;
     scene?: boolean;
     markRendered?: boolean;
     /** Write RGBA pixels on a transparent background. Defaults to false. */
@@ -229,32 +229,32 @@ export class ScultaSession {
   /** Render a 1200x900 dimensioned SVG blueprint of all named scene parts combined. */
   exportSceneSvg(): string;
   /** Compute topological & spatial invariants for the current or named part. */
-  invariants(part?: string): ScultaInvariants;
+  invariants(part?: string): AlchemeshInvariants;
   /** Compile (lazily cached) geometric features (planes, bores/bosses, symmetry, wall thickness). */
-  features(part?: string): ScultaFeaturesResult;
+  features(part?: string): AlchemeshFeaturesResult;
   /** Release this session's memory from the WASM heap. */
   free(): void;
 }
 
-/** Loaded Sculta WebAssembly engine instance. */
-export class ScultaEngine {
+/** Loaded Alchemesh WebAssembly engine instance. */
+export class AlchemeshEngine {
   constructor(instance: WebAssembly.Instance);
   /** Return the compact language reference or formal GBNF grammar. */
   spec(opts?: EngineSpecOptions): string;
   /** Return an on-demand domain spec (`deform|curves|uv|remesh|scene`). */
   specTopic(topic: string): string;
   /** Create a new stateful modeling session. */
-  createSession(): ScultaSession;
+  createSession(): AlchemeshSession;
 }
 
-/** Load and instantiate the Sculta WASM engine (cached by default). */
-export function loadSculta(wasmSource?: WasmSource, opts?: LoadScultaOptions): Promise<ScultaEngine>;
+/** Load and instantiate the Alchemesh WASM engine (cached by default). */
+export function loadAlchemesh(wasmSource?: WasmSource, opts?: LoadAlchemeshOptions): Promise<AlchemeshEngine>;
 /** One-shot helper: evaluate a script and return the parsed Observation. */
-export function evalPipe(code: string, opts?: EvalOptions): Promise<ScultaObservation>;
+export function evalPipe(code: string, opts?: EvalOptions): Promise<AlchemeshObservation>;
 /** Exports bytes only if no known Boolean shift occurred. Use a session to review approximations. */
 export function exportMesh(
   code: string,
-  format?: ScultaExportFormat,
+  format?: AlchemeshExportFormat,
   opts?: ExportOptions
 ): Promise<Uint8Array>;
 /** One-shot helper: evaluate a script and render a 4-view studio PNG. */

@@ -1,9 +1,9 @@
-use sculta_core::boolean::has_self_intersections;
-use sculta_core::spatial::clearance;
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::boolean::has_self_intersections;
+use alchemesh_core::spatial::clearance;
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
-fn eval_strict(script: &str) -> (Scene, sculta_core::Observation) {
+fn eval_strict(script: &str) -> (Scene, alchemesh_core::Observation) {
     let mut s = Scene::new();
     s.strict_manifold = true;
     let obs = eval_script(&mut s, Dialect::Pipe, script)
@@ -398,11 +398,11 @@ wheel = gear(z2, m=m, h=h, bore=8, rot=(0, 0, 180 / z2), at=(center_dist, 0, 0),
 #[test]
 fn test_spec_smooth_hollow_loft_and_draped_poncho_sheet() {
     // 1. Core SPEC_PIPE exposes smooth/flat and sheet/loft thickness directly
-    assert!(sculta_lang::SPEC_PIPE.contains("smooth(angle=35)"));
-    assert!(sculta_lang::SPEC_PIPE.contains("flat()"));
-    assert!(sculta_lang::SPEC_PIPE.contains("sheet("));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("smooth(angle=35)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("flat()"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("sheet("));
 
-    // 2. End-to-end Sculta-Pipe script combining draped 3D poncho sheet, hollow pleated loft,
+    // 2. End-to-end Alchemesh-Pipe script combining draped 3D poncho sheet, hollow pleated loft,
     //    default auto-smooth dome, and explicit flat() opt-out under strict manifold checking.
     let (s, obs) = eval_strict(
         r#"
@@ -432,7 +432,7 @@ poncho = sheet([
     assert!(obs.ok);
 
     let dome = s.get_part("dome").unwrap();
-    assert_eq!(dome.smooth_angle_deg, Some(sculta_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG));
+    assert_eq!(dome.smooth_angle_deg, Some(alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG));
     assert!(dome.weighted_normals);
 
     let faceted = s.get_part("faceted").unwrap();
@@ -457,8 +457,8 @@ poncho = sheet([
 
 #[test]
 fn test_scene_hierarchy_instancing_automatic_dedup_and_gpu_instancing() {
-    use sculta_core::import::read_glb_bytes;
-    use sculta_core::instancing::GlbSceneOptions;
+    use alchemesh_core::import::read_glb_bytes;
+    use alchemesh_core::instancing::GlbSceneOptions;
 
     fn extract_glb_json_str(glb: &[u8]) -> String {
         assert!(glb.len() > 20 && &glb[0..4] == b"glTF");
@@ -601,8 +601,8 @@ inst(_stud,
     assert_eq!(s.total_instance_count(), 504);
 
     // Spec visibility check
-    assert!(sculta_lang::SPEC_PIPE.contains("group(path)"));
-    assert!(sculta_lang::SPEC_PIPE.contains("inst(p,at=,rot=,group=)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("group(path)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("inst(p,at=,rot=,group=)"));
 }
 
 #[test]
@@ -641,7 +641,7 @@ fn instance_names_match_exactly_and_replacing_a_set_is_allowed() {
 
 #[test]
 fn gpu_batch_round_trip_preserves_each_world_space_box() {
-    use sculta_core::{import::read_glb_parts, instancing::GlbSceneOptions};
+    use alchemesh_core::{import::read_glb_parts, instancing::GlbSceneOptions};
     let (scene, _) = eval_strict(
         r#"
         _box = box(1, 2, 3)
@@ -653,8 +653,8 @@ fn gpu_batch_round_trip_preserves_each_world_space_box() {
         if options.gpu_instancing {
             assert!(bytes.windows(23).any(|w| w == b"EXT_mesh_gpu_instancing"));
         }
-        let merged = sculta_core::import::read_glb_bytes(&bytes).unwrap();
-        assert_eq!(sculta_core::MeshInvariants::compute(&merged).components, 64);
+        let merged = alchemesh_core::import::read_glb_bytes(&bytes).unwrap();
+        assert_eq!(alchemesh_core::MeshInvariants::compute(&merged).components, 64);
         let mut boxes: Vec<_> = read_glb_parts(&bytes, None)
             .unwrap()
             .into_iter()
@@ -818,8 +818,8 @@ fn test_sphere_rings_low_poly() {
     assert!(eval_script(&mut s2, Dialect::Pipe, "ball = sphere(1, rings=3.5)").is_err());
 
     // The core spec advertises the facet controls on cone and sphere.
-    assert!(sculta_lang::SPEC_PIPE.contains("cone(r0,r1,h,segs=32)"));
-    assert!(sculta_lang::SPEC_PIPE.contains("sphere(r,segs=32,rings=)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("cone(r0,r1,h,segs=32)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("sphere(r,segs=32,rings=)"));
 }
 
 #[test]
@@ -871,7 +871,7 @@ fn test_low_poly_torus_revolve_pipe() {
     assert!(eval_script(&mut s2, Dialect::Pipe, "ring = torus(2, 0.5, rings=3.5)").is_err());
 
     // The core spec advertises the facet controls on torus.
-    assert!(sculta_lang::SPEC_PIPE.contains("torus(R,r,segs=32,rings=)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("torus(R,r,segs=32,rings=)"));
 }
 
 #[test]

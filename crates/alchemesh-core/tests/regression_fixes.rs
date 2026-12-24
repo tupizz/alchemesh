@@ -1,11 +1,11 @@
-use sculta_core::boolean::has_overlapping_components;
-use sculta_core::export::{write_glb_bytes, write_scene_glb_bytes};
-use sculta_core::import::read_glb_bytes;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::{Material, PolyMesh, Texture};
-use sculta_core::primitives::{make_box, make_cylinder};
-use sculta_core::render::{render_blueprint_svg_string, render_quad_png_bytes, render_view_png_bytes};
-use sculta_core::uv::unwrap_lscm;
+use alchemesh_core::boolean::has_overlapping_components;
+use alchemesh_core::export::{write_glb_bytes, write_scene_glb_bytes};
+use alchemesh_core::import::read_glb_bytes;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::{Material, PolyMesh, Texture};
+use alchemesh_core::primitives::{make_box, make_cylinder};
+use alchemesh_core::render::{render_blueprint_svg_string, render_quad_png_bytes, render_view_png_bytes};
+use alchemesh_core::uv::unwrap_lscm;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -156,14 +156,14 @@ fn test_uv_unwrap_deterministic_zero_inversions_and_elongated_packing() {
         Vec3::new(1.5, 0.0, 0.35),
         Vec3::new(4.0, 0.0, 0.35),
     ];
-    let bar = sculta_core::primitives::make_tube(&pts, 0.045, 16, false, 1).expect("tube");
+    let bar = alchemesh_core::primitives::make_tube(&pts, 0.045, 16, false, 1).expect("tube");
     let mut post1 = make_cylinder(0.032, 0.85, 12, 2);
     post1.translate(Vec3::new(-3.4, 0.0, 0.445));
     let mut post2 = make_cylinder(0.032, 0.35, 12, 3);
     post2.translate(Vec3::new(3.4, 0.0, 0.195));
-    let m1 = sculta_core::boolean::boolean_op(&bar, &post1, sculta_core::boolean::BoolOp::Union, None, 4)
+    let m1 = alchemesh_core::boolean::boolean_op(&bar, &post1, alchemesh_core::boolean::BoolOp::Union, None, 4)
         .expect("union 1");
-    let base = sculta_core::boolean::boolean_op(&m1, &post2, sculta_core::boolean::BoolOp::Union, None, 5)
+    let base = alchemesh_core::boolean::boolean_op(&m1, &post2, alchemesh_core::boolean::BoolOp::Union, None, 5)
         .expect("union 2");
 
     let mut run1 = base.clone();
@@ -195,7 +195,7 @@ fn test_uv_unwrap_deterministic_zero_inversions_and_elongated_packing() {
         Vec3::new(2.0, 0.0, 0.35),
         Vec3::new(4.0, 0.0, 0.35),
     ];
-    let mut seg_rail = sculta_core::primitives::make_tube(&seg_pts, 0.045, 16, false, 10).unwrap();
+    let mut seg_rail = alchemesh_core::primitives::make_tube(&seg_pts, 0.045, 16, false, 10).unwrap();
     for x in [-3.4, -1.5, 1.5, 3.4] {
         let mut plate = make_box(0.32, 0.42, 0.03, 11);
         plate.translate(Vec3::new(x, 0.0, 0.015));
@@ -277,7 +277,7 @@ fn test_sweep_and_prune_many_disjoint_shells_fast_and_accurate() {
 
 #[test]
 fn test_glb_omits_unused_texcoord0_and_welds_smooth_vertices_without_45deg_splits() {
-    use sculta_core::primitives::{make_sphere, make_thread};
+    use alchemesh_core::primitives::{make_sphere, make_thread};
     use std::collections::HashSet;
 
     fn count_unique_pos_normal_pairs(mesh: &PolyMesh) -> usize {
@@ -661,7 +661,7 @@ fn test_glb_import_applies_khr_texture_transform_to_texcoord0() {
     // Each corner's UV as the file has it (V down), next to the same corner of the plain import.
     let file_uvs = |m: &PolyMesh| -> Vec<([f64; 2], [f64; 2])> {
         assert_eq!(m.faces.len(), plain.faces.len());
-        let uv = |f: &sculta_core::mesh::Face| f.uvs.iter().map(|t| [f64::from(t[0]), 1.0 - f64::from(t[1])]).collect::<Vec<_>>();
+        let uv = |f: &alchemesh_core::mesh::Face| f.uvs.iter().map(|t| [f64::from(t[0]), 1.0 - f64::from(t[1])]).collect::<Vec<_>>();
         m.faces.iter().zip(&plain.faces).flat_map(|(a, b)| uv(a).into_iter().zip(uv(b))).collect()
     };
 
@@ -733,11 +733,11 @@ fn test_glb_import_copies_no_more_image_bytes_than_the_file_holds() {
 
 #[test]
 fn test_auto_smooth_default_propagation_and_smooth_render() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG;
-    use sculta_core::ops::{decimate_mesh, subsurf_catmull_clark_creased};
-    use sculta_core::primitives::make_sphere;
-    use sculta_core::render::render_view_png_bytes;
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG;
+    use alchemesh_core::ops::{decimate_mesh, subsurf_catmull_clark_creased};
+    use alchemesh_core::primitives::make_sphere;
+    use alchemesh_core::render::render_view_png_bytes;
 
     // 1. Primitives default to 35° weighted auto-smooth
     let sphere = make_sphere(1.0, 24, 16, 1);
@@ -801,9 +801,9 @@ fn test_auto_smooth_default_propagation_and_smooth_render() {
 
 #[test]
 fn test_concave_loft_alignment_hollow_loft_and_3d_sheet() {
-    use sculta_core::boolean::has_self_intersections;
-    use sculta_core::invariants::MeshInvariants;
-    use sculta_core::primitives::{make_loft_ext, make_sheet};
+    use alchemesh_core::boolean::has_self_intersections;
+    use alchemesh_core::invariants::MeshInvariants;
+    use alchemesh_core::primitives::{make_loft_ext, make_sheet};
 
     let c_profile = |dx: f64, dy: f64, scale: f64, rot_idx: usize| -> Vec<(f64, f64)> {
         let mut pts = vec![
@@ -908,11 +908,11 @@ fn test_concave_loft_alignment_hollow_loft_and_3d_sheet() {
 #[test]
 fn remeshing_a_distant_box_preserves_its_volume_and_winding() {
     let mut mesh = make_box(1.0, 1.0, 1.0, 0);
-    let reference = sculta_core::remesh::remesh_voxel(&mesh, 0.15, 1).unwrap();
+    let reference = alchemesh_core::remesh::remesh_voxel(&mesh, 0.15, 1).unwrap();
     mesh.translate(Vec3::splat(1e6));
-    let translated = sculta_core::remesh::remesh_voxel(&mesh, 0.15, 1).unwrap();
-    let reference_volume = sculta_core::MeshInvariants::compute(&reference).signed_volume;
-    let translated_volume = sculta_core::MeshInvariants::compute(&translated).signed_volume;
+    let translated = alchemesh_core::remesh::remesh_voxel(&mesh, 0.15, 1).unwrap();
+    let reference_volume = alchemesh_core::MeshInvariants::compute(&reference).signed_volume;
+    let translated_volume = alchemesh_core::MeshInvariants::compute(&translated).signed_volume;
     assert!((translated_volume - reference_volume).abs() < 1e-6, "{translated_volume} vs {reference_volume}");
 
     mesh.translate(Vec3::splat(1e8));
@@ -987,8 +987,8 @@ fn glb_import_reads_quantized_positions() {
         let glb = quantized_box_glb(ctype, normalized, corner);
         let mesh = read_glb_bytes(&glb)
             .unwrap_or_else(|e| panic!("componentType {ctype} normalized={normalized}: {e}"));
-        let inv = sculta_core::invariants::MeshInvariants::compute(&mesh);
-        // glTF Y-up (2, 4, 6) becomes Sculta Z-up (2, 6, 4).
+        let inv = alchemesh_core::invariants::MeshInvariants::compute(&mesh);
+        // glTF Y-up (2, 4, 6) becomes Alchemesh Z-up (2, 6, 4).
         for (got, want) in inv.size.iter().zip([2.0, 6.0, 4.0]) {
             assert!((got - want).abs() < 1e-9, "componentType {ctype}: size {:?}", inv.size);
         }
@@ -1015,7 +1015,7 @@ fn glb_import_names_a_required_compression_extension() {
         doc["extensionsRequired"] = serde_json::json!(["KHR_mesh_quantization"]);
         let mesh = read_glb_bytes(&assemble_glb(&doc, bin))
             .unwrap_or_else(|e| panic!("{ext} listed only in extensionsUsed: {e}"));
-        assert!((sculta_core::invariants::MeshInvariants::compute(&mesh).volume - 48.0).abs() < 1e-9, "{ext}");
+        assert!((alchemesh_core::invariants::MeshInvariants::compute(&mesh).volume - 48.0).abs() < 1e-9, "{ext}");
     }
 }
 
@@ -1023,14 +1023,14 @@ fn glb_import_names_a_required_compression_extension() {
 fn summary_reports_non_finite_vertices() {
     let mut mesh = make_box(1.0, 1.0, 1.0, 1);
     mesh.verts[0].x = f64::NAN;
-    let line = sculta_core::MeshInvariants::compute(&mesh).summary_line("box");
+    let line = alchemesh_core::MeshInvariants::compute(&mesh).summary_line("box");
     assert!(line.contains("WT=BAD") && line.contains(" NaN=1 "), "{line}");
 }
 
 #[test]
 fn test_uv_unwrap_analytic_developable_cyl_cone_crosspipe_sphere_and_torus() {
-    use sculta_core::boolean::{boolean_op, BoolOp};
-    use sculta_core::primitives::{make_cone, make_icosphere, make_torus};
+    use alchemesh_core::boolean::{boolean_op, BoolOp};
+    use alchemesh_core::primitives::{make_cone, make_icosphere, make_torus};
 
     // 1. 360° Cylinder (`segs = 32 >= 16`) -> 3 charts (1 isometric band + 2 caps), ~1.000 stretch
     let mut cyl = make_cylinder(1.0, 2.5, 32, 1);
@@ -1103,9 +1103,9 @@ fn test_uv_unwrap_analytic_developable_cyl_cone_crosspipe_sphere_and_torus() {
 
     // 6. Revolved Spherical Dome + Toroidal Fillet + Cylindrical Stem + Planar Base:
     //    verifies `make_revolve` lifts circular-arc runs to `Sphere` & `Torus` and coalesces collinear segments!
-    use sculta_core::analytic::AnalyticSurface;
-    use sculta_core::curves::eval_bezier_3d;
-    use sculta_core::primitives::{make_loft, make_revolve, make_sheet, make_sweep};
+    use alchemesh_core::analytic::AnalyticSurface;
+    use alchemesh_core::curves::eval_bezier_3d;
+    use alchemesh_core::primitives::{make_loft, make_revolve, make_sheet, make_sweep};
 
     let mut rev_pts: Vec<(f64, f64)> = vec![
         (0.0, 0.0),

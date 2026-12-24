@@ -5,24 +5,24 @@ use std::process::{Command, Stdio};
 
 const CORNER: &str = "p=box(2,2,2)|add(box(1,1,1)|rot(0,0,0.0000001),at=(1.499999,1,1.5))";
 const EXACT: &str = "p=box(2,2,2)|add(box(2,2,2),at=(1,0,0))";
-const CODE: &str = "SCULTA_BOOLEAN_APPROXIMATE";
+const CODE: &str = "ALCHEMESH_BOOLEAN_APPROXIMATE";
 
 fn run(args: &[&str], src: &str) -> (i32, serde_json::Value, String) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(args)
         .arg("-")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta binary");
+        .expect("spawn alchemesh binary");
     child
         .stdin
         .take()
         .expect("stdin")
         .write_all(src.as_bytes())
         .expect("write stdin");
-    let out = child.wait_with_output().expect("wait for sculta");
+    let out = child.wait_with_output().expect("wait for alchemesh");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let json = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{args:?}: {e}: {stdout}"));
     (
@@ -34,7 +34,7 @@ fn run(args: &[&str], src: &str) -> (i32, serde_json::Value, String) {
 
 #[test]
 fn strict_refuses_and_writes_nothing() {
-    let dir = std::env::temp_dir().join(format!("sculta490-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh490-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("tmp dir");
     let out = dir.join("must-not-exist.stl");
     let (code, r, err) = run(

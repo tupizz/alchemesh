@@ -1,6 +1,6 @@
-use sculta_core::export::write_glb_bytes;
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::export::write_glb_bytes;
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
 fn parse_glb_chunks(glb: &[u8]) -> (serde_json::Value, &[u8]) {
     assert!(
@@ -168,7 +168,7 @@ fn test_mikktspace_and_radial_spun_metal_gltf_tangents() {
     let bnrm = read_accessor_f32::<3>(&sjson, sbin, battrs["NORMAL"].as_u64().unwrap() as usize);
     let btan = read_accessor_f32::<4>(&sjson, sbin, battrs["TANGENT"].as_u64().unwrap() as usize);
 
-    // In Y-up metres: Sculta (x=-8.8mm, y=-22.5mm, z) -> glTF (x=-0.0088, y=z_m, z=+0.0225)
+    // In Y-up metres: Alchemesh (x=-8.8mm, y=-22.5mm, z) -> glTF (x=-0.0088, y=z_m, z=+0.0225)
     let cx = -0.0088f32;
     let cz = 0.0225f32;
     let mut checked_cap_ring = 0usize;

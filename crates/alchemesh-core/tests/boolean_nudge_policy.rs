@@ -1,10 +1,10 @@
-use sculta_core::boolean::{
+use alchemesh_core::boolean::{
     boolean_batch, boolean_op, boolean_op_certified, boolean_op_owned_certified, with_tool_nudge_report, BoolOp,
     BOOLEAN_APPROXIMATE_CODE,
 };
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
-use sculta_core::{PolyMesh, Scene};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::{PolyMesh, Scene};
 
 fn fixtures() -> (PolyMesh, PolyMesh) {
     let a = make_box(2.0, 2.0, 2.0, 1);
@@ -23,7 +23,7 @@ fn raw_owned_borrowed_batch_report_in_scope_and_keep_behaviour_outside() {
     let (m, r) = with_tool_nudge_report(|| boolean_op(&a, &b, BoolOp::Union, None, 3)).expect("reported borrowed");
     assert!(!r.is_empty());
     assert_eq!(raw.geometry_fingerprint(), m.geometry_fingerprint());
-    assert!(!format!("{r:?}").is_empty() && BOOLEAN_APPROXIMATE_CODE.starts_with("SCULTA_"));
+    assert!(!format!("{r:?}").is_empty() && BOOLEAN_APPROXIMATE_CODE.starts_with("ALCHEMESH_"));
     assert!((m.signed_volume().abs() - 9.0).abs() > 1e-9);
     let (_, r) = with_tool_nudge_report(|| boolean_op_certified(&a, None, &b, BoolOp::Union, None, 3))
         .expect("reported certified");

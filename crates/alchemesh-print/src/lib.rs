@@ -1,4 +1,4 @@
-//! sculta-print: Pure-Rust 3D printing DFM audit, unit bridging, orientation,
+//! alchemesh-print: Pure-Rust 3D printing DFM audit, unit bridging, orientation,
 //! diagnostic heatmap, slicer-ready .3mf / .step export, CLI, and opt-in MCP.
 
 pub mod bvh;
@@ -45,13 +45,13 @@ pub use units::{
     resolve_unit_scale, scale_mesh_to_mm, scale_scene_to_mm, scene_aabb, UnitMode, UnitScale,
 };
 
-use sculta_core::export::{
+use alchemesh_core::export::{
     export_mesh_bytes, write_glb_bytes_with_unit, write_scene_glb_bytes_with_options,
 };
-use sculta_core::import::import_mesh_bytes_with_opts;
-use sculta_core::math::{Aabb, Vec3};
-use sculta_core::{PolyMesh, Scene, Unit};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::import::import_mesh_bytes_with_opts;
+use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::{PolyMesh, Scene, Unit};
+use alchemesh_lang::{eval_script, Dialect};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -83,8 +83,8 @@ pub enum PrintError {
     #[error("export error: {0}")]
     Export(String),
     #[error("scene error: {0}")]
-    Scene(#[from] sculta_core::SceneError),
-    #[error("sculta-lang evaluation error: {0}")]
+    Scene(#[from] alchemesh_core::SceneError),
+    #[error("alchemesh-lang evaluation error: {0}")]
     Lang(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -101,7 +101,7 @@ pub enum LoadedGeometry {
 #[derive(Debug, Clone)]
 pub struct LoadedInput {
     pub source_label: String,
-    pub is_sculta_source: bool,
+    pub is_alchemesh_source: bool,
     /// Physical coordinate unit for imported meshes, when supplied by the format.
     pub mesh_unit: Option<Unit>,
     pub geometry: LoadedGeometry,
@@ -226,7 +226,7 @@ impl LoadedInput {
         };
         Self {
             source_label: self.source_label.clone(),
-            is_sculta_source: self.is_sculta_source,
+            is_alchemesh_source: self.is_alchemesh_source,
             mesh_unit: Some(Unit::Millimeter),
             geometry,
         }
@@ -305,7 +305,7 @@ impl LoadedInput {
                 let res = auto_orient(m, printer, material, opts)?;
                 let oriented = LoadedInput {
                     source_label: self.source_label.clone(),
-                    is_sculta_source: self.is_sculta_source,
+                    is_alchemesh_source: self.is_alchemesh_source,
                     mesh_unit: Some(Unit::Millimeter),
                     geometry: LoadedGeometry::Mesh(res.mesh.clone()),
                 };
@@ -323,7 +323,7 @@ impl LoadedInput {
                 }
                 let oriented = LoadedInput {
                     source_label: self.source_label.clone(),
-                    is_sculta_source: self.is_sculta_source,
+                    is_alchemesh_source: self.is_alchemesh_source,
                     mesh_unit: Some(Unit::Millimeter),
                     geometry: LoadedGeometry::Scene(oriented_scene),
                 };
@@ -365,13 +365,13 @@ impl LoadedInput {
     }
 }
 
-pub fn load_sculta_script(src: &str, label: &str) -> Result<LoadedInput> {
-    load_sculta_script_with_roots(src, label, &[])
+pub fn load_alchemesh_script(src: &str, label: &str) -> Result<LoadedInput> {
+    load_alchemesh_script_with_roots(src, label, &[])
 }
 
-/// Like [`load_sculta_script`], but `load()`/`import()` inside the script may only read files
+/// Like [`load_alchemesh_script`], but `load()`/`import()` inside the script may only read files
 /// under `roots` (empty = unrestricted).
-pub fn load_sculta_script_with_roots(
+pub fn load_alchemesh_script_with_roots(
     src: &str,
     label: &str,
     roots: &[PathBuf],
@@ -382,12 +382,12 @@ pub fn load_sculta_script_with_roots(
     eval_script(&mut scene, Dialect::Pipe, src).map_err(PrintError::Lang)?;
     if scene.placed_nodes().next().is_none() {
         return Err(PrintError::InvalidMesh(
-            "sculta script produced no parts".into(),
+            "alchemesh script produced no parts".into(),
         ));
     }
     Ok(LoadedInput {
         source_label: label.into(),
-        is_sculta_source: true,
+        is_alchemesh_source: true,
         mesh_unit: None,
         geometry: LoadedGeometry::Scene(scene),
     })
@@ -707,7 +707,7 @@ pub fn load_mesh_bytes(bytes: &[u8], ext: &str, label: &str) -> Result<LoadedInp
     let mesh = import_mesh_bytes_with_opts(bytes, ext, None).map_err(PrintError::InvalidMesh)?;
     Ok(LoadedInput {
         source_label: label.into(),
-        is_sculta_source: false,
+        is_alchemesh_source: false,
         mesh_unit: (ext_low == "glb").then_some(Unit::Meter),
         geometry: LoadedGeometry::Mesh(mesh),
     })
@@ -794,7 +794,7 @@ fn looks_like_file_path(input: &str) -> bool {
     if let Some(ext) = Path::new(trimmed).extension().and_then(|s| s.to_str()) {
         if matches!(
             ext.to_ascii_lowercase().as_str(),
-            "sculta" | "stl" | "obj" | "glb" | "3mf" | "step" | "stp"
+            "alchemesh" | "stl" | "obj" | "glb" | "3mf" | "step" | "stp"
         ) {
             return true;
         }
@@ -814,11 +814,11 @@ pub fn load_input_path(path_or_stdin: &str) -> Result<LoadedInput> {
 }
 
 fn check_root(roots: &[PathBuf], p: &str, what: &str) -> Result<()> {
-    sculta_core::fs_roots::check_inside_roots(roots, p, what)
+    alchemesh_core::fs_roots::check_inside_roots(roots, p, what)
         .map_err(|e| PrintError::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, e)))
 }
 
-/// Like [`load_input_path`], but the file (and any `load()` in a `.sculta` script) must be
+/// Like [`load_input_path`], but the file (and any `load()` in a `.alchemesh` script) must be
 /// under `roots` (empty = unrestricted). Stdin (`-`) is never limited.
 pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Result<LoadedInput> {
     if path_or_stdin == "-" {
@@ -840,7 +840,7 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
             if looks_like_obj(text) {
                 return load_mesh_bytes(&buf, "obj", "stdin");
             }
-            return load_sculta_script_with_roots(text, "stdin", roots);
+            return load_alchemesh_script_with_roots(text, "stdin", roots);
         }
         return load_mesh_bytes(&buf, "stl", "stdin");
     }
@@ -859,9 +859,9 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
         .unwrap_or("sculta_part");
 
     match ext.as_str() {
-        "sculta" => {
+        "alchemesh" => {
             let src = std::fs::read_to_string(path)?;
-            load_sculta_script_with_roots(&src, stem, roots)
+            load_alchemesh_script_with_roots(&src, stem, roots)
         }
         "stl" | "obj" | "glb" => {
             let bytes = std::fs::read(path)?;
@@ -872,7 +872,7 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
                 std::fs::metadata(path)?;
             }
             Err(PrintError::Export(format!(
-                "unsupported input format '{path_or_stdin}' (supported: .sculta, .stl, .obj, .glb)"
+                "unsupported input format '{path_or_stdin}' (supported: .alchemesh, .stl, .obj, .glb)"
             )))
         }
     }
@@ -902,7 +902,7 @@ pub fn load_input_or_inline_with_roots(input: &str, roots: &[PathBuf]) -> Result
         || input.contains('|')
         || input.contains('(')
     {
-        return load_sculta_script_with_roots(input, "inline", roots);
+        return load_alchemesh_script_with_roots(input, "inline", roots);
     }
     load_input_path_with_roots(input, roots)
 }
@@ -1055,7 +1055,7 @@ mod tests {
         m.add_face(vec![v0, v1, v2], 0, None);
         let loaded = LoadedInput {
             source_label: "huge".into(),
-            is_sculta_source: false,
+            is_alchemesh_source: false,
             mesh_unit: None,
             geometry: LoadedGeometry::Mesh(m),
         };

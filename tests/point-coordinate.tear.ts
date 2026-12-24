@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "x" | "y" | "z"; nested: boolean };
-const point = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const point = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, nested }) {
     const coords = ["x", "y", "z"].map(axis => axis === op ? '"bad"' : "0");
     const tuple = "(" + coords.join(",") + ")";

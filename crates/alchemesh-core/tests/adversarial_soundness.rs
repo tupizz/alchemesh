@@ -7,18 +7,18 @@
 //! - Under-fuzzed modeling ops (`remesh_voxel`, `bisect_mesh`, `deform_simple`,
 //!   `deform_lattice`, `eval_nurbs_3d` + `make_sweep` / `make_sweep_advanced`)
 
-use sculta_core::boolean::{
+use alchemesh_core::boolean::{
     check_overlapping_components, check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET,
 };
-use sculta_core::curves::{eval_nurbs_3d, make_sweep_advanced};
-use sculta_core::deform::{deform_lattice, deform_simple};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::PolyMesh;
-use sculta_core::ops::shell_solid;
-use sculta_core::primitives::{make_box, make_cylinder, make_sphere, make_sweep};
-use sculta_core::remesh::{bisect_mesh, remesh_voxel};
-use sculta_core::Scene;
+use alchemesh_core::curves::{eval_nurbs_3d, make_sweep_advanced};
+use alchemesh_core::deform::{deform_lattice, deform_simple};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
+use alchemesh_core::ops::shell_solid;
+use alchemesh_core::primitives::{make_box, make_cylinder, make_sphere, make_sweep};
+use alchemesh_core::remesh::{bisect_mesh, remesh_voxel};
+use alchemesh_core::Scene;
 use std::time::Instant;
 
 fn add_tet(m: &mut PolyMesh, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {

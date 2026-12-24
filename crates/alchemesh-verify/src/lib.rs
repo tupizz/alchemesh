@@ -94,7 +94,7 @@ impl Unit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Up {
-    /// Blender and Sculta: `(x, y, z)` is glTF `(x, z, -y)`.
+    /// Blender and Alchemesh: `(x, y, z)` is glTF `(x, z, -y)`.
     Z,
     Y,
 }

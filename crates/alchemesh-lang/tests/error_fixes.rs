@@ -1,10 +1,10 @@
-//! Error-path repair: a failed Sculta-Pipe eval ends with a verified `; fix: <line>`.
+//! Error-path repair: a failed Alchemesh-Pipe eval ends with a verified `; fix: <line>`.
 //!
 //! These cases are idioms that agents bring from OpenSCAD, CadQuery, build123d and bpy
 //! when they have not read the spec. Every fix shown must itself evaluate.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn scene() -> Scene {
     let mut s = Scene::new();
@@ -170,7 +170,7 @@ fn issue_902_repair_verifies_hints_without_filesystem_imports() {
     assert!(s.part_names().is_empty(), "real scene must stay clean");
 
     // Even when a real file exists on disk, speculative hint verification must not read it.
-    let tmp = std::env::temp_dir().join("sculta_issue_902_probe.obj");
+    let tmp = std::env::temp_dir().join("alchemesh_issue_902_probe.obj");
     std::fs::write(&tmp, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
     let script = format!(
         "part = cube(1,2,3)\nother = load(\"{}\")",

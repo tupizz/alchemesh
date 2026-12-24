@@ -1,6 +1,6 @@
-//! Behaviour of the `sculta-verify` binary on saved GLB files.
+//! Behaviour of the `alchemesh-verify` binary on saved GLB files.
 //!
-//! Every file is written by the small builder below, never by Sculta, so the expected
+//! Every file is written by the small builder below, never by Alchemesh, so the expected
 //! numbers come from the scene description and not from the code under test.
 //! Requests use millimetres with Z up. The files use metres with Y up.
 use serde_json::{json, Value};
@@ -231,7 +231,7 @@ fn folder() -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("sculta-verify-{}-{id}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh-verify-{}-{id}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir
 }
@@ -243,7 +243,7 @@ fn run_bytes(original: &[u8], candidate: &[u8], control: Option<&[u8]>, args: &[
         ("--candidate", "candidate.glb", Some(candidate)),
         ("--control", "control.glb", control),
     ];
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta-verify"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-verify"));
     cmd.current_dir(&dir).args(["--json", "--unit", "mm"]);
     for (flag, name, bytes) in files {
         if let Some(bytes) = bytes {
@@ -251,7 +251,7 @@ fn run_bytes(original: &[u8], candidate: &[u8], control: Option<&[u8]>, args: &[
             cmd.args([flag, name]);
         }
     }
-    let out = cmd.args(args).output().expect("run sculta-verify");
+    let out = cmd.args(args).output().expect("run alchemesh-verify");
     for (_, name, bytes) in files {
         if let Some(bytes) = bytes {
             let after = std::fs::read(dir.join(name)).expect("input still there");
@@ -1007,7 +1007,7 @@ fn errors_have_their_own_exit_codes() {
 
 #[test]
 fn never_panics_on_corrupted_bytes() {
-    use sculta_verify::{verify, Request, Status, Unit, Up};
+    use alchemesh_verify::{verify, Request, Status, Unit, Up};
     let request = Request {
         node: "LeftKnob".into(),
         translation: [0.0, 0.0, 120.0],

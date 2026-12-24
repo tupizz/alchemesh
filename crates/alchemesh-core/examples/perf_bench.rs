@@ -1,19 +1,19 @@
 //! Microsecond-precision kernel benchmark & manifold invariant check.
-//! Run with: cargo run --release -p sculta-core --example perf_bench
+//! Run with: cargo run --release -p alchemesh-core --example perf_bench
 
 #![expect(
     clippy::unwrap_used,
     reason = "standalone benchmark harness panics immediately on setup failure"
 )]
 
-use sculta_core::boolean::BoolOp;
-use sculta_core::export::write_glb_bytes;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::ops::{bevel_edges, extrude_faces, inset_faces, shell_solid, subsurf_catmull_clark};
-use sculta_core::primitives::{make_arc_tube, make_box, make_cylinder, make_revolve, make_sphere};
-use sculta_core::selector::{EdgeSelector, FaceSelector};
-use sculta_core::{Face, PolyMesh, Scene};
+use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::export::write_glb_bytes;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::ops::{bevel_edges, extrude_faces, inset_faces, shell_solid, subsurf_catmull_clark};
+use alchemesh_core::primitives::{make_arc_tube, make_box, make_cylinder, make_revolve, make_sphere};
+use alchemesh_core::selector::{EdgeSelector, FaceSelector};
+use alchemesh_core::{Face, PolyMesh, Scene};
 use std::hint::black_box;
 use std::time::Instant;
 
@@ -148,7 +148,7 @@ fn bench_welding() {
             &format!("boolean_dense_plate_{n}"),
             &dense_plate(n),
             |mesh| {
-                sculta_core::boolean::boolean_op(&mesh, &tool, BoolOp::Difference, None, 3).unwrap()
+                alchemesh_core::boolean::boolean_op(&mesh, &tool, BoolOp::Difference, None, 3).unwrap()
             },
         );
     }
@@ -184,7 +184,7 @@ fn main() {
     let sub3 = subsurf_catmull_clark(&b, 3, 2);
     let us_inv = bench_us(50, || { let _ = MeshInvariants::compute(&sub3); });
     let us_glb = bench_us(50, || { let _ = write_glb_bytes(&sub3, false).unwrap(); });
-    let us_png = bench_us(10, || { let _ = sculta_core::render::render_quad_png_bytes(&sub3, 512).unwrap(); });
+    let us_png = bench_us(10, || { let _ = alchemesh_core::render::render_quad_png_bytes(&sub3, 512).unwrap(); });
 
     println!("=== MICRO-OP MEDIAN LATENCY (us) ===");
     println!("  make_box:     {:8.1} us", us_box);
@@ -331,7 +331,7 @@ fn main() {
                 holes.push(h);
             }
         }
-        let res = sculta_core::boolean::boolean_batch(&base, &holes, BoolOp::Difference, None, 4).unwrap();
+        let res = alchemesh_core::boolean::boolean_batch(&base, &holes, BoolOp::Difference, None, 4).unwrap();
         s.set_part("flange", res).unwrap();
         s
     });

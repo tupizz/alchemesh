@@ -1,4 +1,4 @@
-//! Universal 3D format converter for Sculta.
+//! Universal 3D format converter for Alchemesh.
 //!
 //! Converts 3D meshes, voxel volumes, 2D CAD profiles, and multi-part scenes across pure-Rust
 //! import formats (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`,
@@ -281,7 +281,7 @@ pub enum UpAxis {
     /// Right-handed Y-up coordinates.
     #[serde(rename = "y")]
     YUp,
-    /// Right-handed Z-up coordinates (Sculta internal convention).
+    /// Right-handed Z-up coordinates (Alchemesh internal convention).
     #[serde(rename = "z")]
     ZUp,
 }
@@ -491,7 +491,7 @@ pub struct LoadedConversion {
 }
 
 impl LoadedConversion {
-    /// Wrap an already-evaluated or externally imported [`Scene`] (e.g. from `.sculta` or `sculta-cad` STEP)
+    /// Wrap an already-evaluated or externally imported [`Scene`] (e.g. from `.alchemesh` or `alchemesh-cad` STEP)
     /// so it can be normalized (unit/axis/merge/pivot/smooth) and exported through the converter.
     ///
     /// # Errors
@@ -612,7 +612,7 @@ fn ensure_can_import(format: Format) -> Result<(), ConvertError> {
         return Ok(());
     }
     let hint = match step_import_hint(format.extension()) {
-        Some(h) => format!(". {h} or run `sculta-cad convert`"),
+        Some(h) => format!(". {h} or run `alchemesh-cad convert`"),
         None => String::new(),
     };
     Err(ConvertError::FormatCannotImport {
@@ -980,7 +980,7 @@ fn load_scene_internal(
     })
 }
 
-/// Load a 3D asset from in-memory bytes into a normalized Sculta [`Scene`] ready for export.
+/// Load a 3D asset from in-memory bytes into a normalized Alchemesh [`Scene`] ready for export.
 ///
 /// # Errors
 /// Returns [`ConvertError`] if `format` cannot be imported or the payload is invalid.
@@ -992,7 +992,7 @@ pub fn load_scene_from_bytes(
     load_scene_internal(input, format, None, "mesh", opts)
 }
 
-/// Load a 3D asset from disk into a normalized Sculta [`Scene`] ready for export.
+/// Load a 3D asset from disk into a normalized Alchemesh [`Scene`] ready for export.
 ///
 /// Resolves external relative `.bin` buffers and textures for `.gltf` files against `input`'s
 /// parent directory, and bridges `.blend` imports via local Blender on native builds.
@@ -1116,7 +1116,7 @@ fn export_loaded_bytes(
                 .merged_scene_mesh()
                 .map_err(|e| ConvertError::Export(e.to_string()))?;
             if opts.encoding == Encoding::Ascii {
-                let name = target_scene.last_part_name().unwrap_or("sculta");
+                let name = target_scene.last_part_name().unwrap_or("alchemesh");
                 crate::export::write_stl_ascii_bytes(&merged, name).map_err(ConvertError::Export)
             } else {
                 crate::export::write_stl_binary_bytes(&merged).map_err(ConvertError::Export)

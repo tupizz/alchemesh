@@ -10,10 +10,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from sculta_api import Assembly, ScultaOperationError, _run_sculta, box, cylinder
+from alchemesh_api import Assembly, AlchemeshOperationError, _run_alchemesh, box, cylinder
 
 
-class TestScultaPythonApi(unittest.TestCase):
+class TestAlchemeshPythonApi(unittest.TestCase):
     def test_plate_parity_bores_step_and_immutability(self) -> None:
         plate = box(40, 30, 6, unit="mm")
         for idx, x in enumerate((-12, 12)):
@@ -35,14 +35,14 @@ class TestScultaPythonApi(unittest.TestCase):
         self.assertAlmostEqual(xs[0], -12.0, delta=0.05)
         self.assertAlmostEqual(xs[1], 12.0, delta=0.05)
 
-        # Parity check against raw Sculta-Pipe script
+        # Parity check against raw Alchemesh-Pipe script
         raw_pipe = (
             'units("mm")\n'
             "plate = box(40, 30, 6)\n"
             "  | cut(cyl(3, 10, at=(-12, 0, 0)))\n"
             "  | cut(cyl(3, 10, at=(12, 0, 0)))\n"
         )
-        raw_res = _run_sculta(raw_pipe, strict=True)
+        raw_res = _run_alchemesh(raw_pipe, strict=True)
         raw_vol = float(raw_res["parts"]["plate"]["volume"])
         self.assertAlmostEqual(stats.volume, raw_vol, delta=1e-3)
 
@@ -64,7 +64,7 @@ class TestScultaPythonApi(unittest.TestCase):
 
         # Failing cut identifies the loop iteration label and leaves `plate` immutable & usable
         bad = plate.cut(box(100, 100, 100, unit="mm"), label="wipeout_iter_3")
-        with self.assertRaises(ScultaOperationError) as ctx:
+        with self.assertRaises(AlchemeshOperationError) as ctx:
             bad.inspect()
         self.assertEqual(ctx.exception.operation, "wipeout_iter_3")
         self.assertIn("wipeout_iter_3", str(ctx.exception))

@@ -1,4 +1,4 @@
-use sculta_core::import::read_obj_bytes;
+use alchemesh_core::import::read_obj_bytes;
 
 #[test]
 fn imports_face_records_with_inline_comments() {

@@ -1,6 +1,6 @@
 //! Report each dropped texture feature once, and only for materials used by the import.
-use sculta_core::import::GlbImportWarnings;
-use sculta_core::Scene;
+use alchemesh_core::import::GlbImportWarnings;
+use alchemesh_core::Scene;
 use serde_json::{json, Value};
 
 fn glb_with_json(doc: &Value, bin: &[u8]) -> Vec<u8> {
@@ -33,7 +33,7 @@ fn warning(scene: &Scene, name: &str) -> Option<String> {
 fn scene_warning_reports_dropped_features_for_assets() {
     // A plain exported box GLB carries no textures: silent.
     let mut s = Scene::new();
-    s.add_box("b", 1.0, 1.0, 1.0, sculta_core::math::Vec3::ZERO)
+    s.add_box("b", 1.0, 1.0, 1.0, alchemesh_core::math::Vec3::ZERO)
         .expect("box fixture");
     let glb = s
         .export_mesh_bytes(s.get_part("b").expect("box fixture"), "glb")

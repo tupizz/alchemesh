@@ -66,7 +66,7 @@ pub fn write_scene_dae_bytes_with_unit(
     let _ = writeln!(out, "  <asset>");
     let _ = writeln!(
         out,
-        "    <contributor><authoring_tool>sculta-core {}</authoring_tool></contributor>",
+        "    <contributor><authoring_tool>alchemesh-core {}</authoring_tool></contributor>",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(
@@ -201,7 +201,7 @@ struct DaeGeometry {
 
 /// Import a Collada (`.dae`) file as `(declared_unit, is_yup, Vec<(part_name, PolyMesh)>)`.
 ///
-/// Returned geometry is normalized to Sculta's Z-up convention in the file's declared unit.
+/// Returned geometry is normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DAE exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
@@ -778,7 +778,7 @@ pub fn write_scene_amf_bytes_with_unit(
     let _ = writeln!(out, r#"<amf unit="{}" version="1.1">"#, unit.threemf_name());
     let _ = writeln!(
         out,
-        "  <metadata type=\"producer\">sculta-core {}</metadata>",
+        "  <metadata type=\"producer\">alchemesh-core {}</metadata>",
         env!("CARGO_PKG_VERSION")
     );
     for (idx, &(name, mesh)) in non_empty.iter().enumerate() {
@@ -1198,7 +1198,7 @@ pub fn write_scene_x3d_bytes(parts: &[(&str, &PolyMesh)], yup: bool) -> Result<V
     );
     let _ = writeln!(
         out,
-        r#"  <head><meta name="generator" content="sculta-core {}"/></head>"#,
+        r#"  <head><meta name="generator" content="alchemesh-core {}"/></head>"#,
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(out, "  <Scene>");
@@ -1260,7 +1260,7 @@ pub fn write_x3d_bytes(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, String> {
 
 /// Import an X3D (`.x3d`) XML file as named parts.
 ///
-/// X3D uses Y-up by specification; `convert_yup` converts Y-up to Sculta's Z-up when `true`.
+/// X3D uses Y-up by specification; `convert_yup` converts Y-up to Alchemesh's Z-up when `true`.
 pub fn read_x3d_parts(bytes: &[u8], convert_yup: bool) -> Result<Vec<(String, PolyMesh)>, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("X3D exceeds max size ({MAX_IMPORT_BYTES} bytes)"));

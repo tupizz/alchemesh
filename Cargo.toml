@@ -1,24 +1,24 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/sculta-core",
-    "crates/sculta-lang",
-    "crates/sculta-cli",
-    "crates/sculta-mcp",
-    "crates/sculta-server",
-    "crates/sculta-wasm",
-    "crates/sculta-print",
-    "crates/sculta-cad",
-    "crates/sculta-sheet",
-    "crates/sculta-fem",
-    "crates/sculta-verify",
-    "crates/sculta-edit",
+    "crates/alchemesh-core",
+    "crates/alchemesh-lang",
+    "crates/alchemesh-cli",
+    "crates/alchemesh-mcp",
+    "crates/alchemesh-server",
+    "crates/alchemesh-wasm",
+    "crates/alchemesh-print",
+    "crates/alchemesh-cad",
+    "crates/alchemesh-sheet",
+    "crates/alchemesh-fem",
+    "crates/alchemesh-verify",
+    "crates/alchemesh-edit",
 ]
 default-members = [
-    "crates/sculta-core",
-    "crates/sculta-lang",
-    "crates/sculta-cli",
-    "crates/sculta-mcp",
+    "crates/alchemesh-core",
+    "crates/alchemesh-lang",
+    "crates/alchemesh-cli",
+    "crates/alchemesh-mcp",
 ]
 
 [workspace.package]
@@ -26,7 +26,7 @@ version = "0.4.8-dev"
 edition = "2021"
 rust-version = "1.82"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/wrong-nebula/sculta"
+repository = "https://github.com/tupizz/alchemesh"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
@@ -62,7 +62,7 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
-[profile.release.package.sculta-core]
+[profile.release.package.alchemesh-core]
 opt-level = 3
 
 [profile.ci]
@@ -80,7 +80,7 @@ panic = "abort"
 strip = true
 
 # Overrides the kernel's `opt-level = 3` inherited from `release`.
-[profile.wasm-release.package.sculta-core]
+[profile.wasm-release.package.alchemesh-core]
 opt-level = "z"
 
 [profile.static-release]

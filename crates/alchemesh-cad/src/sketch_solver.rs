@@ -1,4 +1,4 @@
-//! Pure-Rust 2D parametric sketch constraint solver for `sculta-cad` (#883).
+//! Pure-Rust 2D parametric sketch constraint solver for `alchemesh-cad` (#883).
 //!
 //! Solves named 2D entities (points, circles, centred rectangles) under driving and reference
 //! constraints (`fix_x`, `fix_y`, `horizontal`, `vertical`, `coincident`, `distance`,

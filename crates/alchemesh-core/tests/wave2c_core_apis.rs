@@ -1,7 +1,7 @@
 //! Regression tests for Batch 2A core mesh / UV / boolean / influence APIs
 //! (#901, #903, #904, #905, #907, #854, #856, #860, #861, #862, #863).
 
-use sculta_core::{
+use alchemesh_core::{
     boolean::CornerSample,
     box_grid::sharp_box_grid,
     edge_split::split_edge_fans,

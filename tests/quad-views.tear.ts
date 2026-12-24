@@ -1,11 +1,11 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 import { pixels } from "./preview-png";
 
 type Action = { thin: number; scene: boolean };
 
-const preview = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const preview = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { thin, scene }) {
     const dims = [10, 10, 10];
     if (thin >= 0) dims[thin] = 0.1;

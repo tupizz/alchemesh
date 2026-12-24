@@ -1,7 +1,7 @@
 //! Icosphere primitive: subdivision counts, closed-manifold invariants, radius, determinism.
 
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::primitives::{icosphere_face_count, make_icosphere, MAX_ICOSPHERE_SUBDIV};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::primitives::{icosphere_face_count, make_icosphere, MAX_ICOSPHERE_SUBDIV};
 
 #[test]
 fn icosphere_counts_follow_subdivision() {

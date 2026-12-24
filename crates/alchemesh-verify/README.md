@@ -1,4 +1,4 @@
-# sculta-verify
+# alchemesh-verify
 
 Checks that a saved GLB contains one requested node move and left every other object alone.
 
@@ -7,9 +7,9 @@ This opt-in crate opens the saved file and compares it with the original.
 It never writes to either file.
 
 ```bash
-cargo build --release -p sculta-verify
+cargo build --release -p alchemesh-verify
 
-target/release/sculta-verify \
+target/release/alchemesh-verify \
   --original cabinet.glb --candidate edited.glb --control untouched.glb \
   --node Left/HandleLeft --move 0,0,120 --unit mm
 ```
@@ -29,7 +29,7 @@ It names the step behind each loss and never excuses one.
 
 An approval also names the object that moved, where it was and where it is, what went with it and how many objects stayed.
 
-Only `0` is an approval, so a script can write `sculta-verify ... && mv edited.glb cabinet.glb`.
+Only `0` is an approval, so a script can write `alchemesh-verify ... && mv edited.glb cabinet.glb`.
 
 ## What it compares
 
@@ -79,8 +79,8 @@ It is not a promise about every program.
 - Objects are matched by name. Unnamed objects and repeated paths are inconclusive.
 - A target under a skewed `matrix` is inconclusive. glTF does not allow the skew, and Blender drops it and moves the object elsewhere.
 - Also inconclusive: animation, skins, morph targets, sparse accessors, compressed or external buffers, GPU instances, several scenes, primitives other than triangle lists, and node or mesh extensions such as punctual lights.
-- An attribute that only the candidate has is inconclusive. That includes the tangents Sculta adds on export.
+- An attribute that only the candidate has is inconclusive. That includes the tangents Alchemesh adds on export.
 - The same surface split into other triangles is inconclusive.
-- Contact and intersection between objects are not checked. Use `sculta lint` for those.
+- Contact and intersection between objects are not checked. Use `alchemesh lint` for those.
 
-The GLB reader here is separate from the importer in `sculta-core`, which bakes node transforms into the vertices and would hide a lost pivot.
+The GLB reader here is separate from the importer in `alchemesh-core`, which bakes node transforms into the vertices and would hide a lost pivot.

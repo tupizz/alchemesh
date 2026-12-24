@@ -13,11 +13,11 @@
 //!
 //! The full 800 cases run in release builds; debug builds run the first `DEBUG_CASES` of them.
 
-use sculta_core::boolean::{boolean_op, check_overlapping_components, check_self_intersections, BoolOp, OverlapCheck};
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::PolyMesh;
-use sculta_core::primitives::make_box;
+use alchemesh_core::boolean::{boolean_op, check_overlapping_components, check_self_intersections, BoolOp, OverlapCheck};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
+use alchemesh_core::primitives::make_box;
 
 /// Relative volume tolerance. Inputs are exact multiples of the grid, so the only legitimate error
 /// is f64 round-off in the signed-volume sum (~1e-15 relative); 1e-9 leaves wide headroom while
@@ -142,7 +142,7 @@ fn box_mesh(b: &IBox, g: f64) -> PolyMesh {
     m
 }
 
-/// Sculta-Pipe source for a case, for pasting a failure into `sculta eval --strict`.
+/// Alchemesh-Pipe source for a case, for pasting a failure into `alchemesh eval --strict`.
 fn script(c: &Case) -> String {
     let g = c.grid;
     let fmt_box = |b: &IBox| {
@@ -215,7 +215,7 @@ fn run_case(c: &Case) -> (Outcome, String) {
     if inv.components > 1 && check_overlapping_components(&acc) != OverlapCheck::Clear {
         return (Outcome::Invalid, format!("{} shells overlap", inv.components));
     }
-    if check_self_intersections(&acc, sculta_core::boolean::SELF_INTERSECTION_BUDGET) != OverlapCheck::Clear {
+    if check_self_intersections(&acc, alchemesh_core::boolean::SELF_INTERSECTION_BUDGET) != OverlapCheck::Clear {
         return (Outcome::Invalid, "self-intersecting".to_string());
     }
     let rel = (inv.signed_volume - exact).abs() / exact;
@@ -328,7 +328,7 @@ fn issue_190_cut_edge_closing_through_both_ends() {
 
 #[test]
 fn tangent_cut_preserves_the_original_mesh_and_batched_holes() {
-    use sculta_core::boolean::boolean_batch;
+    use alchemesh_core::boolean::boolean_batch;
     let mut part = make_box(2.0, 2.0, 2.0, 1);
     part.translate(Vec3::new(1e-6, 0.0, 0.0));
     let tool = make_box(1.0, 1.0, 1.0, 2);
@@ -353,7 +353,7 @@ fn tangent_cut_preserves_the_original_mesh_and_batched_holes() {
 
 #[test]
 fn edge_against_face_distinguishes_tangency_from_penetration() {
-    use sculta_core::primitives::make_cylinder;
+    use alchemesh_core::primitives::make_cylinder;
     for (x, expected) in [(2.0, OverlapCheck::Clear), (1.999, OverlapCheck::Overlap)] {
         let mut cylinder = make_cylinder(1.0, 2.0, 64, 1);
         let mut slab = make_box(2.0, 3.0, 3.0, 2);

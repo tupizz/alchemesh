@@ -1,11 +1,11 @@
 //! Targeted search for the `BestEffort` branch (every nudge still leaves bad edges, one leaves
 //! fewer than the exact pass): coincident and near-coincident curved surfaces.
 //!
-//!     cargo run --release -p sculta-core --example nudge_hunt_best_effort
-use sculta_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudgeKind};
-use sculta_core::math::Vec3;
-use sculta_core::primitives::{make_cone, make_cylinder, make_sphere};
-use sculta_core::PolyMesh;
+//!     cargo run --release -p alchemesh-core --example nudge_hunt_best_effort
+use alchemesh_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudgeKind};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::{make_cone, make_cylinder, make_sphere};
+use alchemesh_core::PolyMesh;
 use std::collections::BTreeMap;
 
 fn shape(kind: usize, segs: usize, tag: u32) -> PolyMesh {

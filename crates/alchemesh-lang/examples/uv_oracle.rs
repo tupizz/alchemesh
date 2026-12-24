@@ -1,4 +1,4 @@
-//! Synthetic mesh generator + 12-arm UV oracle for training Sculta's tiny `int8` UV policy model.
+//! Synthetic mesh generator + 12-arm UV oracle for training Alchemesh's tiny `int8` UV policy model.
 //!
 //! Generates diverse parametric 3D meshes across 18 geometric families (strictly disjoint from the
 //! official 12-mesh `UV_SUITE`), extracts the 16-dim feature vector, evaluates all 12 `UvPolicy`
@@ -9,10 +9,10 @@
     reason = "offline training data generator panics immediately on I/O or eval failure"
 )]
 
-use sculta_core::uv::{collect_split_oracle_groups, unwrap_lscm_with_policy};
-use sculta_core::uv_policy::{extract_uv_features, UV_NUM_ARMS, UV_POLICY_ARMS};
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::uv::{collect_split_oracle_groups, unwrap_lscm_with_policy};
+use alchemesh_core::uv_policy::{extract_uv_features, UV_NUM_ARMS, UV_POLICY_ARMS};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::sync::Mutex;

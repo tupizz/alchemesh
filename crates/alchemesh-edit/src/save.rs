@@ -34,7 +34,7 @@ impl Pending {
             Some(folder) if folder != Path::new("") => folder,
             _ => Path::new("."),
         };
-        let pending = Self(folder.join(format!(".sculta-edit-{}.tmp", unique())));
+        let pending = Self(folder.join(format!(".alchemesh-edit-{}.tmp", unique())));
         write_new(&pending.0, bytes)
             .map_err(|e| format!("cannot write in '{}': {e}", folder.display()))?;
         Ok(pending)

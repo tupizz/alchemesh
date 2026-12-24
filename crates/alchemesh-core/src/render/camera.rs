@@ -2,7 +2,7 @@ use super::{OrthoCam, PolyMesh, Vec3};
 use serde::Deserialize;
 use std::collections::HashMap;
 
-/// One frame of a camera path, in Sculta's right-handed Z-up scene coordinates.
+/// One frame of a camera path, in Alchemesh's right-handed Z-up scene coordinates.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Camera {

@@ -1,7 +1,7 @@
-//! sculta: Unix-composable headless 3D modeling CLI for AI agents.
+//! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use sculta_core::{LintOptions, LintProfile, MeshInvariants, Scene, Unit};
-use sculta_lang::{
+use alchemesh_core::{LintOptions, LintProfile, MeshInvariants, Scene, Unit};
+use alchemesh_lang::{
     eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
 };
 use std::io::{self, Read, Write};
@@ -48,10 +48,10 @@ fn command_usage(cmd: &str) -> Option<String> {
         "ledger" => "[--json] [--schema-tokens N] [--skill-file FILE]... [--transcript FILE]... [--vision-tokens-per-image N] [session.jsonl|-]".into(),
         "spec" => "[--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]".into(),
         "doctor" => "[--json]".into(),
-        "version" => return Some("sculta version | sculta --version | sculta -V".into()),
+        "version" => return Some("alchemesh version | alchemesh --version | alchemesh -V".into()),
         _ => return None,
     };
-    Some(format!("sculta {cmd} {options}"))
+    Some(format!("alchemesh {cmd} {options}"))
 }
 
 fn print_help() {
@@ -66,8 +66,8 @@ fn print_help() {
     .collect::<Vec<_>>()
     .join("\n  ");
     write_stdout_line(&format!(
-        "sculta {VERSION} — pure-Rust headless 3D polyhedral modeling engine for AI agents\n\n\
-         USAGE:\n  {usage}\n  sculta help [subcommand]\n  sculta --help\n\n\
+        "alchemesh {VERSION} — pure-Rust headless 3D polyhedral modeling engine for AI agents\n\n\
+         USAGE:\n  {usage}\n  alchemesh help [subcommand]\n  alchemesh --help\n\n\
          KEY OPTIONS:\n\
            --scene               Export/render/draw ALL named parts together\n\
                                  (default without --scene exports ONLY the last-modified part)\n\
@@ -94,10 +94,10 @@ fn print_help() {
            --smooth DEG          Default auto-smooth angle for parts that never call smooth()/flat() (0 = flat)\n\
          \n\
          EXAMPLES:\n\
-           sculta eval --scene --out scene.glb --render preview.png scene.sculta\n\
-           sculta convert part.3mf part.glb\n\
-           sculta convert --from-unit in --to-unit mm --from-up y model.obj -o model.stl,preview.png\n\
-           sculta spec --topic deform     # also: curves, uv, remesh, scene, stdlib\n\
+           alchemesh eval --scene --out scene.glb --render preview.png scene.alchemesh\n\
+           alchemesh convert part.3mf part.glb\n\
+           alchemesh convert --from-unit in --to-unit mm --from-up y model.obj -o model.stl,preview.png\n\
+           alchemesh spec --topic deform     # also: curves, uv, remesh, scene, stdlib\n\
          \n\
          EXIT CODES:\n\
            0  Success\n\
@@ -130,15 +130,15 @@ fn is_help(arg: &str) -> bool {
 
 fn unknown_command(cmd: &str) -> ! {
     if cmd == "docs" {
-        eprintln!("ERR: unknown subcommand 'docs'. Run `sculta spec` for the language reference or `sculta --help` for usage.");
+        eprintln!("ERR: unknown subcommand 'docs'. Run `alchemesh spec` for the language reference or `alchemesh --help` for usage.");
     } else {
-        eprintln!("ERR: unknown subcommand '{cmd}'. Run `sculta --help`.");
+        eprintln!("ERR: unknown subcommand '{cmd}'. Run `alchemesh --help`.");
     }
     process::exit(2);
 }
 
 fn main() {
-    sculta_core::import::apply_env_import_limits();
+    alchemesh_core::import::apply_env_import_limits();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
         print_help();
@@ -165,7 +165,7 @@ fn main() {
 
     match cmd {
         "version" | "--version" | "-V" => {
-            write_stdout_line(&format!("sculta {VERSION}"));
+            write_stdout_line(&format!("alchemesh {VERSION}"));
             return;
         }
         "doctor" => {
@@ -175,7 +175,7 @@ fn main() {
                     "--json" => as_json = true,
                     other => {
                         eprintln!(
-                            "ERR: unknown argument '{other}' for `sculta doctor`. Usage: sculta doctor [--json]"
+                            "ERR: unknown argument '{other}' for `alchemesh doctor`. Usage: alchemesh doctor [--json]"
                         );
                         process::exit(2);
                     }
@@ -197,11 +197,11 @@ fn main() {
             let mut wasm_path: Option<PathBuf> = None;
             let mut candidates = Vec::new();
             if let Ok(cwd) = std::env::current_dir() {
-                candidates.push(cwd.join("wasm").join("sculta.wasm"));
+                candidates.push(cwd.join("wasm").join("alchemesh.wasm"));
             }
             if let Some(ref exe) = exe_path {
                 for anc in exe.ancestors().take(4) {
-                    candidates.push(anc.join("wasm").join("sculta.wasm"));
+                    candidates.push(anc.join("wasm").join("alchemesh.wasm"));
                 }
             }
             for cand in candidates {
@@ -215,7 +215,7 @@ fn main() {
                 .and_then(|p| std::fs::metadata(p).ok())
                 .map(|m| m.len());
 
-            let env_root = std::env::var("SCULTA_MCP_ROOT");
+            let env_root = std::env::var("ALCHEMESH_MCP_ROOT");
             let (mcp_root_ok, mcp_root_status, mcp_roots, mcp_root_err) = match env_root {
                 Err(std::env::VarError::NotPresent) => {
                     (true, "unrestricted", Vec::<String>::new(), None)
@@ -224,12 +224,12 @@ fn main() {
                     false,
                     "error",
                     Vec::new(),
-                    Some("SCULTA_MCP_ROOT is not valid UTF-8".into()),
+                    Some("ALCHEMESH_MCP_ROOT is not valid UTF-8".into()),
                 ),
                 Ok(ref raw) if raw.is_empty() => {
                     (true, "unrestricted", Vec::<String>::new(), None)
                 }
-                Ok(raw) => match sculta_core::fs_roots::parse_roots_from(
+                Ok(raw) => match alchemesh_core::fs_roots::parse_roots_from(
                     std::iter::empty::<&str>(),
                     Some(raw),
                 ) {
@@ -275,7 +275,7 @@ fn main() {
                 write_stdout_line(&payload.to_string());
             } else {
                 write_stdout_line(&format!(
-                    "sculta doctor ({VERSION} {}-{})",
+                    "alchemesh doctor ({VERSION} {}-{})",
                     std::env::consts::OS,
                     std::env::consts::ARCH
                 ));
@@ -299,7 +299,7 @@ fn main() {
                 if let Some(ref err) = mcp_root_err {
                     write_stdout_line(&format!("  mcp_root: ERROR ({err})"));
                 } else if mcp_roots.is_empty() {
-                    write_stdout_line("  mcp_root: unrestricted (SCULTA_MCP_ROOT unset)");
+                    write_stdout_line("  mcp_root: unrestricted (ALCHEMESH_MCP_ROOT unset)");
                 } else {
                     write_stdout_line(&format!("  mcp_root: ok ({})", mcp_roots.join(", ")));
                 }
@@ -344,7 +344,7 @@ fn main() {
                     }
                     arg if arg.starts_with('-') => {
                         eprintln!(
-                            "ERR: unknown flag '{arg}' for `sculta spec`. Run `sculta --help`."
+                            "ERR: unknown flag '{arg}' for `alchemesh spec`. Run `alchemesh --help`."
                         );
                         process::exit(2);
                     }
@@ -353,7 +353,7 @@ fn main() {
                         i += 1;
                     }
                     arg => {
-                        eprintln!("ERR: unexpected argument '{arg}' for `sculta spec`. Run `sculta --help`.");
+                        eprintln!("ERR: unexpected argument '{arg}' for `alchemesh spec`. Run `alchemesh --help`.");
                         process::exit(2);
                     }
                 }
@@ -433,7 +433,7 @@ fn main() {
                         i += 2;
                     }
                     arg if arg.starts_with('-') && arg != "-" => {
-                        eprintln!("ERR: unknown flag '{arg}' for `sculta ledger`. Run `sculta help ledger`.");
+                        eprintln!("ERR: unknown flag '{arg}' for `alchemesh ledger`. Run `alchemesh help ledger`.");
                         process::exit(2);
                     }
                     arg => {
@@ -511,7 +511,7 @@ fn main() {
                     }
                     arg if arg.starts_with('-') => {
                         eprintln!(
-                            "ERR: unknown flag '{arg}' for `sculta inspect`. Run `sculta --help`."
+                            "ERR: unknown flag '{arg}' for `alchemesh inspect`. Run `alchemesh --help`."
                         );
                         process::exit(2);
                     }
@@ -520,13 +520,13 @@ fn main() {
                         i += 1;
                     }
                     arg => {
-                        eprintln!("ERR: unexpected extra argument '{arg}' for `sculta inspect`");
+                        eprintln!("ERR: unexpected extra argument '{arg}' for `alchemesh inspect`");
                         process::exit(2);
                     }
                 }
             }
             let Some(path_str) = mesh_file else {
-                eprintln!("ERR: `sculta inspect` requires a mesh or 2D file (.glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, or .svg)");
+                eprintln!("ERR: `alchemesh inspect` requires a mesh or 2D file (.glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, or .svg)");
                 process::exit(2);
             };
             let path = PathBuf::from(&path_str);
@@ -540,7 +540,7 @@ fn main() {
                 .and_then(|e| e.to_str())
                 .map(str::to_ascii_lowercase)
                 .unwrap_or_default();
-            let collect_parts = |parts: Vec<(String, sculta_core::PolyMesh)>| {
+            let collect_parts = |parts: Vec<(String, alchemesh_core::PolyMesh)>| {
                 let mut iter = parts.into_iter();
                 let (name, mut mesh) = iter
                     .next()
@@ -555,13 +555,13 @@ fn main() {
                 }
                 (mesh, invs)
             };
-            let scale_parts = |src_unit: Unit, parts: Vec<(String, sculta_core::PolyMesh)>| {
+            let scale_parts = |src_unit: Unit, parts: Vec<(String, alchemesh_core::PolyMesh)>| {
                 let scale = src_unit.meters_per_unit() / unit.meters_per_unit();
                 let scaled = parts
                     .into_iter()
                     .map(|(n, mut m)| {
                         if (scale - 1.0).abs() > 1e-12 {
-                            m.scale(sculta_core::math::Vec3::new(scale, scale, scale));
+                            m.scale(alchemesh_core::math::Vec3::new(scale, scale, scale));
                         }
                         (n, m)
                     })
@@ -576,7 +576,7 @@ fn main() {
                         .load_asset_mesh_with_opts(&path_str, yup)
                         .map(|mesh| (mesh, Vec::new())),
                 },
-                "gltf" => match sculta_core::import::read_gltf_parts_with_groups_file(&path, yup) {
+                "gltf" => match alchemesh_core::import::read_gltf_parts_with_groups_file(&path, yup) {
                     Ok(parts) => Ok(scale_parts(
                         Unit::Meter,
                         parts.into_iter().map(|(n, _, m)| (n, m)).collect(),
@@ -587,47 +587,47 @@ fn main() {
                 },
                 "3mf" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_3mf_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_3mf_parts(&bytes))
                     .map(|(src_unit, parts)| scale_parts(src_unit, parts)),
                 "usda" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_usda_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_usda_parts(&bytes))
                     .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
                 "usdz" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_usdz_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_usdz_parts(&bytes))
                     .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
                 "dae" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_dae_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_dae_parts(&bytes))
                     .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
                 "amf" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_amf_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_amf_parts(&bytes))
                     .map(|(src_unit, parts)| scale_parts(src_unit, parts)),
                 "x3d" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
                     .and_then(|bytes| {
-                        sculta_core::import::read_x3d_parts(&bytes, yup.unwrap_or(true))
+                        alchemesh_core::import::read_x3d_parts(&bytes, yup.unwrap_or(true))
                     })
                     .map(collect_parts),
                 "wrl" | "vrml" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
                     .and_then(|bytes| {
-                        sculta_core::import::read_wrl_parts(&bytes, yup.unwrap_or(true))
+                        alchemesh_core::import::read_wrl_parts(&bytes, yup.unwrap_or(true))
                     })
                     .map(collect_parts),
                 "fbx" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_fbx_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_fbx_parts(&bytes))
                     .map(|(src_unit, _, parts)| scale_parts(src_unit, parts)),
                 "vox" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_vox_parts(&bytes))
+                    .and_then(|bytes| alchemesh_core::import::read_vox_parts(&bytes))
                     .map(collect_parts),
                 "obj" => std::fs::read(&path)
                     .map_err(|e| format!("read {}: {e}", path.display()))
-                    .and_then(|bytes| sculta_core::import::read_obj_parts_with_opts(&bytes, yup))
+                    .and_then(|bytes| alchemesh_core::import::read_obj_parts_with_opts(&bytes, yup))
                     .map(collect_parts),
                 _ => scene
                     .load_asset_mesh_with_opts(&path_str, yup)
@@ -636,7 +636,7 @@ fn main() {
             match loaded {
                 Ok((mesh, part_invs)) => {
                     let inv = MeshInvariants::compute(&mesh);
-                    let feats = sculta_core::features::extract_features(&mesh);
+                    let feats = alchemesh_core::features::extract_features(&mesh);
                     let ms = t0.elapsed().as_secs_f64() * 1000.0;
                     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mesh");
                     // One line per node; the tags line is left out, it only repeats `imported`.
@@ -695,7 +695,7 @@ fn main() {
     let mut dialect = Dialect::Pipe;
     let mut unit: Option<Unit> = None;
     let mut chord_tol: Option<f64> = None;
-    let mut export_settings = sculta_core::ExportSettings::default();
+    let mut export_settings = alchemesh_core::ExportSettings::default();
     let mut strict = true;
     let mut allow_fs_import = true;
     let mut fs_import_root: Option<PathBuf> = None;
@@ -709,10 +709,10 @@ fn main() {
     let mut out_paths: Vec<PathBuf> = Vec::new();
     let mut render_paths: Vec<PathBuf> = Vec::new();
     let mut draw_paths: Vec<PathBuf> = Vec::new();
-    let mut blueprint_opts = sculta_core::BlueprintOptions::default();
+    let mut blueprint_opts = alchemesh_core::BlueprintOptions::default();
     let mut render_size: usize = 512;
     let mut render_view: String = "quad".into();
-    let mut render_mode = sculta_core::RenderMode::Shaded;
+    let mut render_mode = alchemesh_core::RenderMode::Shaded;
     let mut render_aa = false;
     let mut camera_path = None;
     let mut turntable_frames: Option<usize> = None;
@@ -812,7 +812,7 @@ fn main() {
                     eprintln!("ERR: --fit requires a fit designation (e.g. H7 or 20=H7)");
                     process::exit(2);
                 }
-                let spec = sculta_core::FitCalloutSpec::parse(&args[i + 1]).unwrap_or_else(|e| {
+                let spec = alchemesh_core::FitCalloutSpec::parse(&args[i + 1]).unwrap_or_else(|e| {
                     eprintln!("ERR: {e}");
                     process::exit(2);
                 });
@@ -881,7 +881,7 @@ fn main() {
                     eprintln!("ERR: --mode requires value (shaded|section|wire|scale)");
                     process::exit(2);
                 }
-                render_mode = sculta_core::RenderMode::parse(&args[i + 1]).unwrap_or_else(|e| {
+                render_mode = alchemesh_core::RenderMode::parse(&args[i + 1]).unwrap_or_else(|e| {
                     eprintln!("ERR: {e}");
                     process::exit(2);
                 });
@@ -918,7 +918,7 @@ fn main() {
                     process::exit(2);
                 };
                 match raw.parse::<usize>() {
-                    Ok(n) if n > 0 => sculta_core::import::set_import_limits(None, Some(n)),
+                    Ok(n) if n > 0 => alchemesh_core::import::set_import_limits(None, Some(n)),
                     _ => {
                         eprintln!("ERR: --max-faces must be a positive integer (got '{raw}')");
                         process::exit(2);
@@ -932,7 +932,7 @@ fn main() {
                     process::exit(2);
                 };
                 match raw.parse::<usize>() {
-                    Ok(n) if n > 0 => sculta_core::import::set_import_limits(Some(n), None),
+                    Ok(n) if n > 0 => alchemesh_core::import::set_import_limits(Some(n), None),
                     _ => {
                         eprintln!("ERR: --max-import-bytes must be a positive integer (got '{raw}')");
                         process::exit(2);
@@ -995,7 +995,7 @@ fn main() {
                     process::exit(2);
                 }
                 export_settings.pivot =
-                    sculta_core::Pivot::parse(&args[i + 1]).unwrap_or_else(|e| {
+                    alchemesh_core::Pivot::parse(&args[i + 1]).unwrap_or_else(|e| {
                         eprintln!("ERR: {e}");
                         process::exit(2);
                     });
@@ -1014,7 +1014,7 @@ fn main() {
                 i += 2;
             }
             arg if arg.starts_with('-') && arg != "-" => {
-                eprintln!("ERR: unknown flag '{arg}'. Run `sculta --help`.");
+                eprintln!("ERR: unknown flag '{arg}'. Run `alchemesh --help`.");
                 process::exit(2);
             }
             arg => {
@@ -1025,7 +1025,7 @@ fn main() {
     }
 
     if is_render_cmd && render_paths.is_empty() && turntable_frames.is_none() {
-        eprintln!("ERR: `sculta render` requires `--out preview.png` or `--turntable N`");
+        eprintln!("ERR: `alchemesh render` requires `--out preview.png` or `--turntable N`");
         process::exit(2);
     }
     if preset_option && camera_path.is_some() {
@@ -1033,7 +1033,7 @@ fn main() {
         process::exit(2)
     }
     if is_draw_cmd && draw_paths.is_empty() {
-        eprintln!("ERR: `sculta draw` requires `--out blueprint.svg`");
+        eprintln!("ERR: `alchemesh draw` requires `--out blueprint.svg`");
         process::exit(2);
     }
     if turntable_frames.is_none() {
@@ -1160,7 +1160,7 @@ fn main() {
                     {
                         continue; // CLI previews use the renderer, even for single parts.
                     }
-                    if let Err(err) = sculta_core::export::validate_export_path(out, export_scene) {
+                    if let Err(err) = alchemesh_core::export::validate_export_path(out, export_scene) {
                         fail_output(format!("{}: {err}", out.display()));
                     }
                 }
@@ -1184,7 +1184,7 @@ fn main() {
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("png"))
                 {
-                    let preview_opts = sculta_core::render::PreviewOptions {
+                    let preview_opts = alchemesh_core::render::PreviewOptions {
                         mode: render_mode,
                         aa: render_aa,
                         ..Default::default()

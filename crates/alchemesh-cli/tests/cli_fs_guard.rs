@@ -3,7 +3,7 @@ use std::process::{Command, Stdio};
 
 #[test]
 fn cli_no_fs_and_allow_import_dir_guard_load() {
-    let tmp = std::env::temp_dir().join(format!("sculta_cli_fs_guard_{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("alchemesh_cli_fs_guard_{}", std::process::id()));
     let proj = tmp.join("project");
     let elsewhere = tmp.join("elsewhere");
     let _ = std::fs::remove_dir_all(&tmp);
@@ -16,7 +16,7 @@ fn cli_no_fs_and_allow_import_dir_guard_load() {
     std::fs::write(&inside_obj, obj).unwrap();
     std::fs::write(&outside_obj, obj).unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_sculta");
+    let bin = env!("CARGO_BIN_EXE_alchemesh");
     let run_eval = |args: &[&str], script: &str| {
         let mut child = Command::new(bin)
             .args(args)
@@ -24,7 +24,7 @@ fn cli_no_fs_and_allow_import_dir_guard_load() {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn sculta");
+            .expect("spawn alchemesh");
         child.stdin.as_mut().unwrap().write_all(script.as_bytes()).unwrap();
         child.wait_with_output().unwrap()
     };

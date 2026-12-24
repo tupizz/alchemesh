@@ -1,9 +1,9 @@
 //! Pure-Rust 4-wide SIMD triangle AABB BVH with Möller–Trumbore raycasting,
 //! Ericson closest-point surface distance, and AABB overlap queries.
 
-use sculta_core::bvh4::Bvh4;
-use sculta_core::math::{Aabb, Vec3};
-use sculta_core::PolyMesh;
+use alchemesh_core::bvh4::Bvh4;
+use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::PolyMesh;
 
 #[derive(Debug, Clone, Copy)]
 pub struct BvhTri {
@@ -314,7 +314,7 @@ pub(crate) fn closest_pt_on_tri(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sculta_core::primitives::{make_box, make_extrude_2d};
+    use alchemesh_core::primitives::{make_box, make_extrude_2d};
 
     #[test]
     fn test_bvh_raycast_axes_and_skip_face() {

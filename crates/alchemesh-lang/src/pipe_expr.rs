@@ -1,4 +1,4 @@
-//! Expression and list-comprehension helpers for `Sculta-Pipe`.
+//! Expression and list-comprehension helpers for `Alchemesh-Pipe`.
 
 use crate::pipeline::Val;
 use std::collections::HashMap;
@@ -185,7 +185,7 @@ pub(crate) fn concat_lists(
 /// Actionable error for statement-level `for x in ...` pointing to list comprehensions.
 pub(crate) fn statement_for_error(stmt_line: usize) -> String {
     format!(
-        "line {stmt_line}: Sculta-Pipe has no imperative 'for' loop; use a list comprehension instead: [expr for x in range(n)] or [expr for x in list] (e.g. union([box(1, 1, 1, at=(x, 0, 0)) for x in [-2, 0, 2]]))"
+        "line {stmt_line}: Alchemesh-Pipe has no imperative 'for' loop; use a list comprehension instead: [expr for x in range(n)] or [expr for x in list] (e.g. union([box(1, 1, 1, at=(x, 0, 0)) for x in [-2, 0, 2]]))"
     )
 }
 

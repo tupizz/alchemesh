@@ -1,11 +1,11 @@
-//! Opt-in JSON-RPC 2.0 stdio MCP server for `sculta-cad`.
+//! Opt-in JSON-RPC 2.0 stdio MCP server for `alchemesh-cad`.
 //!
-//! Exposes 6 focused mechanical CAD tools without touching `sculta-mcp`'s core token budget:
+//! Exposes 6 focused mechanical CAD tools without touching `alchemesh-mcp`'s core token budget:
 //! - `cad_inspect_step`: Inspect STEP AP203/AP214/AP242 schema, units, assembly tree, colors, surfaces.
-//! - `cad_import_step`: Import a STEP file into Sculta geometry and optionally export `.glb`/`.png`/`.svg`/`.3mf`/`.stl`/`.step`.
+//! - `cad_import_step`: Import a STEP file into Alchemesh geometry and optionally export `.glb`/`.png`/`.svg`/`.3mf`/`.stl`/`.step`.
 //! - `cad_cnc_check`: Run 6 deterministic subtractive CNC DFM checks powered by `AnalyticSurface`.
 //! - `cad_iso_fit`: Compute ISO 286-1/2 hole/shaft tolerances & clearance/transition/interference fits, or look up ISO metric fasteners (`M2`..`M12`).
-//! - `cad_params`: Extract bidirectional parametric slider schema from a `.sculta` script, apply bounded overrides, check drift, and optionally re-export.
+//! - `cad_params`: Extract bidirectional parametric slider schema from a `.alchemesh` script, apply bounded overrides, check drift, and optionally re-export.
 //! - `cad_probe`: Point-at-the-part analytic surface classification (`Plane`, `Cylinder` Ø, `Cone`, `Sphere`, `Torus`) and Named Spot anchor rebuild verification.
 
 use crate::cnc_dfm::{audit_cnc_mesh, audit_cnc_scene, CncMachine, CncMaterial, CncOptions};
@@ -36,7 +36,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_import_step",
-            "description": "Import a STEP (.step/.stp) file into Sculta geometry (preserving analytic surfaces & colors) and optionally export to .glb/.png/.svg/.3mf/.stl/.obj/.step. Check watertight, skipped_faces and open_parts. A requested export can contain incomplete geometry.",
+            "description": "Import a STEP (.step/.stp) file into Alchemesh geometry (preserving analytic surfaces & colors) and optionally export to .glb/.png/.svg/.3mf/.stl/.obj/.step. Check watertight, skipped_faces and open_parts. A requested export can contain incomplete geometry.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -50,7 +50,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_cnc_check",
-            "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .sculta/.step/.glb/.obj/.stl or inline Sculta-Pipe.",
+            "description": "Audit CNC machinability (6 analytic checks: watertight, bore L/D, internal corners, thin walls, standard drills, setups) on .alchemesh/.step/.glb/.obj/.stl or inline Alchemesh-Pipe.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -78,11 +78,11 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_params",
-            "description": "Extract slider parameter schema from a .sculta script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
+            "description": "Extract slider parameter schema from a .alchemesh script, apply bounded overrides, compute variant drift, and optionally evaluate/export updated geometry.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "input": { "type": "string", "description": "Path to .sculta file or inline Sculta-Pipe script" },
+                    "input": { "type": "string", "description": "Path to .alchemesh file or inline Alchemesh-Pipe script" },
                     "overrides": { "type": "object", "additionalProperties": { "type": "number" } },
                     "enforce_bounds": { "type": "boolean" },
                     "out": { "type": "string", "description": "Optional output path (.glb, .step, .3mf, .stl, .svg, .png)" },
@@ -135,11 +135,11 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "cad_resolve_workplane",
-            "description": "Resolve persistent face-attached workplane references against a Sculta scene, reporting resolved local frames or split/ambiguous/missing face diagnostics with affected feature IDs.",
+            "description": "Resolve persistent face-attached workplane references against an Alchemesh scene, reporting resolved local frames or split/ambiguous/missing face diagnostics with affected feature IDs.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "input": { "type": "string", "description": "Path to .sculta/.step file or inline Sculta-Pipe script" },
+                    "input": { "type": "string", "description": "Path to .alchemesh/.step file or inline Alchemesh-Pipe script" },
                     "references": { "type": "array", "items": { "type": "object" } }
                 },
                 "required": ["input", "references"]
@@ -148,7 +148,7 @@ pub fn tools_list_json() -> Value {
     ])
 }
 
-/// Extract `--log PATH` / `--log=PATH` (or `SCULTA_MCP_LOG`), returning `(log_path, remaining_args)`.
+/// Extract `--log PATH` / `--log=PATH` (or `ALCHEMESH_MCP_LOG`), returning `(log_path, remaining_args)`.
 ///
 /// # Errors
 /// Returns an error if `--log` is given with a missing or empty value.
@@ -217,7 +217,7 @@ fn append_journal(
     let summary = text.lines().next().unwrap_or("");
     let entry = json!({
         "rec": format!("r{rec_seq}"),
-        "server": "sculta-cad",
+        "server": "alchemesh-cad",
         "tool": tool,
         "rev": 0,
         "ms": (elapsed_ms * 100.0).round() / 100.0,
@@ -345,7 +345,7 @@ pub fn handle_request_with_roots(req: &Value, roots: &[PathBuf]) -> Option<Value
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
                 "serverInfo": {
-                    "name": "sculta-cad",
+                    "name": "alchemesh-cad",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -405,7 +405,7 @@ fn dispatch_tool(
 }
 
 fn check_root(roots: &[PathBuf], p: &str, what: &str) -> std::result::Result<(), String> {
-    sculta_core::fs_roots::check_inside_roots(roots, p, what)
+    alchemesh_core::fs_roots::check_inside_roots(roots, p, what)
 }
 
 fn load_step_bytes_arg(args: &Value, roots: &[PathBuf]) -> std::result::Result<Vec<u8>, String> {
@@ -586,7 +586,7 @@ fn tool_probe(args: &Value, roots: &[PathBuf]) -> std::result::Result<Value, Str
         let scene = match loaded {
             LoadedCadInput::Scene(s) => s,
             LoadedCadInput::Mesh(m) => {
-                let mut s = sculta_core::Scene::new();
+                let mut s = alchemesh_core::Scene::new();
                 s.strict_manifold = false;
                 s.set_part("part", m).map_err(|e| e.to_string())?;
                 s
@@ -642,7 +642,7 @@ fn tool_resolve_workplane(
     let scene = match loaded {
         LoadedCadInput::Scene(s) => s,
         LoadedCadInput::Mesh(m) => {
-            let mut s = sculta_core::Scene::new();
+            let mut s = alchemesh_core::Scene::new();
             s.strict_manifold = false;
             s.set_part("part", m).map_err(|e| e.to_string())?;
             s

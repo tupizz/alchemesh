@@ -1,4 +1,4 @@
-use sculta_core::{
+use alchemesh_core::{
     export::{write_obj_bytes, write_scene_obj_bytes, write_step_bytes},
     import::read_obj_bytes,
     invariants::MeshInvariants,
@@ -6,7 +6,7 @@ use sculta_core::{
     spatial::{clearance_analytic, ClearanceSource},
     Scene,
 };
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn issue_875_analytic_clearance_catches_blind_bore_penetration_and_contact() {
@@ -250,10 +250,10 @@ a = cyl(0.5, 1.0, segs=12)
     let opts_smooth = s_smooth.glb_options(true);
     let opts_flat = s_flat.glb_options(true);
     let single_smooth =
-        sculta_core::export_opts::export_mesh_bytes_opts(p_smooth, "obj", &opts_smooth)
+        alchemesh_core::export_opts::export_mesh_bytes_opts(p_smooth, "obj", &opts_smooth)
             .expect("single smooth obj");
     let single_flat =
-        sculta_core::export_opts::export_mesh_bytes_opts(p_smooth, "obj", &opts_flat)
+        alchemesh_core::export_opts::export_mesh_bytes_opts(p_smooth, "obj", &opts_flat)
             .expect("single flat obj");
     assert_ne!(
         single_smooth, single_flat,

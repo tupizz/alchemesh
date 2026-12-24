@@ -41,7 +41,7 @@ impl Trs {
         }
     }
 
-    /// Construct from Sculta's exact Euler XYZ degrees (`PolyMesh::rotate_deg`), scale, and translation:
+    /// Construct from Alchemesh's exact Euler XYZ degrees (`PolyMesh::rotate_deg`), scale, and translation:
     /// applies scale -> Euler XYZ rotation -> translation (`p' = R * (s * p) + t`).
     pub fn from_translation_rot_deg_scale(t: Vec3, rot_deg: Vec3, scale: Vec3) -> Self {
         let r = Vec3::euler_xyz_deg_matrix(rot_deg.x, rot_deg.y, rot_deg.z);

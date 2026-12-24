@@ -3,13 +3,13 @@
 //! 2. Actionable boolean-failure diagnostics (centroid + coplanar plane + fix delta on grazing/coplanar strict rollbacks)
 //! 3. Lazy Industrial-Design Standard Library (`spec_topic("stdlib")`) — parses and executes every single `def` macro under `strict_manifold = true`!
 
-use sculta_core::boolean::{
+use alchemesh_core::boolean::{
     boolean_op, diagnose_bad_edges, tool_nudge_warning, with_tool_nudge_report, BoolOp,
 };
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
-use sculta_core::{MeshInvariants, RenderMode, Scene};
-use sculta_lang::{eval_script, spec_topic, Dialect};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::{MeshInvariants, RenderMode, Scene};
+use alchemesh_lang::{eval_script, spec_topic, Dialect};
 
 fn is_png(bytes: &[u8]) -> bool {
     bytes.len() > 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n"
@@ -85,7 +85,7 @@ fn test_actionable_boolean_failure_diagnostics() {
     // 1. Deterministic grazing/coplanar boolean triggering strict rollback (`ToolNudgeKind::Global`).
     let mut s = Scene::new();
     s.strict_manifold = true;
-    let err = sculta_lang::eval_script_typed(
+    let err = alchemesh_lang::eval_script_typed(
         &mut s,
         Dialect::Pipe,
         "p = box(2, 2, 2) | add(box(1, 1, 1, at=(1.499999, 1.0, 1.5), rot=(0, 0, 1e-7)))",
@@ -97,8 +97,8 @@ fn test_actionable_boolean_failure_diagnostics() {
         "expected InvariantViolation: {msg}"
     );
     assert!(
-        msg.contains("SCULTA_BOOLEAN_APPROXIMATE"),
-        "expected SCULTA_BOOLEAN_APPROXIMATE: {msg}"
+        msg.contains("ALCHEMESH_BOOLEAN_APPROXIMATE"),
+        "expected ALCHEMESH_BOOLEAN_APPROXIMATE: {msg}"
     );
     assert!(
         msg.contains("Failing seam near ("),
@@ -144,7 +144,7 @@ fn test_stdlib_topic_all_macros_parse_and_build_strict_watertight() {
     assert_eq!(spec_topic("macros").unwrap(), stdlib);
 
     // Extract every `def ...` line straight from the live `spec_topic("stdlib")` text so
-    // documentation can never drift out of sync with valid strict Sculta-Pipe!
+    // documentation can never drift out of sync with valid strict Alchemesh-Pipe!
     let defs: Vec<&str> = stdlib
         .lines()
         .map(str::trim)

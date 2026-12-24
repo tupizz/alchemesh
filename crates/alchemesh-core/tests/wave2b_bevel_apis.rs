@@ -1,4 +1,4 @@
-use sculta_core::{
+use alchemesh_core::{
     invariants::MeshInvariants,
     math::Vec3,
     mesh::{Material, PolyMesh},

@@ -1,12 +1,12 @@
-//! `sculta-fem`: Opt-in pure-Rust lightweight static linear-elastic 3D FEM stress and
-//! deflection sanity checker for Sculta parts (#742).
+//! `alchemesh-fem`: Opt-in pure-Rust lightweight static linear-elastic 3D FEM stress and
+//! deflection sanity checker for Alchemesh parts (#742).
 //!
 //! Uses regular 8-node isoparametric hexahedral (H8) voxel elements with 2x2x2 Gauss quadrature
 //! and matrix-free Jacobi-preconditioned Conjugate Gradient (PCG) so agents get millisecond
 //! von Mises stress, deflection, and safety-factor feedback with zero external dependencies.
 
-use sculta_core::math::Vec3;
-use sculta_core::PolyMesh;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::PolyMesh;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 

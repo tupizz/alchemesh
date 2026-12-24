@@ -1,5 +1,5 @@
-//! sculta-cad: Opt-in pure-Rust mechanical CAD, STEP/NURBS import, NURBS surfacing,
-//! CNC machinability DFM, ISO 286 fit analysis, CLI, and stdio MCP plugin for Sculta.
+//! alchemesh-cad: Opt-in pure-Rust mechanical CAD, STEP/NURBS import, NURBS surfacing,
+//! CNC machinability DFM, ISO 286 fit analysis, CLI, and stdio MCP plugin for Alchemesh.
 
 pub mod cnc_dfm;
 pub mod fits;
@@ -48,9 +48,9 @@ pub use workplane::{
     ReferenceStatus, Workplane,
 };
 
-use sculta_core::import::import_mesh_bytes;
-use sculta_core::{PolyMesh, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::import::import_mesh_bytes;
+use alchemesh_core::{PolyMesh, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -68,8 +68,8 @@ pub enum CadError {
     #[error("export error: {0}")]
     Export(String),
     #[error("scene error: {0}")]
-    Scene(#[from] sculta_core::SceneError),
-    #[error("sculta-lang evaluation error: {0}")]
+    Scene(#[from] alchemesh_core::SceneError),
+    #[error("alchemesh-lang evaluation error: {0}")]
     Lang(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -83,17 +83,17 @@ pub enum LoadedCadInput {
     Scene(Scene),
 }
 
-/// Load a `.sculta`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk.
+/// Load a `.alchemesh`, `.step`/`.stp`, `.glb`, `.obj`, or `.stl` file from disk.
 pub fn load_cad_path(path: &Path) -> Result<LoadedCadInput> {
     load_cad_path_with_roots(path, &[])
 }
 
 fn check_root(roots: &[PathBuf], p: &Path, what: &str) -> Result<()> {
-    sculta_core::fs_roots::check_inside_roots(roots, &p.to_string_lossy(), what)
+    alchemesh_core::fs_roots::check_inside_roots(roots, &p.to_string_lossy(), what)
         .map_err(|e| CadError::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, e)))
 }
 
-/// Like [`load_cad_path`], but the file (and any `load()` in a `.sculta` script) must be under
+/// Like [`load_cad_path`], but the file (and any `load()` in a `.alchemesh` script) must be under
 /// `roots` (empty = unrestricted).
 pub fn load_cad_path_with_roots(path: &Path, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     check_root(roots, path, "input path")?;
@@ -110,7 +110,7 @@ pub fn load_cad_path_with_roots(path: &Path, roots: &[PathBuf]) -> Result<Loaded
     load_cad_bytes_with_roots(&bytes, &ext, roots)
 }
 
-/// Load geometry from raw bytes given a file extension (or inline Sculta-Pipe script when `ext == "sculta"`).
+/// Load geometry from raw bytes given a file extension (or inline Alchemesh-Pipe script when `ext == "alchemesh"`).
 pub fn load_cad_bytes(bytes: &[u8], ext: &str) -> Result<LoadedCadInput> {
     load_cad_bytes_with_roots(bytes, ext, &[])
 }
@@ -133,18 +133,18 @@ pub fn load_cad_bytes_with_roots(
             let mesh = import_mesh_bytes(bytes, ext).map_err(CadError::InvalidGeometry)?;
             Ok(LoadedCadInput::Mesh(mesh))
         }
-        "sculta" | "" => {
+        "alchemesh" | "" => {
             let src = std::str::from_utf8(bytes)
-                .map_err(|e| CadError::Lang(format!("non-UTF8 Sculta script: {e}")))?;
-            eval_sculta_scene(src, roots)
+                .map_err(|e| CadError::Lang(format!("non-UTF8 Alchemesh script: {e}")))?;
+            eval_alchemesh_scene(src, roots)
         }
         other => Err(CadError::InvalidOption(format!(
-            "unsupported input extension '.{other}' (supported: .sculta, .step, .stp, .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg)"
+            "unsupported input extension '.{other}' (supported: .alchemesh, .step, .stp, .glb, .gltf, .obj, .stl, .3mf, .ply, .off, .usda, .usdz, .dae, .amf, .x3d, .wrl, .fbx, .vox, .dxf, .svg)"
         ))),
     }
 }
 
-/// Load either a file path on disk or an inline Sculta-Pipe script string (for MCP tools).
+/// Load either a file path on disk or an inline Alchemesh-Pipe script string (for MCP tools).
 pub fn load_cad_path_or_inline(input: &str) -> Result<LoadedCadInput> {
     load_cad_path_or_inline_with_roots(input, &[])
 }
@@ -169,30 +169,30 @@ pub fn load_cad_path_or_inline_with_roots(
         let imported = import_step_bytes(trimmed.as_bytes())?;
         return Ok(LoadedCadInput::Scene(imported.scene));
     }
-    eval_sculta_scene(trimmed, roots)
+    eval_alchemesh_scene(trimmed, roots)
 }
 
-fn eval_sculta_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInput> {
+fn eval_alchemesh_scene(script: &str, roots: &[PathBuf]) -> Result<LoadedCadInput> {
     let mut scene = Scene::new();
     scene.strict_manifold = false;
     scene.set_fs_import_roots(roots.to_vec());
     eval_script(&mut scene, Dialect::Pipe, script).map_err(CadError::Lang)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
-            "Sculta-Pipe script produced no parts".into(),
+            "Alchemesh-Pipe script produced no parts".into(),
         ));
     }
     Ok(LoadedCadInput::Scene(scene))
 }
 
-/// Load any CAD/3D/2D file or `.sculta` script into a normalized [`sculta_core::convert::LoadedConversion`]
-/// (supporting `.step`/`.stp`, `.sculta`, and all core converter formats).
+/// Load any CAD/3D/2D file or `.alchemesh` script into a normalized [`alchemesh_core::convert::LoadedConversion`]
+/// (supporting `.step`/`.stp`, `.alchemesh`, and all core converter formats).
 pub fn load_cad_conversion(
     input: &Path,
     from_override: Option<&str>,
     dialect: Dialect,
-    opts: &sculta_core::ConvertOptions,
-) -> Result<sculta_core::convert::LoadedConversion> {
+    opts: &alchemesh_core::ConvertOptions,
+) -> Result<alchemesh_core::convert::LoadedConversion> {
     let ext = from_override
         .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
         .unwrap_or_else(|| {
@@ -206,10 +206,10 @@ pub fn load_cad_conversion(
         "step" | "stp" => {
             let bytes = read_step_file_bounded(input)?;
             let imported = import_step_bytes(&bytes)?;
-            sculta_core::convert::LoadedConversion::from_scene(imported.scene, "step", opts)
+            alchemesh_core::convert::LoadedConversion::from_scene(imported.scene, "step", opts)
                 .map_err(|e| CadError::InvalidGeometry(e.to_string()))
         }
-        "sculta" => {
+        "alchemesh" => {
             let src = std::fs::read_to_string(input)?;
             let mut scene = Scene::new();
             scene.strict_manifold = false;
@@ -217,32 +217,32 @@ pub fn load_cad_conversion(
                 scene.unit = u;
             }
             eval_script(&mut scene, dialect, &src).map_err(CadError::Lang)?;
-            sculta_core::convert::LoadedConversion::from_scene(scene, "sculta", opts)
+            alchemesh_core::convert::LoadedConversion::from_scene(scene, "alchemesh", opts)
                 .map_err(|e| CadError::InvalidGeometry(e.to_string()))
         }
         _ => {
             let fmt = match from_override {
                 Some(raw) => Some(
-                    sculta_core::Format::from_extension(raw)
+                    alchemesh_core::Format::from_extension(raw)
                         .map_err(|e| CadError::InvalidOption(e.to_string()))?,
                 ),
                 None => None,
             };
-            sculta_core::convert::load_scene_from_file(input, fmt, opts)
+            alchemesh_core::convert::load_scene_from_file(input, fmt, opts)
                 .map_err(|e| CadError::InvalidGeometry(e.to_string()))
         }
     }
 }
 
-/// Convert a CAD or 3D file (including `.step`/`.stp`, `.sculta`, and all core formats)
-/// to any supported output format using Sculta's universal converter pipeline.
+/// Convert a CAD or 3D file (including `.step`/`.stp`, `.alchemesh`, and all core formats)
+/// to any supported output format using Alchemesh's universal converter pipeline.
 pub fn convert_cad_file(
     input: &Path,
     output: &Path,
-    opts: &sculta_core::ConvertOptions,
-) -> Result<sculta_core::ConvertReport> {
+    opts: &alchemesh_core::ConvertOptions,
+) -> Result<alchemesh_core::ConvertReport> {
     let loaded = load_cad_conversion(input, None, Dialect::Pipe, opts)?;
-    sculta_core::convert::export_loaded_to_file(&loaded, output, None, opts)
+    alchemesh_core::convert::export_loaded_to_file(&loaded, output, None, opts)
         .map_err(|e| CadError::Export(e.to_string()))
 }
 

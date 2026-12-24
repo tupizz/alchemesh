@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { dialect: "pipe" | "compact"; level: number | null };
-const scene = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { dialect, level }) {
     const code = dialect === "compact"
       ? "new p ico 2" + (level === null ? "" : " " + level) + " z0 3"

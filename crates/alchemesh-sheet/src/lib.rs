@@ -1,10 +1,10 @@
-//! `sculta-sheet`: Opt-in pure-Rust sheet metal bend math, layered R12 DXF flat-pattern unfold,
-//! and analytic watertight 3D folding (`Plane` + `Cylinder` surfaces) for Sculta (#370).
+//! `alchemesh-sheet`: Opt-in pure-Rust sheet metal bend math, layered R12 DXF flat-pattern unfold,
+//! and analytic watertight 3D folding (`Plane` + `Cylinder` surfaces) for Alchemesh (#370).
 
-use sculta_core::analytic::{AnalyticSurface, SurfaceRef};
-use sculta_core::boolean::{boolean_op, BoolOp};
-use sculta_core::math::Vec3;
-use sculta_core::{PolyMesh, Unit};
+use alchemesh_core::analytic::{AnalyticSurface, SurfaceRef};
+use alchemesh_core::boolean::{boolean_op, BoolOp};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{PolyMesh, Unit};
 use serde::{Deserialize, Serialize};
 use smallvec::smallvec;
 use std::f64::consts::PI;
@@ -488,7 +488,7 @@ pub struct FoldedSheet {
 impl FoldedSheet {
     /// Export the folded solid to analytic ISO 10303-21 AP214 STEP bytes (in mm).
     pub fn to_step_bytes(&self) -> Result<Vec<u8>> {
-        sculta_core::export::write_step_bytes_with_unit(&self.mesh, Unit::Millimeter)
+        alchemesh_core::export::write_step_bytes_with_unit(&self.mesh, Unit::Millimeter)
             .map_err(SheetError::Geometry)
     }
 }
@@ -757,7 +757,7 @@ pub fn fold(part: &SheetPart) -> Result<FoldedSheet> {
         ));
     }
 
-    let mut solid = sculta_core::primitives::make_box(x_max - x_min, y_max - y_min, part.thickness, 1);
+    let mut solid = alchemesh_core::primitives::make_box(x_max - x_min, y_max - y_min, part.thickness, 1);
     solid.translate(Vec3::new(
         0.5 * (x_min + x_max),
         0.5 * (y_min + y_max),
@@ -798,7 +798,7 @@ pub fn fold(part: &SheetPart) -> Result<FoldedSheet> {
 
     // Subtract base-plate holes with analytic cylinders.
     for h in &part.holes {
-        let mut cyl = sculta_core::primitives::make_cylinder(
+        let mut cyl = alchemesh_core::primitives::make_cylinder(
             h.diameter * 0.5,
             part.thickness * 4.0,
             24,
@@ -811,7 +811,7 @@ pub fn fold(part: &SheetPart) -> Result<FoldedSheet> {
         op_id += 1;
     }
 
-    let inv = sculta_core::MeshInvariants::compute(&solid);
+    let inv = alchemesh_core::MeshInvariants::compute(&solid);
     let analytic_cylinders = solid
         .surfaces
         .iter()

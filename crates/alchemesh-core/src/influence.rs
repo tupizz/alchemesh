@@ -60,7 +60,7 @@ impl PolyMesh {
     ///
     /// # Examples
     /// ```
-    /// use sculta_core::{influence::Distance, math::Vec3, mesh::{Face, PolyMesh}};
+    /// use alchemesh_core::{influence::Distance, math::Vec3, mesh::{Face, PolyMesh}};
     /// let mut m = PolyMesh::new();
     /// m.verts = vec![
     ///     Vec3::new(0., 0., 0.),

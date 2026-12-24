@@ -1,10 +1,10 @@
-//! Per-session token ledger for Sculta MCP JSONL journals (`--log` / `SCULTA_MCP_LOG`)
+//! Per-session token ledger for Alchemesh MCP JSONL journals (`--log` / `ALCHEMESH_MCP_LOG`)
 //! and optional host coding-agent JSONL transcripts (`--transcript`).
 //!
 //! Splits session token spend into five buckets:
 //! 1. `skill_docs` — MCP tool schema, skill/doc files read, `inspect(topic=...)` specs,
 //!    host file-read/search tool output (`Read`/`Grep`/`Glob`), and `print_profiles` lookups.
-//! 2. `script_source` — Sculta-Pipe source submitted in successful `eval(code=...)` calls.
+//! 2. `script_source` — Alchemesh-Pipe source submitted in successful `eval(code=...)` calls.
 //! 3. `retries_after_errors` — Failed tool calls (args + script + error diagnostics) and
 //!    follow-up repair turns triggered by errors or `lint[WARN|...]` findings.
 //! 4. `diagnostics_renders` — MCP text diagnostics (`observe`, `inspect`, `lint`, `tx`,
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// Default estimated `o200k` tokens for `sculta-mcp`'s 4-tool `tools/list` schema.
+/// Default estimated `o200k` tokens for `alchemesh-mcp`'s 4-tool `tools/list` schema.
 pub const DEFAULT_MCP_SCHEMA_TOKENS: usize = 900;
 
 /// Default vision token estimate for a 512x512 inline PNG when dimensions are unavailable.
@@ -171,7 +171,7 @@ pub fn classify_error(tool: &str, text: &str) -> &'static str {
         return "limit_hit";
     }
     if lower.contains("invariant violation")
-        || lower.contains("sculta_boolean_approximate")
+        || lower.contains("alchemesh_boolean_approximate")
         || lower.contains("non-manifold")
         || lower.contains("watertight")
     {
@@ -352,7 +352,7 @@ fn ingest_host_transcript(
     Ok(())
 }
 
-/// Parse one or more `sculta-mcp` / `sculta-print --mcp` / `sculta-cad --mcp` JSONL transcripts
+/// Parse one or more `alchemesh-mcp` / `alchemesh-print --mcp` / `alchemesh-cad --mcp` JSONL transcripts
 /// and compute the 5-bucket token ledger.
 ///
 /// # Errors
@@ -423,7 +423,7 @@ pub fn analyze_jsonl(jsonl: &str, opts: &LedgerOptions) -> Result<LedgerReport, 
         let server = rec
             .get("server")
             .and_then(Value::as_str)
-            .unwrap_or("sculta-mcp");
+            .unwrap_or("alchemesh-mcp");
         servers_set.insert(server.to_string());
 
         let tool = rec.get("tool").and_then(Value::as_str).unwrap_or("unknown");
@@ -797,8 +797,8 @@ mod tests {
                 "rec": "r1", "tool": "inspect", "rev": 0, "ms": 0.1, "ok": true,
                 "stale_render": false, "stale_export": false, "images": 0,
                 "args": {"topic": "curves"},
-                "summary": "Sculta-Pipe // Curves",
-                "text": "Sculta-Pipe // Curves: bezier(), sweep()"
+                "summary": "Alchemesh-Pipe // Curves",
+                "text": "Alchemesh-Pipe // Curves: bezier(), sweep()"
             }),
             json!({
                 "rec": "r2", "tool": "eval", "rev": 0, "ms": 0.4, "ok": false,

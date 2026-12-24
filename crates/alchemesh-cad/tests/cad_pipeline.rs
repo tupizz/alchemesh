@@ -1,5 +1,5 @@
-//! End-to-end integration tests for `sculta-cad`:
-//! 1. Sculta -> analytic STEP AP214 -> `sculta-cad` STEP inspect & import roundtrip (units, assembly, colors, analytic tags)
+//! End-to-end integration tests for `alchemesh-cad`:
+//! 1. Alchemesh -> analytic STEP AP214 -> `alchemesh-cad` STEP inspect & import roundtrip (units, assembly, colors, analytic tags)
 //! 2. NURBS Coons & rational surface evaluation + tessellation
 //! 3. Subtractive CNC DFM audit (machinable flange vs deep narrow bore + sharp corners)
 //! 4. ISO 286 clearance/transition/interference fits + ISO metric fastener hardware table
@@ -7,15 +7,15 @@
 //! 6. Spatial grounding: point-at-the-part analytic surface probe + Named Spots rebuild survival
 //! 7. JSON-RPC 2.0 MCP server tool dispatch
 
-use sculta_cad::{
+use alchemesh_cad::{
     apply_param_overrides, audit_cnc_scene, compute_iso_fit, eval_with_params, extract_params,
     import_step_bytes, inspect_step_bytes, list_metric_fasteners, lookup_metric_fastener, mcp,
     probe_scene_surface, verify_anchors, AnchorStatus, CncCheckStatus, CncMachine, CncMaterial,
     CncOptions, FitClass, NamedAnchor, NurbsSurface, NurbsTessOptions, ProbedSurfaceKind,
 };
-use sculta_core::math::Vec3;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -234,7 +234,7 @@ flange = box(width, 30, thick) | cut(cyl(bore_r, thick * 2, segs=32))
     let res = eval_with_params(script, &good, true, true).expect("eval overrides");
     assert!(res.schema.params[0].drifted);
     let mesh = res.scene.get_part("flange").expect("flange part");
-    let inv = sculta_core::MeshInvariants::compute(mesh);
+    let inv = alchemesh_core::MeshInvariants::compute(mesh);
     let dx = inv.bbox_max[0] - inv.bbox_min[0];
     assert!((dx - 80.0).abs() < 1e-3, "expected width 80.0, got {dx}");
 }
@@ -333,12 +333,12 @@ fn mcp_jsonrpc_lists_tools_and_executes_cad_calls() {
 
 #[test]
 fn cli_binary_fit_and_hardware_json_succeed() {
-    let bin = env!("CARGO_BIN_EXE_sculta-cad");
+    let bin = env!("CARGO_BIN_EXE_alchemesh-cad");
 
     let fit_out = std::process::Command::new(bin)
         .args(["fit", "20", "H7", "g6", "--json"])
         .output()
-        .expect("run sculta-cad fit");
+        .expect("run alchemesh-cad fit");
     assert!(fit_out.status.success());
     let fit_json: serde_json::Value =
         serde_json::from_slice(&fit_out.stdout).expect("valid fit JSON");
@@ -347,7 +347,7 @@ fn cli_binary_fit_and_hardware_json_succeed() {
     let hw_out = std::process::Command::new(bin)
         .args(["hardware", "M4", "--json"])
         .output()
-        .expect("run sculta-cad hardware");
+        .expect("run alchemesh-cad hardware");
     assert!(hw_out.status.success());
     let hw_json: serde_json::Value =
         serde_json::from_slice(&hw_out.stdout).expect("valid hardware JSON");
@@ -415,7 +415,7 @@ fn step_import_reports_skipped_faces_and_open_solids() {
     std::fs::write(base.join("good.step"), &good).unwrap();
     std::fs::write(base.join("bad.step"), &bad).unwrap();
     let run = |step: &str, out: &str, extra: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_sculta-cad"))
+        std::process::Command::new(env!("CARGO_BIN_EXE_alchemesh-cad"))
             .arg("import-step")
             .arg(base.join(step))
             .arg("--out")
@@ -423,7 +423,7 @@ fn step_import_reports_skipped_faces_and_open_solids() {
             .arg("--json")
             .args(extra)
             .output()
-            .expect("run sculta-cad import-step")
+            .expect("run alchemesh-cad import-step")
     };
 
     let ok = run("good.step", "good.glb", &[]);
@@ -460,7 +460,7 @@ fn mcp_root_limits_reads_writes_and_load() {
     let tet = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
     std::fs::write(root.join("tet.obj"), tet).unwrap();
     std::fs::write(outside.join("tet.obj"), tet).unwrap();
-    std::fs::write(outside.join("part.sculta"), "p = box(10, 10, 10)\n").unwrap();
+    std::fs::write(outside.join("part.alchemesh"), "p = box(10, 10, 10)\n").unwrap();
     std::fs::write(
         outside.join("part.step"),
         "ISO-10303-21;\nEND-ISO-10303-21;\n",
@@ -491,7 +491,7 @@ fn mcp_root_limits_reads_writes_and_load() {
         ),
         call(
             "cad_params",
-            json!({ "input": p(&outside, "part.sculta"), "out": p(&root, "c.glb") }),
+            json!({ "input": p(&outside, "part.alchemesh"), "out": p(&root, "c.glb") }),
         ),
         call(
             "cad_import_step",
@@ -530,7 +530,7 @@ fn mcp_root_limits_reads_writes_and_load() {
     outside_files.sort();
     assert_eq!(
         outside_files,
-        ["part.sculta", "part.step", "tet.obj"],
+        ["part.alchemesh", "part.step", "tet.obj"],
         "nothing may be written outside the root"
     );
     assert!(
@@ -558,14 +558,14 @@ fn mcp_root_limits_reads_writes_and_load() {
             .as_str()
             .unwrap()
             .contains('\n'),
-        "sculta-cad MCP response must be compact single-line JSON"
+        "alchemesh-cad MCP response must be compact single-line JSON"
     );
     assert!(outside.join("h.glb").is_file());
 
     // A mistyped flag must fail instead of starting an unrestricted server.
-    let typo = std::process::Command::new(env!("CARGO_BIN_EXE_sculta-cad"))
+    let typo = std::process::Command::new(env!("CARGO_BIN_EXE_alchemesh-cad"))
         .args(["--mcp", "--roots", root.to_str().unwrap()])
-        .env_remove("SCULTA_MCP_ROOT")
+        .env_remove("ALCHEMESH_MCP_ROOT")
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
@@ -604,7 +604,7 @@ fn curved_step_roundtrips_preserve_topology_and_volume() {
         assert_eq!(after.genus, before.genus, "{shape}");
         let mesh = imported.scene.get_part("p").unwrap();
         assert!(
-            !sculta_core::boolean::has_self_intersections(mesh),
+            !alchemesh_core::boolean::has_self_intersections(mesh),
             "{shape}"
         );
         let drift = (after.volume / before.volume - 1.0).abs();
@@ -625,7 +625,7 @@ fn cad_convert_step_to_usda_3mf_and_2d_dxf_section() {
     let before = src.get_invariants("flange").unwrap();
     let step_bytes = src.export_scene_bytes("step").unwrap();
 
-    let dir = std::env::temp_dir().join(format!("sculta_cad_convert_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh_cad_convert_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let step_path = dir.join("flange.step");
@@ -634,31 +634,31 @@ fn cad_convert_step_to_usda_3mf_and_2d_dxf_section() {
     let dxf_path = dir.join("flange_sec.dxf");
     std::fs::write(&step_path, &step_bytes).unwrap();
 
-    let opts = sculta_core::convert::ConvertOptions::new();
+    let opts = alchemesh_core::convert::ConvertOptions::new();
     let rep_usda =
-        sculta_cad::convert_cad_file(&step_path, &usda_path, &opts).expect("step -> usda");
+        alchemesh_cad::convert_cad_file(&step_path, &usda_path, &opts).expect("step -> usda");
     assert!(rep_usda.watertight);
     let usda_bytes = std::fs::read(&usda_path).unwrap();
-    let usda_mesh = sculta_core::import::import_mesh_bytes(&usda_bytes, "usda").unwrap();
-    let usda_inv = sculta_core::invariants::MeshInvariants::compute(&usda_mesh);
+    let usda_mesh = alchemesh_core::import::import_mesh_bytes(&usda_bytes, "usda").unwrap();
+    let usda_inv = alchemesh_core::invariants::MeshInvariants::compute(&usda_mesh);
     assert!((usda_inv.volume / before.volume - 1.0).abs() < 0.02);
 
-    let rep_3mf = sculta_cad::convert_cad_file(&step_path, &mf_path, &opts).expect("step -> 3mf");
+    let rep_3mf = alchemesh_cad::convert_cad_file(&step_path, &mf_path, &opts).expect("step -> 3mf");
     assert!(rep_3mf.watertight);
     assert_eq!(rep_3mf.target_unit, "mm");
 
-    let mut sec_opts = sculta_core::convert::ConvertOptions::new();
+    let mut sec_opts = alchemesh_core::convert::ConvertOptions::new();
     sec_opts.section_z = Some(0.0);
     let rep_dxf =
-        sculta_cad::convert_cad_file(&step_path, &dxf_path, &sec_opts).expect("step -> 2d dxf");
+        alchemesh_cad::convert_cad_file(&step_path, &dxf_path, &sec_opts).expect("step -> 2d dxf");
     assert!(rep_dxf.watertight);
     let dxf = std::fs::read_to_string(&dxf_path).unwrap();
     assert!(dxf.contains("LWPOLYLINE"));
 
-    // Multi-output CLI invocation (`sculta-cad convert flange.step -o a.glb,b.usdz --json`)
+    // Multi-output CLI invocation (`alchemesh-cad convert flange.step -o a.glb,b.usdz --json`)
     let cli_glb = dir.join("cli.glb");
     let cli_usdz = dir.join("cli.usdz");
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_sculta-cad"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_alchemesh-cad"))
         .args([
             "convert",
             step_path.to_str().unwrap(),
@@ -667,10 +667,10 @@ fn cad_convert_step_to_usda_3mf_and_2d_dxf_section() {
             "--json",
         ])
         .output()
-        .expect("run sculta-cad convert");
+        .expect("run alchemesh-cad convert");
     assert!(
         out.status.success(),
-        "sculta-cad convert failed: {}",
+        "alchemesh-cad convert failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
     let payload: serde_json::Value =
@@ -684,9 +684,9 @@ fn cad_convert_step_to_usda_3mf_and_2d_dxf_section() {
 
 #[test]
 fn issue_682_step_import_rejects_hostile_bspline_knot_counts() {
-    use sculta_cad::nurbs::{NurbsSurface, MAX_NURBS_DEGREE};
-    use sculta_cad::step_import::import_step_bytes;
-    use sculta_core::math::Vec3;
+    use alchemesh_cad::nurbs::{NurbsSurface, MAX_NURBS_DEGREE};
+    use alchemesh_cad::step_import::import_step_bytes;
+    use alchemesh_core::math::Vec3;
 
     // 1. Direct NurbsSurface::from_step_knots rejects giant multiplicities, overflow, and excessive degree
     //    before allocating.
@@ -763,7 +763,7 @@ END-ISO-10303-21;
     assert!(import_step_bytes(hostile_step.as_bytes()).is_err());
 
     // 3. Valid box STEP with one hostile B-spline face skips that face cleanly without OOM.
-    let mut box_scene = sculta_core::Scene::new();
+    let mut box_scene = alchemesh_core::Scene::new();
     box_scene.add_box("b", 10.0, 10.0, 10.0, Vec3::ZERO).unwrap();
     let good = String::from_utf8(box_scene.export_scene_bytes("step").unwrap()).unwrap();
     let at = good.find("=PLANE(").expect("exported box STEP has a PLANE entity");

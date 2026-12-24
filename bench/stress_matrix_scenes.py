@@ -10,9 +10,9 @@ Tests 20 diverse models spanning:
     all 7 render views, and multi-format exports (.glb, .stl, .svg, .png, .3mf, .step)
 
 Independently verifies every case on:
-  1. Native `sculta-mcp` (new `feat/sagent-mcp-ergonomics`)
-  2. WASM `bin/sculta-mcp.mjs` (`wasm/sculta.wasm`) parity
-  3. Before (`main` release `sculta-mcp`) for turns, tokens, and latency delta
+  1. Native `alchemesh-mcp` (new `feat/sagent-mcp-ergonomics`)
+  2. WASM `bin/alchemesh-mcp.mjs` (`wasm/alchemesh.wasm`) parity
+  3. Before (`main` release `alchemesh-mcp`) for turns, tokens, and latency delta
   4. Independent `trimesh` watertightness, volume parity, and multi-layer Z-slicing
 """
 from __future__ import annotations
@@ -35,9 +35,9 @@ ENC = tiktoken.get_encoding("o200k_base")
 WT_ROOT = Path(__file__).resolve().parent.parent
 MAIN_ROOT = WT_ROOT.parent.parent if WT_ROOT.parent.name == ".worktrees" else WT_ROOT
 
-NATIVE_AFTER = WT_ROOT / "target/release/sculta-mcp"
-WASM_AFTER = ["node", str(WT_ROOT / "bin/sculta-mcp.mjs")]
-NATIVE_BEFORE = MAIN_ROOT / "target/release/sculta-mcp"
+NATIVE_AFTER = WT_ROOT / "target/release/alchemesh-mcp"
+WASM_AFTER = ["node", str(WT_ROOT / "bin/alchemesh-mcp.mjs")]
+NATIVE_BEFORE = MAIN_ROOT / "target/release/alchemesh-mcp"
 
 UNIT_TO_M = {
     "m": 1.0,
@@ -392,7 +392,7 @@ def run_mcp(cmd: List[str], calls: List[Tuple[str, Dict[str, Any]]], log_path: O
     return resps, dt_ms
 
 
-def _glb_is_sculta_yup(path: Path) -> bool:
+def _glb_is_alchemesh_yup(path: Path) -> bool:
     if path.suffix.lower() != ".glb":
         return False
     try:
@@ -421,7 +421,7 @@ def verify_with_trimesh(mesh_path: Path, is_scene: bool) -> Dict[str, Any]:
             [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
             dtype=np.float64,
         )
-        if _glb_is_sculta_yup(mesh_path)
+        if _glb_is_alchemesh_yup(mesh_path)
         else None
     )
     all_wt = True
@@ -496,7 +496,7 @@ def main() -> None:
                 for r in res_after:
                     assert not r["result"].get("isError", False), f"native after error: {r}"
 
-                # 2. AFTER (WASM): exact same workflow on bin/sculta-mcp.mjs!
+                # 2. AFTER (WASM): exact same workflow on bin/alchemesh-mcp.mjs!
                 wasm_paths = [str(td / f"wasm.{ext}") for ext in tc.extra_formats]
                 wasm_calls = list(after_calls)
                 wasm_calls[0] = ("eval", {**after_calls[0][1], "out": wasm_paths})

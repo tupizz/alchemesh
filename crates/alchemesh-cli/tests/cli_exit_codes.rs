@@ -1,9 +1,9 @@
-use sculta_core::{LintOptions, LintProfile};
+use alchemesh_core::{LintOptions, LintProfile};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-fn run_sculta(args: &[&str], stdin_data: &str) -> (i32, String, String) {
-    run_command(&mut Command::new(env!("CARGO_BIN_EXE_sculta")), args, stdin_data)
+fn run_alchemesh(args: &[&str], stdin_data: &str) -> (i32, String, String) {
+    run_command(&mut Command::new(env!("CARGO_BIN_EXE_alchemesh")), args, stdin_data)
 }
 
 fn run_command(cmd: &mut Command, args: &[&str], stdin_data: &str) -> (i32, String, String) {
@@ -13,16 +13,16 @@ fn run_command(cmd: &mut Command, args: &[&str], stdin_data: &str) -> (i32, Stri
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta binary");
+        .expect("spawn alchemesh binary");
     if let Some(mut stdin) = child.stdin.take() {
         match stdin.write_all(stdin_data.as_bytes()) {
             Ok(()) => {}
             // Commands that reject bad flags or paths exit before reading stdin.
             Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
-            Err(e) => panic!("write stdin to sculta: {e}"),
+            Err(e) => panic!("write stdin to alchemesh: {e}"),
         }
     }
-    let out = child.wait_with_output().expect("wait for sculta process");
+    let out = child.wait_with_output().expect("wait for alchemesh process");
     let code = out.status.code().unwrap_or(-1);
     (
         code,
@@ -36,9 +36,9 @@ fn run_command(cmd: &mut Command, args: &[&str], stdin_data: &str) -> (i32, Stri
 fn blender_python_exception_fails_json_export() {
     let blender = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/blender-python-error.sh");
-    let dest = std::env::temp_dir().join(format!("sculta_failed_{}.blend", std::process::id()));
+    let dest = std::env::temp_dir().join(format!("alchemesh_failed_{}.blend", std::process::id()));
     let (code, stdout, _) = run_command(
-        Command::new(env!("CARGO_BIN_EXE_sculta")).env("BLENDER_BIN", blender),
+        Command::new(env!("CARGO_BIN_EXE_alchemesh")).env("BLENDER_BIN", blender),
         &["eval", "--json", "--out", dest.to_str().unwrap(), "-"],
         "p = box(1,1,1)\n",
     );
@@ -52,39 +52,39 @@ fn blender_python_exception_fails_json_export() {
 #[test]
 fn issue_84_strict_invariant_failure_exits_with_code_3() {
     // 1. Self-intersecting revolve (bow-tie profile) in --strict mode exits 3
-    let (code, _, stderr) = run_sculta(&["eval", "--strict", "-"], "a = revolve([(0.2, 0), (1, 0), (0.2, 1), (1, 1)])\n");
+    let (code, _, stderr) = run_alchemesh(&["eval", "--strict", "-"], "a = revolve([(0.2, 0), (1, 0), (0.2, 1), (1, 1)])\n");
     assert_eq!(code, 3, "expected exit code 3 for strict self-intersection, stderr={stderr}");
     assert!(stderr.contains("invariant violation"), "stderr={stderr}");
 
     // 2. Overlapping multi-shell array in --strict mode exits 3
-    let (code2, _, stderr2) = run_sculta(
+    let (code2, _, stderr2) = run_alchemesh(
         &["eval", "--strict", "-"],
         "a = box(1, 1, 1) | array(2, step=(0.5, 0, 0), union=false)\n",
     );
     assert_eq!(code2, 3, "expected exit code 3 for overlapping shells, stderr={stderr2}");
 
     // 3. JSON mode still exits 3 on strict invariant failure
-    let (code3, stdout3, _) = run_sculta(&["eval", "--strict", "--json", "-"], "a = revolve([(0.2, 0), (1, 0), (0.2, 1), (1, 1)])\n");
+    let (code3, stdout3, _) = run_alchemesh(&["eval", "--strict", "--json", "-"], "a = revolve([(0.2, 0), (1, 0), (0.2, 1), (1, 1)])\n");
     assert_eq!(code3, 3, "expected exit code 3 in --json mode, stdout={stdout3}");
     assert!(stdout3.contains("\"ok\":false"), "stdout={stdout3}");
 
     // 4. Syntax/script error still exits 1
-    let (code_syn, _, _) = run_sculta(&["eval", "--strict", "-"], "a = box(1,\n");
+    let (code_syn, _, _) = run_alchemesh(&["eval", "--strict", "-"], "a = box(1,\n");
     assert_eq!(code_syn, 1, "syntax error must still exit 1");
 
     // 5. Unknown flag still exits 2
-    let (code_flag, _, _) = run_sculta(&["eval", "--bogus-flag"], "a = box(1,1,1)\n");
+    let (code_flag, _, _) = run_alchemesh(&["eval", "--bogus-flag"], "a = box(1,1,1)\n");
     assert_eq!(code_flag, 2, "unknown flag must still exit 2");
 
     // 6. Valid solid exits 0
-    let (code_ok, stdout_ok, _) = run_sculta(&["eval", "--strict", "-"], "a = box(1,1,1)\n");
+    let (code_ok, stdout_ok, _) = run_alchemesh(&["eval", "--strict", "-"], "a = box(1,1,1)\n");
     assert_eq!(code_ok, 0);
     assert!(stdout_ok.contains("WT=ok"));
 }
 
 #[test]
 fn output_write_errors_preserve_earlier_files_and_use_the_requested_format() {
-    let dir = std::env::temp_dir().join(format!("sculta_output_errors_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh_output_errors_{}", std::process::id()));
     std::fs::create_dir(&dir).expect("create test directory");
     let glb = dir.join("part.glb");
     let png = dir.join("preview.png");
@@ -113,7 +113,7 @@ fn output_write_errors_preserve_earlier_files_and_use_the_requested_format() {
                 args.extend(["--render", png.to_str().expect("PNG path")]);
             }
             args.extend([flag, dest.to_str().expect("output path"), "-"]);
-            let (code, stdout, stderr) = run_sculta(&args, src);
+            let (code, stdout, stderr) = run_alchemesh(&args, src);
             assert_eq!(code, 1);
             if json {
                 let value: serde_json::Value = serde_json::from_str(&stdout).expect("one JSON object");
@@ -139,18 +139,18 @@ fn output_write_errors_preserve_earlier_files_and_use_the_requested_format() {
 
 #[test]
 fn issue_145_closed_stdout_pipe_exits_cleanly_without_panic() {
-    let bin = env!("CARGO_BIN_EXE_sculta");
+    let bin = env!("CARGO_BIN_EXE_alchemesh");
 
-    // 1. `sculta spec` with stdout closed before reading must not panic with BrokenPipe.
+    // 1. `alchemesh spec` with stdout closed before reading must not panic with BrokenPipe.
     let mut child = Command::new(bin)
         .args(["spec", "--gbnf"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta spec");
+        .expect("spawn alchemesh spec");
     drop(child.stdout.take());
-    let out = child.wait_with_output().expect("wait for sculta spec");
+    let out = child.wait_with_output().expect("wait for alchemesh spec");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         !stderr.contains("panicked") && !stderr.contains("Broken pipe"),
@@ -169,7 +169,7 @@ fn issue_145_closed_stdout_pipe_exits_cleanly_without_panic() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta eval --json");
+        .expect("spawn alchemesh eval --json");
     drop(child2.stdout.take());
     child2
         .stdin
@@ -178,7 +178,7 @@ fn issue_145_closed_stdout_pipe_exits_cleanly_without_panic() {
         .write_all(script.as_bytes())
         .expect("write script");
     drop(child2.stdin.take());
-    let out2 = child2.wait_with_output().expect("wait for sculta eval --json");
+    let out2 = child2.wait_with_output().expect("wait for alchemesh eval --json");
     let stderr2 = String::from_utf8_lossy(&out2.stderr);
     assert!(
         !stderr2.contains("panicked") && !stderr2.contains("Broken pipe"),
@@ -189,9 +189,9 @@ fn issue_145_closed_stdout_pipe_exits_cleanly_without_panic() {
 
 #[test]
 fn missing_script_serializes_error_in_json_mode() {
-    let bin = env!("CARGO_BIN_EXE_sculta");
+    let bin = env!("CARGO_BIN_EXE_alchemesh");
     let missing = std::env::temp_dir().join(format!(
-        "sculta_missing_script_{}.sculta",
+        "alchemesh_missing_script_{}.alchemesh",
         std::process::id()
     ));
     let missing_str = missing.to_str().expect("missing script path");
@@ -201,7 +201,7 @@ fn missing_script_serializes_error_in_json_mode() {
             .args([subcmd, "--json", missing_str])
             .stdin(Stdio::null())
             .output()
-            .expect("run sculta with missing script in --json mode");
+            .expect("run alchemesh with missing script in --json mode");
         assert_eq!(out.status.code(), Some(1));
         assert!(out.stderr.is_empty(), "stderr={}", String::from_utf8_lossy(&out.stderr));
         let val: serde_json::Value =
@@ -220,7 +220,7 @@ fn missing_script_serializes_error_in_json_mode() {
         .args(["eval", missing_str])
         .stdin(Stdio::null())
         .output()
-        .expect("run sculta with missing script in text mode");
+        .expect("run alchemesh with missing script in text mode");
     assert_eq!(out_text.status.code(), Some(1));
     assert!(out_text.stdout.is_empty());
     let stderr = String::from_utf8_lossy(&out_text.stderr);
@@ -229,7 +229,7 @@ fn missing_script_serializes_error_in_json_mode() {
 
 #[test]
 fn help_gives_the_contact_tolerance_default_each_lint_profile_uses() {
-    let (code, help, _) = run_sculta(&["--help"], "");
+    let (code, help, _) = run_alchemesh(&["--help"], "");
     assert_eq!(code, 0);
     let start = help.find("--contact-tolerance L ").unwrap_or_else(|| panic!("no --contact-tolerance in help: {help}"));
     let end = help[start..].find("--report-disjoint").map_or(help.len(), |n| start + n);
@@ -244,7 +244,7 @@ fn help_gives_the_contact_tolerance_default_each_lint_profile_uses() {
 
 #[test]
 fn render_and_draw_paths_with_the_wrong_extension_are_rejected() {
-    let dir = std::env::temp_dir().join(format!("sculta_render_draw_ext_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh_render_draw_ext_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = |name: &str| dir.join(name).to_string_lossy().into_owned();
     // --render always writes PNG and --draw always writes SVG, so any other name is a usage error.
@@ -258,14 +258,14 @@ fn render_and_draw_paths_with_the_wrong_extension_are_rejected() {
     ];
     for (args, msg, file) in cases {
         let args: Vec<&str> = args.iter().map(String::as_str).chain(["-"]).collect();
-        let (code, _, stderr) = run_sculta(&args, "a = box(1, 1, 1)\n");
+        let (code, _, stderr) = run_alchemesh(&args, "a = box(1, 1, 1)\n");
         assert_eq!(code, 2, "{args:?}: stderr={stderr}");
         assert!(stderr.contains(msg), "{args:?}: stderr={stderr}");
         assert!(!dir.join(file).exists(), "{args:?} still wrote {file}");
     }
 
     // The matching extension is accepted in any case.
-    let (code, _, stderr) = run_sculta(
+    let (code, _, stderr) = run_alchemesh(
         &["eval", "--render", &p("ok.PNG"), "--draw", &p("ok.Svg"), "-"],
         "a = box(1, 1, 1)\n",
     );
@@ -282,23 +282,23 @@ fn preview_options_and_dash_prefixed_scripts() {
         ["eval", "--view", "-o"],
         ["eval", "--size", "4294967296"],
     ] {
-        let (code, _, stderr) = run_sculta(&args, "");
+        let (code, _, stderr) = run_alchemesh(&args, "");
         assert_eq!(code, 2, "{args:?} {stderr}");
         assert!(stderr.contains(args[1]), "{stderr}");
     }
 
-    let dir = std::env::temp_dir().join(format!("sculta-cli-options-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh-cli-options-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
-    std::fs::write(dir.join("-part.sculta"), "a=box(1,2,3)\nb=box(1,1,1)|move(3,0,0)").unwrap();
+    std::fs::write(dir.join("-part.alchemesh"), "a=box(1,2,3)\nb=box(1,1,1)|move(3,0,0)").unwrap();
     for scene in [false, true] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh"));
         cmd.current_dir(&dir).arg("eval");
         if scene {
             cmd.arg("--scene");
         }
         let r = cmd.args([
             "--size", "192", "--view", "top", "--out", "direct.PNG", "--render", "reference.png",
-            "--", "-part.sculta",
+            "--", "-part.alchemesh",
         ]).output().unwrap();
         assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
         let direct = std::fs::read(dir.join("direct.PNG")).unwrap();
@@ -310,23 +310,23 @@ fn preview_options_and_dash_prefixed_scripts() {
 
 #[test]
 fn issue_757_doctor_reports_env_and_validates_mcp_root() {
-    let dir = std::env::temp_dir().join(format!("sculta-doctor-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh-doctor-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
 
-    // 1. Text + JSON mode with valid SCULTA_MCP_ROOT.
-    let text_out = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    // 1. Text + JSON mode with valid ALCHEMESH_MCP_ROOT.
+    let text_out = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .arg("doctor")
-        .env("SCULTA_MCP_ROOT", &dir)
+        .env("ALCHEMESH_MCP_ROOT", &dir)
         .output()
         .unwrap();
     assert!(text_out.status.success(), "{}", String::from_utf8_lossy(&text_out.stderr));
     let stdout = String::from_utf8_lossy(&text_out.stdout);
-    assert!(stdout.contains("sculta doctor") && stdout.contains("mcp_root: ok"), "{stdout}");
+    assert!(stdout.contains("alchemesh doctor") && stdout.contains("mcp_root: ok"), "{stdout}");
 
-    let json_out = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let json_out = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["doctor", "--json"])
-        .env("SCULTA_MCP_ROOT", &dir)
+        .env("ALCHEMESH_MCP_ROOT", &dir)
         .output()
         .unwrap();
     assert!(json_out.status.success(), "{}", String::from_utf8_lossy(&json_out.stderr));
@@ -336,10 +336,10 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
     assert!(parsed["cli"]["version"].as_str().is_some());
 
     // 2. Missing optional tools (empty PATH) still succeeds.
-    let empty_path = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let empty_path = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["doctor", "--json"])
         .env("PATH", "")
-        .env_remove("SCULTA_MCP_ROOT")
+        .env_remove("ALCHEMESH_MCP_ROOT")
         .output()
         .unwrap();
     assert!(empty_path.status.success());
@@ -347,11 +347,11 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
     assert_eq!(ep["ok"], true);
     assert_eq!(ep["node"]["present"], false);
 
-    // 3. Nonexistent SCULTA_MCP_ROOT fails with exit 1.
+    // 3. Nonexistent ALCHEMESH_MCP_ROOT fails with exit 1.
     let missing_dir = dir.join("does-not-exist");
-    let bad_root = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let bad_root = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["doctor", "--json"])
-        .env("SCULTA_MCP_ROOT", &missing_dir)
+        .env("ALCHEMESH_MCP_ROOT", &missing_dir)
         .output()
         .unwrap();
     assert_eq!(bad_root.status.code(), Some(1));
@@ -360,7 +360,7 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
     assert_eq!(br["mcp_root"]["status"], "error");
 
     // 4. Unknown flag exits 2.
-    let (code, _, stderr) = run_sculta(&["doctor", "--bogus"], "");
+    let (code, _, stderr) = run_alchemesh(&["doctor", "--bogus"], "");
     assert_eq!(code, 2, "{stderr}");
 
     let _ = std::fs::remove_dir_all(&dir);

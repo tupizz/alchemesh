@@ -19,21 +19,21 @@ static MAX_IMPORT_BYTES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
 static MAX_IMPORT_FACES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
 
 /// Active byte budget for untrusted/local mesh imports (defaults to 32 MiB; override via
-/// [`set_import_limits`] or `SCULTA_MAX_IMPORT_BYTES` in CLI/MCP).
+/// [`set_import_limits`] or `ALCHEMESH_MAX_IMPORT_BYTES` in CLI/MCP).
 pub fn max_import_bytes() -> usize {
     let v = MAX_IMPORT_BYTES_OVERRIDE.load(Ordering::Relaxed);
     if v == 0 { DEFAULT_MAX_IMPORT_BYTES } else { v }
 }
 
 /// Active face budget for mesh imports and default per-part scene cap (defaults to 200,000;
-/// override via [`set_import_limits`] or `SCULTA_MAX_FACES` in CLI/MCP).
+/// override via [`set_import_limits`] or `ALCHEMESH_MAX_FACES` in CLI/MCP).
 pub fn max_import_faces() -> usize {
     let v = MAX_IMPORT_FACES_OVERRIDE.load(Ordering::Relaxed);
     if v == 0 { DEFAULT_MAX_IMPORT_FACES } else { v }
 }
 
 /// Override process-wide import byte and/or face budgets (intended for local CLI / MCP startup
-/// flags such as `--max-faces` / `--max-import-bytes`; `sculta-server` keeps defaults).
+/// flags such as `--max-faces` / `--max-import-bytes`; `alchemesh-server` keeps defaults).
 pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
     if let Some(b) = max_bytes {
         MAX_IMPORT_BYTES_OVERRIDE.store(b, Ordering::Relaxed);
@@ -43,16 +43,16 @@ pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
     }
 }
 
-/// Apply `SCULTA_MAX_IMPORT_BYTES` and `SCULTA_MAX_FACES` environment overrides if present.
+/// Apply `ALCHEMESH_MAX_IMPORT_BYTES` and `ALCHEMESH_MAX_FACES` environment overrides if present.
 pub fn apply_env_import_limits() {
-    if let Ok(raw) = std::env::var("SCULTA_MAX_IMPORT_BYTES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_IMPORT_BYTES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
             }
         }
     }
-    if let Ok(raw) = std::env::var("SCULTA_MAX_FACES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_FACES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
@@ -726,7 +726,7 @@ fn parse_glb_vec3(v: Option<&Value>) -> Option<Vec3> {
     }
 }
 
-fn parse_glb_sculta_surfaces(
+fn parse_glb_alchemesh_surfaces(
     mobj: &Value,
     world_m: &[[f64; 4]; 4],
     convert_yup: bool,
@@ -1131,7 +1131,7 @@ fn gpu_instance_matrices(
 }
 
 /// Import a glTF 2.0 binary `.glb` mesh from bytes (positions, triangle indices, node transforms, PBR materials).
-/// By default (`yup_override = None`), converts glTF 2.0 Y-up coordinates into Sculta's Z-up convention
+/// By default (`yup_override = None`), converts glTF 2.0 Y-up coordinates into Alchemesh's Z-up convention
 /// `(x, y, z) -> (x, -z, y)`, while auto-detecting legacy `sculta-core 0.2`/`0.4` Z-up exports.
 pub fn read_glb_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_glb_bytes_with_opts(bytes, None)
@@ -1232,7 +1232,7 @@ fn texture_transform(info: Option<&Value>) -> UvTransform {
 
 /// Optional per-vertex `TEXCOORD_0` (glTF 2.0 "Vertex Attributes": VEC2 as float32, unorm8 or unorm16),
 /// moved by `xf` (the `KHR_texture_transform` the material's images sample it through) and
-/// flipped to Sculta's V-up convention so the GLB writer's `1 - v` gives back the transformed values.
+/// flipped to Alchemesh's V-up convention so the GLB writer's `1 - v` gives back the transformed values.
 /// A layout this reader does not handle (another type, a count that is not POSITION's, no bufferView) drops the UVs.
 fn read_texcoord0(
     prim: &Value,
@@ -1718,7 +1718,7 @@ fn read_gltf_document(
         }
     }
 
-    // Determine whether to convert glTF Y-up -> Sculta Z-up: (x, y, z) -> (x, -z, y).
+    // Determine whether to convert glTF Y-up -> Alchemesh Z-up: (x, y, z) -> (x, -z, y).
     // Standard glTF 2.0 is strictly Y-up; legacy sculta-core 0.2/0.4 GLBs without `asset.extras.sculta_yup`
     // were emitted Z-up and are preserved transparently for backwards compatibility.
     let convert_yup = if let Some(explicit) = yup_override {
@@ -1933,7 +1933,7 @@ fn read_gltf_document(
             continue;
         };
         let flip_winding = mat4_det3(&world_m) < 0.0;
-        let parsed_surfs = parse_glb_sculta_surfaces(mobj, &world_m, convert_yup);
+        let parsed_surfs = parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup);
         let mut surf_id_map: Vec<Option<u32>> = vec![None; parsed_surfs.len()];
         for prim in prims {
             // TRIANGLES (default) or TRIANGLE_STRIP.
@@ -2017,7 +2017,7 @@ fn read_gltf_document(
             let max_verts = max_faces.saturating_mul(3);
             if pos_count > max_verts {
                 return Err(format!(
-                    "GLB POSITION vertex count ({pos_count}) exceeds vertex budget ({max_verts}, derived from max face budget {max_faces}; raise with --max-faces or SCULTA_MAX_FACES)"
+                    "GLB POSITION vertex count ({pos_count}) exceeds vertex budget ({max_verts}, derived from max face budget {max_faces}; raise with --max-faces or ALCHEMESH_MAX_FACES)"
                 ));
             }
 
@@ -2025,7 +2025,7 @@ fn read_gltf_document(
                 vertex_count += pos_count;
                 if vertex_count > max_verts {
                     return Err(format!(
-                        "GLB scene exceeds total position budget ({max_verts} vertices from max face budget {max_faces}; raise with --max-faces or SCULTA_MAX_FACES)"
+                        "GLB scene exceeds total position budget ({max_verts} vertices from max face budget {max_faces}; raise with --max-faces or ALCHEMESH_MAX_FACES)"
                     ));
                 }
             }
@@ -2821,7 +2821,7 @@ pub(crate) fn step_import_hint(ext: &str) -> Option<String> {
     let ext = ext.to_ascii_lowercase();
     matches!(ext.as_str(), "step" | "stp").then(|| {
         format!(
-            "Convert STEP with the optional CLI `sculta-cad import-step part.{ext} --out part.glb`"
+            "Convert STEP with the optional CLI `alchemesh-cad import-step part.{ext} --out part.glb`"
         )
     })
 }

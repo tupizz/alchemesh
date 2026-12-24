@@ -1,5 +1,5 @@
-use sculta_core::{Scene, Unit};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::{Scene, Unit};
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn undo_then_edit_restores_the_entire_pre_eval_history() {

@@ -1,10 +1,10 @@
 //! Queryable analytic trimmed solid (planes + cylinders) retained across CSG cuts and STEP export (#887).
 
 use crate::{CadError, Result};
-use sculta_core::analytic::AnalyticSurface;
-use sculta_core::boolean::{boolean_op, BoolOp};
-use sculta_core::math::Vec3;
-use sculta_core::{PolyMesh, Unit};
+use alchemesh_core::analytic::AnalyticSurface;
+use alchemesh_core::boolean::{boolean_op, BoolOp};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{PolyMesh, Unit};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
@@ -233,7 +233,7 @@ impl AnalyticSolid {
                 }
             } else if cyl_records.is_empty() {
                 // Pure planar polyhedron: polyhedral volume is already exact!
-                Some(sculta_core::MeshInvariants::compute(&mesh).volume)
+                Some(alchemesh_core::MeshInvariants::compute(&mesh).volume)
             } else {
                 // Box/prism with cylindrical bores: compute exact stock volume from bounding box
                 // (when outer planes are axis-aligned) minus exact bore cylinder volumes.
@@ -282,8 +282,8 @@ impl AnalyticSolid {
                 "cylinder radius and height must be finite and > 0".into(),
             ));
         }
-        let segs = segs.max(sculta_core::analytic::MIN_ANALYTIC_CURVED_SEGS);
-        let mesh = sculta_core::primitives::make_cylinder(radius, height, segs, 1);
+        let segs = segs.max(alchemesh_core::analytic::MIN_ANALYTIC_CURVED_SEGS);
+        let mesh = alchemesh_core::primitives::make_cylinder(radius, height, segs, 1);
         Self::from_mesh(mesh)
     }
 
@@ -294,7 +294,7 @@ impl AnalyticSolid {
                 "box dimensions must be > 0".into(),
             ));
         }
-        let mesh = sculta_core::primitives::make_box(sx, sy, sz, 1);
+        let mesh = alchemesh_core::primitives::make_box(sx, sy, sz, 1);
         Self::from_mesh(mesh)
     }
 
@@ -318,14 +318,14 @@ impl AnalyticSolid {
                 "cut_cylinder axis cannot be zero".into(),
             ));
         }
-        let segs = segs.max(sculta_core::analytic::MIN_ANALYTIC_CURVED_SEGS);
-        let mut tool = sculta_core::primitives::make_cylinder(radius, depth, segs, 2);
+        let segs = segs.max(alchemesh_core::analytic::MIN_ANALYTIC_CURVED_SEGS);
+        let mut tool = alchemesh_core::primitives::make_cylinder(radius, depth, segs, 2);
         // Orient tool from +Z to `ax` if needed.
         if (ax - Vec3::Z).len() > 1e-9 {
             if (ax + Vec3::Z).len() < 1e-9 {
                 tool.rotate_deg(180.0, 0.0, 0.0);
             } else {
-                let x = sculta_core::analytic::ortho_ref_dir(ax, Some(Vec3::X));
+                let x = alchemesh_core::analytic::ortho_ref_dir(ax, Some(Vec3::X));
                 let y = ax.cross(x).normalized();
                 for v in &mut tool.verts {
                     *v = x * v.x + y * v.y + ax * v.z;
@@ -391,7 +391,7 @@ impl AnalyticSolid {
     /// Audit topological closure, analytic surface retention, and exact vs tessellated volume.
     #[must_use]
     pub fn audit_consistency(&self) -> AnalyticAudit {
-        let inv = sculta_core::MeshInvariants::compute(&self.mesh);
+        let inv = alchemesh_core::MeshInvariants::compute(&self.mesh);
         let volume_delta_pct = self.exact_volume.map(|ev| {
             if ev > 1e-12 {
                 ((inv.volume - ev).abs() / ev) * 100.0
@@ -431,7 +431,7 @@ impl AnalyticSolid {
                 audit.faceted_face_count
             )));
         }
-        let bytes = sculta_core::export::write_step_bytes_with_unit(&self.mesh, unit)
+        let bytes = alchemesh_core::export::write_step_bytes_with_unit(&self.mesh, unit)
             .map_err(CadError::Export)?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|e| CadError::Export(format!("STEP output not UTF-8: {e}")))?;

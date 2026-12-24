@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { cluster: number; pairs: number };
-const scene = host<ScultaSession, Action, boolean>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, boolean>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { cluster, pairs }) {
     // The cluster contributes n choose 2 candidates. Each distant pair adds just one.
     const code = ["_p = box(1,1,1)", `inst(_p,at=[(0,0.001*i,0) for i in range(${cluster})])`];

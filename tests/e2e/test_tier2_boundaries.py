@@ -49,7 +49,7 @@ def _assert_no_empty_str_items(val: object, context: str) -> None:
 
 def _run_validate_kb_on_mutated_copy(mutator) -> None:
     src_research = h.require_research_file("scripts/validate_kb.py").parents[1]
-    with h.temp_dir(prefix="sculta_kb_neg_") as td:
+    with h.temp_dir(prefix="alchemesh_kb_neg_") as td:
         dst_research = pathlib.Path(td) / "research"
         shutil.copytree(src_research, dst_research)
         mutator(dst_research)
@@ -105,7 +105,7 @@ def _canonical_bench_json(doc: dict) -> dict:
     out = json.loads(json.dumps(doc))
     out.pop("total_benchmark_duration_s", None)
     mcp = out.get("mcp", {})
-    for srv_key in ("core_sculta_mcp", "opt_in_sculta_print_mcp"):
+    for srv_key in ("core_alchemesh_mcp", "opt_in_alchemesh_print_mcp"):
         srv = mcp.get(srv_key, {})
         for k in ("initialize_ms", "tools_list_ms", "handshake_total_ms"):
             srv.pop(k, None)
@@ -292,7 +292,7 @@ def t2_04_3() -> None:
         assert urls and all(h.is_valid_http_url(u) for u in urls)
 
 
-@h.test_case(id="T2-04-4", tier=2, feature_id="#4", title="Host/fleet lessons for sculta-print populated", requires=("research",))
+@h.test_case(id="T2-04-4", tier=2, feature_id="#4", title="Host/fleet lessons for alchemesh-print populated", requires=("research",))
 def t2_04_4() -> None:
     hosts = _by_category_or_text(_load_software(), ("octoprint", "moonraker", "prusalink", "spoolman"))
     assert len(hosts) >= 4
@@ -437,7 +437,7 @@ def t2_07_2() -> None:
     assert any(k in text for k in ("python", "cli", "toml", "build123d", "cad"))
 
 
-@h.test_case(id="T2-07-3", tier=2, feature_id="#7", title="nurb inspection covers gap/lesson comparison with sculta-print", requires=("research",))
+@h.test_case(id="T2-07-3", tier=2, feature_id="#7", title="nurb inspection covers gap/lesson comparison with alchemesh-print", requires=("research",))
 def t2_07_3() -> None:
     text = h.require_research_file("reports/nurb_inspection.md").read_text(encoding="utf-8").lower()
     assert "sculta-print" in text
@@ -833,10 +833,10 @@ def t2_12_2() -> None:
     data = json.loads(proc.stdout)
     assert data.get("tokenizer") == "o200k_base"
     art_bytes = data.get("artifacts", {}).get("bytes", {})
-    for k in ("sculta", "sculta_mcp", "sculta_print", "sculta_wasm", "rag_sqlite"):
+    for k in ("alchemesh", "alchemesh_mcp", "alchemesh_print", "alchemesh_wasm", "rag_sqlite"):
         assert isinstance(art_bytes.get(k), int) and art_bytes[k] > 0, f"Invalid artifact bytes for {k}: {art_bytes}"
-    core_tok = data.get("mcp", {}).get("core_sculta_mcp", {}).get("tools_compact_o200k_tokens", 0)
-    assert 0 < core_tok < 800, f"core_sculta_mcp tokens out of budget: {core_tok}"
+    core_tok = data.get("mcp", {}).get("core_alchemesh_mcp", {}).get("tools_compact_o200k_tokens", 0)
+    assert 0 < core_tok < 800, f"core_alchemesh_mcp tokens out of budget: {core_tok}"
     cli_benches = data.get("cli_benchmarks", {}).get("benchmarks", [])
     assert isinstance(cli_benches, list) and len(cli_benches) >= 10
     rag_b = data.get("rag_benchmarks", {})
@@ -920,8 +920,8 @@ def t2_12_5() -> None:
     assert _canonical_bench_json(d1) == _canonical_bench_json(d2), "Deterministic benchmark JSON drifted across runs"
     assert d1.get("artifacts", {}).get("bytes")
     mcp = d1.get("mcp", {})
-    assert 0 < mcp.get("core_sculta_mcp", {}).get("tools_compact_o200k_tokens", 0) < 800
-    assert mcp.get("opt_in_sculta_print_mcp", {}).get("tools_compact_o200k_tokens", 0) > 0
+    assert 0 < mcp.get("core_alchemesh_mcp", {}).get("tools_compact_o200k_tokens", 0) < 800
+    assert mcp.get("opt_in_alchemesh_print_mcp", {}).get("tools_compact_o200k_tokens", 0) > 0
     sess = mcp.get("live_session_upside_down_t", {})
     assert sess and all(isinstance(v, dict) and v.get("response_bytes", 0) > 0 for v in sess.values())
     cli_benches = d1.get("cli_benchmarks", {}).get("benchmarks", [])
@@ -941,7 +941,7 @@ def t2_13_1() -> None:
     base = _git_merge_base_main()
     diff = h.run_cmd(["git", "diff", base, "--", "Cargo.lock"])
     assert diff.returncode == 0
-    added = [ln for ln in diff.stdout.splitlines() if ln.startswith("+name = ") and 'sculta-print' not in ln]
+    added = [ln for ln in diff.stdout.splitlines() if ln.startswith("+name = ") and 'alchemesh-print' not in ln]
     assert not added, f"Unexpected new crates added to Cargo.lock: {added}"
 
 
@@ -953,30 +953,30 @@ def t2_13_2() -> None:
         "diff",
         base,
         "--",
-        "crates/sculta-core",
-        "crates/sculta-lang",
-        "crates/sculta-cli",
-        "crates/sculta-mcp",
-        "crates/sculta-wasm",
+        "crates/alchemesh-core",
+        "crates/alchemesh-lang",
+        "crates/alchemesh-cli",
+        "crates/alchemesh-mcp",
+        "crates/alchemesh-wasm",
     ])
     assert diff.returncode == 0
     assert diff.stdout.strip() == "", f"Core crates modified vs merge-base {base}:\n{diff.stdout[:800]}"
 
 
-@h.test_case(id="T2-13-3", tier=2, feature_id="#13", title="Core sculta & sculta-mcp release binary sizes match baseline (0 bloat)", requires=("core_baseline",))
+@h.test_case(id="T2-13-3", tier=2, feature_id="#13", title="Core alchemesh & alchemesh-mcp release binary sizes match baseline (0 bloat)", requires=("core_baseline",))
 def t2_13_3() -> None:
-    sculta_sz = h.find_sculta_bin().stat().st_size
-    mcp_sz = h.find_sculta_mcp_bin().stat().st_size
-    assert sculta_sz == h.BASELINE_SIZES["sculta"], f"sculta size changed: {sculta_sz} != {h.BASELINE_SIZES['sculta']}"
-    assert mcp_sz == h.BASELINE_SIZES["sculta-mcp"], f"sculta-mcp size changed: {mcp_sz} != {h.BASELINE_SIZES['sculta-mcp']}"
+    alchemesh_sz = h.find_alchemesh_bin().stat().st_size
+    mcp_sz = h.find_alchemesh_mcp_bin().stat().st_size
+    assert alchemesh_sz == h.BASELINE_SIZES["alchemesh"], f"alchemesh size changed: {alchemesh_sz} != {h.BASELINE_SIZES['alchemesh']}"
+    assert mcp_sz == h.BASELINE_SIZES["alchemesh-mcp"], f"alchemesh-mcp size changed: {mcp_sz} != {h.BASELINE_SIZES['alchemesh-mcp']}"
 
 
-@h.test_case(id="T2-13-4", tier=2, feature_id="#13", title="wasm/sculta.wasm size matches baseline (< 800 KB, 0 bloat)", requires=("core_baseline",))
+@h.test_case(id="T2-13-4", tier=2, feature_id="#13", title="wasm/alchemesh.wasm size matches baseline (< 800 KB, 0 bloat)", requires=("core_baseline",))
 def t2_13_4() -> None:
-    wasm_path = h.REPO_ROOT / "wasm" / "sculta.wasm"
-    assert wasm_path.is_file(), "Missing wasm/sculta.wasm"
+    wasm_path = h.REPO_ROOT / "wasm" / "alchemesh.wasm"
+    assert wasm_path.is_file(), "Missing wasm/alchemesh.wasm"
     sz = wasm_path.stat().st_size
-    assert sz == h.BASELINE_SIZES["wasm"] and sz < 800 * 1024, f"wasm/sculta.wasm size={sz}"
+    assert sz == h.BASELINE_SIZES["wasm"] and sz < 800 * 1024, f"wasm/alchemesh.wasm size={sz}"
 
 
 @h.test_case(id="T2-13-5", tier=2, feature_id="#13", title="Core workspace cargo test --release passes 100%", requires=("core_baseline",))
@@ -989,9 +989,9 @@ def t2_13_5() -> None:
 # #14: R6.2 Printer & filament profile boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-14-1", tier=2, feature_id="#14", title="All 18 printer build volumes match spec", requires=("sculta_print",))
+@h.test_case(id="T2-14-1", tier=2, feature_id="#14", title="All 18 printer build volumes match spec", requires=("alchemesh_print",))
 def t2_14_1() -> None:
-    _, data = h.run_sculta_print_json(["profiles"])
+    _, data = h.run_alchemesh_print_json(["profiles"])
     by_id = {h.printer_id_of(p): p for p in h.extract_printers(data)}
     for pid, expected in h.EXPECTED_PRINTER_VOLUMES_MM.items():
         assert pid in by_id, f"Missing printer {pid}"
@@ -999,29 +999,29 @@ def t2_14_1() -> None:
         assert all(abs(vol[i] - expected[i]) < 0.05 for i in range(3)), f"{pid}: expected {expected}, got {vol}"
 
 
-@h.test_case(id="T2-14-2", tier=2, feature_id="#14", title="Unknown --tech foo exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-14-2", tier=2, feature_id="#14", title="Unknown --tech foo exits non-zero", requires=("alchemesh_print",))
 def t2_14_2() -> None:
-    proc = h.run_sculta_print(["profiles", "--tech", "unknown_tech_foo"])
+    proc = h.run_alchemesh_print(["profiles", "--tech", "unknown_tech_foo"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-14-3", tier=2, feature_id="#14", title="Unknown --printer bar on check exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-14-3", tier=2, feature_id="#14", title="Unknown --printer bar on check exits non-zero", requires=("alchemesh_print",))
 def t2_14_3() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--printer", "unknown_printer_bar"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--printer", "unknown_printer_bar"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-14-4", tier=2, feature_id="#14", title="Unknown --material baz on check exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-14-4", tier=2, feature_id="#14", title="Unknown --material baz on check exits non-zero", requires=("alchemesh_print",))
 def t2_14_4() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--material", "UNOBTANIUM_99"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--material", "UNOBTANIUM_99"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-14-5", tier=2, feature_id="#14", title="Printer tech-specific wall/overhang thresholds differ cleanly (FDM vs SLA vs SLS)", requires=("sculta_print",))
+@h.test_case(id="T2-14-5", tier=2, feature_id="#14", title="Printer tech-specific wall/overhang thresholds differ cleanly (FDM vs SLA vs SLS)", requires=("alchemesh_print",))
 def t2_14_5() -> None:
-    _, fdm = h.run_sculta_print_json(["profiles", "--tech", "fdm"])
-    _, sla = h.run_sculta_print_json(["profiles", "--tech", "sla"])
-    _, sls = h.run_sculta_print_json(["profiles", "--tech", "sls"])
+    _, fdm = h.run_alchemesh_print_json(["profiles", "--tech", "fdm"])
+    _, sla = h.run_alchemesh_print_json(["profiles", "--tech", "sla"])
+    _, sls = h.run_alchemesh_print_json(["profiles", "--tech", "sls"])
     fdm_list = h.extract_printers(fdm)
     sla_list = h.extract_printers(sla)
     sls_list = h.extract_printers(sls)
@@ -1052,26 +1052,26 @@ def t2_14_5() -> None:
         f"Expected FDM/SLA/SLS threshold metadata to differ: {fdm_sig} vs {sla_sig} vs {sls_sig}"
     )
 
-    # 2. Behavioral differentiation on 56.31 deg overhang_cone.sculta: FDM & SLA flag overhang; SLS (powder bed) does not
-    _, fdm_rep = h.run_sculta_print_json(
-        ["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--printer", "bambu_x1c", "--material", "PLA"],
+    # 2. Behavioral differentiation on 56.31 deg overhang_cone.alchemesh: FDM & SLA flag overhang; SLS (powder bed) does not
+    _, fdm_rep = h.run_alchemesh_print_json(
+        ["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--printer", "bambu_x1c", "--material", "PLA"],
         allow_nonzero=True,
     )
     h.assert_check_flags(fdm_rep, ("overhang", "angle", "support"), "FDM overhang_cone")
 
-    _, sla_rep = h.run_sculta_print_json(
-        ["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--printer", "elegoo_saturn_4_ultra", "--material", "RESIN_STD"],
+    _, sla_rep = h.run_alchemesh_print_json(
+        ["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--printer", "elegoo_saturn_4_ultra", "--material", "RESIN_STD"],
         allow_nonzero=True,
     )
     h.assert_check_flags(sla_rep, ("overhang", "angle", "support"), "SLA overhang_cone")
 
-    _, sls_rep = h.run_sculta_print_json(
-        ["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--printer", "formlabs_fuse_1p", "--material", "SLS_PA12"],
+    _, sls_rep = h.run_alchemesh_print_json(
+        ["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--printer", "formlabs_fuse_1p", "--material", "SLS_PA12"],
         allow_nonzero=True,
     )
     sls_issues = "\n".join(h.extract_issue_texts(sls_rep))
     assert not any(k in sls_issues for k in ("overhang", "angle")), (
-        f"SLS (powder bed) must not flag overhang on overhang_cone.sculta: {sls_rep}"
+        f"SLS (powder bed) must not flag overhang on overhang_cone.alchemesh: {sls_rep}"
     )
     h.assert_check_clean(sls_rep, "SLS overhang_cone")
 
@@ -1080,37 +1080,37 @@ def t2_14_5() -> None:
 # #15: R6.3 Unit bridge boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-15-1", tier=2, feature_id="#15", title="Invalid --unit km exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-15-1", tier=2, feature_id="#15", title="Invalid --unit km exits non-zero", requires=("alchemesh_print",))
 def t2_15_1() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--unit", "km"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--unit", "km"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-15-2", tier=2, feature_id="#15", title="Negative --scale -1.0 exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-15-2", tier=2, feature_id="#15", title="Negative --scale -1.0 exits non-zero", requires=("alchemesh_print",))
 def t2_15_2() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--scale", "-1.0"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--scale", "-1.0"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-15-3", tier=2, feature_id="#15", title="Zero --scale 0 exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-15-3", tier=2, feature_id="#15", title="Zero --scale 0 exits non-zero", requires=("alchemesh_print",))
 def t2_15_3() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--scale", "0"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--scale", "0"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-15-4", tier=2, feature_id="#15", title="Non-numeric --scale abc exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-15-4", tier=2, feature_id="#15", title="Non-numeric --scale abc exits non-zero", requires=("alchemesh_print",))
 def t2_15_4() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--scale", "abc"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--scale", "abc"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-15-5", tier=2, feature_id="#15", title="Sub-meter .stl with --unit auto vs --unit mm behaves deterministically", requires=("sculta_print",))
+@h.test_case(id="T2-15-5", tier=2, feature_id="#15", title="Sub-meter .stl with --unit auto vs --unit mm behaves deterministically", requires=("alchemesh_print",))
 def t2_15_5() -> None:
     with h.temp_dir() as td:
         stl_m = h.write_binary_box_stl(pathlib.Path(td) / "submeter.stl", (0.04, 0.03, 0.02))
-        _, d_auto1 = h.run_sculta_print_json(["check", str(stl_m), "--unit", "auto"], allow_nonzero=True)
-        _, d_auto2 = h.run_sculta_print_json(["check", str(stl_m), "--unit", "auto"], allow_nonzero=True)
-        _, d_mm = h.run_sculta_print_json(["check", str(stl_m), "--unit", "mm"], allow_nonzero=True)
+        _, d_auto1 = h.run_alchemesh_print_json(["check", str(stl_m), "--unit", "auto"], allow_nonzero=True)
+        _, d_auto2 = h.run_alchemesh_print_json(["check", str(stl_m), "--unit", "auto"], allow_nonzero=True)
+        _, d_mm = h.run_alchemesh_print_json(["check", str(stl_m), "--unit", "mm"], allow_nonzero=True)
         assert h.extract_bbox_size_mm(d_auto1) == h.extract_bbox_size_mm(d_auto2)
         sz_auto = h.extract_bbox_size_mm(d_auto1)
         sz_mm = h.extract_bbox_size_mm(d_mm)
@@ -1122,37 +1122,37 @@ def t2_15_5() -> None:
 # #16: R6.4 BVH & DFM audit boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-16-1", tier=2, feature_id="#16", title="bambu_p1s front-left 18x28 mm cutter exclusion zone flagged", requires=("sculta_print",))
+@h.test_case(id="T2-16-1", tier=2, feature_id="#16", title="bambu_p1s front-left 18x28 mm cutter exclusion zone flagged", requires=("alchemesh_print",))
 def t2_16_1() -> None:
-    _, p1s_rep = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "p1s_cutter_zone.sculta"), "--printer", "bambu_p1s"], allow_nonzero=True)
+    _, p1s_rep = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "p1s_cutter_zone.alchemesh"), "--printer", "bambu_p1s"], allow_nonzero=True)
     h.assert_check_flags(p1s_rep, ("cutter", "exclusion", "zone", "bound", "fit", "corner"), "p1s cutter exclusion")
 
 
-@h.test_case(id="T2-16-2", tier=2, feature_id="#16", title="bambu_h2d_dual (300 mm) vs bambu_h2d_single (325 mm) X-reach difference", requires=("sculta_print",))
+@h.test_case(id="T2-16-2", tier=2, feature_id="#16", title="bambu_h2d_dual (300 mm) vs bambu_h2d_single (325 mm) X-reach difference", requires=("alchemesh_print",))
 def t2_16_2() -> None:
-    _, single_rep = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "h2d_dual_span.sculta"), "--printer", "bambu_h2d_single"])
+    _, single_rep = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "h2d_dual_span.alchemesh"), "--printer", "bambu_h2d_single"])
     h.assert_check_clean(single_rep, "320mm span on bambu_h2d_single")
-    _, dual_rep = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "h2d_dual_span.sculta"), "--printer", "bambu_h2d_dual"], allow_nonzero=True)
+    _, dual_rep = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "h2d_dual_span.alchemesh"), "--printer", "bambu_h2d_dual"], allow_nonzero=True)
     h.assert_check_flags(dual_rep, ("volume", "bound", "fit", "zone", "exceed", "x", "dual"), "320mm span on bambu_h2d_dual")
 
 
-@h.test_case(id="T2-16-3", tier=2, feature_id="#16", title="Tall unstable part tipping / bed adhesion flagged", requires=("sculta_print",))
+@h.test_case(id="T2-16-3", tier=2, feature_id="#16", title="Tall unstable part tipping / bed adhesion flagged", requires=("alchemesh_print",))
 def t2_16_3() -> None:
-    _, rep = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "tall_unstable.sculta"), "--printer", "bambu_a1_mini"], allow_nonzero=True)
+    _, rep = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "tall_unstable.alchemesh"), "--printer", "bambu_a1_mini"], allow_nonzero=True)
     h.assert_check_flags(rep, ("tip", "stabil", "adhes", "aspect", "com", "center", "bed", "contact"), "tall_unstable")
 
 
-@h.test_case(id="T2-16-4", tier=2, feature_id="#16", title="Multi-part collision and tight SLS clearance (<0.5 mm) flagged", requires=("sculta_print",))
+@h.test_case(id="T2-16-4", tier=2, feature_id="#16", title="Multi-part collision and tight SLS clearance (<0.5 mm) flagged", requires=("alchemesh_print",))
 def t2_16_4() -> None:
-    _, col = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "multi_part_collision.sculta"), "--printer", "bambu_x1c"], allow_nonzero=True)
+    _, col = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "multi_part_collision.alchemesh"), "--printer", "bambu_x1c"], allow_nonzero=True)
     h.assert_check_flags(col, ("clear", "collid", "intersect", "overlap", "gap"), "multi_part_collision")
-    _, sls_gap = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "multi_part_clear.sculta"), "--printer", "formlabs_fuse_1p", "--material", "SLS_PA12"], allow_nonzero=True)
+    _, sls_gap = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "multi_part_clear.alchemesh"), "--printer", "formlabs_fuse_1p", "--material", "SLS_PA12"], allow_nonzero=True)
     h.assert_check_flags(sls_gap, ("clear", "gap", "powder", "fuse", "spacing"), "0.30mm gap on SLS")
 
 
-@h.test_case(id="T2-16-5", tier=2, feature_id="#16", title="Multi-material .sculta reports >0 AMS swaps/waste", requires=("sculta_print",))
+@h.test_case(id="T2-16-5", tier=2, feature_id="#16", title="Multi-material .alchemesh reports >0 AMS swaps/waste", requires=("alchemesh_print",))
 def t2_16_5() -> None:
-    _, rep = h.run_sculta_print_json(["check", str(h.FIXTURES_DIR / "multi_color_ams.sculta"), "--printer", "bambu_x1c", "--material", "PLA"])
+    _, rep = h.run_alchemesh_print_json(["check", str(h.FIXTURES_DIR / "multi_color_ams.alchemesh"), "--printer", "bambu_x1c", "--material", "PLA"])
     swaps = h.extract_numeric_field(rep, ("ams_swaps", "swaps", "tool_changes", "color_changes", "filament_changes", "purge_grams"))
     assert swaps is not None and swaps > 0, f"Expected >0 AMS swaps/waste metric, got {rep}"
 
@@ -1161,16 +1161,16 @@ def t2_16_5() -> None:
 # #17: R6.5 Diagnostic heatmap boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-17-1", tier=2, feature_id="#17", title="Unwritable --heatmap /nonexistent/dir/out.png exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-17-1", tier=2, feature_id="#17", title="Unwritable --heatmap /nonexistent/dir/out.png exits non-zero", requires=("alchemesh_print",))
 def t2_17_1() -> None:
-    proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "box_meters.sculta"), "--heatmap", "/nonexistent_e2e_dir_12345/sub/out.png"])
+    proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--heatmap", "/nonexistent_e2e_dir_12345/sub/out.png"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-17-2", tier=2, feature_id="#17", title="Empty or non-manifold STL fails gracefully", requires=("sculta_print",))
+@h.test_case(id="T2-17-2", tier=2, feature_id="#17", title="Empty or non-manifold STL fails gracefully", requires=("alchemesh_print",))
 def t2_17_2() -> None:
     for bad in ("empty.stl", "corrupt_truncated.stl", "non_manifold.stl"):
-        proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / bad), "--json"])
+        proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / bad), "--json"])
         assert "panicked at" not in proc.stderr.lower(), f"Rust panic on {bad}:\n{proc.stderr}"
         if proc.returncode == 0:
             # If check emits structured fail JSON for non_manifold, verify it flagged non-manifold
@@ -1186,32 +1186,32 @@ def t2_17_2() -> None:
                 ), f"Expected non_manifold.stl error to mention manifold/watertightness, got:\n{combined}"
 
 
-@h.test_case(id="T2-17-3", tier=2, feature_id="#17", title="Multi-material part heatmap renders cleanly without panic", requires=("sculta_print",))
+@h.test_case(id="T2-17-3", tier=2, feature_id="#17", title="Multi-material part heatmap renders cleanly without panic", requires=("alchemesh_print",))
 def t2_17_3() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "ams_hm.png"
-        proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "multi_color_ams.sculta"), "--heatmap", str(out)])
+        proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "multi_color_ams.alchemesh"), "--heatmap", str(out)])
         assert proc.returncode == 0
         assert h.inspect_png(out)["width"] >= 128
 
 
-@h.test_case(id="T2-17-4", tier=2, feature_id="#17", title="Repeated heatmap runs produce byte-identical PNGs", requires=("sculta_print",))
+@h.test_case(id="T2-17-4", tier=2, feature_id="#17", title="Repeated heatmap runs produce byte-identical PNGs", requires=("alchemesh_print",))
 def t2_17_4() -> None:
     with h.temp_dir() as td:
         p1 = pathlib.Path(td) / "hm1.png"
         p2 = pathlib.Path(td) / "hm2.png"
-        r1 = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--heatmap", str(p1)])
-        r2 = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--heatmap", str(p2)])
+        r1 = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--heatmap", str(p1)])
+        r2 = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--heatmap", str(p2)])
         assert r1.returncode in (0, 3) and r2.returncode in (0, 3)
         assert "panicked at" not in r1.stderr.lower() and "panicked at" not in r2.stderr.lower()
         assert p1.read_bytes() == p2.read_bytes()
 
 
-@h.test_case(id="T2-17-5", tier=2, feature_id="#17", title="Heatmap PNG contains multiple distinct severity/edge RGB colors", requires=("sculta_print",))
+@h.test_case(id="T2-17-5", tier=2, feature_id="#17", title="Heatmap PNG contains multiple distinct severity/edge RGB colors", requires=("alchemesh_print",))
 def t2_17_5() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "sev.png"
-        proc = h.run_sculta_print(["check", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--heatmap", str(out)])
+        proc = h.run_alchemesh_print(["check", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--heatmap", str(out)])
         assert proc.returncode in (0, 3)
         assert "panicked at" not in proc.stderr.lower()
         info = h.inspect_png(out)
@@ -1222,46 +1222,46 @@ def t2_17_5() -> None:
 # #18: R6.6 Auto-orientation solver boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-18-1", tier=2, feature_id="#18", title="Already-optimal cube preserves z0=0 orientation", requires=("sculta_print",))
+@h.test_case(id="T2-18-1", tier=2, feature_id="#18", title="Already-optimal cube preserves z0=0 orientation", requires=("alchemesh_print",))
 def t2_18_1() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "cube_orient.stl"
-        _, data = h.run_sculta_print_json(["orient", str(h.FIXTURES_DIR / "box_meters.sculta"), "--out", str(out)])
+        _, data = h.run_alchemesh_print_json(["orient", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--out", str(out)])
         assert data.get("rotated_from_input") is False, f"Expected cube not rotated, got {data}"
         assert data.get("report", {}).get("printable") is True, f"Expected cube printable, got {data}"
         info = h.inspect_stl(out)
         assert abs(info["bbox_min"][2]) < 1e-2
 
 
-@h.test_case(id="T2-18-2", tier=2, feature_id="#18", title="Flared cone prefers wide flat base over narrow tip", requires=("sculta_print",))
+@h.test_case(id="T2-18-2", tier=2, feature_id="#18", title="Flared cone prefers wide flat base over narrow tip", requires=("alchemesh_print",))
 def t2_18_2() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "cone_orient.stl"
-        h.run_sculta_print_json(["orient", str(h.FIXTURES_DIR / "overhang_cone.sculta"), "--out", str(out)])
+        h.run_alchemesh_print_json(["orient", str(h.FIXTURES_DIR / "overhang_cone.alchemesh"), "--out", str(out)])
         info = h.inspect_stl(out)
         assert abs(info["bbox_min"][2]) < 1e-2
-        _, rep = h.run_sculta_print_json(["check", str(out), "--unit", "mm", "--printer", "bambu_x1c"])
+        _, rep = h.run_alchemesh_print_json(["check", str(out), "--unit", "mm", "--printer", "bambu_x1c"])
         h.assert_check_clean(rep, "flipped cone on wide base")
 
 
-@h.test_case(id="T2-18-3", tier=2, feature_id="#18", title="Invalid --printer on orient exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-18-3", tier=2, feature_id="#18", title="Invalid --printer on orient exits non-zero", requires=("alchemesh_print",))
 def t2_18_3() -> None:
-    proc = h.run_sculta_print(["orient", str(h.FIXTURES_DIR / "upside_down_t.sculta"), "--printer", "nonexistent_printer_99"])
+    proc = h.run_alchemesh_print(["orient", str(h.FIXTURES_DIR / "upside_down_t.alchemesh"), "--printer", "nonexistent_printer_99"])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-18-4", tier=2, feature_id="#18", title="Missing input file on orient exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-18-4", tier=2, feature_id="#18", title="Missing input file on orient exits non-zero", requires=("alchemesh_print",))
 def t2_18_4() -> None:
-    proc = h.run_sculta_print(["orient", str(h.FIXTURES_DIR / "does_not_exist.sculta")])
+    proc = h.run_alchemesh_print(["orient", str(h.FIXTURES_DIR / "does_not_exist.alchemesh")])
     assert proc.returncode != 0
 
 
-@h.test_case(id="T2-18-5", tier=2, feature_id="#18", title="Oriented upside_down_t passes check without overhang issues", requires=("sculta_print",))
+@h.test_case(id="T2-18-5", tier=2, feature_id="#18", title="Oriented upside_down_t passes check without overhang issues", requires=("alchemesh_print",))
 def t2_18_5() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "t_orient.stl"
-        h.run_sculta_print_json(["orient", str(h.FIXTURES_DIR / "upside_down_t.sculta"), "--out", str(out)])
-        _, rep = h.run_sculta_print_json(["check", str(out), "--unit", "mm", "--printer", "bambu_x1c"])
+        h.run_alchemesh_print_json(["orient", str(h.FIXTURES_DIR / "upside_down_t.alchemesh"), "--out", str(out)])
+        _, rep = h.run_alchemesh_print_json(["check", str(out), "--unit", "mm", "--printer", "bambu_x1c"])
         h.assert_check_clean(rep, "oriented upside_down_t")
 
 
@@ -1269,11 +1269,11 @@ def t2_18_5() -> None:
 # #19: R6.7 Export .3mf & .step boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-19-1", tier=2, feature_id="#19", title="Multi-color mat() populates basematerials, colorgroup, filament_colour[], & 1-indexed extruders", requires=("sculta_print",))
+@h.test_case(id="T2-19-1", tier=2, feature_id="#19", title="Multi-color mat() populates basematerials, colorgroup, filament_colour[], & 1-indexed extruders", requires=("alchemesh_print",))
 def t2_19_1() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "multi.3mf"
-        h.run_sculta_print_json(["export", str(h.FIXTURES_DIR / "multi_color_ams.sculta"), "--out", str(out)])
+        h.run_alchemesh_print_json(["export", str(h.FIXTURES_DIR / "multi_color_ams.alchemesh"), "--out", str(out)])
         info = h.inspect_3mf(out)
         assert info["colorgroups"] >= 1 or info["basematerials"] >= 1
         colors = info["project_settings"].get("filament_colour", [])
@@ -1341,7 +1341,7 @@ def _extract_3mf_world_vertices(path: pathlib.Path) -> list[tuple[float, float, 
     return pts
 
 
-@h.test_case(id="T2-19-2", tier=2, feature_id="#19", title="export --orient rotates part onto wide base and z0=0 before writing .3mf", requires=("sculta_print",))
+@h.test_case(id="T2-19-2", tier=2, feature_id="#19", title="export --orient rotates part onto wide base and z0=0 before writing .3mf", requires=("alchemesh_print",))
 def t2_19_2() -> None:
     def _xy_span_at_z(pts: list[tuple[float, float, float]], z_target: float) -> tuple[float, float]:
         sub = [(x, y) for x, y, z in pts if abs(z - z_target) < 0.5]
@@ -1354,8 +1354,8 @@ def t2_19_2() -> None:
         td_p = pathlib.Path(td)
         no_ori = td_p / "no_orient.3mf"
         ori = td_p / "oriented.3mf"
-        _, no_json = h.run_sculta_print_json(["export", str(h.FIXTURES_DIR / "upside_down_t.sculta"), "--out", str(no_ori)])
-        _, ori_json = h.run_sculta_print_json(["export", str(h.FIXTURES_DIR / "upside_down_t.sculta"), "--orient", "--out", str(ori)])
+        _, no_json = h.run_alchemesh_print_json(["export", str(h.FIXTURES_DIR / "upside_down_t.alchemesh"), "--out", str(no_ori)])
+        _, ori_json = h.run_alchemesh_print_json(["export", str(h.FIXTURES_DIR / "upside_down_t.alchemesh"), "--orient", "--out", str(ori)])
         assert no_json.get("oriented") is False, f"Expected oriented=false without --orient: {no_json}"
         assert ori_json.get("oriented") is True, f"Expected oriented=true with --orient: {ori_json}"
 
@@ -1377,33 +1377,33 @@ def t2_19_2() -> None:
         elev_script = "part = box(0.02, 0.02, 0.02, z0=0.05)\n"
         elev_no = td_p / "elev_no.3mf"
         elev_ori = td_p / "elev_ori.3mf"
-        h.run_sculta_print_json(["export", "-", "--out", str(elev_no)], stdin_text=elev_script)
-        _, elev_ori_json = h.run_sculta_print_json(["export", "-", "--orient", "--out", str(elev_ori)], stdin_text=elev_script)
+        h.run_alchemesh_print_json(["export", "-", "--out", str(elev_no)], stdin_text=elev_script)
+        _, elev_ori_json = h.run_alchemesh_print_json(["export", "-", "--orient", "--out", str(elev_ori)], stdin_text=elev_script)
         assert elev_ori_json.get("oriented") is True
         assert h.inspect_3mf(elev_no)["bbox_min"][2] > 45.0
         assert abs(h.inspect_3mf(elev_ori)["bbox_min"][2]) < 0.5
 
 
-@h.test_case(id="T2-19-3", tier=2, feature_id="#19", title="Unsupported --out foo.xyz exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-19-3", tier=2, feature_id="#19", title="Unsupported --out foo.xyz exits non-zero", requires=("alchemesh_print",))
 def t2_19_3() -> None:
     with h.temp_dir() as td:
-        proc = h.run_sculta_print(["export", str(h.FIXTURES_DIR / "box_meters.sculta"), "--out", str(pathlib.Path(td) / "bad.xyz")])
+        proc = h.run_alchemesh_print(["export", str(h.FIXTURES_DIR / "box_meters.alchemesh"), "--out", str(pathlib.Path(td) / "bad.xyz")])
         assert proc.returncode != 0
 
 
-@h.test_case(id="T2-19-4", tier=2, feature_id="#19", title="Missing or invalid syntax input on export exits non-zero", requires=("sculta_print",))
+@h.test_case(id="T2-19-4", tier=2, feature_id="#19", title="Missing or invalid syntax input on export exits non-zero", requires=("alchemesh_print",))
 def t2_19_4() -> None:
     with h.temp_dir() as td:
-        p1 = h.run_sculta_print(["export", str(h.FIXTURES_DIR / "missing_xyz.sculta"), "--out", str(pathlib.Path(td) / "a.3mf")])
-        p2 = h.run_sculta_print(["export", str(h.FIXTURES_DIR / "invalid_syntax.sculta"), "--out", str(pathlib.Path(td) / "b.3mf")])
+        p1 = h.run_alchemesh_print(["export", str(h.FIXTURES_DIR / "missing_xyz.alchemesh"), "--out", str(pathlib.Path(td) / "a.3mf")])
+        p2 = h.run_alchemesh_print(["export", str(h.FIXTURES_DIR / "invalid_syntax.alchemesh"), "--out", str(pathlib.Path(td) / "b.3mf")])
         assert p1.returncode != 0 and p2.returncode != 0
 
 
-@h.test_case(id="T2-19-5", tier=2, feature_id="#19", title="Deflate .3mf is significantly smaller than uncompressed entries", requires=("sculta_print",))
+@h.test_case(id="T2-19-5", tier=2, feature_id="#19", title="Deflate .3mf is significantly smaller than uncompressed entries", requires=("alchemesh_print",))
 def t2_19_5() -> None:
     with h.temp_dir() as td:
         out = pathlib.Path(td) / "hp.3mf"
-        h.run_sculta_print_json(["export", str(h.FIXTURES_DIR / "high_poly.sculta"), "--out", str(out)])
+        h.run_alchemesh_print_json(["export", str(h.FIXTURES_DIR / "high_poly.alchemesh"), "--out", str(out)])
         info = h.inspect_3mf(out)
         assert info["total_compressed"] < info["total_uncompressed"] * 0.6
 
@@ -1412,9 +1412,9 @@ def t2_19_5() -> None:
 # #20: R6.8 CLI & --mcp error boundaries (5 tests)
 # ===========================================================================
 
-@h.test_case(id="T2-20-1", tier=2, feature_id="#20", title="MCP malformed JSON-RPC returns -32700/-32600 and stays alive", requires=("sculta_print",))
+@h.test_case(id="T2-20-1", tier=2, feature_id="#20", title="MCP malformed JSON-RPC returns -32700/-32600 and stays alive", requires=("alchemesh_print",))
 def t2_20_1() -> None:
-    bin_path = h.require_sculta_print()
+    bin_path = h.require_alchemesh_print()
     with h.McpClient([str(bin_path), "--mcp"]) as mcp:
         resp = mcp.send_raw("{not valid json", expect_response=True)
         assert resp.get("jsonrpc") == "2.0" and resp.get("id") is None, f"Unexpected envelope: {resp}"
@@ -1429,9 +1429,9 @@ def t2_20_1() -> None:
         assert mcp.ping() == {}
 
 
-@h.test_case(id="T2-20-2", tier=2, feature_id="#20", title="MCP unknown method returns -32601 and invalid params -32602", requires=("sculta_print",))
+@h.test_case(id="T2-20-2", tier=2, feature_id="#20", title="MCP unknown method returns -32601 and invalid params -32602", requires=("alchemesh_print",))
 def t2_20_2() -> None:
-    bin_path = h.require_sculta_print()
+    bin_path = h.require_alchemesh_print()
     with h.McpClient([str(bin_path), "--mcp"]) as mcp:
         mcp.initialize()
         resp = mcp.request("nonexistent/method_xyz")
@@ -1446,9 +1446,9 @@ def t2_20_2() -> None:
         assert mcp.ping() == {}
 
 
-@h.test_case(id="T2-20-3", tier=2, feature_id="#20", title="MCP notifications & blank lines produce zero output without breaking session", requires=("sculta_print",))
+@h.test_case(id="T2-20-3", tier=2, feature_id="#20", title="MCP notifications & blank lines produce zero output without breaking session", requires=("alchemesh_print",))
 def t2_20_3() -> None:
-    bin_path = h.require_sculta_print()
+    bin_path = h.require_alchemesh_print()
     with h.McpClient([str(bin_path), "--mcp"]) as mcp:
         mcp.initialize()
         assert mcp.notify("notifications/cancelled", {"requestId": 999}) is None
@@ -1458,9 +1458,9 @@ def t2_20_3() -> None:
         assert mcp.ping() == {}
 
 
-@h.test_case(id="T2-20-4", tier=2, feature_id="#20", title="MCP tool error boundaries return isError: true with diagnostics and recover", requires=("sculta_print",))
+@h.test_case(id="T2-20-4", tier=2, feature_id="#20", title="MCP tool error boundaries return isError: true with diagnostics and recover", requires=("alchemesh_print",))
 def t2_20_4() -> None:
-    bin_path = h.require_sculta_print()
+    bin_path = h.require_alchemesh_print()
     with h.temp_dir() as td, h.McpClient([str(bin_path), "--mcp"]) as mcp:
         mcp.initialize()
         bad_xyz = str(pathlib.Path(td) / "bad.xyz")
@@ -1486,27 +1486,27 @@ def t2_20_4() -> None:
         assert ok_res.get("isError") is False, f"Server failed to recover after tool errors: {ok_res}"
 
 
-@h.test_case(id="T2-20-5", tier=2, feature_id="#20", title="sculta-print CLI stdin (-) works for check/orient/export with exact dims and rejects empty stdin", requires=("sculta_print",))
+@h.test_case(id="T2-20-5", tier=2, feature_id="#20", title="alchemesh-print CLI stdin (-) works for check/orient/export with exact dims and rejects empty stdin", requires=("alchemesh_print",))
 def t2_20_5() -> None:
-    script = (h.FIXTURES_DIR / "box_meters.sculta").read_text(encoding="utf-8")
+    script = (h.FIXTURES_DIR / "box_meters.alchemesh").read_text(encoding="utf-8")
     with h.temp_dir() as td:
         out_3mf = pathlib.Path(td) / "stdin.3mf"
-        _, chk = h.run_sculta_print_json(["check", "-", "--printer", "bambu_x1c"], stdin_text=script)
+        _, chk = h.run_alchemesh_print_json(["check", "-", "--printer", "bambu_x1c"], stdin_text=script)
         h.assert_check_clean(chk, "stdin check")
         sz_chk = h.extract_bbox_size_mm(chk)
         assert sz_chk is not None and all(abs(a - b) < 0.5 for a, b in zip(sorted(sz_chk), [20.0, 30.0, 40.0])), (
             f"Expected 40x30x20 mm from stdin check, got {sz_chk}"
         )
 
-        _, ori = h.run_sculta_print_json(["orient", "-", "--printer", "bambu_x1c"], stdin_text=script)
+        _, ori = h.run_alchemesh_print_json(["orient", "-", "--printer", "bambu_x1c"], stdin_text=script)
         assert ori.get("rotated_from_input") is False and ori.get("report", {}).get("printable") is True
 
-        h.run_sculta_print_json(["export", "-", "--out", str(out_3mf)], stdin_text=script)
+        h.run_alchemesh_print_json(["export", "-", "--out", str(out_3mf)], stdin_text=script)
         info = h.inspect_3mf(out_3mf)
         assert info["unit"] == "millimeter"
         assert all(abs(a - b) < 0.5 for a, b in zip(sorted(info["size"]), [20.0, 30.0, 40.0])), (
             f"Expected 40x30x20 mm in stdin .3mf, got {info['size']}"
         )
 
-        empty_proc = h.run_sculta_print(["check", "-", "--json"], stdin_text="")
+        empty_proc = h.run_alchemesh_print(["check", "-", "--json"], stdin_text="")
         assert empty_proc.returncode != 0 and "panicked at" not in empty_proc.stderr.lower()

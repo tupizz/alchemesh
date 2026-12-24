@@ -1,5 +1,5 @@
 import { assert, choice, expect, host, test, type Choice } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const encoder = new TextEncoder();
 
@@ -61,9 +61,9 @@ interface State {
   cutCount: number;
 }
 
-const session = host<ScultaSession, Action, Reply, Snap>({
+const session = host<AlchemeshSession, Action, Reply, Snap>({
   async open() {
-    const s = (await loadSculta()).createSession();
+    const s = (await loadAlchemesh()).createSession();
     s.insertAsset("open.obj", OPEN_CUBE_OBJ);
     s.insertAsset("fin.obj", FIN_CUBE_OBJ);
     return s;

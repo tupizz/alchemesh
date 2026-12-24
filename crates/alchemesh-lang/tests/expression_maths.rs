@@ -1,6 +1,6 @@
-//! Expression maths in Sculta-Pipe: the `%` operator, rounding and range functions, and seeded `rand`.
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect, SPEC_PIPE_GBNF};
+//! Expression maths in Alchemesh-Pipe: the `%` operator, rounding and range functions, and seeded `rand`.
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect, SPEC_PIPE_GBNF};
 
 fn run(src: &str) -> Result<Scene, String> {
     let mut s = Scene::new();
@@ -265,7 +265,7 @@ fn argument_errors_read_like_sqrt() {
     assert_eq!(err("v = clamp(1, 0)"), "line 1: clamp(): missing argument 'hi' (pos 2)");
 }
 
-/// Reference values for `rand(i, seed)`, computed outside Sculta from the algorithm in the plan.
+/// Reference values for `rand(i, seed)`, computed outside Alchemesh from the algorithm in the plan.
 const RAND_REFERENCE: [(&str, f64); 14] = [
     ("rand(0, 0)", 0.6524484863740322),
     ("rand(1, 0)", 0.013996059553765816),

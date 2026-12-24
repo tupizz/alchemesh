@@ -1,7 +1,7 @@
 //! A point written as one three-element tuple, such as `at=("a", 0, 0)`, reports the element
 //! that is not a number, wherever that element sits, instead of "expected 3-tuple".
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn pipe_err(src: &str) -> String {
     let mut s = Scene::new();

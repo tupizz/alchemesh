@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "sheet" | "cup"; z: number };
-const scene = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, z }) {
     const bottom = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n";
     const top = "v 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\n";

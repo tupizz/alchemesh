@@ -1,7 +1,7 @@
 //! Regression tests for Batch 2B core mesh / ops / quad-ring / bridge APIs
 //! (#864, #865, #868, #869, #871, #872, #873).
 
-use sculta_core::{
+use alchemesh_core::{
     bridge::bridge_loops,
     invariants::MeshInvariants,
     math::Vec3,
@@ -197,7 +197,7 @@ fn issue_873_unsubdivide_plan_reverses_catmull_clark_box() {
     assert_eq!(plan.quads.len(), 6);
 
     // Every recovered coarse quad matches an original box face up to cyclic rotation.
-    let mut idx = sculta_core::mesh::DirectedFaceIndex::new(
+    let mut idx = alchemesh_core::mesh::DirectedFaceIndex::new(
         orig.faces.iter().map(|f| f.verts.as_slice()),
     );
     for q in &plan.quads {

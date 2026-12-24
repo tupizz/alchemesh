@@ -1,5 +1,5 @@
-use sculta_core::{import::read_glb_parts, instancing::GlbSceneOptions, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::{import::read_glb_parts, instancing::GlbSceneOptions, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 use serde_json::{json, Value};
 
 fn scene(code: &str) -> Scene {

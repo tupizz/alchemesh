@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * sculta-mcp — Compact stdio JSON-RPC 2.0 MCP server (4 tools, ~1,000 o200k tokens).
- * Powered by Sculta's bundled pure-Rust WebAssembly engine (zero external dependencies).
- * Full parity with native `sculta-mcp`: fused `eval(out=[...])`, batched `export(paths=[...])`,
- * named `view`, single-part `inspect(part=...)`, staleness tracking, and `--log`/`SCULTA_MCP_LOG`.
+ * alchemesh-mcp — Compact stdio JSON-RPC 2.0 MCP server (4 tools, ~1,000 o200k tokens).
+ * Powered by Alchemesh's bundled pure-Rust WebAssembly engine (zero external dependencies).
+ * Full parity with native `alchemesh-mcp`: fused `eval(out=[...])`, batched `export(paths=[...])`,
+ * named `view`, single-part `inspect(part=...)`, staleness tracking, and `--log`/`ALCHEMESH_MCP_LOG`.
  */
 
 import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
@@ -11,7 +11,7 @@ import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
-import { loadSculta } from "../lib/index.mjs";
+import { loadAlchemesh } from "../lib/index.mjs";
 import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
 
 const VERSION = JSON.parse(
@@ -70,7 +70,7 @@ function getPrompt(name, args) {
             role: "user",
             content: {
               type: "text",
-              text: `Design ${part} in Sculta-Pipe using units("mm"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call.`,
+              text: `Design ${part} in Alchemesh-Pipe using units("mm"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call.`,
             },
           },
         ],
@@ -122,14 +122,14 @@ function getPrompt(name, args) {
 function buildResourcesList() {
   return [
     {
-      uri: "sculta://spec",
-      name: "Sculta-Pipe compact specification",
-      description: "Compact zero-shot Sculta-Pipe language reference",
+      uri: "alchemesh://spec",
+      name: "Alchemesh-Pipe compact specification",
+      description: "Compact zero-shot Alchemesh-Pipe language reference",
       mimeType: "text/plain",
     },
     ...SPEC_RESOURCE_TOPICS.map(([topic, description]) => ({
-      uri: `sculta://spec/${topic}`,
-      name: `Sculta-Pipe topic: ${topic}`,
+      uri: `alchemesh://spec/${topic}`,
+      name: `Alchemesh-Pipe topic: ${topic}`,
       description,
       mimeType: "text/plain",
     })),
@@ -137,7 +137,7 @@ function buildResourcesList() {
 }
 
 function readResource(uri, specPipe, engine) {
-  if (uri === "sculta://spec") {
+  if (uri === "alchemesh://spec") {
     return {
       ok: true,
       result: {
@@ -145,8 +145,8 @@ function readResource(uri, specPipe, engine) {
       },
     };
   }
-  if (typeof uri === "string" && uri.startsWith("sculta://spec/")) {
-    const topic = uri.slice("sculta://spec/".length);
+  if (typeof uri === "string" && uri.startsWith("alchemesh://spec/")) {
+    const topic = uri.slice("alchemesh://spec/".length);
     if (SPEC_RESOURCE_TOPICS.some(([t]) => t === topic)) {
       return {
         ok: true,
@@ -156,7 +156,7 @@ function readResource(uri, specPipe, engine) {
       };
     }
   }
-  const valid = ["sculta://spec", ...SPEC_RESOURCE_TOPICS.map(([t]) => `sculta://spec/${t}`)];
+  const valid = ["alchemesh://spec", ...SPEC_RESOURCE_TOPICS.map(([t]) => `alchemesh://spec/${t}`)];
   return {
     ok: false,
     message: `unknown resource URI '${uri}' (valid: ${valid.join(", ")})`,
@@ -167,7 +167,7 @@ function buildToolsSchema(specPipe) {
   return [
     {
       name: "eval",
-      description: `Run Sculta-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n${specPipe}`,
+      description: `Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n${specPipe}`,
       inputSchema: {
         type: "object",
         properties: {
@@ -317,9 +317,9 @@ function realPath(p, hops = 0) {
   }
 }
 
-// Opt-in file-access roots (`--root DIR`, repeatable, or `SCULTA_MCP_ROOT=DIR[:DIR]`).
+// Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
 // Empty = unrestricted (previous behaviour).
-const ROOTS = parseRoots(process.argv.slice(2), process.env.SCULTA_MCP_ROOT);
+const ROOTS = parseRoots(process.argv.slice(2), process.env.ALCHEMESH_MCP_ROOT);
 
 function insideRoots(real) {
   return (
@@ -589,7 +589,7 @@ async function preloadLocalAssets(session, code, seen = new Set(), depth = 0) {
         await preloadLocalAssets(session, bytes.toString("utf-8"), seen, depth + 1);
       }
     } catch {
-      // Let Sculta's own load()/include() report missing/invalid files cleanly
+      // Let Alchemesh's own load()/include() report missing/invalid files cleanly
     }
   }
 }
@@ -785,7 +785,7 @@ async function appendJournal(logPath, recSeq, tool, args, session, isError, text
 }
 
 async function runServer() {
-  let logPath = parseLogPath(process.argv.slice(2), process.env.SCULTA_MCP_LOG);
+  let logPath = parseLogPath(process.argv.slice(2), process.env.ALCHEMESH_MCP_LOG);
   if (ROOTS.dirs.length > 0 && !insideRoots(realPath(process.cwd()))) {
     // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
     if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;
@@ -796,7 +796,7 @@ async function runServer() {
       process.exit(2);
     }
   }
-  let engine = await loadSculta();
+  let engine = await loadAlchemesh();
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
   const tools = buildToolsSchema(specPipe);
   let session = engine.createSession();
@@ -834,7 +834,7 @@ async function runServer() {
         result: {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {}, prompts: {}, resources: {} },
-          serverInfo: { name: "sculta-mcp", version: VERSION },
+          serverInfo: { name: "alchemesh-mcp", version: VERSION },
         },
       });
     } else if (method === "ping") {
@@ -871,7 +871,7 @@ async function runServer() {
         ? [true, argError, []]
         : await handleToolCall(engine, session, name, args);
       if (engine._trapped) {
-        engine = await loadSculta(undefined, { fresh: true });
+        engine = await loadAlchemesh(undefined, { fresh: true });
         session = engine.createSession();
       }
       const isRetry = prevCallFailed && !isError;
@@ -891,7 +891,7 @@ async function runServer() {
         );
         if (error && !journalWarningShown) {
           journalWarningShown = true;
-          process.stderr.write(`WARN: Sculta could not write the MCP journal '${logPath}': ${error.message}\n`);
+          process.stderr.write(`WARN: Alchemesh could not write the MCP journal '${logPath}': ${error.message}\n`);
         }
       }
       const content = [{ type: "text", text }];

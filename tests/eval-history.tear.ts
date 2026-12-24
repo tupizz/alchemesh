@@ -1,12 +1,12 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const ops = ["undo-edit", "section-undo", "inspect-note", "plain-undo"] as const;
 type Action = { op: typeof ops[number] };
 
-const scene = host<ScultaSession, Action, boolean>({
+const scene = host<AlchemeshSession, Action, boolean>({
   async open() {
-    const s = (await loadSculta()).createSession();
+    const s = (await loadAlchemesh()).createSession();
     s.eval("a = box(2,2,2)");
     return s;
   },

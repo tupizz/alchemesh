@@ -1,9 +1,9 @@
 //! Bidirectional parametric schema extraction, bounded override evaluation, and variant
-//! drift detection for `.sculta` scripts.
+//! drift detection for `.alchemesh` scripts.
 //!
 //! Inspired by conversational-plus-slider CAD workflows: any top-level scalar assignment in a
-//! `.sculta` script becomes a structured parameter spec that a viewer UI or AI agent can adjust
-//! without rewriting the script. Optional inline range annotations use standard Sculta-Pipe `#` comments:
+//! `.alchemesh` script becomes a structured parameter spec that a viewer UI or AI agent can adjust
+//! without rewriting the script. Optional inline range annotations use standard Alchemesh-Pipe `#` comments:
 //!
 //! ```text
 //! width = 60.0        # [20..120, step=1] mm: Outer flange width
@@ -15,13 +15,13 @@
 //! automatic bounds so every numeric parameter is immediately inspectable and overridable.
 
 use crate::{CadError, Result};
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// Structured metadata for one top-level scalar parameter in a `.sculta` script.
+/// Structured metadata for one top-level scalar parameter in a `.alchemesh` script.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ParamSpec {
     pub name: String,
@@ -39,13 +39,13 @@ pub struct ParamSpec {
     pub drifted: bool,
 }
 
-/// Extracted parameter schema for a `.sculta` script.
+/// Extracted parameter schema for a `.alchemesh` script.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ParamSchema {
     pub params: Vec<ParamSpec>,
 }
 
-/// Result of evaluating a `.sculta` script with parameter overrides.
+/// Result of evaluating a `.alchemesh` script with parameter overrides.
 #[derive(Debug, Clone)]
 pub struct ParamEvalResult {
     pub schema: ParamSchema,
@@ -53,7 +53,7 @@ pub struct ParamEvalResult {
     pub scene: Scene,
 }
 
-/// Extract top-level literal numeric parameters from a `.sculta` script.
+/// Extract top-level literal numeric parameters from a `.alchemesh` script.
 ///
 /// Only recognizes top-level assignments of the form `<ident> = <number>` (not expressions
 /// referencing other variables, not `_`-prefixed internal helpers, and not `def` bodies).
@@ -133,7 +133,7 @@ pub fn extract_params(script: &str) -> ParamSchema {
     ParamSchema { params }
 }
 
-/// Apply parameter overrides to a `.sculta` script, validating declared bounds (if present) and
+/// Apply parameter overrides to a `.alchemesh` script, validating declared bounds (if present) and
 /// returning the rewritten script plus updated schema with `drifted` flags.
 ///
 /// Unknown parameter names return [`CadError::InvalidOption`]. Out-of-bounds values return
@@ -207,7 +207,7 @@ pub fn apply_param_overrides(
     Ok((schema, rewritten))
 }
 
-/// Rewrite a `.sculta` script with parameter overrides and evaluate it into a validated [`Scene`].
+/// Rewrite a `.alchemesh` script with parameter overrides and evaluate it into a validated [`Scene`].
 pub fn eval_with_params(
     script: &str,
     overrides: &BTreeMap<String, f64>,
@@ -233,7 +233,7 @@ pub fn eval_with_params_with_roots(
     eval_script(&mut scene, Dialect::Pipe, &rewritten_script).map_err(CadError::Lang)?;
     if scene.part_names().is_empty() {
         return Err(CadError::InvalidGeometry(
-            "Sculta-Pipe script produced no parts".into(),
+            "Alchemesh-Pipe script produced no parts".into(),
         ));
     }
     Ok(ParamEvalResult {

@@ -7,15 +7,15 @@
 //! - #887: Queryable analytic trimmed solid (Ø32/Ø20×8 mm ring exact volume across two mesh
 //!   resolutions + strict analytic STEP export & round-trip)
 
-use sculta_cad::{
+use alchemesh_cad::{
     evaluate_joint_motion, import_step_bytes, place_by_joint, resolve_face_reference,
     solve_sketch, AnalyticSolid, EntityRef, FaceReference, JointFrame, JointKind, JointSpec,
     ReferenceStatus, SketchConstraint, SketchEntity, SketchSpec, SketchStatus,
 };
-use sculta_core::boolean::{boolean_op, BoolOp};
-use sculta_core::math::Vec3;
-use sculta_core::{PolyMesh, Scene, Unit};
-use sculta_lang::pipeline::eval_pipe;
+use alchemesh_core::boolean::{boolean_op, BoolOp};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::{PolyMesh, Scene, Unit};
+use alchemesh_lang::pipeline::eval_pipe;
 use std::f64::consts::PI;
 
 fn build_sloped_pad_scene(slope_deg: f64, add_chamfer: bool, split_with_slot: bool) -> Scene {
@@ -77,7 +77,7 @@ fn issue_884_workplane_tracks_slope_edit_chamfer_and_detects_face_split() {
     assert!((angle35 - 35.0).abs() < 0.5, "expected 35° tilt, got {angle35}");
 
     // Attach a local cylindrical boss onto the resolved 35° workplane and verify it stays watertight.
-    let local_boss = sculta_core::primitives::make_cylinder(3.0, 8.0, 24, 10);
+    let local_boss = alchemesh_core::primitives::make_cylinder(3.0, 8.0, 24, 10);
     let placed_boss = wp35.place_mesh_on_plane(&local_boss);
     let merged = boolean_op(
         scene_35.get_part("pad").unwrap(),
@@ -87,7 +87,7 @@ fn issue_884_workplane_tracks_slope_edit_chamfer_and_detects_face_split() {
         11,
     )
     .expect("union boss on 35° workplane failed");
-    assert!(sculta_core::MeshInvariants::compute(&merged).watertight);
+    assert!(alchemesh_core::MeshInvariants::compute(&merged).watertight);
 
     // 3. Split the referenced face into two disconnected coplanar patches with a central slot.
     let scene_split = build_sloped_pad_scene(20.0, false, true);
@@ -118,9 +118,9 @@ fn issue_884_workplane_tracks_slope_edit_chamfer_and_detects_face_split() {
 #[test]
 fn issue_885_hinged_lid_joint_travel_limits_and_stop_collision() {
     // Base housing with a hinge knuckle at (0, 0, 10) and hinge axis along X.
-    let base_mesh = sculta_core::primitives::make_box(40.0, 40.0, 10.0, 1);
+    let base_mesh = alchemesh_core::primitives::make_box(40.0, 40.0, 10.0, 1);
     // Lid modeled in its own local frame: hinge bore at (0, 0, 0), lid extends along +Y (y in [2, 32]), z in [0, 3].
-    let mut lid_local = sculta_core::primitives::make_box(36.0, 30.0, 3.0, 2);
+    let mut lid_local = alchemesh_core::primitives::make_box(36.0, 30.0, 3.0, 2);
     lid_local.translate(Vec3::new(0.0, 17.0, 1.5));
 
     let make_hinge = |hinge_y: f64| JointSpec {
@@ -148,7 +148,7 @@ fn issue_885_hinged_lid_joint_travel_limits_and_stop_collision() {
     // Stop wall positioned behind the hinge that blocks the lid around ~75° when opened upward.
     // As lid rotates around +X by +theta, a point (0, r, 0) goes to (0, r*cos(theta), 12 + r*sin(theta)).
     // Place an obstacle stop near (0, 2, 30) so at ~75° (y=17*cos(75°)=4.4, z=12+17*sin(75°)=28.4) it collides!
-    let mut stop_mesh = sculta_core::primitives::make_box(20.0, 6.0, 12.0, 3);
+    let mut stop_mesh = alchemesh_core::primitives::make_box(20.0, 6.0, 12.0, 3);
     stop_mesh.translate(Vec3::new(0.0, 4.0, 30.0));
 
     let joint = make_hinge(-15.0);
@@ -375,13 +375,13 @@ fn issue_888_end_to_end_mechanical_cad_benchmark_suite() {
         "bracket analytic volume mismatch"
     );
     let step = bracket.export_step_strict(Unit::Millimeter).unwrap();
-    let stl = sculta_core::export::export_mesh_bytes_with_unit(
+    let stl = alchemesh_core::export::export_mesh_bytes_with_unit(
         bracket.mesh(),
         "stl",
         Unit::Millimeter,
     )
     .unwrap();
-    let threemf = sculta_core::export::export_mesh_bytes_with_unit(
+    let threemf = alchemesh_core::export::export_mesh_bytes_with_unit(
         bracket.mesh(),
         "3mf",
         Unit::Millimeter,
@@ -391,7 +391,7 @@ fn issue_888_end_to_end_mechanical_cad_benchmark_suite() {
 
     // Emit structured benchmark summary JSON (verifying serializability for CI tracking).
     let report = serde_json::json!({
-        "suite": "sculta_cad_m2_benchmark",
+        "suite": "alchemesh_cad_m2_benchmark",
         "sketch_60_pitch_mm": s60.reference_dimensions["ref_pitch"],
         "sketch_80_pitch_mm": s80.reference_dimensions["ref_pitch"],
         "analytic_step_ready": audit.step_ready,

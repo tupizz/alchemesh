@@ -1,23 +1,23 @@
-//! Integration tests for Sculta's universal 3D format converter and pure-Rust codecs
+//! Integration tests for Alchemesh's universal 3D format converter and pure-Rust codecs
 //! (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`,
 //! `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf`, `.step`, `.svg`, `.png`).
 
-use sculta_core::convert::{
+use alchemesh_core::convert::{
     convert_bytes, convert_file, ConvertError, ConvertOptions, Encoding, Format, PartMode, UpAxis,
 };
-use sculta_core::export::{
+use alchemesh_core::export::{
     export_mesh_bytes_with_unit, write_ply_ascii_bytes, write_scene_3mf_bytes_with_unit,
     write_scene_obj_bytes,
 };
-use sculta_core::import::{
+use alchemesh_core::import::{
     import_mesh_bytes, read_3mf_parts, read_fbx_parts, read_glb_parts_with_groups,
     read_gltf_parts_with_groups, read_obj_parts, read_off_bytes, read_ply_bytes, read_usda_parts,
     read_usdz_parts,
 };
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
-use sculta_core::{ExportSettings, Material, Pivot, Scene, Unit};
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
+use alchemesh_core::{ExportSettings, Material, Pivot, Scene, Unit};
 
 fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol
@@ -25,7 +25,7 @@ fn approx_eq(a: f64, b: f64, tol: f64) -> bool {
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "sculta_convert_test_{}_{}",
+        "alchemesh_convert_test_{}_{}",
         tag,
         std::process::id()
     ));
@@ -635,7 +635,7 @@ fn error_paths_report_clear_diagnostics() {
     )
     .unwrap_err();
     assert!(matches!(err, ConvertError::FormatCannotImport { .. }));
-    assert!(err.to_string().contains("sculta-cad"));
+    assert!(err.to_string().contains("alchemesh-cad"));
 
     let err = convert_bytes(
         b"\x89PNG\r\n\x1a\n",
@@ -914,7 +914,7 @@ Group {
 }
 "#;
     let wrl_parts =
-        sculta_core::import::read_wrl_parts(wrl.as_bytes(), true).expect("read wrl group");
+        alchemesh_core::import::read_wrl_parts(wrl.as_bytes(), true).expect("read wrl group");
     assert_eq!(wrl_parts.len(), 1);
     assert_eq!(wrl_parts[0].0, "RedTet");
     assert!(!wrl_parts[0].1.materials.is_empty());
@@ -1021,7 +1021,7 @@ def Xform "Rig" {
     }
     left_box.append_mesh(&right_box);
     let vox_multi =
-        sculta_core::export::write_vox_bytes(&left_box, 12).expect("write multicolor vox");
+        alchemesh_core::export::write_vox_bytes(&left_box, 12).expect("write multicolor vox");
     let vox_re = import_mesh_bytes(&vox_multi, "vox").expect("re-import multicolor vox");
     let has_red = vox_re
         .faces
@@ -1047,7 +1047,7 @@ def Xform "Rig" {
         f.mat_id = 0;
     }
     let dae_bytes = export_mesh_bytes_with_unit(&green_box, "dae", Unit::Meter).expect("write dae");
-    let (_, _, dae_parts) = sculta_core::import::read_dae_parts(&dae_bytes).expect("read dae");
+    let (_, _, dae_parts) = alchemesh_core::import::read_dae_parts(&dae_bytes).expect("read dae");
     assert_eq!(dae_parts.len(), 1);
     assert!(!dae_parts[0].1.materials.is_empty());
     assert!(approx_eq(
@@ -1081,7 +1081,7 @@ def Xform "Rig" {
   </object>
 </amf>"#;
     let (amf_u, amf_parts) =
-        sculta_core::import::read_amf_parts(amf_mat.as_bytes()).expect("read amf mat");
+        alchemesh_core::import::read_amf_parts(amf_mat.as_bytes()).expect("read amf mat");
     assert_eq!(amf_u, Unit::Millimeter);
     assert_eq!(amf_parts[0].0, "PurpleTet");
     assert!(approx_eq(
@@ -1104,7 +1104,7 @@ def Xform "Rig" {
       </Shape>
     </Scene></X3D>"#;
     let x3d_parts =
-        sculta_core::import::read_x3d_parts(x3d_named.as_bytes(), true).expect("read x3d shape");
+        alchemesh_core::import::read_x3d_parts(x3d_named.as_bytes(), true).expect("read x3d shape");
     assert_eq!(x3d_parts[0].0, "BracketShape");
 
     // 9. FBX PreRotation + Material DiffuseColor + Connections

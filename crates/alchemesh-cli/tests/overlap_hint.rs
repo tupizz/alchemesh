@@ -2,15 +2,15 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn eval_stdin(flag: &str, code: &str) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args(["eval", flag, "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta");
+        .expect("spawn alchemesh");
     child.stdin.take().expect("stdin").write_all(code.as_bytes()).expect("write stdin");
-    let out = child.wait_with_output().expect("wait for sculta");
+    let out = child.wait_with_output().expect("wait for alchemesh");
     format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
 }
 

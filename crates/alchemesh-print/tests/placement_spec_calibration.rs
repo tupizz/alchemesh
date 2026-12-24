@@ -1,10 +1,10 @@
-use sculta_core::export::write_stl_binary_bytes;
-use sculta_core::import::import_mesh_bytes;
-use sculta_core::scene::Scene;
-use sculta_lang::{eval_script, Dialect};
-use sculta_print::{
+use alchemesh_core::export::write_stl_binary_bytes;
+use alchemesh_core::import::import_mesh_bytes;
+use alchemesh_core::scene::Scene;
+use alchemesh_lang::{eval_script, Dialect};
+use alchemesh_print::{
     compute_checked_pose, default_material_for_printer, export_3mf_bytes, get_printer,
-    load_sculta_script, mcp, resolve_bore_fit, verify_spec_on_mesh, BoreOrientation,
+    load_alchemesh_script, mcp, resolve_bore_fit, verify_spec_on_mesh, BoreOrientation,
     CalibrationStatus, DfmCheckStatus, DfmOptions, Export3mfOptions, FeatureCheckStatus,
     FitCalibrationProfile, PlacementMode, SpecContract, SpecEvalContext,
 };
@@ -18,7 +18,7 @@ fn issue_876_fixed_placement_nozzle_reach_and_3mf_pose() {
     let pla = default_material_for_printer(x2d);
 
     let load_box_at = |x: f64| {
-        load_sculta_script(
+        load_alchemesh_script(
             &format!("units(\"mm\")\npart = box(20, 20, 5, at=({x}, 100, 2.5))"),
             "edge",
         )
@@ -201,7 +201,7 @@ fn issue_881_bore_spec_position_diameter_through_blind_and_1to1_matching() {
     assert_eq!(r_dup.failed_count, 1);
 
     // 5. Empty mesh reports `unchecked` with an explicit reason (never conflated with pass).
-    let empty = sculta_core::PolyMesh::new();
+    let empty = alchemesh_core::PolyMesh::new();
     let r_empty = verify_spec_on_mesh(&empty, &spec, None);
     assert!(!r_empty.passed);
     assert_eq!(r_empty.unchecked_count, 1);
@@ -418,8 +418,8 @@ fn cli_and_mcp_parity_for_placement_spec_and_calibration() {
     assert_eq!(body_fit["target_finished_bore_diameter_mm"], 10.3);
     assert_eq!(body_fit["compensated_cutter_diameter_mm"], 10.5);
 
-    // CLI binary smoke: `sculta-print fit --shaft 10 --clearance 0.15 --orientation horizontal --json`
-    let bin = env!("CARGO_BIN_EXE_sculta-print");
+    // CLI binary smoke: `alchemesh-print fit --shaft 10 --clearance 0.15 --orientation horizontal --json`
+    let bin = env!("CARGO_BIN_EXE_alchemesh-print");
     let out = Command::new(bin)
         .args([
             "fit",
@@ -432,7 +432,7 @@ fn cli_and_mcp_parity_for_placement_spec_and_calibration() {
             "--json",
         ])
         .output()
-        .expect("run sculta-print fit");
+        .expect("run alchemesh-print fit");
     assert!(out.status.success());
     let fit_json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("fit json");
     assert_eq!(fit_json["calibration_status"], "missing");

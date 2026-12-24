@@ -1,6 +1,6 @@
 //! Input validation of both dialects: nothing the user typed may be dropped silently.
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 fn pipe_err(src: &str) -> String {
     let mut s = Scene::new();
@@ -127,7 +127,7 @@ fn pipe_valid_deform_argument_forms_still_shape_the_part() {
         if let Err(e) = eval_script(&mut s, Dialect::Pipe, src) {
             panic!("valid script rejected: {src} -> {e}");
         }
-        let got = sculta_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
+        let got = alchemesh_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
         assert!((0..3).all(|i| (got[i] - want[i]).abs() < 1e-9), "{src} -> size {got:?}, want {want:?}");
     }
 }
@@ -136,7 +136,7 @@ fn pipe_valid_deform_argument_forms_still_shape_the_part() {
 fn pipe_deform_refines_only_faces_that_cross_the_axis() {
     // A twist about z turns each slice z = const rigidly, so a gear's end faces stay as they are,
     // and subdivs= sets how finely the flanks are cut along z.
-    fn part(src: &str) -> std::sync::Arc<sculta_core::mesh::PolyMesh> {
+    fn part(src: &str) -> std::sync::Arc<alchemesh_core::mesh::PolyMesh> {
         let mut s = Scene::new();
         s.strict_manifold = true;
         if let Err(e) = eval_script(&mut s, Dialect::Pipe, src) {
@@ -147,7 +147,7 @@ fn pipe_deform_refines_only_faces_that_cross_the_axis() {
         };
         std::sync::Arc::clone(g)
     }
-    fn end_face_tris(m: &sculta_core::mesh::PolyMesh) -> usize {
+    fn end_face_tris(m: &alchemesh_core::mesh::PolyMesh) -> usize {
         let z0 = m.aabb().min.z;
         (0..m.faces.len())
             .filter(|&fi| {
@@ -419,7 +419,7 @@ fn valid_mirror_and_align_axes_act_on_that_axis() {
         if let Err(e) = eval_script(&mut s, dialect, src) {
             panic!("valid script rejected: {src} -> {e}");
         }
-        let got = sculta_core::MeshInvariants::compute(s.get_part("p").unwrap()).bbox_min;
+        let got = alchemesh_core::MeshInvariants::compute(s.get_part("p").unwrap()).bbox_min;
         assert!(
             (0..3).all(|i| (got[i] - want[i]).abs() < 1e-9),
             "{src} -> bbox min {got:?}, want {want:?}"
@@ -439,7 +439,7 @@ fn pipe_camera_and_light_names_point_to_the_render_step() {
     ] {
         let e = pipe_err(src);
         assert!(
-            e.contains("sculta render --camera")
+            e.contains("alchemesh render --camera")
                 && e.contains("Jolteon")
                 && !e.contains("did you mean"),
             "{src} -> {e}"
@@ -485,12 +485,12 @@ fn pipe_unknown_names_get_a_suggestion_and_a_verified_fix() {
 }
 
 #[test]
-fn pipe_load_of_a_step_file_names_the_sculta_cad_import() {
-    // Core load() reads .glb, .obj and .stl. STEP import lives in the opt-in sculta-cad, so the
+fn pipe_load_of_a_step_file_names_the_alchemesh_cad_import() {
+    // Core load() reads .glb, .obj and .stl. STEP import lives in the opt-in alchemesh-cad, so the
     // error names the command that turns the file into something load() reads.
     for ext in ["step", "STP"] {
         let path =
-            std::env::temp_dir().join(format!("sculta_load_step_{}.{ext}", std::process::id()));
+            std::env::temp_dir().join(format!("alchemesh_load_step_{}.{ext}", std::process::id()));
         std::fs::write(&path, "ISO-10303-21;\nEND-ISO-10303-21;\n").expect("write the STEP file");
         let e = pipe_err(&format!("p = load({:?})", path.to_string_lossy()));
         let _ = std::fs::remove_file(&path);
@@ -500,7 +500,7 @@ fn pipe_load_of_a_step_file_names_the_sculta_cad_import() {
             ),
             "{e}"
         );
-        assert!(e.contains("sculta-cad import-step"), "{e}");
+        assert!(e.contains("alchemesh-cad import-step"), "{e}");
     }
 }
 
@@ -512,14 +512,14 @@ fn sandbox_step_load_points_to_a_glb_without_requesting_a_step_upload() {
         let src = format!("p = load(\"plate.{ext}\")");
         let err = eval_script(&mut scene, Dialect::Pipe, &src).unwrap_err();
         assert!(
-            err.contains("filesystem import disabled") && err.contains("sculta-cad import-step"),
+            err.contains("filesystem import disabled") && err.contains("alchemesh-cad import-step"),
             "{err}"
         );
         assert!(!err.contains("upload 'plate."), "{err}");
     }
     let err = eval_script(&mut scene, Dialect::Pipe, "p = load(\"plate.glb\")").unwrap_err();
     assert!(
-        err.contains("upload 'plate.glb'") && !err.contains("sculta-cad"),
+        err.contains("upload 'plate.glb'") && !err.contains("alchemesh-cad"),
         "{err}"
     );
 }
@@ -691,7 +691,7 @@ fn valid_radial_and_deform_axes_still_orient_the_part() {
         if let Err(e) = eval_script(&mut s, Dialect::Pipe, src) {
             panic!("valid script rejected: {src} -> {e}");
         }
-        let got = sculta_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
+        let got = alchemesh_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
         assert!(
             (0..3).all(|i| (got[i] - want[i]).abs() < 1e-9),
             "{src} -> size {got:?}, want {want:?}"
@@ -844,7 +844,7 @@ fn valid_primitive_axes_orient_the_part() {
         if let Err(e) = eval_script(&mut s, dialect, src) {
             panic!("valid script rejected: {src} -> {e}");
         }
-        let got = sculta_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
+        let got = alchemesh_core::MeshInvariants::compute(s.get_part("p").unwrap()).size;
         assert!(
             (0..3).all(|i| (got[i] - want[i]).abs() < 1e-9),
             "{src} -> size {got:?}, want {want:?}"
@@ -1031,7 +1031,7 @@ fn finite_numbers_still_parse_in_every_notation() {
         "p = box(1e0, 1.5e-1, 2E+0) | move(deg(1), 0, 0)",
     )
     .unwrap();
-    let inv = sculta_core::MeshInvariants::compute(s.get_part("p").unwrap());
+    let inv = alchemesh_core::MeshInvariants::compute(s.get_part("p").unwrap());
     assert!(
         (inv.volume - 0.3).abs() < 1e-9,
         "1 x 0.15 x 2 box, got vol={}",
@@ -1046,7 +1046,7 @@ fn finite_numbers_still_parse_in_every_notation() {
     let mut s = Scene::new();
     s.strict_manifold = true;
     eval_script(&mut s, Dialect::Compact, "new a box 1e0 2/4 3*0.5").unwrap();
-    let inv = sculta_core::MeshInvariants::compute(s.get_part("a").unwrap());
+    let inv = alchemesh_core::MeshInvariants::compute(s.get_part("a").unwrap());
     assert!(
         (inv.volume - 0.75).abs() < 1e-9,
         "1 x 0.5 x 1.5 box, got vol={}",
@@ -1175,7 +1175,7 @@ fn box_errors_state_the_exclusive_dimension_minimum() {
         pipe_err("p = box(1e-12, 1, 1)"),
         compact_err("new p box 1 1e-9 1"),
         scene
-            .add_box("p", 1.0, 1.0, 1e-9, sculta_core::math::Vec3::ZERO)
+            .add_box("p", 1.0, 1.0, 1e-9, alchemesh_core::math::Vec3::ZERO)
             .unwrap_err()
             .to_string(),
     ] {
@@ -1230,17 +1230,17 @@ hollow = box(4, 4, 4) | cut(box(2, 2, 2)) | deform("bend", axis=x, angle=30)
     .expect("strict multi-shell bend");
 
     let plates = s.get_part("plates").unwrap();
-    let p_inv = sculta_core::invariants::MeshInvariants::compute(plates);
+    let p_inv = alchemesh_core::invariants::MeshInvariants::compute(plates);
     assert!(p_inv.watertight && p_inv.non_manifold_edges == 0 && p_inv.boundary_edges == 0);
     assert!(p_inv.volume > 0.55 && p_inv.volume < 0.70, "plates vol={}", p_inv.volume);
 
     let fins = s.get_part("fins").unwrap();
-    let f_inv = sculta_core::invariants::MeshInvariants::compute(fins);
+    let f_inv = alchemesh_core::invariants::MeshInvariants::compute(fins);
     assert!(f_inv.watertight && f_inv.non_manifold_edges == 0 && f_inv.boundary_edges == 0);
     assert!(f_inv.volume > 0.04 && f_inv.volume < 0.06, "fins vol={}", f_inv.volume);
 
     let hollow = s.get_part("hollow").unwrap();
-    let h_inv = sculta_core::invariants::MeshInvariants::compute(hollow);
+    let h_inv = alchemesh_core::invariants::MeshInvariants::compute(hollow);
     assert!(h_inv.watertight && h_inv.volume > 50.0 && h_inv.volume < 62.0, "hollow vol={}", h_inv.volume);
 }
 
@@ -1259,7 +1259,7 @@ fn issue_805_remesh_box_slab_cut_passes_strict_without_nudge() {
             "z={z} should cut exactly on the single slab plane without perturbation"
         );
         let half = s.get_part("half").unwrap();
-        let inv = sculta_core::invariants::MeshInvariants::compute(half);
+        let inv = alchemesh_core::invariants::MeshInvariants::compute(half);
         assert!(
             inv.watertight && inv.non_manifold_edges == 0 && inv.boundary_edges == 0 && inv.volume > 0.0,
             "z={z}: {inv:?}"
@@ -1285,7 +1285,7 @@ fn issue_802_equal_radius_sphere_cut_on_cylinder_axis_passes_strict() {
             "{code} should pass without boolean approximation"
         );
         let mesh = s.get_part("a").unwrap();
-        let inv = sculta_core::invariants::MeshInvariants::compute(mesh);
+        let inv = alchemesh_core::invariants::MeshInvariants::compute(mesh);
         assert!(
             inv.watertight && inv.non_manifold_edges == 0 && inv.boundary_edges == 0,
             "{code}: {inv:?}"
@@ -1300,7 +1300,7 @@ fn issue_802_equal_radius_sphere_cut_on_cylinder_axis_passes_strict() {
 
 #[test]
 fn issue_830_similarity_transforms_carry_cached_checks_and_guard_huge_moves() {
-    use sculta_core::boolean::OverlapCheck;
+    use alchemesh_core::boolean::OverlapCheck;
 
     // 1. Non-strict: observe populates caches; move/rot/uniform-scale preserve cached verdicts.
     let mut loose = Scene::new();
@@ -1330,8 +1330,8 @@ fn issue_830_similarity_transforms_carry_cached_checks_and_guard_huge_moves() {
 
 #[test]
 fn issue_764_subsurf_boolean_seam_creases_and_wrinkle_hint() {
-    use sculta_core::invariants::LintOptions;
-    use sculta_core::ops::count_sharp_dihedral_edges;
+    use alchemesh_core::invariants::LintOptions;
+    use alchemesh_core::ops::count_sharp_dihedral_edges;
 
     // 1. Plain subsurf(1) after curved boolean emits seam-wrinkle warning + lint finding.
     let mut s_plain = Scene::new();

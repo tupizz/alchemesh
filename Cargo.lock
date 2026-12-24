@@ -3,6 +3,123 @@
 version = 4
 
 [[package]]
+name = "alchemesh-cad"
+version = "0.1.0"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "alchemesh-cli"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-core"
+version = "0.4.8-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "alchemesh-edit"
+version = "0.1.0"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-verify",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-fem"
+version = "0.1.0"
+dependencies = [
+ "alchemesh-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "alchemesh-lang"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-mcp"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-print"
+version = "0.4.2"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "alchemesh-server"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-sheet"
+version = "0.1.0"
+dependencies = [
+ "alchemesh-core",
+ "serde",
+ "serde_json",
+ "smallvec",
+ "thiserror",
+]
+
+[[package]]
+name = "alchemesh-verify"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "alchemesh-wasm"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-core",
+ "alchemesh-lang",
+ "serde_json",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -90,123 +207,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
-]
-
-[[package]]
-name = "sculta-cad"
-version = "0.1.0"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde",
- "serde_json",
- "smallvec",
- "thiserror",
-]
-
-[[package]]
-name = "sculta-cli"
-version = "0.4.8-dev"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde_json",
-]
-
-[[package]]
-name = "sculta-core"
-version = "0.4.8-dev"
-dependencies = [
- "serde",
- "serde_json",
- "smallvec",
- "thiserror",
-]
-
-[[package]]
-name = "sculta-edit"
-version = "0.1.0"
-dependencies = [
- "sculta-core",
- "sculta-verify",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "sculta-fem"
-version = "0.1.0"
-dependencies = [
- "sculta-core",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "sculta-lang"
-version = "0.4.8-dev"
-dependencies = [
- "sculta-core",
- "serde_json",
-]
-
-[[package]]
-name = "sculta-mcp"
-version = "0.4.8-dev"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde_json",
-]
-
-[[package]]
-name = "sculta-print"
-version = "0.4.2"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "sculta-server"
-version = "0.4.8-dev"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde_json",
-]
-
-[[package]]
-name = "sculta-sheet"
-version = "0.1.0"
-dependencies = [
- "sculta-core",
- "serde",
- "serde_json",
- "smallvec",
- "thiserror",
-]
-
-[[package]]
-name = "sculta-verify"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "sha2",
-]
-
-[[package]]
-name = "sculta-wasm"
-version = "0.4.8-dev"
-dependencies = [
- "sculta-core",
- "sculta-lang",
- "serde_json",
 ]
 
 [[package]]

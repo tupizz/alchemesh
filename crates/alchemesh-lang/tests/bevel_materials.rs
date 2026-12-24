@@ -1,7 +1,7 @@
 //! #173: bevel(vertical) rebuilds a prism; per-face materials must survive.
 
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn issue_173_vertical_bevel_keeps_per_face_materials() {

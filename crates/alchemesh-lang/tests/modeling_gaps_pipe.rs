@@ -1,11 +1,11 @@
-//! End-to-end `Sculta-Pipe` tests for the 4 high-leverage core modeling additions:
+//! End-to-end `Alchemesh-Pipe` tests for the 4 high-leverage core modeling additions:
 //! 1. 2D Sketch Primitives + 2D Booleans (`rect2d`/`circle2d`/`slot2d`/`fillet2d`/`cut2d`/`offset2d` + `extrude2d`)
 //! 2. Declarative `assert` Spatial & Kinematic Contracts (`grounded`, `connected`, `clearance`, `swing_clear`, `slide_clear`)
 //! 3. Smooth SDF Booleans (`smooth_add`/`smooth_cut`/`smooth_intersect`)
 //! 4. Topology-Preserving Mesh Healing (`repair()`)
 
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, eval_script_typed, Dialect, LangError};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, eval_script_typed, Dialect, LangError};
 
 fn is_wt(inv: &MeshInvariants) -> bool {
     inv.watertight && inv.non_manifold_edges == 0 && inv.boundary_edges == 0

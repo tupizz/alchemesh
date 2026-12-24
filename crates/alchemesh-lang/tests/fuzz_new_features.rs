@@ -4,19 +4,19 @@
 //! 3. Diagnostic Render Modes (`Shaded`, `Section`, `Wire`, `Scale`) across scales, shapes & views
 //! 4. Declarative `assert` contracts, `swing_clear`/`slide_clear`, `stdlib` macros, and parser fuzzing
 
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::math::Vec3;
-use sculta_core::mesh::PolyMesh;
-use sculta_core::primitives::{make_box, make_cylinder, make_sphere};
-use sculta_core::render::{render_view_png_with_options, PreviewOptions, RenderMode};
-use sculta_core::repair::{repair_mesh, RepairOptions};
-use sculta_core::sketch2d::{
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::mesh::PolyMesh;
+use alchemesh_core::primitives::{make_box, make_cylinder, make_sphere};
+use alchemesh_core::render::{render_view_png_with_options, PreviewOptions, RenderMode};
+use alchemesh_core::repair::{repair_mesh, RepairOptions};
+use alchemesh_core::sketch2d::{
     boolean_2d, chamfer_2d, circle_2d, ellipse_2d, extrude_region_2d, fillet_2d, offset_2d,
     rect_2d, regpoly_2d, slot_2d, BoolOp2d, JoinStyle2d,
 };
-use sculta_core::spatial::{slide_clearance, swing_clearance};
-use sculta_core::{Scene, Unit};
-use sculta_lang::{eval_script, eval_script_typed, spec_topic, Dialect};
+use alchemesh_core::spatial::{slide_clearance, swing_clearance};
+use alchemesh_core::{Scene, Unit};
+use alchemesh_lang::{eval_script, eval_script_typed, spec_topic, Dialect};
 
 struct Rng(u64);
 impl Rng {
@@ -289,7 +289,7 @@ fn fuzz_40_diagnostic_render_modes_across_scales_shapes_and_views() {
 }
 
 // =========================================================================
-// 4. Parametric Sculta-Pipe + Assert Rollback + Stdlib Macros Fuzz (30 seeds)
+// 4. Parametric Alchemesh-Pipe + Assert Rollback + Stdlib Macros Fuzz (30 seeds)
 // =========================================================================
 
 #[test]
@@ -378,7 +378,7 @@ fn fuzz_invalid_inputs_return_clean_errors_without_panics() {
     assert!(regpoly_2d(2, 5.0, (0.0, 0.0), 0.0).is_err());
     assert!(JoinStyle2d::parse("bevel_invalid").is_err());
 
-    // Sculta-Pipe malformed assert & new op error cases
+    // Alchemesh-Pipe malformed assert & new op error cases
     let bad_scripts = [
         "assert",
         "assert 1 == \"abc\"",

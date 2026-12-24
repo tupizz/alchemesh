@@ -1,18 +1,18 @@
 [package]
-name = "sculta-wasm"
+name = "alchemesh-wasm"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Zero-dependency WebAssembly core for Sculta (Node.js, Deno, Bun, and browsers)"
+description = "Zero-dependency WebAssembly core for Alchemesh (Node.js, Deno, Bun, and browsers)"
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-sculta-core = { path = "../sculta-core" }
-sculta-lang = { path = "../sculta-lang" }
+alchemesh-core = { path = "../alchemesh-core" }
+alchemesh-lang = { path = "../alchemesh-lang" }
 serde_json = "1"
 
 [lints]

@@ -1,7 +1,7 @@
-//! `icosphere(r, subdiv=)` in Sculta-Pipe: levels, placement, determinism and validation.
+//! `icosphere(r, subdiv=)` in Alchemesh-Pipe: levels, placement, determinism and validation.
 
-use sculta_core::{MeshInvariants, Observation, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::{MeshInvariants, Observation, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
 fn eval_strict(script: &str) -> (Scene, Observation) {
     let mut s = Scene::new();
@@ -38,7 +38,7 @@ fn icosphere_levels_and_invariants() {
     let (s, _) = eval_strict("ico = icosphere(2, subdiv=5)");
     assert_eq!(s.get_part("ico").expect("ico part").faces.len(), 20480);
 
-    assert!(sculta_lang::SPEC_PIPE.contains("icosphere(r,subdiv=1)"));
+    assert!(alchemesh_lang::SPEC_PIPE.contains("icosphere(r,subdiv=1)"));
 }
 
 #[test]

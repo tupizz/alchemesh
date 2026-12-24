@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "len" | "sum"; args: string; value: number | null };
-const helper = host<ScultaSession, Action, number | string>({
-  async open() { return (await loadSculta()).createSession(); },
+const helper = host<AlchemeshSession, Action, number | string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, args }) {
     try {
       // Offset by one so zero from an empty list still gives a solid.

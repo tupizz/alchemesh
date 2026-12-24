@@ -1,5 +1,5 @@
 {
-  description = "Sculta — pure-Rust headless 3D polyhedral modeling engine, CLI, MCP server, and CAD tools";
+  description = "Alchemesh — pure-Rust headless 3D polyhedral modeling engine, CLI, MCP server, and CAD tools";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -28,29 +28,29 @@
             doCheck = false;
             meta = with pkgs.lib; {
               description = "Headless pure-Rust 3D polyhedral modeling engine for AI agents";
-              homepage = "https://github.com/wrong-nebula/sculta";
+              homepage = "https://github.com/tupizz/alchemesh";
               license = licenses.gpl3Plus;
-              mainProgram = "sculta";
+              mainProgram = "alchemesh";
             };
           };
-          sculta = pkgs.rustPlatform.buildRustPackage (common // {
-            pname = "sculta";
-            cargoBuildFlags = [ "-p" "sculta-cli" "-p" "sculta-mcp" ];
+          alchemesh = pkgs.rustPlatform.buildRustPackage (common // {
+            pname = "alchemesh";
+            cargoBuildFlags = [ "-p" "alchemesh-cli" "-p" "alchemesh-mcp" ];
           });
-          sculta-cad = pkgs.rustPlatform.buildRustPackage (common // {
-            pname = "sculta-cad";
-            cargoBuildFlags = [ "-p" "sculta-cad" ];
-            meta = common.meta // { mainProgram = "sculta-cad"; };
+          alchemesh-cad = pkgs.rustPlatform.buildRustPackage (common // {
+            pname = "alchemesh-cad";
+            cargoBuildFlags = [ "-p" "alchemesh-cad" ];
+            meta = common.meta // { mainProgram = "alchemesh-cad"; };
           });
-          sculta-server = pkgs.rustPlatform.buildRustPackage (common // {
-            pname = "sculta-server";
-            cargoBuildFlags = [ "-p" "sculta-server" ];
-            meta = common.meta // { mainProgram = "sculta-server"; };
+          alchemesh-server = pkgs.rustPlatform.buildRustPackage (common // {
+            pname = "alchemesh-server";
+            cargoBuildFlags = [ "-p" "alchemesh-server" ];
+            meta = common.meta // { mainProgram = "alchemesh-server"; };
           });
         in
         {
-          default = sculta;
-          inherit sculta sculta-cad sculta-server;
+          default = alchemesh;
+          inherit alchemesh alchemesh-cad alchemesh-server;
         });
 
       devShells = forAllSystems (pkgs: {

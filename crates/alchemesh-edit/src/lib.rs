@@ -3,7 +3,7 @@
 //! The JSON is edited as text, so every other value keeps its spelling, and what follows
 //! the JSON (geometry, images, unknown chunks) is copied byte for byte.
 //!
-//! This crate only writes. Whether the result is right is decided by `sculta-verify`, which
+//! This crate only writes. Whether the result is right is decided by `alchemesh-verify`, which
 //! reads the file with code of its own. `move_node` does not call it: a caller that keeps
 //! the bytes has to verify them first. `proposal` does that, and it is the only way from here
 //! to a file on disk.
@@ -12,7 +12,7 @@ pub mod proposal;
 mod save;
 
 use placement::{add, distance, single, Affine, V3};
-use sculta_verify::{Request, Up};
+use alchemesh_verify::{Request, Up};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 

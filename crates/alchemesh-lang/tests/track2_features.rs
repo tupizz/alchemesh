@@ -1,13 +1,13 @@
-use sculta_core::{
+use alchemesh_core::{
     export::write_stl_binary_bytes,
     import::read_stl_bytes,
     invariants::MeshInvariants,
     Scene,
 };
-use sculta_lang::{eval_script_typed, Dialect};
+use alchemesh_lang::{eval_script_typed, Dialect};
 
 #[test]
-fn issue_898_bevel_superellipse_shape_in_sculta_pipe() {
+fn issue_898_bevel_superellipse_shape_in_alchemesh_pipe() {
     // Default shape=0.5 matches existing circular bevel identically.
     let mut s_def = Scene::new();
     let mut s_half = Scene::new();

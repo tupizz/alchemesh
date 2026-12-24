@@ -56,7 +56,7 @@ pub fn write_scene_usda_bytes_with_unit(
     let _ = writeln!(out, "    defaultPrim = \"ScultaScene\"");
     let _ = writeln!(
         out,
-        "    doc = \"Exported by sculta-core {}\"",
+        "    doc = \"Exported by alchemesh-core {}\"",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(out, "    metersPerUnit = {mpu}");
@@ -654,7 +654,7 @@ fn parse_usda_block(
 
 /// Import an OpenUSD ASCII (`.usda`) file as `(declared_unit, is_yup, Vec<(part_name, PolyMesh)>)`.
 ///
-/// Returned geometry is normalized to Sculta's Z-up convention in the file's declared unit.
+/// Returned geometry is normalized to Alchemesh's Z-up convention in the file's declared unit.
 pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("USDA exceeds max size ({MAX_IMPORT_BYTES} bytes)"));

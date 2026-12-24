@@ -1,6 +1,6 @@
-use sculta_core::export::export_mesh_bytes;
-use sculta_core::math::Vec3;
-use sculta_core::primitives::make_box;
+use alchemesh_core::export::export_mesh_bytes;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::make_box;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
@@ -34,7 +34,7 @@ impl Drop for TempDirGuard {
 }
 
 fn bin_path() -> &'static str {
-    env!("CARGO_BIN_EXE_sculta-print")
+    env!("CARGO_BIN_EXE_alchemesh-print")
 }
 
 fn run_cli(args: &[&str], stdin_data: Option<&[u8]>) -> Output {
@@ -46,7 +46,7 @@ fn run_cli(args: &[&str], stdin_data: Option<&[u8]>) -> Output {
         cmd.stdin(Stdio::null());
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn().expect("spawn sculta-print");
+    let mut child = cmd.spawn().expect("spawn alchemesh-print");
     if let Some(bytes) = stdin_data {
         let mut stdin = child.stdin.take().expect("open stdin");
         if let Err(e) = stdin.write_all(bytes) {
@@ -57,7 +57,7 @@ fn run_cli(args: &[&str], stdin_data: Option<&[u8]>) -> Output {
             );
         }
     }
-    child.wait_with_output().expect("wait sculta-print")
+    child.wait_with_output().expect("wait alchemesh-print")
 }
 
 fn assert_png_valid(bytes: &[u8]) {
@@ -107,12 +107,12 @@ fn test_cli_help_version_and_usage_errors() {
 
     let ver = run_cli(&["--version"], None);
     assert_eq!(ver.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&ver.stdout).contains("sculta-print"));
+    assert!(String::from_utf8_lossy(&ver.stdout).contains("alchemesh-print"));
 
     let bad_cmd = run_cli(&["bogus_cmd"], None);
     assert_eq!(bad_cmd.status.code(), Some(2));
 
-    let bad_flag = run_cli(&["check", "--unknown-flag", "foo.sculta"], None);
+    let bad_flag = run_cli(&["check", "--unknown-flag", "foo.alchemesh"], None);
     assert_eq!(bad_flag.status.code(), Some(2));
 }
 
@@ -139,14 +139,14 @@ fn test_cli_profiles_subcommand() {
 #[test]
 fn test_cli_check_formats_units_heatmap_and_exit_codes() {
     let dir = TempDirGuard::new("cli_check");
-    let sculta_path = dir.join("box.sculta");
-    std::fs::write(&sculta_path, "p = box(0.04, 0.03, 0.02, z0=0)").unwrap();
+    let alchemesh_path = dir.join("box.alchemesh");
+    std::fs::write(&alchemesh_path, "p = box(0.04, 0.03, 0.02, z0=0)").unwrap();
 
     // Clean pass (exit 0)
     let ok = run_cli(
         &[
             "check",
-            sculta_path.to_str().unwrap(),
+            alchemesh_path.to_str().unwrap(),
             "--printer",
             "bambu_x1c",
             "--material",
@@ -163,7 +163,7 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
     let scaled = run_cli(
         &[
             "check",
-            sculta_path.to_str().unwrap(),
+            alchemesh_path.to_str().unwrap(),
             "--unit",
             "m",
             "--scale",
@@ -192,15 +192,15 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
     box_mm.translate(Vec3::new(0.0, 0.0, 10.0));
     for ext in ["stl", "obj", "glb"] {
         let p = dir.join(&format!("part.{ext}"));
-        std::fs::write(&p, sculta_core::export::export_mesh_bytes_with_unit(&box_mm, ext, sculta_core::Unit::Millimeter).unwrap()).unwrap();
+        std::fs::write(&p, alchemesh_core::export::export_mesh_bytes_with_unit(&box_mm, ext, alchemesh_core::Unit::Millimeter).unwrap()).unwrap();
         let out = run_cli(&["check", p.to_str().unwrap(), "--unit", "auto", "--json"], None);
         assert_eq!(out.status.code(), Some(0), "failed on .{ext}");
     }
 
     // DFM failure -> exit 3 AND writes --heatmap + prints JSON
-    let fail_sculta = dir.join("fail_t.sculta");
+    let fail_alchemesh = dir.join("fail_t.alchemesh");
     std::fs::write(
-        &fail_sculta,
+        &fail_alchemesh,
         "p = box(0.012, 0.030, 0.030, z0=0) | add(box(0.060, 0.060, 0.008, z0=0.028))",
     )
     .unwrap();
@@ -208,7 +208,7 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
     let fail = run_cli(
         &[
             "check",
-            fail_sculta.to_str().unwrap(),
+            fail_alchemesh.to_str().unwrap(),
             "--heatmap",
             hm_path.to_str().unwrap(),
             "--json",
@@ -222,12 +222,12 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
 
     // Usage errors (exit 2)
     for bad_args in [
-        vec!["check", sculta_path.to_str().unwrap(), "--printer", "no_such_printer"],
-        vec!["check", sculta_path.to_str().unwrap(), "--material", "no_such_mat"],
-        vec!["check", sculta_path.to_str().unwrap(), "--unit", "km"],
-        vec!["check", sculta_path.to_str().unwrap(), "--scale", "-1.0"],
-        vec!["check", sculta_path.to_str().unwrap(), "--scale", "0"],
-        vec!["check", sculta_path.to_str().unwrap(), "--scale", "abc"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--printer", "no_such_printer"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--material", "no_such_mat"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--unit", "km"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--scale", "-1.0"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--scale", "0"],
+        vec!["check", alchemesh_path.to_str().unwrap(), "--scale", "abc"],
         vec!["check"],
     ] {
         let out = run_cli(&bad_args, None);
@@ -248,7 +248,7 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
     let bad_hm = run_cli(
         &[
             "check",
-            sculta_path.to_str().unwrap(),
+            alchemesh_path.to_str().unwrap(),
             "--heatmap",
             dir.join("nonexistent_subdir/hm.png").to_str().unwrap(),
         ],
@@ -260,9 +260,9 @@ fn test_cli_check_formats_units_heatmap_and_exit_codes() {
 #[test]
 fn test_cli_orient_and_export_all_formats() {
     let dir = TempDirGuard::new("cli_orient_export");
-    let t_sculta = dir.join("upside_down_t.sculta");
+    let t_alchemesh = dir.join("upside_down_t.alchemesh");
     std::fs::write(
-        &t_sculta,
+        &t_alchemesh,
         "p = box(0.012, 0.030, 0.030, z0=0) | add(box(0.060, 0.060, 0.008, z0=0.028))",
     )
     .unwrap();
@@ -272,7 +272,7 @@ fn test_cli_orient_and_export_all_formats() {
         let res = run_cli(
             &[
                 "orient",
-                t_sculta.to_str().unwrap(),
+                t_alchemesh.to_str().unwrap(),
                 "--out",
                 out_file.to_str().unwrap(),
                 "--json",
@@ -294,10 +294,10 @@ fn test_cli_orient_and_export_all_formats() {
     );
     assert_eq!(recheck.status.code(), Some(0));
 
-    // Export multi-part .sculta with --orient, --modifier, --no-thumbnail, and .step
-    let multi_sculta = dir.join("multi.sculta");
+    // Export multi-part .alchemesh with --orient, --modifier, --no-thumbnail, and .step
+    let multi_alchemesh = dir.join("multi.alchemesh");
     std::fs::write(
-        &multi_sculta,
+        &multi_alchemesh,
         "base = box(0.060, 0.040, 0.015, at=(-0.04, 0, 0), z0=0) | mat(\"a\", color=(0.2,0.3,0.8))\n\
          modbox = box(0.020, 0.020, 0.010, at=(0.04, 0, 0), z0=0) | mat(\"b\", color=(0.9,0.2,0.2))",
     )
@@ -307,7 +307,7 @@ fn test_cli_orient_and_export_all_formats() {
     let exp_3mf = run_cli(
         &[
             "export",
-            multi_sculta.to_str().unwrap(),
+            multi_alchemesh.to_str().unwrap(),
             "--orient",
             "--modifier",
             "modbox",
@@ -329,7 +329,7 @@ fn test_cli_orient_and_export_all_formats() {
     let exp_nt = run_cli(
         &[
             "export",
-            multi_sculta.to_str().unwrap(),
+            multi_alchemesh.to_str().unwrap(),
             "--no-thumbnail",
             "--out",
             out_no_thumb.to_str().unwrap(),
@@ -347,7 +347,7 @@ fn test_cli_orient_and_export_all_formats() {
     let exp_step = run_cli(
         &[
             "export",
-            multi_sculta.to_str().unwrap(),
+            multi_alchemesh.to_str().unwrap(),
             "--out",
             out_step.to_str().unwrap(),
             "--json",
@@ -359,12 +359,12 @@ fn test_cli_orient_and_export_all_formats() {
     assert!(step_txt.contains("SI_UNIT(.MILLI.,.METRE.)"));
 
     // Missing --out (exit 2), unsupported extension (exit 1)
-    let missing_out = run_cli(&["export", multi_sculta.to_str().unwrap()], None);
+    let missing_out = run_cli(&["export", multi_alchemesh.to_str().unwrap()], None);
     assert_eq!(missing_out.status.code(), Some(2));
     let bad_ext = run_cli(
         &[
             "export",
-            multi_sculta.to_str().unwrap(),
+            multi_alchemesh.to_str().unwrap(),
             "--out",
             dir.join("bad.xyz").to_str().unwrap(),
         ],
@@ -376,15 +376,15 @@ fn test_cli_orient_and_export_all_formats() {
 #[test]
 fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
     let dir = TempDirGuard::new("mcp_stdio");
-    let t_sculta = dir.join("t.sculta");
+    let t_alchemesh = dir.join("t.alchemesh");
     std::fs::write(
-        &t_sculta,
+        &t_alchemesh,
         "p = box(0.012, 0.030, 0.030, z0=0) | add(box(0.060, 0.060, 0.008, z0=0.028))",
     )
     .unwrap();
-    let multi_sculta = dir.join("multi.sculta");
+    let multi_alchemesh = dir.join("multi.alchemesh");
     std::fs::write(
-        &multi_sculta,
+        &multi_alchemesh,
         "base = box(0.04, 0.04, 0.01, at=(-0.03, 0, 0), z0=0) | mat(\"a\", color=(0.2,0.4,0.9))\n\
          lid = box(0.04, 0.04, 0.01, at=(0.03, 0, 0), z0=0) | mat(\"b\", color=(0.9,0.5,0.1))",
     )
@@ -396,7 +396,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta-print --mcp");
+        .expect("spawn alchemesh-print --mcp");
 
     let mut stdin = child.stdin.take().unwrap();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
@@ -420,7 +420,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}"#,
     );
     assert_eq!(init["result"]["protocolVersion"], "2024-11-05");
-    assert_eq!(init["result"]["serverInfo"]["name"], "sculta-print-mcp");
+    assert_eq!(init["result"]["serverInfo"]["name"], "alchemesh-print-mcp");
 
     // 2. notifications produce zero stdout (verified by sending notification before ping -> next line is ping id=2)
     stdin
@@ -531,7 +531,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
             "params": {
                 "name": "print_check",
                 "arguments": {
-                    "input": t_sculta.to_str().unwrap(),
+                    "input": t_alchemesh.to_str().unwrap(),
                     "heatmap_out": hm_mcp.to_str().unwrap()
                 }
             }
@@ -551,7 +551,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
     assert_eq!(fail_chk["result"]["content"][1]["mimeType"], "image/png");
     assert_eq!(
         fail_chk["result"]["content"][1]["data"].as_str().unwrap(),
-        sculta_core::base64_encode(&hm_bytes)
+        alchemesh_core::base64_encode(&hm_bytes)
     );
 
     // 8. print_prep (auto-orient + out .3mf + heatmap_out)
@@ -567,7 +567,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
             "params": {
                 "name": "print_prep",
                 "arguments": {
-                    "input": t_sculta.to_str().unwrap(),
+                    "input": t_alchemesh.to_str().unwrap(),
                     "printer": "bambu_x1c",
                     "out": prep_out.to_str().unwrap(),
                     "heatmap_out": prep_hm.to_str().unwrap()
@@ -599,7 +599,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
     assert_eq!(prep["result"]["content"][1]["mimeType"], "image/png");
     assert_eq!(
         prep["result"]["content"][1]["data"].as_str().unwrap(),
-        sculta_core::base64_encode(&prep_hm_bytes)
+        alchemesh_core::base64_encode(&prep_hm_bytes)
     );
 
     // 9. print_export (.3mf multi-part + orient: true, and .step)
@@ -615,7 +615,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
             "params": {
                 "name": "print_export",
                 "arguments": {
-                    "input": multi_sculta.to_str().unwrap(),
+                    "input": multi_alchemesh.to_str().unwrap(),
                     "out": exp_3mf.to_str().unwrap(),
                     "orient": true
                 }
@@ -639,7 +639,7 @@ fn test_mcp_stdio_all_4_tools_and_protocol_boundaries() {
             "params": {
                 "name": "print_export",
                 "arguments": {
-                    "input": multi_sculta.to_str().unwrap(),
+                    "input": multi_alchemesh.to_str().unwrap(),
                     "out": exp_step.to_str().unwrap()
                 }
             }
@@ -929,7 +929,7 @@ endsolid\n";
         String::from_utf8_lossy(&ascii_chk.stderr)
     );
 
-    // 3. Stdin NUL-header truncated binary STL returns invalid mesh error, not sculta-lang syntax error
+    // 3. Stdin NUL-header truncated binary STL returns invalid mesh error, not alchemesh-lang syntax error
     let mut trunc_stl = vec![0u8; 80];
     trunc_stl.extend_from_slice(&10u32.to_le_bytes());
     let trunc_chk = run_cli(&["check", "-", "--json"], Some(&trunc_stl));
@@ -941,17 +941,17 @@ endsolid\n";
     );
 
     // 4. Physical bounds on --layer-height and --nozzle
-    let t_sculta = dir.join("t.sculta");
+    let t_alchemesh = dir.join("t.alchemesh");
     std::fs::write(
-        &t_sculta,
+        &t_alchemesh,
         "box(0.010,0.010,0.020,z0=0) | add(box(0.060,0.010,0.005,z0=0.020))",
     )
     .unwrap();
     for bad in [
-        vec!["check", t_sculta.to_str().unwrap(), "--layer-height", "1000"],
-        vec!["check", t_sculta.to_str().unwrap(), "--layer-height", "0.0001"],
-        vec!["check", t_sculta.to_str().unwrap(), "--nozzle", "1e-12"],
-        vec!["check", t_sculta.to_str().unwrap(), "--nozzle", "100"],
+        vec!["check", t_alchemesh.to_str().unwrap(), "--layer-height", "1000"],
+        vec!["check", t_alchemesh.to_str().unwrap(), "--layer-height", "0.0001"],
+        vec!["check", t_alchemesh.to_str().unwrap(), "--nozzle", "1e-12"],
+        vec!["check", t_alchemesh.to_str().unwrap(), "--nozzle", "100"],
     ] {
         let out = run_cli(&bad, None);
         assert_eq!(out.status.code(), Some(2), "expected exit 2 for {:?}", bad);
@@ -960,7 +960,7 @@ endsolid\n";
     // 5. export --out without extension prints '<none>' cleanly and exits 1
     let noext = dir.join("noext");
     let exp_noext = run_cli(
-        &["export", t_sculta.to_str().unwrap(), "--out", noext.to_str().unwrap()],
+        &["export", t_alchemesh.to_str().unwrap(), "--out", noext.to_str().unwrap()],
         None,
     );
     assert_eq!(exp_noext.status.code(), Some(1));
@@ -974,19 +974,19 @@ endsolid\n";
 #[test]
 fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     let dir = TempDirGuard::new("cli_r3_regressions");
-    let t_sculta = dir.join("t.sculta");
+    let t_alchemesh = dir.join("t.alchemesh");
     std::fs::write(
-        &t_sculta,
+        &t_alchemesh,
         "p = box(0.012, 0.030, 0.030, z0=0) | add(box(0.060, 0.060, 0.008, z0=0.028))",
     )
     .unwrap();
-    let box_sculta = dir.join("box.sculta");
-    std::fs::write(&box_sculta, "b = box(0.02, 0.02, 0.02, z0=0)").unwrap();
+    let box_alchemesh = dir.join("box.alchemesh");
+    std::fs::write(&box_alchemesh, "b = box(0.02, 0.02, 0.02, z0=0)").unwrap();
 
     // 1. --layer-height exact endpoints (0.005 and 1.2) across check, orient, and export --orient (no panic!)
     for lh in ["0.005", "1.2"] {
         let chk_box = run_cli(
-            &["check", box_sculta.to_str().unwrap(), "--layer-height", lh, "--json"],
+            &["check", box_alchemesh.to_str().unwrap(), "--layer-height", lh, "--json"],
             None,
         );
         assert_eq!(
@@ -997,7 +997,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
         );
 
         let chk_t = run_cli(
-            &["check", t_sculta.to_str().unwrap(), "--layer-height", lh, "--json"],
+            &["check", t_alchemesh.to_str().unwrap(), "--layer-height", lh, "--json"],
             None,
         );
         assert_eq!(
@@ -1008,7 +1008,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
         );
 
         let ori = run_cli(
-            &["orient", t_sculta.to_str().unwrap(), "--layer-height", lh, "--json"],
+            &["orient", t_alchemesh.to_str().unwrap(), "--layer-height", lh, "--json"],
             None,
         );
         assert_eq!(
@@ -1024,7 +1024,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
         let exp = run_cli(
             &[
                 "export",
-                t_sculta.to_str().unwrap(),
+                t_alchemesh.to_str().unwrap(),
                 "--orient",
                 "--layer-height",
                 lh,
@@ -1046,12 +1046,12 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     // 2. --layer-height out-of-range returns exit 2 cleanly (never panics with 101)
     for bad_lh in ["0.0049", "1.21", "1.26", "1.5", "2.0", "1000"] {
         let chk = run_cli(
-            &["check", box_sculta.to_str().unwrap(), "--layer-height", bad_lh],
+            &["check", box_alchemesh.to_str().unwrap(), "--layer-height", bad_lh],
             None,
         );
         assert_eq!(chk.status.code(), Some(2), "check --layer-height {bad_lh} should exit 2");
         let ori = run_cli(
-            &["orient", t_sculta.to_str().unwrap(), "--layer-height", bad_lh],
+            &["orient", t_alchemesh.to_str().unwrap(), "--layer-height", bad_lh],
             None,
         );
         assert_eq!(ori.status.code(), Some(2), "orient --layer-height {bad_lh} should exit 2");
@@ -1060,7 +1060,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     // 3. --nozzle exact endpoints (0.05 and 5.0) across check and orient, plus out-of-range
     for nz in ["0.05", "5.0"] {
         let chk = run_cli(
-            &["check", box_sculta.to_str().unwrap(), "--nozzle", nz, "--json"],
+            &["check", box_alchemesh.to_str().unwrap(), "--nozzle", nz, "--json"],
             None,
         );
         assert_eq!(
@@ -1070,7 +1070,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
             String::from_utf8_lossy(&chk.stderr)
         );
         let ori = run_cli(
-            &["orient", t_sculta.to_str().unwrap(), "--nozzle", nz, "--json"],
+            &["orient", t_alchemesh.to_str().unwrap(), "--nozzle", nz, "--json"],
             None,
         );
         assert_eq!(
@@ -1082,7 +1082,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     }
     for bad_nz in ["0.049", "5.01", "100"] {
         let chk = run_cli(
-            &["check", box_sculta.to_str().unwrap(), "--nozzle", bad_nz],
+            &["check", box_alchemesh.to_str().unwrap(), "--nozzle", bad_nz],
             None,
         );
         assert_eq!(chk.status.code(), Some(2), "check --nozzle {bad_nz} should exit 2");
@@ -1108,7 +1108,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     let obj_json: Value = serde_json::from_slice(&obj_res.stdout).unwrap();
     assert_eq!(obj_json["printable"], json!(true));
 
-    // Open single-triangle OBJ with comment & 'o box(1)' must parse as OBJ (exit 3 watertight fail), not sculta-lang
+    // Open single-triangle OBJ with comment & 'o box(1)' must parse as OBJ (exit 3 watertight fail), not alchemesh-lang
     let open_obj = b"# Created by Blender (3.6.0)\n# units = mm\no box(1)\nv 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n";
     let open_obj_res = run_cli(&["check", "-", "--unit", "mm", "--json"], Some(open_obj));
     assert_eq!(
@@ -1120,7 +1120,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     let open_obj_json: Value = serde_json::from_slice(&open_obj_res.stdout).unwrap();
     assert_eq!(open_obj_json["checks"]["watertight"], json!("fail"));
 
-    // 5. Valid Sculta-Pipe scripts starting with OBJ/STL-like tokens still evaluate in sculta-lang
+    // 5. Valid Alchemesh-Pipe scripts starting with OBJ/STL-like tokens still evaluate in alchemesh-lang
     for script in [
         "v = box(0.02, 0.02, 0.02, z0=0)\nv",
         "o = box(0.02, 0.02, 0.02, z0=0)\no",
@@ -1131,7 +1131,7 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
         assert_eq!(
             res.status.code(),
             Some(0),
-            "Sculta-Pipe stdin script failed:\n{script}\nstderr: {}",
+            "Alchemesh-Pipe stdin script failed:\n{script}\nstderr: {}",
             String::from_utf8_lossy(&res.stderr)
         );
     }
@@ -1144,22 +1144,22 @@ fn test_cli_bounds_endpoints_and_stdin_comment_name_sniffing() {
     assert_eq!(solid_facet.status.code(), Some(1));
     let sf_err = String::from_utf8_lossy(&solid_facet.stderr);
     assert!(
-        sf_err.contains("sculta-lang evaluation error"),
-        "expected sculta-lang error (not STL), got: {sf_err}"
+        sf_err.contains("alchemesh-lang evaluation error"),
+        "expected alchemesh-lang error (not STL), got: {sf_err}"
     );
 }
 
 #[test]
 fn test_cli_orient_overhang_cone_stl_recheck_passes() {
     let dir = TempDirGuard::new("cli_orient_cone_stl");
-    let cone_sculta = dir.join("overhang_cone.sculta");
-    std::fs::write(&cone_sculta, "part = cone(0.010, 0.040, 0.020, z0=0)\n").unwrap();
+    let cone_alchemesh = dir.join("overhang_cone.alchemesh");
+    std::fs::write(&cone_alchemesh, "part = cone(0.010, 0.040, 0.020, z0=0)\n").unwrap();
 
     let cone_stl = dir.join("cone_orient.stl");
     let ori = run_cli(
         &[
             "orient",
-            cone_sculta.to_str().unwrap(),
+            cone_alchemesh.to_str().unwrap(),
             "--out",
             cone_stl.to_str().unwrap(),
             "--json",
@@ -1291,7 +1291,7 @@ p = box(0.010, 0.020, 0.020, at=(0.005, 0.010, 0.010))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta-print --mcp");
+        .expect("spawn alchemesh-print --mcp");
     let mut stdin = child.stdin.take().unwrap();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
 
@@ -1432,7 +1432,7 @@ fn print_instances_survive_check_orientation_and_export() {
         let (summary, bytes) =
             export_fixture(script, "obj", &["--unit", "mm", "--scale", "2", "--orient"]);
         assert_eq!(summary["parts"], count);
-        let mesh = sculta_core::import::import_mesh_bytes_with_opts(&bytes, "obj", None).unwrap();
+        let mesh = alchemesh_core::import::import_mesh_bytes_with_opts(&bytes, "obj", None).unwrap();
         let mut dims = mesh.aabb().size().to_array();
         dims.sort_by(f64::total_cmp);
         assert!((dims[2] - if count == 3 { 92.0 } else { 44.0 }).abs() < 1e-5);
@@ -1451,7 +1451,7 @@ fn print_auto_units_follow_the_script_and_glb_format() {
         let src = format!("units(\"{unit}\")\np=box(10,1,1)");
         let (summary, bytes) = export_fixture(&src, "stl", &[]);
         assert_eq!(summary["unit"]["source_unit"], unit);
-        let mesh = sculta_core::import::import_mesh_bytes_with_opts(&bytes, "stl", None).unwrap();
+        let mesh = alchemesh_core::import::import_mesh_bytes_with_opts(&bytes, "stl", None).unwrap();
         assert!((mesh.aabb().size().x - width_mm).abs() < 1e-5);
     }
     let (overridden, _) = export_fixture(
@@ -1477,7 +1477,7 @@ fn print_glb_uses_metres_for_vertices_and_placements() {
         ),
     ] {
         let (_, bytes) = export_fixture(script, "glb", &[]);
-        let mesh = sculta_core::import::read_glb_bytes(&bytes).unwrap();
+        let mesh = alchemesh_core::import::read_glb_bytes(&bytes).unwrap();
         assert!((mesh.aabb().size().x - width_m).abs() < 1e-7);
     }
 }
@@ -1540,17 +1540,17 @@ fn test_compact_json_detail_modes_and_output_unit() {
 /// A closed, outward-facing tetrahedron for `load()` tests.
 const TET_OBJ: &str = "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
 
-/// Send `calls` (tool name, arguments) to `sculta-print --mcp <extra>` and return each result.
+/// Send `calls` (tool name, arguments) to `alchemesh-print --mcp <extra>` and return each result.
 fn run_mcp_calls(extra: &[&str], calls: &[(&str, Value)]) -> Vec<(bool, String)> {
     let mut child = Command::new(bin_path())
         .arg("--mcp")
         .args(extra)
-        .env_remove("SCULTA_MCP_ROOT")
+        .env_remove("ALCHEMESH_MCP_ROOT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta-print --mcp");
+        .expect("spawn alchemesh-print --mcp");
     {
         let mut stdin = child.stdin.take().expect("child stdin");
         for (i, (name, args)) in calls.iter().enumerate() {
@@ -1563,7 +1563,7 @@ fn run_mcp_calls(extra: &[&str], calls: &[(&str, Value)]) -> Vec<(bool, String)>
     }
     let out = child
         .wait_with_output()
-        .expect("wait for sculta-print --mcp");
+        .expect("wait for alchemesh-print --mcp");
     assert_eq!(
         out.status.code(),
         Some(0),

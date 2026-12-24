@@ -1,16 +1,16 @@
-//! Zero-dependency WebAssembly C-ABI bridge for `sculta` (runs in Node.js, Deno, Bun, and browsers).
+//! Zero-dependency WebAssembly C-ABI bridge for `alchemesh` (runs in Node.js, Deno, Bun, and browsers).
 //! Build with:
-//!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/sculta-wasm/Cargo.toml
+//!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 /// ABI capability for the explicit Boolean approximation reporting policy.
 #[no_mangle]
-pub extern "C" fn sculta_boolean_nudge_policy_version() -> u32 {
+pub extern "C" fn alchemesh_boolean_nudge_policy_version() -> u32 {
     2
 }
 
@@ -95,23 +95,23 @@ unsafe fn read_bytes(ptr: *const u8, len: usize) -> Result<Vec<u8>, String> {
 
 /// Allocates a buffer of at least `len.max(1)` bytes in WASM linear memory.
 #[no_mangle]
-pub extern "C" fn sculta_alloc(len: usize) -> *mut u8 {
+pub extern "C" fn alchemesh_alloc(len: usize) -> *mut u8 {
     let mut buf = Vec::<u8>::with_capacity(len.max(1));
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
     ptr
 }
 
-/// Frees a buffer previously allocated by [`sculta_alloc`].
+/// Frees a buffer previously allocated by [`alchemesh_alloc`].
 ///
 /// # Safety
 ///
-/// `ptr` must be null or a pointer returned by [`sculta_alloc`] with the same `len` that has not
+/// `ptr` must be null or a pointer returned by [`alchemesh_alloc`] with the same `len` that has not
 /// already been deallocated.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_dealloc(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn alchemesh_dealloc(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
-        // SAFETY: Caller guarantees `ptr` was allocated by `sculta_alloc(len)` and is not double-freed.
+        // SAFETY: Caller guarantees `ptr` was allocated by `alchemesh_alloc(len)` and is not double-freed.
         unsafe {
             let _ = Vec::from_raw_parts(ptr, 0, len.max(1));
         }
@@ -119,23 +119,23 @@ pub unsafe extern "C" fn sculta_dealloc(ptr: *mut u8, len: usize) {
 }
 
 #[no_mangle]
-pub extern "C" fn sculta_result_ptr() -> *const u8 {
+pub extern "C" fn alchemesh_result_ptr() -> *const u8 {
     STATE.with(|st| st.borrow().result_buf.as_ptr())
 }
 
 #[no_mangle]
-pub extern "C" fn sculta_result_len() -> u32 {
+pub extern "C" fn alchemesh_result_len() -> u32 {
     STATE.with(|st| st.borrow().result_buf.len() as u32)
 }
 
 #[no_mangle]
-pub extern "C" fn sculta_result_is_err() -> u32 {
+pub extern "C" fn alchemesh_result_is_err() -> u32 {
     STATE.with(|st| st.borrow().result_is_err)
 }
 
 /// Return language spec (dialect: 0=pipe, 1=compact) or GBNF grammar (gbnf != 0).
 #[no_mangle]
-pub extern "C" fn sculta_spec(dialect: u32, gbnf: u32) -> u32 {
+pub extern "C" fn alchemesh_spec(dialect: u32, gbnf: u32) -> u32 {
     let text = if gbnf != 0 {
         SPEC_PIPE_GBNF
     } else if dialect == 1 {
@@ -152,7 +152,7 @@ pub extern "C" fn sculta_spec(dialect: u32, gbnf: u32) -> u32 {
 ///
 /// When `topic_len > 0`, `topic_ptr` must be valid for reads of `topic_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_spec_topic(topic_ptr: *const u8, topic_len: usize) -> u32 {
+pub unsafe extern "C" fn alchemesh_spec_topic(topic_ptr: *const u8, topic_len: usize) -> u32 {
     // SAFETY: Caller upholds the `# Safety` contract for `topic_ptr`/`topic_len`.
     let topic = match unsafe { read_utf8(topic_ptr, topic_len) } {
         Ok(s) => s,
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sculta_spec_topic(topic_ptr: *const u8, topic_len: usiz
 }
 
 #[no_mangle]
-pub extern "C" fn sculta_session_new() -> u32 {
+pub extern "C" fn alchemesh_session_new() -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let id = s.next_id;
@@ -186,7 +186,7 @@ pub extern "C" fn sculta_session_new() -> u32 {
 ///
 /// When `unit_len > 0`, `unit_ptr` must be valid for reads of `unit_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_set_unit(
+pub unsafe extern "C" fn alchemesh_session_set_unit(
     id: u32,
     unit_ptr: *const u8,
     unit_len: usize,
@@ -196,7 +196,7 @@ pub unsafe extern "C" fn sculta_session_set_unit(
         Ok(s) => s,
         Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
     };
-    let unit = match sculta_core::Unit::parse(&unit_str) {
+    let unit = match alchemesh_core::Unit::parse(&unit_str) {
         Ok(u) => u,
         Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
     };
@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sculta_session_set_unit(
 }
 
 #[no_mangle]
-pub extern "C" fn sculta_session_free(id: u32) {
+pub extern "C" fn alchemesh_session_free(id: u32) {
     STATE.with(|st| {
         st.borrow_mut().sessions.remove(&id);
     });
@@ -224,7 +224,7 @@ pub extern "C" fn sculta_session_free(id: u32) {
 /// When non-zero, `name_ptr`/`name_len` and `data_ptr`/`data_len` must be valid for reads of
 /// their respective byte lengths.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_insert_asset(
+pub unsafe extern "C" fn alchemesh_session_insert_asset(
     id: u32,
     name_ptr: *const u8,
     name_len: usize,
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sculta_session_insert_asset(
 ///
 /// When `code_len > 0`, `code_ptr` must be valid for reads of `code_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_eval(
+pub unsafe extern "C" fn alchemesh_session_eval(
     id: u32,
     code_ptr: *const u8,
     code_len: usize,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sculta_session_eval(
     strict: u32,
 ) -> u32 {
     // SAFETY: Same code slice contract, with no unit override.
-    unsafe { sculta_session_eval_with_unit(id, code_ptr, code_len, dialect, strict, std::ptr::null(), 0) }
+    unsafe { alchemesh_session_eval_with_unit(id, code_ptr, code_len, dialect, strict, std::ptr::null(), 0) }
 }
 
 /// Evaluate with an optional transactional unit override.
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sculta_session_eval(
 /// # Safety
 /// Each pointer must be readable for its corresponding nonzero length.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_eval_with_unit(
+pub unsafe extern "C" fn alchemesh_session_eval_with_unit(
     id: u32,
     code_ptr: *const u8,
     code_len: usize,
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn sculta_session_eval_with_unit(
         None
     } else {
         // SAFETY: The caller supplies a readable unit slice.
-        match unsafe { read_utf8(unit_ptr, unit_len) }.and_then(|name| sculta_core::Unit::parse(&name)) {
+        match unsafe { read_utf8(unit_ptr, unit_len) }.and_then(|name| alchemesh_core::Unit::parse(&name)) {
             Ok(unit) => Some(unit),
             Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
         }
@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sculta_session_eval_with_unit(
 
 /// Inspect current scene state without mutating it.
 #[no_mangle]
-pub extern "C" fn sculta_session_inspect(id: u32) -> u32 {
+pub extern "C" fn alchemesh_session_inspect(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get(&id) else {
@@ -348,7 +348,7 @@ pub extern "C" fn sculta_session_inspect(id: u32) -> u32 {
 ///
 /// When `part_len > 0`, `part_ptr` must be valid for reads of `part_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_inspect_part(
+pub unsafe extern "C" fn alchemesh_session_inspect_part(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sculta_session_inspect_part(
 
 /// Return JSON sync status (`rev`, `stale_render`, `stale_export`, `text`) for a session.
 #[no_mangle]
-pub extern "C" fn sculta_session_sync_status(id: u32) -> u32 {
+pub extern "C" fn alchemesh_session_sync_status(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get(&id) else {
@@ -400,29 +400,29 @@ pub extern "C" fn sculta_session_sync_status(id: u32) -> u32 {
 
 /// Run deterministic Layer A craftsmanship lint + pairwise contact graph; returns JSON report with `text`.
 #[no_mangle]
-pub extern "C" fn sculta_session_lint(id: u32, include_raw_box: u32) -> u32 {
-    sculta_session_lint_profile(id, include_raw_box, 0)
+pub extern "C" fn alchemesh_session_lint(id: u32, include_raw_box: u32) -> u32 {
+    alchemesh_session_lint_profile(id, include_raw_box, 0)
 }
 
-/// Like [`sculta_session_lint`], with lint profile code (`0` = general, `1` = mechanical, `2` = print) (#859).
+/// Like [`alchemesh_session_lint`], with lint profile code (`0` = general, `1` = mechanical, `2` = print) (#859).
 #[no_mangle]
-pub extern "C" fn sculta_session_lint_profile(id: u32, include_raw_box: u32, profile: u32) -> u32 {
+pub extern "C" fn alchemesh_session_lint_profile(id: u32, include_raw_box: u32, profile: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let lint_profile = match profile {
-            0 => sculta_core::LintProfile::General,
-            1 => sculta_core::LintProfile::Mechanical,
-            2 => sculta_core::LintProfile::Print,
+            0 => alchemesh_core::LintProfile::General,
+            1 => alchemesh_core::LintProfile::Mechanical,
+            2 => alchemesh_core::LintProfile::Print,
             other => {
                 return s.set_err(format!(
                     "unknown lint profile code {other} (expected 0=general, 1=mechanical, 2=print)"
                 ));
             }
         };
-        let mut opts = sculta_core::LintOptions::for_profile(lint_profile);
+        let mut opts = alchemesh_core::LintOptions::for_profile(lint_profile);
         opts.include_raw_box = include_raw_box != 0;
         let rep = scene.lint(opts);
         let payload = json!({
@@ -444,7 +444,7 @@ pub extern "C" fn sculta_session_lint_profile(id: u32, include_raw_box: u32, pro
 /// When non-zero, `action_ptr`/`action_len` and `tag_ptr`/`tag_len` must be valid for reads of
 /// their respective byte lengths.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_tx(
+pub unsafe extern "C" fn alchemesh_session_tx(
     id: u32,
     action_ptr: *const u8,
     action_len: usize,
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sculta_session_tx(
 /// When non-zero, `ext_ptr`/`ext_len` and `part_ptr`/`part_len` must be valid for reads of
 /// their respective byte lengths.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export(
+pub unsafe extern "C" fn alchemesh_session_export(
     id: u32,
     ext_ptr: *const u8,
     ext_len: usize,
@@ -561,11 +561,11 @@ pub unsafe extern "C" fn sculta_session_export(
         let bytes_res = match ext.as_str() {
             "png" => {
                 let sz = if size == 0 { 512 } else { size as usize };
-                sculta_core::render::render_quad_png_bytes(&mesh, sz)
+                alchemesh_core::render::render_quad_png_bytes(&mesh, sz)
             }
             "svg" => {
-                let title = part_opt.as_deref().unwrap_or("SCULTA PART");
-                sculta_core::render::render_blueprint_svg_string_with_unit(&mesh, title, scene.unit)
+                let title = part_opt.as_deref().unwrap_or("ALCHEMESH PART");
+                alchemesh_core::render::render_blueprint_svg_string_with_unit(&mesh, title, scene.unit)
                     .map(|svg| svg.into_bytes())
             }
             other => scene.export_mesh_bytes(&mesh, other),
@@ -586,7 +586,7 @@ pub unsafe extern "C" fn sculta_session_export(
 
 /// Export all named scene parts as a multi-node binary glTF 2.0 (`.glb`) scene graph.
 #[no_mangle]
-pub extern "C" fn sculta_session_export_scene(id: u32) -> u32 {
+pub extern "C" fn alchemesh_session_export_scene(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get_mut(&id) else {
@@ -608,7 +608,7 @@ pub extern "C" fn sculta_session_export_scene(id: u32) -> u32 {
 ///
 /// When `ext_len > 0`, `ext_ptr` must be valid for reads of `ext_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_scene_format(
+pub unsafe extern "C" fn alchemesh_session_export_scene_format(
     id: u32,
     ext_ptr: *const u8,
     ext_len: usize,
@@ -645,7 +645,7 @@ pub unsafe extern "C" fn sculta_session_export_scene_format(
 /// When non-zero, `part_ptr`/`part_len` and `view_ptr`/`view_len` must be valid for reads of
 /// their respective byte lengths.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_png_view(
+pub unsafe extern "C" fn alchemesh_session_export_png_view(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -675,7 +675,7 @@ pub unsafe extern "C" fn sculta_session_export_png_view(
             Err(e) => return s.set_err(e.to_string()),
         };
         let sz = if size == 0 { 512 } else { size as usize };
-        match sculta_core::render::render_view_png_bytes(&mesh, sz, &view) {
+        match alchemesh_core::render::render_view_png_bytes(&mesh, sz, &view) {
             Ok(bytes) => s.set_ok_bytes(bytes),
             Err(e) => s.set_err(e),
         }
@@ -684,7 +684,7 @@ pub unsafe extern "C" fn sculta_session_export_png_view(
 
 /// Render a 2x2 studio quad preview PNG of all named scene parts combined.
 #[no_mangle]
-pub extern "C" fn sculta_session_export_scene_png(id: u32, size: u32) -> u32 {
+pub extern "C" fn alchemesh_session_export_scene_png(id: u32, size: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get_mut(&id) else {
@@ -708,7 +708,7 @@ pub extern "C" fn sculta_session_export_scene_png(id: u32, size: u32) -> u32 {
 /// When non-zero, `part_ptr`/`part_len` and `view_ptr`/`view_len` must be valid for reads of
 /// their respective byte lengths.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_view_png(
+pub unsafe extern "C" fn alchemesh_session_export_view_png(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn sculta_session_export_view_png(
 ) -> u32 {
     // SAFETY: The pointers and lengths are forwarded unchanged.
     unsafe {
-        sculta_session_export_view_png_opts(
+        alchemesh_session_export_view_png_opts(
             id, part_ptr, part_len, size, view_ptr, view_len, is_scene, 0, 0, 1,
         )
     }
@@ -731,9 +731,9 @@ pub unsafe extern "C" fn sculta_session_export_view_png(
 ///
 /// # Safety
 ///
-/// The pointer and length pairs must be readable as in `sculta_session_export_view_png`.
+/// The pointer and length pairs must be readable as in `alchemesh_session_export_view_png`.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_view_png_mode(
+pub unsafe extern "C" fn alchemesh_session_export_view_png_mode(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -771,7 +771,7 @@ pub unsafe extern "C" fn sculta_session_export_view_png_mode(
         Ok(_) => "shaded".to_string(),
         Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
     };
-    let mode = match sculta_core::RenderMode::parse(&mode_raw) {
+    let mode = match alchemesh_core::RenderMode::parse(&mode_raw) {
         Ok(m) => m,
         Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
     };
@@ -786,7 +786,7 @@ pub unsafe extern "C" fn sculta_session_export_view_png_mode(
         } else {
             scene.merged_mesh(part_opt.as_deref())
         };
-        let options = sculta_core::render::PreviewOptions {
+        let options = alchemesh_core::render::PreviewOptions {
             transparent: transparent != 0,
             hide_labels: hide_labels != 0,
             mode,
@@ -794,8 +794,8 @@ pub unsafe extern "C" fn sculta_session_export_view_png_mode(
             ..Default::default()
         };
         let res = mesh.and_then(|m| {
-            sculta_core::render::render_view_png_with_options(&m, sz, &view, options)
-                .map_err(sculta_core::SceneError::OpFailed)
+            alchemesh_core::render::render_view_png_with_options(&m, sz, &view, options)
+                .map_err(alchemesh_core::SceneError::OpFailed)
         });
         match res {
             Ok(bytes) => {
@@ -811,9 +811,9 @@ pub unsafe extern "C" fn sculta_session_export_view_png_mode(
 
 /// # Safety
 ///
-/// The pointer and length pairs must be readable as in `sculta_session_export_view_png`.
+/// The pointer and length pairs must be readable as in `alchemesh_session_export_view_png`.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_view_png_opts(
+pub unsafe extern "C" fn alchemesh_session_export_view_png_opts(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -854,15 +854,15 @@ pub unsafe extern "C" fn sculta_session_export_view_png_opts(
         } else {
             scene.merged_mesh(part_opt.as_deref())
         };
-        let options = sculta_core::render::PreviewOptions {
+        let options = alchemesh_core::render::PreviewOptions {
             transparent: transparent != 0,
             hide_labels: hide_labels != 0,
             unit_label: Some(scene.unit.symbol()),
             ..Default::default()
         };
         let res = mesh.and_then(|m| {
-            sculta_core::render::render_view_png_with_options(&m, sz, &view, options)
-                .map_err(sculta_core::SceneError::OpFailed)
+            alchemesh_core::render::render_view_png_with_options(&m, sz, &view, options)
+                .map_err(alchemesh_core::SceneError::OpFailed)
         });
         match res {
             Ok(bytes) => {
@@ -882,7 +882,7 @@ pub unsafe extern "C" fn sculta_session_export_view_png_opts(
 ///
 /// When `view_len > 0`, `view_ptr` must be valid for reads of `view_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_scene_png_view(
+pub unsafe extern "C" fn alchemesh_session_export_scene_png_view(
     id: u32,
     view_ptr: *const u8,
     view_len: usize,
@@ -909,7 +909,7 @@ pub unsafe extern "C" fn sculta_session_export_scene_png_view(
 
 /// Record that the current scene revision has been visually rendered (e.g. after writing a PNG to disk).
 #[no_mangle]
-pub extern "C" fn sculta_session_mark_rendered(id: u32) -> u32 {
+pub extern "C" fn alchemesh_session_mark_rendered(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get_mut(&id) else {
@@ -922,7 +922,7 @@ pub extern "C" fn sculta_session_mark_rendered(id: u32) -> u32 {
 
 /// Render a 1200x900 dimensioned engineering SVG blueprint of all named scene parts combined.
 #[no_mangle]
-pub extern "C" fn sculta_session_export_scene_svg(id: u32) -> u32 {
+pub extern "C" fn alchemesh_session_export_scene_svg(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let Some(scene) = s.sessions.get_mut(&id) else {
@@ -944,7 +944,7 @@ pub extern "C" fn sculta_session_export_scene_svg(id: u32) -> u32 {
 ///
 /// When `part_len > 0`, `part_ptr` must be valid for reads of `part_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_invariants(
+pub unsafe extern "C" fn alchemesh_session_invariants(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -977,7 +977,7 @@ pub unsafe extern "C" fn sculta_session_invariants(
 ///
 /// When `part_len > 0`, `part_ptr` must be valid for reads of `part_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_features(
+pub unsafe extern "C" fn alchemesh_session_features(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -1018,7 +1018,7 @@ pub unsafe extern "C" fn sculta_session_features(
 ///
 /// When `part_len > 0`, `part_ptr` must be valid for reads of `part_len` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_export_indexed_triangles(
+pub unsafe extern "C" fn alchemesh_session_export_indexed_triangles(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -1046,11 +1046,11 @@ pub unsafe extern "C" fn sculta_session_export_indexed_triangles(
             let (center, inv) = if ext.is_finite() && ext > 0.0 {
                 (bb.center(), 1.0 / ext)
             } else {
-                (sculta_core::math::Vec3::ZERO, 1.0)
+                (alchemesh_core::math::Vec3::ZERO, 1.0)
             };
-            sculta_core::export::write_indexed_triangles_bytes(&mesh, |p| (p - center) * inv)
+            alchemesh_core::export::write_indexed_triangles_bytes(&mesh, |p| (p - center) * inv)
         } else {
-            sculta_core::export::write_indexed_triangles_bytes(&mesh, |p| p)
+            alchemesh_core::export::write_indexed_triangles_bytes(&mesh, |p| p)
         };
         match res {
             Ok(bytes) => s.set_ok_bytes(bytes),
@@ -1067,7 +1067,7 @@ pub unsafe extern "C" fn sculta_session_export_indexed_triangles(
 /// When `part_len > 0`, `part_ptr` must be valid for reads of `part_len` bytes. When
 /// `pair_count > 0`, `pairs_ptr` must be valid for reads of `pair_count * 2` `u32` values.
 #[no_mangle]
-pub unsafe extern "C" fn sculta_session_face_pairs_self_intersect(
+pub unsafe extern "C" fn alchemesh_session_face_pairs_self_intersect(
     id: u32,
     part_ptr: *const u8,
     part_len: usize,
@@ -1100,7 +1100,7 @@ pub unsafe extern "C" fn sculta_session_face_pairs_self_intersect(
             Ok(m) => m,
             Err(e) => return s.set_err(e.to_string()),
         };
-        let hit = sculta_core::boolean::face_pairs_self_intersect(&mesh, &pairs);
+        let hit = alchemesh_core::boolean::face_pairs_self_intersect(&mesh, &pairs);
         s.set_ok_str(if hit { "true" } else { "false" })
     })
 }

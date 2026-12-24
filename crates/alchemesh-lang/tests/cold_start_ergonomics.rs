@@ -1,9 +1,9 @@
-//! Cold-start Sculta-Pipe ergonomics tests:
+//! Cold-start Alchemesh-Pipe ergonomics tests:
 //! `//` floor division, `[..] + [..]` list concatenation, `[expr for x in list]`,
 //! and actionable statement-level `for` error guidance.
 
-use sculta_core::{MeshInvariants, Scene};
-use sculta_lang::{eval_script, Dialect, SPEC_PIPE, SPEC_PIPE_GBNF};
+use alchemesh_core::{MeshInvariants, Scene};
+use alchemesh_lang::{eval_script, Dialect, SPEC_PIPE, SPEC_PIPE_GBNF};
 
 fn run(src: &str) -> Result<Scene, String> {
     let mut s = Scene::new();

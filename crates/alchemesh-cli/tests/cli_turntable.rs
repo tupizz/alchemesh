@@ -1,12 +1,12 @@
-//! Regression for #140: `sculta render --turntable N --out <dir>` writes N numbered PNG frames.
+//! Regression for #140: `alchemesh render --turntable N --out <dir>` writes N numbered PNG frames.
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
 fn cli_render_turntable_writes_numbered_png_frames() {
-    let dir = std::env::temp_dir().join(format!("sculta140-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("alchemesh140-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sculta"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alchemesh"))
         .args([
             "render",
             "--turntable",
@@ -21,7 +21,7 @@ fn cli_render_turntable_writes_numbered_png_frames() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta");
+        .expect("spawn alchemesh");
     child
         .stdin
         .take()

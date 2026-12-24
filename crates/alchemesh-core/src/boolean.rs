@@ -6985,7 +6985,7 @@ fn bad_edges_near_frozen(mesh: &PolyMesh, fz: &Frozen) -> bool {
 
 /// Stable machine-readable warning/error marker. This describes operand perturbation, not a
 /// certificate or bound on the Boolean output's geometric error.
-pub const BOOLEAN_APPROXIMATE_CODE: &str = "SCULTA_BOOLEAN_APPROXIMATE";
+pub const BOOLEAN_APPROXIMATE_CODE: &str = "ALCHEMESH_BOOLEAN_APPROXIMATE";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolNudgeKind {
@@ -9388,7 +9388,7 @@ mod tests {
         let diag = diagnose_bad_edges(&open_box).expect("an open box has bad edges");
         assert!(diag.contains("coplanar at z=1.000") && diag.contains("| solidify(t)") && !diag.contains("cutter"), "{diag}");
 
-        // Bad edges that touch a face Sculta made (a boolean seam) keep the cutter hint.
+        // Bad edges that touch a face Alchemesh made (a boolean seam) keep the cutter hint.
         let mut mixed = open_box;
         let seam = mixed.faces.iter().position(|f| f.verts.iter().any(|&v| mixed.verts[v].z > 0.5)).unwrap();
         mixed.faces[seam].tags.clear();

@@ -1,5 +1,5 @@
 [package]
-name = "sculta-verify"
+name = "alchemesh-verify"
 version = "0.1.0"
 edition = "2021"
 rust-version.workspace = true
@@ -8,7 +8,7 @@ repository.workspace = true
 description = "Opt-in check that a saved GLB contains the requested node move and left every other object alone"
 
 [[bin]]
-name = "sculta-verify"
+name = "alchemesh-verify"
 path = "src/main.rs"
 
 [dependencies]

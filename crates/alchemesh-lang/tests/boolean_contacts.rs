@@ -1,5 +1,5 @@
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn strict_unions_preserve_point_and_edge_contacts() {

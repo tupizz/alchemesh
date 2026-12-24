@@ -1,8 +1,8 @@
-use sculta_core::curves::eval_pchip_scales;
-use sculta_core::invariants::MeshInvariants;
-use sculta_core::render::render_view_png_bytes;
-use sculta_core::Scene;
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::curves::eval_pchip_scales;
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::render::render_view_png_bytes;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
 
 #[test]
 fn merged_scene_preserves_per_part_smooth_and_flat_normals_regardless_of_name_order() {

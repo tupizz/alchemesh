@@ -1,26 +1,26 @@
-//! A blank, bare or missing `--root`, or a `SCULTA_MCP_ROOT` naming no folder, must stop the
+//! A blank, bare or missing `--root`, or an `ALCHEMESH_MCP_ROOT` naming no folder, must stop the
 //! native server with exit 2. Each used to start it with no limit at all, or with a limit that
 //! looked set but allowed nothing.
 
 use std::process::{Command, Output, Stdio};
 
 fn run(args: &[&str], env_root: Option<&str>) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sculta-mcp"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"));
     cmd.args(args)
-        .env_remove("SCULTA_MCP_ROOT")
-        .env_remove("SCULTA_MCP_LOG")
+        .env_remove("ALCHEMESH_MCP_ROOT")
+        .env_remove("ALCHEMESH_MCP_LOG")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(v) = env_root {
-        cmd.env("SCULTA_MCP_ROOT", v);
+        cmd.env("ALCHEMESH_MCP_ROOT", v);
     }
-    cmd.output().expect("spawn sculta-mcp")
+    cmd.output().expect("spawn alchemesh-mcp")
 }
 
 #[test]
 fn bad_roots_exit_2() {
-    let base = std::env::temp_dir().join(format!("sculta_mcp_root_args_{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("alchemesh_mcp_root_args_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let dir = base.to_str().unwrap().to_string();
@@ -48,7 +48,7 @@ fn bad_roots_exit_2() {
         assert!(stderr.contains(message), "{args:?} env={env:?}: {stderr}");
     }
 
-    // Still accepted: a real folder, no root at all, and an empty SCULTA_MCP_ROOT.
+    // Still accepted: a real folder, no root at all, and an empty ALCHEMESH_MCP_ROOT.
     for (args, env) in [
         (vec!["--root", dir.as_str()], None),
         (vec![], None),
@@ -69,16 +69,16 @@ fn bad_roots_exit_2() {
 /// Run the server in `dir` with `args`, send `calls` as `tools/call` requests, return the texts.
 fn call_in(dir: &std::path::Path, args: &[&str], calls: &[(&str, &str)]) -> Vec<(bool, String)> {
     use std::io::Write;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_sculta-mcp"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"))
         .args(args)
         .current_dir(dir)
-        .env_remove("SCULTA_MCP_ROOT")
-        .env_remove("SCULTA_MCP_LOG")
+        .env_remove("ALCHEMESH_MCP_ROOT")
+        .env_remove("ALCHEMESH_MCP_LOG")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn sculta-mcp");
+        .expect("spawn alchemesh-mcp");
     let mut input = String::new();
     for (i, (tool, arguments)) in calls.iter().enumerate() {
         input.push_str(&format!(
@@ -91,7 +91,7 @@ fn call_in(dir: &std::path::Path, args: &[&str], calls: &[(&str, &str)]) -> Vec<
         .expect("stdin is piped")
         .write_all(input.as_bytes())
         .expect("write requests");
-    let out = child.wait_with_output().expect("wait for sculta-mcp");
+    let out = child.wait_with_output().expect("wait for alchemesh-mcp");
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8(out.stdout)
         .expect("utf-8 output")
@@ -107,7 +107,7 @@ fn call_in(dir: &std::path::Path, args: &[&str], calls: &[(&str, &str)]) -> Vec<
 
 #[test]
 fn relative_paths_land_in_the_root_when_started_outside_it() {
-    let base = std::env::temp_dir().join(format!("sculta_mcp_relative_root_{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("alchemesh_mcp_relative_root_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("root");
     let elsewhere = base.join("elsewhere");

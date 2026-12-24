@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 export async function open() {
-  const dir = mkdtempSync(join(tmpdir(), "sculta-mcp-tear-"));
-  // Set SCULTA_TEST_MCP to a built native binary to replay the same model there.
-  const native = process.env.SCULTA_TEST_MCP;
-  const cli = fileURLToPath(new URL("../bin/sculta-mcp.mjs", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "alchemesh-mcp-tear-"));
+  // Set ALCHEMESH_TEST_MCP to a built native binary to replay the same model there.
+  const native = process.env.ALCHEMESH_TEST_MCP;
+  const cli = fileURLToPath(new URL("../bin/alchemesh-mcp.mjs", import.meta.url));
   const child = native ? spawn(native) : spawn("node", [cli]);
   const closed = once(child, "close");
   let stderr = "";

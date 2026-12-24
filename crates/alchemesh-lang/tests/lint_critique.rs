@@ -1,5 +1,5 @@
-use sculta_core::{ContactKind, LintOptions, Scene};
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_core::{ContactKind, LintOptions, Scene};
+use alchemesh_lang::{eval_script, Dialect};
 
 fn eval_clean_scene(code: &str) -> Scene {
     let mut scene = Scene::new();
@@ -445,7 +445,7 @@ fn dag_provenance_profiles_and_text3d_zero_false_positives() {
     let s_card = eval_clean_scene("units(\"mm\")\ncard = box(120, 80, 1.0)");
     assert!(s_card.lint(LintOptions::default()).clean);
     assert!(!s_card
-        .lint(LintOptions::for_profile(sculta_core::LintProfile::Print))
+        .lint(LintOptions::for_profile(alchemesh_core::LintProfile::Print))
         .clean);
 
     // 3:1 meshing spur gear pair clean under General

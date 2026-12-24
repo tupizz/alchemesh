@@ -1,4 +1,4 @@
-use sculta_core::import::read_stl_bytes;
+use alchemesh_core::import::read_stl_bytes;
 
 #[test]
 fn ascii_stl_does_not_join_vertices_across_facets() {

@@ -1,5 +1,5 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 import { texturedBox } from "./glb-fixture";
 
 const expected = {
@@ -10,8 +10,8 @@ const expected = {
   override: "textures sampled from TEXCOORD_1+",
 };
 type Action = { op: string; kind: keyof typeof expected };
-const scene = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const scene = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, kind }) {
     const src = texturedBox(s, doc => {
       const m = doc.materials[0];

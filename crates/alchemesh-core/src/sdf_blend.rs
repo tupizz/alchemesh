@@ -1,7 +1,7 @@
 //! Pure-Rust Localized Signed Distance Field (SDF) Smooth Boolean Blending
 //! ("Fillet Any Boolean": `smooth_add`, `smooth_cut`, `smooth_intersect`).
 //!
-//! Combines Sculta's fast exact X-scanline Jordan-curve sign rasterizer with `Bvh4`
+//! Combines Alchemesh's fast exact X-scanline Jordan-curve sign rasterizer with `Bvh4`
 //! exact triangle distances, C¹ polynomial smooth-min/max blending (`k = radius`),
 //! `Q_3` manifold topology guarantee (`WT=ok NM=0 B=0`), and Newton-Raphson zero-level
 //! surface projection for smooth organic/cast fillets without external dependencies.

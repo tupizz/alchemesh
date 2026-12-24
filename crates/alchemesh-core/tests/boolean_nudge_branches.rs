@@ -1,9 +1,9 @@
 //! #490: exercise each perturbation branch and check that exact controls stay quiet.
 
-use sculta_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudge, ToolNudgeKind};
-use sculta_core::math::Vec3;
-use sculta_core::primitives::{make_box, make_cylinder, make_sphere};
-use sculta_core::PolyMesh;
+use alchemesh_core::boolean::{boolean_op, with_tool_nudge_report, BoolOp, ToolNudge, ToolNudgeKind};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::primitives::{make_box, make_cylinder, make_sphere};
+use alchemesh_core::PolyMesh;
 
 fn run(a: &PolyMesh, b: &PolyMesh, op: BoolOp) -> (PolyMesh, Vec<ToolNudge>) {
     with_tool_nudge_report(|| boolean_op(a, b, op, None, 3)).expect("reported boolean")
@@ -92,8 +92,8 @@ fn exact_controls_report_nothing() {
 /// mark the result or the session approximate. Strict mode keeps its existing "empty result" error.
 #[test]
 fn thin_result_suppression_is_a_note_not_an_approximation() {
-    use sculta_core::boolean::BOOLEAN_APPROXIMATE_CODE;
-    use sculta_core::Scene;
+    use alchemesh_core::boolean::BOOLEAN_APPROXIMATE_CODE;
+    use alchemesh_core::Scene;
     let a = make_box(2.0, 2.0, 2.0, 1);
     let b = moved_box(1.0, Vec3::new(1.5, 0.0, 0.0), 1e-7);
 

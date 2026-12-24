@@ -1,10 +1,10 @@
-//! Tests for RFC-012 Part 3 / issue #814: opt-in bore and bolt-circle callouts in `sculta draw`.
+//! Tests for RFC-012 Part 3 / issue #814: opt-in bore and bolt-circle callouts in `alchemesh draw`.
 
-use sculta_core::{
+use alchemesh_core::{
     render::{render_blueprint_svg_string_with_options, render_blueprint_svg_string_with_unit},
     BlueprintOptions, FitCalloutSpec, Scene, Unit,
 };
-use sculta_lang::{eval_script, Dialect};
+use alchemesh_lang::{eval_script, Dialect};
 use std::process::Command;
 
 const FLANGE_SCRIPT: &str = r#"
@@ -79,12 +79,12 @@ fn issue_814_default_svg_bytes_unchanged_and_opt_in_callouts_work() {
         "bolt-circle holes must not receive primary bore fit"
     );
 
-    // 4. End-to-end CLI `sculta draw` verification (default vs --callouts vs --fit).
-    let bin = env!("CARGO_BIN_EXE_sculta");
-    let dir = std::env::temp_dir().join(format!("sculta_draw_814_{}", std::process::id()));
+    // 4. End-to-end CLI `alchemesh draw` verification (default vs --callouts vs --fit).
+    let bin = env!("CARGO_BIN_EXE_alchemesh");
+    let dir = std::env::temp_dir().join(format!("alchemesh_draw_814_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let script_path = dir.join("flange.sculta");
+    let script_path = dir.join("flange.alchemesh");
     std::fs::write(&script_path, FLANGE_SCRIPT).unwrap();
 
     let svg_plain_path = dir.join("plain.svg");
@@ -98,10 +98,10 @@ fn issue_814_default_svg_bytes_unchanged_and_opt_in_callouts_work() {
             .arg(out)
             .args(extra)
             .arg(&script_path);
-        let output = cmd.output().expect("run sculta draw");
+        let output = cmd.output().expect("run alchemesh draw");
         assert!(
             output.status.success(),
-            "sculta draw failed: {}",
+            "alchemesh draw failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         std::fs::read_to_string(out).expect("read svg")

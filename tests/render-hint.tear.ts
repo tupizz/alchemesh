@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "call" | "pipe"; name: string };
-const script = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const script = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, { op, name }) {
     const prefix = op === "pipe" ? "p = box(1,1,1) | " : "";
     try {
@@ -12,7 +12,7 @@ const script = host<ScultaSession, Action, string>({
     } catch (err) {
       const message = String(err);
       if (!message.includes("accepted:")) return "missing alternatives";
-      const camera = message.includes("sculta render --camera frame.json");
+      const camera = message.includes("alchemesh render --camera frame.json");
       if (name === "bevell") return !camera && message.includes("did you mean 'bevel'") ? "ok" : "lost typo hint";
       if (message.includes("did you mean")) return "misleading spelling suggestion";
       return camera && message.includes("lights") ? "ok" : "missing render guidance";

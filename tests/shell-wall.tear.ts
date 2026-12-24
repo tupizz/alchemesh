@@ -1,9 +1,9 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "shell"; thickness: number } | { op: "solidify"; offset: number };
-const cone = host<ScultaSession, Action, string>({
-  async open() { return (await loadSculta()).createSession(); },
+const cone = host<AlchemeshSession, Action, string>({
+  async open() { return (await loadAlchemesh()).createSession(); },
   act(s, a) {
     const operation = a.op === "shell" ? `shell(${a.thickness})`
       : `solidify(0.28, offset=${a.offset}, open_top=true)`;

@@ -6,7 +6,7 @@
 //! surfaces missing calibration explicitly without cross-inheriting across orientations.
 
 use crate::profiles::{get_material, get_printer};
-use sculta_core::math::Vec3;
+use alchemesh_core::math::Vec3;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

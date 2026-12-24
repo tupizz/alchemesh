@@ -1,4 +1,4 @@
-use sculta_core::{
+use alchemesh_core::{
     boolean::{boolean_op, BoolOp},
     math::Vec3,
     primitives::{make_box, make_cylinder, make_pipe},
@@ -55,8 +55,8 @@ fn issue_142_flush_stacked_parts_report_contact_not_intersecting() {
     assert!(s.contains("CONTACT") && !s.contains("INTERSECTING"), "summary={s}");
 
     // Cylinder placed flush on top via place_on_mesh (same as `cyl(2, 5) | on(a)`).
-    let mut cyl = sculta_core::primitives::make_cylinder(2.0, 5.0, 32, 3);
-    sculta_core::spatial::place_on_mesh(&mut cyl, &a, 0.0);
+    let mut cyl = alchemesh_core::primitives::make_cylinder(2.0, 5.0, 32, 3);
+    alchemesh_core::spatial::place_on_mesh(&mut cyl, &a, 0.0);
     let crep = clearance(&a, &cyl);
     assert!(!crep.intersecting, "on(a) cylinder must not report intersecting");
     assert!(crep.flush_contact, "on(a) cylinder must report flush_contact");

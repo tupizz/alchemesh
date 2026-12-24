@@ -1,4 +1,4 @@
-//! Opt-in JSON-RPC 2.0 stdio MCP server for `sculta-print` (`391` `o200k` tokens).
+//! Opt-in JSON-RPC 2.0 stdio MCP server for `alchemesh-print` (`391` `o200k` tokens).
 
 use crate::calibration::{resolve_bore_fit, BoreOrientation, FitCalibrationProfile};
 use crate::dfm::{
@@ -28,7 +28,7 @@ pub fn tools_list_json() -> Value {
     json!([
         {
             "name": "print_check",
-            "description": "Audit 3D printability (9 DFM checks) on .sculta/.stl/.obj/.glb or Sculta-Pipe script; optional heatmap PNG.",
+            "description": "Audit 3D printability (9 DFM checks) on .alchemesh/.stl/.obj/.glb or Alchemesh-Pipe script; optional heatmap PNG.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -274,7 +274,7 @@ fn resolve_common(args: &Value, roots: &[PathBuf]) -> std::result::Result<Common
 /// Refuse the whole call, before anything is read or written, if any output is outside the roots.
 fn check_out_paths(roots: &[PathBuf], paths: &[Option<&String>]) -> std::result::Result<(), String> {
     for p in paths.iter().flatten() {
-        sculta_core::fs_roots::check_inside_roots(roots, p, "output path")?;
+        alchemesh_core::fs_roots::check_inside_roots(roots, p, "output path")?;
     }
     Ok(())
 }
@@ -290,7 +290,7 @@ fn load_spec_arg(
             if trimmed.starts_with('{') {
                 SpecContract::from_json_str(trimmed).map(Some)
             } else {
-                sculta_core::fs_roots::check_inside_roots(roots, trimmed, "spec path")?;
+                alchemesh_core::fs_roots::check_inside_roots(roots, trimmed, "spec path")?;
                 SpecContract::from_path(Path::new(trimmed)).map(Some)
             }
         }
@@ -310,7 +310,7 @@ fn load_calibration_arg(
             if trimmed.starts_with('{') {
                 FitCalibrationProfile::from_json_str(trimmed).map(Some)
             } else {
-                sculta_core::fs_roots::check_inside_roots(roots, trimmed, "calibration path")?;
+                alchemesh_core::fs_roots::check_inside_roots(roots, trimmed, "calibration path")?;
                 FitCalibrationProfile::from_path(Path::new(trimmed)).map(Some)
             }
         }
@@ -705,7 +705,7 @@ pub fn handle_jsonrpc_value_with_roots(req: &Value, roots: &[PathBuf]) -> Option
                 "protocolVersion": "2024-11-05",
                 "capabilities": { "tools": {} },
                 "serverInfo": {
-                    "name": "sculta-print-mcp",
+                    "name": "alchemesh-print-mcp",
                     "version": env!("CARGO_PKG_VERSION")
                 }
             }
@@ -769,7 +769,7 @@ pub fn handle_jsonrpc_value_with_roots(req: &Value, roots: &[PathBuf]) -> Option
                 content.push(json!({
                     "type": "image",
                     "mimeType": "image/png",
-                    "data": sculta_core::base64_encode(&png_bytes),
+                    "data": alchemesh_core::base64_encode(&png_bytes),
                 }));
             }
             json!({
@@ -820,7 +820,7 @@ pub fn handle_jsonrpc_request_with_roots(line: &str, roots: &[PathBuf]) -> Optio
     handle_jsonrpc_value_with_roots(&req, roots).map(|v| v.to_string())
 }
 
-/// Extract `--log PATH` / `--log=PATH` (or `SCULTA_MCP_LOG`), returning `(log_path, remaining_args)`.
+/// Extract `--log PATH` / `--log=PATH` (or `ALCHEMESH_MCP_LOG`), returning `(log_path, remaining_args)`.
 ///
 /// # Errors
 /// Returns an error if `--log` is given with a missing or empty value.
@@ -889,7 +889,7 @@ fn append_journal(
     let summary = text.lines().next().unwrap_or("");
     let entry = json!({
         "rec": format!("r{rec_seq}"),
-        "server": "sculta-print",
+        "server": "alchemesh-print",
         "tool": tool,
         "rev": 0,
         "ms": (elapsed_ms * 100.0).round() / 100.0,

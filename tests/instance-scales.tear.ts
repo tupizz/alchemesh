@@ -1,11 +1,11 @@
 import { choice, expect, host, test } from "@anomaly/tear/mbt";
-import { loadSculta, type ScultaSession } from "../lib/index.mjs";
+import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "numbers" | "explicit" | "shared" | "equal"; n: number };
 
-const scene = host<ScultaSession, Action, boolean>({
+const scene = host<AlchemeshSession, Action, boolean>({
   async open() {
-    return (await loadSculta()).createSession();
+    return (await loadAlchemesh()).createSession();
   },
   act(s, { op, n }) {
     const scale = {
