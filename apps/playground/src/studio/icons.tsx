@@ -18,6 +18,16 @@ export const EyeOff = () => (
     <path d="M2 6.5c1.4 1.7 3.4 2.9 6 2.9s4.6-1.2 6-2.9M3.7 8.5 2.6 10.2M6.5 9.3l-.4 2M9.5 9.3l.4 2M12.3 8.5l1.1 1.7" />
   </Icon>
 );
+export const Part = () => (
+  <Icon>
+    <path d="M8 1.75 13.5 4.9v6.2L8 14.25 2.5 11.1V4.9L8 1.75ZM2.75 5 8 8l5.25-3M8 8v6" />
+  </Icon>
+);
+export const Chevron = () => (
+  <Icon>
+    <path d="m6.25 4.5 3.5 3.5-3.5 3.5" />
+  </Icon>
+);
 export const Send = () => (
   <Icon>
     <path d="M8 13V3.25M3.75 7.25 8 3l4.25 4.25" />

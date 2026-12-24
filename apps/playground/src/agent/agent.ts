@@ -28,7 +28,7 @@ export interface Workspace {
 
 export type AgentEvent =
   | { kind: "text"; delta: string }
-  | { kind: "thinking"; text: string }
+  | { kind: "thinking"; text: string; done: boolean }
   | { kind: "tool"; id: string; name: ToolName; input: unknown }
   | { kind: "result"; id: string; ok: boolean; image?: Picture }
   | { kind: "cost"; dollars: number };
@@ -95,15 +95,21 @@ export class Agent {
       let tool: { id: string; name: ToolName } | null = null;
       let json = "";
       let writes = false;
+      let thought: string | null = null;
       try {
         const stream = client.messages.stream(
           messageRequest(name(model), this.#system!, this.#conversation.messages, 64_000),
           { signal },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));
-        stream.on("thinking", (_, text) => this.#emit({ kind: "thinking", text }));
+        stream.on("thinking", (_, text) => this.#emit({ kind: "thinking", text: (thought = text), done: false }));
         stream.on("streamEvent", (event) => {
+          if (event.type === "content_block_stop" && thought !== null) {
+            this.#emit({ kind: "thinking", text: thought, done: true });
+            thought = null;
+          }
           if (event.type !== "content_block_start") return;
+          if (event.content_block.type === "thinking") this.#emit({ kind: "thinking", text: (thought = ""), done: false });
           const block = event.content_block;
           json = "";
           tool = block.type === "tool_use" && isTool(block.name) ? { id: block.id, name: block.name } : null;
