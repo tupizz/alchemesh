@@ -41,9 +41,11 @@ jobs:
       OUT: target/${{ matrix.target }}/static-release
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      - name: Install the Rust version of rust-toolchain.toml
+        shell: bash
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add ${{ matrix.target }}
 
       - name: Build alchemesh, alchemesh-mcp, alchemesh-server
         shell: bash
