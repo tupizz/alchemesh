@@ -4,7 +4,7 @@ Alchemesh Wave 2 Deep UV Utilization Autoresearch Engine (Colab CLI / High-RAM V
 
 Starts from Wave 1's verified baseline (67.88% 12-mesh / 68.17% Tier-1 UV util, 0 inv)
 and runs deep structural + plateau-aware evolutionary + optional LLM autoresearch over
-`crates/alchemesh-core/src/uv.rs` to push UV packing utilization as high as mathematically
+`crates/alchemesh-modeling/src/uv.rs` to push UV packing utilization as high as mathematically
 possible while preserving strict 1:1 invariants:
   - 12 diverse meshes: ALL `WT=ok`, `NM=0`, `inv == 0`, UVs strictly in `[0, 1]^2`
   - Strict inter-chart UV triangle overlap check (zero overlapping charts!)
@@ -1060,9 +1060,9 @@ def mutate_active_params(
 
 def save_checkpoint(out_dir: Path, log_rows: List[Dict[str, Any]], summary: Dict[str, Any]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    uv_p = ROOT / "crates/alchemesh-core/src/uv.rs"
+    uv_p = ROOT / "crates/alchemesh-modeling/src/uv.rs"
     shutil.copy2(uv_p, out_dir / "uv.rs")
-    diff = subprocess.run(["git", "diff", "crates/alchemesh-core/src/uv.rs"], cwd=str(ROOT), text=True, capture_output=True).stdout
+    diff = subprocess.run(["git", "diff", "crates/alchemesh-modeling/src/uv.rs"], cwd=str(ROOT), text=True, capture_output=True).stdout
     (out_dir / "uv_w2.patch").write_text(diff)
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     with (out_dir / "log.jsonl").open("w") as f:
@@ -1112,7 +1112,7 @@ def main() -> None:
 
     if args.dry_run:
         print("\n[DRY-RUN] Checking all 6 Wave 2 structural patches match cleanly...")
-        s = (ROOT / "crates/alchemesh-core/src/uv.rs").read_text()
+        s = (ROOT / "crates/alchemesh-modeling/src/uv.rs").read_text()
         for name, fn in [
             ("W2-1 MultiCut", patch_w2_multicut_concave_split),
             ("W2-2 RichPack", patch_w2_rich_packers_and_skyline),
@@ -1127,7 +1127,7 @@ def main() -> None:
             print(f"  MATCH OK: {name}")
         return
 
-    uv_path = ROOT / "crates/alchemesh-core/src/uv.rs"
+    uv_path = ROOT / "crates/alchemesh-modeling/src/uv.rs"
     best_uv = uv_base
     best_score = uv_base["score"]
     kept_cnt = 0

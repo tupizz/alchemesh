@@ -429,8 +429,8 @@ impl Scene {
             }
             let diag = mesh.aabb().size().len().max(1e-9);
             let merge_tol = (1e-4 * diag).max(1e-7);
-            let groups = crate::features::group_cylinder_faces(mesh, &|_| true, merge_tol);
-            for crate::features::CylinderFaces { surf, same_sense, faces } in groups {
+            let groups = alchemesh_geometry::cylinders::group_cylinder_faces(mesh, &|_| true, merge_tol);
+            for alchemesh_geometry::cylinders::CylinderFaces { surf, same_sense, faces } in groups {
                 let crate::analytic::AnalyticSurface::Cylinder {
                     origin,
                     axis,
@@ -2533,7 +2533,7 @@ impl Scene {
                 certs: known.certs,
                 given: known.given,
                 checks: known.checks,
-                content: key.map(|k| k.hash()),
+                content: key.map(|k| k.hash),
             };
             self.insert_part(name, Arc::new(entry));
             return Ok(inv);
@@ -2590,7 +2590,7 @@ impl Scene {
         );
         // A flipped part no longer has the content its key describes.
         if let Some(key) = key.filter(|_| !flipped) {
-            entry.content = Some(key.hash());
+            entry.content = Some(key.hash);
             let _ = entry.checks.mesh_certs.set(entry.mesh.raw_certificates());
             if let Some(mut cache) = self.lock_op_cache() {
                 let verdict = PartVerdict {

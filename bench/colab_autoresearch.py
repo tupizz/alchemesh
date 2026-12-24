@@ -5,7 +5,7 @@ Alchemesh Plateau-Aware Multi-Target Rust Autoresearch Engine (Colab & Linux/mac
 Runs a rigorous Karpathy-style compile -> benchmark -> 1:1 parity gate -> keep/revert
 autoresearch loop over Alchemesh's pure-Rust geometry kernels:
 
-  Phase 1: `crates/alchemesh-core/src/uv.rs`
+  Phase 1: `crates/alchemesh-modeling/src/uv.rs`
     - Structural algorithmic upgrades (CSR PCG matrix, exact 2D convex-hull rotating
       calipers, multi-heuristic MaxRects + BLSF/ContactPoint + 6 sort orders,
       principal-axis chart bisection, sliver chart re-merging, tight u128 hollow nesting)
@@ -13,7 +13,7 @@ autoresearch loop over Alchemesh's pure-Rust geometry kernels:
       until `no_improve_streak >= uv_plateau` (default 12 consecutive non-improving rounds).
     - Strict 1:1 parity gate: 12 diverse meshes, ALL `WT=ok NM=0`, `inv == 0`, UVs in [0,1]^2.
 
-  Phase 2: `crates/alchemesh-core/src/remesh.rs`
+  Phase 2: `crates/alchemesh-modeling/src/remesh.rs`
     - Structural algorithmic upgrades (X-scanline exact ray-triangle parity voxelizer,
       flat Vec<u32> cell-vert lookup, surface-interpolated dual vertices, fast neighbor CSR)
     - Followed by evolutionary Taubin smoothing & feature-fidelity tuning until plateau.
@@ -318,7 +318,7 @@ def compute_remesh_ref_vols() -> Dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Phase 1 Structural Algorithmic Candidates for `crates/alchemesh-core/src/uv.rs`
+# Phase 1 Structural Algorithmic Candidates for `crates/alchemesh-modeling/src/uv.rs`
 # ---------------------------------------------------------------------------
 
 def patch_uv_csr_pcg(src: str) -> Optional[str]:
@@ -844,7 +844,7 @@ fn try_pack_bitmask_128(
 
 
 # ---------------------------------------------------------------------------
-# Phase 2 Structural Algorithmic Candidates for `crates/alchemesh-core/src/remesh.rs`
+# Phase 2 Structural Algorithmic Candidates for `crates/alchemesh-modeling/src/remesh.rs`
 # ---------------------------------------------------------------------------
 
 def patch_remesh_scanline_and_flat_grid(src: str) -> Optional[str]:
@@ -1346,7 +1346,7 @@ def propose_llm_patch(
 
 def save_checkpoint(out_dir: Path, drive_dir: Optional[Path], log_rows: List[Dict[str, Any]], summary: Dict[str, Any]) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
-    for rel in ["crates/alchemesh-core/src/uv.rs", "crates/alchemesh-core/src/remesh.rs", "crates/alchemesh-core/src/boolean.rs"]:
+    for rel in ["crates/alchemesh-modeling/src/uv.rs", "crates/alchemesh-modeling/src/remesh.rs", "crates/alchemesh-geometry/src/boolean.rs"]:
         p = ROOT / rel
         if p.exists():
             shutil.copy2(p, out_dir / p.name)
@@ -1430,8 +1430,8 @@ def main() -> None:
     # =========================================================================
     # PHASE 1: UV.RS STRUCTURAL + PLATEAU-AWARE EVOLUTIONARY AUTORESEARCH
     # =========================================================================
-    print("\n--- PHASE 1: crates/alchemesh-core/src/uv.rs (Structural + Evolutionary Hill-Climb) ---", flush=True)
-    uv_path = ROOT / "crates/alchemesh-core/src/uv.rs"
+    print("\n--- PHASE 1: crates/alchemesh-modeling/src/uv.rs (Structural + Evolutionary Hill-Climb) ---", flush=True)
+    uv_path = ROOT / "crates/alchemesh-modeling/src/uv.rs"
     best_uv = uv_base
     best_uv_score = uv_base["score"]
     uv_kept = 0
@@ -1553,8 +1553,8 @@ def main() -> None:
     # =========================================================================
     # PHASE 2: REMESH.RS STRUCTURAL + PLATEAU-AWARE EVOLUTIONARY AUTORESEARCH
     # =========================================================================
-    print("\n--- PHASE 2: crates/alchemesh-core/src/remesh.rs (Structural + Evolutionary Hill-Climb) ---", flush=True)
-    rm_path = ROOT / "crates/alchemesh-core/src/remesh.rs"
+    print("\n--- PHASE 2: crates/alchemesh-modeling/src/remesh.rs (Structural + Evolutionary Hill-Climb) ---", flush=True)
+    rm_path = ROOT / "crates/alchemesh-modeling/src/remesh.rs"
     best_rm = rm_base
     best_rm_score = rm_base["score"]
     rm_kept = 0

@@ -527,94 +527,94 @@ TRACK1_KNOBS: List[KernelKnob] = [
     # boolean.rs BVH & batch parameters
     KernelKnob(
         "tri_bvh_max_leaf",
-        "crates/alchemesh-core/src/boolean.rs",
+        "crates/alchemesh-geometry/src/boolean.rs",
         r"(if count <= )(\d+)(\s*\{\s*\n\s*return node_idx;)",
         2, 16, True,
     ),
     KernelKnob(
         "pt_bvh_max_leaf",
-        "crates/alchemesh-core/src/boolean.rs",
+        "crates/alchemesh-geometry/src/boolean.rs",
         r"(if count <= )(\d+)(\s*\{\s*\n\s*nodes\.push\(PtBvhNode)",
         4, 24, True,
     ),
     KernelKnob(
         "max_batch_tools",
-        "crates/alchemesh-core/src/boolean.rs",
+        "crates/alchemesh-geometry/src/boolean.rs",
         r"(const MAX_BATCH_TOOLS:\s*usize\s*=\s*)(\d+)(;)",
         2, 12, True,
     ),
     KernelKnob(
         "max_batch_faces",
-        "crates/alchemesh-core/src/boolean.rs",
+        "crates/alchemesh-geometry/src/boolean.rs",
         r"(const MAX_BATCH_FACES:\s*usize\s*=\s*)(\d+)(;)",
         96, 768, True,
     ),
     # uv.rs LSCM CG & packer knobs
     KernelKnob(
         "lscm_cg_max_iters_hi",
-        "crates/alchemesh-core/src/uv.rs",
+        "crates/alchemesh-modeling/src/uv.rs",
         r"(let max_iters = \(nf_dof \* 3\)\.clamp\(\d+,\s*)(\d+)(\);)",
         160, 640, True,
     ),
     KernelKnob(
         "lscm_cg_max_iters_lo",
-        "crates/alchemesh-core/src/uv.rs",
+        "crates/alchemesh-modeling/src/uv.rs",
         r"(let max_iters = \(nf_dof \* 3\)\.clamp\()(\d+)(,\s*\d+\);)",
         32, 120, True,
     ),
     KernelKnob(
         "uv_perm_trials",
-        "crates/alchemesh-core/src/uv.rs",
+        "crates/alchemesh-modeling/src/uv.rs",
         r"(let perm_trials:\s*usize\s*=\s*)(\d+)(;)",
         6, 40, True,
     ),
     KernelKnob(
         "uv_split_fill_thresh",
-        "crates/alchemesh-core/src/uv.rs",
+        "crates/alchemesh-modeling/src/uv.rs",
         r"(let split_fill_thresh:\s*f64\s*=\s*)([0-9.]+)(;)",
         0.68, 0.92, False,
     ),
     KernelKnob(
         "uv_split_gain_ratio",
-        "crates/alchemesh-core/src/uv.rs",
+        "crates/alchemesh-modeling/src/uv.rs",
         r"(let split_gain_ratio:\s*f64\s*=\s*)([0-9.]+)(;)",
         0.84, 0.98, False,
     ),
     # remesh.rs Taubin & volume calibration knobs
     KernelKnob(
         "taubin_lambda",
-        "crates/alchemesh-core/src/remesh.rs",
+        "crates/alchemesh-modeling/src/remesh.rs",
         r"(let taubin_lambda:\s*f64\s*=\s*)([0-9.]+)(;)",
         0.12, 0.48, False,
     ),
     KernelKnob(
         "taubin_mu",
-        "crates/alchemesh-core/src/remesh.rs",
+        "crates/alchemesh-modeling/src/remesh.rs",
         r"(let taubin_mu:\s*f64\s*=\s*-)([0-9.]+)(;)",
         0.14, 0.52, False,
     ),
     KernelKnob(
         "taubin_passes",
-        "crates/alchemesh-core/src/remesh.rs",
+        "crates/alchemesh-modeling/src/remesh.rs",
         r"(let taubin_passes:\s*usize\s*=\s*)(\d+)(;)",
         1, 3, True,
     ),
     KernelKnob(
         "vol_cal_gain",
-        "crates/alchemesh-core/src/remesh.rs",
+        "crates/alchemesh-modeling/src/remesh.rs",
         r"(let vol_cal_gain:\s*f64\s*=\s*)([0-9.]+)(;)",
         0.75, 1.10, False,
     ),
     # ops.rs QEM decimation knobs
     KernelKnob(
         "qem_aabb_pad",
-        "crates/alchemesh-core/src/ops.rs",
+        "crates/alchemesh-modeling/src/ops.rs",
         r"(let qem_aabb_pad:\s*f64\s*=\s*)([0-9.]+)(;)",
         0.08, 0.80, False,
     ),
     KernelKnob(
         "qem_len_pen",
-        "crates/alchemesh-core/src/ops.rs",
+        "crates/alchemesh-modeling/src/ops.rs",
         r"(let len_pen = \(pu - pv\)\.len_sq\(\) \* )([0-9.eE-]+)(;)",
         1e-12, 1e-8, False, True,
     ),
@@ -628,10 +628,10 @@ TRACK1_KNOBS: List[KernelKnob] = [
 ]
 
 TRACK1_LLM_FILES = [
-    "crates/alchemesh-core/src/boolean.rs",
-    "crates/alchemesh-core/src/uv.rs",
-    "crates/alchemesh-core/src/remesh.rs",
-    "crates/alchemesh-core/src/ops.rs",
+    "crates/alchemesh-geometry/src/boolean.rs",
+    "crates/alchemesh-modeling/src/uv.rs",
+    "crates/alchemesh-modeling/src/remesh.rs",
+    "crates/alchemesh-modeling/src/ops.rs",
     "crates/alchemesh-core/src/render.rs",
     "crates/alchemesh-core/src/scene.rs",
 ]
@@ -1234,14 +1234,14 @@ def load_counterexample_bank(ce_dir: Path) -> List[AdversarialCase]:
 def pick_t2_target_file(category: str, error_msg: str) -> str:
     err_l = error_msg.lower()
     if "remesh" in err_l or "voxel" in err_l:
-        return "crates/alchemesh-core/src/remesh.rs"
+        return "crates/alchemesh-modeling/src/remesh.rs"
     if "non-manifold" in err_l or "watertight" in err_l or "invariant" in err_l:
         if "boolean" in err_l or category in ("diagonal_45_fins", "radial_fin_arrays", "micro_scale_1e4", "curved_tool_csg"):
-            return "crates/alchemesh-core/src/boolean.rs"
-        return "crates/alchemesh-core/src/invariants.rs"
+            return "crates/alchemesh-geometry/src/boolean.rs"
+        return "crates/alchemesh-geometry/src/invariants.rs"
     if "bevel" in err_l or "shell" in err_l or "bisect" in err_l or "loft" in err_l:
-        return "crates/alchemesh-core/src/ops.rs"
-    return "crates/alchemesh-core/src/boolean.rs"
+        return "crates/alchemesh-modeling/src/ops.rs"
+    return "crates/alchemesh-geometry/src/boolean.rs"
 
 
 # ===========================================================================

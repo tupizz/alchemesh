@@ -884,61 +884,6 @@ fn parse_glb_alchemesh_surfaces(
         .collect()
 }
 
-pub(crate) fn merge_glb_quad_tris(
-    verts: &[Vec3],
-    local_uvs: Option<&[[f32; 2]]>,
-    t0: [usize; 3],
-    c0: [usize; 3],
-    t1: [usize; 3],
-    c1: [usize; 3],
-) -> Option<([usize; 4], [usize; 4])> {
-    for k0 in 0..3 {
-        let a = t0[k0];
-        let b = t0[(k0 + 1) % 3];
-        let c = t0[(k0 + 2) % 3];
-        for k1 in 0..3 {
-            if t1[k1] == b && t1[(k1 + 1) % 3] == a {
-                let d = t1[(k1 + 2) % 3];
-                if c == d || a == b || a == c || b == c || a == d || b == d {
-                    return None;
-                }
-                if let Some(uvs) = local_uvs {
-                    let uva0 = uvs[c0[k0]];
-                    let uva1 = uvs[c1[(k1 + 1) % 3]];
-                    let uvb0 = uvs[c0[(k0 + 1) % 3]];
-                    let uvb1 = uvs[c1[k1]];
-                    if (uva0[0] - uva1[0]).abs() > 1e-6
-                        || (uva0[1] - uva1[1]).abs() > 1e-6
-                        || (uvb0[0] - uvb1[0]).abs() > 1e-6
-                        || (uvb0[1] - uvb1[1]).abs() > 1e-6
-                    {
-                        return None;
-                    }
-                }
-                let pa = verts[a];
-                let pb = verts[b];
-                let pc = verts[c];
-                let pd = verts[d];
-                let n0 = (pb - pa).cross(pc - pa);
-                let n1 = (pa - pb).cross(pd - pb);
-                let nq = n0 + n1;
-                if n0.len_sq() <= 1e-24 || n1.len_sq() <= 1e-24 || nq.len_sq() <= 1e-24 {
-                    return None;
-                }
-                let alt0 = (pd - pa).cross(pc - pa);
-                let alt1 = (pc - pb).cross(pd - pb);
-                if alt0.dot(nq) <= 0.0 || alt1.dot(nq) <= 0.0 {
-                    return None;
-                }
-                let qv = [a, d, b, c];
-                let qc = [c0[k0], c1[(k1 + 2) % 3], c0[(k0 + 1) % 3], c0[(k0 + 2) % 3]];
-                return Some((qv, qc));
-            }
-        }
-    }
-    None
-}
-
 fn mat4_det3(m: &[[f64; 4]; 4]) -> f64 {
     m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
@@ -2665,7 +2610,7 @@ fn read_gltf_document(
                         let s1 = tri_surfs.get(partner).copied().flatten();
                         if s0 == s1 {
                             if let Some((t1, c1)) = raw_tris[partner] {
-                                if let Some((qv, qc)) = merge_glb_quad_tris(
+                                if let Some((qv, qc)) = crate::mesh::merge_glb_quad_tris(
                                     &out.verts,
                                     local_uvs.as_deref(),
                                     t0,

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/alchemesh-geometry",
+    "crates/alchemesh-modeling",
     "crates/alchemesh-core",
     "crates/alchemesh-lang",
     "crates/alchemesh-app",
@@ -16,6 +18,8 @@ members = [
     "crates/alchemesh-edit",
 ]
 default-members = [
+    "crates/alchemesh-geometry",
+    "crates/alchemesh-modeling",
     "crates/alchemesh-core",
     "crates/alchemesh-lang",
     "crates/alchemesh-app",
@@ -69,6 +73,12 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
+[profile.release.package.alchemesh-geometry]
+opt-level = 3
+
+[profile.release.package.alchemesh-modeling]
+opt-level = 3
+
 [profile.release.package.alchemesh-core]
 opt-level = 3
 
@@ -87,6 +97,12 @@ panic = "abort"
 strip = true
 
 # Overrides the kernel's `opt-level = 3` inherited from `release`.
+[profile.wasm-release.package.alchemesh-geometry]
+opt-level = "z"
+
+[profile.wasm-release.package.alchemesh-modeling]
+opt-level = "z"
+
 [profile.wasm-release.package.alchemesh-core]
 opt-level = "z"
 

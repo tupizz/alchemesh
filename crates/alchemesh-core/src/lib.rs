@@ -10,54 +10,33 @@
 //! - Native binary GLB (glTF 2.0 Y-up), analytic B-Rep STEP AP214, 3MF, OBJ, and binary STL export
 //! - A scene-level model length unit (default metre) that unit-aware exporters (3MF, STEP, GLB) honour
 
-pub mod analytic;
-mod bevel_pro;
-pub mod boolean;
-pub mod boundary;
-pub mod box_grid;
-pub mod bridge;
-#[doc(hidden)]
-pub mod bvh4;
-mod cdt;
 pub(crate) mod codecs;
 pub mod convert;
-pub mod curves;
-pub mod deform;
-pub mod edge_split;
 pub mod env;
 pub mod export;
 pub mod export_opts;
-mod fasthash;
-pub mod features;
 pub(crate) mod formats;
 pub mod fs_roots;
 pub mod import;
-pub mod influence;
 pub mod instancing;
-pub mod invariants;
-pub mod math;
-pub mod mesh;
 #[doc(hidden)]
 pub mod op_cache;
-pub mod ops;
-pub mod primitives;
-pub mod quad_ring;
-pub mod remesh;
 pub mod render;
-pub mod repair;
 pub mod scene;
-pub mod sdf_blend;
-pub mod selector;
-pub(crate) mod simd;
-mod sorting;
-pub mod sketch2d;
-pub mod spatial;
 pub mod step_brep;
-pub mod ttf;
-pub mod units;
-pub mod uv;
-pub mod uv_policy;
 pub mod written;
+
+// The two crates below this one, under the names they have always had here.
+#[doc(hidden)]
+pub use alchemesh_geometry::bvh4;
+pub use alchemesh_geometry::{
+    analytic, boolean, influence, invariants, math, mesh, selector, spatial, units,
+};
+use alchemesh_geometry::{fasthash, simd, sorting};
+pub use alchemesh_modeling::{
+    boundary, box_grid, bridge, curves, deform, edge_split, features, ops, primitives,
+    quad_ring, remesh, repair, sdf_blend, sketch2d, ttf, uv, uv_policy,
+};
 
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 pub use codecs::base64_encode;

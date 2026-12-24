@@ -37,6 +37,8 @@ dependencies = [
 name = "alchemesh-core"
 version = "0.4.8-dev"
 dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-modeling",
  "serde",
  "serde_json",
  "smallvec",
@@ -64,6 +66,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-geometry"
+version = "0.4.8-dev"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smallvec",
+]
+
+[[package]]
 name = "alchemesh-lang"
 version = "0.4.8-dev"
 dependencies = [
@@ -79,6 +90,15 @@ dependencies = [
  "alchemesh-core",
  "alchemesh-lang",
  "serde_json",
+]
+
+[[package]]
+name = "alchemesh-modeling"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "serde",
+ "smallvec",
 ]
 
 [[package]]
