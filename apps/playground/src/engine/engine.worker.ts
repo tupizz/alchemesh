@@ -14,6 +14,8 @@ function answer(on: Session, request: Request): Replies[keyof Replies] {
       return on.look(request.view, request.size);
     case "check":
       return on.check(request.part);
+    case "export":
+      return on.export(request.format);
   }
 }
 

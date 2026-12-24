@@ -111,6 +111,53 @@ h1 {
   letter-spacing: -0.005em;
 }
 
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+}
+
+.actions > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text);
+}
+
+.actions > .wide {
+  padding: 0 10px 0 8px;
+}
+
+.actions > button:disabled {
+  color: #6a6a6a;
+}
+
+#formats {
+  position: fixed;
+  inset: 34px 42px auto auto;
+  min-width: 104px;
+  padding: 4px;
+  border: 1px solid #101010;
+  border-radius: 6px;
+  background: #1f1f1f;
+  color: var(--text);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+#formats button {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 3px;
+  text-align: left;
+}
+
 header a {
   display: grid;
   place-items: center;
@@ -196,6 +243,22 @@ h2 {
 .segments button[aria-checked="true"] {
   background: var(--select);
   color: #fff;
+}
+
+.tools {
+  position: absolute;
+  top: 40px;
+  left: 10px;
+  flex-direction: column;
+}
+
+.tools button {
+  width: 30px;
+  height: 30px;
+}
+
+.tools button::after {
+  inset: 0 -8px;
 }
 
 .view-side {
@@ -304,8 +367,10 @@ h2 {
   caret-color: #fff;
 }
 
+/* A line that is too long goes on under its own text, past its indent. */
 .cm-editor .cm-line {
-  padding: 0 16px 0 8px;
+  padding: 0 12px 0 calc(8px + var(--hang, 0ch));
+  text-indent: calc(-1 * var(--hang, 0ch));
 }
 
 .cm-editor .cm-gutters {
@@ -407,6 +472,12 @@ h2 {
   gap: 6px;
   padding-left: 8px;
   background: none;
+  color: var(--active);
+}
+
+.scripted {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
   color: var(--active);
 }
 
@@ -786,7 +857,7 @@ dl {
 
 dl div {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 60px 1fr;
   gap: 8px;
   height: 24px;
   align-items: center;
@@ -808,8 +879,66 @@ dd abbr {
   color: var(--text-quiet);
 }
 
-dd.bad {
+.bad {
   color: var(--bad);
+}
+
+.numbers div {
+  grid-template-columns: 84px 1fr;
+}
+
+.numbers dt {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.numbers code {
+  margin-right: auto;
+  font: 11px var(--font-mono), monospace;
+  line-height: 18px;
+  color: var(--code-call);
+}
+
+.numbers [data-first="true"]:not(:first-child) {
+  margin-top: 6px;
+}
+
+.number {
+  width: 100%;
+  height: 20px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--widget);
+  text-align: right;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.number:focus {
+  background: var(--field);
+  cursor: text;
+}
+
+input[type="color"] {
+  flex: none;
+  width: 34px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  overflow: hidden;
+}
+
+input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
 }
 
 dd.material {
@@ -860,6 +989,7 @@ dd.material {
 
 @media (hover: hover) and (pointer: fine) {
   header a:hover,
+  .actions > button:not(:disabled):hover,
   .icon:hover,
   .quiet:hover {
     background: rgb(255 255 255 / 0.08);
@@ -892,6 +1022,14 @@ dd.material {
 
   .eye:hover {
     color: #fff;
+  }
+
+  #formats button:hover {
+    background: var(--select);
+  }
+
+  .number:not(:focus, :disabled):hover {
+    background: var(--widget-hover);
   }
 
   .compass g[role="button"]:hover .ball {
@@ -940,8 +1078,30 @@ dd.material {
     color: var(--text);
   }
 
-  .divider {
+  .divider,
+  .wide span {
     display: none;
+  }
+
+  .actions > button,
+  .actions > .wide {
+    min-width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .tools button {
+    width: 40px;
+    height: 40px;
+  }
+
+  dl div {
+    height: 36px;
+  }
+
+  .number {
+    height: 32px;
+    font-size: 16px;
   }
 
   .view-tools {

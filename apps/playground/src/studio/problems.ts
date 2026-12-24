@@ -20,6 +20,9 @@ export async function explain(error: unknown, stopped: boolean): Promise<Problem
   const { APIConnectionError, APIError } = await import("@anthropic-ai/sdk");
   if (error instanceof APIConnectionError) return { text: "The connection to Anthropic was lost.", fix: "retry" };
   if (!(error instanceof APIError)) return { text: "The connection to Anthropic was lost.", fix: "retry" };
+  const type: string | null = error.type;
+  if (type === "trial_used_up") return { text: "The free messages of today are used up. Use your own key to go on.", fix: "key" };
+  if (type === "trial_closed") return { text: "The free trial is closed right now. Use your own key to go on.", fix: "key" };
   switch (error.status) {
     case 401:
       return { text: "Anthropic did not accept this key.", fix: "key" };

@@ -1,17 +1,20 @@
 /** Joins the script, the engine, the 3D view and Claude. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
-import { connect } from "../agent/client.ts";
+import { connect, connectToTrial } from "../agent/client.ts";
 import type { ModelId } from "../agent/models.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import type { ToolName } from "../agent/tools.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Material, Part, RunResult, ScriptError } from "../engine/types.ts";
+import type { Format, Material, Part, RunResult, ScriptError } from "../engine/types.ts";
+import { type Change, edit, type Field, fields, signatures } from "../language/change.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
-import { type Shading, Viewer } from "../viewer/viewer.ts";
+import { HAS_TRIAL, TRIAL_MODEL } from "../trial/model.ts";
+import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { ScriptDocument } from "./document.ts";
 import { forgetKey, readKey, saveKey } from "./key.ts";
 import { explain, type Problem } from "./problems.ts";
+import { toLink } from "./share.ts";
 
 export type Entry =
   | { id: string; kind: "person"; text: string }
@@ -28,9 +31,18 @@ export interface State {
   warnings: string[];
   error: ScriptError | null;
   selected: string | null;
+  /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
+  fields: Field[] | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
+  tool: Tool;
+  /** What the hand is doing in the 3D view, in words. */
+  gesture: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
   log: Entry[];
+  /** The conversation is the demo, which was written in advance. */
+  scripted: boolean;
   /** Claude is working. */
   busy: boolean;
   dollars: number;
@@ -47,9 +59,15 @@ export const INITIAL: State = {
   warnings: [],
   error: null,
   selected: null,
+  fields: null,
   hidden: new Set(),
   shading: "material",
+  tool: "move",
+  gesture: null,
+  canUndo: false,
+  canRedo: false,
   log: [],
+  scripted: false,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",
@@ -74,6 +92,7 @@ export class Studio {
   #abort: AbortController | null = null;
   #pendingMessage: string | null = null;
   #turn = 0;
+  #signatures: Map<string, string[]> | null = null;
   /** The text before the tool call that is arriving now, and which kind of call it is. */
   #arriving: { before: string; writes: boolean } | null = null;
   #typing = 0;
@@ -81,14 +100,16 @@ export class Studio {
   #entry = 0;
   #disposed = false;
 
-  constructor(script: string) {
+  constructor(script: string, problem: string | null = null) {
     this.document = new ScriptDocument(script, {
-      typed: () => this.#scheduleRun(),
-      restored: () => this.#scheduleRun(),
+      typed: () => this.#editedByHand(),
+      restored: () => this.#editedByHand(),
       cursor: (at) => this.#selectAt(at),
     });
-    this.#agent = new Agent(this.#workspace(), (event) => this.#hear(event));
-    this.#set({ hasKey: readKey() !== null });
+    this.#agent = this.#newAgent();
+    const hasKey = readKey() !== null;
+    this.#set({ hasKey, model: HAS_TRIAL && !hasKey ? TRIAL_MODEL : INITIAL.model });
+    if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -105,8 +126,23 @@ export class Studio {
   }
 
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
-    this.#viewer = new Viewer(container, { picked: (part) => this.select(part, true), turned });
+    this.#viewer = new Viewer(container, {
+      picked: (part) => this.select(part, true),
+      turned,
+      grabbed: (motion, words) => {
+        this.#set({ gesture: words });
+        if (motion) this.change(motion, "preview");
+      },
+      dropped: (motion) => {
+        this.#set({ gesture: null });
+        if (motion) this.change(motion, "keep");
+        else this.cancelChange();
+      },
+    });
     void this.#run(this.document.text);
+    void this.#engine.reference().then((reference) => {
+      this.#signatures = signatures(reference);
+    });
   }
 
   dispose(): void {
@@ -122,9 +158,59 @@ export class Studio {
   // The scene
 
   select(part: string | null, reveal: boolean): void {
-    this.#set({ selected: part });
-    this.#viewer?.select(part);
-    this.document.markPart(part ? this.#statementOf(part) : null, reveal);
+    const statement = part ? this.#statementOf(part) : null;
+    const canChange = part !== null && statement !== null;
+    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#signatures ?? new Map()) : null });
+    this.#viewer?.select(part, canChange && !this.#state.busy);
+    this.document.markPart(statement, reveal);
+  }
+
+  use(tool: Tool): void {
+    this.#set({ tool });
+    this.#viewer?.use(tool);
+  }
+
+  /**
+   * Writes a change of the selected part into the script. A preview can come many times, and the
+   * whole gesture is one step to undo.
+   */
+  change(change: Change, moment: "preview" | "keep"): void {
+    const { selected, busy } = this.#state;
+    if (!selected || busy) return;
+    this.#viewer?.follow("nothing");
+    const before = this.document.settled;
+    const script = edit(before, selected, change);
+    if (script === null) return this.cancelChange();
+    if (moment === "preview") this.document.preview(script);
+    else {
+      this.document.write(script, ++this.#turn);
+      this.#noteHistory();
+    }
+    // The view already shows where a part goes. The engine is only asked for a new shape.
+    if (moment === "keep" || change.kind === "number" || change.kind === "color") void this.#run(script);
+  }
+
+  cancelChange(): void {
+    if (!this.document.restore()) return;
+    void this.#run(this.document.text);
+  }
+
+  // Files
+
+  /** Puts a link to this scene in the address bar and in the clipboard. */
+  async share(): Promise<void> {
+    const link = await toLink(this.document.text, location.href);
+    history.replaceState(null, "", link);
+    await navigator.clipboard.writeText(link);
+  }
+
+  async download(format: Format): Promise<void> {
+    const bytes = await this.#engine.export(format);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes]));
+    link.download = `alchemesh.${format}`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
   }
 
   toggleHidden(part: string): void {
@@ -149,15 +235,20 @@ export class Studio {
   async ask(text: string): Promise<void> {
     if (this.#state.busy) return;
     const key = readKey();
-    if (!key) {
+    const trial = !key && HAS_TRIAL && this.#state.model === TRIAL_MODEL;
+    if (!key && !trial) {
       this.#pendingMessage = text;
       this.#set({ asksForKey: true });
       return;
     }
-    await this.#converse(text, () => connect(key), this.#agent);
+    // Claude does not know what the demo said.
+    if (this.#state.scripted) this.#set({ scripted: false, log: [] });
+    await this.#converse(text, key ? () => connect(key) : connectToTrial, this.#agent);
   }
 
   useKey(key: string, keep: boolean): void {
+    // Claude's thinking belongs to the account that paid for it, so another key starts a new conversation.
+    if (key !== readKey()) this.#agent = this.#newAgent();
     saveKey(key, keep);
     this.#set({ hasKey: true, asksForKey: false });
     const text = this.#pendingMessage;
@@ -201,17 +292,22 @@ export class Studio {
   /** Plays the demo. It has its own conversation, so a later message starts clean. */
   async play(request: string, answers: Answer[]): Promise<void> {
     if (this.#state.busy) return;
-    const agent = new Agent(this.#workspace(), (event) => this.#hear(event));
-    await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), agent);
+    this.#set({ scripted: true });
+    await this.#converse(request, () => connect("demo", replay(answers, DEMO_PACE)), this.#newAgent());
+  }
+
+  #newAgent(): Agent {
+    return new Agent(this.#workspace(), (event) => this.#hear(event));
   }
 
   async #converse(text: string, client: () => ReturnType<typeof connect>, agent: Agent): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     clearTimeout(this.#typing);
+    this.cancelChange();
     this.document.lock(true);
-    this.#viewer?.follow();
     this.#set({ busy: true });
+    this.select(this.#state.selected, false);
     this.#log({ kind: "person", text });
     try {
       await agent.send(await client(), this.#state.model, text, abort.signal);
@@ -225,6 +321,8 @@ export class Studio {
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : entry)),
     });
     this.document.lock(false);
+    this.#noteHistory();
+    this.select(this.#state.selected, false);
   }
 
   #hear(event: AgentEvent): void {
@@ -269,11 +367,13 @@ export class Studio {
       selected: () => this.#state.selected,
       reference: () => this.#engine.reference(),
       writing: (script) => {
+        if (!this.#arriving) this.#viewer?.follow("scene");
         this.#arriving ??= { before: document().text, writes: true };
         document().write(script, this.#turn, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
+        if (!this.#arriving) this.#viewer?.follow("changes");
         const { before } = (this.#arriving ??= { before: document().text, writes: false });
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
@@ -300,7 +400,9 @@ export class Studio {
 
   // The script
 
-  #scheduleRun(): void {
+  #editedByHand(): void {
+    this.#viewer?.follow("nothing");
+    this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text), TYPING_MS);
   }
@@ -341,7 +443,7 @@ export class Studio {
   }
 
   #show(scene: Extract<RunResult, { ok: true }>): void {
-    this.#viewer?.show(scene.parts, scene.geometries);
+    this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
@@ -364,6 +466,10 @@ export class Studio {
 
   #log(entry: Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never): void {
     this.#set({ log: [...this.#state.log, { id: `entry-${++this.#entry}`, ...entry } as Entry] });
+  }
+
+  #noteHistory(): void {
+    this.#set({ canUndo: this.document.canUndo, canRedo: this.document.canRedo });
   }
 
   #set(change: Partial<State>): void {

@@ -4,7 +4,8 @@ import type { View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId } from "./models.ts";
 import { systemPrompt, userMessage } from "./prompt.ts";
-import { isTool, TOOL_DEFINITIONS, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
+import { messageRequest } from "./request.ts";
+import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
 /** What the agent can do to the page. */
 export interface Workspace {
@@ -100,17 +101,7 @@ export class Agent {
       let writes = false;
       try {
         const stream = client.messages.stream(
-          {
-            model,
-            max_tokens: 64_000,
-            // The system prompt and the tools have their own entry, so a new conversation can reuse it.
-            system: [{ type: "text", text: this.#system!, cache_control: { type: "ephemeral" } }],
-            cache_control: { type: "ephemeral" },
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: "medium" },
-            tools: TOOL_DEFINITIONS,
-            messages: this.#messages,
-          },
+          messageRequest(model, this.#system!, this.#messages, 64_000),
           { signal },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));

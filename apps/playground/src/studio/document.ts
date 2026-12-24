@@ -1,8 +1,8 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
+import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -67,8 +67,37 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
   ],
 });
 
+const HANG = 4;
+const hang = (view: EditorView): DecorationSet => {
+  const lines = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    for (let at = from; at <= to; ) {
+      const line = view.state.doc.lineAt(at);
+      const indent = line.text.search(/\S|$/);
+      lines.add(line.from, line.from, Decoration.line({ attributes: { style: `--hang:${indent + HANG}ch` } }));
+      at = line.to + 1;
+    }
+  }
+  return lines.finish();
+};
+/** Tells each line how far its second row goes in. */
+const hangingLines = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = hang(view);
+    }
+    update(update: ViewUpdate): void {
+      if (update.docChanged || update.viewportChanged) this.decorations = hang(update.view);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
 /** Changes with the same number undo together. */
 const turn = Annotation.define<number>();
+/** Text of a gesture that did not end yet. It is not a step to undo. */
+const passing = Annotation.define<true>();
 const TYPING_PAUSE_MS = 500;
 
 export interface DocumentEvents {
@@ -83,15 +112,29 @@ export interface DocumentEvents {
 export class ScriptDocument {
   readonly view: EditorView;
   #locked = new Compartment();
+  #past = new Compartment();
+  #history: Extension;
+  /** What a gesture that did not end yet will go back to. */
+  #held: { text: string; history: unknown } | null = null;
   #lastTurn = 0;
   #lastChange = 0;
 
   constructor(script: string, events: DocumentEvents) {
+    this.#history = history({
+      newGroupDelay: Number.MAX_SAFE_INTEGER,
+      joinToEvent: (transaction, adjacent) => {
+        const id = transaction.annotation(turn) ?? 0;
+        if (id !== this.#lastTurn) return false;
+        return id > 0 || (adjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
+      },
+    });
     this.view = new EditorView({
       state: EditorState.create({
         doc: script,
         extensions: [
           lineNumbers(),
+          EditorView.lineWrapping,
+          hangingLines,
           highlightActiveLine(),
           highlightActiveLineGutter(),
           drawSelection(),
@@ -99,20 +142,14 @@ export class ScriptDocument {
           language,
           syntaxHighlighting(colors),
           marks,
-          history({
-            newGroupDelay: Number.MAX_SAFE_INTEGER,
-            joinToEvent: (transaction, adjacent) => {
-              const id = transaction.annotation(turn) ?? 0;
-              if (id !== this.#lastTurn) return false;
-              return id > 0 || (adjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
-            },
-          }),
+          this.#past.of(this.#history),
           keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
           EditorView.contentAttributes.of({ "aria-label": "Script", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const change = update.transactions.find((transaction) => transaction.docChanged)!;
+              if (change.annotation(passing)) return;
               this.#lastTurn = change.annotation(turn) ?? 0;
               this.#lastChange = performance.now();
               if (change.isUserEvent("undo") || change.isUserEvent("redo")) events.restored();
@@ -130,8 +167,48 @@ export class ScriptDocument {
     return this.view.state.doc.toString();
   }
 
-  /** Replaces only the part of the text that differs. One `id` is one step to undo. */
+  get canUndo(): boolean {
+    return undoDepth(this.view.state) > 0;
+  }
+  get canRedo(): boolean {
+    return redoDepth(this.view.state) > 0;
+  }
+
+  /** The text without the gesture that did not end yet. */
+  get settled(): string {
+    return this.#held?.text ?? this.text;
+  }
+
+  /**
+   * Shows text that may still change or be taken back. The history waits outside until then: it
+   * would follow every change that passes, and an old step would lose the text that it replaces.
+   */
+  preview(text: string): void {
+    if (!this.#held) {
+      this.#held = { text: this.text, history: this.view.state.field(historyField) };
+      this.view.dispatch({ effects: this.#past.reconfigure(EditorState.readOnly.of(true)) });
+    }
+    this.#replace(text, [passing.of(true)], false);
+  }
+
+  /** Takes back what `preview` showed. Returns false when there is nothing to take back. */
+  restore(): boolean {
+    if (!this.#held) return false;
+    const { text, history } = this.#held;
+    this.#held = null;
+    this.#replace(text, [passing.of(true)], false);
+    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => history)]) });
+    return true;
+  }
+
+  /** Replaces the text. One `id` is one step to undo. */
   write(text: string, id: number, follow = false): void {
+    this.restore();
+    this.#replace(text, [turn.of(id)], follow);
+  }
+
+  /** Touches only the part of the text that differs, so that the cursor and the marks stay. */
+  #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): void {
     const old = this.text;
     if (text === old) return;
     let from = 0;
@@ -143,9 +220,8 @@ export class ScriptDocument {
     const line = text.lastIndexOf("\n", from + insert.length - 1) + 1;
     this.view.dispatch({
       changes: { from, to: old.length - end, insert },
-      annotations: turn.of(id),
-      // Asking for the start of the line at the right edge scrolls all the way to the left.
-      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48, x: "end" }) : [],
+      annotations,
+      effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48 }) : [],
     });
   }
 
@@ -171,10 +247,12 @@ export class ScriptDocument {
   }
 
   undo(): void {
+    this.restore();
     undo(this.view);
   }
 
   redo(): void {
+    this.restore();
     redo(this.view);
   }
 }

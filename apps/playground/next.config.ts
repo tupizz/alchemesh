@@ -25,6 +25,7 @@ const config: NextConfig = {
   // The page uses the engine from this repository, which is outside this folder.
   turbopack: { root: repository },
   outputFileTracingRoot: repository,
+  outputFileTracingIncludes: { "/api/trial/v1/messages": ["../../wasm/alchemesh.wasm"] },
   adapterPath: fileURLToPath(new URL("scripts/lock-scripts.mjs", import.meta.url)),
   poweredByHeader: false,
   headers: async () =>

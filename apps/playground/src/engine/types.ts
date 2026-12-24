@@ -70,17 +70,22 @@ export type RunResult = Scene | ScriptError;
 
 export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
 
+export const FORMATS = ["glb", "stl", "3mf", "step"] as const;
+export type Format = (typeof FORMATS)[number];
+
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "reference" }
   | { kind: "look"; view: View; size: number }
-  | { kind: "check"; part: string };
+  | { kind: "check"; part: string }
+  | { kind: "export"; format: Format };
 
 export interface Replies {
   run: RunResult;
   reference: string;
   look: Uint8Array<ArrayBuffer>;
   check: string;
+  export: Uint8Array<ArrayBuffer>;
 }
 
 export type Reply = { id: number; value: Replies[keyof Replies] } | { id: number; error: string };

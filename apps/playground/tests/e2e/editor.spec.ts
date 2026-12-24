@@ -44,7 +44,7 @@ test("a part of the list shows its measures and its lines, and can be hidden", a
   await expect(playground.partNames).toHaveText(["pin", "plate"]);
   await playground.parts.filter({ hasText: "plate" }).getByRole("button", { name: "plate", exact: true }).click();
 
-  await expect(playground.properties).toContainText("30 mm");
+  await expect(playground.properties).toContainText("30 × 20 × 4 mm");
   await expect(playground.properties).toContainText("2,400 mm³");
   await expect(playground.properties).toContainText("Closed");
   await expect(page.locator(".code-part")).toHaveText("plate = box(30, 20, 4)");
@@ -68,4 +68,28 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
 test("the list counts as a person does", async ({ playground }) => {
   await playground.replaceScript([10, 2, 1].map((n) => `leg${n} = cyl(2, 10) | move(${n * 6}, 0, 0)\n`).join(""));
   await expect(playground.partNames).toHaveText(["leg1", "leg2", "leg10"]);
+});
+
+test("a part that gets smaller by hand looks smaller, because the camera stays", async ({ playground, page }) => {
+  await playground.work('units("mm")\nplate = box(30, 30, 4)\n', "plate");
+  await playground.fit("7");
+  const { x, y, height } = await playground.middle();
+  await page.mouse.click(x + height * 0.2, y);
+  await expect(playground.properties).toContainText("30 × 30 × 4 mm");
+
+  await playground.replaceScript('units("mm")\nplate = box(6, 6, 4)\n');
+  await playground.parts.getByRole("button", { name: "plate", exact: true }).click();
+  await expect(playground.properties).toContainText("6 × 6 × 4 mm");
+  await playground.cameraStops();
+  await page.mouse.click(x + height * 0.2, y);
+  await expect(playground.properties).toBeHidden();
+});
+
+test("a long line is read to its end without scrolling", async ({ playground, page }) => {
+  await playground.replaceScript('units("mm")\nshade = cyl(30, 40)\n  | mat("enamel", color=(0.76, 0.2, 0.12), roughness=0.35, double_sided=true)\n');
+  await expect(playground.partNames).toHaveText(["shade"]);
+  const pane = page.locator(".cm-scroller");
+  expect(await pane.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  const [end, line] = [await page.getByText("double_sided").boundingBox(), await page.locator(".cm-line", { hasText: "enamel" }).boundingBox()];
+  expect(end!.y).toBeGreaterThan(line!.y + 15);
 });

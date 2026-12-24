@@ -50,6 +50,35 @@ export class Playground {
     await this.page.keyboard.insertText(text);
   }
 
+  /** Replaces the script and selects one of its parts, with the pointer over the middle of the view. */
+  async work(script: string, part: string): Promise<void> {
+    await this.replaceScript(script);
+    const row = this.parts.getByRole("button", { name: part, exact: true });
+    await row.click();
+    await this.properties.waitFor();
+    const { x, y } = await this.middle();
+    await this.page.mouse.move(x, y);
+    await this.fit();
+  }
+
+  /** Asks for the whole scene, and waits until the camera is there. */
+  async fit(view?: "7" | "1" | "3"): Promise<void> {
+    if (view) await this.page.keyboard.press(view);
+    await this.page.keyboard.press("Home");
+    await this.cameraStops();
+  }
+
+  /** The camera takes a third of a second, and is there in the frame after it. That frame can be late. */
+  async cameraStops(): Promise<void> {
+    await this.page.waitForTimeout(500);
+    await this.page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+  }
+
+  async middle(): Promise<{ x: number; y: number; height: number }> {
+    const { x, y, width, height } = (await this.page.locator("canvas").boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2, height };
+  }
+
   async ask(text: string): Promise<void> {
     await this.message.fill(text);
     await this.message.press("Enter");
