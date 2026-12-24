@@ -12,7 +12,7 @@ import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:
 import { performance } from "node:perf_hooks";
 import { createInterface } from "node:readline";
 import { loadAlchemesh } from "../lib/index.mjs";
-import { writeBlendFromGlbBytes } from "./blend-bridge.mjs";
+import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -165,7 +165,7 @@ function readResource(uri, specPipe, engine) {
   };
 }
 
-function buildToolsSchema(specPipe) {
+function buildToolsSchema(specPipe, exportExtensions) {
   return [
     {
       name: "eval",
@@ -226,7 +226,7 @@ function buildToolsSchema(specPipe) {
     },
     {
       name: "export",
-      description: "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (inline=false skips PNG embed).",
+      description: `Export .${exportExtensions.join("/.")} (inline=false skips PNG embed).`,
       inputSchema: {
         type: "object",
         properties: {
@@ -478,8 +478,8 @@ async function exportSinglePath(session, p, { part, isScene, size, view, mode = 
         null,
       ];
     }
-    if (ext === "blend") {
-      await writeBlendFromGlbBytes(session.exportSceneBytes("glb"), p);
+    if (ext in BLENDER_WRITERS) {
+      await writeThroughBlender(session.exportSceneBytes("glb"), p);
       const byteLen = (await stat(p)).size;
       return [`OK exported multi-node scene '${p}' (${byteLen} bytes, parts=${partsCount})`, null];
     }
@@ -498,8 +498,8 @@ async function exportSinglePath(session, p, { part, isScene, size, view, mode = 
     const ms = performance.now() - t0;
     return [`OK rendered ${w}x${h} ${view}${modeTag} preview '${p}' [${ms.toFixed(2)}ms]`, bytes];
   }
-  if (ext === "blend") {
-    await writeBlendFromGlbBytes(session.exportBytes("glb", { part }), p);
+  if (ext in BLENDER_WRITERS) {
+    await writeThroughBlender(session.exportBytes("glb", { part }), p);
   } else {
     const writtenBytes = session.exportBytes(ext, { part, size });
     await writeFile(p, writtenBytes);
@@ -805,7 +805,8 @@ async function runServer() {
   }
   let engine = await loadAlchemesh();
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
-  const tools = buildToolsSchema(specPipe);
+  const written = engine.formats().filter((f) => f.write).flatMap((f) => f.extensions);
+  const tools = buildToolsSchema(specPipe, [...written, ...Object.keys(BLENDER_WRITERS)]);
   let session = engine.createSession();
   let recSeq = 0;
   let journalWarningShown = false;

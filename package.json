@@ -55,7 +55,7 @@
   ],
   "scripts": {
     "build:wasm": "RUSTFLAGS=\"--remap-path-prefix=$HOME=/home -C target-feature=+simd128\" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p alchemesh-wasm && mkdir -p wasm && cp target/wasm32-unknown-unknown/wasm-release/alchemesh_wasm.wasm wasm/alchemesh.wasm && (command -v wasm-opt >/dev/null 2>&1 && wasm-opt -Oz --converge --low-memory-unused --enable-simd --enable-bulk-memory --enable-sign-ext --enable-mutable-globals --enable-nontrapping-float-to-int wasm/alchemesh.wasm -o wasm/alchemesh.wasm || true)",
-    "test": "node tests/boolean_nudge_policy.mjs && node tests/npm_smoke.mjs && node tests/npm_docs_examples.mjs",
+    "test": "node tests/boolean_nudge_policy.mjs && node tests/npm_formats.mjs && node tests/npm_smoke.mjs && node tests/npm_docs_examples.mjs",
     "test:tear": "tear test tests/*.tear.ts --runs 100 --keep-going"
   },
   "keywords": [

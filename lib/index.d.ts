@@ -20,9 +20,21 @@ export type WasmSource =
 
 export type AlchemeshDialect = "pipe" | "alchemesh-pipe" | "sculta-pipe" | "a" | "default" | "compact" | "dsl" | "alchemesh-dsl" | "sculta-dsl" | "b";
 export type AlchemeshUnit = "m" | "cm" | "mm" | "um" | "in" | "ft";
-export type AlchemeshExportFormat = "glb" | "step" | "stp" | "3mf" | "stl" | "obj" | "svg" | "png";
+/** Written by `node scripts/format_types.mjs` from the format table of the engine. */
+export type AlchemeshExportFormat = "glb" | "gltf" | "obj" | "stl" | "3mf" | "ply" | "off" | "usda" | "usdz" | "dae" | "amf" | "x3d" | "wrl" | "vrml" | "vox" | "dxf" | "pdf" | "step" | "stp" | "svg" | "png";
 export type AlchemeshView = "quad" | "front" | "back" | "right" | "left" | "top" | "iso";
 export type AlchemeshRenderView = AlchemeshView;
+
+/** One file format of the engine. A format it neither reads nor writes alone needs Blender. */
+export interface AlchemeshFormat {
+  /** The extensions that lists show, the canonical one first. */
+  extensions: string[];
+  /** Other spellings that are accepted. */
+  aliases: string[];
+  mime: string;
+  read: boolean;
+  write: boolean;
+}
 
 export interface AlchemeshSyncStatus {
   rev: number;
@@ -204,9 +216,9 @@ export class AlchemeshSession {
   lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): AlchemeshLintReport;
   /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. */
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
-  /** Export a part to `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, or `.png` bytes. */
+  /** Export a part as bytes. */
   exportBytes(format: AlchemeshExportFormat, opts?: { part?: string; size?: number; view?: AlchemeshRenderView | string }): Uint8Array;
-  /** Export all named scene parts as bytes (`.glb` default; also `.obj`, `.3mf`, `.stl`, `.step`, `.svg`, `.png`). */
+  /** Export all named scene parts as bytes (`.glb` default). */
   exportSceneBytes(format?: AlchemeshExportFormat): Uint8Array;
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
@@ -243,6 +255,8 @@ export class AlchemeshEngine {
   spec(opts?: EngineSpecOptions): string;
   /** Return an on-demand domain spec (`deform|curves|uv|remesh|scene`). */
   specTopic(topic: string): string;
+  /** Return the file formats this engine knows, in the order that lists show. */
+  formats(): AlchemeshFormat[];
   /** Create a new stateful modeling session. */
   createSession(): AlchemeshSession;
 }
