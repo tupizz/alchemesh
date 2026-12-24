@@ -50,6 +50,21 @@ export class Playground {
     await this.page.keyboard.insertText(text);
   }
 
+  /** Replaces the script and selects one of its parts, with the pointer over the middle of the view. */
+  async work(script: string, part: string): Promise<void> {
+    await this.replaceScript(script);
+    const row = this.parts.getByRole("button", { name: part, exact: true });
+    await row.click();
+    await this.properties.waitFor();
+    const { x, y } = await this.middle();
+    await this.page.mouse.move(x, y);
+  }
+
+  async middle(): Promise<{ x: number; y: number; height: number }> {
+    const { x, y, width, height } = (await this.page.locator("canvas").boundingBox())!;
+    return { x: x + width / 2, y: y + height / 2, height };
+  }
+
   async ask(text: string): Promise<void> {
     await this.message.fill(text);
     await this.message.press("Enter");

@@ -44,7 +44,7 @@ test("a part of the list shows its measures and its lines, and can be hidden", a
   await expect(playground.partNames).toHaveText(["pin", "plate"]);
   await playground.parts.filter({ hasText: "plate" }).getByRole("button", { name: "plate", exact: true }).click();
 
-  await expect(playground.properties).toContainText("30 mm");
+  await expect(playground.properties).toContainText("30 × 20 × 4 mm");
   await expect(playground.properties).toContainText("2,400 mm³");
   await expect(playground.properties).toContainText("Closed");
   await expect(page.locator(".code-part")).toHaveText("plate = box(30, 20, 4)");
