@@ -5,6 +5,9 @@
   "license": "GPL-3.0-or-later",
   "author": "wrong-nebula",
   "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.ts",
   "exports": {
