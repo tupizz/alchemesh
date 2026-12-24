@@ -221,7 +221,8 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Analytic B-Rep & quad topology (`extras.sculta_surfaces`, `sculta_tri_surfaces`, `quad_tris`) | Yes | Yes | Preserves analytic surface tags (including revolved `Sphere` and `Torus` arcs) and polygonal quad pairs across Alchemesh ↔ Hullyeah `.glb` handoffs. |
 | Normals (`NORMAL`) & tangents (`TANGENT`) | Dropped | Recomputed on export | By default, angle-weighted normals smooth edges under 35 degrees. Use `\| smooth(angle)` or `\| flat()` on a part. A standalone `smooth(...)` or `flat()` sets the scene default. Primitives with UVs get tangents, including those with imported UVs. Use `\| unwrap(...)` or `\| tangents(...)` to generate them. |
 | Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans interpolate colors on split faces. Faces from an unpainted part keep their material color. |
-| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, animations, cameras & lights | Dropped | Not exported | Handled downstream in Blender or dedicated companion tools. |
+| Cameras & lights (`cameras`, `KHR_lights_punctual`) | Dropped | Yes, those of the script | `camera(...)`, `light(...)` and `sun(...)` write them. |
+| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets and animations | Dropped | Not exported | Handled downstream in Blender or dedicated companion tools. |
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
