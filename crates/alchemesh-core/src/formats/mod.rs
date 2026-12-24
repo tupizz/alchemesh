@@ -158,7 +158,10 @@ pub(crate) fn mat4_from_axis_angle(axis: Vec3, rad: f64) -> [[f64; 4]; 4] {
     ]
 }
 
-pub(crate) fn unit_from_meters(meters_per_unit: f64) -> Unit {
+/// The unit that is `meters_per_unit` long, and the scale that takes coordinates to it.
+///
+/// A length that has no name here, such as a decimetre, becomes metres.
+pub(crate) fn unit_from_meters(meters_per_unit: f64) -> (Unit, f64) {
     const ALL: [Unit; 6] = [
         Unit::Micrometer,
         Unit::Millimeter,
@@ -167,16 +170,17 @@ pub(crate) fn unit_from_meters(meters_per_unit: f64) -> Unit {
         Unit::Inch,
         Unit::Foot,
     ];
-    let mut best = Unit::Meter;
-    let mut best_err = f64::INFINITY;
-    for u in ALL {
-        let rel = ((meters_per_unit - u.meters_per_unit()) / u.meters_per_unit()).abs();
-        if rel < best_err {
-            best_err = rel;
-            best = u;
+    ALL.into_iter()
+        .find(|unit| (meters_per_unit / unit.meters_per_unit() - 1.0).abs() < 1e-6)
+        .map_or((Unit::Meter, meters_per_unit), |unit| (unit, 1.0))
+}
+
+pub(crate) fn scale_parts(parts: &mut NamedParts, scale: f64) {
+    if scale != 1.0 {
+        for (_, mesh) in parts {
+            mesh.scale(Vec3::new(scale, scale, scale));
         }
     }
-    best
 }
 
 pub(crate) fn representative_color(mesh: &PolyMesh) -> [f32; 4] {

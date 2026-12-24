@@ -6,7 +6,7 @@
 use super::{
     ensure_outward_winding_if_closed, exact_position_key, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
-    scan_xml_events, unit_from_meters, xml_escape, XmlEvent, MAX_IMPORT_BYTES, MAX_IMPORT_FACES,
+    scale_parts, scan_xml_events, unit_from_meters, xml_escape, XmlEvent, MAX_IMPORT_BYTES, MAX_IMPORT_FACES,
     MAX_IMPORT_VERTS,
 };
 use crate::codecs::read_zip_entries;
@@ -210,6 +210,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     let events = scan_xml_events(xml)?;
 
     let mut unit = Unit::Meter;
+    let mut scale = 1.0;
     let mut up_axis = "Y_UP".to_string(); // Collada spec default is Y_UP
 
     // Material / effect color maps (`effect_id -> rgba`, `material_id -> effect_id`)
@@ -501,7 +502,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                     "unit" => {
                         if let Some(m) = tag.attr("meter").and_then(|v| v.parse::<f64>().ok()) {
                             if m.is_finite() && m > 0.0 {
-                                unit = unit_from_meters(m);
+                                (unit, scale) = unit_from_meters(m);
                             }
                         }
                     }
@@ -740,6 +741,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     if parts.is_empty() {
         return Err("DAE contained no valid geometry".into());
     }
+    scale_parts(&mut parts, scale);
     Ok((unit, is_yup, parts))
 }
 

@@ -108,6 +108,46 @@ fn load_gives_a_part_its_real_size_from_every_format_that_declares_a_unit() {
 }
 
 #[test]
+fn load_keeps_the_real_size_of_a_file_in_decimetres() {
+    // No unit name here means 0.1 m, so the size has to survive without one.
+    let plate = plate_with_pin();
+    let text = |ext| {
+        let bytes = plate.export_scene_bytes(ext).expect("write the plate");
+        String::from_utf8(bytes).expect("a text format")
+    };
+    let files = [
+        (
+            "usda",
+            text("usda").replace("metersPerUnit = 0.001", "metersPerUnit = 0.1"),
+        ),
+        ("dae", text("dae").replace("meter=\"0.001\"", "meter=\"0.1\"")),
+        (
+            "fbx",
+            FBX_IN_CENTIMETRES.replace(r#""Number", "", 1"#, r#""Number", "", 10"#),
+        ),
+    ];
+    // The plate is 40 units wide and the wedge is 4.
+    let widths = [4.0, 4.0, 0.4];
+
+    for ((ext, file), width) in files.into_iter().zip(widths) {
+        let mut scene = Scene::new();
+        scene.insert_asset(format!("part.{ext}"), file.into_bytes());
+
+        let size = scene
+            .load_asset_mesh(&format!("part.{ext}"))
+            .unwrap_or_else(|e| panic!("load .{ext}: {e}"))
+            .aabb()
+            .size();
+
+        assert!(
+            (size.x - width).abs() < 1e-6,
+            ".{ext} loaded {} m wide, not {width}",
+            size.x
+        );
+    }
+}
+
+#[test]
 fn part_names_come_back_from_the_formats_that_store_them() {
     let scene = plate_with_pin();
 
