@@ -727,20 +727,27 @@ fn seeded_rand(i: f64, seed: f64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// How many letters to add, remove, replace or swap with their neighbour to turn `a` into `b`.
 fn edit_distance(a: &str, b: &str) -> usize {
-    let ab: Vec<char> = a.chars().collect();
-    let bb: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=bb.len()).collect();
-    let mut curr = vec![0usize; bb.len() + 1];
-    for (i, &ca) in ab.iter().enumerate() {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    // Rows of the distance table: two letters of `a` back, one letter back and the current one.
+    let mut before = vec![0; b.len() + 1];
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut curr = vec![0; b.len() + 1];
+    for i in 0..a.len() {
         curr[0] = i + 1;
-        for (j, &cb) in bb.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+        for j in 0..b.len() {
+            let replaced = prev[j] + usize::from(a[i] != b[j]);
+            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(replaced);
+            if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
+                curr[j + 1] = curr[j + 1].min(before[j - 1] + 1);
+            }
         }
+        std::mem::swap(&mut before, &mut prev);
         std::mem::swap(&mut prev, &mut curr);
     }
-    prev[bb.len()]
+    prev[b.len()]
 }
 
 fn check_allowed_kwargs(

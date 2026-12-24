@@ -97,3 +97,10 @@ fn a_macro_cannot_hide_an_operation() {
         assert_eq!(error, format!("line 1: cannot redefine built-in '{name}'"));
     }
 }
+
+#[test]
+fn two_swapped_letters_count_as_one_mistake() {
+    // One swap away from ellipsoid, two replaced letters away from ellipse2d.
+    let error = error_of("v = ellipsiod(1, 2, 3)");
+    assert!(error.contains("did you mean 'ellipsoid'?"), "{error}");
+}
