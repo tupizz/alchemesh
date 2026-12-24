@@ -1,7 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshSession } from "../../../../lib/index";
 import { multiply, readGlb } from "./glb.ts";
-import type { Part, RunResult, Vec3, View } from "./types.ts";
+import type { Format, Part, RunResult, Vec3, View } from "./types.ts";
 
 const METRES: Record<string, number> = { m: 1, cm: 0.01, mm: 0.001, um: 1e-6, in: 0.0254, ft: 0.3048 };
 /** `leg2` comes before `leg10`. */
@@ -86,6 +86,10 @@ export class Session {
   check(part: string): string {
     const scene = this.#current();
     return part ? scene.inspectPart(part) : scene.lint().text;
+  }
+
+  export(format: Format): Uint8Array<ArrayBuffer> {
+    return new Uint8Array(this.#current().exportSceneBytes(format));
   }
 
   #current(): AlchemeshSession {

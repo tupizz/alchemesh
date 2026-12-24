@@ -1,4 +1,4 @@
-import type { Replies, Reply, Request, RunResult, View } from "./types.ts";
+import type { Format, Replies, Reply, Request, RunResult, View } from "./types.ts";
 
 /** A script that needs longer than this is stopped. */
 const TIME_LIMIT_MS = 20_000;
@@ -40,6 +40,10 @@ export class Engine {
 
   check(part = ""): Promise<string> {
     return this.#ask({ kind: "check", part });
+  }
+
+  export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
+    return this.#ask({ kind: "export", format });
   }
 
   dispose(): void {
