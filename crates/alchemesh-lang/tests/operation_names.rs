@@ -29,15 +29,22 @@ fn the_accepted_names_come_in_alphabetical_order() {
 /// Every quoted word in the source of the language. The name of an operation is one of them,
 /// because a match can only find it by its text.
 fn quoted_words() -> BTreeSet<String> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
     let mut words = BTreeSet::new();
-    for entry in fs::read_dir(&folder).expect("read the source folder") {
-        let source = fs::read_to_string(entry.expect("read an entry").path()).expect("read a source file");
-        let is_name = |word: &&str| {
-            word.starts_with(|c: char| c.is_ascii_alphabetic())
-                && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        };
-        words.extend(source.split('"').filter(is_name).map(str::to_string));
+    let is_name = |word: &&str| {
+        word.starts_with(|c: char| c.is_ascii_alphabetic())
+            && word.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    };
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).expect("read the source folder") {
+            let path = entry.expect("read an entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let source = fs::read_to_string(path).expect("read a source file");
+            words.extend(source.split('"').filter(is_name).map(str::to_string));
+        }
     }
     words
 }

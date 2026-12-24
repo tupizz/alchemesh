@@ -18,10 +18,12 @@ macro_rules! limit {
 
 mod bare_expr;
 pub mod compact;
+mod lexer;
 mod operations;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
+pub mod syntax;
 
 use alchemesh_core::{Observation, Scene, SceneError};
 use std::fmt;
