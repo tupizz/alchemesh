@@ -41,6 +41,11 @@ export class Grab {
     this.#start = this.#now = start;
   }
 
+  /** The part has a new middle, because the scene changed under the hand. */
+  recenter(center: Vector3): void {
+    this.#center = center.clone();
+  }
+
   follow(pointer: Pointer): void {
     // Added up, so that a turn can pass 180 degrees.
     const { x, y } = this.#onScreen(this.#center);

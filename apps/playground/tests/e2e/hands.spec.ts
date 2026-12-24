@@ -140,3 +140,14 @@ test("Escape closes the download menu and keeps the part selected", async ({ pla
   await expect(page.getByRole("menu")).toBeHidden();
   await expect(playground.properties).toBeVisible();
 });
+
+test("a gesture goes on when the scene of the one before arrives late", async ({ playground, page }) => {
+  await playground.work(`${PLATE}slow = sphere(5, segs=700) | move(0, 60, 0)\n`, "plate");
+  await page.waitForTimeout(1500);
+  for (const key of ["g", "x", "5", "0", "Enter", "g", "x", "1"]) await page.keyboard.press(key);
+  await expect(playground.script).toContainText("move(51, 0, 0)");
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole("status").filter({ hasText: "Move X" })).toHaveText("Move X 1 mm");
+  for (const key of ["0", "Enter"]) await page.keyboard.press(key);
+  await expect(playground.script).toContainText("move(60, 0, 0)");
+});

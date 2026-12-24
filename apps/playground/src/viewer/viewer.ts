@@ -94,7 +94,7 @@ export class Viewer {
   #selected: string | null = null;
   #movable = false;
   #tool: Tool = "move";
-  #grab: { hand: Grab; motion: Motion | null; pointer: number | null } | null = null;
+  #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean } | null = null;
   #pointer = { x: 0, y: 0 };
   #unit = "";
   #shading: Shading = "material";
@@ -153,7 +153,6 @@ export class Viewer {
 
   /** Shows these parts. `geometries` are the ones that earlier calls did not bring. */
   show(parts: Part[], geometries: Geometry[], unit: string): void {
-    if (this.#grab) this.#release(false);
     this.#unit = unit;
     for (const source of geometries) {
       this.#drop(source.id);
@@ -180,6 +179,7 @@ export class Viewer {
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
     this.#refresh();
+    this.#keepHold();
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.frame();
   }
@@ -349,17 +349,26 @@ export class Viewer {
     const { clientWidth, clientHeight } = this.#container;
     const center = this.#handled!.box.getCenter(new Vector3());
     const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
-    this.#grab = { hand, motion: null, pointer };
+    this.#grab = { hand, motion: null, pointer, coarse: false };
     if (pointer === null) this.#carry(false);
   }
 
   #carry(coarse: boolean): void {
     const grab = this.#grab!;
+    grab.coarse = coarse;
     grab.motion = grab.hand.motion(coarse);
     place(this.#handled!.group, grab.motion);
     this.#shadowIsOld = true;
     this.#draw();
     this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
+  }
+
+  /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
+  #keepHold(): void {
+    if (!this.#grab) return;
+    if (!this.#handled) return this.#release(false);
+    this.#grab.hand.recenter(this.#handled.box.getCenter(new Vector3()));
+    if (this.#grab.motion) this.#carry(this.#grab.coarse);
   }
 
   #release(keep: boolean): void {
