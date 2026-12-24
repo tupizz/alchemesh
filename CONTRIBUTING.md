@@ -47,7 +47,7 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 1. Branch from `main`. Keep one subject per pull request, and leave the program working.
 2. Write the failing test first, then the change.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
-4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the five default crates.
+4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the nine default crates.
    Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
    `npm run build:wasm` rewrites `wasm/alchemesh.wasm`. Commit it only if you changed a crate that it contains.
 5. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.

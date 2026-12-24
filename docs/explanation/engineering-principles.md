@@ -90,10 +90,15 @@ flowchart TB
   I["Interfaces: CLI, MCP, HTTP, WebAssembly"] --> L["alchemesh-lang: syntax, names, evaluation"]
   I --> A["alchemesh-app: requests, exports, transactions, inspection"]
   D["Optional crates: print, cad"] --> L
-  L --> C["alchemesh-core: scene, geometry, files"]
+  L --> C["alchemesh-core: scene, files, drawings"]
   A --> L
   A --> C
   E["Optional crates: sheet, fem, edit"] --> C
+  C --> M["alchemesh-modeling: shapes and operations"]
+  M --> S["alchemesh-surface: subdivision, remeshing, UV"]
+  C --> R["alchemesh-raster: pixels, PNG"]
+  S --> G["alchemesh-geometry: meshes, booleans, checks"]
+  R --> G
 ```
 
 - Arrows only point down. The core knows nothing about an interface.

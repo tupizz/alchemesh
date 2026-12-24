@@ -427,8 +427,6 @@ Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 
 The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
 
-Known problem in this release: on Linux x86_64 `alchemesh` is about 5.5 MB, above the 4.5 MB budget that CI enforces there. The static one is 5.6 MB.
-
 ---
 
 ## Contributing & Roadmap
