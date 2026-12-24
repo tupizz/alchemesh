@@ -596,7 +596,7 @@ section(flange, 0.0)
   });
   assert.equal(missingText.status, 1);
   assert.equal(missingText.stdout, "");
-  assert.match(missingText.stderr, /^ERR: ENOENT.*missing\.alchemesh/mu);
+  assert.match(missingText.stderr, /^ERR: cannot read .*missing\.alchemesh.*ENOENT/mu);
 
   // Issue #846: exportViewPngBytes rejects non-empty part combined with scene=true without marking rendered.
   {

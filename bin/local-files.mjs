@@ -27,10 +27,15 @@ export function limitImports(engine, options = {}) {
   engine.setImportLimits({ maxBytes, maxFaces });
 }
 
-export async function readAsset(path) {
-  const info = await stat(path).catch((err) => {
+/** What to do with the error of the file system about `path`. */
+export function cannotRead(path) {
+  return (err) => {
     throw new Error(`cannot read '${path}': ${err.message}`);
-  });
+  };
+}
+
+export async function readAsset(path) {
+  const info = await stat(path).catch(cannotRead(path));
   if (!info.isFile()) throw new Error(`'${path}' is not a regular file`);
   if (info.size > maxImportBytes) throw new Error(`'${path}' exceeds max import size (${maxImportBytes} bytes)`);
   return readFile(path);

@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
-import { evalWithFiles, limitImports, readAsset, unsupportedPath } from "./local-files.mjs";
+import { cannotRead, evalWithFiles, limitImports, readAsset, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
@@ -71,6 +71,16 @@ function requireVal(args, i, flag, hint) {
   return value;
 }
 
+function requireDialect(engine, args, i, flag) {
+  const dialect = requireVal(args, i, flag, "value (pipe|compact)");
+  try {
+    engine.spec({ dialect });
+  } catch (err) {
+    usageErr(err.message);
+  }
+  return dialect;
+}
+
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) {
@@ -129,7 +139,7 @@ async function main() {
     for (let i = 1; i < args.length; i++) {
       const a = args[i];
       if (a === "--dialect" || a === "-d") {
-        dialect = requireVal(args, i++, a, "value (pipe|compact)");
+        dialect = requireDialect(engine, args, i++, a);
       } else if (a === "--topic" || a === "-t") {
         topic = requireVal(args, i++, a, "value (deform|curves|uv|remesh|scene)");
       } else if (a === "--gbnf") {
@@ -258,7 +268,7 @@ async function main() {
       continue;
     }
     if (a === "--dialect" || a === "-d") {
-      dialect = requireVal(args, i++, a, "value (pipe|compact)");
+      dialect = requireDialect(engine, args, i++, a);
     } else if (a === "--unit" || a === "-u") {
       unit = requireVal(args, i++, a, "value (m|cm|mm|um|in|ft)");
     } else if (a === "--out" || a === "-o") {
@@ -282,7 +292,10 @@ async function main() {
       if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 0xffffffff || String(parsed) !== raw.trim()) {
         usageErr(`invalid --size '${raw}': expected positive integer up to 4294967295`);
       }
-      renderSize = parsed;
+      renderSize = Math.min(Math.max(parsed, 128), 2048);
+      if (renderSize !== parsed) {
+        process.stderr.write(`WARN: --size ${parsed} clamped to ${renderSize} (supported range 128..=2048)\n`);
+      }
     } else if (a === "--view") {
       renderView = requireVal(args, i++, a, "value (quad|front|back|right|left|top|iso)");
     } else if (a === "--strict") {
@@ -339,7 +352,7 @@ async function main() {
   let session;
   let obs;
   try {
-    const src = !inFile || inFile === "-" ? await readStdin() : await readFile(inFile, "utf-8");
+    const src = !inFile || inFile === "-" ? await readStdin() : await readFile(inFile, "utf-8").catch(cannotRead(inFile));
     session = engine.createSession();
     if (unit !== null) {
       try {

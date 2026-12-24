@@ -148,6 +148,16 @@ const COMMANDS = {
   "a face limit in the environment": {
     args: ["eval", "cube.alchemesh"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
   },
+  "an unknown dialect is a usage error": {
+    args: ["eval", "part.alchemesh", "--dialect", "klingon"], status: 2, err: "unknown dialect 'klingon'",
+  },
+  "a preview that is too large is made smaller, and the answer says so": {
+    args: ["eval", "part.alchemesh", "--size", "9999", "--out", "a.png"],
+    err: /WARN: --size 9999 clamped to 2048 \(supported range 128\.\.=2048\)/,
+  },
+  "a missing script says so": {
+    args: ["eval", "nothing.alchemesh"], status: 1, err: /cannot read 'nothing\.alchemesh': .*no such file or directory/i,
+  },
   "a missing file says so": {
     args: ["eval", "missing.alchemesh"],
     status: 1,
