@@ -52,6 +52,7 @@ const TWO_PARTS = "lid_7 = box(1, 1, 1)\nbase_7 = box(2, 2, 2)";
  * expect:  { volumes } or { refusal }, then
  *          inFile    the parts whose name is in the file that was written
  *          leftOut   how many parts the answer says it left out
+ *          json      fields that an answer in JSON has
  */
 const REQUESTS = {
   "a box has the volume of its sides": {
@@ -105,6 +106,10 @@ const REQUESTS = {
   "a scene has every part": {
     request: { code: TWO_PARTS, out: "a.glb", scene: true },
     expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["lid_7", "base_7"] },
+  },
+  "the JSON answer has the sections and the accuracy of the curves": {
+    request: { code: "chord_tol(0.01)\np = cyl(1, 2)\nsection(p, z=0.5)" },
+    expect: { json: ["sections", "chord_features"] },
   },
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
@@ -197,8 +202,8 @@ function commandLine(command, ...first) {
     if (scene) args.push("--scene");
     if (out) args.push("--out", out);
     const { stdout, stderr } = await run(command, args, { cwd, input: code });
-    const { text, error } = JSON.parse(stdout);
-    return { text, error, file: written(cwd, out), leftOut: omitted(stderr) };
+    const json = JSON.parse(stdout);
+    return { json, text: json.text, error: json.error, file: written(cwd, out), leftOut: omitted(stderr) };
   };
 }
 
@@ -225,8 +230,9 @@ async function inProcess({ code, strict, scene, out, files }) {
   const session = (await loadAlchemesh()).createSession();
   try {
     for (const [name, content] of Object.entries(files)) session.insertAsset(name, Buffer.from(content));
-    const { text } = session.eval(code, { strict });
-    if (!out) return { text, leftOut: 0 };
+    const json = session.eval(code, { strict });
+    const { text } = json;
+    if (!out) return { json, text, leftOut: 0 };
     const format = extname(out).slice(1);
     const file = Buffer.from(scene ? session.exportSceneBytes(format) : session.exportBytes(format));
     return { text, file, leftOut: scene ? 0 : session.syncStatus().omitted_count };
@@ -263,8 +269,9 @@ async function postEval(request) {
 async function http({ code, strict, scene, out, files }) {
   const assets = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
   const post = (format) => postEval({ code, strict, assets, format, ...(scene && { scene }) });
-  const { text, error } = await (await post("json")).json();
-  if (error || !out) return { text, error, leftOut: 0 };
+  const json = await (await post("json")).json();
+  const { text, error } = json;
+  if (error || !out) return { json, text, error, leftOut: 0 };
   const answer = await post(extname(out).slice(1));
   const body = Buffer.from(await answer.arrayBuffer());
   if (!answer.ok) return { error: JSON.parse(body).error };
@@ -296,6 +303,9 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
         if (expect.refusal) {
           assert.ok(got.error?.includes(expect.refusal), `expected a refusal with "${expect.refusal}", got: ${got.error ?? answer.text}`);
           assert.equal(answer.file, undefined, "a refused request writes no file");
+        } else if (expect.json) {
+          const missing = expect.json.filter((field) => answer.json && !answer.json[field]?.length);
+          assert.deepEqual([got.error, ...missing], [undefined], "fields that the JSON answer does not have");
         } else {
           assert.equal(got.error, undefined);
           assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...expect });

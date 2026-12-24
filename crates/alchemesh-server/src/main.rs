@@ -293,25 +293,14 @@ fn handle_eval(body: &[u8]) -> Result<HttpResponse, HttpResponse> {
         scene.insert_asset(name.clone(), bytes);
     }
 
-    let obs = eval_script(&mut scene, dialect, code).map_err(unprocessable)?;
+    let mut obs = eval_script(&mut scene, dialect, code).map_err(unprocessable)?;
     let ms = milliseconds(t0);
     if !exports {
         let mut resp = if format == "text" {
             HttpResponse::text(200, "OK", obs.text)
         } else {
-            HttpResponse::json(
-                200,
-                "OK",
-                json!({
-                    "ok": obs.ok,
-                    "boolean_approximate": obs.boolean_approximate,
-                    "elapsed_ms": (ms * 100.0).round() / 100.0,
-                    "text": obs.text,
-                    "parts": obs.parts,
-                    "diff": obs.diff,
-                    "warnings": obs.warnings,
-                }),
-            )
+            obs.elapsed_ms = (ms * 100.0).round() / 100.0;
+            HttpResponse::json(200, "OK", json!(obs))
         };
         resp.headers.push(("X-Alchemesh-Exec-Ms".into(), format!("{ms:.2}")));
         return Ok(resp);

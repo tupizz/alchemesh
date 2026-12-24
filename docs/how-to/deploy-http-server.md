@@ -81,7 +81,7 @@ Inspect the response headers for geometry telemetry:
 - `X-Alchemesh-Verts` / `X-Alchemesh-Faces`: output vertex and face counts.
 - `X-Alchemesh-Omitted-Parts`: how many parts are not in the file. Without `part`, the file has the last part of the script. Send `"scene": true` to get all of them.
 
-Set `"format": "json"` (the default) when you want `ok`, `elapsed_ms`, `text`, `parts`, `diff`, and `warnings`, or `"format": "text"` for plain-text observations.
+Set `"format": "json"` (the default) when you want the same JSON as `alchemesh eval --json`, or `"format": "text"` for plain-text observations.
 
 ## Pass external meshes safely without host disk access
 
