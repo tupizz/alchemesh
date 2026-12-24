@@ -46,7 +46,8 @@ On Vercel it pays through the AI Gateway with the token of the project, so there
 Elsewhere, `VERCEL_OIDC_TOKEN` can hold a key of the gateway.
 
 One message takes about four requests, and a person has one request at a time.
-A conversation has at most 55 KB of text, 5 images and 200 KB in total.
+A conversation has at most 55 KB of text, 5 images and 180 KB in total.
+Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
 That keeps the most expensive request at 2 cents, so a day cannot cost more than 6.11 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 The trial closes when it cannot count.

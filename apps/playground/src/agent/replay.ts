@@ -2,7 +2,7 @@
  * Plays written answers through the real client, as the event stream that the API sends. The
  * demo and the end-to-end tests use it, so both go through the same code as a live conversation.
  */
-export type Block = { thinking: string } | { text: string } | { tool: string; input: Record<string, unknown> | { raw: string } };
+export type Block = { thinking: string; signature?: string } | { text: string } | { tool: string; input: Record<string, unknown> | { raw: string } };
 
 export interface Answer {
   blocks: Block[];
@@ -33,7 +33,7 @@ export function* toEvents(answer: Answer, id: string, pace: Pace, usage = USAGE)
     if ("thinking" in block) {
       yield start({ type: "thinking", thinking: "", signature: "" });
       yield delta({ type: "thinking_delta", thinking: block.thinking });
-      yield delta({ type: "signature_delta", signature: "replayed" });
+      yield delta({ type: "signature_delta", signature: block.signature ?? "replayed" });
     } else if ("text" in block) {
       yield start({ type: "text", text: "" });
       for (const text of pieces(block.text, pace.characters)) yield delta({ type: "text_delta", text });
