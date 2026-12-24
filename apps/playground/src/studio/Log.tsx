@@ -92,7 +92,7 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
 
 function Step({ entry: { tool, input, state, image, before, after } }: { entry: Extract<Entry, { kind: "step" }> }) {
   const part = tool === "check" ? (input as { part?: string }).part : "";
-  const change = useMemo(() => (after ? compare(before, after) : null), [before, after]);
+  const change = useMemo(() => (after ? compare(before, state === "failed" ? { ...after, parts: before.parts } : after) : null), [before, after, state]);
   return (
     <div className="step" data-state={state}>
       <Fold open={change && <Lines before={before.script} after={after!.script} />}>
@@ -122,7 +122,7 @@ function Fold({ open, children }: { open: React.ReactNode; children: React.React
   );
 }
 
-/** What a step did, in numbers. `null` when the script is the same. */
+/** What a step did, in numbers. `null` when the script is the same. A step that failed changed no part. */
 function compare(before: Scene, after: Scene): string | null {
   if (before.script === after.script) return null;
   const missing = (from: Scene, to: Scene) => from.parts.filter((name) => !to.parts.includes(name)).length;
