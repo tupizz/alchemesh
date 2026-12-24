@@ -439,3 +439,27 @@ fn cli_and_mcp_parity_for_placement_spec_and_calibration() {
     assert_eq!(fit_json["target_finished_bore_diameter_mm"], 10.3);
     assert_eq!(fit_json["compensated_cutter_diameter_mm"], 10.3);
 }
+
+#[test]
+fn a_fit_value_that_cannot_be_read_is_refused() {
+    let cases = [
+        (serde_json::json!({ "orientation": 90 }), "90"),
+        (serde_json::json!({ "orientatoin": "horizontal" }), "orientatoin"),
+        (serde_json::json!({ "radial_clearance_mm": "0.15mm" }), "0.15mm"),
+        (serde_json::json!({ "clearance_mm": 0.3 }), "clearance_mm"),
+    ];
+    for (changes, written) in cases {
+        let mut fit = serde_json::json!({ "nominal_shaft_diameter_mm": 10.0, "radial_clearance_mm": 0.15 });
+        for (name, value) in changes.as_object().expect("an object") {
+            fit[name] = value.clone();
+        }
+        let request = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "print_profiles", "arguments": { "fit": fit } },
+        });
+        let answer = mcp::handle_jsonrpc_value(&request).expect("an answer");
+        let text = answer["result"]["content"][0]["text"].as_str().expect("a text");
+        assert_eq!(answer["result"]["isError"], serde_json::json!(true), "{changes}: {text}");
+        assert!(text.contains(written), "{changes}: {text}");
+    }
+}

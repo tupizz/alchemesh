@@ -105,6 +105,9 @@ pub struct BendCalc {
     pub bend_deduction: f64,
 }
 
+/// Used when neither a K-factor nor a material is given.
+pub const DEFAULT_K_FACTOR: f64 = 0.42;
+
 /// Compute Bend Allowance (BA), Outside Setback (OSSB), and Bend Deduction (BD)
 /// for a sheet bend of `thickness`, `inside_radius`, `angle_deg` (`0 < angle < 180`), and `k_factor`.
 pub fn compute_bend(
@@ -163,6 +166,7 @@ pub enum FlangeEdge {
 
 /// A bent flange attached along one edge of the base plate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BendFlange {
     pub edge: FlangeEdge,
     /// Outside flange leg length measured from the outer mold line.
@@ -181,6 +185,7 @@ fn default_90() -> f64 {
 
 /// Circular mounting hole or cutout on the base plate (coordinates relative to base plate center).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SheetHole {
     pub x: f64,
     pub y: f64,
@@ -189,6 +194,7 @@ pub struct SheetHole {
 
 /// Declarative sheet metal part specification (units in mm).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SheetPart {
     pub name: String,
     pub width: f64,
@@ -219,7 +225,7 @@ impl SheetPart {
         if let Some(ref mat_id) = self.material {
             return Ok(lookup_material(mat_id)?.default_k_factor);
         }
-        Ok(0.42)
+        Ok(DEFAULT_K_FACTOR)
     }
 
     fn validate(&self) -> Result<f64> {

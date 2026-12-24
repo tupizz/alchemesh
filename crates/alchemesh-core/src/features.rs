@@ -6,6 +6,7 @@
 
 use crate::sorting::SharedSort as _;
 use crate::analytic::AnalyticSurface;
+use crate::invariants::length_text;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::PolyMesh;
 use crate::units::Unit;
@@ -67,10 +68,10 @@ pub struct MeshFeatures {
 impl MeshFeatures {
     /// Format a compact, agent-readable geometric fact sheet (~60–180 tokens).
     pub fn summary(&self, name: &str, unit: Unit) -> String {
-        #[inline]
-        fn z0(v: f64) -> f64 {
-            if v.abs() < 5e-4 { 0.0 } else { v }
-        }
+        let z0 = |v: f64| if v.abs() < 5e-4 { 0.0 } else { v };
+        let whole = self.size.iter().fold(0.0_f64, |largest, side| largest.max(side.abs()));
+        let length = |value: f64| length_text(value, whole, 3);
+        let point = |p: &[f64; 3]| format!("[{},{},{}]", length(p[0]), length(p[1]), length(p[2]));
         let sym_str = {
             let mut s = String::new();
             if self.symmetry[0] {
@@ -95,23 +96,19 @@ impl MeshFeatures {
         };
         let wall_suffix = match &self.wall_thickness {
             Some(w) => format!(
-                " wall_min={:.3} wall_p01={:.3} wall_med={:.3}",
-                z0(w.min),
-                z0(w.p01),
-                z0(w.median)
+                " wall_min={} wall_p01={} wall_med={}",
+                length(w.min),
+                length(w.p01),
+                length(w.median)
             ),
             None => String::new(),
         };
 
         let mut lines = Vec::new();
         lines.push(format!(
-            "features({name}): size=[{:.3},{:.3},{:.3}] center=[{:.3},{:.3},{:.3}] sym={sym_str}{wall_suffix}{unit_suffix}",
-            z0(self.size[0]),
-            z0(self.size[1]),
-            z0(self.size[2]),
-            z0(self.center[0]),
-            z0(self.center[1]),
-            z0(self.center[2]),
+            "features({name}): size={} center={} sym={sym_str}{wall_suffix}{unit_suffix}",
+            point(&self.size),
+            point(&self.center),
         ));
 
         if !self.planes.is_empty() {
@@ -124,30 +121,26 @@ impl MeshFeatures {
             lines.push(format!("  planes({}){extra}:", self.planes.len()));
             for p in self.planes.iter().take(shown) {
                 let coord_desc = match p.orientation.as_str() {
-                    "+z" => format!("z={:.3}", z0(p.offset)),
-                    "-z" => format!("z={:.3}", z0(-p.offset)),
-                    "+x" => format!("x={:.3}", z0(p.offset)),
-                    "-x" => format!("x={:.3}", z0(-p.offset)),
-                    "+y" => format!("y={:.3}", z0(p.offset)),
-                    "-y" => format!("y={:.3}", z0(-p.offset)),
+                    "+z" => format!("z={}", length(p.offset)),
+                    "-z" => format!("z={}", length(-p.offset)),
+                    "+x" => format!("x={}", length(p.offset)),
+                    "-x" => format!("x={}", length(-p.offset)),
+                    "+y" => format!("y={}", length(p.offset)),
+                    "-y" => format!("y={}", length(-p.offset)),
                     _ => format!(
-                        "n=[{:.2},{:.2},{:.2}] d={:.3}",
+                        "n=[{:.2},{:.2},{:.2}] d={}",
                         z0(p.normal[0]),
                         z0(p.normal[1]),
                         z0(p.normal[2]),
-                        z0(p.offset)
+                        length(p.offset)
                     ),
                 };
                 lines.push(format!(
-                    "    {} @ {coord_desc} area={:.3} center=[{:.3},{:.3},{:.3}] span=[{:.3},{:.3},{:.3}]",
+                    "    {} @ {coord_desc} area={} center={} span={}",
                     p.orientation,
-                    z0(p.area),
-                    z0(p.centroid[0]),
-                    z0(p.centroid[1]),
-                    z0(p.centroid[2]),
-                    z0(p.span[0]),
-                    z0(p.span[1]),
-                    z0(p.span[2]),
+                    length_text(p.area, whole * whole, 3),
+                    point(&p.centroid),
+                    point(&p.span),
                 ));
             }
         }
@@ -167,14 +160,12 @@ impl MeshFeatures {
                     c.axis_label.clone()
                 };
                 lines.push(format!(
-                    "    {} axis={axis_desc} r={:.3} d={:.3} h={:.3} center=[{:.3},{:.3},{:.3}] arc={:.0}deg",
+                    "    {} axis={axis_desc} r={} d={} h={} center={} arc={:.0}deg",
                     c.kind,
-                    z0(c.radius),
-                    z0(c.diameter),
-                    z0(c.height),
-                    z0(c.center[0]),
-                    z0(c.center[1]),
-                    z0(c.center[2]),
+                    length(c.radius),
+                    length(c.diameter),
+                    length(c.height),
+                    point(&c.center),
                     c.arc_deg,
                 ));
             }

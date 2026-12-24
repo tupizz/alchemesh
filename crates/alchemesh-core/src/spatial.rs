@@ -6,6 +6,7 @@
 use crate::analytic::{ortho_ref_dir, AnalyticSurface};
 use crate::bvh4::Bvh4;
 use crate::features::{cylinder_axial_span, group_cylinder_faces};
+use crate::invariants::length_text;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::PolyMesh;
 use serde::{Deserialize, Serialize};
@@ -129,15 +130,18 @@ pub struct SectionReport {
 
 impl SectionReport {
     pub fn summary(&self, name: &str) -> String {
+        let whole = self.size[0].max(self.size[1]);
+        let length = |value: f64| length_text(value, whole, 3);
+        let point = |[x, y]: [f64; 2]| format!("[{},{}]", length(x), length(y));
         format!(
-            "section({name}, z={:.3}): loops={} area={:.4} perim={:.4} xy=[{:.3},{:.3}]..[{:.3},{:.3}] size=[{:.3},{:.3}]",
-            self.z,
+            "section({name}, z={}): loops={} area={} perim={} xy={}..{} size={}",
+            length(self.z),
             self.loops,
-            self.area,
-            self.perimeter,
-            self.bbox_min[0], self.bbox_min[1],
-            self.bbox_max[0], self.bbox_max[1],
-            self.size[0], self.size[1],
+            length_text(self.area, whole * whole, 4),
+            length_text(self.perimeter, whole, 4),
+            point(self.bbox_min),
+            point(self.bbox_max),
+            point(self.size),
         )
     }
 }

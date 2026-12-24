@@ -6,6 +6,7 @@
 //! needing a GPU, X11/Wayland, or Blender).
 
 use crate::sorting::SharedSort as _;
+use crate::invariants::length_text;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::simd::F32x4;
@@ -2780,8 +2781,10 @@ impl BlueprintOptions {
 }
 
 fn format_callout_number(val: f64) -> String {
-    let rounded = (val * 1000.0).round() / 1000.0;
-    let s = format!("{rounded:.3}");
+    let s = length_text(val, val, 3);
+    if s.contains('e') {
+        return s;
+    }
     let trimmed = s.trim_end_matches('0').trim_end_matches('.');
     if trimmed == "-0" || trimmed.is_empty() {
         "0".to_string()
@@ -3160,6 +3163,9 @@ pub fn render_blueprint_svg_string_with_options(
         ei = ej;
     }
 
+    let whole = sz.x.max(sz.y).max(sz.z);
+    let length = |value: f64| length_text(value, whole, 3);
+
     let w = 1200.0f64;
     let h = 900.0f64;
     let mut svg = String::with_capacity(feature_edges.len() * 140 + 4096);
@@ -3242,6 +3248,7 @@ pub fn render_blueprint_svg_string_with_options(
 
         // Automatic engineering dimension callouts on orthographic views
         if let Some((dim_h, dim_v)) = dims {
+            let (dim_h, dim_v) = (length(*dim_h), length(*dim_v));
             if min_x.is_finite() {
                 let dy = max_y + 24.0;
                 svg.push_str(&format!(
@@ -3249,7 +3256,7 @@ pub fn render_blueprint_svg_string_with_options(
 <line x1="{min_x:.1}" y1="{max_y:.1}" x2="{min_x:.1}" y2="{:.1}" stroke-opacity="0.45"/>
 <line x1="{max_x:.1}" y1="{max_y:.1}" x2="{max_x:.1}" y2="{:.1}" stroke-opacity="0.45"/>
 <line x1="{min_x:.1}" y1="{dy:.1}" x2="{max_x:.1}" y2="{dy:.1}" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="{:.1}" y="{:.1}" text-anchor="middle" stroke="none">{dim_h:.3} {unit_sym}</text>
+<text x="{:.1}" y="{:.1}" text-anchor="middle" stroke="none">{dim_h} {unit_sym}</text>
 "##,
                     dy + 5.0, dy + 5.0, 0.5 * (min_x + max_x), dy + 16.0
                 ));
@@ -3258,7 +3265,7 @@ pub fn render_blueprint_svg_string_with_options(
                     r##"<line x1="{max_x:.1}" y1="{min_y:.1}" x2="{:.1}" y2="{min_y:.1}" stroke-opacity="0.45"/>
 <line x1="{max_x:.1}" y1="{max_y:.1}" x2="{:.1}" y2="{max_y:.1}" stroke-opacity="0.45"/>
 <line x1="{dx:.1}" y1="{min_y:.1}" x2="{dx:.1}" y2="{max_y:.1}" marker-start="url(#arr)" marker-end="url(#arr)"/>
-<text x="{:.1}" y="{:.1}" stroke="none">{dim_v:.3} {unit_sym}</text>
+<text x="{:.1}" y="{:.1}" stroke="none">{dim_v} {unit_sym}</text>
 </g>
 "##,
                     dx + 5.0, dx + 5.0, dx + 8.0, 0.5 * (min_y + max_y) + 4.0
@@ -3302,14 +3309,14 @@ pub fn render_blueprint_svg_string_with_options(
 <line x1="900" y1="825" x2="900" y2="870" stroke="#1e293b" stroke-width="1"/>
 <text x="628" y="815" font-size="14" font-weight="700" fill="#0f172a">PART: {esc_title}</text>
 <text x="1158" y="815" text-anchor="end" font-size="12" font-weight="700" fill="#2563eb">ALCHEMESH v{version} CAD</text>
-<text x="628" y="844" font-size="11" fill="#334155">SIZE: {:.3} x {:.3} x {:.3} {unit_sym}</text>
+<text x="628" y="844" font-size="11" fill="#334155">SIZE: {} x {} x {} {unit_sym}</text>
 <text x="628" y="861" font-size="11" fill="#334155">VOL:  {vol_str} {unit_sym}^3  |  GENUS: {}</text>
 <text x="912" y="844" font-size="11" fill="#334155">MESH: V={} F={}</text>
 <text x="912" y="861" font-size="11" font-weight="700" fill="#059669">{wt_str}</text>
 </g>
 </svg>
 "##,
-        sz.x, sz.y, sz.z, inv.genus, inv.verts, inv.faces
+        length(sz.x), length(sz.y), length(sz.z), inv.genus, inv.verts, inv.faces
     ));
     Ok(svg)
 }

@@ -649,12 +649,12 @@ f 1 4 5 2\nf 2 5 6 3\nf 4 7 8 5\nf 5 8 9 6\nf 11 12 15 14\nf 13 14 17 16
 f 1 2 11 10\nf 2 3 12 11\nf 8 7 16 17\nf 9 8 17 18
 f 4 1 10 13\nf 7 4 13 16\nf 3 6 15 12\nf 6 9 18 15\n";
 
-/// A tetrahedron with positions and normals, whose vertices name a source that does not exist.
+/// A tetrahedron with positions and normals, whose vertices do not say which source is which.
 const DAE_WITHOUT_POSITIONS: &str = r##"<?xml version="1.0"?><COLLADA version="1.4.1">
 <library_geometries><geometry id="g" name="g"><mesh>
 <source id="p"><float_array id="pa" count="12">0 0 0 1 0 0 0 1 0 0 0 1</float_array></source>
 <source id="n"><float_array id="na" count="12">0 0 1 0 1 0 1 0 0 0 0 -1</float_array></source>
-<vertices id="v"><input semantic="POSITION" source="#missing"/></vertices>
+<vertices id="v"/>
 <triangles count="4"><input semantic="VERTEX" source="#v" offset="0"/><p>0 2 1 0 1 3 1 2 3 0 3 2</p></triangles>
 </mesh></geometry></library_geometries></COLLADA>"##;
 

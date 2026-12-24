@@ -12,6 +12,7 @@ name = "alchemesh-print"
 path = "src/main.rs"
 
 [dependencies]
+alchemesh-app = { path = "../alchemesh-app" }
 alchemesh-core = { path = "../alchemesh-core" }
 alchemesh-lang = { path = "../alchemesh-lang" }
 serde = { version = "1.0", features = ["derive"] }

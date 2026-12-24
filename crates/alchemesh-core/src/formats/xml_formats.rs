@@ -199,6 +199,11 @@ struct DaeGeometry {
     material_symbol: Option<String>,
 }
 
+/// The error for a name in a `.dae` that leads nowhere.
+fn missing_id(user: &str, id: &str, kind: &str, missing: &str) -> String {
+    format!("DAE {user} '{id}' uses the {kind} '{missing}', which is not in the file")
+}
+
 /// Import a Collada (`.dae`) file as `(declared_unit, is_yup, Vec<(part_name, PolyMesh)>)`.
 ///
 /// Returned geometry is normalized to Alchemesh's Z-up convention in the file's declared unit.
@@ -223,14 +228,18 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     // Geometry parsing state
     let mut geometries: HashMap<String, DaeGeometry> = HashMap::new();
     let mut geom_order: Vec<String> = Vec::new();
+    // Every geometry of the file, including one without faces, which makes no part.
+    let mut geometry_ids: HashSet<String> = HashSet::new();
     let mut cur_geom_id: Option<String> = None;
     let mut cur_geom_name = String::new();
     let mut cur_geom_mat: Option<String> = None;
-    // In file order: a geometry that names no positions uses its first source.
+    // In file order: a geometry that does not say which source has its positions uses the first.
+    // A source that is empty stays here, so naming it is not the same as naming a missing one.
     let mut sources: Vec<(String, Vec<f64>)> = Vec::new();
     let mut cur_source_id: Option<String> = None;
     let mut in_float_array = false;
-    let mut vertices_to_source: HashMap<String, String> = HashMap::new();
+    // The source that each `<vertices>` names for its positions.
+    let mut vertices_to_source: HashMap<String, Option<String>> = HashMap::new();
     let mut cur_vertices_id: Option<String> = None;
 
     // Primitive state (`triangles`, `polylist`, `polygons`)
@@ -316,7 +325,9 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                                             "DAE exceeds max vertex budget ({MAX_IMPORT_VERTS})"
                                         ));
                                     }
-                                    sources.push((sid.clone(), vals));
+                                    if let Some((_, values)) = sources.iter_mut().rfind(|(id, _)| id == sid) {
+                                        *values = vals;
+                                    }
                                 }
                             }
                         }
@@ -401,10 +412,13 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                         }
                         "geometry" => {
                             if let Some(gid) = cur_geom_id.take() {
-                                let pos_floats = cur_pos_source
-                                    .as_deref()
-                                    .and_then(|s| sources.iter().rfind(|(id, _)| id == s))
-                                    .or_else(|| sources.first());
+                                let pos_floats = match cur_pos_source.as_deref() {
+                                    Some(named) => {
+                                        let found = sources.iter().rfind(|(id, _)| id == named);
+                                        Some(found.ok_or_else(|| missing_id("geometry", &gid, "source", named))?)
+                                    }
+                                    None => sources.iter().find(|(_, floats)| !floats.is_empty()),
+                                };
                                 if let Some((_, floats)) = pos_floats {
                                     let positions: Vec<Vec3> = floats
                                         .chunks_exact(3)
@@ -532,6 +546,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                     }
                     "geometry" => {
                         cur_geom_id = tag.attr("id").map(str::to_string);
+                        geometry_ids.extend(cur_geom_id.clone());
                         cur_geom_name = tag
                             .attr("name")
                             .or_else(|| tag.attr("id"))
@@ -545,6 +560,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                     }
                     "source" => {
                         cur_source_id = tag.attr("id").map(str::to_string);
+                        sources.extend(cur_source_id.clone().map(|id| (id, Vec::new())));
                     }
                     "float_array" if !tag.is_self_closing => {
                         in_float_array = true;
@@ -552,14 +568,16 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                         text_buf.clear();
                     }
                     "vertices" => {
-                        cur_vertices_id = tag.attr("id").map(str::to_string);
+                        let id = tag.attr("id").map(str::to_string);
+                        vertices_to_source.extend(id.clone().map(|id| (id, None)));
+                        cur_vertices_id = id.filter(|_| !tag.is_self_closing);
                     }
                     "input" => {
                         let sem = tag.attr("semantic").unwrap_or("");
                         let src = tag.attr("source").unwrap_or("").trim_start_matches('#');
                         if let Some(ref vid) = cur_vertices_id {
                             if sem.eq_ignore_ascii_case("POSITION") {
-                                vertices_to_source.insert(vid.clone(), src.to_string());
+                                vertices_to_source.insert(vid.clone(), Some(src.to_string()));
                             }
                         } else if in_prim.is_some() {
                             let off = tag
@@ -571,9 +589,10 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
                             }
                             if sem.eq_ignore_ascii_case("VERTEX") {
                                 prim_vertex_offset = off;
-                                if let Some(pos_src) = vertices_to_source.get(src) {
-                                    cur_pos_source = Some(pos_src.clone());
-                                }
+                                let vertices = vertices_to_source.get(src).ok_or_else(|| {
+                                    missing_id("geometry", cur_geom_id.as_deref().unwrap_or(""), "vertices", src)
+                                })?;
+                                cur_pos_source = vertices.clone().or(cur_pos_source);
                             } else if sem.eq_ignore_ascii_case("POSITION") {
                                 prim_vertex_offset = off;
                                 cur_pos_source = Some(src.to_string());
@@ -680,7 +699,10 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
     } in emit_list
     {
         let Some(geo) = geometries.get(&gid) else {
-            continue;
+            if geometry_ids.contains(&gid) {
+                continue;
+            }
+            return Err(missing_id("node", &name, "geometry", &gid));
         };
         let flip = mat4_det3(&xf) < 0.0;
         let mut mesh = PolyMesh::new();

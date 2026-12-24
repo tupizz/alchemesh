@@ -606,7 +606,7 @@ const _: () = {
 const MAX_LAMBDA_EVALS: usize = 262_144;
 
 /// Count-like arguments must be whole non-negative integers.
-fn whole_count_named(v: f64, param: &str, ctx: &str) -> Result<usize, String> {
+pub(crate) fn whole_count_named(v: f64, param: &str, ctx: &str) -> Result<usize, String> {
     if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= 1.0e9 {
         Ok(v as usize)
     } else {
@@ -806,6 +806,9 @@ fn resolve_circular_segs(
                 "{op}: chord_tol={tol} on r={radius:.4} requires > {max_segs} segs (capped at {max_segs}, achieved deviation {achieved:.6})"
             ));
         }
+        if requested > max_segs {
+            warn_if_clamped(scene, op, "segs", requested, lo, max_segs);
+        }
         segs.max(lo)
     } else {
         warn_if_clamped(scene, op, "segs", requested, lo, default_hi);
@@ -813,7 +816,7 @@ fn resolve_circular_segs(
     }
 }
 
-fn warn_if_clamped(
+pub(crate) fn warn_if_clamped(
     scene: &mut Scene,
     op: &str,
     param: &str,
@@ -887,43 +890,78 @@ fn warn_if_outside_unit(scene: &mut Scene, ctx: &str, param: &str, values: &[f32
     warn_if_outside_range(scene, ctx, param, values, 0.0, 1.0, hint);
 }
 
-/// Refuses keywords that the operation does not have and positional arguments that it would ignore.
+/// Refuses what the operation would ignore: a keyword that it does not have, a positional argument
+/// too many, and an argument that is given twice.
 fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    check_allowed_kwargs(kw, args.keywords, ctx)?;
+    let names = args.names();
+    check_allowed_kwargs(kw, &names, ctx)?;
     let max = args.positional;
-    if positional <= max {
-        return Ok(());
+    if positional > max {
+        let keywords = match names.as_slice() {
+            [] => String::new(),
+            names => format!("; keywords: {}", names.join(", ")),
+        };
+        return Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"));
     }
-    let keywords = match args.keywords {
-        [] => String::new(),
-        names => format!("; keywords: {}", names.join(", ")),
-    };
-    Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"))
+    check_one_name(args.arguments, kw, ctx)?;
+    check_one_place(positional, args.places(), kw, ctx)
 }
 
-/// `slots` names the parameter each positional argument fills, in order. Fails when there are more
-/// positional arguments than slots, or when a filled slot's parameter is also given by keyword. Such
-/// an argument used to be ignored: deform("curve", path=p, "x") warped along z.
-fn check_positional_slots(
-    n: usize,
-    slots: &[&str],
-    kw: &HashMap<String, Val>,
-    ctx: &str,
-) -> Result<(), String> {
-    if n > slots.len() {
+/// `arguments` has one text for each argument, with all its names: `"r radius"`.
+fn check_one_name(arguments: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    for argument in arguments {
+        let mut given = argument.split(' ').filter(|name| kw.contains_key(*name));
+        if let (Some(one), Some(other)) = (given.next(), given.next()) {
+            return Err(format!("{ctx}: '{one}' and '{other}' set the same value, give only one of them"));
+        }
+    }
+    Ok(())
+}
+
+/// `places` has the names of the argument that each positional value fills, in order.
+fn check_one_place(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    for place in places.iter().take(positional) {
+        let Some(name) = place.split(' ').find(|name| kw.contains_key(*name)) else {
+            continue;
+        };
+        let first = first_name(place);
+        let place = if first == name { String::new() } else { format!(" (as '{first}')") };
         return Err(format!(
-            "{ctx}: takes at most {} positional argument(s) ({}), got {n}",
-            slots.len(),
-            slots.join(", ")
+            "{ctx}: parameter '{name}' passed both positionally{place} and by keyword (positional order: {})",
+            in_order(places)
         ));
     }
-    match slots[..n].iter().find(|s| kw.contains_key(**s)) {
-        Some(s) => Err(format!(
-            "{ctx}: parameter '{s}' passed both positionally and by keyword (positional order: {})",
-            slots.join(", ")
-        )),
+    Ok(())
+}
+
+/// The same checks for an operation whose places depend on its arguments, so `places` comes from
+/// the code that reads them.
+fn check_places(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    if positional > places.len() {
+        let order = if places.is_empty() { String::new() } else { format!(" ({})", in_order(places)) };
+        return Err(format!(
+            "{ctx}: takes at most {} positional argument(s){order}, got {positional}",
+            places.len()
+        ));
+    }
+    check_one_place(positional, places, kw, ctx)
+}
+
+/// `smooth(30)` on its own line has no part before its values, so they take the places that they
+/// have in `| smooth(30)`.
+fn check_scene_default(name: &str, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    match operations::find(name).and_then(|op| op.step.as_ref()) {
+        Some(args) => check_places(positional, args.places(), kw, ctx),
         None => Ok(()),
     }
+}
+
+fn first_name(argument: &str) -> &str {
+    argument.split(' ').next().unwrap_or(argument)
+}
+
+fn in_order(places: &[&str]) -> String {
+    places.iter().map(|place| first_name(place)).collect::<Vec<_>>().join(", ")
 }
 
 /// Render commands can look like typos for unrelated functions such as `sin`.
@@ -3417,10 +3455,6 @@ impl<'a> Parser<'a> {
                 ));
             }
             "len" | "sum" => {
-                // Both keyword aliases name the same input as position zero.
-                if pos.len() + kw.len() > 1 {
-                    return Err(format!("{ctx}: multiple values for argument 'xs'"));
-                }
                 let v = pos
                     .first()
                     .or_else(|| kw.values().next())
@@ -3457,6 +3491,10 @@ impl<'a> Parser<'a> {
                 let degree = whole_count(get_num_any(1, &["degree", "deg"], Some(3.0))?, &ctx)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "nurbs", "segs", segs, 4, 128);
+                if pos.len() > 1 || kw.get_any(&["degree", "deg"]).is_some() {
+                    let highest = ctrl.len().saturating_sub(1).clamp(1, 5);
+                    warn_if_clamped(self.scene, "nurbs", "degree", degree, 1, highest);
+                }
                 let weights: Option<Vec<f64>> = kw
                     .get("weights")
                     .map(|v| match v {
@@ -3477,6 +3515,7 @@ impl<'a> Parser<'a> {
                     .ok_or(format!("{ctx}: missing control points"))?;
                 let (ctrl, is_2d) = parse_curve_points(ctrl_val, &ctx)?;
                 let segs = whole_count(get_num_any(1, &["segs", "segments", "n"], Some(12.0))?, &ctx)?;
+                warn_if_clamped(self.scene, "spline", "segs", segs, 2, 64);
                 let closed = kw
                     .get("closed")
                     .or(pos.get(2))
@@ -3725,6 +3764,10 @@ impl<'a> Parser<'a> {
                     let shifted = usize::from(kw.get_any(&["kind", "type"]).is_none() && !pos.is_empty());
                     (k, shifted)
                 };
+                if name == "light" {
+                    let places = ["kind", "at pos", "target look_at", "color", "intensity"];
+                    check_places(pos.len(), &places[1 - pos_shift..], &kw, &ctx)?;
+                }
                 let lpos = kw
                     .get_any(&["at", "pos", "dir"])
                     .or(pos.get(pos_shift))
@@ -3739,6 +3782,7 @@ impl<'a> Parser<'a> {
                     .unwrap_or(Vec3::ZERO);
                 let color = if let Some(cv) = kw.get("color").or(pos.get(pos_shift + 2)) {
                     let v = cv.as_vec3(&ctx)?;
+                    warn_if_outside_unit(self.scene, &ctx, "color", &[v.x as f32, v.y as f32, v.z as f32]);
                     [v.x.clamp(0.0, 1.0), v.y.clamp(0.0, 1.0), v.z.clamp(0.0, 1.0)]
                 } else {
                     [1.0, 1.0, 1.0]
@@ -3752,18 +3796,16 @@ impl<'a> Parser<'a> {
                 if !intensity.is_finite() || intensity < 0.0 {
                     return Err(format!("{ctx}: intensity must be finite and >= 0"));
                 }
-                let inner_cone_deg = kw
-                    .get("inner_cone")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(15.0)
-                    .clamp(0.0, 89.0);
-                let outer_cone_deg = kw
-                    .get("outer_cone")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(30.0)
-                    .clamp(inner_cone_deg + 0.1, 89.9);
+                let mut cone = |name: &str, default: f64, lo: f64, hi: f64| -> Result<f64, String> {
+                    let Some(value) = kw.get(name) else {
+                        return Ok(default.clamp(lo, hi));
+                    };
+                    let angle = value.as_num(&ctx)?;
+                    warn_if_clamped_f64(self.scene, "light", name, angle, lo, hi);
+                    Ok(angle.clamp(lo, hi))
+                };
+                let inner_cone_deg = cone("inner_cone", 15.0, 0.0, 89.0)?;
+                let outer_cone_deg = cone("outer_cone", 30.0, inner_cone_deg + 0.1, 89.9)?;
                 let lname = kw
                     .get("name")
                     .map(|v| v.as_str(&ctx).map(str::to_string))
@@ -3835,6 +3877,7 @@ impl<'a> Parser<'a> {
             }
             // Scene-wide glTF export defaults: `pivot("base")`, `smooth(50)`, `flat()` (no mesh argument).
             "pivot" | "smooth" | "flat" if !matches!(pos.first(), Some(Val::Mesh(_))) => {
+                check_scene_default(name, pos.len(), &kw, &ctx)?;
                 match name {
                     "pivot" => {
                         let v = pos.first().or(kw.get("mode")).ok_or(format!(
@@ -3855,6 +3898,7 @@ impl<'a> Parser<'a> {
                             .map(|v| v.as_num(&ctx))
                             .transpose()?
                             .unwrap_or(alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG);
+                        warn_if_clamped_f64(self.scene, "smooth", "angle", angle, 0.0, 180.0);
                         self.scene.export_settings.smooth_deg = Some(angle.clamp(0.0, 180.0));
                     }
                     // Bare `flat()`: parts are flat-shaded unless they call `smooth()` themselves.
@@ -4165,6 +4209,7 @@ impl<'a> Parser<'a> {
                 return json_to_val(cur, &ctx);
             }
             "decal_anchor" | "anchor" if !matches!(pos.first(), Some(Val::Mesh(_))) => {
+                check_scene_default(name, pos.len(), &kw, &ctx)?;
                 let part_opt = kw.get("part").map(|v| v.as_str(&ctx)).transpose()?;
                 let target_mesh = match part_opt {
                     Some(p) => self.scene.get_part(p).ok(),
@@ -4274,16 +4319,6 @@ impl<'a> Parser<'a> {
                 let segs_req =
                     whole_count(get_num_any(1, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "sphere", r, segs_req, 4, 96);
-                // rings= sets the latitude bands explicitly, so a low-poly ball
-                // (e.g. segs=6, rings=4) is possible; the default keeps at least 12.
-                let rings = match kw.get("rings") {
-                    Some(v) => {
-                        let n = whole_count(v.as_num(&ctx)?, &ctx)?;
-                        warn_if_clamped(self.scene, "sphere", "rings", n, 3, 48);
-                        n
-                    }
-                    None => (segs / 2).max(12),
-                };
                 let (max_u, max_v) = if self.scene.chord_tol().is_some() {
                     (
                         alchemesh_core::primitives::MAX_CHORD_SEGS,
@@ -4291,6 +4326,16 @@ impl<'a> Parser<'a> {
                     )
                 } else {
                     (96, 48)
+                };
+                // rings= sets the latitude bands explicitly, so a low-poly ball
+                // (e.g. segs=6, rings=4) is possible; the default keeps at least 12.
+                let rings = match kw.get("rings") {
+                    Some(v) => {
+                        let n = whole_count(v.as_num(&ctx)?, &ctx)?;
+                        warn_if_clamped(self.scene, "sphere", "rings", n, 3, max_v);
+                        n
+                    }
+                    None => (segs / 2).max(12),
                 };
                 alchemesh_core::primitives::make_sphere_with_max_segs(
                     r, segs, rings, max_u, max_v, op_id,
@@ -4308,16 +4353,6 @@ impl<'a> Parser<'a> {
                 let segs_req =
                     whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "torus", maj + min, segs_req, 3, 96);
-                // rings= sets the tube's cross-section segments explicitly, so a
-                // low-poly ring (e.g. segs=8, rings=4) is possible; the default keeps at least 12.
-                let rings = match kw.get("rings") {
-                    Some(v) => {
-                        let n = whole_count(v.as_num(&ctx)?, &ctx)?;
-                        warn_if_clamped(self.scene, "torus", "rings", n, 3, 48);
-                        n
-                    }
-                    None => (segs / 2).max(12),
-                };
                 let (max_maj, max_min) = if self.scene.chord_tol().is_some() {
                     (
                         alchemesh_core::primitives::MAX_CHORD_SEGS,
@@ -4325,6 +4360,16 @@ impl<'a> Parser<'a> {
                     )
                 } else {
                     (96, 48)
+                };
+                // rings= sets the tube's cross-section segments explicitly, so a
+                // low-poly ring (e.g. segs=8, rings=4) is possible; the default keeps at least 12.
+                let rings = match kw.get("rings") {
+                    Some(v) => {
+                        let n = whole_count(v.as_num(&ctx)?, &ctx)?;
+                        warn_if_clamped(self.scene, "torus", "rings", n, 3, max_min);
+                        n
+                    }
+                    None => (segs / 2).max(12),
                 };
                 alchemesh_core::primitives::make_torus_with_max_segs(
                     maj, min, segs, rings, max_maj, max_min, op_id,
@@ -4838,7 +4883,9 @@ impl<'a> Parser<'a> {
                     let bore = get_num_any(4, &["bore", "bore_r"], Some(0.0))?;
                     let helix = get_num_any(5, &["helix", "helix_angle"], Some(0.0))?;
                     let helix_steps = if let Some(v) = kw.get_any(&["helix_steps", "steps"]).or(pos.get(6)) {
-                        Some(whole_count(v.as_num(&ctx)?, &ctx)?)
+                        let steps = whole_count(v.as_num(&ctx)?, &ctx)?;
+                        warn_if_clamped(self.scene, "gear", "helix_steps", steps, 2, 64);
+                        Some(steps)
                     } else {
                         None
                     };
@@ -4860,6 +4907,11 @@ impl<'a> Parser<'a> {
                 let fw = get_num_any(3, &["face_width", "fw", "w"], Some(default_fw))?;
                 let pa = get_num_any(4, &["pressure_angle", "pa"], Some(20.0))?;
                 let bore = get_num_any(5, &["bore", "bore_r"], Some(0.0))?;
+                let (narrowest, widest) =
+                    alchemesh_core::primitives::bevel_gear_face_limits(teeth, module, cone);
+                if narrowest.is_finite() && narrowest > 0.0 {
+                    warn_if_clamped_f64(self.scene, "bevel_gear", "face_width", fw, narrowest, widest);
+                }
                 alchemesh_core::primitives::make_bevel_gear(teeth, module, cone, fw, pa, bore, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
@@ -4994,6 +5046,8 @@ impl<'a> Parser<'a> {
                 let segs = whole_count(get_num_any(3, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let default_rings = (segs / 2).clamp(12, 48) as f64;
                 let rings = whole_count(get_num(4, "rings", Some(default_rings))?, &ctx)?;
+                warn_if_clamped(self.scene, "ellipsoid", "segs", segs, 4, 96);
+                warn_if_clamped(self.scene, "ellipsoid", "rings", rings, 3, 48);
                 alchemesh_core::primitives::make_ellipsoid(rx, ry, rz, segs, rings, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
@@ -5001,6 +5055,7 @@ impl<'a> Parser<'a> {
                 let r = get_num_any(0, &["r", "radius"], None)?;
                 let h = get_num_any(1, &["h", "height", "len", "length"], Some(1.0))?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
+                warn_if_clamped(self.scene, "capsule", "segs", segs, 6, 128);
                 let axis = kw
                     .get("axis")
                     .or(pos.get(3))
@@ -5064,6 +5119,16 @@ impl<'a> Parser<'a> {
                     .transpose()?;
                 let deg_u = whole_count(get_num_any(1, &["degree_u", "deg_u"], Some(2.0))?, &ctx)?;
                 let deg_v = whole_count(get_num_any(2, &["degree_v", "deg_v"], Some(2.0))?, &ctx)?;
+                let (rows, columns) = (ctrl.len(), ctrl.first().map_or(0, Vec::len));
+                for (at, names, degree, points) in [
+                    (1, ["degree_u", "deg_u"], deg_u, columns),
+                    (2, ["degree_v", "deg_v"], deg_v, rows),
+                ] {
+                    if pos.len() > at || kw.get_any(&names).is_some() {
+                        let highest = points.saturating_sub(1).clamp(1, 5);
+                        warn_if_clamped(self.scene, "nurbs_surface", names[0], degree, 1, highest);
+                    }
+                }
                 let tol = get_num_any(3, &["tol", "tolerance"], Some(0.01))?;
                 let thickness = get_num_any(4, &["thickness", "t", "wall"], Some(0.05))?;
                 let wrap_u = kw
@@ -5301,6 +5366,7 @@ impl<'a> Parser<'a> {
                 };
                 let deg = get_num_any(4, &["deg", "angle", "max_deg"], Some(90.0))?;
                 let steps = whole_count(get_num(5, "steps", Some(24.0))?, ctx)?;
+                warn_if_clamped(self.scene, "swing_clear", "steps", steps, 2, 256);
                 let tol = get_num(6, "tol", Some(0.0))?;
                 let rep = alchemesh_core::spatial::swing_clearance(
                     &moving, &obs, origin, axis, deg, steps, tol,
@@ -5349,6 +5415,7 @@ impl<'a> Parser<'a> {
                 };
                 let dist = get_num_any(3, &["dist", "distance"], None)?;
                 let steps = whole_count(get_num(4, "steps", Some(24.0))?, ctx)?;
+                warn_if_clamped(self.scene, "slide_clear", "steps", steps, 2, 256);
                 let tol = get_num(5, "tol", Some(0.0))?;
                 let rep =
                     alchemesh_core::spatial::slide_clearance(&moving, &obs, dir, dist, steps, tol)
@@ -5484,6 +5551,9 @@ impl<'a> Parser<'a> {
                     let full = resolve_circular_segs(self.scene, "rect2d", r, segs_req * 4, 8, 256);
                     full.div_ceil(4).clamp(2, 256)
                 } else {
+                    if r > 1e-9 {
+                        warn_if_clamped(self.scene, "rect2d", "segs", segs_req, 2, 256);
+                    }
                     segs_req
                 };
                 alchemesh_core::sketch2d::rect_2d(w, h, at, r, segs)
@@ -5499,6 +5569,8 @@ impl<'a> Parser<'a> {
                 let rx = get_num(0, "rx", None)?;
                 let ry = get_num(1, "ry", None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, ctx)?;
+                let most = alchemesh_core::primitives::MAX_CHORD_SEGS;
+                warn_if_clamped(self.scene, "ellipse2d", "segs", segs, 6, most);
                 alchemesh_core::sketch2d::ellipse_2d(rx, ry, at, segs)
             }
             "superellipse" => {
@@ -5506,6 +5578,7 @@ impl<'a> Parser<'a> {
                 let b = get_num_any(1, &["b", "ry"], Some(a))?;
                 let n = get_num_any(2, &["n", "exp"], Some(2.5))?;
                 let segs = whole_count(get_num_any(3, &["segs", "segments"], Some(48.0))?, ctx)?;
+                warn_if_clamped(self.scene, "superellipse", "segs", segs, 8, 256);
                 alchemesh_core::curves::make_superellipse_2d(a, b, n, segs)
                     .map(|pts| pts.into_iter().map(|(x, y)| (x + at.0, y + at.1)).collect())
             }
@@ -5513,6 +5586,7 @@ impl<'a> Parser<'a> {
                 let a = get_num_any(0, &["a", "length", "l"], None)?;
                 let b = get_num_any(1, &["b", "width", "w"], None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, ctx)?;
+                warn_if_clamped(self.scene, "lens", "segs", segs, 8, 256);
                 alchemesh_core::curves::make_lens_2d(a, b, segs)
                     .map(|pts| pts.into_iter().map(|(x, y)| (x + at.0, y + at.1)).collect())
             }
@@ -5520,6 +5594,11 @@ impl<'a> Parser<'a> {
                 let length = get_num_any(0, &["length", "len", "l"], None)?;
                 let width = get_num_any(1, &["width", "w"], None)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(16.0))?, ctx)?;
+                // Without a straight part the slot is a circle, which takes more segments.
+                let is_circle = length - width <= 2e-9;
+                let most = alchemesh_core::primitives::MAX_CHORD_SEGS / 2;
+                let (lo, hi) = if is_circle { (12, most) } else { (4, 64) };
+                warn_if_clamped(self.scene, "slot2d", "segs", segs, lo, hi);
                 alchemesh_core::sketch2d::slot_2d(length, width, at, segs)
             }
             _ => {
@@ -5583,6 +5662,7 @@ impl<'a> Parser<'a> {
                         .unwrap_or(6.0),
                     &ctx,
                 )?;
+                warn_if_clamped(self.scene, "fillet2d", "segs", segs, 2, 256);
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
                     out.push(
@@ -5622,6 +5702,7 @@ impl<'a> Parser<'a> {
                         .unwrap_or(6.0),
                     &ctx,
                 )?;
+                warn_if_clamped(self.scene, "offset2d", "segs", segs, 2, 32);
                 let mut out = Vec::new();
                 for lp in &region_a {
                     let loops = alchemesh_core::sketch2d::offset_2d(lp, d, join, segs)
@@ -6139,6 +6220,8 @@ impl<'a> Parser<'a> {
                 // When edges/select is passed by keyword (e.g. `bevel(4, select="vertical")`),
                 // positional args start at width instead of edges (#859).
                 let w_pos = if kw_sel.is_some() { 0 } else { 1 };
+                let places = ["edges", "w width r radius", "segs segments", "shape"];
+                check_places(pos.len(), &places[1 - w_pos..], &kw, &ctx)?;
                 let w = kw
                     .get_any(&["w", "width", "r", "radius"])
                     .or(pos.get(w_pos))
@@ -6508,6 +6591,7 @@ impl<'a> Parser<'a> {
                 Ok(mesh)
             }
             "color" => {
+                check_places(pos.len(), &["r", "g", "b", "alpha opacity a"], &kw, &ctx)?;
                 let mut rgba = if pos.len() == 1 {
                     pos[0].as_rgba(&ctx)?
                 } else {
@@ -6608,6 +6692,11 @@ impl<'a> Parser<'a> {
                         .as_num(&ctx)?,
                     &ctx,
                 )?;
+                let places: &[&str] = match pos.get(1) {
+                    Some(Val::Bool(_)) => &["count n", "union"],
+                    _ => &["count n", "r radius", "union"],
+                };
+                check_places(pos.len(), places, &kw, &ctx)?;
                 let (pos_r, pos_u) = match pos.get(1) {
                     Some(Val::Bool(_)) => (None, pos.get(1)),
                     Some(_) => (pos.get(1), pos.get(2)),
@@ -6750,11 +6839,11 @@ impl<'a> Parser<'a> {
                     "lattice" => Some(&["mode", "corners"]),
                     "bend" | "twist" => Some(&["mode", "axis", "angle"]),
                     "taper" => Some(&["mode", "axis", "factor"]),
-                    "noise" => Some(&["mode", "amount", "scale", "octaves", "seed"]),
+                    "noise" => Some(&["mode", "amount amp", "scale", "octaves", "seed"]),
                     _ => None,
                 };
                 if let Some(slots) = slots {
-                    check_positional_slots(pos.len(), slots, &kw, &ctx)?;
+                    check_places(pos.len(), slots, &kw, &ctx)?;
                 }
                 match mode.to_lowercase().as_str() {
                     "curve" => {
@@ -6773,6 +6862,7 @@ impl<'a> Parser<'a> {
                         } else {
                             1
                         };
+                        warn_if_clamped(self.scene, "deform", "subdivs", subdivs, 1, 16);
                         alchemesh_core::deform::deform_curve_subdivs(
                             &mesh, &path, axis, subdivs, op_id,
                         )
@@ -6848,6 +6938,13 @@ impl<'a> Parser<'a> {
                                 .unwrap_or(0.0),
                             &ctx,
                         )?;
+                        // Zero asks for the number that suits the angle.
+                        if subdivs > 0 {
+                            warn_if_clamped(self.scene, "deform", "subdivs", subdivs, 2, 24);
+                        }
+                        if mode.eq_ignore_ascii_case("taper") {
+                            warn_if_clamped_f64(self.scene, "deform", "factor", factor, -0.95, 4.0);
+                        }
                         alchemesh_core::deform::deform_simple(
                             &mesh, mode, axis, angle, factor, subdivs, op_id,
                         )
@@ -6915,7 +7012,10 @@ impl<'a> Parser<'a> {
                 let margin = kw.get("margin").or(pos.get(1))
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
-                    .unwrap_or(0.01) as f32;
+                    .unwrap_or(0.01);
+                warn_if_clamped_f64(self.scene, "unwrap", "angle", angle, 5.0, 179.0);
+                warn_if_clamped_f64(self.scene, "unwrap", "margin", margin, 0.0, 0.05);
+                let margin = margin as f32;
                 let stats = alchemesh_core::uv::unwrap_lscm(&mut mesh, angle, margin)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 self.scene.push_note(format!(
@@ -7126,7 +7226,7 @@ impl<'a> Parser<'a> {
                 if let Some(aov) = kw.get("ao") {
                     params.ao = aov.as_num(&ctx)? as f32;
                 }
-                if let Some(fv) = kw.get("faces") {
+                if let Some(fv) = kw.get_any(&["faces", "tag"]) {
                     let sel_s = fv.as_str(&ctx)?;
                     params.selector =
                         Some(FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?);
@@ -7162,6 +7262,10 @@ impl<'a> Parser<'a> {
                     "smooth_cut" | "scut" => alchemesh_core::sdf_blend::SmoothBoolOp::Difference,
                     _ => alchemesh_core::sdf_blend::SmoothBoolOp::Intersection,
                 };
+                if voxel_size > 0.0 {
+                    let finest = alchemesh_core::sdf_blend::finest_voxel(&mesh, &other, op, r);
+                    warn_if_clamped_f64(self.scene, op_name, "voxel_size", voxel_size, finest, f64::INFINITY);
+                }
                 alchemesh_core::sdf_blend::smooth_boolean(&mesh, &other, op, r, voxel_size, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
@@ -7193,6 +7297,10 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(0.0);
+                if vs > 0.0 {
+                    let (finest, coarsest) = alchemesh_core::remesh::voxel_limits(&mesh);
+                    warn_if_clamped_f64(self.scene, "remesh", "voxel_size", vs, finest, coarsest);
+                }
                 alchemesh_core::remesh::remesh_voxel(&mesh, vs, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }

@@ -89,7 +89,7 @@ Binary built with `cargo build --profile static-release -p alchemesh-server` (ex
 | CLI flag | Environment variable | Default | Constraints |
 | --- | --- | --- | --- |
 | `--bind`, `-b` | `ALCHEMESH_BIND` | `127.0.0.1:8080` (`Dockerfile` sets `0.0.0.0:8080`) | TCP `host:port` bind address. |
-| `--workers`, `-w` | `ALCHEMESH_WORKERS` | `available_parallelism().clamp(1, 8)` | Clamped to `1..=64`. |
+| `--workers`, `-w` | `ALCHEMESH_WORKERS` | `available_parallelism().clamp(1, 8)` | Clamped to `1..=64`, with a warning. The server stops with exit code `2` when the value is not a whole number. |
 
 ### Routes
 

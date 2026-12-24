@@ -48,28 +48,36 @@ impl fmt::Display for DisplayVolume {
     }
 }
 
+/// A length, or an area, as a report shows it: `decimals` decimals, or three significant digits
+/// when the value is too small for them, so 0.4 mm in a scene in metres is not `0.000`.
+/// `whole` is the size of what is measured: a value a million times smaller is what is left of a
+/// sum that should be zero.
+pub fn length_text(value: f64, whole: f64, decimals: usize) -> String {
+    let size = value.abs();
+    let is_noise = size <= 1e-6 * whole.abs();
+    if is_noise && size < 0.001 {
+        return format!("{:.decimals$}", 0.0);
+    }
+    if is_noise || size >= 1.0 || size.is_nan() {
+        return format!("{value:.decimals$}");
+    }
+    if size < 0.001 {
+        return format!("{value:.2e}");
+    }
+    let digits = if size >= 0.1 { 3 } else if size >= 0.01 { 4 } else { 5 };
+    let digits = digits.max(decimals);
+    let mut text = format!("{value:.digits$}");
+    let shortest = text.len() - (digits - decimals);
+    while text.len() > shortest && text.ends_with('0') {
+        text.pop();
+    }
+    text
+}
+
 /// A corner or a size of a part of size `part`, as summary lines show it: `[x,y,z]`.
-/// Two decimals, or three significant digits below 1, so 4 mm in a scene in metres is not `0.00`.
 pub fn point_text(point: &[f64; 3], part: &[f64; 3]) -> String {
-    // What is left of a sum that should be zero.
-    let noise = 1e-6 * part.iter().fold(0.0_f64, |largest, side| largest.max(side.abs()));
-    let text = |value: f64| {
-        let size = value.abs();
-        if size >= 1.0 || size.is_nan() || size <= noise {
-            return format!("{value:.2}");
-        }
-        if size < 0.001 {
-            return format!("{value:.2e}");
-        }
-        let decimals = if size >= 0.1 { 3 } else if size >= 0.01 { 4 } else { 5 };
-        let mut text = format!("{value:.decimals$}");
-        let shortest = text.len() - (decimals - 2);
-        while text.len() > shortest && text.ends_with('0') {
-            text.pop();
-        }
-        text
-    };
-    let [x, y, z] = point.map(text);
+    let whole = part.iter().fold(0.0_f64, |largest, side| largest.max(side.abs()));
+    let [x, y, z] = point.map(|value| length_text(value, whole, 2));
     format!("[{x},{y},{z}]")
 }
 
