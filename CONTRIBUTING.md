@@ -1,25 +1,68 @@
-# Contributing to Sculta
+# Contributing to Alchemesh
 
-**Sculta accepts contributions through [GitHub Issues](https://github.com/wrong-nebula/sculta/issues) only.** Pull requests are disabled. Maintainers implement changes to keep the architecture consistent and maintain code quality.
+Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
+Pull requests are welcome, and so are issues with a clear example.
 
-## What to include in an issue
+Alchemesh is derived from [Sculta](https://github.com/wrong-nebula/sculta) and is an independent project.
+Report Alchemesh problems here, not there.
 
-Search for an existing issue first. If you find a match, add your example or feedback there. Otherwise, [open a new issue](https://github.com/wrong-nebula/sculta/issues/new).
+## Your first change
 
-- **Bug reports** — Include your Sculta version, the smallest script or command that reproduces the problem, what you expected, and what happened. Include the exact error message if there is one.
-- **Feature requests and design proposals** — Describe what you want to do, where the current workflow falls short, and an example of the result you want. For design discussions, link to any relevant [roadmap item](ROADMAP.md) or [blueprint](contribute/README.md).
-
-*(If you're an AI agent, see [`AGENTS.md`](AGENTS.md) and [`skills/alchemesh/SKILL.md`](skills/alchemesh/SKILL.md).)*
-
-## Build & Test
+You need Git and [Rust](https://rustup.rs), current stable.
+Node.js 18 or newer is needed only for the npm package.
 
 ```bash
-cargo test                # core unit, integration & fuzz-invariant tests
-cargo build --release     # native CLI + MCP binaries
-npm run build:wasm && npm test   # WASM bundle + npm smoke tests
+git clone https://github.com/tupizz/alchemesh.git
+cd alchemesh
+cargo test -p alchemesh-core --test feature_extraction   # your first passing tests
+cargo run -p alchemesh-cli -- eval --render part.png - <<'SCRIPT'
+part = box(4, 2, 0.4) | cut(cyl(0.5, 1))
+SCRIPT
 ```
 
-Optional crates (excluded from `default-members`): `cargo build --release -p alchemesh-server`.
+Open `part.png` to see the part in four views.
+
+Then read two short guides:
+
+- [Engineering principles](docs/explanation/engineering-principles.md): how we decide what goes in, and where.
+- [How to write tests](docs/how-to/write-tests.md): what a test here has to prove.
+
+The [architecture](docs/explanation/architecture.md) page describes the crates, and the [roadmap](ROADMAP.md) lists what comes next.
+If you are using an AI agent to write code, point it at [`AGENTS.md`](AGENTS.md).
+
+## Issues
+
+Search first, and add your example to an existing issue if there is one.
+
+- **Bug:** the version, the smallest script or command that shows it, what you expected, and the exact output.
+- **Feature:** what you want to make, where it falls short today, and an example of the result.
+
+Open an issue before you write a large feature, a new operation or a new crate, so that we agree on the shape first.
+A contained fix can go straight to a pull request.
+Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
+
+## Pull requests
+
+1. Branch from `main`. Keep one subject per pull request, and leave the program working.
+2. Write the failing test first, then the change.
+3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
+4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the four default crates.
+5. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
+
+## Budgets
+
+CI enforces these through `scripts/check_budgets.py`, which is where the numbers live.
+
+| Budget | Ceiling |
+| --- | --- |
+| Native `alchemesh` binary, release build | 4.5 MB |
+| WebAssembly module after `wasm-opt` | 3.2 MB |
+| MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
+
+Two more promises have no number:
+
+- **Closed solids by default.** Strict mode rejects open, inverted, non-manifold, `NaN` or zero-volume results and restores the previous scene.
+- **Large domains stay optional.** 3D printing, sheet metal or a game engine pipeline goes in its own crate, outside `default-members`. Details of niche operations go in `inspect({ topic })`, not in the tool descriptions.
 
 ## Release checklist
 
@@ -31,21 +74,6 @@ Review changes on Mondays while development is active. Skip the release if there
 4. Verify the public npm package using `npx -y alchemesh@latest --version`, run the documented examples against the registry tarball using `ALCHEMESH_TARBALL=/path/to/package.tgz node tests/npm_docs_examples.mjs` from the tag, and check the native downloads and SHA-256 files.
 5. Immediately advance both manifests and lockfiles to the next `-dev` version. Rebuild the WASM file and commit it with the version changes. Keep the published examples on the stable version.
 
-## Repo Layout
-
-- `crates/alchemesh-core` — mesh kernel, booleans, ops, UVs, spatial queries, preview renderer, import/export
-- `crates/alchemesh-lang` — `Alchemesh-Pipe` DSL, parser, evaluator, GBNF grammar
-- `crates/alchemesh-cli` / `alchemesh-mcp` / `alchemesh-wasm` — CLI, stdio MCP server, and `alchemesh` WASM package
-- `crates/alchemesh-server` — opt-in headless HTTP worker
-- `contribute/` — blueprints and notes for upcoming features and addons
-
-## Four Rules to Keep in Mind
-
-1. **Keep core small:** Core `alchemesh` stays pure Rust with minimal deps and is guarded by `scripts/check_budgets.py` in CI (re-baselined ceilings: `<= 4.5 MB` native release binary, `<= 3.2 MB` `wasm/alchemesh.wasm` after `wasm-opt`, measured ~2.76 MB WASM on `0.4.8-dev`).
-2. **Keep MCP compact:** Core `alchemesh-mcp` stays at exactly **4 tools** (`eval`, `inspect`, `tx`, `export`) under `4,200 B` compact JSON (baseline `3,767 B` / `1,241 o200k` tokens, guarded in CI by `scripts/check_budgets.py`); move niche operator docs to on-demand `inspect({ topic })` queries.
-3. **Strict watertightness by default:** `--strict` must reject non-manifold, open-boundary, inverted-winding, `NaN`, or zero-volume results and roll back cleanly.
-4. **Domain pipelines live in opt-in crates:** Big domain workflows (3D printing, UE5, etc.) go in their own workspace crate excluded from `default-members` (`0` bytes / `0` tokens added to core). Rigging, animation, map baking, and full PBR/EEVEE-class rendering are separate companion apps, not part of core Sculta.
-
 ## License
 
-Sculta is licensed under [`GPL-3.0-or-later`](LICENSE).
+Alchemesh is licensed under [`GPL-3.0-or-later`](LICENSE), and contributions are accepted under the same terms.

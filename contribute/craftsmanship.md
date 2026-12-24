@@ -9,7 +9,7 @@
 
 ## Architectural Principle
 
-Do **not** bundle a local neural critique model into core `alchemesh` — that would destroy the ~1.7–1.8 MB native / ~0.8 MB WASM / zero-GPU footprint while still having weaker 3D spatial judgment than the host frontier model.
+Do **not** bundle a local neural critique model into core `alchemesh` — that would destroy the small-binary, zero-GPU footprint while still having weaker 3D spatial judgment than the host frontier model.
 
 Instead, split quality feedback into:
 - **Layer A (Deterministic, inside `alchemesh-core`, 0 KB weights, `< 5 ms`):** Fast geometric linting, spatial assertions, and cutaway/wireframe diagnostic views.

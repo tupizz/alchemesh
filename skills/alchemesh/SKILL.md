@@ -1,11 +1,11 @@
 ---
 name: alchemesh
-description: Create, modify, inspect, convert, render, and export watertight 3D polyhedral models in milliseconds using Alchemesh (a ~1.7 MB native / ~0.8 MB WASM pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, gears, enclosures, brackets, threads, lofts, pipes, booleans, 20-format 3D/2D conversion, .glb/analytic B-Rep .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
+description: Create, modify, inspect, convert, render, and export watertight 3D polyhedral models in milliseconds using Alchemesh (a pure-Rust headless 3D modeling engine). Use whenever a task involves 3D mesh/CAD generation, mechanical parts, gears, enclosures, brackets, threads, lofts, pipes, booleans, 20-format 3D/2D conversion, .glb/analytic B-Rep .step/.3mf/.stl/.obj/.blend export, 4-view .png studio previews, or dimensioned .svg engineering blueprints.
 ---
 
 # Alchemesh — Headless 3D Modeling Skill
 
-Pure-Rust headless 3D modeling engine (~1.7 MB native / ~0.8 MB WASM). Evaluates `Alchemesh-Pipe` into strict, watertight solid geometry in milliseconds with zero GPU. For multi-engine pipelines (rendering, rigging, retopo), route through the goal planner (`achieve`); for standalone CAD, call Alchemesh directly.
+Pure-Rust headless 3D modeling engine. Evaluates `Alchemesh-Pipe` into strict, watertight solid geometry in milliseconds with zero GPU. For multi-engine pipelines (rendering, rigging, retopo), route through the goal planner (`achieve`); for standalone CAD, call Alchemesh directly.
 
 ## 1. Interface & On-Demand Reference
 

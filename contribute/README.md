@@ -1,6 +1,6 @@
 # Blueprints & Notes
 
-These blueprints describe upcoming features and opt-in addons. We welcome feedback and design proposals through [GitHub Issues](https://github.com/wrong-nebula/sculta/issues) only. Pull requests are disabled.
+These blueprints describe upcoming features and opt-in addons. Feedback and design proposals are welcome as [issues](https://github.com/tupizz/alchemesh/issues), and implementations as pull requests.
 
 Link to the blueprint and include a concrete example of your use case. See the [contributor guide](../CONTRIBUTING.md) for more detail.
 
