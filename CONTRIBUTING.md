@@ -8,8 +8,8 @@ Report Alchemesh problems here, not there.
 
 ## Your first change
 
-You need Git and [Rust](https://rustup.rs), current stable.
-Node.js 18 or newer is needed only for the npm package.
+You need Git, [Rust](https://rustup.rs), current stable, and a C linker, which Rust uses.
+A clean Linux may not have the linker: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
 
 ```bash
 git clone https://github.com/tupizz/alchemesh.git
@@ -47,6 +47,8 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 2. Write the failing test first, then the change.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
 4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the five default crates.
+   Two jobs need more than Rust and Node.js 18: the WebAssembly one uses `rustup target add wasm32-unknown-unknown` and [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
+   `npm run build:wasm` rewrites `wasm/alchemesh.wasm`. Commit it only if you changed a crate that it contains.
 5. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
 
 ## Budgets

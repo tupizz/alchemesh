@@ -19,7 +19,7 @@ You can also configure bind address and worker count through environment variabl
 ALCHEMESH_BIND=0.0.0.0:8080 ALCHEMESH_WORKERS=4 ./target/static-release/alchemesh-server
 ```
 
-Verify the server is live:
+The server keeps the terminal. From another one, verify that it is live:
 
 ```bash
 curl -s http://127.0.0.1:8080/health
@@ -28,16 +28,16 @@ curl -s http://127.0.0.1:8080/health
 Expected response:
 
 ```json
-{"status":"ok","version":"0.4.7","workers":4}
+{"status":"ok","version":"0.4.8-dev","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
 
-The repository [`Dockerfile`](../../Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (`< 5 MB` final image) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
+The repository [`Dockerfile`](../../Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (about 9 MB on arm64 and 12 MB on x86_64) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
 
 ```bash
-docker build -t alchemesh-server:0.4.7 .
-docker run --rm -p 8080:8080 -e ALCHEMESH_WORKERS=4 alchemesh-server:0.4.7
+docker build -t alchemesh-server .
+docker run --rm -p 8080:8080 -e ALCHEMESH_WORKERS=4 alchemesh-server
 ```
 
 Because the container requires zero GPU and ~15 MB RAM, it deploys directly to **AWS ECS/Fargate/App Runner**, **Cloudflare Containers**, **Google Cloud Run**, **Azure Container Apps**, **Fly.io**, **Railway**, and **Render**.
@@ -85,7 +85,8 @@ Set `"format": "json"` (the default) when you want the same JSON as `alchemesh e
 
 ## Pass external meshes safely without host disk access
 
-Because `alchemesh-server` sets `allow_fs_import = false`, `load("...")` only reads keys supplied in the request's `assets` base64 map:
+Because `alchemesh-server` sets `allow_fs_import = false`, `load("...")` only reads keys supplied in the request's `assets` base64 map.
+Here `input.glb` is any GLB of yours, or the `bracket.glb` from the previous request:
 
 ```bash
 MESH_B64=$(base64 < input.glb | tr -d '\n')
@@ -117,7 +118,7 @@ curl -sS http://127.0.0.1:8080/v1/process \
 
 ## Handle concurrency and backpressure in production
 
-- Worker count defaults to `available_parallelism().clamp(1, 8)` and can be tuned up to `64` via `--workers` or `ALCHEMESH_WORKERS`.
+- Worker count defaults to `available_parallelism().clamp(1, 8)` and can be tuned up to `64` via `--workers` or `ALCHEMESH_WORKERS`. A value that is not a whole number stops the server with exit code 2, and so does an unknown option.
 - The request queue is bounded to `workers * 8` pending jobs. When saturated, `alchemesh-server` immediately returns `503 Service Unavailable` with JSON error `"worker queue saturated"` so an upstream load balancer can shed load or retry.
 - Do not send `Transfer-Encoding: chunked` requests; `alchemesh-server` requires `Content-Length` and returns `501 Not Implemented` for chunked bodies.
 - Place `alchemesh-server` behind a TLS-terminating reverse proxy (such as Caddy, nginx, or Envoy) when exposing it beyond loopback.

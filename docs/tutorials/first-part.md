@@ -5,6 +5,7 @@ In this tutorial you will create a strictly watertight mounting bracket from scr
 ## Prerequisites
 
 - Git and [Rust](https://rustup.rs), current stable.
+- A C linker, which Rust uses. A clean Linux may not have one: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
 - No GPU or Blender installation is required.
 
 Alchemesh has no packaged release yet, so build it from source and put it on your `PATH` for this terminal:
@@ -93,7 +94,7 @@ OK [189.23ms] parts=1
 - bracket: V=336 F=520 WT=ok NM=0 B=0 g=5 vol=2.677 bbox=[-2.00,-1.00,-0.20]..[2.00,1.00,0.20] size=[4.00,2.00,0.40]
   tags: bevel(520) bottom(176) hole(160) side(8) top(176)
 diff: +bracket (vol=2.677)
-query: section(part, z=0.000): loops=6 area=6.6914 perim=19.8738 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
+query: section(bracket, z=0.000): loops=6 area=6.6914 perim=19.8738 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
 ```
 
 Confirm what just happened:

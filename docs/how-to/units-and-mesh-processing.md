@@ -13,7 +13,7 @@ enclosure = box(100, 60, 25, z0=0)
   | shell(2.4, open_top=true)
 ```
 
-You can also set the starting unit from outside the script via `--unit` on both CLIs (`alchemesh` and `alchemesh`), `{ unit: "mm" }` in the JS/TS API, or `"unit": "mm"` in `alchemesh-server` (`POST /v1/eval`):
+You can also set the starting unit from outside the script via `--unit` on both CLIs (native and npm), `{ unit: "mm" }` in the JS/TS API, or `"unit": "mm"` in `alchemesh-server` (`POST /v1/eval`):
 
 ```bash
 alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh                                  # native build
@@ -54,7 +54,7 @@ A 40 mm part loads as `40` after `units("mm")` and as `0.04` in a script in metr
 
 `.obj`, `.stl`, `.ply`, `.off`, `.x3d`, `.wrl`, `.vox`, `.dxf` and `.svg` are read in the unit of your script.
 
-`alchemesh-fem check` follows the same rule and works in millimetres, so a file without a unit is read in millimetres.
+`alchemesh-fem check` follows the same rule and works in millimetres, so a file without a unit is read in millimetres. It exits with code 3 when the part does not pass.
 Its report gives the size of the part in `size_mm`.
 
 Versions up to 0.4.7 ignored the unit of `.usda`, `.usdz`, `.dae`, `.amf` and `.fbx`.
@@ -159,4 +159,4 @@ If you run `alchemesh-server`, use `POST /v1/process` to perform Y-up to Z-up co
 ## Related references
 
 - [Reference: Language, units, and formats](../reference/language-and-formats.md)
-- [Reference: CLI (alchemesh and alchemesh)](../reference/cli.md)
+- [Reference: CLI](../reference/cli.md)

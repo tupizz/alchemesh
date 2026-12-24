@@ -20,7 +20,7 @@ You are a coding agent with a shell, and the person is in this chat. Alchemesh i
 Ask these four questions together (some chat UIs cap multi-question prompts at four):
 
 1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (~4 ms studio renders, supports local filesystem `load()` and `alchemesh inspect`)?
-2. **Integration:** MCP server (`alchemesh-mcp` / `alchemesh-mcp`), shell CLI (`alchemesh` / `alchemesh`), or both?
+2. **Integration:** MCP server (`alchemesh-mcp`), shell CLI (`alchemesh`), or both?
 3. **Client configuration** (if using MCP or Agent Skills): Which client should be configured — Claude Code, Cursor, Codex, Antigravity, or print the config snippet only without editing files?
 4. **Default model unit:** `mm` (recommended for 3D printing and mechanical CAD) or `m` (default for glTF / web / game engines)?
 
@@ -39,7 +39,7 @@ command -v cargo && cargo --version || true
 **Check:**
 - If `alchemesh` is already installed, report its version and path and ask whether to keep it or rebuild.
 - For **WebAssembly**, confirm `git` is installed and Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
-- For **native Rust**, confirm `cargo` and `git` are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
+- For **native Rust**, confirm `cargo`, `git` and a C linker (`cc`) are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
 
 ---
 

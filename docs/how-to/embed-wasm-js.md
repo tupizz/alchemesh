@@ -150,4 +150,4 @@ const deformDocs = await getSpecTopic("deform");
 ## Related references
 
 - [Reference: MCP, JS/TS, and HTTP APIs](../reference/apis.md)
-- [Reference: CLI (alchemesh and alchemesh)](../reference/cli.md)
+- [Reference: CLI](../reference/cli.md)

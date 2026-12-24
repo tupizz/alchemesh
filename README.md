@@ -80,7 +80,7 @@ What it does not do:
 - **Declarative `assert` Spatial & Kinematic Contracts, Feature Queries & Deterministic Lint:** Relational placement (`| on(base)`, `| align(axis, min|center|max, val)`), inline **`assert <expr> [, "msg"]`** contracts (`== != < <= > >=`, auto-rolling back with exact delta diagnostics and CLI exit code `3`), BVH-accelerated 3D `clearance(a, b)`, stateless articulation sweeps (**`swing_clear`**, **`slide_clear`**), **`grounded(part, z=0)`**, **`connected([part])`**, 2D `section(part, z)` / `section_loops` / `section_area`, `volume` / `size_x/y/z`, deterministic `features(part)` geometric fact extraction (planes, bores/bosses, symmetry, `min`/`p01`/`med` wall thickness — cached lazily per part and available via `alchemesh inspect <mesh>` or MCP `inspect(part=...)`), Euler genus (`g`) diagnostics, and `alchemesh lint` / `--critique` / MCP `inspect({ lint: true })` (zero-ML-weight craftsmanship checks + pairwise assembly contact graph: `INTERSECTING`, `CONTACT`, `NEAR_GAP`, `DISJOINT`; emits 0 extra tokens on clean builds).
 - **Zero-GPU Rendering & Blueprints:** Built-in 4-view (`quad`) or single-view (`front|back|right|left|top|iso`) studio PNG renderer with branchless SSAO-lite + depth silhouettes + L1-streaming pure-Rust Deflate compression (`~20–75 KB` PNG in ~2.8 ms), **diagnostic render modes** (`--mode shaded|section|wire|scale` — mid-plane hatched cutaway, matte clay wireframe overlay, and orthographic ruler ticks + scale bar), plus dimensioned 1200×900 vector SVG technical blueprints (`alchemesh draw`).
 - **Universal 3D & 2D↔3D Format Converter, Import & Export:** Pure-Rust, zero-new-dependency import and conversion across **21 formats**: `.glb`, `.gltf` (embedded data URIs & external `.bin`), `.obj` (multi-part `o`/`g`), `.stl` (binary & ASCII), `.3mf` (OPC ZIP with Store & DEFLATE, `model/@unit`, components, transforms & materials), `.ply` (ASCII, binary LE/BE & colors), `.off` (`OFF`/`COFF`/`NOFF`/`4OFF`), `.usda` (OpenUSD ASCII with Xform hierarchy & `metersPerUnit`), `.usdz` (Apple AR / Quick Look 64-byte-aligned uncompressed ZIP), `.dae` (Collada 1.4/1.5), `.amf` (plain XML & ZIP), `.x3d`, `.wrl` (VRML 2.0/97), `.fbx` (pure-Rust Binary v7100–v7700+ & ASCII importer; optional Blender bridge for `.fbx` export & `.blend` import), `.vox` (MagicaVoxel v150 import & voxelizer export via `--voxel-res`), `.dxf` & `.svg` (2D profile → watertight 3D extrusion with hole nesting via `--extrude`, 3D → 2D cross-section cut paths via `--section`, plus 3D `.dxf` `3DFACE` and orthographic `.svg` blueprints), `.alchemesh` scripts as converter inputs, `.step`/`.stp` (analytic B-Rep AP214 export in core + STEP import/convert via `alchemesh-cad convert`), `.png` studio previews, and `.blend` via local Blender bridge (see the [format matrix](docs/reference/language-and-formats.md#export-and-import-formats)). Includes automatic unit scaling (`--from-unit`/`--to-unit`), Y-up ↔ Z-up axis conversion (`--from-up`/`--to-up`), `--ascii` STL/PLY output, pivot/smoothing defaults, multi-part preservation (`--merge` to combine), and topology-preserving QEM decimation (`| decimate(0.5)`). Declare your model unit with `units("mm")` (or `alchemesh eval --unit mm`; default metres) and unit-bearing formats carry it automatically (see [what survives a `.glb` round trip](docs/reference/language-and-formats.md#what-survives-a-glb-import--export-round-trip)).
-- **Optional Headless Server (`alchemesh-server`):** Separate opt-in HTTP/1.1 worker crate (`cargo build --release -p alchemesh-server`, compact static binary, `< 5 MB` scratch `Dockerfile`) with zero impact on the core `alchemesh` CLI, `alchemesh-mcp`, or `alchemesh` npm/WASM bundle.
+- **Optional Headless Server (`alchemesh-server`):** Separate opt-in HTTP/1.1 worker crate (`cargo build --release -p alchemesh-server`, compact static binary, scratch `Dockerfile`) with zero impact on the core `alchemesh` CLI, `alchemesh-mcp`, or `alchemesh` npm/WASM bundle.
 
 ---
 
@@ -100,7 +100,7 @@ EOF
 
 ### Option 2 — Build from this repository
 
-Requires Rust 1.82+ (for `mise` users, run `mise trust && mise install` first):
+Requires Rust 1.82+ and a C linker, which on Debian and Ubuntu comes with `sudo apt-get install build-essential` (for `mise` users, run `mise trust && mise install` first):
 
 ```bash
 git clone https://github.com/tupizz/alchemesh.git
@@ -277,7 +277,7 @@ Because `wasm/sculta.wasm` is a **~2.8 MB zero-import WebAssembly module** (zero
 | Environment | Providers / Runtimes | How to Run |
 |---|---|---|
 | **Edge & Browsers** | Cloudflare Workers, Vercel Edge, Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute, Chrome/Safari/Firefox | Zero-boilerplate on Cloudflare Workers (`workerd` auto-imports `sculta.wasm`); `sculta-3d/edge` + `sculta-3d/sculta.wasm` (or `fetch()`) everywhere else |
-| **Serverless & Containers** | AWS Lambda (`x86_64` & Graviton `aarch64`), ECS/Fargate, App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure, Railway, Render | `npm install sculta-3d` on Node runtimes, static `musl` binary, or the `< 5 MB` `FROM scratch` [`Dockerfile`](Dockerfile) (`sculta-server`) |
+| **Serverless & Containers** | AWS Lambda (`x86_64` & Graviton `aarch64`), ECS/Fargate, App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure, Railway, Render | `npm install sculta-3d` on Node runtimes, static `musl` binary, or the `FROM scratch` [`Dockerfile`](Dockerfile) (`sculta-server`) |
 | **Agent VMs & Notebooks** | `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces, Gitpod | `npx -y sculta-3d`, `cargo build --release`, or static Linux binary |
 | **No-Network Sandboxes** | ChatGPT VM (Code Interpreter / Custom GPTs), air-gapped AWS Lambda & containers | Upload `sculta-sandbox-linux-x86_64.zip` from GitHub Releases (static `sculta` + zero-dep [`sandbox/alchemesh.py`](sandbox/alchemesh.py) + `SKILL.md`) |
 
@@ -339,7 +339,7 @@ Start from the [**Documentation Hub (`docs/README.md`)**](docs/README.md) or jum
 | Deploy `alchemesh-server`, Docker, AWS Lambda, or offline sandboxes | [How to deploy the engine (HTTP, Docker, Cloud & Sandboxes)](docs/how-to/deploy-http-server.md) |
 | Author in `mm`/`in` or heal & decimate existing meshes | [How to work with units and process existing meshes](docs/how-to/units-and-mesh-processing.md) |
 | Move one object in a `.glb` you already have, with a review before saving | [How to change one object in a GLB you already have](docs/how-to/edit-existing-glb.md) |
-| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (`alchemesh` and `alchemesh`)](docs/reference/cli.md) |
+| CLI flags, exit codes, and native vs WASM parity | [Reference: CLI](docs/reference/cli.md) |
 | `Alchemesh-Pipe`, `Alchemesh-DSL`, units, and format matrix | [Reference: Language, units, and formats](docs/reference/language-and-formats.md) |
 | MCP schemas, JS/TS/Edge API, and HTTP endpoints & limits | [Reference: MCP, JS/TS/Edge, and HTTP APIs](docs/reference/apis.md) |
 | Design rationale, 6-crate workspace, and transactional kernel | [Why Alchemesh exists](docs/explanation/why-alchemesh.md) · [Architecture](docs/explanation/architecture.md) |
@@ -427,7 +427,7 @@ Everything here was changed on 2026-12-23, on top of Sculta `88c2e18c`:
 
 The two engine changes and the new profile gave byte-identical GLB and PNG files in every comparison with `88c2e18c`.
 
-Known problem in this release: the static Linux x86_64 `alchemesh` is about 5.6 MB, above the 4.5 MB budget that CI enforces.
+Known problem in this release: on Linux x86_64 `alchemesh` is about 5.5 MB, above the 4.5 MB budget that CI enforces there. The static one is 5.6 MB.
 
 ---
 

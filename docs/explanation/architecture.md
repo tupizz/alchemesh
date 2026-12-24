@@ -12,7 +12,7 @@ flowchart LR
   subgraph OptIn["Opt-In Workspace Crates (excluded from default-members)"]
     W["alchemesh-wasm (wasm32 + wasm-opt)"]
     SRV["alchemesh-server (HTTP/1.1)"]
-    IMG["FROM scratch (< 5 MB musl)"]
+    IMG["FROM scratch (static musl)"]
     SRV --> IMG
   end
   subgraph Core["default-members (Core)"]

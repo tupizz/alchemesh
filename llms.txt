@@ -13,7 +13,7 @@
 - [crates/alchemesh-core](crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
 - [crates/alchemesh-lang](crates/alchemesh-lang): `Alchemesh-Pipe` declarative modeling language evaluator
 - [crates/alchemesh-cli](crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
-- [crates/alchemesh-mcp](crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, 721 o200k tokens)
+- [crates/alchemesh-mcp](crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, under 4,200 bytes)
 - [crates/alchemesh-server](crates/alchemesh-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
 - [crates/alchemesh-wasm](crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the JavaScript package; not published on npm, install it from a clone)
 - [lib/edge.mjs](lib/edge.mjs): Pure Web-standard WASM API with zero `node:*` imports and automatic trap-recovery eviction (browsers, Vercel/Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute)
@@ -82,11 +82,11 @@ cargo build --release
 ## Supported Runtimes & Deployment Targets
 
 - **Edge & Browsers (zero `node:*` imports):** Cloudflare Workers (zero boilerplate — `workerd` condition auto-imports `alchemesh.wasm` via `lib/workerd.mjs`), Vercel Edge / Netlify Edge / Fastly (`import wasm from "alchemesh/alchemesh.wasm"; await exportMesh(code, "glb", { wasm })`), Deno Deploy, Supabase Edge Functions, and browsers/Web Workers (`loadAlchemesh(fetch("/alchemesh.wasm"))`).
-- **Cloud & Serverless:** AWS Lambda (`x86_64` & `aarch64` via `alchemesh` Node runtime, static `musl` binary, or Lambda Layer with `sandbox/alchemesh.py`), AWS ECS/Fargate/App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure Container Apps, Railway, Render (via `< 5 MB` `FROM scratch` `Dockerfile`).
+- **Cloud & Serverless:** AWS Lambda (`x86_64` & `aarch64` via `alchemesh` Node runtime, static `musl` binary, or Lambda Layer with `sandbox/alchemesh.py`), AWS ECS/Fargate/App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure Container Apps, Railway, Render (via `FROM scratch` `Dockerfile`).
 - **Agent VMs & Notebooks:** `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces (`node bin/alchemesh.mjs` in a clone, or the native binary).
 - **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` from GitHub Releases (static `x86_64-unknown-linux-musl` `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`).
 
-## MCP Tools (`alchemesh-mcp`, 721 o200k tokens total)
+## MCP Tools (`alchemesh-mcp`, under 4,200 bytes in total)
 
 1. `eval({ code, strict? })` — Run transactional Alchemesh-Pipe code (auto-rollback on error; scalar variables persist across calls); returns compact ~100-token diff (`V`, `F`, `WT`, `NM`, `B`, `g` genus, `vol`, `bbox`, `size`, tags, query results).
 2. `inspect({ part?, topic? })` — Return current scene summary without mutating state, compiled CAD facts for `part` (planes, bores/bosses, symmetry, wall thickness), or an on-demand domain spec (`deform|curves|uv|remesh|scene`).

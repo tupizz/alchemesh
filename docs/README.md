@@ -1,6 +1,6 @@
 # Alchemesh Documentation
 
-Alchemesh (`v0.4.7`) is a headless, pure-Rust 3D polyhedral modeling engine built for AI agents, edge runtimes, CI pipelines, and developers. It runs through a native CLI (`alchemesh`), a zero-dependency universal WASM package (`alchemesh`, [installed from a clone](how-to/embed-wasm-js.md#install-the-package), for Node.js, Cloudflare Workers, Edge, and browsers), an MCP stdio server (`alchemesh-mcp` / `alchemesh-mcp`), an opt-in HTTP microservice (`alchemesh-server`), and an offline Python sandbox kit (`sandbox/alchemesh.py`).
+Alchemesh (`v0.4.7`) is a headless, pure-Rust 3D polyhedral modeling engine built for AI agents, edge runtimes, CI pipelines, and developers. It runs through a native CLI (`alchemesh`), a zero-dependency universal WASM package (`alchemesh`, [installed from a clone](how-to/embed-wasm-js.md#install-the-package), for Node.js, Cloudflare Workers, Edge, and browsers), an MCP stdio server (`alchemesh-mcp`), an opt-in HTTP microservice (`alchemesh-server`), and an offline Python sandbox kit (`sandbox/alchemesh.py`).
 
 ```mermaid
 flowchart LR
@@ -45,7 +45,7 @@ flowchart LR
 | Deploy to AWS, Cloudflare, Docker, `boat.dev`, or air-gapped VMs | [How to deploy Alchemesh (HTTP, Docker, Cloud, and Sandboxes)](how-to/deploy-http-server.md) |
 | Model in millimeters/inches or clean up existing meshes | [How to work with units and process existing meshes](how-to/units-and-mesh-processing.md) |
 | Move one object in a GLB you already have, with a review before saving | [How to change one object in a GLB you already have](how-to/edit-existing-glb.md) |
-| Look up CLI flags, exit codes, and native vs WASM parity | [Reference: CLI (alchemesh and alchemesh)](reference/cli.md) |
+| Look up CLI flags, exit codes, and native vs WASM parity | [Reference: CLI](reference/cli.md) |
 | Look up `Alchemesh-Pipe`, `Alchemesh-DSL`, spec topics, and formats | [Reference: Language, units, and formats](reference/language-and-formats.md) |
 | Look up one operation, with every name and keyword it accepts | [Reference: Operations](reference/operations.md) |
 | Look up MCP tool schemas, JS/TS/Edge API, and HTTP endpoints | [Reference: MCP, JS/TS, and HTTP APIs](reference/apis.md) |
