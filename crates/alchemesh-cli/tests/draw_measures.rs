@@ -253,6 +253,18 @@ fn a_fit_goes_to_the_hole_of_its_diameter_only() {
 }
 
 #[test]
+fn a_hole_at_an_angle_to_every_view_has_a_callout() {
+    let script = "units(\"mm\")
+a = box(60, 60, 10) | cut(cyl(3, 40, at=(-15, 0, 0)))
+  | cut(cyl(2, 40, rot=(30, 0, 0), at=(15, 12, 0))) | cut(cyl(2, 40, rot=(30, 0, 0), at=(15, -12, 0)))
+";
+
+    let svg = draw_svg(script, &["--fit", "4=H7"]).expect("a drawing");
+
+    assert_eq!(hole_callouts(&svg), ["Ø6", "2 × Ø4 H7 oblique"]);
+}
+
+#[test]
 fn a_fit_without_a_hole_is_refused_with_the_diameters_that_exist() {
     let plate = "units(\"mm\")
 a = box(90, 60, 10) | cut(cyl(1, 20), at=[(-30, 0, 0), (-20, 5, 0)]) | cut(cyl(2.5, 20))
@@ -296,7 +308,10 @@ fn text_box(tag: &str, text: &str) -> Option<[f64; 4]> {
     let (x, y) = (attribute(tag, "x")?, attribute(tag, "y")?);
     let size = attribute(tag, "font-size").unwrap_or(12.0);
     let width = 0.6 * size * text.chars().count() as f64;
-    let before = if tag.contains("text-anchor=\"middle\"") { 0.5 * width } else { 0.0 };
+    let before = [("middle", 0.5), ("end", 1.0)]
+        .iter()
+        .find(|(anchor, _)| tag.contains(&format!("text-anchor=\"{anchor}\"")))
+        .map_or(0.0, |(_, share)| share * width);
     // `rotate(-90 x y)` reads from the bottom to the top.
     Some(if tag.contains("rotate(-90 ") {
         [x - size, y + before - width, x, y + before]

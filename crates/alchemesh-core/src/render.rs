@@ -2939,11 +2939,20 @@ struct BlueprintViewFrame<'a> {
     /// Largest side of the part.
     whole: f64,
     unit: crate::units::Unit,
+    /// The view looks along the axis of its holes. The isometric one shows the holes at an angle.
+    straight: bool,
 }
 
+/// `cam` looks along the axis of the hole, or within 5 degrees of it.
+fn looks_along(cam: &OrthoCam, bore: &crate::features::CylindricalFeature) -> bool {
+    Vec3::from_array(bore.axis).dot(cam.fwd).abs() >= 0.996
+}
+
+/// Callouts for `bores`, the holes that this view shows. `diameters` has every hole of the part.
 fn emit_view_feature_callouts(
     svg: &mut String,
-    bores: &[crate::features::CylindricalFeature],
+    bores: &[&crate::features::CylindricalFeature],
+    diameters: &[f64],
     frame: &BlueprintViewFrame<'_>,
     fits: &[FitCalloutSpec],
     fits_shown: &mut Vec<usize>,
@@ -2960,6 +2969,7 @@ fn emit_view_feature_callouts(
         scale,
         whole,
         unit,
+        straight,
     } = *frame;
     struct ProjBore {
         u: f64,
@@ -2967,11 +2977,18 @@ fn emit_view_feature_callouts(
         radius: f64,
         diameter: f64,
     }
+    if bores.is_empty() {
+        return;
+    }
     let mut aligned: Vec<ProjBore> = bores
         .iter()
-        .filter(|b| Vec3::from_array(b.axis).dot(cam.fwd).abs() >= 0.996)
         .map(|b| {
-            let c = Vec3::from_array(b.center);
+            let mut c = Vec3::from_array(b.center);
+            if !straight {
+                // The opening that faces the view.
+                let axis = Vec3::from_array(b.axis);
+                c += axis * (-0.5 * b.height * axis.dot(cam.fwd).signum());
+            }
             ProjBore {
                 u: c.dot(cam.right),
                 v: c.dot(cam.up),
@@ -2980,9 +2997,6 @@ fn emit_view_feature_callouts(
             }
         })
         .collect();
-    if aligned.is_empty() {
-        return;
-    }
     // Sort deterministically: largest diameter first, then (u, v).
     aligned.sort_shared_by(|a, b| {
         b.diameter
@@ -2992,7 +3006,6 @@ fn emit_view_feature_callouts(
     });
 
     // One callout holds the bores of one diameter.
-    let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
     let mut dia_groups: Vec<Vec<usize>> = Vec::new();
     for (i, b) in aligned.iter().enumerate() {
         if let Some(g) = dia_groups
@@ -3019,12 +3032,12 @@ fn emit_view_feature_callouts(
     for g in &dia_groups {
         let pts: Vec<(f64, f64)> = g.iter().map(|&idx| (aligned[idx].u, aligned[idx].v)).collect();
         let mean_d = g.iter().map(|&idx| aligned[idx].diameter).sum::<f64>() / (g.len() as f64);
-        group_bolt_circles.push(detect_bolt_circle(&pts, mean_d));
+        group_bolt_circles.push(if straight { detect_bolt_circle(&pts, mean_d) } else { None });
     }
     let primary_standalone_group = dia_groups
         .iter()
         .enumerate()
-        .filter(|(gi, _)| group_bolt_circles[*gi].is_none())
+        .filter(|(gi, _)| straight && group_bolt_circles[*gi].is_none())
         .max_by(|(_, a), (_, b)| aligned[a[0]].diameter.total_cmp(&aligned[b[0]].diameter))
         .map(|(gi, _)| gi);
 
@@ -3036,13 +3049,13 @@ fn emit_view_feature_callouts(
         let mean_d = g.iter().map(|&idx| aligned[idx].diameter).sum::<f64>() / (g.len() as f64);
         let d_str = format_callout_number(mean_d, unit);
         let is_primary = primary_standalone_group == Some(gi);
-        let fit = match_fit(mean_d, is_primary, fits, &diameters, whole);
+        let fit = match_fit(mean_d, is_primary, fits, diameters, whole);
         fits_shown.extend(fit);
         let fit_suffix = fit
             .map(|at| format!(" {}", escape_svg_text(&fits[at].designation)))
             .unwrap_or_default();
 
-        for &idx in g {
+        for &idx in g.iter().filter(|_| straight) {
             let b = &aligned[idx];
             let (bx, by) = to_px(b.u, b.v);
             bore_crosshairs.push((bx, by, (b.radius * scale).clamp(4.0, 14.0)));
@@ -3076,14 +3089,12 @@ fn emit_view_feature_callouts(
             let rep = &aligned[g[0]];
             let (bx, by) = to_px(rep.u, rep.v);
             // Aim leader arrow at the 45-deg upper-right rim of the bore circle.
-            let r_px = rep.radius * scale;
+            let r_px = if straight { rep.radius * scale } else { 0.0 };
             let rim_x = bx + r_px * std::f64::consts::FRAC_1_SQRT_2;
             let rim_y = by - r_px * std::f64::consts::FRAC_1_SQRT_2;
-            let label = if g.len() > 1 {
-                format!("{} × Ø{d_str}{fit_suffix}", g.len())
-            } else {
-                format!("Ø{d_str}{fit_suffix}")
-            };
+            let count = if g.len() > 1 { format!("{} × ", g.len()) } else { String::new() };
+            let angle = if straight { "" } else { " oblique" };
+            let label = format!("{count}Ø{d_str}{fit_suffix}{angle}");
             callouts.push(CalloutItem {
                 target_x: rim_x,
                 target_y: rim_y,
@@ -3185,6 +3196,7 @@ pub fn render_blueprint_svg_string_with_options(
     } else {
         Vec::new()
     };
+    let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
     let mut fits_shown = Vec::new();
 
     // Collect crisp feature edges in deterministic lexicographic order (dihedral > 22 deg or boundary)
@@ -3341,26 +3353,33 @@ pub fn render_blueprint_svg_string_with_options(
                     dx + 5.0, dx + 5.0
                 ));
             }
-            if !bores.is_empty() {
-                let frame = BlueprintViewFrame {
-                    cam,
-                    vx: *vx,
-                    vy: *vy,
-                    vw: *vw,
-                    cx,
-                    cy,
-                    u_mid,
-                    v_mid,
-                    scale,
-                    whole,
-                    unit,
-                };
-                emit_view_feature_callouts(&mut svg, &bores, &frame, &opts.fit_callouts, &mut fits_shown);
-            }
         }
+
+        // A hole that no straight view looks into is on the isometric one.
+        let bores: Vec<&crate::features::CylindricalFeature> = bores
+            .iter()
+            .filter(|bore| match dims {
+                Some(_) => looks_along(cam, bore),
+                None => !views[..3].iter().any(|(_, straight, ..)| looks_along(straight, bore)),
+            })
+            .collect();
+        let frame = BlueprintViewFrame {
+            cam,
+            vx: *vx,
+            vy: *vy,
+            vw: *vw,
+            cx,
+            cy,
+            u_mid,
+            v_mid,
+            scale,
+            whole,
+            unit,
+            straight: dims.is_some(),
+        };
+        emit_view_feature_callouts(&mut svg, &bores, &diameters, &frame, &opts.fit_callouts, &mut fits_shown);
     }
 
-    let diameters: Vec<f64> = bores.iter().map(|b| b.diameter).collect();
     check_fits_shown(&opts.fit_callouts, &fits_shown, &diameters, whole, unit)?;
 
     // ISO Engineering Title Block
