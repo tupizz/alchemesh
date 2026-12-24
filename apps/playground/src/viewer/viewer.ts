@@ -31,18 +31,24 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Geometry, Part } from "../engine/types.ts";
 import { TurntableCamera, type ViewName } from "./camera.ts";
 import { ContactShadow } from "./contact-shadow.ts";
+import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
+import { describe, Grab, type Motion } from "./grab.ts";
 import { Grid } from "./grid.ts";
 import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 
-export type { Shading, ViewName };
+export type { Motion, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
   /** A click on a part, or on nothing. */
   picked: (part: string | null) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
+  /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
+  grabbed: (motion: Motion | null, words: string) => void;
+  /** The gesture ended. `null` means that the person took it back. */
+  dropped: (motion: Motion | null) => void;
 }
 
 const ARRIVAL_MS = 280;
@@ -69,6 +75,8 @@ export class Viewer {
   #grid = new Grid();
   #shadow = new ContactShadow();
   #outline = new Outline();
+  #gizmo = new Gizmo();
+  #overlay = new ThreeScene();
   #materials = new Materials();
   #environment: Texture;
   #sun = new DirectionalLight(0xffffff, 1.3);
@@ -77,6 +85,11 @@ export class Viewer {
   #shown = new Map<string, Shown>();
   #hidden: ReadonlySet<string> = new Set();
   #selected: string | null = null;
+  #movable = false;
+  #tool: Tool = "move";
+  #grab: { hand: Grab; motion: Motion | null; pointer: number | null } | null = null;
+  #pointer = { x: 0, y: 0 };
+  #unit = "";
   #shading: Shading = "material";
   /** The camera follows the scene as it grows, until the person zooms or pans. */
   #follows = true;
@@ -110,6 +123,8 @@ export class Viewer {
     this.#sun.shadow.radius = 5;
     this.#scene.add(this.#sun, this.#sun.target, this.#grid, this.#shadow);
 
+    this.#overlay.add(this.#gizmo);
+    const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
       moved: (reframed) => {
         if (reframed) this.#follows = false;
@@ -120,6 +135,7 @@ export class Viewer {
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
     this.#stop = () => {
+      stopHands();
       stopNavigation();
       observer.disconnect();
     };
@@ -127,7 +143,9 @@ export class Viewer {
   }
 
   /** Shows these parts. `geometries` are the ones that earlier calls did not bring. */
-  show(parts: Part[], geometries: Geometry[]): void {
+  show(parts: Part[], geometries: Geometry[], unit: string): void {
+    if (this.#grab) this.#release(false);
+    this.#unit = unit;
     for (const source of geometries) {
       this.#drop(source.id);
       this.#shapes.set(source.id, { source, mesh: toBuffer(source), edges: null });
@@ -140,6 +158,7 @@ export class Viewer {
       before.delete(part.name);
       if (old && old.part.geometry === part.geometry && samePlaces(old.part, part) && !geometries.some(({ id }) => id === part.geometry)) {
         old.part = part;
+        if (!old.arrived) place(old.group, null);
         this.#shown.set(part.name, old);
         continue;
       }
@@ -153,9 +172,44 @@ export class Viewer {
     if (this.#follows) this.#followScene();
   }
 
-  select(part: string | null): void {
+  /** `movable` puts handles on the part. */
+  select(part: string | null, movable: boolean): void {
+    if (this.#grab && part !== this.#selected) this.#release(false);
     this.#selected = part;
+    this.#movable = movable;
     this.#refresh();
+  }
+
+  use(tool: Tool): void {
+    this.#tool = this.#gizmo.tool = tool;
+    this.#draw();
+  }
+
+  /** Takes the selection in the hand, as G, R and S do in Blender. */
+  grab(tool: Tool): boolean {
+    if (this.#grab || !this.#handled) return false;
+    this.#take(tool, "all", null);
+    return true;
+  }
+
+  /** The keys that mean something while the selection is in the hand. */
+  key(key: string, coarse: boolean): boolean {
+    if (!this.#grab) return false;
+    const { hand } = this.#grab;
+    const axis = ["x", "y", "z"].indexOf(key.toLowerCase());
+    if (axis >= 0) hand.axis = hand.axis === axis ? "all" : (axis as Handle);
+    else if (/^[\d.]$/.test(key)) hand.typed += key;
+    else if (key === "-") hand.typed = hand.typed.startsWith("-") ? hand.typed.slice(1) : `-${hand.typed}`;
+    else if (key === "Backspace") hand.typed = hand.typed.slice(0, -1);
+    else if (key === "Enter") {
+      this.#release(true);
+      return true;
+    } else if (key === "Escape") {
+      this.#release(false);
+      return true;
+    } else return false;
+    this.#carry(coarse);
+    return true;
   }
 
   hide(parts: ReadonlySet<string>): void {
@@ -205,6 +259,7 @@ export class Viewer {
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
     this.#materials.dispose();
     this.#outline.dispose();
+    this.#gizmo.dispose();
     this.#shadow.dispose();
     this.#environment.dispose();
     this.#wire.dispose();
@@ -214,6 +269,95 @@ export class Viewer {
 
   get #moves(): boolean {
     return !this.#still.matches;
+  }
+
+  /** The part that has handles, if it is on the screen. */
+  get #handled(): Shown | null {
+    const shown = this.#selected && this.#movable ? this.#shown.get(this.#selected) : null;
+    return shown && shown.group.visible ? shown : null;
+  }
+
+  /** Runs before the navigation, and keeps from it what belongs to a gesture. */
+  #listen(element: HTMLElement): () => void {
+    const at = (event: PointerEvent) => {
+      const rect = element.getBoundingClientRect();
+      return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+    const mine = (event: Event) => {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    };
+    const down = (event: PointerEvent) => {
+      this.#pointer = at(event);
+      if (this.#grab) {
+        mine(event);
+        this.#release(event.button === 0);
+        return;
+      }
+      const handle = event.button === 0 && this.#gizmo.pick(this.#rayAt(event.clientX, event.clientY));
+      if (handle === false || handle === null) return;
+      mine(event);
+      element.setPointerCapture(event.pointerId);
+      this.#take(this.#tool, handle, event.pointerId);
+    };
+    const move = (event: PointerEvent) => {
+      this.#pointer = at(event);
+      if (this.#grab) {
+        mine(event);
+        if (this.#grab.pointer !== null && this.#grab.pointer !== event.pointerId) return;
+        this.#grab.hand.follow(this.#pointer);
+        this.#carry(event.ctrlKey || event.metaKey);
+      } else if (!event.buttons) {
+        const handle = this.#gizmo.pick(this.#rayAt(event.clientX, event.clientY));
+        element.style.cursor = handle === null ? "" : "grab";
+        if (this.#gizmo.hover(handle)) this.#draw();
+      }
+    };
+    const up = (event: PointerEvent) => {
+      if (this.#grab?.pointer !== event.pointerId) return;
+      mine(event);
+      this.#release(event.type === "pointerup");
+    };
+    const wheel = (event: WheelEvent) => this.#grab && mine(event);
+    const options = { capture: true, passive: false };
+    element.addEventListener("pointerdown", down, options);
+    element.addEventListener("pointermove", move, options);
+    element.addEventListener("pointerup", up, options);
+    element.addEventListener("pointercancel", up, options);
+    element.addEventListener("wheel", wheel, options);
+    return () => {
+      element.removeEventListener("pointerdown", down, options);
+      element.removeEventListener("pointermove", move, options);
+      element.removeEventListener("pointerup", up, options);
+      element.removeEventListener("pointercancel", up, options);
+      element.removeEventListener("wheel", wheel, options);
+    };
+  }
+
+  #take(tool: Tool, handle: Handle, pointer: number | null): void {
+    const { clientWidth, clientHeight } = this.#container;
+    const center = this.#handled!.box.getCenter(new Vector3());
+    const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
+    this.#grab = { hand, motion: null, pointer };
+    if (pointer === null) this.#carry(false);
+  }
+
+  #carry(coarse: boolean): void {
+    const grab = this.#grab!;
+    grab.motion = grab.hand.motion(coarse);
+    place(this.#handled!.group, grab.motion);
+    this.#shadowIsOld = true;
+    this.#draw();
+    this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
+  }
+
+  #release(keep: boolean): void {
+    const { motion } = this.#grab!;
+    this.#grab = null;
+    const kept = keep && motion && moves(motion) ? motion : null;
+    if (!kept && this.#handled) place(this.#handled.group, null);
+    this.#refresh();
+    this.#events.dropped(kept);
   }
 
   #build(part: Part, arrived: number): Shown {
@@ -289,13 +433,7 @@ export class Viewer {
   }
 
   #pick(clientX: number, clientY: number): string | null {
-    const rect = this.#renderer.domElement.getBoundingClientRect();
-    const ray = new Raycaster();
-    ray.layers.enableAll();
-    ray.setFromCamera(
-      new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2),
-      this.#camera.active,
-    );
+    const ray = this.#rayAt(clientX, clientY);
     let nearest = Infinity;
     let picked: string | null = null;
     for (const [name, { group }] of this.#shown) {
@@ -304,6 +442,17 @@ export class Viewer {
       if (hit && hit.distance < nearest) [nearest, picked] = [hit.distance, name];
     }
     return picked;
+  }
+
+  #rayAt(clientX: number, clientY: number): Raycaster {
+    const rect = this.#renderer.domElement.getBoundingClientRect();
+    const ray = new Raycaster();
+    ray.layers.enableAll();
+    ray.setFromCamera(
+      new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2),
+      this.#camera.active,
+    );
+    return ray;
   }
 
   #resize(): void {
@@ -343,8 +492,21 @@ export class Viewer {
     this.#renderer.toneMapping = this.#shading === "material" ? NeutralToneMapping : NoToneMapping;
     this.#renderer.render(this.#scene, camera);
     if (this.#selected && this.#shown.get(this.#selected)?.group.visible) this.#outline.draw(this.#renderer, this.#scene, camera);
+    this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     if (moving || arriving) this.#draw();
+  }
+
+  #drawGizmo(camera: TurntableCamera["active"]): void {
+    const shown = this.#handled;
+    this.#gizmo.visible = shown !== null && !this.#grab;
+    if (!shown || this.#grab) return;
+    this.#gizmo.follow(shown.box.getCenter(new Vector3()), camera);
+    const { autoClear } = this.#renderer;
+    this.#renderer.autoClear = false;
+    this.#renderer.clearDepth();
+    this.#renderer.render(this.#overlay, camera);
+    this.#renderer.autoClear = autoClear;
   }
 
   /** New parts grow into place. Returns true while one still does. */
@@ -375,6 +537,24 @@ export class Viewer {
     this.#sun.shadow.camera.updateProjectionMatrix();
   }
 }
+
+/** Shows a motion before the engine makes it real. */
+function place(group: Group, motion: Motion | null): void {
+  group.position.set(0, 0, 0);
+  group.rotation.set(0, 0, 0);
+  group.scale.set(1, 1, 1);
+  if (!motion) return;
+  if (motion.kind === "move") {
+    group.position.set(...motion.by);
+    return;
+  }
+  const around = new Vector3(...motion.around);
+  if (motion.kind === "scale") group.scale.set(...motion.by);
+  else group.quaternion.setFromAxisAngle(new Vector3().setComponent(motion.axis, 1), (motion.degrees * Math.PI) / 180);
+  group.position.copy(around).sub(around.clone().multiply(group.scale).applyQuaternion(group.quaternion));
+}
+
+const moves = (motion: Motion) => (motion.kind === "rotate" ? motion.degrees !== 0 : motion.by.some((value) => value !== (motion.kind === "move" ? 0 : 1)));
 
 function toBuffer(source: Geometry): BufferGeometry {
   const geometry = new BufferGeometry();
