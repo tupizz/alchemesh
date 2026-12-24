@@ -2,7 +2,7 @@
 //! `src/pipeline.rs` run them. A name on one side only is a defect: the program hides an operation,
 //! or offers one that does not run.
 use alchemesh_core::Scene;
-use alchemesh_lang::{eval_script, Dialect};
+use alchemesh_lang::{eval_script, Dialect, SPEC_PIPE_GBNF};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -113,4 +113,20 @@ fn a_two_dimensional_boolean_shows_its_own_name_in_the_usage_line() {
             assert!(error.contains(&format!("(usage: {name}(")), "{script}: {error}");
         }
     }
+}
+
+/// A constrained decoder can only write the steps that the grammar names. When this fails, copy the
+/// names from the message to the `pipe-op` rule of `grammar/alchemesh_pipe.gbnf`.
+#[test]
+fn the_grammar_has_the_pipe_steps_of_the_table() {
+    let (_, rule) = SPEC_PIPE_GBNF.split_once("pipe-op    ::=").expect("the grammar has the rule");
+    let (rule, _) = rule.split_once("\n\n").expect("an empty line ends the rule");
+    let in_grammar: BTreeSet<&str> = rule.split('"').skip(1).step_by(2).collect();
+    let offered = offered("v = box(1, 1, 1) | no_such_name()");
+    let in_table: BTreeSet<&str> = offered.iter().map(String::as_str).collect();
+
+    let missing: Vec<_> = in_table.difference(&in_grammar).collect();
+    assert!(missing.is_empty(), "the grammar does not have {missing:?}");
+    let extra: Vec<_> = in_grammar.difference(&in_table).collect();
+    assert!(extra.is_empty(), "the table does not have {extra:?}");
 }
