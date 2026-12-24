@@ -19,6 +19,7 @@ import {
   NoToneMapping,
   type Object3D,
   PCFShadowMap,
+  Plane,
   PMREMGenerator,
   Quaternion,
   Raycaster,
@@ -30,16 +31,17 @@ import {
 } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Geometry, Part } from "../engine/types.ts";
-import { TurntableCamera, type ViewName } from "./camera.ts";
+import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { ContactShadow } from "./contact-shadow.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
 import { Grid } from "./grid.ts";
 import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
+import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 
-export type { Motion, Shading, Tool, ViewName };
+export type { Motion, Other, Pose, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
   /** A click on a part, or on nothing. */
@@ -50,9 +52,16 @@ export interface ViewerEvents {
   grabbed: (motion: Motion | null, words: string) => void;
   /** The gesture ended. `null` means that the person took it back. */
   dropped: (motion: Motion | null) => void;
+  /** The place in the scene under the pointer. `null` when the pointer is somewhere else. */
+  pointed: (at: [number, number, number] | null) => void;
+  /** The person moved the camera with their own hand. */
+  steered: () => void;
 }
 
 const ARRIVAL_MS = 280;
+const SELECTION = "#ffaf29";
+/** Looking for what is under the pointer takes time, and people do not see it more often than this. */
+const POINT_MS = 80;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -82,6 +91,8 @@ export class Viewer {
   #grid = new Grid();
   #shadow = new ContactShadow();
   #outline = new Outline();
+  #others: Others;
+  #pointing = 0;
   #gizmo = new Gizmo();
   #overlay = new ThreeScene();
   #materials = new Materials();
@@ -115,6 +126,7 @@ export class Viewer {
     renderer.shadowMap.type = PCFShadowMap;
     renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
     container.append(renderer.domElement);
+    this.#others = new Others(container);
 
     const pmrem = new PMREMGenerator(renderer);
     this.#environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -138,6 +150,7 @@ export class Viewer {
       moved: (reframed) => {
         if (reframed) this.#following = "nothing";
         this.#draw();
+        events.steered();
       },
       clicked: (x, y) => events.picked(this.#pick(x, y)),
     });
@@ -181,7 +194,7 @@ export class Viewer {
     this.#refresh();
     this.#keepHold();
     if (this.#following === "scene") this.#followScene();
-    else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.frame();
+    else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
   }
 
   /** `movable` puts handles on the part. */
@@ -239,20 +252,44 @@ export class Viewer {
     this.#refresh();
   }
 
+  get pose(): Pose {
+    return this.#camera.pose;
+  }
+
+  /** Goes where someone else looks from. */
+  goTo(pose: Pose): void {
+    this.#following = "nothing";
+    this.#camera.goTo(pose, this.#moves);
+    this.#draw();
+  }
+
+  /** The other people who look at this scene. */
+  showOthers(others: Other[]): void {
+    this.#others.show(others);
+    this.#draw();
+  }
+
   look(view: ViewName): void {
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
     if (this.#following === "scene") this.#camera.frame(this.#bounds(), this.#moves);
     this.#draw();
+    this.#events.steered();
   }
 
   toggleProjection(): void {
     this.#camera.isOrthographic = !this.#camera.isOrthographic;
     this.#draw();
+    this.#events.steered();
   }
 
   /** Fits the selection, or the whole scene, in the view. */
   frame(selection = false): void {
+    this.#fit(selection);
+    this.#events.steered();
+  }
+
+  #fit(selection: boolean): void {
     const only = selection && this.#selected ? this.#shown.get(this.#selected) : null;
     if (only) this.#following = "nothing";
     this.#framed.copy(only ? only.box : this.#bounds());
@@ -267,6 +304,8 @@ export class Viewer {
   dispose(): void {
     this.#stop();
     cancelAnimationFrame(this.#frame);
+    clearTimeout(this.#pointing);
+    this.#others.dispose();
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
     this.#materials.dispose();
     this.#outline.dispose();
@@ -311,8 +350,22 @@ export class Viewer {
       element.setPointerCapture(event.pointerId);
       this.#take(this.#tool, handle, event.pointerId);
     };
+    let last: PointerEvent;
+    const point = (event: PointerEvent) => {
+      last = event;
+      this.#pointing ||= window.setTimeout(() => {
+        this.#pointing = 0;
+        this.#events.pointed(this.#placeAt(last.clientX, last.clientY));
+      }, POINT_MS);
+    };
+    const left = () => {
+      clearTimeout(this.#pointing);
+      this.#pointing = 0;
+      this.#events.pointed(null);
+    };
     const move = (event: PointerEvent) => {
       this.#pointer = at(event);
+      point(event);
       if (this.#grab) {
         mine(event);
         if (this.#grab.pointer !== null && this.#grab.pointer !== event.pointerId) return;
@@ -336,12 +389,14 @@ export class Viewer {
     element.addEventListener("pointerup", up, options);
     element.addEventListener("pointercancel", up, options);
     element.addEventListener("wheel", wheel, options);
+    element.addEventListener("pointerleave", left);
     return () => {
       element.removeEventListener("pointerdown", down, options);
       element.removeEventListener("pointermove", move, options);
       element.removeEventListener("pointerup", up, options);
       element.removeEventListener("pointercancel", up, options);
       element.removeEventListener("wheel", wheel, options);
+      element.removeEventListener("pointerleave", left);
     };
   }
 
@@ -425,14 +480,7 @@ export class Viewer {
   }
 
   #refresh(): void {
-    for (const [name, { group }] of this.#shown) {
-      group.visible = !this.#hidden.has(name);
-      for (const child of group.children) {
-        if (!child.userData.solid) continue;
-        if (name === this.#selected) child.layers.enable(OUTLINED);
-        else child.layers.disable(OUTLINED);
-      }
-    }
+    for (const [name, { group }] of this.#shown) group.visible = !this.#hidden.has(name);
     this.#shadowIsOld = true;
     this.#draw();
   }
@@ -465,15 +513,29 @@ export class Viewer {
   }
 
   #pick(clientX: number, clientY: number): string | null {
-    const ray = this.#rayAt(clientX, clientY);
-    let nearest = Infinity;
-    let picked: string | null = null;
+    return this.#hit(this.#rayAt(clientX, clientY))?.name ?? null;
+  }
+
+  /** The nearest part that the ray meets. */
+  #hit(ray: Raycaster): { name: string; distance: number; point: Vector3 } | null {
+    let nearest: { name: string; distance: number; point: Vector3 } | null = null;
     for (const [name, { group }] of this.#shown) {
-      const solid = group.visible && group.children.find((child: Object3D) => child.userData.solid);
+      const solid = group.visible && solidOf(group);
       const hit = solid && ray.intersectObject(solid, false)[0];
-      if (hit && hit.distance < nearest) [nearest, picked] = [hit.distance, name];
+      if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point };
     }
-    return picked;
+    return nearest;
+  }
+
+  /** On the surface of a part, or beside the scene when there is none. */
+  #placeAt(clientX: number, clientY: number): [number, number, number] {
+    const ray = this.#rayAt(clientX, clientY);
+    const hit = this.#hit(ray);
+    if (hit) return hit.point.toArray();
+    const camera = this.#camera.active;
+    const back = camera.getWorldDirection(new Vector3()).negate();
+    const beside = new Plane().setFromNormalAndCoplanarPoint(back, new Vector3(...this.#camera.pose.target));
+    return (ray.ray.intersectPlane(beside, new Vector3()) ?? new Vector3()).toArray();
   }
 
   #rayAt(clientX: number, clientY: number): Raycaster {
@@ -523,10 +585,21 @@ export class Viewer {
     this.#shadow.seenFrom(this.#camera.isOrthographic ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#shading === "material" ? NeutralToneMapping : NoToneMapping;
     this.#renderer.render(this.#scene, camera);
-    if (this.#selected && this.#shown.get(this.#selected)?.group.visible) this.#outline.draw(this.#renderer, this.#scene, camera);
+    for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);
+    this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
-    if (moving || arriving) this.#draw();
+    const pointing = this.#others.draw(camera, now, this.#moves);
+    if (moving || arriving || pointing) this.#draw();
+  }
+
+  #drawOutline(part: string | null, color: string, camera: TurntableCamera["active"]): void {
+    const group = part && this.#shown.get(part)?.group;
+    const solid = group && group.visible && solidOf(group);
+    if (!solid) return;
+    solid.layers.enable(OUTLINED);
+    this.#outline.draw(this.#renderer, this.#scene, camera, color);
+    solid.layers.disable(OUTLINED);
   }
 
   #drawGizmo(camera: TurntableCamera["active"]): void {
@@ -569,6 +642,9 @@ export class Viewer {
     this.#sun.shadow.camera.updateProjectionMatrix();
   }
 }
+
+/** The surface of a part, which is there in every shading. */
+const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
 
 /** Shows a motion before the engine makes it real. */
 function place(group: Group, motion: Motion | null): void {

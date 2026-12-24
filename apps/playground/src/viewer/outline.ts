@@ -1,10 +1,10 @@
-import { type Camera, Color, MeshBasicMaterial, type Scene, ShaderMaterial, Vector2, type WebGLRenderer, WebGLRenderTarget, DoubleSide } from "three";
+import { type Camera, Color, type ColorRepresentation, MeshBasicMaterial, type Scene, ShaderMaterial, Vector2, type WebGLRenderer, WebGLRenderTarget, DoubleSide } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
 /** Objects on this layer get the outline. */
 export const OUTLINED = 1;
 
-/** Draws a line around the selection, over everything else. */
+/** Draws a line around what is on its layer, over everything else. */
 export class Outline {
   #mask = new WebGLRenderTarget(1, 1, { samples: 4 });
   #white = new MeshBasicMaterial({ color: 0xffffff, side: DoubleSide, toneMapped: false });
@@ -13,7 +13,7 @@ export class Outline {
       transparent: true,
       depthTest: false,
       depthWrite: false,
-      uniforms: { uMask: { value: null }, uTexel: { value: new Vector2() }, uColor: { value: new Color("#ffaf29") } },
+      uniforms: { uMask: { value: null }, uTexel: { value: new Vector2() }, uColor: { value: new Color() } },
       vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
       fragmentShader: /* glsl */ `
         uniform sampler2D uMask;
@@ -39,7 +39,7 @@ export class Outline {
     uTexel.value.set(1.75 / width, 1.75 / height);
   }
 
-  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, line: ColorRepresentation): void {
     const { background, environment } = scene;
     const color = renderer.getClearColor(new Color());
     const alpha = renderer.getClearAlpha();
@@ -58,7 +58,9 @@ export class Outline {
     scene.background = background;
     scene.environment = environment;
 
-    (this.#quad.material as ShaderMaterial).uniforms.uMask.value = this.#mask.texture;
+    const { uMask, uColor } = (this.#quad.material as ShaderMaterial).uniforms;
+    uMask.value = this.#mask.texture;
+    uColor.value.set(line);
     const { autoClear } = renderer;
     renderer.autoClear = false;
     this.#quad.render(renderer);

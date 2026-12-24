@@ -1,0 +1,221 @@
+/**
+ * Keeps this page in a room. The connection ends every few minutes, because the server limits how
+ * long one lasts, and it also dies without a word. Neither may show: it comes back by itself, and
+ * both sides then exchange what the other one missed.
+ */
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
+import type { Key } from "../key.ts";
+import { Closed, type Join, Kind, LEFT, pack, unpack } from "../protocol.ts";
+import { type Presence, toPresence } from "../person.ts";
+
+export interface Person extends Presence {
+  id: number;
+}
+
+export interface RoomEvents {
+  /** The script is here. It comes once. */
+  joined: () => void;
+  /** Someone moved, came or went. */
+  people: () => void;
+  /** The connection is down, or back. */
+  live: (isLive: boolean) => void;
+  /** The server does not want this page any more. */
+  ended: (why: Closed) => void;
+}
+
+/** Together at most 27 messages a second, under the 30 that the server takes. */
+const CHANGE_MS = 60;
+const PRESENCE_MS = 100;
+const ASK_MS = 8_000;
+const ANSWER_MS = 4_000;
+const OPEN_MS = 8_000;
+const FIRST_RETRY_MS = 250;
+const LONGEST_RETRY_MS = 10_000;
+const HIDDEN_MS = 20_000;
+
+const SERVER = Symbol("server");
+
+export class RoomConnection {
+  readonly doc = new Doc();
+  readonly #presence = new Awareness(this.doc);
+  readonly #canEdit: boolean;
+  readonly #join: Join;
+  readonly #events: RoomEvents;
+  /** Whether the page has work that needs the room, even when nobody looks at it. */
+  readonly #isBusy: () => boolean;
+  #socket: WebSocket | null = null;
+  #isLive = false;
+  #hasJoined = false;
+  #isOver = false;
+  #changes: Uint8Array[] = [];
+  #retry = FIRST_RETRY_MS;
+  #timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean) {
+    this.#canEdit = key.access === "edit";
+    this.#join = { ...key, person: this.doc.clientID, secret: crypto.randomUUID() };
+    this.#events = events;
+    this.#isBusy = isBusy;
+    this.#presence.setLocalState(me);
+    this.doc.on("update", (change: Uint8Array, from: unknown) => {
+      if (from === SERVER || !this.#isLive) return;
+      this.#changes.push(change);
+      this.#later("change", CHANGE_MS, () => this.#sendChanges());
+    });
+    this.#presence.on("change", (_: unknown, from: unknown) => from !== "local" && events.people());
+    // Also when nothing changed: that is how the others know that this page is still there.
+    this.#presence.on("update", (_: unknown, from: unknown) => {
+      if (from === "local") this.#later("presence", PRESENCE_MS, () => this.#sendPresence());
+    });
+    document.addEventListener("visibilitychange", this.#looked);
+    addEventListener("online", this.#open);
+    addEventListener("pagehide", this.#hide);
+    addEventListener("pageshow", this.#open);
+    this.#open();
+  }
+
+  get me(): Presence {
+    return this.#presence.getLocalState() as Presence;
+  }
+
+  get people(): Person[] {
+    return [...this.#presence.getStates()].flatMap(([id, state]) => {
+      const presence = id === this.doc.clientID ? null : toPresence(state);
+      return presence ? [{ id, ...presence }] : [];
+    });
+  }
+
+  show(change: Partial<Presence>): void {
+    const { me } = this;
+    if (Object.entries(change).some(([name, value]) => JSON.stringify(value) !== JSON.stringify(me[name as keyof Presence]))) this.#presence.setLocalState({ ...me, ...change });
+  }
+
+  leave(): void {
+    if (this.#isOver) return;
+    this.#sendChanges();
+    this.#isOver = true;
+    this.#disconnect(LEFT);
+    document.removeEventListener("visibilitychange", this.#looked);
+    removeEventListener("online", this.#open);
+    removeEventListener("pagehide", this.#hide);
+    removeEventListener("pageshow", this.#open);
+    this.doc.destroy();
+  }
+
+  #open = (): void => {
+    if (this.#socket || this.#isOver || document.hidden) return;
+    this.#cancel("retry");
+    const socket = (this.#socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/rooms/live`));
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () => socket.send(JSON.stringify(this.#join));
+    socket.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => this.#hear(new Uint8Array(data));
+    socket.onclose = ({ code }) => {
+      const why = Object.values(Closed).find((closed) => closed === code);
+      if (why && why !== Closed.Lost) {
+        this.leave();
+        this.#events.ended(why);
+      } else this.#drop();
+    };
+    this.#later("answer", OPEN_MS, () => this.#drop());
+  };
+
+  /** The connection is of no use any more. */
+  #drop(): void {
+    this.#disconnect();
+    // Not all at the same moment, when a server ends many connections.
+    this.#later("retry", this.#retry * (0.5 + Math.random() / 2), this.#open);
+    this.#retry = Math.min(this.#retry * 2, LONGEST_RETRY_MS);
+  }
+
+  #disconnect(code?: number): void {
+    for (const timer of this.#timers.keys()) this.#cancel(timer);
+    const socket = this.#socket;
+    this.#socket = null;
+    this.#changes = [];
+    if (socket) {
+      // A dead connection takes long to say that it closed.
+      socket.onopen = socket.onmessage = socket.onclose = null;
+      socket.close(code);
+    }
+    if (this.#isLive) {
+      this.#isLive = false;
+      if (!this.#isOver) this.#events.live(false);
+    }
+  }
+
+  #hear(message: Uint8Array): void {
+    this.#cancel("answer");
+    const { kind, body } = unpack(message);
+    if (kind === Kind.Change) applyUpdate(this.doc, body, SERVER);
+    else if (kind === Kind.Presence) applyAwarenessUpdate(this.#presence, body, SERVER);
+    else if (this.#canEdit) this.#send(Kind.Change, encodeStateAsUpdate(this.doc, body));
+    if (this.#isLive) return;
+    this.#isLive = true;
+    this.#retry = FIRST_RETRY_MS;
+    if (!this.#hasJoined) {
+      this.#hasJoined = true;
+      this.#events.joined();
+    }
+    this.#events.live(true);
+    this.#presence.setLocalState(this.me);
+    this.#ask();
+  }
+
+  /** Also finds out whether the server is still there. */
+  #ask(): void {
+    this.#later("ask", ASK_MS, () => {
+      this.#send(Kind.Ask, encodeStateVector(this.doc));
+      this.#later("answer", ANSWER_MS, () => this.#drop());
+      this.#ask();
+    });
+  }
+
+  #sendChanges(): void {
+    if (this.#changes.length) this.#send(Kind.Change, mergeUpdates(this.#changes));
+    this.#changes = [];
+  }
+
+  #sendPresence(): void {
+    this.#send(Kind.Presence, encodeAwarenessUpdate(this.#presence, [this.doc.clientID]));
+  }
+
+  #send(kind: Kind, body: Uint8Array): void {
+    if (this.#isLive && this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(pack(kind, body));
+  }
+
+  /** A page that nobody looks at does not hold a connection. */
+  #looked = (): void => {
+    if (document.hidden) this.#rest();
+    else if (this.#socket) this.#cancel("rest");
+    else this.#open();
+  };
+
+  #rest(): void {
+    this.#later("rest", HIDDEN_MS, () => (this.#isBusy() ? this.#rest() : this.#hide()));
+  }
+
+  #hide = (): void => {
+    this.#sendChanges();
+    this.#disconnect(LEFT);
+    // Nobody tells this page who left in the meantime.
+    removeAwarenessStates(this.#presence, this.people.map(({ id }) => id), "rest");
+  };
+
+  /** Once in this time, however often it is asked for. */
+  #later(name: string, ms: number, work: () => void): void {
+    if (this.#timers.has(name)) return;
+    this.#timers.set(
+      name,
+      setTimeout(() => {
+        this.#timers.delete(name);
+        work();
+      }, ms),
+    );
+  }
+
+  #cancel(name: string): void {
+    clearTimeout(this.#timers.get(name));
+    this.#timers.delete(name);
+  }
+}

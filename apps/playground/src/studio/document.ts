@@ -1,8 +1,8 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
 import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -67,6 +67,59 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
   ],
 });
 
+/** Where another person is in the text. */
+export interface Cursor {
+  id: number;
+  name: string;
+  color: string;
+  anchor: number;
+  head: number;
+}
+
+class Caret extends WidgetType {
+  readonly #cursor: Cursor;
+  constructor(cursor: Cursor) {
+    super();
+    this.#cursor = cursor;
+  }
+  override eq(caret: Caret): boolean {
+    const other = caret.#cursor;
+    return other.id === this.#cursor.id && other.name === this.#cursor.name && other.color === this.#cursor.color;
+  }
+  toDOM(): HTMLElement {
+    const caret = document.createElement("span");
+    caret.className = "caret";
+    caret.style.setProperty("--person", this.#cursor.color);
+    caret.dataset.name = this.#cursor.name;
+    caret.ariaHidden = "true";
+    return caret;
+  }
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+const setCursors = StateEffect.define<Cursor[]>();
+const cursors = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, { changes, effects, state }) {
+    let next = value.map(changes);
+    for (const effect of effects) {
+      if (!effect.is(setCursors)) continue;
+      const { length } = state.doc;
+      const ranges = effect.value.flatMap((cursor) => {
+        const [from, to] = [cursor.anchor, cursor.head].map((at) => Math.min(at, length)).sort((a, b) => a - b);
+        const caret = Decoration.widget({ widget: new Caret(cursor), side: 1 }).range(Math.min(cursor.head, length));
+        if (from === to) return [caret];
+        return [caret, Decoration.mark({ class: "others-selection", attributes: { style: `--person: ${cursor.color}` } }).range(from, to)];
+      });
+      next = Decoration.set(ranges, true);
+    }
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 const HANG = 4;
 const hang = (view: EditorView): DecorationSet => {
   const lines = new RangeSetBuilder<Decoration>();
@@ -98,6 +151,8 @@ const hangingLines = ViewPlugin.fromClass(
 const turn = Annotation.define<number>();
 /** Text of a gesture that did not end yet. It is not a step to undo. */
 const passing = Annotation.define<true>();
+/** Someone else wrote it. */
+const received = Annotation.define<true>();
 const TYPING_PAUSE_MS = 500;
 
 export interface DocumentEvents {
@@ -107,6 +162,10 @@ export interface DocumentEvents {
   restored: () => void;
   /** The person moved the cursor. */
   cursor: (at: number) => void;
+  /** Every change that was made here, also the ones that pass. */
+  changed: (changes: ChangeSet) => void;
+  /** Where the person is in the text. `null` when they are somewhere else. */
+  focused: (range: { anchor: number; head: number } | null) => void;
 }
 
 export class ScriptDocument {
@@ -114,8 +173,8 @@ export class ScriptDocument {
   #locked = new Compartment();
   #past = new Compartment();
   #history: Extension;
-  /** What a gesture that did not end yet will go back to. */
-  #held: { text: string; history: unknown } | null = null;
+  /** What a gesture that did not end yet will go back to, and the change that leads there. */
+  #held: { state: EditorState; back: ChangeSet } | null = null;
   #lastTurn = 0;
   #lastChange = 0;
 
@@ -142,14 +201,17 @@ export class ScriptDocument {
           language,
           syntaxHighlighting(colors),
           marks,
+          cursors,
           this.#past.of(this.#history),
           keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
           EditorView.contentAttributes.of({ "aria-label": "Script", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
           EditorView.updateListener.of((update) => {
+            for (const transaction of update.transactions) if (transaction.docChanged && !transaction.annotation(received)) events.changed(transaction.changes);
+            if (update.docChanged || update.selectionSet || update.focusChanged) events.focused(update.view.hasFocus ? update.state.selection.main : null);
             if (update.docChanged) {
               const change = update.transactions.find((transaction) => transaction.docChanged)!;
-              if (change.annotation(passing)) return;
+              if (change.annotation(passing) || change.annotation(received)) return;
               this.#lastTurn = change.annotation(turn) ?? 0;
               this.#lastChange = performance.now();
               if (change.isUserEvent("undo") || change.isUserEvent("redo")) events.restored();
@@ -176,29 +238,51 @@ export class ScriptDocument {
 
   /** The text without the gesture that did not end yet. */
   get settled(): string {
-    return this.#held?.text ?? this.text;
+    return this.#held?.state.doc.toString() ?? this.text;
   }
 
   /**
    * Shows text that may still change or be taken back. The history waits outside until then: it
    * would follow every change that passes, and an old step would lose the text that it replaces.
    */
-  preview(text: string): void {
+  preview(text: string, follow = false): void {
     if (!this.#held) {
-      this.#held = { text: this.text, history: this.view.state.field(historyField) };
+      this.#held = { state: this.view.state, back: ChangeSet.empty(this.view.state.doc.length) };
       this.view.dispatch({ effects: this.#past.reconfigure(EditorState.readOnly.of(true)) });
     }
-    this.#replace(text, [passing.of(true)], false);
+    const { doc } = this.view.state;
+    const changes = this.#replace(text, [passing.of(true)], follow);
+    if (changes) this.#held.back = changes.invert(doc).compose(this.#held.back);
   }
 
   /** Takes back what `preview` showed. Returns false when there is nothing to take back. */
   restore(): boolean {
     if (!this.#held) return false;
-    const { text, history } = this.#held;
+    const { state, back } = this.#held;
     this.#held = null;
-    this.#replace(text, [passing.of(true)], false);
-    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => history)]) });
+    if (!back.empty) this.view.dispatch({ changes: back, annotations: passing.of(true) });
+    const past = state.field(historyField);
+    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => past)]) });
     return true;
+  }
+
+  /**
+   * Takes in what someone else wrote. It is not a step to undo here, and the steps that are go on
+   * working around it. A gesture that did not end yet keeps its text, and so does what it goes back to.
+   */
+  receive(specs: ChangeSpec[]): void {
+    const changes = ChangeSet.of(specs, this.view.state.doc.length);
+    if (changes.empty) return;
+    const annotations = [received.of(true), Transaction.addToHistory.of(false)];
+    if (this.#held) {
+      const { state, back } = this.#held;
+      this.#held = { state: state.update({ changes: changes.map(back), annotations }).state, back: back.map(changes, true) };
+    }
+    this.view.dispatch({ changes, annotations });
+  }
+
+  showCursors(all: Cursor[]): void {
+    this.view.dispatch({ effects: setCursors.of(all) });
   }
 
   /** Replaces the text. One `id` is one step to undo. */
@@ -208,9 +292,9 @@ export class ScriptDocument {
   }
 
   /** Touches only the part of the text that differs, so that the cursor and the marks stay. */
-  #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): void {
+  #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): ChangeSet | null {
     const old = this.text;
-    if (text === old) return;
+    if (text === old) return null;
     let from = 0;
     while (from < old.length && from < text.length && old[from] === text[from]) from++;
     let end = 0;
@@ -218,11 +302,13 @@ export class ScriptDocument {
     const insert = text.slice(from, text.length - end);
     // The start of the line: following its end would push the names of the parts out of sight.
     const line = text.lastIndexOf("\n", from + insert.length - 1) + 1;
+    const changes = this.view.state.changes({ from, to: old.length - end, insert });
     this.view.dispatch({
-      changes: { from, to: old.length - end, insert },
+      changes,
       annotations,
       effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48 }) : [],
     });
+    return changes;
   }
 
   /** While Claude writes, the person can read and select but not type. */

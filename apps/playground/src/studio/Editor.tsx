@@ -4,6 +4,7 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExterna
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import type { Material } from "../engine/types.ts";
 import { keepAwake } from "./awake.ts";
+import { fromHash as toRoom } from "../room/key.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { press } from "./keys.ts";
@@ -21,12 +22,13 @@ export function Editor() {
   useEffect(() => {
     let made: Studio | null = null;
     let left = false;
+    const invited = toRoom(location.hash);
     void fromHash(location.hash)
       .then((script) => ({ script, broken: false }))
       .catch(() => ({ script: null, broken: true }))
       .then(({ script, broken }) => {
         if (left) return;
-        made = new Studio(script ?? FIRST_SCRIPT, broken ? "This link is damaged, so its scene cannot be opened." : null);
+        made = new Studio(invited ? "" : (script ?? FIRST_SCRIPT), broken ? "This link is damaged, so its scene cannot be opened." : null, invited);
         setStudio(made);
       });
     return () => {

@@ -45,8 +45,21 @@ Written before the code. Each line names the test that covers it.
 | The key of OpenRouter is stored | It lives in the memory of the page. A reload forgets it | `e2e/connect` |
 | OpenRouter refuses the headers of the Anthropic client | They are not sent. The fake server allows what the real one allows | `e2e/connect` |
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
+| Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
+| Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
+| The connection drops, goes silent, or ends because the server limits it | It comes back by itself with what both sides missed, and nobody sees the person blink | `unit/rooms`, `e2e/rooms` |
+| Two people reach two servers, or the servers stop hearing each other | They see the same text and each other | `unit/rooms`, with a real Redis |
+| The store is out of reach, or a server dies before it saved | The text is saved later, or by whoever else has it | `unit/rooms` |
+| Someone with the link to look sends a change from a page of their own | The server refuses it. That link does not tell how to edit | `unit/rooms`, `e2e/rooms` |
+| The code of a room ends up in a log, in an address or in `Referer` | It is after the `#`, and travels inside the connection | `e2e/rooms` |
+| Another site opens a connection to a room, or makes rooms | The server refuses it | `unit/rooms`, `e2e/rooms` |
+| Someone sends too much, too fast, or for other people | That connection ends and the others go on | `unit/rooms` |
+| Rooms fill the store, or people who never stop use up its commands | Limits for each person and for everyone, 30 days without use, and servers that speak less after a while | `unit/rooms`, `unit/room-store` |
+| A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
+| Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 
 The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.
 Another one stands in for the store and the AI Gateway of the free trial.
-The browser, the page, its security policy, the worker and the engine are the real ones.
+The browser, the page, its security policy, the worker, the engine, the server of the shared scenes and its Redis are the real ones.
+On Vercel, a proxy that is not part of these tests carries the connections of the shared scenes.

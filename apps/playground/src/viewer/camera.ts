@@ -15,10 +15,16 @@ const ANGLES: Record<ViewName, [yaw: number, pitch: number]> = {
 const FOV = 32;
 const TWEEN_MS = 320;
 
-interface Pose {
+/** Where someone looks from. */
+export interface Pose {
   yaw: number;
   pitch: number;
   distance: number;
+  target: [x: number, y: number, z: number];
+  isOrthographic: boolean;
+}
+
+interface Place extends Omit<Pose, "target" | "isOrthographic"> {
   target: Vector3;
 }
 
@@ -28,8 +34,8 @@ export class TurntableCamera {
   readonly orthographic = new OrthographicCamera();
   isOrthographic = false;
 
-  #pose: Pose = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3() };
-  #tween: { from: Pose; to: Pose; start: number } | null = null;
+  #pose: Place = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3() };
+  #tween: { from: Place; to: Place; start: number } | null = null;
   #aspect = 1;
   #radius = 1;
 
@@ -39,6 +45,17 @@ export class TurntableCamera {
 
   get distance(): number {
     return this.#pose.distance;
+  }
+
+  get pose(): Pose {
+    const { yaw, pitch, distance, target } = this.#pose;
+    return { yaw, pitch, distance, target: target.toArray(), isOrthographic: this.isOrthographic };
+  }
+
+  /** Goes where someone else is. */
+  goTo({ target, isOrthographic, ...place }: Pose, animate: boolean): void {
+    this.isOrthographic = isOrthographic;
+    this.#go({ ...place, target: new Vector3(...target) }, animate);
   }
 
   /** True while the view looks straight along an axis. */
@@ -135,11 +152,11 @@ export class TurntableCamera {
     return axes(this.#pose.yaw, this.#pose.pitch);
   }
 
-  #goal(): Pose {
+  #goal(): Place {
     return this.#tween?.to ?? { ...this.#pose, target: this.#pose.target.clone() };
   }
 
-  #go(to: Pose, animate: boolean): void {
+  #go(to: Place, animate: boolean): void {
     if (animate) this.#tween = { from: { ...this.#pose, target: this.#pose.target.clone() }, to, start: performance.now() };
     else {
       this.#tween = null;

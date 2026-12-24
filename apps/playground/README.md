@@ -24,6 +24,8 @@ npm run dev -w apps/playground      # http://localhost:3000
 | `src/demo` | The first scene and the demo that needs no key |
 | `src/studio` | The state of the page and its panels |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
+| `src/room` | Shared scenes: what the page and the server say to each other, and both sides of it |
+| `scripts/serve.mjs` | Runs the page outside Vercel, with shared scenes |
 
 The script is the only source of truth.
 Everything on the screen comes from running it.
@@ -52,6 +54,32 @@ That keeps the most expensive request at 2 cents, so a day cannot cost more than
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 The trial closes when it cannot count.
 
+## Shared scenes
+
+"Invite" puts the scene in a room and copies its link.
+Everyone in the room edits the same script, and sees the pointer, the cursor and the selection of the others.
+There are no accounts: whoever has the link is in, and a second link only lets people look.
+
+| Variable | Value |
+| --- | --- |
+| `REDIS_URL`, or `KV_URL` on Vercel | A Redis, which keeps the rooms and connects the servers |
+| `ROOMS` | `memory` keeps the rooms in the only server there is. `npm start` and `npm run dev` choose it when it is not set |
+
+Without either, the page has no "Invite".
+
+- **The code** has 128 random bits and comes after the `#` of the link.
+  The page sends it in the first message of a WebSocket, so it is in no address, log or `Referer`.
+  The link to look carries a hash of the code to edit, and the name of the room in the store is a hash of that one.
+- **The text** is a [Yjs](https://github.com/yjs/yjs) document.
+  The history of the editor stays in charge of undo, so each person takes back only what they did.
+- **Limits**, in `src/room/protocol.ts`: 12 people in a room, 100 KB of script, 30 messages a second from one person.
+  A room goes away 30 days after its last use.
+- **A tab out of sight** leaves the room after 20 seconds and comes back by itself.
+- **Cost.** One server writes to Redis once every 3 seconds while someone types, and never otherwise.
+  Servers that share a room also send each other at most 5 messages a second, and 1 a second after the first 300.
+
+`next start` cannot open a WebSocket. `scripts/serve.mjs` can, and `npm start` uses it.
+
 ## Test it
 
 ```bash
@@ -59,5 +87,8 @@ npm test -w apps/playground
 npx playwright install chromium
 npm run build -w apps/playground && npm run test:e2e -w apps/playground
 ```
+
+The tests of the shared scenes also use a real Redis: the one in `REDIS_URL`, or a `redis-server` of this machine.
+They skip that part when there is none, except in CI.
 
 [tests/README.md](tests/README.md) lists what can go wrong and which test covers it.

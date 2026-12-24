@@ -4,18 +4,22 @@ import { type ModelId, modelOf } from "../agent/models.ts";
 import { demoLine, type Line, loadClient, type ProviderId, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import type { ToolName } from "../agent/tools.ts";
+import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Material, Part, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, type Field, fields, signatures } from "../language/change.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
+import { type Key, toHash } from "../room/key.ts";
+import { Closed } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, type Problem } from "./problems.ts";
 import { toLink } from "./share.ts";
+import type { RoomHost, RoomState, Together } from "./together.ts";
 
 export type Entry =
   /** `about` is the part that went along. */
@@ -63,6 +67,10 @@ export interface State {
   connectProblem: string | null;
   /** Where the person signs in to OpenRouter, when it is ready. */
   openRouter: string | null;
+  /** The site has shared scenes. */
+  canInvite: boolean;
+  /** The scene is shared with other people. */
+  room: RoomState | null;
 }
 
 export const INITIAL: State = {
@@ -88,6 +96,8 @@ export const INITIAL: State = {
   connecting: null,
   connectProblem: null,
   openRouter: null,
+  canInvite: false,
+  room: null,
 };
 
 const TYPING_MS = 90;
@@ -113,18 +123,24 @@ export class Studio {
   #hasTrial = true;
   #turn = 0;
   #signatures: Map<string, string[]> | null = null;
-  /** The text before the tool call that is arriving now, and which kind of call it is. */
-  #arriving: { before: string; writes: boolean } | null = null;
+  /** The kind of tool call that is arriving now. The document keeps what was there before it. */
+  #arriving: "script" | "edit" | null = null;
+  #together: Together | null = null;
+  /** The room to go into before there is anything to show. */
+  #invited: Key | null;
   #typing = 0;
   #lateError = 0;
   #entry = 0;
   #disposed = false;
 
-  constructor(script: string, problem: string | null = null) {
+  constructor(script: string, problem: string | null = null, invited: Key | null = null) {
+    this.#invited = invited;
     this.document = new ScriptDocument(script, {
       typed: () => this.#editedByHand(),
       restored: () => this.#editedByHand(),
       cursor: (at) => this.#selectAt(at),
+      changed: (changes) => this.#together?.wrote(changes),
+      focused: (range) => this.#together?.focused(range),
     });
     this.#agent = this.#newAgent();
     this.#set({ connection: this.#connection?.provider ?? null });
@@ -147,7 +163,12 @@ export class Studio {
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
     this.#viewer = new Viewer(container, {
       picked: (part) => this.select(part, true),
-      turned,
+      turned: (rotation) => {
+        turned(rotation);
+        this.#together?.show({ pose: this.#viewer?.pose ?? null });
+      },
+      pointed: (pointer) => this.#together?.show({ pointer }),
+      steered: () => this.#together?.following && this.#together.follow(null),
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
         if (motion) this.change(motion, "preview");
@@ -158,7 +179,8 @@ export class Studio {
         else this.cancelChange();
       },
     });
-    void this.#run(this.document.text);
+    if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
+    else void this.#run(this.document.text);
     void this.#engine.reference().then((reference) => {
       this.#signatures = signatures(reference);
     });
@@ -168,6 +190,7 @@ export class Studio {
     this.#disposed = true;
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
+    this.#together?.leave();
     clearTimeout(this.#typing);
     clearTimeout(this.#lateError);
     this.#engine.dispose();
@@ -179,10 +202,11 @@ export class Studio {
 
   select(part: string | null, reveal: boolean): void {
     const statement = part ? this.#statementOf(part) : null;
-    const canChange = part !== null && statement !== null;
+    const canChange = part !== null && statement !== null && this.#canEdit;
     this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#signatures ?? new Map()) : null });
     this.#viewer?.select(part, canChange && !this.#state.busy);
     this.document.markPart(statement, reveal);
+    this.#together?.show({ selected: part });
   }
 
   use(tool: Tool): void {
@@ -196,7 +220,7 @@ export class Studio {
    */
   change(change: Change, moment: "preview" | "keep"): void {
     const { selected, busy } = this.#state;
-    if (!selected || busy) return;
+    if (!selected || busy || !this.#canEdit) return;
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
     const script = edit(before, selected, change);
@@ -213,6 +237,94 @@ export class Studio {
   cancelChange(): void {
     if (!this.document.restore()) return;
     void this.#run(this.document.text);
+  }
+
+  // Other people
+
+  get #canEdit(): boolean {
+    return this.#state.room?.canEdit ?? true;
+  }
+
+  /** Makes a room with this scene, and resolves with the link to edit it. */
+  async invite(): Promise<string> {
+    const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script: this.document.settled }) });
+    const body = await answer.json();
+    if (!answer.ok) throw new Error(body.message);
+    const key = body as Key;
+    await this.#enter(key);
+    history.replaceState(null, "", toHash(key));
+    return this.#state.room!.links.edit!;
+  }
+
+  rename(name: string): void {
+    this.#together?.rename(name);
+  }
+
+  /** Follows the camera of a person. The same person again stops it. */
+  follow(person: number): void {
+    this.#together?.follow(this.#together.following === person ? null : person);
+  }
+
+  /** Goes on alone, with a copy of the scene. */
+  leaveRoom(): void {
+    this.#together?.leave();
+    this.#alone();
+  }
+
+  async #enter(key: Key): Promise<void> {
+    const { Together } = await import("./together.ts");
+    const host: RoomHost = {
+      document: this.document,
+      viewer: () => this.#viewer,
+      isBusy: () => this.#state.busy,
+      joined: () => {
+        this.document.lock(!this.#canEdit || this.#state.busy);
+        if (!this.#state.ready) void this.#run(this.document.text);
+        this.select(this.#state.selected, false);
+      },
+      received: (at) => this.#received(at),
+      changed: (room) => this.#set({ room }),
+      ended: (why) => this.#ended(why),
+    };
+    // Until the script of the room is here, there is nothing to write in.
+    if (this.#invited) this.document.lock(true);
+    const together = await Together.enter(key, host);
+    if (this.#disposed) return together.leave();
+    this.#together = together;
+    together.show({ builds: this.#state.busy });
+  }
+
+  /** Someone else changed the script. */
+  #received(at: number): void {
+    // The next piece of our own answer runs both.
+    if (this.#arriving) return;
+    const { text } = this.document;
+    if (!this.#together?.someoneBuilds) return void this.#run(text);
+    if (this.#together.following === null) this.#viewer?.follow("changes");
+    const end = text.indexOf("\n", at);
+    this.#runLive(runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1)));
+  }
+
+  #ended(why: Closed): void {
+    if (this.#invited && !this.#state.ready) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
+    this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
+    this.#alone();
+  }
+
+  #cannotEnter(text: string): void {
+    this.#alone();
+    this.document.write(FIRST_SCRIPT, 0);
+    void this.#run(this.document.text);
+    this.#log({ kind: "problem", text, fix: null });
+  }
+
+  #alone(): void {
+    this.#together = null;
+    this.#invited = null;
+    this.#set({ room: null });
+    history.replaceState(null, "", location.pathname);
+    this.document.lock(this.#state.busy);
+    this.select(this.#state.selected, false);
   }
 
   // Files
@@ -253,7 +365,7 @@ export class Studio {
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
   async ask(text: string): Promise<void> {
-    if (this.#state.busy) return;
+    if (this.#state.busy || !this.#canEdit) return;
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
@@ -356,6 +468,7 @@ export class Studio {
     this.cancelChange();
     this.document.lock(true);
     this.#set({ busy: true });
+    this.#together?.show({ builds: true });
     this.select(this.#state.selected, false);
     this.#log({ kind: "person", text, about: this.#state.selected });
     let nobody = false;
@@ -371,7 +484,8 @@ export class Studio {
       busy: false,
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
     });
-    this.document.lock(false);
+    this.#together?.show({ builds: false });
+    this.document.lock(!this.#canEdit);
     this.#noteHistory();
     this.select(this.#state.selected, false);
     // A site without a free trial asks for a connection as if it had never tried.
@@ -430,30 +544,30 @@ export class Studio {
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
-        this.#arriving ??= { before: document().text, writes: true };
-        document().write(script, this.#turn, true);
+        this.#arriving = "script";
+        document().preview(script, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
         if (!this.#arriving) this.#viewer?.follow("changes");
-        const { before } = (this.#arriving ??= { before: document().text, writes: false });
+        this.#arriving = "edit";
+        const before = document().settled;
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
-        document().write(shown.script, this.#turn, true);
+        document().preview(shown.script, true);
         const runnable = replaceOnce(before, oldText, runnablePrefix(newText));
         if ("script" in runnable && runnable.script !== before) this.#runLive(runnable.script);
       },
       write: settle,
       edit: async (oldText, newText) => {
-        const before = this.#arriving?.before ?? document().text;
+        const before = document().settled;
         const edited = replaceOnce(before, oldText, newText);
         if ("script" in edited) return settle(edited.script);
         await settle(before);
         return { ok: false, report: edited.error };
       },
       interrupted: () => {
-        const arriving = this.#arriving;
-        if (arriving) void settle(arriving.writes ? runnablePrefix(document().text) : arriving.before);
+        if (this.#arriving) void settle(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
       },
       look: (view) => this.#engine.look(view),
       check: (part) => this.#engine.check(part),
@@ -513,10 +627,16 @@ export class Studio {
       performance.mark("alchemesh:first-scene");
       // Without the network it loads with the first message, which says what is wrong.
       whenIdle(() => void loadClient().catch(() => {}));
+      whenIdle(() => void this.#askForRooms().catch(() => {}));
     }
     const { selected } = this.#state;
     this.#set({ ready: true, parts: scene.parts, unit: scene.unit });
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
+  }
+
+  async #askForRooms(): Promise<void> {
+    const { open } = (await (await fetch("/api/rooms")).json()) as { open: boolean };
+    this.#set({ canInvite: open });
   }
 
   #selectAt(at: number): void {
@@ -546,6 +666,12 @@ export class Studio {
 
 const thoughtOut = (entry: Entry): Entry =>
   entry.kind === "thinking" && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
+
+const ENDED: Partial<Record<Closed, string>> = {
+  [Closed.TooLong]: "A shared scene has at most 100 KB of script. You now work on a copy of your own.",
+  [Closed.Full]: "The shared scene is full. You now work on a copy of your own.",
+  [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
+};
 
 /** Safari does not say when it is idle. */
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));
