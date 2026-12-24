@@ -263,28 +263,67 @@ fn a_comprehension_body_with_a_syntax_error_fails_even_when_the_list_is_empty() 
     assert_eq!(err("xs = [1:2 for x in []]"), err("xs = [1:2 for x in [1]]"));
 }
 
+/// Valid comprehension bodies, one per form of the expression grammar. `in`, `and` and `or` are
+/// ordinary names where a value is expected.
+const VALID_BODIES: &[&str] = &[
+    // values, signs, arithmetic
+    "x",
+    "(x)",
+    "()",
+    "-x ** 2",
+    "x - -1",
+    "(x + 1) * (x - 1) // 2 % 3",
+    "'a' + \"b\" + x",
+    // tuples, lists, indexing, slices
+    "(x, 0, 1,)",
+    "[[x, 2], (3,)]",
+    "[x, 2][0]",
+    "w[x][x - 1]",
+    "[1, 2, 3][0:2][::-1]",
+    "v[x if x > 0 else 0]",
+    // comparisons and logic
+    "x + 1 >= 2 * x",
+    "not x",
+    "not x and not n",
+    "x > 1 and x < 3 or x == 7",
+    "(x or 0) and (n, 1)",
+    // ternaries
+    "x if x > 0 else -x",
+    "1 if x > 2 else 2 if x > 1 else 3",
+    "(1 if x > 2 else 2) if (0 if x else 1) else [3]",
+    // calls, macros, keyword arguments, pipes, lambdas
+    "f(f(x), b=1 if x > 1 else 2)",
+    "f (x)",
+    "box(x, 1, h=1) | move(x, 0, 0) | cut(cyl(0.1, 3))",
+    "box(1, 1, 1) | bevel(vertical, 0.1)",
+    "box(1, 1, 1) | vcolor(fn=(p, n) -> (p[0], 0.5, 1))",
+    // comprehensions inside the body
+    "[y * x for y in [1, 2] for z in range(2)]",
+    "[a + b for (a, b) in w][0:2] + [x]",
+    "[[z for z in range(y)] for y in (v if x else [])]",
+    // several lines
+    "(x, # first\n 1)",
+    "box(1, 1, 1)\n  | move(\n x, 0, 0,\n)",
+    "1 if x > 1\n else 2",
+    // names that are also words of the language
+    "in",
+    "x + or",
+    "-and",
+    "f(in, b=and)",
+];
+
 #[test]
-fn a_valid_comprehension_body_over_an_empty_list_gives_an_empty_list() {
-    for body in [
-        "x",
-        "-x ** 2",
-        "not x",
-        "x if x > 0 else -x",
-        "1 if x > 2 else 2 if x > 1 else 3",
-        "x > 1 and x < 3 or x == 7",
-        "(x, 0, 1)",
-        "[x, 2][0]",
-        "[1, 2, 3][0:2]",
-        "[y * x for y in [1, 2] for z in range(2)]",
-        "\"a\" + x",
-        "box(x, 1, h=1) | move(x, 0, 0) | cut(cyl(0.1, 3))",
-        "box(1, 1, 1) | vcolor(fn=(p, n) -> p)",
-        "x // 2 % 3",
-    ] {
-        let script = format!("v = len([{body} for x in []])");
-        let scene = run(&script).unwrap_or_else(|e| panic!("{script}: {e}"));
-        assert_eq!(scene.get_scalar("v"), Some(0.0), "{script}");
-    }
+fn a_valid_comprehension_body_is_accepted_over_one_item_and_over_none() {
+    let setup = "n = 3\nv = [1, 2, 3]\nw = [[1, 2], [3, 4]]\ndef f(a, b=2) = a + b\nin = 7\nand = 5\nor = 6";
+    let failed: Vec<String> = VALID_BODIES
+        .iter()
+        .flat_map(|body| [("[1]", 1.0), ("[]", 0.0)].map(|(list, len)| (body, list, len)))
+        .filter_map(|(body, list, len)| {
+            let got = run(&format!("{setup}\nq = len([{body} for x in {list}])")).map(|s| s.get_scalar("q"));
+            (got.as_ref().ok() != Some(&Some(len))).then(|| format!("{body:?} over {list}: {:?}", got.err()))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 #[test]

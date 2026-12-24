@@ -3311,21 +3311,21 @@ impl<'a> Parser<'a> {
     }
 
     /// Parsing and evaluating are one step here, so the body of a comprehension over an empty
-    /// list is never parsed. Refuse the mistakes that can be seen without a loop value: a token
-    /// after the end of the expression, two values with no operator between them, and an
-    /// expression that stops at an operator.
+    /// list is never parsed. Refuse only what would fail for every item: a token after the end of
+    /// the expression, two values with no operator between them, and an expression that stops at an
+    /// operator. The tokens show that only when the evaluator reads each of them. A lambda and the
+    /// words below can make it skip code, so a body that has one is accepted without a check.
     fn check_unevaluated_body(&mut self, start: usize, for_pos: usize) -> Result<(), String> {
-        let is_name = |t: &Tok| {
-            matches!(t, Tok::Ident(s) if !matches!(s.as_str(), "if" | "else" | "and" | "or" | "not" | "for" | "in"))
+        let may_skip_code = |t: &Tok| {
+            matches!(t, Tok::Arrow)
+                || matches!(t, Tok::Ident(s) if matches!(s.as_str(), "if" | "else" | "and" | "or" | "not" | "for"))
         };
-        let ends_value = |t: &Tok| {
-            is_name(t) || matches!(t, Tok::Num(_) | Tok::Str(_) | Tok::RParen | Tok::RBracket)
-        };
-        let starts_value = |t: &Tok| is_name(t) || matches!(t, Tok::Num(_) | Tok::Str(_));
-        self.pos = start;
-        while let Some((_, else_pos)) = self.find_ternary_if_else() {
-            self.pos = else_pos + 1;
+        if self.toks[start..for_pos].iter().any(|(t, _)| may_skip_code(t)) {
+            return Ok(());
         }
+        let starts_value = |t: &Tok| matches!(t, Tok::Ident(_) | Tok::Num(_) | Tok::Str(_));
+        let ends_value = |t: &Tok| starts_value(t) || matches!(t, Tok::RParen | Tok::RBracket);
+        self.pos = start;
         self.skip_expr_tokens();
         let body = &self.toks[start..for_pos];
         let after_value = body.windows(2).position(|w| {
