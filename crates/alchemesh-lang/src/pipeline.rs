@@ -4176,28 +4176,13 @@ impl<'a> Parser<'a> {
                     .map_err(|e| self.map_scene_err(&ctx, e))?;
                 return Ok(Val::Bool(true));
             }
-            // Functional call equivalents of pipeline ops: e.g. cut(base, cyl(...)), bevel(nut, top_rim, 0.1)
-            "add" | "union" | "cut" | "sub" | "diff" | "intersect" | "smooth_add" | "sadd"
-            | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" | "repair" | "bevel"
-            | "shell" | "offset" | "extrude" | "inset" | "subsurf" | "subdiv" | "move" | "translate"
-            | "rot" | "rotate" | "scale" | "align_z0" | "align" | "on" | "place_on" | "mirror"
-            | "pattern_linear" | "pattern_radial" | "array" | "radial" | "mat" | "material"
-            | "color" | "decimate" | "lod" | "smooth" | "flat" | "solidify" | "deform"
-            | "unwrap" | "uv" | "box_uv" | "tangents" | "decal_anchor" | "anchor" | "vcolor"
-            | "bake_color" | "remesh" | "bisect" | "imprint" | "grid_on" | "pivot" | "intent" => {
-                if pos.is_empty() {
-                    return Err(format!("{ctx}: requires target mesh as first argument (or use `mesh | {name}(...)`)"));
-                }
-                let mut rest = pos;
-                let first = rest.remove(0);
-                let was_list = matches!(first, Val::List(_));
-                let base = self.mesh_or_union(first, &ctx)?;
-                // `union([a, b, c])` / `add([a, b, c])`: the list is the whole operation.
-                if was_list && rest.is_empty() && kw.is_empty() && matches!(name, "add" | "union") {
-                    return Ok(Val::Mesh(base));
-                }
-                let out = self.apply_pipe_op(base, name, rest, kw, line)?;
-                return Ok(Val::Mesh(Arc::new(out)));
+            // Every step is also a function of the mesh: cut(base, cyl(...)), bevel(nut, top_rim, 0.1).
+            // The table gives the function form of these its own arguments.
+            "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect"
+            | "repair" | "offset" | "box_uv" | "tangents" | "pivot" | "decal_anchor" | "anchor"
+            | "smooth" | "flat" => return self.call_step(pos, kw, name, &ctx, line),
+            _ if operations::find(name).is_some_and(|op| op.call.is_none()) => {
+                return self.call_step(pos, kw, name, &ctx, line)
             }
             _ => {}
         }
@@ -5720,6 +5705,31 @@ impl<'a> Parser<'a> {
             Val::Mesh(m) => Ok(m),
             other => other.as_mesh(ctx).map(Arc::new),
         }
+    }
+
+    /// A pipe step written as a function: `cut(a, b)` is `a | cut(b)`.
+    fn call_step(
+        &mut self,
+        mut pos: Vec<Val>,
+        kw: HashMap<String, Val>,
+        name: &str,
+        ctx: &str,
+        line: usize,
+    ) -> Result<Val, String> {
+        if pos.is_empty() {
+            return Err(format!(
+                "{ctx}: requires target mesh as first argument (or use `mesh | {name}(...)`)"
+            ));
+        }
+        let first = pos.remove(0);
+        let was_list = matches!(first, Val::List(_));
+        let base = self.mesh_or_union(first, ctx)?;
+        // `union([a, b, c])` / `add([a, b, c])`: the list is the whole operation.
+        if was_list && pos.is_empty() && kw.is_empty() && matches!(name, "add" | "union") {
+            return Ok(Val::Mesh(base));
+        }
+        let out = self.apply_pipe_op(base, name, pos, kw, line)?;
+        Ok(Val::Mesh(Arc::new(out)))
     }
 
     fn apply_pipe_op(
