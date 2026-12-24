@@ -1,0 +1,178 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ToolName } from "../agent/tools.ts";
+import { diff, shorten } from "../language/diff.ts";
+import { Ways } from "./Connect.tsx";
+import { Check, Chevron, Cross, Part } from "./icons.tsx";
+import type { Entry, Scene, State, Studio } from "./studio.ts";
+
+/** The conversation: what was said, and each step of the work. */
+export function Log({ studio, state }: { studio: Studio | null; state: State }) {
+  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
+  const { log, busy } = state;
+
+  useEffect(() => {
+    if (log.length && pinned.current) end.current?.scrollIntoView({ block: "end" });
+  }, [log]);
+  useEffect(() => {
+    // A long message makes the log shorter.
+    const observer = new ResizeObserver(() => pinned.current && end.current?.scrollIntoView({ block: "end" }));
+    observer.observe(list.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const last = log.at(-1);
+  const waits = busy && last?.kind !== "answer" && !(last?.kind === "step" && last.state === "running");
+  return (
+    <div
+      className="log"
+      ref={list}
+      role="log"
+      onScroll={({ currentTarget: at }) => {
+        pinned.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+      }}
+    >
+      {log.map((entry) => (
+        <Item key={entry.id} entry={entry} studio={studio} state={state} />
+      ))}
+      {waits && (
+        <p className="waiting" role="status">
+          <i />
+          {(last?.kind === "thinking" && last.seconds === null && last.text) || "Thinking"}
+        </p>
+      )}
+      <div ref={end} />
+    </div>
+  );
+}
+
+const STEPS: Record<ToolName, Record<"running" | "done" | "failed", string>> = {
+  write_script: { running: "Writing the script", done: "Wrote the script", failed: "Wrote a script with an error" },
+  edit_script: { running: "Editing the script", done: "Edited the script", failed: "An edit did not work" },
+  look: { running: "Looking at the scene", done: "Looked at the scene", failed: "Could not see the scene" },
+  check: { running: "Measuring", done: "Measured", failed: "Could not measure" },
+};
+
+function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; state: State }) {
+  switch (entry.kind) {
+    case "person":
+      return (
+        <div className="person">
+          {entry.about && (
+            <p className="about">
+              <Part />
+              <span>{entry.about}</span>
+            </p>
+          )}
+          {entry.text}
+        </div>
+      );
+    case "answer":
+      return <p className="answer">{prose(entry.text)}</p>;
+    case "thinking":
+      if (entry.seconds === null) return null;
+      return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${entry.seconds} s`}</Fold>;
+    case "step":
+      return <Step entry={entry} />;
+    case "problem":
+      return (
+        <div className="problem" role="alert">
+          <p>{entry.text}</p>
+          {studio && !state.busy && entry === state.log.at(-1) && entry.fix === "retry" && (
+            <button type="button" onClick={() => studio.retry()}>
+              Try again
+            </button>
+          )}
+          {studio && !state.busy && entry === state.log.at(-1) && entry.fix === "connect" && <Ways studio={studio} state={state} />}
+        </div>
+      );
+  }
+}
+
+function Step({ entry: { tool, input, state, image, before, after } }: { entry: Extract<Entry, { kind: "step" }> }) {
+  const part = tool === "check" ? (input as { part?: string }).part : "";
+  const change = useMemo(() => (after ? compare(before, after) : null), [before, after]);
+  return (
+    <div className="step" data-state={state}>
+      <Fold open={change && <Lines before={before.script} after={after!.script} />}>
+        {state === "running" ? <i /> : state === "done" ? <Check /> : <Cross />}
+        <span>
+          {STEPS[tool][state]}
+          {part && ` ${part}`}
+        </span>
+        {change && <small>{change}</small>}
+      </Fold>
+      {image && <Picture src={image} />}
+    </div>
+  );
+}
+
+/** One line that opens, when there is something to see in it. */
+function Fold({ open, children }: { open: React.ReactNode; children: React.ReactNode }) {
+  if (!open) return <p className="line">{children}</p>;
+  return (
+    <details onToggle={({ currentTarget }) => currentTarget.open && currentTarget.scrollIntoView({ block: "nearest" })}>
+      <summary className="line">
+        {children}
+        <Chevron />
+      </summary>
+      {open}
+    </details>
+  );
+}
+
+/** What a step did, in numbers. `null` when the script is the same. */
+function compare(before: Scene, after: Scene): string | null {
+  if (before.script === after.script) return null;
+  const missing = (from: Scene, to: Scene) => from.parts.filter((name) => !to.parts.includes(name)).length;
+  const [added, removed] = [missing(after, before), missing(before, after)];
+  const parts = [added && `+${added}`, removed && `\u2212${removed}`].filter(Boolean);
+  const rows = diff(before.script, after.script);
+  const lines = Math.max(rows.filter(({ kind }) => kind === "added").length, rows.filter(({ kind }) => kind === "removed").length);
+  return [parts.length && `${parts.join(" ")} ${count(Math.max(added, removed), "part")}`, count(lines, "line", true)].filter(Boolean).join(", ");
+}
+
+const count = (n: number, thing: string, number = false) => `${number ? `${n} ` : ""}${thing}${n === 1 ? "" : "s"}`;
+
+function Lines({ before, after }: { before: string; after: string }) {
+  const rows = useMemo(() => shorten(diff(before, after)), [before, after]);
+  return (
+    <pre className="lines">
+      {rows.map((row, i) => {
+        if (!row) return <hr key={i} />;
+        const Line = ({ same: "span", added: "ins", removed: "del" } as const)[row.kind];
+        return <Line key={i}>{row.text}</Line>;
+      })}
+    </pre>
+  );
+}
+
+function Picture({ src }: { src: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [isOpen, setOpen] = useState(false);
+  useEffect(() => {
+    if (isOpen) dialog.current?.showModal();
+  }, [isOpen]);
+  return (
+    <>
+      <button type="button" className="picture" aria-label="Open the picture" onClick={() => setOpen(true)}>
+        <img src={src} alt="" width={640} height={640} />
+      </button>
+      {isOpen && (
+        <dialog ref={dialog} className="large" aria-label="The scene at this step" onClose={() => setOpen(false)} onClick={() => dialog.current?.close()}>
+          <img src={src} alt="The scene at this step" width={640} height={640} />
+        </dialog>
+      )}
+    </>
+  );
+}
+
+/** The short answers of a model use bold and code, and nothing else from Markdown. */
+function prose(text: string) {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((piece, i) => {
+    if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) return <code key={i}>{piece.slice(1, -1)}</code>;
+    if (piece.length > 4 && piece.startsWith("**") && piece.endsWith("**")) return <b key={i}>{piece.slice(2, -2)}</b>;
+    return piece;
+  });
+}

@@ -76,14 +76,14 @@ test("other sites are refused before anything is counted", async () => {
   assert.equal(store.commands.length, 0);
 });
 
-test("a person has 20 requests a day, and another person still has theirs", async () => {
+test("a person has 40 requests a day, and another person still has theirs", async () => {
   const { services, asked } = world();
-  for (let i = 0; i < 20; i++) assert.equal((await talk(services)).status, 200);
+  for (let i = 0; i < 40; i++) assert.equal((await talk(services)).status, 200);
   const refused = await trial(ask(), ON, services);
   assert.equal(refused.status, 429);
   assert.equal(await typeOf(refused), "trial_day_used_up");
   assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
-  assert.equal(asked.length, 21);
+  assert.equal(asked.length, 41);
 });
 
 test("one home with many IPv6 addresses is one person", async () => {

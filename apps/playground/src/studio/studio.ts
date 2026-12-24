@@ -18,11 +18,19 @@ import { explain, type Problem } from "./problems.ts";
 import { toLink } from "./share.ts";
 
 export type Entry =
-  | { id: string; kind: "person"; text: string }
+  /** `about` is the part that went along. */
+  | { id: string; kind: "person"; text: string; about: string | null }
   | { id: string; kind: "answer"; text: string }
-  | { id: string; kind: "thinking"; text: string }
-  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null }
+  /** `seconds` is `null` until the thinking ends. */
+  | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
+  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
   | ({ id: string; kind: "problem" } & Problem);
+
+/** What a step can change. */
+export interface Scene {
+  script: string;
+  parts: string[];
+}
 
 export interface State {
   /** False until the first scene is on the screen. */
@@ -349,7 +357,7 @@ export class Studio {
     this.document.lock(true);
     this.#set({ busy: true });
     this.select(this.#state.selected, false);
-    this.#log({ kind: "person", text });
+    this.#log({ kind: "person", text, about: this.#state.selected });
     let nobody = false;
     try {
       await agent.send(await line(), model, text, abort.signal);
@@ -361,7 +369,7 @@ export class Studio {
     if (this.#disposed) return;
     this.#set({
       busy: false,
-      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : entry)),
+      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
     });
     this.document.lock(false);
     this.#noteHistory();
@@ -382,24 +390,29 @@ export class Studio {
         else this.#log({ kind: "answer", text: event.delta });
         break;
       case "thinking":
-        if (last?.kind === "thinking") this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
-        else this.#log({ kind: "thinking", text: event.text });
+        if (last?.kind === "thinking" && last.seconds === null) this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
+        else this.#log({ kind: "thinking", text: event.text, started: performance.now(), seconds: null });
+        if (event.done) this.#set({ log: this.#state.log.map(thoughtOut) });
         break;
       case "tool": {
         const known = log.some((entry) => entry.id === event.id);
         if (known) this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, input: event.input } : entry)) });
-        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null }] });
+        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before: this.#scene, after: null }] });
         break;
       }
       case "result": {
         const image = event.image ? URL.createObjectURL(new Blob([event.image.bytes], { type: event.image.type })) : null;
-        this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image } : entry)) });
+        this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
         break;
       }
       case "cost":
         // The free trial costs the person nothing.
         if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
+  }
+
+  get #scene(): Scene {
+    return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
 
   #workspace(): Workspace {
@@ -530,6 +543,9 @@ export class Studio {
     for (const listener of this.#listeners) listener();
   }
 }
+
+const thoughtOut = (entry: Entry): Entry =>
+  entry.kind === "thinking" && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
 
 /** Safari does not say when it is idle. */
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));

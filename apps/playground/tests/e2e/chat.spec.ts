@@ -1,0 +1,82 @@
+/** What the conversation shows of the work of the model. */
+import { expect, test } from "./playground.ts";
+
+const STOOL = `units("mm")
+base = cyl(40, 8, z0=0)
+post = cyl(6, 80, z0=8)
+seat = cyl(45, 6, z0=88)
+`;
+const say = (text: string) => ({ blocks: [{ text }] });
+
+test("the thinking stays in the conversation, in one line that opens", async ({ playground, page, claude }) => {
+  claude.willAnswer({ blocks: [{ thinking: "Three legs never wobble." }, { text: "A stool with three legs." }] });
+  await playground.ask("How many legs?");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A stool with three legs.");
+  const line = playground.conversation.getByText(/^Thought for \d+ s$/);
+  await expect(line).toBeVisible();
+  await expect(page.getByText("Three legs never wobble.")).toBeHidden();
+  await line.click();
+  await expect(page.getByText("Three legs never wobble.")).toBeVisible();
+});
+
+test("each step says what it changed, and opens the lines", async ({ playground, claude }) => {
+  claude.willAnswer(
+    { blocks: [{ tool: "write_script", input: { script: STOOL } }] },
+    { blocks: [{ tool: "edit_script", input: { old_text: "cyl(45, 6", new_text: "cyl(60, 6" } }] },
+    { blocks: [{ tool: "edit_script", input: { old_text: "nothing like this", new_text: "x" } }] },
+    say("A stool."),
+  );
+  await playground.ask("A stool");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A stool.");
+  // The lamp had 5 parts, and the stool has 3.
+  const wrote = playground.conversation.getByRole("group").filter({ hasText: "Wrote the script" });
+  await expect(wrote).toContainText("+3 −5 parts");
+  const edited = playground.conversation.locator(".step").filter({ hasText: "Edited the script" });
+  await expect(edited).toContainText("1 line");
+  await expect(edited).not.toContainText("parts");
+  await edited.getByText("Edited the script").click();
+  await expect(edited.locator("del")).toHaveText(["seat = cyl(45, 6, z0=88)"]);
+  await expect(edited.locator("ins")).toHaveText(["seat = cyl(60, 6, z0=88)"]);
+  await expect(edited).not.toContainText("units");
+  await expect(edited.locator("ins")).toBeInViewport({ ratio: 1 });
+  await expect(playground.conversation).toContainText("An edit did not work");
+});
+
+test("the picture that the model saw opens large, and closes with a key", async ({ playground, page, claude }) => {
+  claude.willAnswer({ blocks: [{ tool: "look", input: { view: "iso" } }] }, say("I see a lamp."));
+  await playground.parts.getByRole("button", { name: "foot", exact: true }).click();
+  await playground.ask("What do you see?");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("I see a lamp.");
+  const small = playground.conversation.getByRole("button", { name: "Open the picture" });
+  const width = (await small.boundingBox())!.width;
+  await small.click();
+  const large = page.getByRole("dialog").getByRole("img");
+  expect((await large.boundingBox())!.width).toBeGreaterThan(width * 3);
+  await page.keyboard.press("Escape");
+  await expect(large).toBeHidden();
+  await expect(playground.properties.getByRole("heading")).toHaveText("foot");
+});
+
+test("the message shows the part that goes with it, and it can be left out", async ({ playground, page, claude }) => {
+  claude.willAnswer(say("Taller."), say("Brighter."));
+  const composer = page.getByRole("form", { name: "Message" });
+  await expect(composer.getByRole("button", { name: /Leave out/ })).toHaveCount(0);
+  await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
+  await expect(composer).toContainText("shade");
+  await playground.ask("Make it taller");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("Taller.");
+  await expect(playground.conversation.locator(".person")).toContainText("shade");
+
+  await composer.getByRole("button", { name: "Leave out shade" }).click();
+  await expect(composer).not.toContainText("shade");
+  await expect(playground.message).toBeFocused();
+  await playground.ask("Brighter light");
+  await expect(playground.conversation).toContainText("Brighter.");
+  const [first, second] = claude.received.map(({ body }) => JSON.stringify(body.messages.at(-1)));
+  expect(first).toContain("<selected_part>shade</selected_part>");
+  expect(second).not.toContain("selected_part");
+});

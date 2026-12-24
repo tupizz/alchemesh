@@ -38,7 +38,7 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Requests a day from one address, 20 if not set |
+| `FREE_TRIAL_PER_PERSON` | Requests a day from one address, 40 if not set |
 | `FREE_TRIAL_PER_DAY` | Requests a day from everyone, 300 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
