@@ -13,8 +13,14 @@ fn sheet(arguments: &[&str]) -> Output {
 
 /// The answer of an MCP tool, and if it is an error.
 fn call(tool: &str, arguments: &Value) -> (String, bool) {
+    call_within("", tool, arguments)
+}
+
+/// The same, from a server that may only write inside `root`.
+fn call_within(root: &str, tool: &str, arguments: &Value) -> (String, bool) {
     let mut server = Command::new(env!("CARGO_BIN_EXE_alchemesh-sheet"))
         .arg("mcp")
+        .env("ALCHEMESH_MCP_ROOT", root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -101,4 +107,29 @@ fn a_part_with_a_misspelt_field_is_refused() {
         assert!(is_error, "{changes}: {message}");
         assert!(message.contains(name), "{changes}: {message}");
     }
+}
+
+#[test]
+fn the_fold_tool_writes_the_file_it_was_asked_for() {
+    let dir = std::env::temp_dir().join(format!("alchemesh_sheet_out_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("allowed")).expect("create a temporary folder");
+    let part = json!({ "name": "plate", "width": 60, "depth": 30, "thickness": 2, "bend_radius": 2 });
+    let file = |name: &str| dir.join(name).to_string_lossy().into_owned();
+
+    let (answer, is_error) = call("sheet_fold", &json!({ "part": part, "out": file("plate.step") }));
+    assert!(!is_error, "{answer}");
+    let step = std::fs::read_to_string(dir.join("plate.step")).expect("the file it was asked for");
+    assert!(step.starts_with("ISO-10303-21"), "{step}");
+
+    let outside = json!({ "part": part, "out": file("outside.step") });
+    let (answer, is_error) = call_within(&file("allowed"), "sheet_fold", &outside);
+    assert!(is_error, "{answer}");
+    assert!(!dir.join("outside.step").exists(), "{answer}");
+
+    let (answer, is_error) = call("sheet_fold", &json!({ "part": part, "out": 5 }));
+    assert!(is_error, "{answer}");
+    let (answer, is_error) = call("sheet_unfold", &json!({ "part": part, "out": file("plate.dxf") }));
+    assert!(is_error, "{answer}");
+    let _ = std::fs::remove_dir_all(dir);
 }

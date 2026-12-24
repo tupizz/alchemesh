@@ -1,7 +1,11 @@
 //! CLI and opt-in stdio MCP server for `alchemesh-sheet`.
 
-use alchemesh_core::written;
-use alchemesh_sheet::{compute_bend, fold, list_materials, unfold, SheetPart, DEFAULT_K_FACTOR};
+use alchemesh_core::export::export_mesh_bytes_with_unit;
+use alchemesh_core::fs_roots::{check_inside_roots, parse_roots_from, root_env};
+use alchemesh_core::{written, Unit};
+use alchemesh_sheet::{
+    compute_bend, fold, list_materials, unfold, FoldedSheet, SheetPart, DEFAULT_K_FACTOR,
+};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Write};
 use std::path::Path;
@@ -100,34 +104,12 @@ fn main() {
                 std::process::exit(1);
             });
             if let Some(out) = args.get(2) {
-                let ext = Path::new(out)
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .unwrap_or("step")
-                    .to_ascii_lowercase();
-                let bytes = alchemesh_core::export::export_mesh_bytes_with_unit(
-                    &folded.mesh,
-                    &ext,
-                    alchemesh_core::Unit::Millimeter,
-                )
-                .unwrap_or_else(|e| {
-                    eprintln!("export failed: {e}");
-                    std::process::exit(1);
-                });
-                if let Err(e) = std::fs::write(out, bytes) {
-                    eprintln!("write failed: {e}");
+                if let Err(e) = write_solid(&folded, out) {
+                    eprintln!("{e}");
                     std::process::exit(1);
                 }
             }
-            println!(
-                "{}",
-                json!({
-                    "watertight": folded.watertight,
-                    "volume_mm3": folded.volume_mm3,
-                    "analytic_cylinders": folded.analytic_cylinders,
-                    "analytic_planes": folded.analytic_planes,
-                })
-            );
+            println!("{}", describe(&folded));
         }
         "mcp" => {
             if let Err(e) = run_mcp_stdio() {
@@ -143,13 +125,63 @@ fn main() {
     }
 }
 
+/// Write the folded part in the format that the file name asks for.
+fn write_solid(folded: &FoldedSheet, out: &str) -> Result<(), String> {
+    let ext = Path::new(out)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("step")
+        .to_ascii_lowercase();
+    let bytes = export_mesh_bytes_with_unit(&folded.mesh, &ext, Unit::Millimeter)
+        .map_err(|e| format!("export failed: {e}"))?;
+    std::fs::write(out, bytes).map_err(|e| format!("write failed: {e}"))
+}
+
+fn describe(folded: &FoldedSheet) -> Value {
+    json!({
+        "watertight": folded.watertight,
+        "volume_mm3": folded.volume_mm3,
+        "analytic_cylinders": folded.analytic_cylinders,
+        "analytic_planes": folded.analytic_planes,
+    })
+}
+
+/// Refuse an argument that the tool does not have.
+fn only(arguments: &Value, names: &[&str]) -> Result<(), String> {
+    let mut written = arguments.as_object().into_iter().flatten();
+    match written.find(|(name, _)| !names.contains(&name.as_str())) {
+        Some((name, _)) => Err(format!("unknown argument '{name}' (valid: {})", names.join(", "))),
+        None => Ok(()),
+    }
+}
+
+fn read_part(arguments: &Value, names: &[&str]) -> Result<SheetPart, String> {
+    only(arguments, names)?;
+    let part = arguments.get("part").cloned().unwrap_or(Value::Null);
+    serde_json::from_value(part).map_err(|e| e.to_string())
+}
+
+fn fold_tool(arguments: &Value) -> Result<Value, String> {
+    let part = read_part(arguments, &["part", "out"])?;
+    let out = match arguments.get("out") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(path)) => Some(path),
+        Some(other) => return Err(format!("out must be the path of a file, got {other}")),
+    };
+    if let Some(path) = out {
+        let roots = parse_roots_from::<[&str; 0], _>([], root_env().ok())?;
+        check_inside_roots(&roots, path, "output path")?;
+    }
+    let folded = fold(&part).map_err(|e| e.to_string())?;
+    if let Some(path) = out {
+        write_solid(&folded, path)?;
+    }
+    Ok(describe(&folded))
+}
+
 /// The four numbers that an MCP call wrote for a bend. Only the K-factor has a default.
 fn read_bend(arguments: &Value) -> Result<[f64; 4], String> {
-    let names = BEND.map(|(name, _)| name);
-    let unknown = arguments.as_object().into_iter().flatten().find(|(name, _)| !names.contains(&name.as_str()));
-    if let Some((name, _)) = unknown {
-        return Err(format!("unknown argument '{name}' (valid: {})", names.join(", ")));
-    }
+    only(arguments, &BEND.map(|(name, _)| name))?;
     let mut bend = [0.0, 0.0, 0.0, DEFAULT_K_FACTOR];
     for (value, (name, expected)) in bend.iter_mut().zip(BEND) {
         match written::json_number(arguments, name, expected)? {
@@ -201,18 +233,10 @@ fn run_mcp_stdio() -> io::Result<()> {
                             .and_then(|[t, r, a, k]| compute_bend(t, r, a, k).map_err(|e| e.to_string()))
                             .and_then(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
                     }
-                    "sheet_unfold" => {
-                        serde_json::from_value::<SheetPart>(args.get("part").cloned().unwrap_or(Value::Null))
-                            .map_err(|e| e.to_string())
-                            .and_then(|p| unfold(&p).map_err(|e| e.to_string()))
-                            .map(|fp| json!({ "pattern": fp, "dxf": fp.to_r12_dxf() }))
-                    }
-                    "sheet_fold" => {
-                        serde_json::from_value::<SheetPart>(args.get("part").cloned().unwrap_or(Value::Null))
-                            .map_err(|e| e.to_string())
-                            .and_then(|p| fold(&p).map_err(|e| e.to_string()))
-                            .map(|f| json!({ "watertight": f.watertight, "volume_mm3": f.volume_mm3, "analytic_cylinders": f.analytic_cylinders, "analytic_planes": f.analytic_planes }))
-                    }
+                    "sheet_unfold" => read_part(&args, &["part"])
+                        .and_then(|part| unfold(&part).map_err(|e| e.to_string()))
+                        .map(|flat| json!({ "pattern": flat, "dxf": flat.to_r12_dxf() })),
+                    "sheet_fold" => fold_tool(&args),
                     other => Err(format!("unknown tool '{other}'")),
                 };
                 let (payload, is_err) = match res {
