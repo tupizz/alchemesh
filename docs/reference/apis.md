@@ -72,6 +72,8 @@ Zero runtime dependencies and zero top-level `node:*` imports. The package is no
 - `engine.createSession(): AlchemeshSession`: allocates a stateful WASM scene session.
 - `session.setUnit(unit: AlchemeshUnit | string): string`: sets the session model unit (`m|cm|mm|um|in|ft`).
 - `session.eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation`: evaluates code against the persistent scene.
+- `session.run(code: string, opts?: { strict?: boolean }): AlchemeshRun`: makes the scene the one that a whole Pipe script describes, as a new session would, and calculates only the statements that changed since the last run. The answer is the observation with `unit` and `nodes`: every part and `inst()` copy, with its matrix and the name of its mesh. After an error the scene stays as it was. The next `run` ignores what `eval` and `tx` did.
+- `session.mesh(name: string): AlchemeshMesh`: returns the triangles of a mesh that `nodes` names, as typed arrays, with Z up and in the unit of the script. Two meshes with the same content have the same name, so an application asks only for the ones that it does not have. Images are only in the exported files.
 - `session.inspect(): AlchemeshObservation`: returns the current scene observation without mutating state.
 - `session.tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string`: manages O(1) scene snapshots.
 - `session.exportBytes(format, opts?: { part?: string; size?: number }): Uint8Array`: exports a single part or visual render, in any format that `engine.formats()` writes.

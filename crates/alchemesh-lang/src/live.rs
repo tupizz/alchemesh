@@ -31,6 +31,7 @@ const RESULTS_PER_TEXT: usize = 8;
 pub struct Session {
     /// The scene that every run starts from: the settings and the attached files.
     start: Scene,
+    /// The scene of now, without the attached files
     scene: Scene,
     memory: Memory,
 }
@@ -38,10 +39,13 @@ pub struct Session {
 impl Session {
     pub fn new(start: Scene, bytes: usize) -> Self {
         let mut start = start;
+        let assets = std::mem::take(&mut start.assets);
+        let scene = start.clone();
+        start.assets = assets;
         start.count_file_reads();
         // Half for the statements, and half for the expensive operations inside the ones that change.
         start.enable_op_cache(bytes / 2);
-        Self { scene: start.clone(), start, memory: Memory::new(bytes / 2) }
+        Self { scene, start, memory: Memory::new(bytes / 2) }
     }
 
     /// Run the whole script. The scene, the observation and the error are the ones of a new scene.
@@ -64,6 +68,24 @@ impl Session {
     /// The scene of the last script without an error.
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// The scene of now, to change by hand. The next [`Session::run`] starts again without the change.
+    pub fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
+
+    /// The same, with the attached files in it: `load("name")` finds them.
+    pub fn with_files<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
+        std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
+        let result = change(&mut self.scene);
+        std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
+        result
+    }
+
+    /// Whether a run refuses a part that is not closed.
+    pub fn set_strict(&mut self, strict: bool) {
+        self.start.strict_manifold = strict;
     }
 
     /// Attach a file for `load("name")`.

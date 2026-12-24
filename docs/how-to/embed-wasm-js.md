@@ -137,6 +137,34 @@ try {
 
 Always call `session.free()` inside a `finally` block to release memory allocated inside the WebAssembly instance. Pass `{ fresh: true }` to `loadAlchemesh(source, { fresh: true })` if you need an isolated `WebAssembly.Instance` rather than the cached instance.
 
+## Draw a script again after each change
+
+In an editor the script changes a little and runs again. `session.run()` gives the scene of the whole script, but calculates only what changed. `session.mesh()` gives the triangles, without a file in between:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+
+const engine = await loadAlchemesh();
+const session = engine.createSession();
+const meshes = new Map();
+
+function draw(script) {
+  const { nodes } = session.run(script, { strict: false });
+  for (const { name, mesh, matrix } of nodes) {
+    // A mesh with a name that is already here did not change.
+    if (!meshes.has(mesh)) meshes.set(mesh, session.mesh(mesh));
+    const { positions, normals, indices, groups, materials } = meshes.get(mesh);
+    console.log(name, matrix, positions.length, normals.length, indices.length, groups, materials);
+  }
+}
+
+draw("plate = box(4, 4, 1)\npeg = cyl(0.5, 2) | move(0, 0, 1)");
+draw("plate = box(4, 4, 1)\npeg = cyl(0.5, 2) | move(1, 0, 1)");
+session.free();
+```
+
+Z is up and lengths are in the unit of the script. The colours of the materials are linear.
+
 ## Query the compiled spec and GBNF grammar at runtime
 
 ```js

@@ -296,14 +296,14 @@ fn normalize_f32_unit(n: [f32; 3], fallback: [f32; 3], yup: bool) -> [f32; 3] {
     }
 }
 
-struct PackedGlbPrim {
-    gid: usize,
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
+pub(crate) struct PackedGlbPrim {
+    pub(crate) gid: usize,
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     tangents: Vec<[f32; 4]>,
-    colors: Vec<[u16; 4]>,
-    indices: Vec<u32>,
+    pub(crate) colors: Vec<[u16; 4]>,
+    pub(crate) indices: Vec<u32>,
     tri_surfaces: Vec<Option<crate::analytic::SurfaceRef>>,
     quad_tri_starts: Vec<u32>,
     bmin: [f32; 3],
@@ -685,7 +685,7 @@ fn compute_group_tangents(
 /// Build per-material-group compacted, unconditionally welded triangle primitives with
 /// strictly unit-length normals for compact, engine-clean glTF 2.0 export.
 /// Positions are scaled by `scale` (`unit.meters_per_unit()`) to glTF metres.
-fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbPrim> {
+pub(crate) fn pack_glb_primitives(mesh: &PolyMesh, yup: bool, scale: f64) -> Vec<PackedGlbPrim> {
     pack_glb_primitives_with_mode(mesh, yup, scale, false)
 }
 

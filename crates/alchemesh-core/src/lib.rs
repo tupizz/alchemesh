@@ -24,6 +24,7 @@ pub mod instancing;
 pub mod op_cache;
 pub mod render;
 pub mod scene;
+pub mod screen;
 pub mod step_brep;
 pub mod written;
 
