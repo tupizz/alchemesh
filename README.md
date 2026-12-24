@@ -6,12 +6,6 @@
 
 **Headless 3D modeling in pure Rust for AI agents, and checked edits to GLB files you already have. CLI, WASM and MCP server.**
 
-> [!IMPORTANT]
-> Alchemesh is a modified version of [Sculta](https://github.com/wrong-nebula/sculta) by wrong-nebula and its contributors.
-> It is based on commit [`88c2e18c`](https://github.com/wrong-nebula/sculta/commit/88c2e18c267c6f3cee32e5689e715879576022b3) and was first modified on 2026-12-23.
-> It is an independent project under the same license, `GPL-3.0-or-later`, and not an official Sculta release.
-> See [what changed](#changes-from-sculta) and [`NOTICE`](NOTICE).
-
 **Coming from Sculta?** The programs, crates, npm package and language are now named `alchemesh*`. `.sculta` scripts, `SCULTA_*` settings and files exported by Sculta still work ([what still works](docs/reference/cli.md#names-from-sculta)).
 
 **Build from source for now.** Alchemesh has no packaged release yet. The `sculta-3d` npm package, `npx` commands, install scripts and GitHub Releases mentioned below are Sculta's own and do not include the changes listed here. To get those, [build this repository](#option-2--build-from-this-repository).
