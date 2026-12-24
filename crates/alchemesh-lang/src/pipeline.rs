@@ -7,7 +7,7 @@
 //!   call  := ID '(' [arg (',' arg)*] ')'
 //!   arg   := [ID '='] expr
 
-use crate::operations::{self, Args, Operation};
+use crate::operations::{self, Args, Operation, When};
 use crate::pipe_expr;
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
@@ -669,17 +669,18 @@ fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
     }
 }
 
-/// The axis of radial and deform, given by keyword or position: z when absent, else the first
-/// letter of a string, as mirror and align read it; the kernel refuses a letter other than x, y or
-/// z. Any other value used to mean z.
+/// The axis of an operation, given by keyword or position: z when absent, else the text `x`, `y` or
+/// `z`. A longer word used to count as its first letter, so `"yellow"` meant y.
 fn axis_letter(v: Option<&Val>, ctx: &str) -> Result<char, String> {
     let got = match v {
         None => return Ok('z'),
         Some(Val::Str(s) | Val::BareAxis(s)) => {
-            return s
-                .chars()
-                .next()
-                .ok_or_else(|| format!("{ctx}: invalid axis '' (use x, y, z)"))
+            return match s.to_ascii_lowercase().as_str() {
+                "x" => Ok('x'),
+                "y" => Ok('y'),
+                "z" => Ok('z'),
+                _ => Err(format!("{ctx}: invalid axis '{s}' (use x, y, z)")),
+            }
         }
         // A bare x, y or z that names a variable or part arrives here as that value.
         Some(Val::Num(n)) => n.to_string(),
@@ -905,6 +906,72 @@ fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &s
     }
     check_one_name(args.arguments, kw, ctx)?;
     check_one_place(positional, args.places(), kw, ctx)
+}
+
+fn check_step(name: &str, pos: &[Val], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    let Some(op) = operations::find(name) else {
+        return Ok(());
+    };
+    let Some(args) = &op.step else {
+        return Ok(());
+    };
+    check_args(args, pos.len(), kw, ctx)?;
+    check_effects(op, args, pos, kw, ctx)
+}
+
+/// Refuses an argument that the operation would ignore because of the others, as its row in the
+/// table says.
+fn check_effects(op: &Operation, args: &Args, pos: &[Val], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    // An argument by its first name: the name that the script wrote, and the value.
+    let given = |first: &'static str| -> Option<(&str, &Val)> {
+        let place = args.arguments.iter().position(|argument| first_name(argument) == first)?;
+        let by_name = args.arguments[place].split(' ').find_map(|name| Some((name, kw.get(name)?)));
+        let found = by_name.or_else(|| {
+            let value = pos.get(place)?;
+            // Where the places move, only a mode or a kind has a fixed one, and it is a text.
+            let is_fixed = place < args.places().len() || (place == 0 && matches!(value, Val::Str(_) | Val::BareAxis(_)));
+            is_fixed.then_some((first, value))
+        });
+        found.filter(|(_, value)| !matches!(value, Val::Bool(false)))
+    };
+    let holds = |condition: &'static str| -> Option<String> {
+        let (first, wanted) = condition.split_once('=').map_or((condition, None), |(name, value)| (name, Some(value)));
+        let (name, value) = given(first)?;
+        match (wanted, value) {
+            // Zero turns some of them off, such as `internal=0`.
+            (None, Val::Num(n)) if *n == 0.0 => None,
+            (None, _) => Some(format!("'{name}'")),
+            (Some(wanted), Val::Str(text) | Val::BareAxis(text)) => wanted
+                .split('/')
+                .any(|spelling| spelling.eq_ignore_ascii_case(text.trim()))
+                .then(|| format!("{name}=\"{text}\"")),
+            (Some(_), _) => None,
+        }
+    };
+    let argument_of = |condition: &'static str| condition.split('=').next().unwrap_or(condition);
+    let quoted = |condition: &&str| match condition.split_once('=') {
+        Some((name, value)) => format!("{name}=\"{}\"", value.split('/').next().unwrap_or(value)),
+        None => format!("'{condition}'"),
+    };
+    for rule in op.no_effect {
+        let Some((name, _)) = rule.arguments.iter().find_map(|first| given(first)) else {
+            continue;
+        };
+        let why = match &rule.when {
+            When::With(any) => any.iter().find_map(|condition| holds(condition)).map(|c| format!("with {c}")),
+            When::WithAll(every) => every
+                .iter()
+                .map(|condition| holds(condition))
+                .collect::<Option<Vec<_>>>()
+                .map(|all| format!("with {}", all.join(" and "))),
+            When::Without(any) if any.iter().any(|condition| given(argument_of(condition)).is_some()) => None,
+            When::Without(any) => Some(format!("without {}", any.iter().map(quoted).collect::<Vec<_>>().join(" or "))),
+        };
+        if let Some(why) = why {
+            return Err(format!("{ctx}: '{name}' has no effect {why}"));
+        }
+    }
+    Ok(())
 }
 
 /// `arguments` has one text for each argument, with all its names: `"r radius"`.
@@ -3259,8 +3326,14 @@ impl<'a> Parser<'a> {
             return self.eval_macro_call(name, mdef, pos, kw, line);
         }
         let ctx = format!("line {line}: {name}()");
-        if let Some(args) = operations::find(name).and_then(|op| op.call.as_ref()) {
-            check_args(args, pos.len(), &kw, &ctx)?;
+        if let Some(op) = operations::find(name) {
+            if let Some(args) = &op.call {
+                check_args(args, pos.len(), &kw, &ctx)?;
+                // The function form of a step runs the step, which checks its own values.
+                if op.step.is_none() {
+                    check_effects(op, args, &pos, &kw, &ctx)?;
+                }
+            }
         }
         let get_num_any = |idx: usize, keys: &[&str], def: Option<f64>| -> Result<f64, String> {
             for &k in keys {
@@ -4479,17 +4552,11 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                let has_scale_end = kw.contains_key("scale_end") || kw.contains_key("taper");
                 let scale_end = kw.get_any(&["scale_end", "taper"])
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(1.0);
                 let scales = parse_opt_scales(kw.get("scales"), &ctx)?;
-                if has_scale_end && scales.is_some() {
-                    return Err(format!(
-                        "{ctx}: pass either 'scales' or 'scale_end'/'taper', not both"
-                    ));
-                }
                 let cap = parse_sweep_cap(kw.get("cap"), &ctx)?;
                 if scales.is_some()
                     || cap != alchemesh_core::curves::SweepCap::Flat
@@ -4836,17 +4903,11 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                let has_scale_end = kw.contains_key("scale_end") || kw.contains_key("taper");
                 let scale_end = kw.get_any(&["scale_end", "taper"])
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(1.0);
                 let scales = parse_opt_scales(kw.get("scales"), &ctx)?;
-                if has_scale_end && scales.is_some() {
-                    return Err(format!(
-                        "{ctx}: pass either 'scales' or 'scale_end'/'taper', not both"
-                    ));
-                }
                 let cap = parse_sweep_cap(kw.get("cap"), &ctx)?;
                 let twist_deg = kw.get_any(&["twist", "twist_deg"])
                     .map(|v| v.as_num(&ctx))
@@ -5106,15 +5167,7 @@ impl<'a> Parser<'a> {
                 let h = get_num_any(1, &["h", "height", "len", "length"], Some(1.0))?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "capsule", "segs", segs, 6, 128);
-                let axis = kw
-                    .get("axis")
-                    .or(pos.get(3))
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("z")
-                    .chars()
-                    .next()
-                    .unwrap_or('z');
+                let axis = axis_letter(kw.get("axis").or(pos.get(3)), &ctx)?;
                 alchemesh_core::primitives::make_capsule(r, h, segs, axis, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?
             }
@@ -5696,9 +5749,7 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<Val, String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
-            check_args(args, pos.len(), &kw, &ctx)?;
-        }
+        check_step(op_name, &pos, &kw, &ctx)?;
         let region_a = input.as_region_2d(&ctx)?;
         match op_name {
             "fillet2d" => {
@@ -6081,9 +6132,7 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<(PolyMesh, (bool, bool)), String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
-            check_args(args, pos.len(), &kw, &ctx)?;
-        }
+        check_step(op_name, &pos, &kw, &ctx)?;
         let op_id = self.scene.next_op();
         let kind = match op_name {
             "add" | "union" => BoolOp::Union,
@@ -6214,9 +6263,7 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<PolyMesh, String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
-            check_args(args, pos.len(), &kw, &ctx)?;
-        }
+        check_step(op_name, &pos, &kw, &ctx)?;
         let op_id = self.scene.next_op();
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
@@ -6229,11 +6276,7 @@ impl<'a> Parser<'a> {
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
                     .unwrap_or(1.0);
-                let axis = kw
-                    .get("axis")
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .and_then(|s| s.chars().next());
+                let axis = kw.get("axis").map(|v| axis_letter(Some(v), &ctx)).transpose()?;
                 let rect = if let Some(rv) = kw.get_any(&["rect", "atlas"]).or(pos.get(1)) {
                     match rv {
                         Val::List(v) if v.len() == 4 => Some([
@@ -6495,11 +6538,8 @@ impl<'a> Parser<'a> {
             }
             "align" => {
                 let ax = kw.get("axis").or(pos.first())
-                    .ok_or(format!("{ctx}: missing axis"))?
-                    .as_str(&ctx)?
-                    .chars()
-                    .next()
-                    .ok_or_else(|| format!("{ctx}: invalid axis '' (use x, y, z)"))?;
+                    .ok_or(format!("{ctx}: missing axis"))?;
+                let ax = axis_letter(Some(ax), &ctx)?;
                 let mode = kw.get("mode").or(pos.get(1))
                     .map(|v| v.as_str(&ctx))
                     .transpose()?
@@ -6703,11 +6743,8 @@ impl<'a> Parser<'a> {
             }
             "mirror" => {
                 let ax = pos.first().or(kw.get("axis"))
-                    .ok_or(format!("{ctx}: missing axis"))?
-                    .as_str(&ctx)?
-                    .chars()
-                    .next()
-                    .ok_or_else(|| format!("{ctx}: invalid axis '' (use x, y, z)"))?;
+                    .ok_or(format!("{ctx}: missing axis"))?;
+                let ax = axis_letter(Some(ax), &ctx)?;
                 let u = kw.get("union").or(pos.get(1))
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
@@ -7094,15 +7131,6 @@ impl<'a> Parser<'a> {
                     .unwrap_or("mikk");
                 match mode_s.trim().to_ascii_lowercase().as_str() {
                     "mikk" | "uv" | "auto" => {
-                        if kw.contains_key("origin")
-                            || kw.contains_key("at")
-                            || kw.contains_key("axis")
-                            || pos.len() > 1
-                        {
-                            return Err(format!(
-                                "{ctx}: origin=/axis= apply only to tangents(\"radial\", origin=, axis=)"
-                            ));
-                        }
                         mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Mikk));
                     }
                     "radial" | "spun" | "aniso_radial" => {
@@ -7231,9 +7259,6 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 if let Some(rv) = kw.get("ramp") {
-                    if params.low.is_some() || params.high.is_some() {
-                        return Err(format!("{ctx}: use ramp= or low=/high=, not both"));
-                    }
                     let Val::List(items) = rv else {
                         return Err(format!(
                             "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"

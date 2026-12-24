@@ -76,7 +76,7 @@ slab = box(4, 4, 20, z0=0)
         ),
         (
             "p = box(1,1,1) | vcolor(low=(0,0,0), high=(1,1,1), ramp=[(0,(0,0,0)),(1,(1,1,1))])",
-            "not both",
+            "has no effect with",
         ),
     ] {
         let mut s_err = Scene::new();

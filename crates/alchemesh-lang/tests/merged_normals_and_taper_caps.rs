@@ -206,7 +206,7 @@ twisted = sweep([(-0.5,-0.5),(0.5,-0.5),(0.5,0.5),(-0.5,0.5)],
     )
     .unwrap_err();
     assert!(
-        err_both.contains("not both"),
+        err_both.contains("has no effect with"),
         "expected mutual exclusion error, got: {err_both}"
     );
 }
