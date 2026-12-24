@@ -1953,14 +1953,11 @@ impl<'a> Parser<'a> {
         let assert_line = self.line();
         let ctx = format!("line {assert_line}: assert");
         self.bump(); // 'assert'
-        let (lhs, _, _) = self.parse_pipe_impl(false)?;
-        let (ok, detail) = if is_cmp_tok(self.peek()) {
-            let op = self.bump();
-            let (rhs, _, _) = self.parse_pipe_impl(false)?;
-            eval_comparison(&op, &lhs, &rhs, &ctx)?
+        let (ok, detail) = if self.condition_has_a_word() {
+            let holds = self.parse_pipe()?.as_bool(&ctx)?;
+            (holds, "condition evaluated to false".to_string())
         } else {
-            let b = lhs.as_bool(&ctx)?;
-            (b, "condition evaluated to false".to_string())
+            self.parse_simple_condition(&ctx)?
         };
         let custom_msg = if matches!(self.peek(), Tok::Comma) {
             self.bump();
@@ -1983,6 +1980,28 @@ impl<'a> Parser<'a> {
             return Err(msg);
         }
         Ok(())
+    }
+
+    /// Whether the condition of an `assert` has `and`, `or`, `not` or `if` outside brackets, so it
+    /// is more than one value or one comparison.
+    fn condition_has_a_word(&mut self) -> bool {
+        let start = self.pos;
+        // A bracket that never closes is an error of the condition, which is read next.
+        let scan = self.skip_operand(&["and", "or", "if"]);
+        let found = scan.is_ok() && matches!(self.peek(), Tok::Ident(_));
+        self.pos = start;
+        found || self.at_not_operator()
+    }
+
+    /// One value, or one comparison with the text that shows both of its sides.
+    fn parse_simple_condition(&mut self, ctx: &str) -> Result<(bool, String), String> {
+        let (lhs, _, _) = self.parse_pipe_impl(false)?;
+        if !is_cmp_tok(self.peek()) {
+            return Ok((lhs.as_bool(ctx)?, "condition evaluated to false".to_string()));
+        }
+        let op = self.bump();
+        let (rhs, _, _) = self.parse_pipe_impl(false)?;
+        eval_comparison(&op, &lhs, &rhs, ctx)
     }
 
     fn parse_pipe(&mut self) -> Result<Val, String> {
@@ -2154,12 +2173,16 @@ impl<'a> Parser<'a> {
         Ok(lhs)
     }
 
-    fn parse_not_certified(&mut self) -> Result<PipeVal, String> {
-        if matches!(self.peek(), Tok::Ident(s) if s == "not")
+    /// Whether the next word is the operator `not`, and not the function `not(x)` or a value with that name.
+    fn at_not_operator(&self) -> bool {
+        matches!(self.peek(), Tok::Ident(s) if s == "not")
             && !matches!(self.toks.get(self.pos + 1).map(|t| &t.0), Some(Tok::LParen | Tok::Eq))
             && !self.vars.contains_key("not")
             && self.scene.get_part("not").is_err()
-        {
+    }
+
+    fn parse_not_certified(&mut self) -> Result<PipeVal, String> {
+        if self.at_not_operator() {
             self.bump();
             let (v, _, _) = self.parse_not_certified()?;
             return Ok((Val::Bool(!val_is_truthy(&v)), None, (None, None)));

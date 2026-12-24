@@ -32,3 +32,35 @@ fn a_chained_conditional_without_its_last_value_is_refused_on_both_sides() {
         }
     }
 }
+
+#[test]
+fn an_assert_reads_the_whole_condition() {
+    for (condition, holds) in [
+        ("1 > 2 or 3 > 2", true),
+        ("1 > 0 and 3 > 2", true),
+        ("1 > 0 and 3 > 4", false),
+        ("1 > 2 or 3 > 4", false),
+        ("false or 3 > 2 and 1 > 0", true),
+        ("1 > 2 if false else 3 > 2", true),
+        ("not false and 2 > 1", true),
+        ("not 2 > 1", false),
+        ("max(1, 2) > 1 or [1, 2] == [3]", true),
+    ] {
+        let plain = eval(&format!("assert {condition}"));
+        let with_message = eval(&format!("assert {condition}, \"check the wall\""));
+
+        assert_eq!(plain.is_ok(), holds, "{condition}: {plain:?}");
+        assert_eq!(with_message.is_ok(), holds, "{condition}: {with_message:?}");
+        if !holds {
+            let error = with_message.expect_err(condition);
+            assert!(error.contains("invariant violation on 'assert': check the wall"), "{condition}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_simple_comparison_that_fails_still_shows_both_values() {
+    let error = eval("assert 1 > 2").expect_err("1 is not above 2");
+
+    assert!(error.contains("expected 1.000000 > 2.000000 (delta=-1.000000)"), "{error}");
+}
