@@ -4,10 +4,10 @@
 //!   1. `eval`    — Execute transactional Alchemesh-Pipe code; returns compact state & spatial diff
 //!   2. `inspect` — Return scene invariants/tags or a domain topic spec without mutating state
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
-//!   4. `export`  — Export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via Blender bridge), or 4-view `.png`
+//!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
 use alchemesh_core::invariants::DisplayVolume;
-use alchemesh_core::{Scene, SceneError};
+use alchemesh_core::{Format, Scene, SceneError};
 use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -295,7 +295,7 @@ fn tools_schema() -> Value {
         },
         {
             "name": "export",
-            "description": "Export .glb/.step/.3mf/.stl/.obj/.svg/.blend/.png (inline=false skips PNG embed).",
+            "description": format!("Export .{} (inline=false skips PNG embed).", Format::EXPORT_EXTENSIONS.join("/.")),
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1229,6 +1229,23 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_export_tool_names_every_format_that_export_writes() {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, "part = box(1, 1, 1)").expect("a part");
+        let refusal = export_single_path(
+            &mut scene, "part.xyz", None, false, 64, "quad", alchemesh_core::RenderMode::Shaded,
+        )
+        .expect_err("not a format");
+        let list = refusal.split("supported: ").nth(1).and_then(|s| s.split(')').next()).expect("a list");
+        let schema = tools_schema();
+        let export = schema.as_array().expect("tools").iter().find(|tool| tool["name"] == "export").expect("export");
+        let description = export["description"].as_str().expect("a description");
+        for ext in list.split(", ") {
+            assert!(description.contains(ext), "{ext} is missing: {description}");
+        }
+    }
 
     #[test]
     fn issue_757_mcp_prompts_and_resources_zero_extra_tool_tokens() {
