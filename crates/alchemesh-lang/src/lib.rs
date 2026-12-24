@@ -18,6 +18,7 @@ macro_rules! limit {
 
 mod bare_expr;
 pub mod compact;
+mod operations;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
@@ -237,46 +238,7 @@ Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/
 
 /// Compact 1-line usage signature for progressive-topic ops, attached inline on errors to save an `inspect(topic=...)` turn.
 pub fn op_usage_hint(name: &str) -> Option<&'static str> {
-    match name {
-        "solidify" => Some("solidify(t, offset=-1.0, open_top=false)"),
-        "deform" => Some("deform(\"bend\"|\"twist\"|\"taper\", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform(\"curve\", path=[(x,y,z),...], axis=x|y|z) | deform(\"lattice\", corners=[8 pts]) | deform(\"noise\", amount=0.2, scale=1.0, octaves=4, seed=0)"),
-        "bezier" => Some("bezier([(x,y,z),...], segs=24)"),
-        "nurbs" | "bspline" => Some("nurbs([(x,y,z),...], degree=3, segs=32, weights=)"),
-        "sweep" => Some("sweep(profile2d, path3d, scale_end=1.0, scales=, cap=\"flat\"|\"round\"|\"round_tip\", twist=0.0, closed=false, up=)"),
-        "unwrap" | "uv" => Some("unwrap(angle=45, margin=0.01)"),
-        "tangents" => Some("tangents(mode=\"mikk\"|\"radial\", origin=(x,y,z), axis=z)"),
-        "decal_anchor" | "anchor" => Some("decal_anchor(name, size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=)"),
-        "vcolor" | "bake_color" => Some("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)"),
-        "decimate" | "lod" => Some("decimate(ratio=0.5, faces=)"),
-        "remesh" => Some("remesh(voxel_size=0.0)"),
-        "repair" => Some("repair(weld_tol=0.0, fill_holes=true, fix_winding=true)"),
-        "smooth_add" | "sadd" => Some("smooth_add(other, r, voxel_size=0.0, at=)"),
-        "smooth_cut" | "scut" => Some("smooth_cut(other, r, voxel_size=0.0, at=)"),
-        "smooth_intersect" | "sintersect" => Some("smooth_intersect(other, r, voxel_size=0.0, at=)"),
-        "rect2d" => Some("rect2d(w, h, at=(0,0), r=0, segs=8)"),
-        "circle2d" => Some("circle2d(r, at=(0,0), segs=32)"),
-        "ellipse2d" => Some("ellipse2d(rx, ry, at=(0,0), segs=32)"),
-        "slot2d" => Some("slot2d(length, width, at=(0,0), segs=16)"),
-        "regpoly2d" => Some("regpoly2d(n, r, at=(0,0), rot=0)"),
-        "fillet2d" => Some("fillet2d(r, segs=6)"),
-        "chamfer2d" => Some("chamfer2d(d)"),
-        "offset2d" => Some("offset2d(d, join=\"miter\"|\"round\", segs=6)"),
-        "union2d" | "cut2d" | "intersect2d" => Some("cut2d(other_2d_profile)"),
-        "swing_clear" => Some("swing_clear(moving, obstacle, origin=(0,0,0), axis=z, deg=90, steps=24, tol=0)"),
-        "slide_clear" => Some("slide_clear(moving, obstacle, dir=x, dist=1.0, steps=24, tol=0)"),
-        "grounded" => Some("grounded(part, z=0, tol=1e-4)"),
-        "connected" => Some("connected([part], tol=1e-4)"),
-        "bisect" => Some("bisect(normal=(0,0,1), offset=0.0, clear_inner=false)"),
-        "load_scene" => Some("load_scene(\"path.glb\", yup=, frames=)"),
-        "load_solid" => Some("load_solid(\"path.glb\", yup=)"),
-        "load" | "import" => Some("load(\"path.glb|obj|stl\", yup=, union=false)"),
-        "intent" => Some("intent(\"seated\"|\"reveal\"|\"display\"|\"sheet\")"),
-        "noise" => Some("noise(x, y=0, z=0, seed=0)"),
-        "scatter" => Some("scatter(part, count, seed=0, faces=)"),
-        "group" => Some("group(\"parent/child\") or group(\"parent/child\", [\"a\", \"b\"])"),
-        "inst" | "instance" => Some("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"),
-        _ => None,
-    }
+    operations::find(name)?.usage
 }
 
 /// Progressive on-demand domain specs (loaded only when requested).

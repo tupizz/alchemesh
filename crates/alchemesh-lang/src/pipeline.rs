@@ -7,6 +7,7 @@
 //!   call  := ID '(' [arg (',' arg)*] ')'
 //!   arg   := [ID '='] expr
 
+use crate::operations::{self, Args};
 use crate::pipe_expr;
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::math::{Aabb, Vec3};
@@ -878,146 +879,18 @@ fn warn_if_outside_unit(scene: &mut Scene, ctx: &str, param: &str, values: &[f32
     warn_if_outside_range(scene, ctx, param, values, 0.0, 1.0, hint);
 }
 
-/// Maximum number of positional arguments each function accepts.
-fn max_call_positional(name: &str) -> Option<usize> {
-    Some(match name {
-        "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "abs" | "deg" | "rad" => 1,
-        "atan2" => 2,
-        "floor" | "ceil" | "round" => 1,
-        "pow" | "rand" => 2,
-        "noise" => 4,
-        "scatter" => 4,
-        "clamp" | "lerp" | "smoothstep" | "linspace" => 3,
-        "sign" | "exp" | "log" | "rev" => 1,
-        "hypot" => 2,
-        "len" | "sum" => 1,
-        "range" => 3,
-        "bezier" => 2,
-        "nurbs" | "bspline" => 3,
-        "spline" | "curve" => 3,
-        "clearance" | "section" | "section_loops" | "section_area" => 2,
-        "swing_clear" => 7,
-        "slide_clear" => 6,
-        "grounded" => 3,
-        "connected" => 2,
-        "volume" | "size_x" | "size_y" | "size_z" => 1,
-        "rect2d" | "rrect" => 4,
-        "circle2d" => 2,
-        "ellipse2d" | "ellipse" | "slot2d" | "regpoly2d" | "lens" => 3,
-        "superellipse" => 4,
-        "fillet2d" => 3,
-        "chamfer2d" => 2,
-        "offset2d" => 4,
-        "union2d" | "cut2d" | "intersect2d" => 2,
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => 4,
-        "repair" => 4,
-        "features" | "facts" => 1,
-        "checkpoint" | "rollback" | "del" | "remove" | "units" | "unit" | "chord_tol" => 1,
-        "undo" => 0,
-        "box" => 3,
-        "cyl" | "cylinder" | "prism" => 4,
-        "cone" | "frustum" => 4,
-        "sphere" => 2,
-        "ellipsoid" => 5,
-        "capsule" => 4,
-        "icosphere" => 2,
-        "torus" => 3,
-        "revolve" => 2,
-        "arc_tube" => 7,
-        "tube" => 3,
-        "extrude2d" => 3,
-        "pipe" | "hollow_cyl" => 5,
-        "loft" => 3,
-        "sheet" => 3,
-        "nurbs_surface" => 7,
-        "facets" => 3,
-        "thread" | "helix" => 5,
-        "sweep" => 2,
-        "text3d" | "text" => 4,
-        "gear" => 7,
-        "bevel_gear" => 6,
-        "worm" => 4,
-        "heightfield" => 4,
-        "conform" => 5,
-        "load_csv" => 3,
-        "load_json" => 2,
-        "load_scene" | "load_solid" => 2,
-        "load" | "import" => 3,
-        "pivot" | "group" => 2,
-        "camera" => 4,
-        "light" => 5,
-        "sun" => 4,
-        "box_uv" => 3,
-        "offset" => 2,
-        "smooth" => 3,
-        "flat" => 1,
-        "between" => 2,
-        "slope" => 2,
-        "include" => 1,
-        "tangents" => 4,
-        "decal_anchor" | "anchor" => 6,
-        _ => return None,
-    })
-}
-
-/// Most positional arguments each pipeline op reads (not counting the piped mesh).
-fn max_pipe_positional(op_name: &str) -> Option<usize> {
-    Some(match op_name {
-        "add" | "union" | "cut" | "sub" | "diff" | "intersect" => 1,
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => 3,
-        "repair" => 3,
-        "fillet2d" => 2,
-        "chamfer2d" => 1,
-        "offset2d" => 3,
-        "union2d" | "cut2d" | "intersect2d" => 1,
-        "extrude2d" => 2,
-        "hull" => 0,
-        "merge" => 0,
-        "box_uv" => 2,
-        "offset" => 1,
-        "bevel" => 4,
-        "shell" | "extrude" | "subsurf" | "subdiv" => 2,
-        "inset" => 3,
-        "move" | "translate" | "rot" | "rotate" | "scale" => 3,
-        "color" => 4,
-        "align_z0" => 1,
-        "align" => 3,
-        "on" | "place_on" => 2,
-        "mat" | "material" => 5,
-        "mirror" => 2,
-        "pattern_linear" | "array" | "pattern_radial" | "radial" => 3,
-        "decimate" | "lod" | "remesh" | "group" => 1,
-        "flat" => 0,
-        "pivot" => 1,
-        "smooth" | "unwrap" | "uv" => 2,
-        "tangents" => 3,
-        "decal_anchor" | "anchor" => 6,
-        "vcolor" | "bake_color" => 1,
-        "solidify" | "deform" | "bisect" => 5,
-        "intent" => 4,
-        "imprint" => 2,
-        "grid_on" => 5,
-        _ => return None,
-    })
-}
-
-fn check_positional_count(
-    n: usize,
-    max: Option<usize>,
-    allowed_kw: Option<&[&str]>,
-    ctx: &str,
-) -> Result<(), String> {
-    let Some(max) = max else { return Ok(()) };
-    if n <= max {
+/// Refuses keywords that the operation does not have and positional arguments that it would ignore.
+fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    check_allowed_kwargs(kw, args.keywords, ctx)?;
+    let max = args.positional;
+    if positional <= max {
         return Ok(());
     }
-    let kws = match allowed_kw {
-        Some(k) if !k.is_empty() => format!("; keywords: {}", k.join(", ")),
-        _ => String::new(),
+    let keywords = match args.keywords {
+        [] => String::new(),
+        names => format!("; keywords: {}", names.join(", ")),
     };
-    Err(format!(
-        "{ctx}: takes at most {max} positional argument(s), got {n}{kws}"
-    ))
+    Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"))
 }
 
 /// `slots` names the parameter each positional argument fills, in order. Fails when there are more
@@ -1045,178 +918,6 @@ fn check_positional_slots(
     }
 }
 
-const CALL_NAMES: &[&str] = &[
-    "box",
-    "cyl",
-    "cylinder",
-    "prism",
-    "cone",
-    "frustum",
-    "sphere",
-    "icosphere",
-    "torus",
-    "revolve",
-    "arc_tube",
-    "tube",
-    "extrude2d",
-    "pipe",
-    "hollow_cyl",
-    "loft",
-    "sheet",
-    "facets",
-    "thread",
-    "helix",
-    "sweep",
-    "text3d",
-    "text",
-    "gear",
-    "bevel_gear",
-    "worm",
-    "heightfield",
-    "conform",
-    "load_csv",
-    "load_json",
-    "load",
-    "import",
-    "load_scene",
-    "load_solid",
-    "include",
-    "slope",
-    "bezier",
-    "nurbs",
-    "bspline",
-    "rect2d",
-    "circle2d",
-    "ellipse2d",
-    "slot2d",
-    "regpoly2d",
-    "fillet2d",
-    "chamfer2d",
-    "offset2d",
-    "union2d",
-    "cut2d",
-    "intersect2d",
-    "clearance",
-    "swing_clear",
-    "slide_clear",
-    "grounded",
-    "connected",
-    "section",
-    "section_loops",
-    "section_area",
-    "volume",
-    "size_x",
-    "size_y",
-    "size_z",
-    "features",
-    "facts",
-    "checkpoint",
-    "rollback",
-    "undo",
-    "units",
-    "unit",
-    "chord_tol",
-    "del",
-    "remove",
-    "group",
-    "inst",
-    "instance",
-    "between",
-    "tangents",
-    "decal_anchor",
-    "anchor",
-    "sqrt",
-    "sin",
-    "cos",
-    "tan",
-    "asin",
-    "acos",
-    "atan",
-    "atan2",
-    "abs",
-    "deg",
-    "rad",
-    "floor",
-    "ceil",
-    "round",
-    "min",
-    "max",
-    "clamp",
-    "pow",
-    "rand",
-    "noise",
-    "scatter",
-    "len",
-    "sum",
-];
-
-const PIPE_OP_NAMES: &[&str] = &[
-    "add",
-    "union",
-    "cut",
-    "sub",
-    "diff",
-    "intersect",
-    "smooth_add",
-    "sadd",
-    "smooth_cut",
-    "scut",
-    "smooth_intersect",
-    "sintersect",
-    "repair",
-    "fillet2d",
-    "chamfer2d",
-    "offset2d",
-    "union2d",
-    "cut2d",
-    "intersect2d",
-    "extrude2d",
-    "bevel",
-    "shell",
-    "offset",
-    "extrude",
-    "inset",
-    "subsurf",
-    "subdiv",
-    "move",
-    "translate",
-    "rot",
-    "rotate",
-    "scale",
-    "align_z0",
-    "align",
-    "on",
-    "place_on",
-    "mat",
-    "material",
-    "color",
-    "mirror",
-    "pattern_linear",
-    "array",
-    "pattern_radial",
-    "radial",
-    "decimate",
-    "lod",
-    "smooth",
-    "flat",
-    "solidify",
-    "deform",
-    "unwrap",
-    "uv",
-    "tangents",
-    "decal_anchor",
-    "anchor",
-    "vcolor",
-    "bake_color",
-    "remesh",
-    "bisect",
-    "imprint",
-    "grid_on",
-    "pivot",
-    "group",
-    "intent",
-];
-
 /// Render commands can look like typos for unrelated functions such as `sin`.
 const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
@@ -1224,10 +925,8 @@ const RENDER_SCENE_NAMES: &[&str] = &[
 const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y,z)) or camera(eye=(x,y,z), target=(x,y,z)) on its own line; \
      the .glb of the scene carries them. To frame a preview, use `alchemesh render --camera frame.json --out preview.png scene.alchemesh`)";
 
-/// " — did you mean 'x'?" for the closest known name, plus the accepted names in alphabetical order.
+/// " (did you mean 'x'?)" for the closest known name, plus the accepted names.
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
-    let mut known = known.to_vec();
-    known.sort_unstable();
     // Meaning beats spelling: `cube` is one edit from `tube`, but it means `box`.
     match crate::repair::synonym(name) {
         Some(crate::repair::Synonym::Rename(k)) => return format!(" (did you mean '{k}'?); accepted: {}", known.join(", ")),
@@ -1295,225 +994,9 @@ fn is_bare_selector_kw(id: &str) -> bool {
 }
 
 fn is_builtin_name(name: &str) -> bool {
-    CALL_NAMES.contains(&name)
-        || PIPE_OP_NAMES.contains(&name)
+    operations::is_listed(name)
         || matches!(name, "def" | "assert" | "for" | "in" | "range")
         || is_reserved_constant(name)
-}
-
-fn allowed_call_kwargs(name: &str) -> Option<&'static [&'static str]> {
-    Some(match name {
-        "sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "abs" | "deg" | "rad" => &["x"],
-        "atan2" => &["y", "x"],
-        "floor" | "ceil" | "round" => &["x"],
-        "min" | "max" => &[],
-        "clamp" => &["x", "lo", "hi"],
-        "lerp" => &["a", "b", "t"],
-        "smoothstep" => &["edge0", "edge1", "e0", "e1", "x"],
-        "sign" | "exp" | "log" => &["x"],
-        "hypot" => &["a", "b", "x", "y"],
-        "linspace" => &["start", "a", "stop", "b", "n", "count"],
-        "rev" => &["xs", "list"],
-        "pow" => &["base", "exp"],
-        "rand" => &["i", "seed"],
-        "noise" => &["x", "y", "z", "seed"],
-        "scatter" => &["part", "mesh", "p", "count", "n", "seed", "faces", "tag"],
-        "len" | "sum" => &["xs", "list"],
-        "bezier" => &["points", "pts", "segs", "segments"],
-        "nurbs" | "bspline" => &[
-            "points", "pts", "degree", "deg", "segs", "segments", "weights",
-        ],
-        "spline" | "curve" => &["points", "pts", "segs", "segments", "n", "closed"],
-        "clearance" => &["a", "b", "analytic"],
-        "swing_clear" => &[
-            "moving", "part", "a", "obstacle", "other", "b", "origin", "pivot", "at", "axis",
-            "deg", "angle", "max_deg", "steps", "tol",
-        ],
-        "slide_clear" => &[
-            "moving", "part", "a", "obstacle", "other", "b", "dir", "axis", "dist", "distance",
-            "steps", "tol",
-        ],
-        "grounded" => &["part", "p", "z", "tol"],
-        "connected" => &["part", "p", "tol"],
-        "section" | "section_loops" | "section_area" => &["part", "p", "z"],
-        "volume" | "size_x" | "size_y" | "size_z" => &["part", "p"],
-        "rect2d" | "rrect" => &["w", "width", "h", "height", "at", "center", "r", "radius", "segs", "segments"],
-        "circle2d" => &["r", "radius", "at", "center", "segs", "segments"],
-        "ellipse2d" | "ellipse" => &["rx", "ry", "at", "center", "segs", "segments"],
-        "superellipse" => &["a", "rx", "b", "ry", "n", "exp", "segs", "segments", "at", "center"],
-        "lens" => &["a", "length", "l", "b", "width", "w", "segs", "segments", "at", "center"],
-        "slot2d" => &["length", "len", "l", "width", "w", "at", "center", "segs", "segments"],
-        "regpoly2d" => &["n", "sides", "r", "radius", "at", "center", "rot", "rotate"],
-        "fillet2d" => &["points", "pts", "profile", "r", "radius", "segs", "segments"],
-        "chamfer2d" => &["points", "pts", "profile", "d", "dist", "distance"],
-        "offset2d" => &["points", "pts", "profile", "d", "delta", "dist", "join", "segs", "segments"],
-        "union2d" | "cut2d" | "intersect2d" => &["a", "b", "other"],
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
-            &["a", "b", "other", "r", "radius", "k", "voxel_size", "size"]
-        }
-        "repair" => &["mesh", "part", "weld_tol", "tol", "fill_holes", "fix_winding"],
-        "features" | "facts" => &["part", "p"],
-        "checkpoint" | "rollback" | "del" | "remove" => &["name", "tag"],
-        "group" => &["path", "name", "parts", "children", "pivot"],
-        "inst" | "instance" => &[
-            "part", "mesh", "proto", "at", "pos", "rot", "rotate", "scale", "group", "parent",
-            "name",
-        ],
-        "units" | "unit" => &["name", "unit"],
-        "chord_tol" => &["tol", "tolerance", "error"],
-        "undo" | "range" => &[],
-        "box" => &["sx", "x", "w", "width", "sy", "y", "d", "depth", "sz", "z", "h", "height", "rot", "rotate", "at", "center", "z0"],
-        "cyl" | "cylinder" | "prism" => &["r", "radius", "h", "height", "len", "length", "segs", "segments", "sides", "axis", "rot", "rotate", "at", "center", "z0"],
-        "cone" | "frustum" => &["r0", "r_bot", "r_bottom", "r1", "r_top", "h", "height", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"],
-        "sphere" => &["r", "radius", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"],
-        "ellipsoid" => &["rx", "ry", "rz", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"],
-        "capsule" => &["r", "radius", "h", "height", "len", "length", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"],
-        "icosphere" => &["r", "radius", "subdiv", "subdivisions", "level", "levels", "rot", "rotate", "at", "center", "z0"],
-        "torus" => &["R", "major", "r", "minor", "segs", "segments", "rings", "rot", "rotate", "at", "center", "z0"],
-        "revolve" => &["profile", "points", "pts", "segs", "segments", "rot", "rotate", "at", "center", "z0"],
-        "arc_tube" => &["center", "at", "rx", "r_x", "rz", "r_z", "start", "start_deg", "a0", "end", "end_deg", "a1", "r", "tube_r", "radius", "segs", "segments", "arc_segs", "rot", "rotate", "z0"],
-        "tube" => &["points", "pts", "r", "radius", "segs", "segments", "closed", "scale_end", "taper", "scales", "cap", "rot", "rotate", "at", "center", "z0"],
-        "extrude2d" => &["points", "pts", "z0", "z1", "holes", "rot", "rotate", "at", "center"],
-        "pipe" | "hollow_cyl" => &["r_out", "ro", "outer", "r", "r_in", "ri", "inner", "h", "height", "len", "length", "segs", "segments", "axis", "rot", "rotate", "at", "center", "z0"],
-        "loft" => &["sections", "profiles", "segs", "segments", "thickness", "t", "wall", "align", "exact", "interp", "interpolation", "steps", "subdivs", "rot", "rotate", "at", "center", "z0"],
-        "sheet" => &["rows", "grid", "points", "pts", "thickness", "t", "wall", "wrap_u", "closed", "open", "rot", "rotate", "at", "center", "z0"],
-        "nurbs_surface" => &[
-            "grid", "points", "pts", "ctrl", "weights", "degree_u", "deg_u", "degree_v", "deg_v",
-            "tol", "tolerance", "thickness", "t", "wall", "wrap_u", "closed", "rot", "rotate",
-            "at", "center", "z0",
-        ],
-        "facets" => &["points", "pts", "verts", "faces", "thickness", "t", "wall", "offset", "tags", "rot", "rotate", "at", "center", "z0"],
-        "thread" | "helix" => &["r_minor", "r_min", "r_in", "r0", "r", "r_major", "r_maj", "r_out", "r1", "major", "minor", "pitch", "p", "turns", "n", "length", "h", "height", "segs", "segments", "rot", "rotate", "at", "center", "z0"],
-        "sweep" => &["profile", "path", "closed", "scale_end", "taper", "scales", "cap", "twist", "twist_deg", "up", "rot", "rotate", "at", "center", "z0"],
-        "text3d" | "text" => &[
-            "text", "size", "h", "height", "depth", "d", "t", "font", "fontfile",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "gear" => &[
-            "teeth", "z", "n", "module", "m", "h", "height", "pressure_angle", "pa",
-            "bore", "bore_r", "helix", "helix_angle", "helix_steps", "steps",
-            "internal", "rim", "rim_thickness",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "bevel_gear" => &[
-            "teeth", "z", "n", "module", "m", "cone", "cone_angle", "face_width", "fw", "w",
-            "pressure_angle", "pa", "bore", "bore_r",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "worm" => &[
-            "module", "m", "starts", "length", "len", "l", "h", "pitch_radius", "rp", "r",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "heightfield" => &[
-            "source", "path", "file", "grid", "heights", "cell", "cell_x", "cell_y",
-            "base", "base_z", "z_scale", "scale_z",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "conform" => &[
-            "profile", "points", "pts", "onto", "target", "mesh", "t", "thickness",
-            "dir", "direction", "offset",
-            "rot", "rotate", "at", "center", "z0",
-        ],
-        "load_csv" => &["path", "file", "header", "sep", "delimiter"],
-        "load_json" => &["path", "file", "key"],
-        "hull" => &["parts", "points", "pts", "rot", "rotate", "at", "center", "z0"],
-        "merge" => &["parts", "meshes", "rot", "rotate", "at", "center", "z0"],
-        "camera" => &["eye", "at", "pos", "target", "look_at", "up", "fov", "fov_deg", "znear", "zfar", "name"],
-        "light" => &["kind", "type", "at", "pos", "target", "look_at", "color", "intensity", "inner_cone", "outer_cone", "name"],
-        "sun" => &["at", "pos", "dir", "target", "color", "intensity", "name"],
-        "box_uv" => &["mesh", "part", "scale", "s", "axis", "rect", "atlas"],
-        "offset" => &["mesh", "part", "d", "dist", "distance", "offset"],
-        "load_scene" => &["path", "yup", "frames"],
-        "load_solid" => &["path", "yup"],
-        "load" | "import" => &["path", "file", "yup", "union", "rot", "rotate", "at", "center", "z0"],
-        "pivot" => &["mode", "at"],
-        "smooth" => &["angle", "weighted"],
-        "flat" => &[],
-        "between" => &["a", "b"],
-        "slope" => &["min", "min_deg", "max", "max_deg"],
-        "include" => &["path", "file"],
-        "tangents" => &["mode", "origin", "at", "axis"],
-        "decal_anchor" | "anchor" => &[
-            "part", "name", "size", "at", "origin", "normal", "up", "mode",
-        ],
-        _ => return None,
-    })
-}
-
-fn allowed_pipe_kwargs(op_name: &str) -> Option<&'static [&'static str]> {
-    Some(match op_name {
-        "add" | "union" | "cut" | "sub" | "diff" | "intersect" => &["other", "at", "rot", "rotate"],
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
-            &["other", "b", "r", "radius", "k", "voxel_size", "size", "at"]
-        }
-        "repair" => &["weld_tol", "tol", "fill_holes", "fix_winding"],
-        "hull" => &[],
-        "merge" => &[],
-        "box_uv" => &["scale", "s", "axis", "rect", "atlas"],
-        "offset" => &["d", "dist", "distance", "offset"],
-        "fillet2d" => &["r", "radius", "segs", "segments"],
-        "chamfer2d" => &["d", "dist", "distance"],
-        "offset2d" => &["d", "delta", "dist", "join", "segs", "segments"],
-        "union2d" | "cut2d" | "intersect2d" => &["other", "b"],
-        "extrude2d" => &["z0", "z1", "holes", "rot", "rotate", "at", "center"],
-        "bevel" => &["edges", "select", "w", "width", "r", "radius", "segs", "segments", "shape"],
-        "shell" => &["t", "thickness", "wall", "open_top"],
-        "extrude" => &["faces", "dist", "d"],
-        "inset" => &["faces", "amt", "amount", "depth"],
-        "subsurf" | "subdiv" => &["levels", "level", "n", "crease"],
-        "move" | "translate" | "rot" | "rotate" | "scale" | "align_z0" | "flat" => &[],
-        "color" => &["alpha", "opacity", "a", "faces", "tag"],
-        "align" => &["axis", "mode", "val", "to"],
-        "on" | "place_on" => &["base", "gap"],
-        "mat" | "material" => &[
-            "name",
-            "color",
-            "metallic",
-            "m",
-            "roughness",
-            "r",
-            "alpha",
-            "opacity",
-            "a",
-            "emissive",
-            "emissive_strength",
-            "transmission",
-            "ior",
-            "double_sided",
-            "texture",
-            "map",
-            "base_color_texture",
-            "emissive_texture",
-            "emissive_map",
-            "faces",
-            "tag",
-        ],
-        "mirror" => &["axis", "union"],
-        "pattern_linear" | "array" => &["count", "n", "step", "union"],
-        "pattern_radial" | "radial" => &["count", "n", "r", "radius", "axis", "union"],
-        "decimate" | "lod" => &["ratio", "faces", "target_faces"],
-        "smooth" => &["angle", "weighted"],
-        "pivot" => &["mode", "at"],
-        "solidify" => &["t", "thickness", "offset", "open_top"],
-        "deform" => &[
-            "mode", "axis", "path", "corners", "angle", "factor", "subdivs", "amount", "amp",
-            "scale", "octaves", "seed",
-        ],
-        "unwrap" | "uv" => &["angle", "margin", "fn", "faces", "tag"],
-        "tangents" => &["mode", "origin", "at", "axis"],
-        "decal_anchor" | "anchor" => &["name", "size", "at", "origin", "normal", "up", "mode"],
-        "vcolor" | "bake_color" => &[
-            "color", "low", "high", "ramp", "axis", "sun", "shadow", "ambient", "steps", "ao",
-            "faces", "tag", "multiply", "fn",
-        ],
-        "remesh" => &["voxel_size", "size"],
-        "bisect" => &["normal", "offset", "clear_inner"],
-        "imprint" => &["curves", "curve", "profile", "text", "faces", "tag", "closed"],
-        "grid_on" => &["faces", "face", "sel", "tag", "du", "u", "dv", "v", "w", "width", "d", "depth", "t", "thickness", "origin", "at", "offset"],
-        "group" => &["path", "name", "pivot"],
-        "intent" => &["kind", "tag", "intent"],
-        _ => return None,
-    })
 }
 
 #[derive(Clone)]
@@ -3671,15 +3154,9 @@ impl<'a> Parser<'a> {
             return self.eval_macro_call(name, mdef, pos, kw, line);
         }
         let ctx = format!("line {line}: {name}()");
-        if let Some(allowed) = allowed_call_kwargs(name) {
-            check_allowed_kwargs(&kw, allowed, &ctx)?;
+        if let Some(args) = operations::find(name).and_then(|op| op.call.as_ref()) {
+            check_args(args, pos.len(), &kw, &ctx)?;
         }
-        check_positional_count(
-            pos.len(),
-            max_call_positional(name),
-            allowed_call_kwargs(name),
-            &ctx,
-        )?;
         let get_num_any = |idx: usize, keys: &[&str], def: Option<f64>| -> Result<f64, String> {
             for &k in keys {
                 if let Some(v) = kw.get(k) {
@@ -5661,12 +5138,9 @@ impl<'a> Parser<'a> {
                 mesh
             }
             _ => {
-                // Some names are both a call and a pipe op (group, anchor): list each once.
-                let mut known: Vec<&str> = CALL_NAMES.to_vec();
-                known.extend(PIPE_OP_NAMES.iter().filter(|op| !CALL_NAMES.contains(op)));
                 return Err(format!(
                     "{ctx}: unknown function '{name}'{}",
-                    unknown_name_hint(name, &known)
+                    unknown_name_hint(name, &operations::call_names())
                 ));
             }
         };
@@ -6091,15 +5565,9 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<Val, String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(allowed) = allowed_pipe_kwargs(op_name) {
-            check_allowed_kwargs(&kw, allowed, &ctx)?;
+        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
+            check_args(args, pos.len(), &kw, &ctx)?;
         }
-        check_positional_count(
-            pos.len(),
-            max_pipe_positional(op_name),
-            allowed_pipe_kwargs(op_name),
-            &ctx,
-        )?;
         let region_a = input.as_region_2d(&ctx)?;
         match op_name {
             "fillet2d" => {
@@ -6451,10 +5919,9 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<(PolyMesh, (bool, bool)), String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(allowed) = allowed_pipe_kwargs(op_name) {
-            check_allowed_kwargs(&kw, allowed, &ctx)?;
+        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
+            check_args(args, pos.len(), &kw, &ctx)?;
         }
-        check_positional_count(pos.len(), max_pipe_positional(op_name), allowed_pipe_kwargs(op_name), &ctx)?;
         let op_id = self.scene.next_op();
         let kind = match op_name {
             "add" | "union" => BoolOp::Union,
@@ -6585,15 +6052,9 @@ impl<'a> Parser<'a> {
         line: usize,
     ) -> Result<PolyMesh, String> {
         let ctx = format!("line {line}: | {op_name}()");
-        if let Some(allowed) = allowed_pipe_kwargs(op_name) {
-            check_allowed_kwargs(&kw, allowed, &ctx)?;
+        if let Some(args) = operations::find(op_name).and_then(|op| op.step.as_ref()) {
+            check_args(args, pos.len(), &kw, &ctx)?;
         }
-        check_positional_count(
-            pos.len(),
-            max_pipe_positional(op_name),
-            allowed_pipe_kwargs(op_name),
-            &ctx,
-        )?;
         let op_id = self.scene.next_op();
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
@@ -7811,7 +7272,7 @@ impl<'a> Parser<'a> {
             }
             _ => Err(format!(
                 "{ctx}: unknown pipeline op '{op_name}'{}",
-                unknown_name_hint(op_name, PIPE_OP_NAMES)
+                unknown_name_hint(op_name, &operations::step_names())
             )),
         }
     }
