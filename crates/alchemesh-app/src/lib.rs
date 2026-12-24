@@ -1,0 +1,188 @@
+//! What every interface does between its own request and its own answer.
+//!
+//! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
+//! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
+
+use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
+use std::path::Path;
+
+pub mod arguments;
+pub mod tools;
+
+/// A scene for a script from someone else: it cannot read this machine's files.
+pub fn sandboxed_scene() -> Scene {
+    let mut scene = Scene::new();
+    scene.allow_fs_import = false;
+    scene
+}
+
+/// What to export or draw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection<'a> {
+    /// The named part or instance, or the last modified part when there is no name.
+    Part(Option<&'a str>),
+    /// Every part and instance.
+    Scene,
+}
+
+impl Selection<'_> {
+    pub fn mesh(self, scene: &Scene) -> Result<PolyMesh, SceneError> {
+        match self {
+            Self::Part(name) => scene.merged_mesh(name),
+            Self::Scene => scene.merged_scene_mesh(),
+        }
+    }
+}
+
+/// How to draw a PNG. Other formats ignore it.
+#[derive(Clone, Copy)]
+pub struct Preview<'a> {
+    pub size: usize,
+    pub view: &'a str,
+    pub options: PreviewOptions,
+}
+
+/// Draw a PNG. The caller marks the scene as rendered once the picture is delivered.
+pub fn render(scene: &Scene, what: Selection<'_>, preview: &Preview<'_>) -> Result<Vec<u8>, SceneError> {
+    let mut options = preview.options;
+    options.unit_label = options.unit_label.or(Some(scene.unit.symbol()));
+    render_view_png_with_options(&what.mesh(scene)?, preview.size, preview.view, options)
+        .map_err(SceneError::OpFailed)
+}
+
+/// Export to memory, in any format that can be written without Blender.
+pub fn export_bytes(
+    scene: &mut Scene,
+    extension: &str,
+    what: Selection<'_>,
+    preview: &Preview<'_>,
+) -> Result<Vec<u8>, String> {
+    if extension == "png" {
+        let bytes = render(scene, what, preview).map_err(|e| e.to_string())?;
+        scene.mark_rendered();
+        return Ok(bytes);
+    }
+    let bytes = match what {
+        Selection::Scene => scene.export_scene_bytes(extension),
+        Selection::Part(name) => scene.export_part_bytes(extension, name),
+    }
+    .map_err(|e| e.to_string())?;
+    scene.mark_exported();
+    Ok(bytes)
+}
+
+/// What [`export_file`] wrote.
+pub enum Written {
+    Preview(Vec<u8>),
+    Drawing,
+    Part(MeshInvariants),
+    /// A file with every part, and its size in bytes.
+    Scene(usize),
+}
+
+/// Write a file in the format its extension names.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn export_file(
+    scene: &mut Scene,
+    path: &Path,
+    what: Selection<'_>,
+    preview: &Preview<'_>,
+) -> Result<Written, SceneError> {
+    if has_extension(path, "png") {
+        let bytes = render(scene, what, preview)?;
+        std::fs::write(path, &bytes)
+            .map_err(|e| SceneError::OpFailed(format!("create {}: {e}", path.display())))?;
+        scene.mark_rendered();
+        return Ok(Written::Preview(bytes));
+    }
+    let written = match what {
+        Selection::Part(name) => Written::Part(scene.export(path, name)?),
+        Selection::Scene => Written::Scene(scene.export_scene_path(path)?),
+    };
+    scene.mark_exported();
+    Ok(if has_extension(path, "svg") { Written::Drawing } else { written })
+}
+
+/// The first path in a format that cannot be written. Ask before writing any of them, so that a
+/// request leaves all its files or none.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unsupported_path<'a>(paths: &'a [impl AsRef<Path>], what: Selection<'_>) -> Option<(&'a Path, SceneError)> {
+    paths.iter().map(AsRef::as_ref).filter(|path| !has_extension(path, "png")).find_map(|path| {
+        let error = alchemesh_core::export::validate_export_path(path, what == Selection::Scene).err()?;
+        Some((path, SceneError::OpFailed(error)))
+    })
+}
+
+pub fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
+}
+
+/// The parts that an export without a part name leaves out.
+pub struct Omitted<'a> {
+    pub exported: &'a str,
+    pub count: usize,
+    /// Their names, shortened when there are many.
+    pub names: String,
+}
+
+pub fn omitted_parts(scene: &Scene) -> Option<Omitted<'_>> {
+    let (exported, shown, count) = scene.implicit_single_export_omitted()?;
+    let mut names = shown.join(", ");
+    if count > shown.len() {
+        names.push_str(&format!(", ... (+{} more)", count - shown.len()));
+    }
+    Some(Omitted { exported, count, names })
+}
+
+/// The state of the scene, which always says whether its last render and export are current.
+pub fn inspect(scene: &Scene) -> Observation {
+    let mut observation = scene.observe(0.0, None);
+    if !observation.text.contains("\nsync: ") {
+        if let Some(sync) = scene.sync_status(false) {
+            observation.text.push('\n');
+            observation.text.push_str(&sync);
+        }
+    }
+    observation
+}
+
+/// Run `checkpoint`, `rollback`, `undo` or `reset` and say what happened.
+///
+/// A reset keeps the rules of the host: which files the scene may read, and its cache.
+pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result<String, String> {
+    let state = |scene: &Scene| scene.observe(0.0, None).text;
+    match action {
+        "checkpoint" => {
+            let tag = tag.unwrap_or("default");
+            scene.checkpoint(tag);
+            Ok(format!(
+                "OK checkpoint '{tag}' saved (parts={}, rev=r{})",
+                scene.part_names().len(),
+                scene.revision()
+            ))
+        }
+        "rollback" => {
+            let tag = match tag {
+                Some(tag) => scene.rollback(tag).map(|()| tag.to_string()),
+                None => scene.rollback_latest(),
+            }
+            .map_err(|e| e.to_string())?;
+            Ok(format!("OK rolled back to '{tag}'\n{}", state(scene)))
+        }
+        "undo" => {
+            scene.undo().map_err(|e| e.to_string())?;
+            Ok(format!("OK undo\n{}", state(scene)))
+        }
+        "reset" => {
+            let mut fresh = scene.fresh_with_same_cache();
+            fresh.set_fs_import_roots(scene.fs_import_roots().to_vec());
+            fresh.allow_fs_import = scene.allow_fs_import;
+            *scene = fresh;
+            Ok("OK scene reset".into())
+        }
+        _ => Err(format!(
+            "unknown tx action '{action}' (valid: checkpoint, rollback, undo, reset)"
+        )),
+    }
+}

@@ -1,0 +1,90 @@
+import type { SVGProps } from "react";
+
+/** One set: 16 px, 1.5 px strokes, recoloured by the text colour. */
+const Icon = ({ children, ...props }: SVGProps<SVGSVGElement>) => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+    {children}
+  </svg>
+);
+
+export const Eye = () => (
+  <Icon>
+    <path d="M1.5 8S4 3.75 8 3.75 14.5 8 14.5 8 12 12.25 8 12.25 1.5 8 1.5 8Z" />
+    <circle cx="8" cy="8" r="1.9" />
+  </Icon>
+);
+export const EyeOff = () => (
+  <Icon>
+    <path d="M2 6.5c1.4 1.7 3.4 2.9 6 2.9s4.6-1.2 6-2.9M3.7 8.5 2.6 10.2M6.5 9.3l-.4 2M9.5 9.3l.4 2M12.3 8.5l1.1 1.7" />
+  </Icon>
+);
+export const Send = () => (
+  <Icon>
+    <path d="M8 13V3.25M3.75 7.25 8 3l4.25 4.25" />
+  </Icon>
+);
+export const Stop = () => (
+  <Icon>
+    <rect x="4.25" y="4.25" width="7.5" height="7.5" rx="1.25" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const Play = () => (
+  <Icon>
+    <path d="M5.5 3.7v8.6c0 .4.4.6.7.4l6.7-4.3c.3-.2.3-.6 0-.8L6.2 3.3c-.3-.2-.7 0-.7.4Z" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const Key = () => (
+  <Icon>
+    <circle cx="5.25" cy="10.75" r="2.75" />
+    <path d="m7.25 8.75 5.5-5.5M10.5 5.5l2 2" />
+  </Icon>
+);
+export const Check = () => (
+  <Icon>
+    <path d="m3.5 8.5 3 3 6-7" />
+  </Icon>
+);
+export const Cross = () => (
+  <Icon>
+    <path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5" />
+  </Icon>
+);
+export const Frame = () => (
+  <Icon>
+    <path d="M2.75 5.5V3.75a1 1 0 0 1 1-1H5.5M10.5 2.75h1.75a1 1 0 0 1 1 1V5.5M13.25 10.5v1.75a1 1 0 0 1-1 1H10.5M5.5 13.25H3.75a1 1 0 0 1-1-1V10.5" />
+    <rect x="5.75" y="5.75" width="4.5" height="4.5" rx=".75" />
+  </Icon>
+);
+export const Perspective = () => (
+  <Icon>
+    <path d="M1.75 12.5 5 4h6l3.25 8.5ZM8 4v8.5M3.4 8.25h9.2" />
+  </Icon>
+);
+export const Wire = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.75" />
+    <path d="M2.25 8h11.5M8 2.25c-3.3 3.2-3.3 8.3 0 11.5M8 2.25c3.3 3.2 3.3 8.3 0 11.5" />
+  </Icon>
+);
+export const Solid = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6.25" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const Material = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="5.75" />
+    <path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const Logo = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+    <path d="M9 1.5 16 15H2L9 1.5Z" stroke="#ffaf29" strokeWidth="1.6" strokeLinejoin="round" />
+    <path d="M9 1.5 9 10.5M2 15l7-4.5L16 15" stroke="#ffaf29" strokeWidth="1.6" strokeLinejoin="round" />
+  </svg>
+);
+export const GitHub = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <path d="M8 .7a7.5 7.5 0 0 0-2.37 14.62c.38.07.51-.16.51-.36v-1.26c-2.09.45-2.53-1-2.53-1-.34-.87-.83-1.1-.83-1.1-.68-.47.05-.46.05-.46.75.05 1.15.77 1.15.77.67 1.15 1.75.82 2.18.62.07-.48.26-.82.48-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.01-.08-.19-.33-.96.07-1.99 0 0 .63-.2 2.06.77a7.2 7.2 0 0 1 3.76 0c1.43-.97 2.06-.77 2.06-.77.4 1.03.15 1.8.07 1.99.48.52.77 1.19.77 2.01 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39v2.06c0 .2.13.44.51.36A7.5 7.5 0 0 0 8 .7Z" />
+  </svg>
+);

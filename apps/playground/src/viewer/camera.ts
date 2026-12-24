@@ -1,0 +1,163 @@
+import { Box3, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+
+export type ViewName = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
+
+const HALF = Math.PI / 2;
+const ANGLES: Record<ViewName, [yaw: number, pitch: number]> = {
+  front: [-HALF, 0],
+  back: [HALF, 0],
+  right: [0, 0],
+  left: [Math.PI, 0],
+  top: [-HALF, HALF],
+  bottom: [-HALF, -HALF],
+  iso: [-0.95, 0.42],
+};
+const FOV = 32;
+const TWEEN_MS = 320;
+
+interface Pose {
+  yaw: number;
+  pitch: number;
+  distance: number;
+  target: Vector3;
+}
+
+/** A turntable camera: it orbits a point and keeps Z up, as Blender does by default. */
+export class TurntableCamera {
+  readonly perspective = new PerspectiveCamera(FOV);
+  readonly orthographic = new OrthographicCamera();
+  isOrthographic = false;
+
+  #pose: Pose = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3() };
+  #tween: { from: Pose; to: Pose; start: number } | null = null;
+  #aspect = 1;
+  #radius = 1;
+
+  get active(): PerspectiveCamera | OrthographicCamera {
+    return this.isOrthographic ? this.orthographic : this.perspective;
+  }
+
+  get distance(): number {
+    return this.#pose.distance;
+  }
+
+  /** True while the view looks straight along an axis. */
+  get isAligned(): boolean {
+    const quarter = (angle: number) => Math.abs(angle / HALF - Math.round(angle / HALF)) < 1e-4;
+    return quarter(this.#pose.yaw) && quarter(this.#pose.pitch);
+  }
+
+  resize(aspect: number): void {
+    this.#aspect = aspect;
+  }
+
+  orbit(dx: number, dy: number): void {
+    this.#take();
+    this.#pose.yaw -= dx * 0.0065;
+    this.#pose.pitch = Math.max(-HALF, Math.min(HALF, this.#pose.pitch + dy * 0.0065));
+  }
+
+  /** Moves the scene with the pointer. The arguments are fractions of the height of the view. */
+  pan(dx: number, dy: number): void {
+    this.#take();
+    const height = 2 * this.#pose.distance * Math.tan((FOV * Math.PI) / 360);
+    const { right, up } = this.#axes();
+    this.#pose.target.addScaledVector(right, -dx * height).addScaledVector(up, dy * height);
+  }
+
+  zoom(factor: number): void {
+    this.#take();
+    this.#pose.distance = Math.max(this.#radius * 0.02, Math.min(this.#radius * 60, this.#pose.distance * factor));
+  }
+
+  look(view: ViewName, animate: boolean): void {
+    const [yaw, pitch] = ANGLES[view];
+    const turn = Math.PI * 2;
+    // The short way round.
+    const near = yaw + Math.round((this.#pose.yaw - yaw) / turn) * turn;
+    this.#go({ ...this.#goal(), yaw: near, pitch }, animate);
+  }
+
+  /** Moves the camera so that the box fills the view, from the angle it has now. */
+  frame(box: Box3, animate: boolean): void {
+    if (box.isEmpty()) return;
+    const goal = this.#goal();
+    const target = box.getCenter(new Vector3());
+    const { right, up, back } = axes(goal.yaw, goal.pitch);
+    const tanV = Math.tan((FOV * Math.PI) / 360);
+    let distance = 0;
+    for (let i = 0; i < 8; i++) {
+      const corner = new Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
+      const spread = Math.max(Math.abs(corner.dot(right)) / (tanV * this.#aspect), Math.abs(corner.dot(up)) / tanV);
+      distance = Math.max(distance, spread + corner.dot(back));
+    }
+    this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
+    this.#go({ ...goal, target, distance: Math.max(distance * 1.3, this.#radius * 0.1) }, animate);
+  }
+
+  /** Writes the pose to the camera. Returns true while a movement is in progress. */
+  update(now: number): boolean {
+    if (this.#tween) {
+      const { from, to, start } = this.#tween;
+      const t = Math.min(1, (now - start) / TWEEN_MS);
+      const k = 1 - (1 - t) ** 4;
+      this.#pose.yaw = from.yaw + (to.yaw - from.yaw) * k;
+      this.#pose.pitch = from.pitch + (to.pitch - from.pitch) * k;
+      this.#pose.distance = from.distance * (to.distance / from.distance) ** k;
+      this.#pose.target.lerpVectors(from.target, to.target, k);
+      if (t === 1) this.#tween = null;
+    }
+    const { yaw, pitch, distance, target } = this.#pose;
+    const { right, up, back } = axes(yaw, pitch);
+    const reach = this.#radius * 3;
+    this.perspective.aspect = this.#aspect;
+    this.perspective.near = Math.max(distance - reach, distance * 0.01);
+    this.perspective.far = distance * 12 + reach * 4;
+    const half = distance * Math.tan((FOV * Math.PI) / 360);
+    Object.assign(this.orthographic, {
+      left: -half * this.#aspect,
+      right: half * this.#aspect,
+      top: half,
+      bottom: -half,
+      near: -(distance + reach) * 4,
+      far: (distance + reach) * 4,
+    });
+    for (const camera of [this.perspective, this.orthographic]) {
+      camera.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(right, up, back));
+      camera.position.copy(target).addScaledVector(back, distance);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+    }
+    return this.#tween !== null;
+  }
+
+  #axes() {
+    return axes(this.#pose.yaw, this.#pose.pitch);
+  }
+
+  #goal(): Pose {
+    return this.#tween?.to ?? { ...this.#pose, target: this.#pose.target.clone() };
+  }
+
+  #go(to: Pose, animate: boolean): void {
+    if (animate) this.#tween = { from: { ...this.#pose, target: this.#pose.target.clone() }, to, start: performance.now() };
+    else {
+      this.#tween = null;
+      this.#pose = { ...to, target: to.target.clone() };
+    }
+  }
+
+  /** The person has the camera: stop any movement where it is. */
+  #take(): void {
+    this.#tween = null;
+  }
+}
+
+function axes(yaw: number, pitch: number) {
+  const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
+  return {
+    right: new Vector3(-sy, cy, 0),
+    up: new Vector3(-sp * cy, -sp * sy, cp),
+    back: new Vector3(cp * cy, cp * sy, sp),
+  };
+}

@@ -1,0 +1,118 @@
+name: Release Static Linux Binaries & Sandbox Kit
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - "server-v*"
+  workflow_dispatch:
+
+jobs:
+  build-static:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            arch: x86_64
+            deb_arch: amd64
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            arch: aarch64
+            deb_arch: arm64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the Rust version of rust-toolchain.toml
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add ${{ matrix.target }}
+      - name: Install musl & zip tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools zip
+
+      - name: Build static alchemesh CLI & alchemesh-server (${{ matrix.target }})
+        env:
+          RUSTFLAGS: "--remap-path-prefix=/home/runner=/home -C target-feature=+crt-static"
+        run: |
+          cargo build --locked --profile static-release --target ${{ matrix.target }} -p alchemesh-cli -p alchemesh-mcp -p alchemesh-server
+          out="target/${{ matrix.target }}/static-release"
+          ls -lh "$out/alchemesh" "$out/alchemesh-mcp" "$out/alchemesh-server"
+          file "$out/alchemesh" "$out/alchemesh-server"
+
+          tar -czf "alchemesh-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh alchemesh-mcp
+          tar -czf "alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh-server
+
+          # Single-file offline sandbox kit (ChatGPT VM, AWS Lambda Python, air-gapped containers)
+          mkdir -p dist/sandbox
+          cp "$out/alchemesh" dist/sandbox/alchemesh
+          cp sandbox/alchemesh.py dist/sandbox/alchemesh.py
+          cp skills/alchemesh/SKILL.md dist/sandbox/SKILL.md
+          chmod +x dist/sandbox/alchemesh
+          (cd dist/sandbox && zip -9 "../../alchemesh-sandbox-linux-${{ matrix.arch }}.zip" alchemesh alchemesh.py SKILL.md)
+
+          # Debian/Ubuntu .deb package (#43)
+          pkg_ver="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1 | tr '-' '~')"
+          deb_root="dist/deb_pkg"
+          mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/bin"
+          install -m 0755 "$out/alchemesh" "$deb_root/usr/bin/alchemesh"
+          install -m 0755 "$out/alchemesh-mcp" "$deb_root/usr/bin/alchemesh-mcp"
+          cat > "$deb_root/DEBIAN/control" <<EOF
+          Package: alchemesh
+          Version: ${pkg_ver}
+          Section: graphics
+          Priority: optional
+          Architecture: ${{ matrix.deb_arch }}
+          Maintainer: Alchemesh Maintainers <https://github.com/tupizz/alchemesh>
+          Description: Pure-Rust headless 3D polyhedral modeling engine and MCP server
+          EOF
+          dpkg-deb --build "$deb_root" "alchemesh_${pkg_ver}_${{ matrix.deb_arch }}.deb"
+
+          sha256sum alchemesh-*.tar.gz alchemesh-sandbox-*.zip alchemesh_*.deb > "alchemesh-linux-${{ matrix.arch }}-musl.sha256"
+
+      - name: Smoke test static binaries & offline sandbox kit
+        run: |
+          out="target/${{ matrix.target }}/static-release"
+          ldd "$out/alchemesh" 2>&1 | grep -qiE "not a dynamic executable|statically linked"
+          ldd "$out/alchemesh-server" 2>&1 | grep -qiE "not a dynamic executable|statically linked"
+          printf 'flange = box(4,2,0.4) | cut(cyl(0.5,1))\n' | "$out/alchemesh" eval --strict --out /tmp/ci_flange.glb --render /tmp/ci_flange.png
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | "$out/alchemesh-mcp" | grep -q '"eval"'
+          test -s /tmp/ci_flange.glb
+          test -s /tmp/ci_flange.png
+          python3 - <<'PY'
+          import sys, zipfile
+          zipfile.ZipFile("alchemesh-sandbox-linux-${{ matrix.arch }}.zip").extractall("/tmp/ci_sandbox")
+          sys.path.insert(0, "/tmp/ci_sandbox")
+          import alchemesh
+          obs = alchemesh.eval_pipe("flange = box(4,2,0.4) | cut(cyl(0.5,1))", strict=True)
+          assert "WT=ok" in obs and "NM=0" in obs, obs
+          assert len(alchemesh.export_mesh("a = box(1,1,1)", "glb")) > 200
+          assert alchemesh.render_png("a = box(1,1,1)", 128)[:2] == b"\x89P"
+          assert "<svg" in alchemesh.draw_svg("a = box(1,1,1)")
+          print("OK sandbox zip verified")
+          PY
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: alchemesh-static-linux-${{ matrix.arch }}
+          path: |
+            alchemesh-linux-${{ matrix.arch }}-musl.tar.gz
+            alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz
+            alchemesh-sandbox-linux-*.zip
+            alchemesh_*.deb
+            alchemesh-linux-*.sha256
+
+      - name: Attach static binaries to GitHub Release
+        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/server-v')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            alchemesh-linux-${{ matrix.arch }}-musl.tar.gz
+            alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz
+            alchemesh-sandbox-linux-*.zip
+            alchemesh_*.deb
+            alchemesh-linux-*.sha256

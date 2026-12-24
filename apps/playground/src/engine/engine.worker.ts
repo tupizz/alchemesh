@@ -1,0 +1,40 @@
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { Session } from "./session.ts";
+import type { Replies, Reply, Request } from "./types.ts";
+
+const session = loadAlchemesh().then((engine) => new Session(engine as never));
+
+function answer(on: Session, request: Request): Replies[keyof Replies] {
+  switch (request.kind) {
+    case "run":
+      return on.run(request.script);
+    case "reference":
+      return on.reference();
+    case "look":
+      return on.look(request.view, request.size);
+    case "check":
+      return on.check(request.part);
+  }
+}
+
+function transfers(value: Replies[keyof Replies]): Transferable[] {
+  if (value instanceof Uint8Array) return [value.buffer];
+  if (typeof value === "string" || !value.ok) return [];
+  return value.geometries.flatMap((geometry) =>
+    [geometry.positions, geometry.normals, geometry.indices, geometry.colors].flatMap((array) => (array ? [array.buffer] : [])),
+  );
+}
+
+self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request }>) => {
+  let reply: Reply;
+  try {
+    const value = answer(await session, data.request);
+    self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
+    return;
+  } catch (error) {
+    // After a trap the engine's memory cannot be trusted, so the page replaces this worker.
+    if (error instanceof WebAssembly.RuntimeError) throw error;
+    reply = { id: data.id, error: error instanceof Error ? error.message : String(error) };
+  }
+  self.postMessage(reply);
+};

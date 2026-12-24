@@ -1,0 +1,82 @@
+# Contributing to Alchemesh
+
+Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
+Pull requests are welcome, and so are issues with a clear example.
+
+Alchemesh is derived from [Sculta](https://github.com/wrong-nebula/sculta) and is an independent project.
+Report Alchemesh problems here, not there.
+
+## Your first change
+
+You need Git, [rustup](https://rustup.rs) and a C linker, which Rust uses.
+rustup installs the Rust version in `rust-toolchain.toml`, which is also the one that CI uses.
+A clean Linux may not have the linker: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
+
+```bash
+git clone https://github.com/tupizz/alchemesh.git
+cd alchemesh
+cargo test -p alchemesh-core --test feature_extraction   # your first passing tests
+cargo run -p alchemesh-cli -- eval --render part.png - <<'SCRIPT'
+part = box(4, 2, 0.4) | cut(cyl(0.5, 1))
+SCRIPT
+```
+
+Open `part.png` to see the part in four views.
+
+Then read two short guides:
+
+- [Engineering principles](docs/explanation/engineering-principles.md): how we decide what goes in, and where.
+- [How to write tests](docs/how-to/write-tests.md): what a test here has to prove.
+
+The [architecture](docs/explanation/architecture.md) page describes the crates, and the [roadmap](ROADMAP.md) lists what comes next.
+If you are using an AI agent to write code, point it at [`AGENTS.md`](AGENTS.md).
+
+## Issues
+
+Search first, and add your example to an existing issue if there is one.
+
+- **Bug:** the version, the smallest script or command that shows it, what you expected, and the exact output.
+- **Feature:** what you want to make, where it falls short today, and an example of the result.
+
+Open an issue before you write a large feature, a new operation or a new crate, so that we agree on the shape first.
+A contained fix can go straight to a pull request.
+Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
+
+## Pull requests
+
+1. Branch from `main`. Keep one subject per pull request, and leave the program working.
+2. Write the failing test first, then the change.
+3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
+4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the five default crates.
+   Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
+   `npm run build:wasm` rewrites `wasm/alchemesh.wasm`. Commit it only if you changed a crate that it contains.
+5. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
+
+## Budgets
+
+CI enforces these through `scripts/check_budgets.py`, which is where the numbers live.
+
+| Budget | Ceiling |
+| --- | --- |
+| Native `alchemesh` binary, release build | 4.5 MB |
+| WebAssembly module after `wasm-opt` | 3.2 MB |
+| MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
+
+Two more promises have no number:
+
+- **Closed solids by default.** Strict mode rejects open, inverted, non-manifold, `NaN` or zero-volume results and restores the previous scene.
+- **Large domains stay optional.** 3D printing, sheet metal or a game engine pipeline goes in its own crate, outside `default-members`. Details of niche operations go in `inspect({ topic })`, not in the tool descriptions.
+
+## Release checklist
+
+Review changes on Mondays while development is active. Skip the release if there are no user-facing changes or the candidate fails verification.
+
+1. Keep `main` on the next development version (for example, `0.4.8-dev`). For the release commit, set the stable version in the Cargo workspace, npm package and both lockfiles. Update the version examples in the documentation.
+2. Run `npm run build:wasm && npm test` and commit the rebuilt `wasm/alchemesh.wasm`. The packed-package tests check the CLI, the version embedded in GLB exports and the examples in `SKILL.md`.
+3. Wait for CI and test native packaging with the Linux and macOS/Windows workflows. Publish the GitHub release at the verified release commit on `main` with a matching tag such as `v0.4.8`. This triggers the npm and native release workflows. To retry npm publication manually, select the same tag.
+4. Verify the public npm package using `npx -y alchemesh@latest --version`, run the documented examples against the registry tarball using `ALCHEMESH_TARBALL=/path/to/package.tgz node tests/npm_docs_examples.mjs` from the tag, and check the native downloads and SHA-256 files.
+5. Immediately advance both manifests and lockfiles to the next `-dev` version. Rebuild the WASM file and commit it with the version changes. Keep the published examples on the stable version.
+
+## License
+
+Alchemesh is licensed under [`GPL-3.0-or-later`](LICENSE), and contributions are accepted under the same terms.

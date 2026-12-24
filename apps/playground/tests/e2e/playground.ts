@@ -1,0 +1,87 @@
+import { type Page, test as base } from "@playwright/test";
+import { FakeClaude } from "./fake-claude.ts";
+
+export { expect } from "@playwright/test";
+
+/** The page, in the words of the person who uses it. */
+export class Playground {
+  readonly page: Page;
+  constructor(page: Page) {
+    this.page = page;
+  }
+
+  async open(): Promise<void> {
+    await this.page.goto("/");
+    await this.parts.first().waitFor();
+  }
+
+  get parts() {
+    return this.page.getByRole("region", { name: "Parts" }).getByRole("listitem");
+  }
+  /** The names in the list, without the number of copies. */
+  get partNames() {
+    return this.parts.locator(".name");
+  }
+  get script() {
+    return this.page.getByRole("region", { name: "Script" }).getByRole("textbox");
+  }
+  get scriptError() {
+    return this.page.getByRole("region", { name: "Script" }).getByRole("alert");
+  }
+  get properties() {
+    return this.page.getByRole("region", { name: "Properties" });
+  }
+  get conversation() {
+    return this.page.getByRole("log");
+  }
+  get message() {
+    return this.page.getByRole("textbox", { name: "Message to Claude" });
+  }
+  get stop() {
+    return this.page.getByRole("button", { name: "Stop" });
+  }
+  get send() {
+    return this.page.getByRole("button", { name: "Send" });
+  }
+
+  async replaceScript(text: string): Promise<void> {
+    await this.script.click();
+    await this.page.keyboard.press("ControlOrMeta+A");
+    await this.page.keyboard.insertText(text);
+  }
+
+  async ask(text: string): Promise<void> {
+    await this.message.fill(text);
+    await this.message.press("Enter");
+  }
+
+  async giveKey(key = "sk-ant-test", { keep = false } = {}): Promise<void> {
+    await this.page.getByLabel("Anthropic API key").fill(key);
+    if (keep) await this.page.getByLabel("Keep in this browser").check();
+    await this.page.getByRole("button", { name: "Use key" }).click();
+  }
+}
+
+export const test = base.extend<{ playground: Playground }, { claude: FakeClaude }>({
+  claude: [
+    async ({}, use) => {
+      const claude = await FakeClaude.start();
+      await use(claude);
+      claude.close();
+    },
+    { scope: "worker" },
+  ],
+  // The browser believes that the local server is api.anthropic.com. The page does not know.
+  launchOptions: [
+    async ({ claude }, use) => {
+      await use({ args: [`--host-resolver-rules=MAP api.anthropic.com:443 127.0.0.1:${claude.port}`] });
+    },
+    { scope: "worker" },
+  ],
+  playground: async ({ page, claude }, use) => {
+    claude.willAnswer();
+    const playground = new Playground(page);
+    await playground.open();
+    await use(playground);
+  },
+});

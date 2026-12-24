@@ -1,0 +1,68 @@
+import { CanvasTexture, Color, DoubleSide, FrontSide, type Material as ThreeMaterial, MeshMatcapMaterial, MeshPhysicalMaterial, SRGBColorSpace } from "three";
+import type { Material } from "../engine/types.ts";
+
+export type Shading = "wire" | "solid" | "material";
+
+/** One three.js material for each distinct engine material and shading. */
+export class Materials {
+  #made = new Map<string, ThreeMaterial>();
+  #studio: CanvasTexture | null = null;
+
+  get(source: Material, shading: Exclude<Shading, "wire">, vertexColors: boolean): ThreeMaterial {
+    const key = JSON.stringify([shading, vertexColors, source]);
+    let material = this.#made.get(key);
+    if (!material) this.#made.set(key, (material = shading === "solid" ? this.#solid(source, vertexColors) : physical(source, vertexColors)));
+    return material;
+  }
+
+  #solid(source: Material, vertexColors: boolean): ThreeMaterial {
+    this.#studio ??= studioMatcap();
+    return new MeshMatcapMaterial({
+      color: new Color(...source.color),
+      matcap: this.#studio,
+      side: source.doubleSided ? DoubleSide : FrontSide,
+      vertexColors,
+    });
+  }
+
+  dispose(): void {
+    for (const material of this.#made.values()) material.dispose();
+    this.#studio?.dispose();
+  }
+}
+
+function physical(source: Material, vertexColors: boolean): ThreeMaterial {
+  const clear = source.opacity < 1 || source.transmission > 0;
+  return new MeshPhysicalMaterial({
+    color: new Color(...source.color),
+    metalness: source.metallic,
+    roughness: source.roughness,
+    emissive: new Color(...source.emissive),
+    transmission: source.transmission,
+    // glTF alpha hides a surface. With transmission the light goes through instead.
+    opacity: source.transmission > 0 ? 1 : source.opacity,
+    transparent: source.opacity < 1 && source.transmission === 0,
+    depthWrite: !clear,
+    ior: 1.45,
+    side: source.doubleSided ? DoubleSide : FrontSide,
+    vertexColors,
+  });
+}
+
+/** A soft light from the upper left, painted on a sphere. */
+function studioMatcap(): CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d")!;
+  const light = context.createRadialGradient(size * 0.36, size * 0.3, 0, size * 0.5, size * 0.5, size * 0.56);
+  light.addColorStop(0, "#ffffff");
+  light.addColorStop(0.45, "#c9c9c9");
+  light.addColorStop(0.8, "#7d7d7d");
+  light.addColorStop(1, "#4d4d4d");
+  context.fillStyle = light;
+  context.fillRect(0, 0, size, size);
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}

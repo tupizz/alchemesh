@@ -1,0 +1,97 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/alchemesh-core",
+    "crates/alchemesh-lang",
+    "crates/alchemesh-app",
+    "crates/alchemesh-cli",
+    "crates/alchemesh-mcp",
+    "crates/alchemesh-server",
+    "crates/alchemesh-wasm",
+    "crates/alchemesh-print",
+    "crates/alchemesh-cad",
+    "crates/alchemesh-sheet",
+    "crates/alchemesh-fem",
+    "crates/alchemesh-verify",
+    "crates/alchemesh-edit",
+]
+default-members = [
+    "crates/alchemesh-core",
+    "crates/alchemesh-lang",
+    "crates/alchemesh-app",
+    "crates/alchemesh-cli",
+    "crates/alchemesh-mcp",
+]
+
+[workspace.package]
+version = "0.4.8-dev"
+edition = "2021"
+rust-version = "1.82"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/tupizz/alchemesh"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+# Base group at lower priority so individual settings below win.
+all = { level = "warn", priority = -1 }
+
+# Safety & panics: prefer Result / combinators, and justify every intentional panic or unsafe op.
+unwrap_used = "warn"
+expect_used = "allow"
+panic_in_result_fn = "warn"
+undocumented_unsafe_blocks = "warn"
+multiple_unsafe_ops_per_block = "warn"
+
+# Suppressions must explain themselves and expire when stale (requires rust-version >= 1.81).
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+
+# Hygiene & allocation discipline.
+clone_on_ref_ptr = "warn"
+redundant_clone = "warn"
+rc_buffer = "warn"
+string_add = "warn"
+wildcard_imports = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+# Size first for parsing, CLI, MCP and export glue; the geometry kernel stays at full speed.
+# Without optimisation one nested bracket takes 35 KB of stack, and the 63 that a script can nest do
+# not fit in the 2 MB of a test thread.
+[profile.dev.package.alchemesh-lang]
+opt-level = 1
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.alchemesh-core]
+opt-level = 3
+
+[profile.ci]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Overrides the kernel's `opt-level = 3` inherited from `release`.
+[profile.wasm-release.package.alchemesh-core]
+opt-level = "z"
+
+[profile.static-release]
+inherits = "release"
+lto = true
+codegen-units = 1
+strip = "symbols"

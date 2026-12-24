@@ -1,0 +1,71 @@
+Alchemesh
+https://github.com/tupizz/alchemesh
+
+Alchemesh is a modified version of Sculta.
+
+Original work
+  Sculta, by wrong-nebula and the Sculta contributors
+  https://github.com/wrong-nebula/sculta
+  Base commit: 88c2e18c267c6f3cee32e5689e715879576022b3 (2026-12-23)
+  License: GPL-3.0-or-later
+  Copyright in the original work remains with its authors.
+  Their commits and authorship are in the history of that repository, up to
+  the base commit above.
+
+Modifications
+  First modified: 2026-12-23
+  Copyright (C) 2026 Tadeu Tupinambá, for the modifications listed here.
+  License: GPL-3.0-or-later
+
+  2026-12-23
+  - Added crates/sculta-verify and crates/sculta-edit: checked edits to an
+    existing GLB, with review before saving, in the terminal and over MCP.
+    Added their guide, documentation links, CI entries and Cargo.lock entries.
+  - Changed Cargo.toml and package.json: release profile tuned for size with
+    the geometry kernel kept at full speed, and more wasm-opt passes.
+  - Changed crates/sculta-core/src/render.rs: compact preview triangles
+    (RenderTri) that index the normals instead of copying them.
+  - Changed crates/sculta-core/src/bvh4.rs: cheaper BVH4 median splits and
+    self-overlap box tests, with a new brute-force test.
+  - Changed README.md, added this file, and added the Alchemesh banner and
+    icon in docs/assets.
+  - Renamed the crates, programs, npm package, scripts and language from
+    sculta to alchemesh, and rebuilt the WebAssembly file from this source.
+    The crate names above are the ones from before this change.
+
+  2026-12-24
+  - Changed the engine in crates/: one table of operations, one table of file
+    formats, one layer that every interface uses to evaluate and export, and a
+    syntax tree that finds mistakes before anything runs. Corrected drawings,
+    imports, units and values that were replaced without a warning.
+  - Changed the npm package, the workflows, the scripts, the documentation and
+    the Dockerfile. Pinned the Rust version in rust-toolchain.toml.
+  - Added apps/playground, an editor in the browser.
+  - Started this repository's history again from one commit. Pull requests 1 to
+    25 of this repository describe each change until then.
+
+  The commit history records every change after that with its author and date.
+
+Unmodified files
+  LICENSE is the GNU General Public License, version 3, as Sculta ships it.
+
+Compiled file
+  wasm/alchemesh.wasm is built from the source in this repository.
+  To build it again, run: npm run build:wasm
+
+Names
+  "Sculta" is the name of the original project. Alchemesh is independent of it
+  and is not an official Sculta release. Alchemesh still reads files and
+  settings that carry the sculta name, and keeps that name in the metadata keys
+  of exported files, for compatibility.
+
+License
+  This program is free software: you can redistribute it and/or modify it
+  under the terms of the GNU General Public License as published by the Free
+  Software Foundation, either version 3 of the License, or (at your option)
+  any later version.
+
+  This program is distributed in the hope that it will be useful, but WITHOUT
+  ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+  FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License in the
+  LICENSE file for more details.

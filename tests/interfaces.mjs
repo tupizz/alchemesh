@@ -1,0 +1,482 @@
+#!/usr/bin/env node
+/**
+ * The same requests through every interface. Each one must give the answer that the row expects.
+ *
+ * node tests/interfaces.mjs             the npm package and its two programs
+ * node tests/interfaces.mjs target/ci   also the native programs in that folder
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { delimiter, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadAlchemesh } from "../lib/index.mjs";
+
+const REPO = fileURLToPath(new URL("..", import.meta.url));
+const NODE = process.execPath;
+const NATIVE = process.argv[2] && resolve(process.argv[2]);
+
+const COMMAND_LINES = {
+  "npm alchemesh": [NODE, join(REPO, "bin/alchemesh.mjs")],
+  ...(NATIVE && { alchemesh: [join(NATIVE, "alchemesh")] }),
+};
+const MCP_SERVERS = {
+  "npm alchemesh-mcp": [NODE, join(REPO, "bin/alchemesh-mcp.mjs")],
+  ...(NATIVE && { "alchemesh-mcp": [join(NATIVE, "alchemesh-mcp")] }),
+};
+
+const CONVERTERS = NATIVE ? { alchemesh: [join(NATIVE, "alchemesh")], "alchemesh-cad": [join(NATIVE, "alchemesh-cad")] } : {};
+
+/** A new interface is one line here: its name and how to talk to it. */
+const INTERFACES = {
+  "npm package": inProcess,
+  ...(NATIVE && { "alchemesh-server": http }),
+  ...Object.fromEntries(Object.entries(COMMAND_LINES).map(([who, program]) => [who, commandLine(...program)])),
+  ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, mcp(...program)])),
+};
+
+/** The interfaces that take a JSON object, whose options can have any name and type. */
+const JSON_INTERFACES = {
+  ...(NATIVE && { "alchemesh-server": async (args) => (await postEval(args)).json() }),
+  ...Object.fromEntries(Object.entries(MCP_SERVERS).map(([who, program]) => [who, callEval(...program)])),
+};
+
+const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
+const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
+
+const TWO_PARTS = "lid_7 = box(1, 1, 1)\nbase_7 = box(2, 2, 2)";
+const ONE_BY_ONE = ["glb", "gltf", "svg", "pdf", "dxf"].map((format) => [
+  `a .${format} has the name of its part, and the answer says what it left out`,
+  { request: { code: TWO_PARTS, out: `a.${format}` }, expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["base_7"], leftOut: 1 } },
+]);
+
+/** Well written up to the part that is never calculated, and what the refusal says. */
+const HIDDEN_MISTAKES = [
+  ["v = 1 if true else 1 2", "line 2: unexpected number '2'"],
+  ["xs = [x if x > 0 else for x in [1]]", "line 2: unknown identifier 'for'"],
+  ["v = 1 if true else max(1,, 2)", "line 2: unexpected ','"],
+  ["a = 1 or (2, 3]", "line 2: '(' is closed by ']'"],
+  ["a = 1 or [2)", "line 2: '[' is closed by ')'"],
+];
+
+/**
+ * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
+ * expect:  { volumes } or { refusal }, then
+ *          inFile    the parts whose name is in the file that was written
+ *          leftOut   how many parts the answer says it left out
+ *          json      fields that an answer in JSON has
+ */
+const REQUESTS = {
+  "a box has the volume of its sides": {
+    request: { code: "p = box(1, 2, 3)" },
+    expect: { volumes: { p: 6 } },
+  },
+  "a misspelt name is refused with a suggestion": {
+    request: { code: "p = bxo(1, 2, 3)", out: "a.stl" },
+    expect: { refusal: "did you mean 'box'" },
+  },
+  ...Object.fromEntries(HIDDEN_MISTAKES.map(([code, refusal]) => [
+    `a mistake in a part that is not calculated is refused: ${code.split("\n").at(-1)}`,
+    { request: { code: `p = box(1, 1, 1)\n${code}`, out: "a.stl" }, expect: { refusal } },
+  ])),
+  "strict refuses an open surface": {
+    request: { code: OPEN_SHEET, out: "a.stl" },
+    expect: { refusal: "invariant violation on 'p'" },
+  },
+  "without strict an open surface is kept": {
+    request: { code: OPEN_SHEET, strict: false },
+    expect: { volumes: { p: 0 } },
+  },
+  "strict refuses a Boolean that moved its tool": {
+    request: { code: "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))", out: "a.stl" },
+    expect: { refusal: "ALCHEMESH_BOOLEAN_APPROXIMATE" },
+  },
+  "a file is read from beside the script": {
+    request: { code: 'm = load("cube.obj")', files: { "cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a file name can come from a variable": {
+    request: { code: 'folder = "parts_"\nm = load(folder + "cube.obj")', files: { "parts_cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "the options of load can come before the file": {
+    request: { code: 'm = load(yup=false, path="cube.obj")', files: { "cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a backslash in a file name is not an escape": {
+    request: { code: 'm = load("new\\cube.obj")', files: { "new\\cube.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a file name can have an apostrophe": {
+    request: { code: 'm = load("ana\'s.obj")', files: { "ana's.obj": CUBE } },
+    expect: { volumes: { m: 1 } },
+  },
+  "a missing file is refused by its name": {
+    request: { code: 'm = load("nothing.obj")' },
+    expect: { refusal: "nothing.obj" },
+  },
+  "an export of one part says how many it left out": {
+    request: { code: TWO_PARTS, out: "a.stl" },
+    expect: { volumes: { lid_7: 1, base_7: 8 }, leftOut: 1 },
+  },
+  ...Object.fromEntries(ONE_BY_ONE),
+  "a scene has every part": {
+    request: { code: TWO_PARTS, out: "a.glb", scene: true },
+    expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["lid_7", "base_7"] },
+  },
+  "the JSON answer has the sections and the accuracy of the curves": {
+    request: { code: "chord_tol(0.01)\np = cyl(1, 2)\nsection(p, z=0.5)" },
+    expect: { json: ["sections", "chord_features"] },
+  },
+  "an unknown format is refused with the list": {
+    request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
+    expect: { refusal: "supported: .glb" },
+  },
+};
+
+/** Options added to `{ code: "p = box(1, 2, 3)" }`, and what the refusal says. */
+const REFUSED_OPTIONS = {
+  "a text is not a boolean": [{ strict: "false" }, "'strict' must be a boolean, got \"false\""],
+  "a text is not a number": [{ size: "big" }, "'size' must be an integer, got \"big\""],
+  "a number is not a text": [{ part: 3 }, "'part' must be a string, got 3"],
+  "a misspelt option": [{ stirct: false }, "unknown argument 'stirct'"],
+  "an unknown mode": [{ mode: "xray" }, "unknown render mode 'xray'"],
+};
+
+/**
+ * { args, env, input, status = 0, out, err, absent }: the exit code, what stdout and stderr must contain,
+ * and a file that must not be there.
+ * The folder has `part.alchemesh`, `inside/main.alchemesh`, which includes a file beside it, and `cube.obj`.
+ */
+const COMMANDS = {
+  "include reads beside the script": { args: ["eval", "inside/main.alchemesh"], out: "vol=8.000" },
+  "eval writes all its files or none": {
+    args: ["eval", "part.alchemesh", "--out", "a.stl", "--out", "b.xyz"],
+    status: 1,
+    err: /b.xyz: .*supported: .glb/,
+    absent: "a.stl",
+  },
+  "a face limit in the environment": {
+    args: ["eval", "cube.alchemesh"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
+  },
+  "an unknown dialect is a usage error": {
+    args: ["eval", "part.alchemesh", "--dialect", "klingon"], status: 2, err: "unknown dialect 'klingon'",
+  },
+  "every file can have the other name of its format": {
+    args: ["eval", "part.alchemesh", "--out", "a.stl", "--out", "b.vrml"],
+    out: "parts=1",
+  },
+  "a preview that is too large is made smaller, and the answer says so": {
+    args: ["eval", "part.alchemesh", "--size", "9999", "--out", "a.png"],
+    err: /WARN: --size 9999 clamped to 2048 \(supported range 128\.\.=2048\)/,
+  },
+  "a missing script says so": {
+    args: ["eval", "nothing.alchemesh"], status: 1, err: /cannot read 'nothing\.alchemesh': .*no such file or directory/i,
+  },
+  "a missing file says so": {
+    args: ["eval", "missing.alchemesh"],
+    status: 1,
+    err: /load\(\): .*nothing\.obj.*no such file or directory/i,
+  },
+  "a missing include says so": {
+    args: ["eval", "lost.alchemesh"],
+    status: 1,
+    err: /include\(\): .*nothing\.alchemesh.*no such file or directory/i,
+  },
+};
+
+/** What an MCP server answers to one line, with the fields and the folder of `COMMANDS`. */
+const LOAD_CUBE = toolCall("eval", { code: 'm = load("cube.obj")' });
+const TOO_MANY_FACES = /exceeds max face budget \(5\)/;
+const CALLS = {
+  "every file can have the other name of its format": {
+    input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.vrml"] })}`,
+    out: "exported 'b.vrml'",
+  },
+  "a face limit": { args: ["--max-faces", "5"], input: LOAD_CUBE, out: TOO_MANY_FACES },
+  "a face limit in the environment": { env: { ALCHEMESH_MAX_FACES: "5" }, input: LOAD_CUBE, out: TOO_MANY_FACES },
+  "an option wins over the environment": {
+    args: ["--max-faces=6"], env: { ALCHEMESH_MAX_FACES: "5" }, input: LOAD_CUBE, out: "vol=1.000",
+  },
+  "a limit in the environment that is not a number is ignored": {
+    env: { ALCHEMESH_MAX_FACES: "many" }, input: LOAD_CUBE, out: "vol=1.000",
+  },
+  "a size limit": { args: ["--max-import-bytes=99"], input: LOAD_CUBE, out: /exceeds max (import )?size \(99 bytes\)/ },
+  "a line over 16 MiB is refused, and the next one is answered": {
+    input: `${toolCall("eval", { code: "#".repeat(16 * 1024 * 1024) })}\n${LOAD_CUBE}`,
+    out: /"code":-32600,"message":"request exceeds 16777216-byte frame limit"[^]*vol=1\.000/,
+  },
+  "eval writes all its files or none": {
+    input: toolCall("eval", { code: "p = box(1, 1, 1)", out: ["a.stl", "b.xyz"] }),
+    out: /export 'b.xyz' failed after eval succeeded .*supported: .glb/,
+    absent: "a.stl",
+  },
+  "a script with a mistake of writing changes nothing, and undo goes back one good script": {
+    input: [
+      toolCall("eval", { code: "base = box(1, 1, 1)" }),
+      toolCall("eval", { code: "other = box(2, 2, 2)" }),
+      toolCall("eval", { code: "base = box(9, 9, 9)\nv = 1 if true else 1 2" }),
+      toolCall("tx", { action: "undo" }),
+    ].join("\n"),
+    out: /ERR: line 2: unexpected number '2'[^]*OK undo\\nOK \[[\d.]+ms\] parts=1\\n- base: [^]* vol=1\.000 /,
+  },
+  "export writes all its files or none": {
+    input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.xyz"] })}`,
+    out: /export 'b.xyz' failed: .*supported: .glb/,
+    absent: "a.stl",
+  },
+};
+
+/** The programs with a `convert` command, with the fields and the folder of `COMMANDS`. */
+const CONVERSIONS = {
+  "an approximate Boolean is reported": { args: ["convert", "shifted.alchemesh", "a.stl"], err: /^WARN: .*ALCHEMESH_BOOLEAN_APPROXIMATE/ },
+  "a face limit in the environment": {
+    args: ["convert", "cube.alchemesh", "a.stl"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
+  },
+  "include reads beside the script": { args: ["convert", "inside/main.alchemesh", "a.stl"], out: /size=\[2.00,2.00,2.00\]/ },
+};
+
+/**
+ * How an MCP server starts, with the fields and the folder of `COMMANDS`.
+ * A limit that cannot be understood stops the server: starting without it would open every folder.
+ */
+const STARTS = {
+  "no limit": { args: [] },
+  "a root": { args: ["--root", "inside"] },
+  "a root in the environment": { env: { ALCHEMESH_MCP_ROOT: "inside" } },
+  "a blank root": { args: ["--root", " "], status: 2, err: "--root '' is not a folder" },
+  "an empty --root=": { args: ["--root="], status: 2, err: "--root '' is not a folder" },
+  "a bare --root": { args: ["--root"], status: 2, err: "--root needs a folder" },
+  "a flag instead of the root": { args: ["--root", "--log", "x.jsonl"], status: 2, err: "--root '--log' is not a folder" },
+  "a root that does not exist": { args: ["--root", "typo"], status: 2, err: "--root 'typo' is not a folder" },
+  "one good root and one blank": { args: ["--root", "inside", "--root="], status: 2, err: "--root '' is not a folder" },
+  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: "ALCHEMESH_MCP_ROOT is empty" },
+  "a good root and an empty environment": {
+    args: ["--root", "inside"], env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: "ALCHEMESH_MCP_ROOT is empty",
+  },
+  "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, status: 2, err: "--root '' is not a folder" },
+  "a face limit of zero": { args: ["--max-faces", "0"], status: 2, err: "--max-faces must be a positive integer \\(got '0'\\)" },
+  "a bare face limit": { args: ["--max-faces"], status: 2, err: "--max-faces requires a positive integer" },
+  "a size limit in words": {
+    args: ["--max-import-bytes=big"],
+    status: 2, err: "--max-import-bytes must be a positive integer \\(got 'big'\\)",
+  },
+  "a trailing separator in the environment": {
+    env: { ALCHEMESH_MCP_ROOT: `inside${delimiter}` },
+    status: 2, err: "--root '' is not a folder",
+  },
+};
+
+function summary({ text = "", error, file, leftOut }, partNames) {
+  const volumes = {};
+  for (const [, name, volume] of text.matchAll(/^- (\S+): .* vol=(\S+)/gm)) volumes[name] = Number(volume);
+  return { volumes, error, inFile: partNames.filter((name) => file?.includes(name)), leftOut };
+}
+
+function run(command, args, { cwd, input = "", env = {} }) {
+  return new Promise((done, fail) => {
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ALCHEMESH|SCULTA)_/.test(k)));
+    const child = spawn(command, args, { cwd, env: { ...clean, ...env } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout += d));
+    child.stderr.on("data", (d) => (stderr += d));
+    child.stdin.on("error", () => {}); // a program that refuses its options does not read the input
+    child.on("error", fail);
+    child.on("close", (status) => done({ status, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+/** How many names a note such as `(omitted: a, b)` lists. */
+const omitted = (note) => /omitted: ([^)\]]*)/.exec(note)?.[1].split(", ").length ?? 0;
+const written = (cwd, out) => (out && existsSync(join(cwd, out)) ? readFileSync(join(cwd, out)) : undefined);
+
+function commandLine(command, ...first) {
+  return async ({ code, strict, scene, out }, cwd) => {
+    const args = [...first, "eval", "-", "--json", strict ? "--strict" : "--no-strict"];
+    if (scene) args.push("--scene");
+    if (out) args.push("--out", out);
+    const { stdout, stderr } = await run(command, args, { cwd, input: code });
+    const json = JSON.parse(stdout);
+    return { json, text: json.text, error: json.error, file: written(cwd, out), leftOut: omitted(stderr) };
+  };
+}
+
+function toolCall(name, args) {
+  return JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+}
+
+/** The answer of the MCP tool `eval` in a new server. */
+function callEval(command, ...first) {
+  return async (args, cwd) => {
+    const { stdout } = await run(command, first, { cwd, input: toolCall("eval", args) + "\n" });
+    const { content, isError } = JSON.parse(stdout).result;
+    const { text } = content[0];
+    return { text, error: isError ? text : undefined };
+  };
+}
+
+function mcp(...program) {
+  return async ({ code, strict, scene, out }, cwd) => {
+    const answer = await callEval(...program)({ code, strict, scene, ...(out && { out: [out] }) }, cwd);
+    return { ...answer, file: written(cwd, out), leftOut: omitted(answer.text) };
+  };
+}
+
+async function inProcess({ code, strict, scene, out, files }) {
+  const session = (await loadAlchemesh()).createSession();
+  try {
+    for (const [name, content] of Object.entries(files)) session.insertAsset(name, Buffer.from(content));
+    const json = session.eval(code, { strict });
+    const { text } = json;
+    if (!out) return { json, text, leftOut: 0 };
+    const format = extname(out).slice(1);
+    const file = Buffer.from(scene ? session.exportSceneBytes(format) : session.exportBytes(format));
+    return { text, file, leftOut: scene ? 0 : session.syncStatus().omitted_count };
+  } catch (e) {
+    return { error: e.message };
+  } finally {
+    session.free();
+  }
+}
+
+let address;
+async function startServer() {
+  const port = await new Promise((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => done(port));
+    });
+  });
+  const server = spawn(join(NATIVE, "alchemesh-server"), ["--bind", `127.0.0.1:${port}`], { stdio: "ignore" });
+  server.unref(); // the test ends when its last request does
+  process.on("exit", () => server.kill());
+  for (let i = 0; i < 200; i++) {
+    if (await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false)) return `http://127.0.0.1:${port}`;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("alchemesh-server did not start");
+}
+
+async function postEval(request) {
+  address ??= startServer();
+  return fetch(`${await address}/v1/eval`, { method: "POST", body: JSON.stringify(request) });
+}
+
+async function http({ code, strict, scene, out, files }) {
+  const assets = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, Buffer.from(v).toString("base64")]));
+  const post = (format) => postEval({ code, strict, assets, format, ...(scene && { scene }) });
+  const json = await (await post("json")).json();
+  const { text, error } = json;
+  if (error || !out) return { json, text, error, leftOut: 0 };
+  const answer = await post(extname(out).slice(1));
+  const body = Buffer.from(await answer.arrayBuffer());
+  if (!answer.ok) return { error: JSON.parse(body).error };
+  return { text, file: body, leftOut: Number(answer.headers.get("x-alchemesh-omitted-parts")) };
+}
+
+let failures = 0;
+async function check(name, who, test) {
+  const cwd = mkdtempSync(join(tmpdir(), "alchemesh-interfaces-"));
+  try {
+    await test(cwd);
+  } catch (e) {
+    failures++;
+    console.error(`FAIL ${who}: ${name}\n     ${e.message.replaceAll("\n", "\n     ")}`);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
+  const full = { strict: true, scene: false, files: {}, ...request };
+  const partNames = [...full.code.matchAll(/^(\w+) = /gm)].map((m) => m[1]);
+  await Promise.all(
+    Object.entries(INTERFACES).map(([who, ask]) =>
+      check(name, who, async (cwd) => {
+        for (const [file, content] of Object.entries(full.files)) writeFileSync(join(cwd, file), content);
+        const answer = await ask(full, cwd);
+        const got = summary(answer, partNames);
+        if (expect.refusal) {
+          assert.ok(got.error?.includes(expect.refusal), `expected a refusal with "${expect.refusal}", got: ${got.error ?? answer.text}`);
+          assert.equal(answer.file, undefined, "a refused request writes no file");
+        } else if (expect.json) {
+          const missing = expect.json.filter((field) => answer.json && !answer.json[field]?.length);
+          assert.deepEqual([got.error, ...missing], [undefined], "fields that the JSON answer does not have");
+        } else {
+          assert.equal(got.error, undefined);
+          assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...expect });
+        }
+      })
+    )
+  );
+}
+
+for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
+  await Promise.all(
+    Object.entries(JSON_INTERFACES).map(([who, ask]) =>
+      check(name, who, async (cwd) => {
+        const { text, error } = await ask({ code: "p = box(1, 2, 3)", ...options }, cwd);
+        assert.ok(error?.includes(refusal), `expected a refusal with "${refusal}", got: ${error ?? text}`);
+      })
+    )
+  );
+}
+
+const FOLDER = {
+  "cube.obj": CUBE,
+  "part.alchemesh": "p = box(1, 2, 3)\n",
+  "cube.alchemesh": 'm = load("cube.obj")\n',
+  "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
+  "missing.alchemesh": 'm = load("nothing.obj")\n',
+  "lost.alchemesh": 'include("nothing.alchemesh")\n',
+  "inside/main.alchemesh": 'include("lib.alchemesh")\nm = cube(2)\n',
+  "inside/lib.alchemesh": "def cube(s) = box(s, s, s)\n",
+};
+
+async function runEach(rows, programs) {
+  for (const [name, { args = [], env, input, status = 0, out = "", err = "", absent }] of Object.entries(rows)) {
+    await Promise.all(
+      Object.entries(programs).map(([who, [command, ...first]]) =>
+        check(name, who, async (cwd) => {
+          mkdirSync(join(cwd, "inside"));
+          for (const [file, content] of Object.entries(FOLDER)) writeFileSync(join(cwd, file), content);
+          const got = await run(command, [...first, ...args], { cwd, env, input });
+          assert.equal(got.status, status, `exit code ${got.status}, expected ${status}: ${got.stderr}`);
+          assert.ok(got.stdout.search(out) >= 0, `stdout has no ${out}: ${got.stdout}`);
+          assert.ok(got.stderr.search(err) >= 0, `stderr has no ${err}: ${got.stderr}`);
+          assert.ok(!absent || !existsSync(join(cwd, absent)), `${absent} was written`);
+        })
+      )
+    );
+  }
+}
+await runEach(COMMANDS, COMMAND_LINES);
+await runEach(CONVERSIONS, CONVERTERS);
+await runEach(STARTS, MCP_SERVERS);
+await runEach(CALLS, MCP_SERVERS);
+
+/** What an MCP client reads about the server before it asks for anything. */
+const LISTS = ["tools/list", "prompts/list", "resources/list"];
+for (const method of LISTS) {
+  const answers = await Promise.all(
+    Object.values(MCP_SERVERS).map(async ([command, ...args]) => {
+      const { stdout } = await run(command, args, { cwd: REPO, input: JSON.stringify({ id: 1, method }) + "\n" });
+      return JSON.parse(stdout).result;
+    })
+  );
+  await check(`${method} is the same in both servers`, Object.keys(MCP_SERVERS).join(" and "), () => {
+    assert.ok(Object.values(answers[0])[0].length > 0);
+    assert.deepEqual(answers[0], answers.at(-1));
+  });
+}
+
+if (failures > 0) {
+  console.error(`${failures} answers differ`);
+  process.exit(1);
+}
+const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS, LISTS].map((table) => Object.keys(table).length);
+console.log(`OK ${rows.reduce((a, b) => a + b)} rows agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

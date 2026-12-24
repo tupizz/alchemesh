@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-tests:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    # Only a hang reaches this. The tests themselves have no time limits.
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust version of rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Clippy lints
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: Run Rust workspace test suite
+        run: >
+          cargo test --locked --profile ci --workspace --no-fail-fast
+          -- --skip test_10000_fuzzed_modeling_operations_zero_crashes_zero_nans
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare the answers of every interface
+        run: node tests/interfaces.mjs target/ci
+
+  wasm-npm-smoke:
+    name: WASM & npm smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the Rust version of rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Binaryen (wasm-opt)
+        run: sudo apt-get update && sudo apt-get install -y binaryen
+      - name: Build WASM and run npm smoke tests
+        run: npm run build:wasm && npm test
+      - name: Check WASM size budget
+        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm
+
+  playground:
+    name: Playground
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check the types and run the unit tests
+        run: npm run typecheck -w apps/playground && npm test -w apps/playground
+      - name: Build the page
+        run: npm run build -w apps/playground
+      - name: Use the page in a real browser
+        working-directory: apps/playground
+        run: npx playwright install --with-deps --no-shell chromium && npm run test:e2e
+
+  workflow-files:
+    name: Workflow files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # GitHub skips a workflow that it cannot parse, and says nothing until the day it is needed.
+      - name: Check that every workflow parses
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          # The syntax and the schema only: findings inside shell scripts are a separate subject.
+          args: -color -shellcheck= -pyflakes=
+
+  docker-image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image of the HTTP server
+        run: docker build -t alchemesh-server .
+      - name: Ask the server for a part
+        run: |
+          docker run -d -p 8080:8080 alchemesh-server
+          curl -sS --fail --retry 10 --retry-all-errors http://127.0.0.1:8080/v1/eval \
+            -d '{"code": "p = box(1, 2, 3)", "format": "glb"}' -o part.glb
+          test "$(head -c 4 part.glb)" = glTF
+
+  local-path-guard:
+    name: Local path guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked files for hardcoded local paths
+        run: python3 scripts/check_local_paths.py
+
+  occt-step-verify:
+    name: OpenCASCADE STEP B-Rep verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust version of rust-toolchain.toml
+        run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
+      - name: Build release alchemesh CLI
+        run: cargo build --locked --release -p alchemesh-cli -p alchemesh-mcp
+      - name: Check native binary & MCP schema budgets
+        run: python3 scripts/check_budgets.py --native target/release/alchemesh --mcp target/release/alchemesh-mcp
+      - name: Verify analytic B-Rep STEP exports with OpenCASCADE
+        run: uv run --python 3.12 --with cadquery-ocp python bench/verify_occt_step.py --suite

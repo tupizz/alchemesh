@@ -1,0 +1,10 @@
+# Blueprints & Notes
+
+These blueprints describe upcoming features and opt-in addons. Feedback and design proposals are welcome as [issues](https://github.com/tupizz/alchemesh/issues), and implementations as pull requests.
+
+Link to the blueprint and include a concrete example of your use case. See the [contributor guide](../CONTRIBUTING.md) for more detail.
+
+- [`alchemesh-print.md`](alchemesh-print.md) — **3D Printing addon** (DFM checks, printer profiles, auto-orient, multi-color `.3mf`)
+- [`alchemesh-ue.md`](alchemesh-ue.md) — **Unreal Engine addon** (`UCX_`/`UBX_` collision, UV2, LODs, `.usda`)
+- [`craftsmanship.md`](craftsmanship.md) — **Core craftsmanship** (`--critique` lint, `assert` contracts, `def` macros, preview modes)
+- [`retopo.md`](retopo.md) — **Quad retopology** (deferred feasibility note)

@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
+import type { Part, RunResult, Scene, Vec3 } from "../../src/engine/types.ts";
+
+const engine = await loadAlchemesh();
+const run = (script: string, session = new Session(engine as never)): Scene => {
+  const result: RunResult = session.run(script);
+  assert.ok(result.ok, "message" in result ? result.message : "");
+  return result;
+};
+const part = (scene: Scene, name: string): Part => {
+  const found = scene.parts.find((candidate) => candidate.name === name);
+  assert.ok(found, `no part ${name} in ${scene.parts.map((p) => p.name)}`);
+  return found;
+};
+/** The corners of the box around one copy, in the scene. */
+const bounds = (scene: Scene, { geometry, matrices }: Part, copy = 0): [Vec3, Vec3] => {
+  const { positions } = scene.geometries.find((candidate) => candidate.id === geometry)!;
+  const m = matrices[copy];
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let k = 0; k < 3; k++) {
+      const value = m[k] * positions[i] + m[4 + k] * positions[i + 1] + m[8 + k] * positions[i + 2] + m[12 + k];
+      min[k] = Math.min(min[k], value);
+      max[k] = Math.max(max[k], value);
+    }
+  }
+  return [min.map((v) => +v.toFixed(3)) as Vec3, max.map((v) => +v.toFixed(3)) as Vec3];
+};
+
+test("a part comes back Z-up, in the unit of the script and where the script put it", () => {
+  const scene = run('units("mm")\na = box(40, 20, 10, at=(100, 50, 5))');
+  assert.equal(scene.unit, "mm");
+  assert.deepEqual(bounds(scene, part(scene, "a")), [[80, 40, 0], [120, 60, 10]]);
+  assert.equal(part(scene, "a").measures?.volume, 8000);
+});
+
+test("a pivot changes the origin of a part and not its place", () => {
+  const scene = run('a = box(2, 2, 2, at=(5, 0, 1)) | pivot("base")');
+  assert.deepEqual(bounds(scene, part(scene, "a")), [[4, -1, 0], [6, 1, 2]]);
+});
+
+test("copies are one part with many places, and lights are left out", () => {
+  const scene = run(
+    'bar = cyl(1, 4)\nrow = inst(bar, at=[(10, 0, 0), (20, 0, 0)], group="rack/grille")\nlight("point", at=(0, 0, 50))',
+  );
+  assert.deepEqual(scene.parts.map(({ name, matrices }) => [name, matrices.length]), [["bar", 1], ["bar copies", 2]]);
+  assert.deepEqual(bounds(scene, part(scene, "bar copies"), 1), [[19, -1, -2], [21, 1, 2]]);
+});
+
+test("a part with two materials keeps both, each on its own triangles", () => {
+  const scene = run(
+    'a = box(1, 1, 1) | mat("red", color=(1, 0, 0)) | add(box(1, 1, 1, at=(3, 0, 0)) | mat("blue", color=(0, 0, 1), alpha=0.5))',
+  );
+  const [geometry] = scene.geometries;
+  assert.deepEqual(geometry.materials.map(({ name, color, opacity }) => [name, color, opacity]), [
+    ["red", [1, 0, 0], 1],
+    ["blue", [0, 0, 1], 0.5],
+  ]);
+  assert.deepEqual(geometry.groups.map(({ count }) => count), [36, 36]);
+});
+
+test("a second run sends only the geometry that changed", () => {
+  const session = new Session(engine as never);
+  const before = run("a = box(1, 1, 1)\nb = cyl(1, 2)", session);
+  const after = run("a = box(1, 1, 1)\nb = cyl(1, 3)", session);
+  assert.equal(before.geometries.length, 2);
+  assert.deepEqual(after.geometries.map(({ id }) => id), [part(after, "b").geometry]);
+});
+
+test("an error carries its line, and an empty script is an empty scene", () => {
+  const session = new Session(engine as never);
+  const broken = session.run("a = box(1, 1, 1)\nb = boxx(1)");
+  assert.ok(!broken.ok);
+  assert.equal(broken.line, 2);
+  assert.match(broken.message, /did you mean 'box'/);
+  assert.deepEqual(run("", session).parts, []);
+  assert.deepEqual(run("# nothing yet\n", session).parts, []);
+});
