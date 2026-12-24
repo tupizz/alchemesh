@@ -41,9 +41,11 @@ export const trialLine = async (): Promise<Line> => ({ client: await open({ apiK
 /** The demo answers from this page. */
 export const demoLine = async (fetch: typeof globalThis.fetch): Promise<Line> => ({ client: await open({ apiKey: "demo", fetch, maxRetries: 0 }), name: (model) => model });
 
-/** The client is loaded on the first message, because a visitor who only looks never needs it. */
+/** The first scene does not wait for the client. The page gets it afterwards, so that no click waits for it either. */
+export const loadClient = () => import("@anthropic-ai/sdk");
+
 async function open(options: NonNullable<ConstructorParameters<typeof Anthropic>[0]>): Promise<Anthropic> {
-  const { default: Client } = await import("@anthropic-ai/sdk");
+  const { default: Client } = await loadClient();
   // The key belongs to the person, and goes from their browser to the provider they chose.
   return new Client({ ...options, dangerouslyAllowBrowser: true });
 }
