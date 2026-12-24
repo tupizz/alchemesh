@@ -1,4 +1,4 @@
-# Multi-stage minimal headless Alchemesh HTTP microservice (< 5 MB final scratch image)
+# Headless Alchemesh HTTP microservice: two static programs in a scratch image
 FROM rust:1.83-alpine AS builder
 RUN apk add --no-cache musl-dev
 WORKDIR /src

@@ -33,7 +33,7 @@ Expected response:
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
 
-The repository [`Dockerfile`](../../Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (`< 5 MB` final image) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
+The repository [`Dockerfile`](../../Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (about 9 MB on arm64 and 12 MB on x86_64) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
 
 ```bash
 docker build -t alchemesh-server .
