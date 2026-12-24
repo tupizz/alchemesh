@@ -1224,8 +1224,10 @@ const RENDER_SCENE_NAMES: &[&str] = &[
 const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y,z)) or camera(eye=(x,y,z), target=(x,y,z)) on its own line; \
      the .glb of the scene carries them. To frame a preview, use `alchemesh render --camera frame.json --out preview.png scene.alchemesh`)";
 
-/// " — did you mean 'x'?" for the closest known name, plus the full list of accepted names.
+/// " — did you mean 'x'?" for the closest known name, plus the accepted names in alphabetical order.
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
+    let mut known = known.to_vec();
+    known.sort_unstable();
     // Meaning beats spelling: `cube` is one edit from `tube`, but it means `box`.
     match crate::repair::synonym(name) {
         Some(crate::repair::Synonym::Rename(k)) => return format!(" (did you mean '{k}'?); accepted: {}", known.join(", ")),
