@@ -95,7 +95,14 @@ test("the demo builds a scene and asks Anthropic for nothing", async ({ playgrou
 });
 
 test("the demo needs no network once the first scene is there", async ({ playground, page }) => {
-  await page.waitForLoadState("networkidle");
+  // The client of the API is the last thing that the page gets, and it gets it when it has nothing else to do.
+  const hasClient = () =>
+    page.evaluate(async () => {
+      const files = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(".js"));
+      const texts = await Promise.all(files.map(async ({ name }) => (await fetch(name, { cache: "force-cache" })).text()));
+      return texts.some((text) => text.includes("X-Stainless-Retry-Count"));
+    });
+  await expect.poll(hasClient).toBe(true);
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "Watch a scripted demo" }).click();
   await expect(playground.script).toContainText("base_r", { timeout: 10_000 });

@@ -312,6 +312,7 @@ test("whoever can edit deletes the scene for everyone, after a second click, and
   claude.willAnswer();
   const { ana, bo, link } = await together(browser);
   const eva = await Guest.arrive(browser, link);
+  await expect(eva.partNames).toHaveText(["leg", "top"]);
   await expect(ana.faces).toHaveCount(2);
   await bo.inviteButton.click();
   await bo.invitation.getByRole("button", { name: "Delete" }).click();
