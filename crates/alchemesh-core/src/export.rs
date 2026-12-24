@@ -1,7 +1,4 @@
-//! Pure-Rust exporters across 21 formats: glTF 2.0 (`.glb`/`.gltf`), Wavefront (`.obj`),
-//! binary/ASCII `.stl`, `.3mf`, binary/ASCII `.ply`, `.off`, OpenUSD (`.usda`/`.usdz`),
-//! Collada (`.dae`), `.amf`, `.x3d`, VRML 2.0 (`.wrl`), MagicaVoxel (`.vox`), 3D/2D `.dxf`/`.svg`,
-//! analytic B-Rep `.step`/`.stp`, and optional Blender CLI bridge (`.blend`/`.fbx`).
+//! Pure-Rust exporters, and the optional Blender CLI bridge. `formats/table.rs` lists the formats.
 
 use crate::analytic::ortho_ref_dir;
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
@@ -3995,9 +3992,7 @@ pub fn validate_export_path(path: &Path, scene: bool) -> Result<(), String> {
     }
 }
 
-/// Export a mesh by any supported extension (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`,
-/// `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.vox`, `.dxf`, `.step`, `.stp`,
-/// and `.blend` on native), treating model coordinates as metres.
+/// Export a mesh in any of [`Format::EXPORT_EXTENSIONS`], treating model coordinates as metres.
 pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
     export_mesh_with_unit(mesh, path, Unit::Meter)
 }

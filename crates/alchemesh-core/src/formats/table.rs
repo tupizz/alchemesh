@@ -52,6 +52,8 @@ pub(crate) struct FormatPlugin {
     pub names: &'static [&'static str],
     /// Other spellings that every command accepts. No list shows them.
     pub aliases: &'static [&'static str],
+    /// Media type for HTTP, from the IANA registry when the format has an entry there.
+    pub mime: &'static str,
     /// Coordinates are Y-up unless the caller asks for something else.
     pub yup: bool,
     /// Writing a scene keeps its parts apart.
@@ -258,6 +260,11 @@ impl Format {
         &TABLE[self as usize]
     }
 
+    /// The extensions that lists show, the canonical one first.
+    pub const fn extensions(self) -> &'static [&'static str] {
+        self.plugin().names
+    }
+
     /// Every spelling that [`Format::from_extension`] accepts, the canonical one first.
     pub fn names(self) -> impl Iterator<Item = &'static str> {
         let plugin = self.plugin();
@@ -341,6 +348,7 @@ impl List {
 pub(super) const NOTHING: FormatPlugin = FormatPlugin {
     names: &[],
     aliases: &[],
+    mime: "application/octet-stream",
     yup: false,
     many_parts: false,
     read: None,
@@ -351,6 +359,7 @@ pub(super) const NOTHING: FormatPlugin = FormatPlugin {
 
 const GLB: FormatPlugin = FormatPlugin {
     names: &["glb"],
+    mime: "model/gltf-binary",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -365,6 +374,7 @@ const GLB: FormatPlugin = FormatPlugin {
 
 const GLTF: FormatPlugin = FormatPlugin {
     names: &["gltf"],
+    mime: "model/gltf+json",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -419,6 +429,7 @@ pub(crate) fn write_glb_scene(input: &SceneInput) -> Result<Vec<u8>, SceneError>
 
 const OBJ: FormatPlugin = FormatPlugin {
     names: &["obj"],
+    mime: "text/plain; charset=utf-8",
     many_parts: true,
     read: Some(|input| {
         let header = || detect_obj_yup_header(std::str::from_utf8(input.bytes).ok()?);
@@ -453,6 +464,7 @@ const OBJ: FormatPlugin = FormatPlugin {
 
 const STL: FormatPlugin = FormatPlugin {
     names: &["stl"],
+    mime: "model/stl",
     read: Some(|input| Ok(Loaded::one(input, read_stl_bytes(input.bytes)?))),
     write_part: Some(|input| write_stl_binary_bytes(input.mesh)),
     write_scene: Some(|input| {
@@ -469,6 +481,7 @@ const STL: FormatPlugin = FormatPlugin {
 
 const THREE_MF: FormatPlugin = FormatPlugin {
     names: &["3mf"],
+    mime: "model/3mf",
     many_parts: true,
     read: Some(|input| {
         let (unit, parts) = read_3mf_parts(input.bytes)?;
@@ -498,6 +511,7 @@ const PLY: FormatPlugin = FormatPlugin {
 
 const USDA: FormatPlugin = FormatPlugin {
     names: &["usda"],
+    mime: "model/vnd.usda",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -515,6 +529,7 @@ const USDA: FormatPlugin = FormatPlugin {
 
 const USDZ: FormatPlugin = FormatPlugin {
     names: &["usdz"],
+    mime: "model/vnd.usdz+zip",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -532,6 +547,7 @@ const USDZ: FormatPlugin = FormatPlugin {
 
 const DAE: FormatPlugin = FormatPlugin {
     names: &["dae"],
+    mime: "model/vnd.collada+xml",
     many_parts: true,
     read: Some(|input| {
         let (unit, file_yup, parts) = read_dae_parts(input.bytes)?;
@@ -564,6 +580,7 @@ const AMF: FormatPlugin = FormatPlugin {
 
 const X3D: FormatPlugin = FormatPlugin {
     names: &["x3d"],
+    mime: "model/x3d+xml",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -580,6 +597,7 @@ const X3D: FormatPlugin = FormatPlugin {
 const WRL: FormatPlugin = FormatPlugin {
     names: &["wrl"],
     aliases: &["vrml"],
+    mime: "model/vrml",
     yup: true,
     many_parts: true,
     read: Some(|input| {
@@ -638,6 +656,7 @@ const VOX: FormatPlugin = FormatPlugin {
 
 const DXF: FormatPlugin = FormatPlugin {
     names: &["dxf"],
+    mime: "image/vnd.dxf",
     many_parts: true,
     read: Some(|input| {
         let mesh = read_dxf_extruded(input.bytes, input.extrude_depth)?;
@@ -654,6 +673,7 @@ const DXF: FormatPlugin = FormatPlugin {
 /// The drawing that `--draw` makes, on an A4 page.
 const PDF: FormatPlugin = FormatPlugin {
     names: &["pdf"],
+    mime: "application/pdf",
     many_parts: true,
     write_part: Some(|input| {
         let title = input.name.unwrap_or("sculta_part");
@@ -680,6 +700,7 @@ const PDF: FormatPlugin = FormatPlugin {
 
 const STEP: FormatPlugin = FormatPlugin {
     names: &["step", "stp"],
+    mime: "application/step",
     many_parts: true,
     write_part: Some(|input| write_step_bytes_with_unit(input.mesh, input.unit)),
     write_scene: Some(|input| {
@@ -699,6 +720,7 @@ const STEP: FormatPlugin = FormatPlugin {
 
 const SVG: FormatPlugin = FormatPlugin {
     names: &["svg"],
+    mime: "image/svg+xml",
     many_parts: true,
     read: Some(|input| {
         let mesh = read_svg_extruded(input.bytes, input.extrude_depth)?;
@@ -720,6 +742,7 @@ const SVG: FormatPlugin = FormatPlugin {
 
 const PNG: FormatPlugin = FormatPlugin {
     names: &["png"],
+    mime: "image/png",
     many_parts: true,
     write_part: Some(|input| {
         render_quad_png_bytes(input.mesh, ConvertOptions::default().render_size)
