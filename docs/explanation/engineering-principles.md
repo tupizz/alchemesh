@@ -29,7 +29,8 @@ Everything else reads it from there: help text, error messages, documentation ch
 **Example of the cost.**
 The list of file formats was written by hand in 15 source files.
 They drifted: `eval --out part.pdf` was refused by an error that listed `.pdf` as supported.
-The core now reads one table, and ten files outside it still keep a list of their own.
+The core now reads one table, and the command line, MCP, HTTP, npm and the STEP crate take names, MIME types and units from it.
+TypeScript cannot read it, so `scripts/format_types.mjs` writes the type and `npm test` fails when it falls behind.
 
 **Where it stops.**
 Two pieces of code that look alike and change for different reasons are not a repetition.
@@ -74,7 +75,7 @@ Two subjects get a table:
 
 | Subject | State |
 | --- | --- |
-| File formats | [`formats/table.rs`](../../crates/alchemesh-core/src/formats/table.rs), used by the whole core. [`formats/off.rs`](../../crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
+| File formats | [`formats/table.rs`](../../crates/alchemesh-core/src/formats/table.rs), used by the core and by every interface. [`formats/off.rs`](../../crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
 | Language operations | After formats. |
 
 **Where it stops.**

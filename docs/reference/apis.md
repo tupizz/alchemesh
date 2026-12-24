@@ -68,13 +68,14 @@ Zero runtime dependencies and zero top-level `node:*` imports. The package is no
 
 - `engine.spec(opts?: EngineSpecOptions): string`: returns the compiled language specification or GBNF grammar.
 - `engine.specTopic(topic: string): string`: returns the domain specification for `"deform"`, `"curves"`, `"uv"` / `"normals"`, `"remesh"`, or `"scene"`.
+- `engine.formats(): AlchemeshFormat[]`: returns the extensions and MIME type of each file format, and whether the engine reads and writes it.
 - `engine.createSession(): AlchemeshSession`: allocates a stateful WASM scene session.
 - `session.setUnit(unit: AlchemeshUnit | string): string`: sets the session model unit (`m|cm|mm|um|in|ft`).
 - `session.eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation`: evaluates code against the persistent scene.
 - `session.inspect(): AlchemeshObservation`: returns the current scene observation without mutating state.
 - `session.tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string`: manages O(1) scene snapshots.
-- `session.exportBytes(format, opts?: { part?: string; size?: number }): Uint8Array`: exports a single part or visual render.
-- `session.exportSceneBytes(): Uint8Array`: exports all named parts as a multi-node `.glb` scene graph.
+- `session.exportBytes(format, opts?: { part?: string; size?: number }): Uint8Array`: exports a single part or visual render, in any format that `engine.formats()` writes.
+- `session.exportSceneBytes(format?): Uint8Array`: exports all named parts in the same formats (default: a multi-node `.glb` scene graph).
 - `session.invariants(part?: string): AlchemeshInvariants`: returns structured invariants for the specified or last-modified part.
 - `session.free(): void`: releases the WASM-allocated session handle.
 - **Trap recovery:** If any WASM call throws `WebAssembly.RuntimeError` (e.g. out-of-memory), `AlchemeshEngine` automatically evicts itself from internal caches so subsequent calls instantiate a clean `WebAssembly.Instance`.
@@ -96,8 +97,8 @@ Binary built with `cargo build --profile static-release -p alchemesh-server` (ex
 | --- | --- | --- |
 | `GET /health` | None | `200 OK` JSON: `{"status":"ok","version":"0.4.7","workers":N}` |
 | `GET /spec` | Optional query `gbnf=1`, `dialect=compact`, or `topic=<name>` | `200 OK` `text/plain; charset=utf-8` |
-| `POST /v1/eval` | JSON `{ code, strict?, dialect?, format?, size?, part?, unit?, assets? }` | `format="json"` (default) returns JSON (`ok`, `elapsed_ms`, `text`, `parts`, `diff`, `warnings`); `format="text"` returns `text/plain`; `glb`, `obj`, `stl`, `3mf`, `step`/`stp`, `png`, `svg` return binary + `X-Alchemesh-*` headers. |
-| `POST /v1/process` | JSON `{ asset_base64, input_format?, output_format?, size?, yup?, scale?, center_z0?, decimate?, target_faces?, unit? }` | `scale` accepts a uniform number or `[sx, sy, sz]`; `target_faces` works with or without `decimate`. Returns binary mesh/render (`output_format` defaults to `"glb"`) + `X-Alchemesh-*` headers. |
+| `POST /v1/eval` | JSON `{ code, strict?, dialect?, format?, size?, part?, unit?, assets? }` | `format="json"` (default) returns JSON (`ok`, `elapsed_ms`, `text`, `parts`, `diff`, `warnings`); `format="text"` returns `text/plain`; any other output format of `alchemesh convert`, except `blend` and `fbx`, returns the file with its MIME type + `X-Alchemesh-*` headers. |
+| `POST /v1/process` | JSON `{ asset_base64, input_format?, output_format?, size?, yup?, scale?, center_z0?, decimate?, target_faces?, unit? }` | `scale` accepts a uniform number or `[sx, sy, sz]`; `target_faces` works with or without `decimate`. An input that declares its unit keeps its real size in `unit` (default `m`); the others are read as model units. Returns binary mesh/render (`output_format` defaults to `"glb"`) + `X-Alchemesh-*` headers. |
 
 ### Binary response headers
 
