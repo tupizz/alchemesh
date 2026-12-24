@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
-import type { Shading, ViewName } from "../viewer/viewer.ts";
-import { Frame, Material, Perspective, Solid, Wire } from "./icons.tsx";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
+import { Frame, Material, Move, Perspective, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import type { State, Studio } from "./studio.ts";
 
 const SHADINGS: { id: Shading; name: string; icon: () => React.ReactNode }[] = [
@@ -9,8 +9,11 @@ const SHADINGS: { id: Shading; name: string; icon: () => React.ReactNode }[] = [
   { id: "material", name: "Material", icon: Material },
 ];
 
-/** Blender's number pad, and the same keys on the main row. */
-const VIEW_KEYS: Record<string, [ViewName, ViewName]> = { "1": ["front", "back"], "3": ["right", "left"], "7": ["top", "bottom"], "0": ["iso", "iso"] };
+const TOOLS: { id: Tool; name: string; key: string; icon: () => React.ReactNode }[] = [
+  { id: "move", name: "Move", key: "G", icon: Move },
+  { id: "rotate", name: "Rotate", key: "R", icon: Rotate },
+  { id: "scale", name: "Scale", key: "S", icon: Scale },
+];
 
 export function Viewport({ studio, state }: { studio: Studio | null; state: State }) {
   const container = useRef<HTMLDivElement>(null);
@@ -20,35 +23,28 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
     if (studio && container.current) studio.open(container.current, setRotation);
   }, [studio]);
 
-  const keys = (event: KeyboardEvent) => {
-    const viewer = studio?.viewer;
-    if (!viewer) return;
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
-      event.preventDefault();
-      if (event.shiftKey) studio.document.redo();
-      else studio.document.undo();
-      return;
-    }
-    const digit = event.code.replace(/^(Numpad|Digit)/, "");
-    if (VIEW_KEYS[digit]) viewer.look(VIEW_KEYS[digit][event.ctrlKey ? 1 : 0]);
-    else if (digit === "5") viewer.toggleProjection();
-    else if (event.key === "." || event.code === "NumpadDecimal") viewer.frame(true);
-    else if (event.key === "Home") viewer.frame();
-    else if (event.key === "Escape") studio.select(null, false);
-    else if (event.key.toLowerCase() === "h" && state.selected) studio.toggleHidden(state.selected);
-    else return;
-    event.preventDefault();
-  };
-
   const triangles = state.parts.reduce((sum, part) => sum + (part.measures?.triangles ?? 0), 0);
   return (
-    <section className="viewport area" aria-label="3D view" tabIndex={0} onKeyDown={keys}>
+    <section className="viewport area" aria-label="3D view" tabIndex={0}>
       <div className="canvas" ref={container} data-ready={state.ready} />
-      {state.parts.length > 0 && (
+      {state.gesture ? (
+        <p className="stats" role="status">
+          {state.gesture}
+        </p>
+      ) : (
         <p className="stats">
           {state.parts.length} {state.parts.length === 1 ? "part" : "parts"}
           <span>{triangles.toLocaleString("en")} triangles</span>
         </p>
+      )}
+      {state.fields && !state.busy && (
+        <div className="tools segments" role="radiogroup" aria-label="Tool">
+          {TOOLS.map(({ id, name, key, icon: Glyph }) => (
+            <button key={id} type="button" role="radio" aria-checked={state.tool === id} aria-label={name} title={`${name} (${key})`} onClick={() => studio?.use(id)}>
+              <Glyph />
+            </button>
+          ))}
+        </div>
       )}
       <div className="view-tools">
         <div className="segments" role="radiogroup" aria-label="Shading">

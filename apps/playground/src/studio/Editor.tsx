@@ -5,9 +5,11 @@ import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import type { Material } from "../engine/types.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
-import { GitHub, Logo } from "./icons.tsx";
+import { press } from "./keys.ts";
 import { Parts } from "./Parts.tsx";
+import { fromHash } from "./share.ts";
 import { INITIAL, type State, Studio } from "./studio.ts";
+import { TopBar } from "./TopBar.tsx";
 import { Viewport } from "./Viewport.tsx";
 
 const TABS = ["Claude", "Script", "Parts"] as const;
@@ -16,25 +18,43 @@ const nothing = () => () => {};
 export function Editor() {
   const [studio, setStudio] = useState<Studio | null>(null);
   useEffect(() => {
-    const made = new Studio(FIRST_SCRIPT);
-    setStudio(made);
-    return () => made.dispose();
+    let made: Studio | null = null;
+    let left = false;
+    void fromHash(location.hash)
+      .then((script) => ({ script, broken: false }))
+      .catch(() => ({ script: null, broken: true }))
+      .then(({ script, broken }) => {
+        if (left) return;
+        made = new Studio(script ?? FIRST_SCRIPT, broken ? "This link is damaged, so its scene cannot be opened." : null);
+        setStudio(made);
+      });
+    return () => {
+      left = true;
+      made?.dispose();
+    };
   }, []);
+  useEffect(() => {
+    if (!studio) return;
+    const keys = (event: KeyboardEvent) => {
+      const writes = (event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]");
+      if (!writes && !event.defaultPrevented && press(studio, event)) event.preventDefault();
+    };
+    // Another link in the same tab only changes what follows `#`.
+    const another = () => location.reload();
+    addEventListener("keydown", keys);
+    addEventListener("hashchange", another);
+    return () => {
+      removeEventListener("keydown", keys);
+      removeEventListener("hashchange", another);
+    };
+  }, [studio]);
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Claude");
   const root = useRef<HTMLDivElement>(null);
 
   return (
     <div className="studio" ref={root} data-tab={tab}>
-      <header>
-        <h1>
-          <Logo />
-          Alchemesh
-        </h1>
-        <a href="https://github.com/tupizz/alchemesh" target="_blank" rel="noreferrer" aria-label="Alchemesh on GitHub">
-          <GitHub />
-        </a>
-      </header>
+      <TopBar studio={studio} state={state} />
       <Viewport studio={studio} state={state} />
       <nav className="tabs" role="tablist" aria-label="Panels">
         {TABS.map((name) => (

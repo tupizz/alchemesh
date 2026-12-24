@@ -1,5 +1,9 @@
-import type { Material, Part, Vec3 } from "../engine/types.ts";
+import { useRef } from "react";
+import type { Material, Part } from "../engine/types.ts";
+import type { Field } from "../language/change.ts";
+import { ColorField, css } from "./ColorField.tsx";
 import { Eye, EyeOff } from "./icons.tsx";
+import { NumberField } from "./NumberField.tsx";
 import type { State, Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
@@ -30,47 +34,37 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
       {selected && (
         <section className="area properties" aria-label="Properties">
           <h2>{selected.name}</h2>
-          {selected.measures && <Measures part={selected} unit={state.unit} materials={materials.get(selected.geometry) ?? []} />}
+          {studio && state.fields && <Numbers studio={studio} fields={state.fields} busy={state.busy} />}
+          <Measures studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
     </div>
   );
 }
 
-function Measures({ part, unit, materials }: { part: Part; unit: string; materials: Material[] }) {
-  const { size, volume, area, watertight } = part.measures!;
+/** The numbers that the script gives to the part, under the step that uses them. */
+function Numbers({ studio, fields, busy }: { studio: Studio; fields: Field[]; busy: boolean }) {
+  // While a number changes, the text behind it moves. The change is about the text before that.
+  const taken = useRef<Field | null>(null);
   return (
-    <dl>
-      {(["X", "Y", "Z"] as const).map((axis, i) => (
-        <div key={axis}>
-          <dt>{axis}</dt>
+    <dl className="numbers">
+      {fields.map((field, i) => (
+        <div key={i} data-first={field.step !== fields[i - 1]?.step}>
+          <dt>
+            {field.step !== fields[i - 1]?.step && <code>{field.step}</code>}
+            {field.label}
+          </dt>
           <dd>
-            {short(size[i])} <abbr>{unit}</abbr>
-          </dd>
-        </div>
-      ))}
-      <div>
-        <dt>Volume</dt>
-        <dd>
-          {short(volume)} <abbr>{unit}³</abbr>
-        </dd>
-      </div>
-      <div>
-        <dt>Surface</dt>
-        <dd>
-          {short(area)} <abbr>{unit}²</abbr>
-        </dd>
-      </div>
-      <div>
-        <dt>Solid</dt>
-        <dd className={watertight ? "" : "bad"}>{watertight ? "Closed" : "Has holes"}</dd>
-      </div>
-      {materials.map((material) => (
-        <div key={material.name}>
-          <dt>Material</dt>
-          <dd className="material">
-            <span className="swatch" style={{ background: css(material) }} />
-            {material.name || "None"}
+            <NumberField
+              label={`${field.step} ${field.label}`}
+              value={field.value}
+              disabled={busy}
+              onStart={() => {
+                taken.current = field;
+              }}
+              onChange={(value, moment) => studio.change({ kind: "number", field: taken.current!, value }, moment)}
+              onCancel={() => studio.cancelChange()}
+            />
           </dd>
         </div>
       ))}
@@ -78,9 +72,47 @@ function Measures({ part, unit, materials }: { part: Part; unit: string; materia
   );
 }
 
-const short = (value: number) => value.toLocaleString("en", { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 1 ? 2 : 4 });
-
-function css({ color, opacity }: Material): string {
-  const channel = (value: number) => Math.round(255 * (value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055));
-  return `rgb(${(color.map(channel) as Vec3).join(" ")} / ${opacity})`;
+function Measures({ studio, state, part, materials }: { studio: Studio | null; state: State; part: Part; materials: Material[] }) {
+  const { measures } = part;
+  const { unit } = state;
+  return (
+    <dl>
+      {materials.map((material, i) => (
+        <div key={material.name + i}>
+          <dt>{i === 0 && "Material"}</dt>
+          <dd className="material">
+            {i === 0 && state.fields ? (
+              <ColorField color={material.color} disabled={state.busy} onChange={(color, moment) => studio?.change({ kind: "color", color }, moment)} />
+            ) : (
+              <span className="swatch" style={{ background: css(material) }} />
+            )}
+            {material.name || "None"}
+          </dd>
+        </div>
+      ))}
+      {measures && (
+        <>
+          <Row name="Size">
+            {measures.size.map((side) => String(Number(side.toPrecision(4)))).join(" × ")} <abbr>{unit}</abbr>
+          </Row>
+          <Row name="Volume">
+            {short(measures.volume)} <abbr>{unit}³</abbr>
+          </Row>
+          <Row name="Surface">
+            {short(measures.area)} <abbr>{unit}²</abbr>
+          </Row>
+          <Row name="Solid">{measures.watertight ? "Closed" : <span className="bad">Has holes</span>}</Row>
+        </>
+      )}
+    </dl>
+  );
 }
+
+const Row = ({ name, children }: { name: string; children: React.ReactNode }) => (
+  <div>
+    <dt>{name}</dt>
+    <dd>{children}</dd>
+  </div>
+);
+
+const short = (value: number) => value.toLocaleString("en", { maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : Math.abs(value) >= 1 ? 2 : 4 });

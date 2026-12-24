@@ -1,0 +1,97 @@
+import { type PointerEvent, useRef, useState } from "react";
+
+interface Props {
+  label: string;
+  value: number;
+  /** Called many times with "preview" while the person drags, and once with "keep". */
+  onChange: (value: number, moment: "preview" | "keep") => void;
+  onCancel: () => void;
+  /** The field is about to change. */
+  onStart: () => void;
+  disabled: boolean;
+}
+
+const DRAG_PX = 3;
+
+/** A number as in Blender: drag it sideways, or click it and type. */
+export function NumberField({ label, value, onChange, onCancel, onStart, disabled }: Props) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const step = stepOf(value);
+
+  const drag = (event: PointerEvent<HTMLInputElement>) => {
+    if (disabled || event.button !== 0 || document.activeElement === event.currentTarget) return;
+    event.preventDefault();
+    const field = event.currentTarget;
+    const from = event.clientX;
+    let last: number | null = null;
+    field.setPointerCapture(event.pointerId);
+    const move = ({ clientX, ctrlKey }: globalThis.PointerEvent) => {
+      const travelled = clientX - from;
+      if (last === null && Math.abs(travelled) < DRAG_PX) return;
+      if (last === null) onStart();
+      const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
+      last = tidy(value + by);
+      setDraft(String(last));
+      onChange(last, "preview");
+    };
+    const end = ({ type }: Event) => {
+      field.removeEventListener("pointermove", move);
+      field.removeEventListener("pointerup", end);
+      field.removeEventListener("pointercancel", end);
+      setDraft(null);
+      if (last === null) {
+        if (type === "pointerup") {
+          field.focus();
+          field.select();
+        }
+      } else if (type === "pointerup") onChange(last, "keep");
+      else onCancel();
+    };
+    field.addEventListener("pointermove", move);
+    field.addEventListener("pointerup", end);
+    field.addEventListener("pointercancel", end);
+  };
+
+  const type = () => {
+    const typed = draft === null ? Number.NaN : Number(draft.replace(",", "."));
+    setDraft(null);
+    if (draft?.trim() && Number.isFinite(typed) && typed !== value) {
+      onStart();
+      onChange(typed, "keep");
+    }
+  };
+
+  return (
+    <input
+      ref={input}
+      className="number"
+      inputMode="decimal"
+      aria-label={label}
+      disabled={disabled}
+      value={draft ?? String(tidy(value))}
+      onPointerDown={drag}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={type}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        else if (event.key === "Escape") {
+          setDraft(null);
+          requestAnimationFrame(() => input.current?.blur());
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          onStart();
+          onChange(tidy(value + (event.key === "ArrowUp" ? step : -step)), "keep");
+        }
+      }}
+    />
+  );
+}
+
+/** One unit of the last digit that a person would care about: 70 moves by 1, and 0.2 by 0.01. */
+function stepOf(value: number): number {
+  if (value === 0) return 1;
+  const size = Math.floor(Math.log10(Math.abs(value)));
+  return Number.isInteger(value) ? 10 ** Math.max(0, size - 1) : 10 ** (size - 1);
+}
+const tidy = (value: number) => Number(value.toPrecision(6));

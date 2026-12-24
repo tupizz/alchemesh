@@ -1,7 +1,7 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
-import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
-import { Annotation, Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 
@@ -69,6 +69,8 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
 
 /** Changes with the same number undo together. */
 const turn = Annotation.define<number>();
+/** Text of a gesture that did not end yet. It is not a step to undo. */
+const passing = Annotation.define<true>();
 const TYPING_PAUSE_MS = 500;
 
 export interface DocumentEvents {
@@ -113,6 +115,7 @@ export class ScriptDocument {
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               const change = update.transactions.find((transaction) => transaction.docChanged)!;
+              if (change.annotation(passing)) return;
               this.#lastTurn = change.annotation(turn) ?? 0;
               this.#lastChange = performance.now();
               if (change.isUserEvent("undo") || change.isUserEvent("redo")) events.restored();
@@ -130,8 +133,25 @@ export class ScriptDocument {
     return this.view.state.doc.toString();
   }
 
-  /** Replaces only the part of the text that differs. One `id` is one step to undo. */
+  get canUndo(): boolean {
+    return undoDepth(this.view.state) > 0;
+  }
+  get canRedo(): boolean {
+    return redoDepth(this.view.state) > 0;
+  }
+
+  /** Shows text that may still change or be taken back. */
+  preview(text: string): void {
+    this.#replace(text, [passing.of(true), Transaction.addToHistory.of(false)], false);
+  }
+
+  /** Replaces the text. One `id` is one step to undo. */
   write(text: string, id: number, follow = false): void {
+    this.#replace(text, [turn.of(id)], follow);
+  }
+
+  /** Touches only the part of the text that differs, so that the cursor and the marks stay. */
+  #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): void {
     const old = this.text;
     if (text === old) return;
     let from = 0;
@@ -143,7 +163,7 @@ export class ScriptDocument {
     const line = text.lastIndexOf("\n", from + insert.length - 1) + 1;
     this.view.dispatch({
       changes: { from, to: old.length - end, insert },
-      annotations: turn.of(id),
+      annotations,
       // Asking for the start of the line at the right edge scrolls all the way to the left.
       effects: follow ? EditorView.scrollIntoView(line, { y: "nearest", yMargin: 48, x: "end" }) : [],
     });
