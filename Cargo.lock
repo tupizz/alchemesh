@@ -25,6 +25,7 @@ dependencies = [
 name = "alchemesh-cli"
 version = "0.4.8-dev"
 dependencies = [
+ "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
  "serde_json",

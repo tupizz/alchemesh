@@ -1,19 +1,16 @@
+use alchemesh_app::Selection;
 use alchemesh_core::render::{render_camera_png_bytes, Camera};
 use alchemesh_core::{Scene, SceneError};
 use std::fs;
 use std::path::Path;
 
-pub fn render(scene: &Scene, all: bool, path: &Path, png: &Path) -> Result<(), SceneError> {
+pub fn render(scene: &Scene, what: Selection<'_>, path: &Path, png: &Path) -> Result<(), SceneError> {
     let camera: Camera = serde_json::from_slice(
         &fs::read(path)
             .map_err(|e| SceneError::OpFailed(format!("read {}: {e}", path.display())))?,
     )
     .map_err(|e| SceneError::OpFailed(format!("camera {}: {e}", path.display())))?;
-    let mesh = if all {
-        scene.merged_scene_mesh()?
-    } else {
-        scene.merged_mesh(None)?
-    };
+    let mesh = what.mesh(scene)?;
     let image = render_camera_png_bytes(&mesh, &camera).map_err(SceneError::OpFailed)?;
     fs::write(png, image).map_err(|e| SceneError::OpFailed(format!("write {}: {e}", png.display())))
 }
@@ -21,7 +18,7 @@ pub fn render(scene: &Scene, all: bool, path: &Path, png: &Path) -> Result<(), S
 /// Render `frames` equally spaced turntable orbit PNGs (`frame_0000.png` ..) into `out_dir` (#140).
 pub fn render_turntable(
     scene: &Scene,
-    all: bool,
+    what: Selection<'_>,
     frames: usize,
     size: usize,
     out_dir: &Path,
@@ -31,11 +28,7 @@ pub fn render_turntable(
             "--turntable frames must be in 1..=3600 (got {frames})"
         )));
     }
-    let mesh = if all {
-        scene.merged_scene_mesh()?
-    } else {
-        scene.merged_mesh(None)?
-    };
+    let mesh = what.mesh(scene)?;
     let bb = mesh.aabb();
     if !bb.is_valid() {
         return Err(SceneError::OpFailed("turntable: scene has empty bounding box".into()));

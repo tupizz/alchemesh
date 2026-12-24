@@ -24,7 +24,7 @@ pub enum Selection<'a> {
 }
 
 impl Selection<'_> {
-    fn mesh(self, scene: &Scene) -> Result<PolyMesh, SceneError> {
+    pub fn mesh(self, scene: &Scene) -> Result<PolyMesh, SceneError> {
         match self {
             Self::Part(name) => scene.merged_mesh(name),
             Self::Scene => scene.merged_scene_mesh(),
