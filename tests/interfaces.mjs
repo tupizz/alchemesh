@@ -47,6 +47,11 @@ const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=t
 const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
 
 const TWO_PARTS = "lid_7 = box(1, 1, 1)\nbase_7 = box(2, 2, 2)";
+const ONE_BY_ONE = ["glb", "gltf", "svg", "pdf", "dxf"].map((format) => [
+  `a .${format} has the name of its part, and the answer says what it left out`,
+  { request: { code: TWO_PARTS, out: `a.${format}` }, expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["base_7"], leftOut: 1 } },
+]);
+
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
@@ -103,6 +108,7 @@ const REQUESTS = {
     request: { code: TWO_PARTS, out: "a.stl" },
     expect: { volumes: { lid_7: 1, base_7: 8 }, leftOut: 1 },
   },
+  ...Object.fromEntries(ONE_BY_ONE),
   "a scene has every part": {
     request: { code: TWO_PARTS, out: "a.glb", scene: true },
     expect: { volumes: { lid_7: 1, base_7: 8 }, inFile: ["lid_7", "base_7"] },

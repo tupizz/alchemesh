@@ -11,9 +11,9 @@ use crate::export_opts::{
     ExportSettings, GlbOptions,
 };
 use crate::convert::ConvertOptions;
-use crate::export::unsupported_export_extension;
+use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
-use crate::formats::table::{Format, List, Loaded, SceneInput, NO_FACES};
+use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
 use crate::import::{read_format, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{point_text, DisplayVolume, MeshInvariants};
@@ -3392,6 +3392,23 @@ impl Scene {
             return Ok((*entry.mesh).clone());
         }
         self.merged_scene_mesh()
+    }
+
+    /// Export the part that [`Scene::merged_mesh`] selects to memory, with its name where the format
+    /// has one. The formats that need Blender only go to a file.
+    pub fn export_part_bytes(&self, ext: &str, part: Option<&str>) -> Result<Vec<u8>, SceneError> {
+        let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+        match ext.as_str() {
+            "glb" => self.export_part_glb_bytes(part),
+            "gltf" => crate::export::glb_to_gltf_bytes(&self.export_part_glb_bytes(part)?).map_err(SceneError::OpFailed),
+            _ => {
+                let mesh = self.merged_mesh(part)?;
+                let name = part.or_else(|| self.last_part_name());
+                PartInput::new(&mesh, name, self.unit, Some(&self.glb_options(true)))
+                    .and_then(|input| write_part_bytes(&ext, &input))
+                    .map_err(SceneError::OpFailed)
+            }
+        }
     }
 
     pub fn export(

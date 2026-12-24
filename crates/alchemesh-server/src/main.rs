@@ -318,14 +318,8 @@ fn handle_eval(body: &[u8]) -> Result<HttpResponse, HttpResponse> {
         ));
     }
     let geometry = MeshInvariants::compute(&what.mesh(&scene).map_err(unprocessable)?);
-    let bytes = match what {
-        // This endpoint has never written the part name into a GLB.
-        Selection::Part(name) if format == "glb" => {
-            scene.merged_mesh(name).map_err(|e| e.to_string()).and_then(|mesh| scene.export_mesh_bytes(&mesh, "glb"))
-        }
-        _ => export_bytes(&mut scene, &format, what, &preview),
-    };
-    let mut resp = file_response(bytes.map_err(bad_request)?, &format, &geometry, t0);
+    let bytes = export_bytes(&mut scene, &format, what, &preview).map_err(bad_request)?;
+    let mut resp = file_response(bytes, &format, &geometry, t0);
     // Only how many: a script chooses the names, and a header is no place for them.
     let left_out = if what == Selection::Part(None) { omitted_parts(&scene).map_or(0, |o| o.count) } else { 0 };
     resp.headers.push(("X-Alchemesh-Omitted-Parts".into(), left_out.to_string()));

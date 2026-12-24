@@ -3,7 +3,7 @@
 //! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
-use alchemesh_core::render::{render_blueprint_svg_string_with_unit, render_view_png_with_options, PreviewOptions};
+use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::path::Path;
 
@@ -63,17 +63,10 @@ pub fn export_bytes(
         return Ok(bytes);
     }
     let bytes = match what {
-        Selection::Scene => scene.export_scene_bytes(extension).map_err(|e| e.to_string())?,
-        Selection::Part(name) if extension == "glb" => scene.export_part_glb_bytes(name).map_err(|e| e.to_string())?,
-        Selection::Part(name) => {
-            let mesh = scene.merged_mesh(name).map_err(|e| e.to_string())?;
-            if extension == "svg" {
-                render_blueprint_svg_string_with_unit(&mesh, name.unwrap_or("ALCHEMESH PART"), scene.unit)?.into_bytes()
-            } else {
-                scene.export_mesh_bytes(&mesh, extension)?
-            }
-        }
-    };
+        Selection::Scene => scene.export_scene_bytes(extension),
+        Selection::Part(name) => scene.export_part_bytes(extension, name),
+    }
+    .map_err(|e| e.to_string())?;
     scene.mark_exported();
     Ok(bytes)
 }
