@@ -31,6 +31,7 @@ Written before the code. Each line names the test that covers it.
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
 | The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/build` |
+| The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |

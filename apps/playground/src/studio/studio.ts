@@ -1,7 +1,7 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
-import { demoLine, type Line, type ProviderId, PROVIDERS, trialLine } from "../agent/providers.ts";
+import { demoLine, type Line, loadClient, type ProviderId, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import type { ToolName } from "../agent/tools.ts";
 import { Engine } from "../engine/engine.ts";
@@ -497,7 +497,11 @@ export class Studio {
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
-    if (!this.#state.ready) performance.mark("alchemesh:first-scene");
+    if (!this.#state.ready) {
+      performance.mark("alchemesh:first-scene");
+      // Without the network it loads with the first message, which says what is wrong.
+      whenIdle(() => void loadClient().catch(() => {}));
+    }
     const { selected } = this.#state;
     this.#set({ ready: true, parts: scene.parts, unit: scene.unit });
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
@@ -527,6 +531,9 @@ export class Studio {
     for (const listener of this.#listeners) listener();
   }
 }
+
+/** Safari does not say when it is idle. */
+const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));
 
 const errorType = (error: unknown) => (error as { type?: unknown } | null)?.type;
 const isTrialTooLong = (error: unknown) => errorType(error) === "trial_too_long";

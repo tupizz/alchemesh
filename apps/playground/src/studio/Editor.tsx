@@ -3,6 +3,7 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import type { Material } from "../engine/types.ts";
+import { keepAwake } from "./awake.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { press } from "./keys.ts";
@@ -33,6 +34,7 @@ export function Editor() {
       made?.dispose();
     };
   }, []);
+  useEffect(() => keepAwake(), []);
   useEffect(() => {
     if (!studio) return;
     const keys = (event: KeyboardEvent) => {

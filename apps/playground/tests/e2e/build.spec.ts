@@ -94,6 +94,14 @@ test("the demo builds a scene and asks Anthropic for nothing", async ({ playgrou
   expect(claude.received).toHaveLength(0);
 });
 
+test("the demo needs no network once the first scene is there", async ({ playground, page }) => {
+  await page.waitForLoadState("networkidle");
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
+  await expect(playground.script).toContainText("base_r", { timeout: 10_000 });
+  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 40_000 });
+});
+
 test("the demo never passes for Claude, and is gone from the conversation when Claude answers", async ({ playground, page, claude }) => {
   const label = page.getByText("Scripted demo, not written by Claude");
   await page.getByRole("button", { name: "Watch a scripted demo" }).click();
