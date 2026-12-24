@@ -3,39 +3,38 @@
 use alchemesh_core::{Format, Scene, Unit};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::process::{Child, Command, Stdio};
+use std::net::TcpStream;
+use std::process::{Child, ChildStderr, Command, Stdio};
 
 const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 struct Server {
     process: Child,
     address: String,
+    /// Open for as long as the server runs, so that it can write to it.
+    _messages: BufReader<ChildStderr>,
 }
 
 impl Server {
+    /// Starts a server on a port that the system chooses, and waits until it listens.
     fn start() -> Self {
-        let free = TcpListener::bind("127.0.0.1:0").expect("a free port");
-        let address = free.local_addr().expect("its address").to_string();
-        drop(free);
-        let process = Command::new(env!("CARGO_BIN_EXE_alchemesh-server"))
-            .args(["--bind", &address])
+        let mut process = Command::new(env!("CARGO_BIN_EXE_alchemesh-server"))
+            .args(["--bind", "127.0.0.1:0"])
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("start the server");
-        Self { process, address }
+        let mut messages = BufReader::new(process.stderr.take().expect("its messages"));
+        let mut line = String::new();
+        messages.read_line(&mut line).expect("its first message");
+        let address = line.split("http://").nth(1).and_then(|rest| rest.split(' ').next());
+        let address = address.unwrap_or_else(|| panic!("no address in {line:?}")).to_string();
+        Self { process, address, _messages: messages }
     }
 
     /// Status, content type and body of the answer.
     fn post(&self, path: &str, body: &Value) -> (u16, String, Vec<u8>) {
-        let mut stream = (0..200)
-            .find_map(|_| {
-                TcpStream::connect(&self.address)
-                    .map_err(|_| std::thread::sleep(std::time::Duration::from_millis(50)))
-                    .ok()
-            })
-            .expect("the server listens");
+        let mut stream = TcpStream::connect(&self.address).expect("the server listens");
         let body = body.to_string();
         write!(
             stream,
