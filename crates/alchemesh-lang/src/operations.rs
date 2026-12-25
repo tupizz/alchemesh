@@ -3,13 +3,27 @@
 //! A row is data: the names of an operation, where it can stand, the arguments it takes, its topic
 //! and its usage line. Suggestions, argument checks, usage hints, reserved names and the end of each
 //! topic are read from here.
-//! The code that runs an operation is in the matches of `pipeline.rs`.
+//! An operation that has a file in `ops/` has its row there, with the code that runs it. The others
+//! have their row in this file and their code in the matches of `pipeline.rs`.
 
+use crate::arguments::Given;
+use crate::ops::{self, Work};
 use alchemesh_core::sorting::SharedSort as _;
+use alchemesh_core::PolyMesh;
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-/// What the program has to know about an operation, besides how to run it.
+/// How an operation runs. An error does not say where it happened: the caller adds the line and the name.
+pub(crate) enum Run {
+    /// In the matches of `pipeline.rs`. This goes away with the last operation there.
+    Match,
+    /// `name(...)` makes a shape. `rot=`, `at=` and `z0=` place it afterwards, as they do for every shape.
+    Make(fn(&mut Work, &Given) -> Result<PolyMesh, String>),
+    /// `| name(...)` changes a part.
+    Change(fn(&mut Work, PolyMesh, &Given) -> Result<PolyMesh, String>),
+}
+
+/// What the program has to know about an operation.
 pub(crate) struct Operation {
     /// The name we teach, then its other spellings.
     pub(crate) names: &'static [&'static str],
@@ -24,6 +38,7 @@ pub(crate) struct Operation {
     pub(crate) usage: Option<&'static str>,
     /// Whether errors end with the usage line.
     pub(crate) hints_usage: bool,
+    pub(crate) run: Run,
     /// The arguments that the operation would ignore, and when.
     pub(crate) no_effect: &'static [NoEffect],
     /// Costly, and its result depends only on what it is given, so a scene with a cache keeps it.
@@ -65,6 +80,9 @@ pub(crate) struct Args {
     pub(crate) positional: usize,
     /// One text for each argument, with all its names: `"r radius"`. The arguments that may come
     /// without a keyword are the first ones, in order.
+    ///
+    /// An operation that has a file in `ops/` also says what the value is, and what it is when the
+    /// script gives none: `"r radius: size"`, `"segs segments: whole = 32"`. [`Given`] has the kinds.
     pub(crate) arguments: &'static [&'static str],
     /// The place of an argument depends on the others, so the code of the operation checks it.
     moving: bool,
@@ -78,7 +96,7 @@ impl Args {
 
     /// Every name that works as a keyword.
     pub(crate) fn names(&self) -> Vec<&'static str> {
-        self.arguments.iter().flat_map(|argument| argument.split(' ')).collect()
+        self.arguments.iter().flat_map(|argument| names_of(argument)).collect()
     }
 
     /// The arguments that positional values fill, in order.
@@ -91,10 +109,15 @@ impl Args {
     }
 }
 
+/// The names in the text of an argument: `r` and `radius` in `"r radius: size = 1"`.
+pub(crate) fn names_of(argument: &str) -> std::str::Split<'_, char> {
+    argument.split(':').next().unwrap_or(argument).split(' ')
+}
+
 /// For operations that take as many positional arguments as the script gives them.
 const ANY: usize = usize::MAX;
 
-const fn args(positional: usize, arguments: &'static [&'static str]) -> Args {
+pub(crate) const fn args(positional: usize, arguments: &'static [&'static str]) -> Args {
     Args { positional, arguments, moving: false }
 }
 
@@ -106,6 +129,7 @@ const NOTHING: Operation = Operation {
     topic: None,
     usage: None,
     hints_usage: true,
+    run: Run::Match,
     no_effect: &[],
     cached: false,
     refines: false,
@@ -113,11 +137,11 @@ const NOTHING: Operation = Operation {
     sketch: false,
 };
 
-const fn call(names: &'static [&'static str], call: Args) -> Operation {
+pub(crate) const fn call(names: &'static [&'static str], call: Args) -> Operation {
     Operation { names, call: Some(call), ..NOTHING }
 }
 
-const fn step(names: &'static [&'static str], step: Args) -> Operation {
+pub(crate) const fn step(names: &'static [&'static str], step: Args) -> Operation {
     Operation { names, step: Some(step), ..NOTHING }
 }
 
@@ -126,19 +150,31 @@ const fn both(names: &'static [&'static str], call: Args, step: Args) -> Operati
 }
 
 impl Operation {
-    /// The names, in the function form, of the value that a step takes from its left.
+    /// The code of `name(...)`, for a shape.
+    pub(crate) const fn make(mut self, make: fn(&mut Work, &Given) -> Result<PolyMesh, String>) -> Self {
+        self.run = Run::Make(make);
+        self
+    }
+
+    /// The code of `| name(...)`.
+    pub(crate) const fn change(mut self, change: fn(&mut Work, PolyMesh, &Given) -> Result<PolyMesh, String>) -> Self {
+        self.run = Run::Change(change);
+        self
+    }
+
+    /// The text of the argument that is, in the function form, the value that a step takes from its left.
     pub(crate) fn value(&self) -> &'static str {
         let first = self.call.as_ref().and_then(|args| args.arguments.first()).copied().unwrap_or_default();
         let is_of_the_step = self.step.as_ref().is_some_and(|args| args.arguments.contains(&first));
         if is_of_the_step { "" } else { first }
     }
 
-    const fn topic(mut self, topic: &'static str) -> Self {
+    pub(crate) const fn topic(mut self, topic: &'static str) -> Self {
         self.topic = Some(topic);
         self
     }
 
-    const fn usage(mut self, usage: &'static str) -> Self {
+    pub(crate) const fn usage(mut self, usage: &'static str) -> Self {
         self.usage = Some(usage);
         self
     }
@@ -148,12 +184,12 @@ impl Operation {
         self
     }
 
-    const fn cached(mut self) -> Self {
+    pub(crate) const fn cached(mut self) -> Self {
         self.cached = true;
         self
     }
 
-    const fn refines(mut self) -> Self {
+    pub(crate) const fn refines(mut self) -> Self {
         self.refines = true;
         self
     }
@@ -177,10 +213,9 @@ impl Operation {
     }
 }
 
-const TABLE: &[Operation] = &[
+/// The operations whose code is in `pipeline.rs`.
+const IN_PIPELINE: &[Operation] = &[
     // Solids
-    call(&["box"], args(3, &["sx x w width", "sy y d depth", "sz z h height", "rot rotate", "at center", "z0"])),
-    call(&["cyl", "cylinder", "prism"], args(4, &["r radius", "h height len length", "segs segments sides", "axis", "rot rotate", "at center", "z0"])),
     call(&["cone", "frustum"], args(4, &["r0 r_bot r_bottom", "r1 r_top", "h height", "segs segments", "axis", "rot rotate", "at center", "z0"])),
     call(&["pipe", "hollow_cyl"], args(5, &["r_out ro outer r", "r_in ri inner", "h height len length", "segs segments", "axis", "rot rotate", "at center", "z0"])),
     call(&["sphere"], args(2, &["r radius", "segs segments", "rings", "rot rotate", "at center", "z0"])),
@@ -297,7 +332,6 @@ const TABLE: &[Operation] = &[
     both(&["offset"], args(2, &["mesh part", "d dist distance offset"]), args(1, &["d dist distance offset"]))
         .topic("deform").usage("offset(d)"),
     step(&["extrude"], args(2, &["faces", "dist d"])).cached().refines(),
-    step(&["inset"], args(3, &["faces", "amt amount", "depth"])).cached().refines(),
     step(&["subsurf", "subdiv"], args(2, &["levels level n", "crease"])).cached().refines(),
     step(&["solidify"], args(3, &["t thickness", "offset", "open_top"])).cached().refines()
         .topic("deform").usage("solidify(t, offset=-1.0, open_top=false)"),
@@ -312,8 +346,6 @@ const TABLE: &[Operation] = &[
             no_effect(&["corners"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=noise"])),
             no_effect(&["amount", "scale", "octaves", "seed"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=lattice"])),
         ]),
-    step(&["mirror"], args(2, &["axis", "union"])),
-    step(&["array", "pattern_linear"], args(3, &["count n", "step", "union"])),
     step(&["radial", "pattern_radial"], args(3, &["count n", "r radius", "axis", "union"]).moving()),
     step(&["imprint"], args(2, &["curves curve profile text", "faces", "tag", "closed"])).cached()
         .topic("deform").usage(r#"imprint([(x,y),...], faces=top, tag="name", closed=)"#),
@@ -488,9 +520,13 @@ const TABLE: &[Operation] = &[
         .topic("deform").usage("scatter(part, count, seed=0, faces=)"),
 ];
 
+/// The whole table.
+fn rows() -> impl Iterator<Item = &'static Operation> {
+    ops::ROWS.iter().chain(IN_PIPELINE)
+}
+
 static BY_NAME: LazyLock<HashMap<&'static str, &'static Operation>> = LazyLock::new(|| {
-    TABLE
-        .iter()
+    rows()
         .flat_map(|op| op.names.iter().map(move |name| (*name, op)))
         .collect()
 });
@@ -525,8 +561,7 @@ pub(crate) fn is_sketch(name: &str) -> bool {
 
 /// The text of a topic, followed by a line with the operations that it does not show.
 pub(crate) fn complete_topic(topic: &str, text: &str) -> String {
-    let missing: Vec<String> = TABLE
-        .iter()
+    let missing: Vec<String> = rows()
         .filter(|op| op.topic == Some(topic) && !text.contains(&format!("{}(", op.names[0])))
         .filter_map(|op| op.usage)
         .map(|usage| format!("`{usage}`"))
@@ -548,8 +583,7 @@ pub(crate) fn step_names() -> Vec<&'static str> {
 }
 
 fn sorted_names(accepts: impl Fn(&Operation) -> bool) -> Vec<&'static str> {
-    let rows = TABLE.iter().filter(|op| accepts(op));
-    let mut names: Vec<_> = rows.flat_map(|op| op.names).copied().collect();
+    let mut names: Vec<_> = rows().filter(|op| accepts(op)).flat_map(|op| op.names).copied().collect();
     names.sort_shared();
     names
 }
@@ -572,8 +606,7 @@ mod tests {
         let mut texts = vec![SPEC_PIPE];
         texts.extend(TOPICS.map(|(topic, _)| spec_topic(topic).expect("the topic exists")));
 
-        let silent: Vec<_> = TABLE
-            .iter()
+        let silent: Vec<_> = rows()
             .map(|op| op.names[0])
             .filter(|name| !texts.iter().any(|text| shows(text, name)))
             .collect();
@@ -583,7 +616,7 @@ mod tests {
 
     #[test]
     fn a_usage_line_starts_with_the_name_that_we_teach() {
-        for op in TABLE {
+        for op in rows() {
             let usage = op.usage.unwrap_or(op.names[0]);
             assert!(usage.starts_with(op.names[0]), "{:?} has the usage line {usage}", op.names);
         }
@@ -591,13 +624,13 @@ mod tests {
 
     #[test]
     fn a_name_belongs_to_one_operation() {
-        let names: usize = TABLE.iter().map(|op| op.names.len()).sum();
+        let names: usize = rows().map(|op| op.names.len()).sum();
         assert_eq!(BY_NAME.len(), names);
     }
 
     #[test]
     fn a_keyword_belongs_to_one_argument_and_each_place_has_a_name() {
-        for op in TABLE {
+        for op in rows() {
             for args in [&op.call, &op.step].into_iter().flatten() {
                 let names = args.names();
                 let different: std::collections::BTreeSet<_> = names.iter().collect();
@@ -615,7 +648,7 @@ mod tests {
 
     /// `r`/`radius`, `h`: a slash joins the names of one argument.
     fn arguments(args: &Args) -> String {
-        let joined = |argument: &&str| code(&argument.split(' ').collect::<Vec<_>>()).replace(", ", "/");
+        let joined = |argument: &&str| code(&names_of(argument).collect::<Vec<_>>()).replace(", ", "/");
         args.arguments.iter().map(joined).collect::<Vec<_>>().join(", ")
     }
 
@@ -637,7 +670,7 @@ mod tests {
 
     /// In alphabetical order, so that the page stays the same when an operation moves to another file.
     fn by_name() -> Vec<&'static Operation> {
-        let mut all: Vec<_> = TABLE.iter().collect();
+        let mut all: Vec<_> = rows().collect();
         all.sort_by_key(|op| op.names[0].to_lowercase());
         all
     }
@@ -679,9 +712,9 @@ mod tests {
 
     #[test]
     fn a_rule_names_arguments_of_its_operation() {
-        for op in TABLE {
+        for op in rows() {
             let args = op.step.as_ref().or(op.call.as_ref()).expect("an operation can stand somewhere");
-            let known: Vec<_> = args.arguments.iter().filter_map(|argument| argument.split(' ').next()).collect();
+            let known: Vec<_> = args.arguments.iter().filter_map(|argument| names_of(argument).next()).collect();
             for rule in op.no_effect {
                 let (With(conditions) | WithAll(conditions) | Without(conditions)) = &rule.when;
                 let conditions = conditions.iter().filter_map(|condition| condition.split('=').next());
@@ -704,7 +737,7 @@ An option with the value `false` counts as not given.
 # Operations of Alchemesh-Pipe
 
 Every operation, with every spelling and keyword that the program accepts.
-This page is written from the table in `crates/alchemesh-lang/src/operations.rs`, and a test compares the two, so change the table and not this page.
+This page is written from the table in `crates/alchemesh-lang/src/operations.rs` and `crates/alchemesh-lang/src/ops/`, and a test compares the two, so change the table and not this page.
 
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.

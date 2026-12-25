@@ -1,7 +1,7 @@
 # Operations of Alchemesh-Pipe
 
 Every operation, with every spelling and keyword that the program accepts.
-This page is written from the table in `crates/alchemesh-lang/src/operations.rs`, and a test compares the two, so change the table and not this page.
+This page is written from the table in `crates/alchemesh-lang/src/operations.rs` and `crates/alchemesh-lang/src/ops/`, and a test compares the two, so change the table and not this page.
 
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.

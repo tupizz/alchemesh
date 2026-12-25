@@ -23,6 +23,7 @@ mod faces;
 mod lexer;
 pub mod live;
 mod operations;
+mod ops;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
