@@ -2,7 +2,6 @@ import { Redis } from "ioredis";
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { LIMITS } from "../protocol.ts";
 import { daysOf, type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
-import { within } from "./within.ts";
 
 const DAY_SECONDS = 86_400;
 /** More changes than this become one, so that a room opens fast. */
@@ -11,13 +10,18 @@ const MOST_CHANGES = 100;
 const SLACK = 16_000;
 /** What Redis needs for a room besides its bytes: the names of its keys and its lines in the ledger. */
 const OVERHEAD = 500;
-/** Redis answers in a few milliseconds, or something is wrong. */
+/** Redis answers in a few milliseconds, or something is wrong. Nobody waits longer than this for an answer. */
 const ANSWER_MS = 4_000;
+/** A connection can die without a word. One that owes an answer for this long is replaced, and people still wait for the new one. */
+const SILENCE_MS = 2_000;
+/** What still waits for a connection after this many tries fails. The pauses between them grow, so that takes 20 seconds or more. */
+const MOST_TRIES = 10;
 
 /**
  * Redis does not say how much the rooms take, so a ledger does: for each room the bytes that it may
  * take and when its time is over, and the sum. A room asks for more before it grows. Deleted keys
- * cannot tell the ledger, so whoever writes in it first removes the rooms whose time is over.
+ * cannot tell the ledger, so whoever writes in it first removes the rooms whose time is over. A new
+ * connection sends it again when the old one broke, so doing it twice is the same as once.
  *
  * Returns 1, or 0 when the sum would pass the limit, or -1 when there is no such room.
  */
@@ -37,7 +41,7 @@ if wanted == "0" then
 end
 local more = wanted - (redis.call("HGET", bytes, room) or 0)
 if more > 0 and (redis.call("GET", sum) or 0) + more > tonumber(limit) then return 0 end
-if state then redis.call("RPUSH", changes, state) end
+if state and redis.call("EXISTS", changes) == 0 then redis.call("RPUSH", changes, state) end
 if redis.call("EXPIRE", changes, life) == 0 then return -1 end
 redis.call("INCRBY", sum, more)
 redis.call("HSET", bytes, room, wanted)
@@ -84,22 +88,24 @@ export class RedisStore implements RoomStore {
     this.#mostChanges = mostChanges;
     this.#space = space;
     this.#ledger = [`${ledger}:until`, `${ledger}:bytes`, `${ledger}:sum`];
-    // Without `ready` checks: they are commands too. Without a queue, a store out of reach is an error at once.
-    this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: 1, connectTimeout: ANSWER_MS, commandTimeout: ANSWER_MS, lazyConnect: true });
+    // Without `ready` checks: they are commands too.
+    this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: MOST_TRIES, connectTimeout: SILENCE_MS, socketTimeout: SILENCE_MS, lazyConnect: true });
     this.#redis.on("error", report);
+    // The next connection sends again what has no answer yet, so a change may be there twice.
+    this.#redis.on("close", () => this.#left.clear());
   }
 
   async create(room: string, state: Uint8Array): Promise<boolean> {
-    const days = daysOf(false, Number(await this.#redis.get(this.#ledger[2])), this.#space);
-    return (await this.#hold(room, days, OVERHEAD + state.length, this.#space.toMake, state)) === "kept";
+    const days = daysOf(false, Number(await soon(this.#redis.get(this.#ledger[2]))), this.#space);
+    return (await soon(this.#hold(room, days, OVERHEAD + state.length, this.#space.toMake, state))) === "kept";
   }
 
   async load(room: string): Promise<Uint8Array[] | null> {
     const [changes, version] = this.#keys(room);
-    const [kept, isChanged, used] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).exists(version).get(this.#ledger[2]));
+    const [kept, isChanged, used] = await soon(all(this.#redis.multi().lrangeBuffer(changes, 0, -1).exists(version).get(this.#ledger[2])));
     if (!(kept as Buffer[]).length) return null;
     const life = daysOf(Boolean(isChanged), Number(used), this.#space) * DAY_SECONDS;
-    await all(this.#redis.multi().expire(changes, life, "GT").expire(version, life, "GT").zadd(this.#ledger[0], "XX", "GT", Date.now() + life * 1000, this.#nameOf(room)));
+    await soon(all(this.#redis.multi().expire(changes, life, "GT").expire(version, life, "GT").zadd(this.#ledger[0], "XX", "GT", Date.now() + life * 1000, this.#nameOf(room))));
     return kept as Buffer[];
   }
 
@@ -110,8 +116,11 @@ export class RedisStore implements RoomStore {
     }
     const length = await this.#redis.rpushx(this.#keys(room)[0], buffer(change));
     if (!length) return "missing";
-    // A delete that failed meanwhile forgot what was left. With nothing left, the next change measures.
-    this.#left.set(room, length > this.#mostChanges ? 0 : (this.#left.get(room) ?? 0) - change.length);
+    const left = this.#left.get(room);
+    // The connection broke meanwhile, or a delete failed, so nobody knows what the room takes now.
+    if (left === undefined) await this.#measure(room, 0);
+    // With nothing left, the next change measures.
+    else this.#left.set(room, length > this.#mostChanges ? 0 : left - change.length);
     return "kept";
   }
 
@@ -127,10 +136,10 @@ export class RedisStore implements RoomStore {
     const stop = async () => {
       this.#left.delete(room);
       this.#listeners.delete(channel);
-      await within(ears.unsubscribe(channel), ANSWER_MS).catch(report);
+      await soon(ears.unsubscribe(channel)).catch(report);
     };
     try {
-      await within(ears.subscribe(channel), ANSWER_MS);
+      await soon(ears.subscribe(channel));
     } catch (error) {
       void stop();
       throw error;
@@ -144,7 +153,7 @@ export class RedisStore implements RoomStore {
 
   async count(name: string, seconds: number): Promise<number> {
     const key = `${this.#prefix}:count:${name}`;
-    const [value] = await all(this.#redis.multi().incr(key).expire(key, seconds, "NX"));
+    const [value] = await soon(all(this.#redis.multi().incr(key).expire(key, seconds, "NX")));
     return value as number;
   }
 
@@ -188,8 +197,8 @@ export class RedisStore implements RoomStore {
   }
 
   #listenAll(): Redis {
-    // What it asks for has to survive a connection that comes back, so only whoever asks stops waiting.
-    const ears = this.#redis.duplicate({ lazyConnect: false, maxRetriesPerRequest: null, commandTimeout: undefined });
+    // What it asks for has to survive a connection that comes back.
+    const ears = this.#redis.duplicate({ lazyConnect: false, maxRetriesPerRequest: null });
     ears.on("error", report);
     ears.on("messageBuffer", (channel: Buffer, message: Buffer) => this.#listeners.get(channel.toString())?.heard(message));
     let first = true;
@@ -208,6 +217,13 @@ function compact(changes: Uint8Array[]): Uint8Array {
   const state = encodeStateAsUpdate(doc);
   doc.destroy();
   return state;
+}
+
+/** The answer, or an error when someone waited long enough for it. The command itself goes on. */
+function soon<T>(answer: Promise<T>): Promise<T> {
+  const late = Promise.withResolvers<never>();
+  const timer = setTimeout(() => late.reject(new Error("The store does not answer.")), ANSWER_MS);
+  return Promise.race([answer, late.promise]).finally(() => clearTimeout(timer));
 }
 
 const buffer = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);

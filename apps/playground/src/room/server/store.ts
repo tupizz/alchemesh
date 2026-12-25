@@ -26,6 +26,10 @@ export const daysOf = (isChanged: boolean, used: number, { roomy }: Space): numb
 /** `missing` means that there is no such room, and `full` that the space for rooms is used up. */
 export type Kept = "kept" | "missing" | "full";
 
+/**
+ * What only gives someone an answer fails after a few seconds. `append`, `delete` and `tell` take as
+ * long as the store is silent, and fail when it refuses them or stays out of reach.
+ */
 export interface RoomStore {
   /** Keeps a new room. Returns false when there is no space for it. */
   create(room: string, state: Uint8Array): Promise<boolean>;

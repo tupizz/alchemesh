@@ -63,8 +63,9 @@ Written before the code. Each line names the test that covers it.
 | Someone fills the store with rooms from many addresses, and the free trial stops with them | All rooms together have a ceiling below the size of the store. New rooms stop first, with a sentence that says so | `unit/room-store`, `unit/rooms` |
 | Someone shares a finished scene on Friday, and their friend finds nothing on Sunday | A room lasts 30 days from its last use, also when nobody changed it | `unit/room-store`, `unit/privacy` |
 | Rooms that nobody changed fill the store for a month | When half of the space is taken they last a day. A visit never takes days away | `unit/room-store`, `unit/privacy` |
-| The store takes the connection and never answers | Everything that waits for it gives up after 4 seconds, and the page can say so | `unit/room-store` |
+| The store is silent for a while, or a connection to it dies without a word | Whoever waits for an answer gives up after 4 seconds. A connection that owes one for 2 seconds is replaced, so a dead one keeps nobody out | `unit/room-store`, `unit/rooms` |
 | The store fails when the last person leaves | What they wrote is tried three times before the room closes. If it is lost, one line of the log says so | `unit/rooms` |
+| A change that is sent again takes more space than the ledger knows | The room is measured again after a connection broke | `unit/room-store` |
 | Someone wants a shared scene gone, and it comes back when a page that still has it writes | It is deleted for everyone after a second click. What arrives late does not bring it back, and each person keeps a copy | `unit/room-store`, `unit/rooms`, `e2e/rooms` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
@@ -107,4 +108,5 @@ The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.
 Another one stands in for the store and the AI Gateway of the free trial.
 The browser, the page, its security policy, the worker, the engine, the server of the shared scenes and its Redis are the real ones.
+A small proxy stands between that server and its Redis when a test needs the way between them to fail.
 On Vercel, a proxy that is not part of these tests carries the connections of the shared scenes.

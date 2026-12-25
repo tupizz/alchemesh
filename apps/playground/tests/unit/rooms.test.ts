@@ -1,6 +1,6 @@
 /** Several people, on one server and on two that only share a store. */
 import assert from "node:assert/strict";
-import { after, before, describe, test, type TestContext } from "node:test";
+import { after, before, describe, mock, test, type TestContext } from "node:test";
 import { encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { fromHash, type Key, newKey, roomOf, toHash, toView } from "../../src/room/key.ts";
 import { Closed, Kind, LEFT, LIMITS } from "../../src/room/protocol.ts";
@@ -10,7 +10,7 @@ import { RedisStore } from "../../src/room/server/redis-store.ts";
 import { createRoom, storeFor } from "../../src/room/server/rooms.ts";
 import { type Kept, type Listener, MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { closeAll, makeRoom, presenceOf, until, Visitor } from "../fakes/people.ts";
-import { type LocalRedis, startRedis } from "../fakes/redis.ts";
+import { type LocalRedis, startLine, startRedis } from "../fakes/redis.ts";
 
 const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -500,6 +500,36 @@ test("two servers that stop hearing each other end with the same text, whoever h
   }
   await until(() => ana.text === "a seat\nleg\n" && leo.text === ana.text, "the same text on both servers");
   await Promise.all([ana.drop(LEFT), leo.drop(LEFT)]);
+});
+
+describe("when the way of a server to Redis fails", { concurrency: true }, () => {
+  before(() => mock.method(console, "error", () => {}));
+  after(() => mock.restoreAll());
+
+  /** Two servers. The first one has a way of its own to Redis. */
+  const world = async (t: TestContext) => {
+    if (!redis) return t.skip("There is no Redis here.");
+    const line = await startLine(redis.url);
+    const [near, far] = [new RedisStore(line.url, "rooms"), new RedisStore(redis.url, "rooms")];
+    t.after(async () => {
+      for (const store of [near, far]) store.close();
+      await line.stop();
+    });
+    const [one, two] = [new Hub(near), new Hub(far)];
+    const key = newKey();
+    await makeRoom(two, key, "seat\n");
+    return { line, one, two, key };
+  };
+
+  test("whoever knocks at a server whose connections died without a word gets in", async (t) => {
+    const { line, one, key } = (await world(t)) ?? {};
+    if (!line || !one || !key) return;
+    await (await Visitor.enter(one, key)).drop(LEFT);
+    line.strand();
+    const ana = await Visitor.enter(one, key);
+    assert.deepEqual([ana.closed, ana.text], [null, "seat\n"]);
+    await ana.drop(LEFT);
+  });
 });
 
 test("servers that lose Redis for a moment catch up when it is back", async (t) => {

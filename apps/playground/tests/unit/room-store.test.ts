@@ -1,12 +1,12 @@
 /** The same promises for every store. The room depends on nothing else about it. */
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, mock, test, type TestContext } from "node:test";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import { firstState, scriptOf } from "../../src/room/script.ts";
 import { type RedisOptions, RedisStore } from "../../src/room/server/redis-store.ts";
 import { MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { until } from "../fakes/people.ts";
-import { type LocalRedis, startRedis, startSilentRedis } from "../fakes/redis.ts";
+import { type Line, type LocalRedis, startLine, startRedis } from "../fakes/redis.ts";
 
 const read = (changes: Uint8Array[] | null) => {
   const doc = new Doc();
@@ -41,6 +41,14 @@ function contract(name: string, open: () => { one: RoomStore; two: RoomStore; sm
       if (!one) return;
       assert.equal(await one.load(room()), null);
       assert.equal(await one.append(room(), firstState("x")), "missing");
+    });
+
+    test("a room that is made twice, because nobody heard the first answer, is there once", async (t) => {
+      const { one } = stores(t) ?? {};
+      if (!one) return;
+      const id = room();
+      for (let i = 0; i < 2; i++) assert.equal(await one.create(id, firstState("a")), true);
+      assert.equal((await one.load(id))!.length, 1);
     });
 
     test("what one server appends, another one loads, in order", async (t) => {
@@ -250,29 +258,95 @@ test("Redis keeps a room for 30 days from its last use, or for a day when nobody
   assert.equal((await lives(early)).changes, 30, "with space again");
 });
 
-test("a Redis that takes connections and never answers fails in a few seconds, for everything that a room asks of it", async (t) => {
-  t.mock.method(console, "error", () => {});
-  const silent = await startSilentRedis();
-  const store = new RedisStore(silent.url, "test");
-  t.after(async () => {
-    store.close();
-    await silent.stop();
+describe("when the way to Redis fails", { concurrency: true }, () => {
+  before(() => mock.method(console, "error", () => {}));
+  after(() => mock.restoreAll());
+
+  /** A store with a way of its own to Redis, and one that always reaches it. */
+  const world = async (t: TestContext): Promise<{ line: Line; store: RedisStore; other: RedisStore; ledger: string } | null> => {
+    if (!redis) return (t.skip("There is no Redis here."), null);
+    const line = await startLine(redis.url);
+    const ledger = crypto.randomUUID();
+    const store = new RedisStore(line.url, "test", { ledger });
+    t.after(async () => {
+      store.close();
+      await line.stop();
+    });
+    return { line, store, other: openStore({ ledger }), ledger };
+  };
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const deaf = { heard: () => {}, missed: () => {} };
+
+  test("nobody waits long for a Redis that is silent, and what was written, deleted or told is done when it speaks again", async (t) => {
+    const { line, store, other } = (await world(t)) ?? {};
+    if (!line || !store || !other) return;
+    const [written, deleted, made] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const start = firstState("a");
+    for (const id of [written, deleted]) await other.create(id, start);
+    line.hush();
+    const began = performance.now();
+    const asked: Promise<unknown>[] = [store.create(made, start), store.load(written), store.count(made, 60), store.listen(made, deaf)];
+    const done = Promise.allSettled([store.append(written, writer(start)("b")), store.delete(deleted), store.tell(written, new Uint8Array([1]))]);
+    const answers = await Promise.race([Promise.allSettled(asked), wait(9_000).then(() => null)]);
+    assert.ok(answers, "something still waits after 9 seconds");
+    assert.deepEqual(answers.map(({ status }) => status), asked.map(() => "rejected"));
+    assert.ok(performance.now() - began < 9_000);
+    line.speak();
+    assert.deepEqual(await done, [
+      { status: "fulfilled", value: "kept" },
+      { status: "fulfilled", value: undefined },
+      { status: "fulfilled", value: 0 },
+    ]);
+    assert.equal(read(await other.load(written)), "ab");
+    assert.equal(await other.load(deleted), null);
+    assert.equal(await other.load(made), null, "nobody has the link to it");
   });
-  const id = crypto.randomUUID();
-  const start = performance.now();
-  const asked: Promise<unknown>[] = [
-    store.create(id, firstState("a")),
-    store.load(id),
-    store.append(id, firstState("a")),
-    store.delete(id),
-    store.tell(id, new Uint8Array([1])),
-    store.count(id, 60),
-    store.listen(id, { heard: () => {}, missed: () => {} }),
-  ];
-  const answers = await Promise.race([Promise.allSettled(asked), new Promise<null>((resolve) => setTimeout(resolve, 9_000, null))]);
-  assert.ok(answers, "something still waits after 9 seconds");
-  assert.deepEqual(answers.map(({ status }) => status), asked.map(() => "rejected"));
-  assert.ok(performance.now() - start < 9_000);
+
+  test("a change that waits for Redis takes its space once, and the ledger knows it", async (t) => {
+    const { line, store, other, ledger } = (await world(t)) ?? {};
+    if (!redis || !line || !store || !other || !ledger) return;
+    const { Redis } = await import("ioredis");
+    const look = new Redis(redis.url);
+    t.after(() => look.disconnect());
+    const id = crypto.randomUUID();
+    const start = firstState("x".repeat(60_000));
+    await store.create(id, start);
+    const write = writer(start);
+    await store.append(id, write("y"));
+    line.hush();
+    const change = write("z".repeat(39_000));
+    // The room tries again when this fails.
+    const save = (): Promise<unknown> => store.append(id, change).catch(save);
+    const saved = save();
+    await wait(6_000);
+    line.speak();
+    await saved;
+    await wait(500);
+    const kept = Buffer.concat((await other.load(id))!).length;
+    assert.equal(read(await other.load(id)).length, 99_001);
+    assert.ok(kept < 100_000, `${kept} bytes for 99,001 letters`);
+    assert.ok(kept <= Number(await look.hget(`${ledger}:bytes`, `test:room:${id}`)));
+  });
+
+  test("a connection that died without a word is replaced while people wait, and one that only listens is left alone", async (t) => {
+    const { line, store, other } = (await world(t)) ?? {};
+    if (!line || !store || !other) return;
+    const [id, next] = [crypto.randomUUID(), crypto.randomUUID()];
+    await store.create(id, firstState("a"));
+    const heard: string[] = [];
+    await store.listen(id, { ...deaf, heard: (message) => heard.push(message.join()) });
+    const { connections } = line;
+    const before = connections();
+    await wait(3_000);
+    await other.tell(id, new Uint8Array([1]));
+    await until(() => heard.length === 1, "the message after a long silence");
+    assert.equal(connections(), before);
+    line.strand();
+    await store.listen(next, deaf);
+    assert.equal(read(await store.load(id)), "a");
+    await other.tell(id, new Uint8Array([2]));
+    await until(() => heard.length === 2, "the message after the new connection");
+  });
 });
 
 test("a room that Redis deleted by itself gives its space back", async (t) => {

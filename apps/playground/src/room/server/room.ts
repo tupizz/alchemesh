@@ -33,6 +33,7 @@ const TELL_MS = 200;
 /** Each message to the other servers costs. A room may send this many at once, and gets one more every `SLOW_TELL_MS`. */
 const MOST_TELLS = 300;
 const SLOW_TELL_MS = 1000;
+/** How long to wait for the other servers. What they say later is heard too. */
 const ANSWER_MS = 1000;
 
 /** Between servers, besides `Kind`. */
@@ -266,7 +267,8 @@ export class Room {
     this.#others.clear();
     const answered = new Promise<void>((resolve) => (this.#answered = resolve));
     // One listener is this server itself.
-    if ((await this.#hello(true)) > 1) await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
+    const asked = this.#hello(true).then((listeners) => (listeners > 1 ? answered : undefined));
+    await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
     return true;
   }
 
