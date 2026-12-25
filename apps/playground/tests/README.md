@@ -97,7 +97,13 @@ Written before the code. Each line names the test that covers it.
 | Someone sends too much, too fast, or for other people | That connection ends and the others go on | `unit/rooms` |
 | People who never stop use up the commands of the store | Servers that speak less after a while | `unit/rooms` |
 | Someone fills the store with rooms from many addresses, and the free trial stops with them | All rooms together have a ceiling below the size of the store. New rooms stop first, with a sentence that says so | `unit/room-store`, `unit/rooms` |
-| Rooms that nobody changed fill the store for a month | They last a day | `unit/room-store`, `unit/privacy` |
+| Someone shares a finished scene on Friday, and their friend finds nothing on Sunday | A room lasts 30 days from its last use, also when nobody changed it | `unit/room-store`, `unit/privacy` |
+| Rooms that nobody changed fill the store for a month | When half of the space is taken they last a day. A visit never takes days away | `unit/room-store`, `unit/privacy` |
+| The store is silent for a while, or a connection to it dies without a word | Whoever waits for an answer gives up after 4 seconds. A connection that owes one for 2 seconds is replaced, so a dead one keeps nobody out | `unit/room-store`, `unit/rooms` |
+| The store is silent when the last person leaves, or someone comes back in that moment | The server stays awake until their words are kept, and whoever comes meanwhile finds them at once | `unit/rooms` |
+| The store refuses what the last person wrote, or has no space for it | It is tried three times, and then handed to another server that has people in the room. When there is none, one line of the log says that the words are lost | `unit/rooms` |
+| A delete takes long, or its answer gets lost | The page may say that the scene was not deleted. When it is gone after all, everyone hears it, on every server | `unit/rooms` |
+| A change that is sent again takes more space than the ledger knows | The room is measured again after a connection broke | `unit/room-store` |
 | Someone wants a shared scene gone, and it comes back when a page that still has it writes | It is deleted for everyone after a second click. What arrives late does not bring it back, and each person keeps a copy | `unit/room-store`, `unit/rooms`, `e2e/rooms` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
@@ -140,4 +146,5 @@ The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.
 Another one stands in for the store and the AI Gateway of the free trial.
 The browser, the page, its security policy, the worker, the engine, the server of the shared scenes and its Redis are the real ones.
+A small proxy stands between that server and its Redis when a test needs the way between them to fail.
 On Vercel, a proxy that is not part of these tests carries the connections of the shared scenes.

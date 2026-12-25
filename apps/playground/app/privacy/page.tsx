@@ -46,7 +46,7 @@ export default function Privacy() {
           Whoever has the link can see the scene, and the link to edit also lets them change it. People in the scene see your name there, your pointer and cursor, the part you selected and where you look from. They do not see your conversation with the model.
         </p>
         <p>
-          The server keeps the script and its changes, which can include text that you deleted, until {LIMITS.daysUnused} days after someone last used the scene, or {LIMITS.daysUnchanged} day if nobody changed it. Whoever can edit the scene can delete it sooner: “Delete” is under “Invite”, and it takes the scene from the server at once. Everyone who has it open keeps a copy. Names and pointers are passed on and not stored. A name that you choose stays in your browser for next time.
+          The server keeps the script and its changes, which can include text that you deleted, until {LIMITS.daysUnused} days after someone last used the scene. When space gets scarce, a scene that nobody changed can go after {LIMITS.daysUnchanged} day. Whoever can edit the scene can delete it sooner: “Delete” is under “Invite”, and it takes the scene from the server at once. Everyone who has it open keeps a copy. Names and pointers are passed on and not stored. A name that you choose stays in your browser for next time.
         </p>
         <p>“Copy link” is something else: the whole scene is inside the link, and the server keeps nothing.</p>
 
