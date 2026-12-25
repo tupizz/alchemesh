@@ -195,12 +195,12 @@ impl<'a> Evaluator<'a> {
                     return Err(format!("line {line}: cannot redefine built-in '{name}'"));
                 }
                 self.macros.insert(name.clone(), MacroDef { script: Arc::clone(&self.script), statement: index });
-                let (outcome, finished) = self.remembered(statement, |_| Ok(Outcome::nothing()))?;
+                let (outcome, finished) = self.remembered(statement, &|_| Ok(Outcome::nothing()))?;
                 self.keep(statement, Target::Macro(name), outcome, finished);
                 Ok(())
             }
             StatementKind::Assert { condition, message } => {
-                let (outcome, finished) = self.remembered(statement, |this| {
+                let (outcome, finished) = self.remembered(statement, &|this| {
                     this.assertion(line, condition, message.as_ref()).map(|()| Outcome::nothing())
                 })?;
                 self.keep(statement, Target::Nothing, outcome, finished);
@@ -217,7 +217,7 @@ impl<'a> Evaluator<'a> {
         }
         self.current_target = Some(name.to_string());
         let (Outcome { value: result, certs, checks, part }, finished) =
-            self.remembered(statement, |this| this.certified(value).map(Outcome::new))?;
+            self.remembered(statement, &|this| this.certified(value).map(Outcome::new))?;
         if let (Some(word), Val::Str(text) | Val::BareAxis(text)) = (value.as_name(), &result) {
             if is_bare_selector_kw(word) && text == word {
                 self.last_stmt_bare_selector = Some((line, name.to_string(), word.to_string()));
@@ -292,7 +292,7 @@ impl<'a> Evaluator<'a> {
     fn expression_alone(&mut self, statement: &Statement, value: &Expr) -> Result<(), String> {
         let line = statement.line;
         let (Outcome { value: result, certs, checks, part }, finished) =
-            self.remembered(statement, |this| this.certified(value).map(Outcome::new))?;
+            self.remembered(statement, &|this| this.certified(value).map(Outcome::new))?;
         match result {
             // A single standalone mesh in an empty scene is the implicit result.
             Val::Mesh(mesh) if self.scene.last_part_name().is_none() => {

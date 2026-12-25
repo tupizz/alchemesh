@@ -1063,12 +1063,12 @@ impl PolyMesh {
     /// Approximate heap size, to bound caches.
     pub fn heap_bytes(&self) -> usize {
         use std::mem::size_of;
-        let per_face = |f: &Face| f.uvs.len() * size_of::<[f32; 2]>() + f.colors.len() * size_of::<[f32; 4]>();
-        self.verts.len() * size_of::<Vec3>()
-            + self.faces.len() * size_of::<Face>()
+        let per_face = |f: &Face| f.uvs.capacity() * size_of::<[f32; 2]>() + f.colors.capacity() * size_of::<[f32; 4]>();
+        self.verts.capacity() * size_of::<Vec3>()
+            + self.faces.capacity() * size_of::<Face>()
             + self.faces.iter().map(per_face).sum::<usize>()
-            + self.surfaces.len() * size_of::<AnalyticSurface>()
-            + self.materials.len() * size_of::<Material>()
+            + self.surfaces.capacity() * size_of::<AnalyticSurface>()
+            + self.materials.capacity() * size_of::<Material>()
     }
 
     /// Take over the certificates of `other`, which must have the same geometry.

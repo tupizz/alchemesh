@@ -3,7 +3,9 @@
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{Format, MeshInvariants, PreviewOptions, Scene};
+use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
 use alchemesh_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
 use std::cell::RefCell;
@@ -15,9 +17,16 @@ pub extern "C" fn alchemesh_boolean_nudge_policy_version() -> u32 {
     2
 }
 
+struct WasmSession {
+    live: Session,
+    screen: Screen,
+}
+
 struct WasmState {
     next_id: u32,
-    sessions: BTreeMap<u32, Scene>,
+    sessions: BTreeMap<u32, WasmSession>,
+    /// The triangles that JavaScript reads now
+    mesh: ScreenMesh,
     result_buf: Vec<u8>,
     result_is_err: u32,
 }
@@ -27,9 +36,18 @@ impl WasmState {
         Self {
             next_id: 1,
             sessions: BTreeMap::new(),
+            mesh: ScreenMesh::default(),
             result_buf: Vec::new(),
             result_is_err: 0,
         }
+    }
+
+    fn scene(&self, id: u32) -> Option<&Scene> {
+        self.sessions.get(&id).map(|session| session.live.scene())
+    }
+
+    fn scene_mut(&mut self, id: u32) -> Option<&mut Scene> {
+        self.sessions.get_mut(&id).map(|session| session.live.scene_mut())
     }
 
     fn set_ok_bytes(&mut self, bytes: Vec<u8>) -> u32 {
@@ -212,7 +230,7 @@ pub extern "C" fn alchemesh_session_new() -> u32 {
         let mut s = st.borrow_mut();
         let id = s.next_id;
         s.next_id = s.next_id.wrapping_add(1).max(1);
-        s.sessions.insert(id, sandboxed_scene());
+        s.sessions.insert(id, WasmSession { live: Session::new(sandboxed_scene(), DEFAULT_MEMORY), screen: Screen::default() });
         id
     })
 }
@@ -239,10 +257,11 @@ pub unsafe extern "C" fn alchemesh_session_set_unit(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(session) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        scene.set_unit(unit);
+        session.live.configure(|scene| scene.set_unit(unit));
+        session.live.scene_mut().set_unit(unit);
         s.set_ok_str(unit.symbol())
     })
 }
@@ -280,10 +299,10 @@ pub unsafe extern "C" fn alchemesh_session_insert_asset(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(session) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        scene.insert_asset(name, bytes);
+        session.live.insert_asset(name, bytes);
         s.set_ok_str("OK")
     })
 }
@@ -341,11 +360,14 @@ pub unsafe extern "C" fn alchemesh_session_eval_with_unit(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(session) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        scene.strict_manifold = strict != 0;
-        match eval_script_with_unit(scene, d, &code, unit) {
+        let result = session.live.with_files(|scene| {
+            scene.strict_manifold = strict != 0;
+            eval_script_with_unit(scene, d, &code, unit)
+        });
+        match result {
             Ok(obs) => {
                 let payload = serde_json::to_string(&obs).unwrap_or_else(|e| {
                     json!({ "ok": false, "text": format!("ERR: {e}") }).to_string()
@@ -357,12 +379,80 @@ pub unsafe extern "C" fn alchemesh_session_eval_with_unit(
     })
 }
 
+/// Make the scene the one that a Pipe script describes, and calculate only what changed since the
+/// last run. The result is the observation with `nodes`: every part and copy, with the name of its mesh.
+///
+/// # Safety
+///
+/// When `code_len > 0`, `code_ptr` must be valid for reads of `code_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, code_len: usize, strict: u32) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `code_ptr`/`code_len`.
+    let code = match unsafe { read_utf8(code_ptr, code_len) } {
+        Ok(s) => s,
+        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
+    };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(WasmSession { live, screen }) = s.sessions.get_mut(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        live.set_strict(strict != 0);
+        let observation = match live.run(&code) {
+            Ok(observation) => observation,
+            Err(e) => return s.set_err(e.to_string()),
+        };
+        let mut answer = json!(observation);
+        answer["nodes"] = json!(screen.show(live.scene()));
+        answer["unit"] = json!(live.scene().unit.symbol());
+        s.set_ok_str(answer.to_string())
+    })
+}
+
+/// Prepare the triangles of a mesh of the last run. The result says where each array is in the
+/// memory, as `[address, numbers]`. They stay there until the next call to the engine.
+///
+/// # Safety
+///
+/// When `mesh_len > 0`, `mesh_ptr` must be valid for reads of `mesh_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, mesh_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `mesh_ptr`/`mesh_len`.
+    let name = match unsafe { read_utf8(mesh_ptr, mesh_len) } {
+        Ok(s) => s,
+        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
+    };
+    fn place<T, const N: usize>(items: &[[T; N]]) -> [usize; 2] {
+        [items.as_ptr() as usize, items.len() * N]
+    }
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(session) = s.sessions.get(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let Some(mesh) = session.screen.mesh(&name) else {
+            return s.set_err(format!("no mesh '{name}' in the last run"));
+        };
+        let answer = json!({
+            "positions": place(&mesh.positions),
+            "normals": place(&mesh.normals),
+            "colors": (!mesh.colors.is_empty()).then(|| place(&mesh.colors)),
+            "indices": [mesh.indices.as_ptr() as usize, mesh.indices.len()],
+            "groups": mesh.groups,
+            "materials": mesh.materials,
+        });
+        // The arrays do not move with the struct that holds them.
+        s.mesh = mesh;
+        s.set_ok_str(answer.to_string())
+    })
+}
+
 /// Inspect current scene state without mutating it.
 #[no_mangle]
 pub extern "C" fn alchemesh_session_inspect(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let obs = alchemesh_app::inspect(scene);
@@ -391,7 +481,7 @@ pub unsafe extern "C" fn alchemesh_session_inspect_part(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match scene.observe_part(&part) {
@@ -406,7 +496,7 @@ pub unsafe extern "C" fn alchemesh_session_inspect_part(
 pub extern "C" fn alchemesh_session_sync_status(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let (_, omitted_parts, omitted_count) = scene
@@ -440,7 +530,7 @@ pub extern "C" fn alchemesh_session_lint(id: u32, include_raw_box: u32) -> u32 {
 pub extern "C" fn alchemesh_session_lint_profile(id: u32, include_raw_box: u32, profile: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let lint_profile = match profile {
@@ -501,10 +591,12 @@ pub unsafe extern "C" fn alchemesh_session_tx(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(session) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        match transaction(scene, &action, tag_opt.as_deref()) {
+        let change = |scene: &mut Scene| transaction(scene, &action, tag_opt.as_deref());
+        let result = if action == "reset" { session.live.restart(change) } else { change(session.live.scene_mut()) };
+        match result {
             Ok(msg) => s.set_ok_str(msg),
             Err(e) => s.set_err(e),
         }
@@ -540,7 +632,7 @@ pub unsafe extern "C" fn alchemesh_session_export(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match export_bytes(scene, &ext, Selection::Part(part_opt.as_deref()), &studio_preview(size)) {
@@ -555,7 +647,7 @@ pub unsafe extern "C" fn alchemesh_session_export(
 pub extern "C" fn alchemesh_session_export_scene(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match scene.export_scene_glb_bytes(true) {
@@ -586,7 +678,7 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_format(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match export_bytes(scene, &ext, Selection::Scene, &studio_preview(0)) {
@@ -625,7 +717,7 @@ pub unsafe extern "C" fn alchemesh_session_export_png_view(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match render(scene, Selection::Part(part_opt.as_deref()), &Preview { view: &view, ..studio_preview(size) }) {
@@ -640,7 +732,7 @@ pub unsafe extern "C" fn alchemesh_session_export_png_view(
 pub extern "C" fn alchemesh_session_export_scene_png(id: u32, size: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match render(scene, Selection::Scene, &studio_preview(size)) {
@@ -729,7 +821,7 @@ pub unsafe extern "C" fn alchemesh_session_export_view_png_mode(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let what = if is_scene != 0 { Selection::Scene } else { Selection::Part(part_opt.as_deref()) };
@@ -796,7 +888,7 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_png_view(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match render(scene, Selection::Scene, &Preview { view: &view, ..studio_preview(size) }) {
@@ -811,7 +903,7 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_png_view(
 pub extern "C" fn alchemesh_session_mark_rendered(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         scene.mark_rendered();
@@ -824,7 +916,7 @@ pub extern "C" fn alchemesh_session_mark_rendered(id: u32) -> u32 {
 pub extern "C" fn alchemesh_session_export_scene_svg(id: u32) -> u32 {
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get_mut(&id) else {
+        let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match scene.export_blueprint_svg_scene_string() {
@@ -856,7 +948,7 @@ pub unsafe extern "C" fn alchemesh_session_invariants(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let mesh = match scene.merged_mesh(part_opt.as_deref()) {
@@ -889,7 +981,7 @@ pub unsafe extern "C" fn alchemesh_session_features(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         match scene.features_owned(part_opt.as_deref()) {
@@ -931,7 +1023,7 @@ pub unsafe extern "C" fn alchemesh_session_export_indexed_triangles(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let mesh = match scene.merged_mesh(part_opt.as_deref()) {
@@ -992,7 +1084,7 @@ pub unsafe extern "C" fn alchemesh_session_face_pairs_self_intersect(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.sessions.get(&id) else {
+        let Some(scene) = s.scene(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let mesh = match scene.merged_mesh(part_opt.as_deref()) {

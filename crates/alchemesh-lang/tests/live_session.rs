@@ -5,12 +5,14 @@
 //! a case run one after the other in one session, and each answer is compared with a new scene.
 
 use alchemesh_core::invariants::LintOptions;
+use alchemesh_core::mesh::{Face, PolyMesh};
 use alchemesh_core::{Observation, Scene};
 use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
 use alchemesh_lang::{eval_script_typed, Dialect, LangError};
 use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write;
 use std::hash::Hasher;
+use std::mem::size_of;
 use std::path::Path;
 
 /// Writes everything that a script leaves: the meshes with their operation ids and certificates, the
@@ -376,6 +378,45 @@ const STALE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "a second set of copies with the name of one that stays, or of one that changes its name",
+        &[
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"peg\")\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"peg\")\ninst(_p, at=[(5, 0, 0)], name=\"peg\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"pin\")\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+        ],
+    ),
+    (
+        "the warning of an operation that does nothing, or not what it says",
+        &[
+            "a = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2)\nc = box(1, 1, 1) | subsurf(1, crease=0.5)",
+            "a = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0))) | move(1, 0, 0)\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2) | move(1, 0, 0)\nc = box(1, 1, 1) | subsurf(1, crease=0.5) | move(1, 0, 0)",
+            "\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2)\nc = box(1, 1, 1) | subsurf(1, crease=0.5)",
+            "x = 9\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(x, 0, 0)))",
+            "x = 0\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(x, 0, 0)))",
+        ],
+    ),
+    (
+        "a face selection that matches nothing after the part changes",
+        &[
+            "_p = box(2, 2, 2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+            "_p = box(2, 2, 0.2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+            "_p = box(2, 2, 2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+        ],
+    ),
+    (
+        "the word `not`, which is a name in the whole script when something is called that",
+        &[
+            "b = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "not = 9\nb = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "b = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "n = 0\nc = 3 if not (n) else 5",
+            "n = 0\nc = 3 if not (n) else 5\nnot = 4",
+            "def f(n) = 3 if not (n) else 5\nc = f(0)",
+            "def f(n) = 3 if not (n) else 5\nc = f(0)\ndef g(not) = not",
+        ],
+    ),
+    (
         "comments and spaces between statements, which change nothing",
         &["a = box(1, 1, 1)", "# a box\n\n  a = box(1, 1, 1)  # here\n", "a = box(1, 1, 1); b = 2", "a =  box(1, 1, 1)"],
     ),
@@ -530,6 +571,36 @@ fn the_results_stay_inside_the_memory_of_the_session() {
         most = most.max(session.bytes());
     }
     assert!(most > budget / 4 && most <= budget / 2, "{most} bytes");
+}
+
+/// The scene holds its meshes anyway, so keeping them takes no more memory. If they counted, a scene
+/// larger than the limit would calculate everything in every run.
+#[test]
+fn a_scene_that_is_larger_than_the_limit_still_changes_one_part_at_a_time() {
+    let script = |moved: usize| {
+        let place = |i: usize| i * 3 + usize::from(i == 4) * moved;
+        (0..12).map(|i| format!("p{i} = sphere(1, segs={}) | move({}, 0, 0)\n", 64 + i, place(i))).collect::<String>()
+    };
+    let mut session = Session::new(scene(false), 1_000_000);
+    session.run(&script(0)).expect("a good script");
+    for moved in 1..5 {
+        session.run(&script(moved)).expect("a good script");
+        assert_eq!(session.work().calculated, 1, "move {moved}");
+    }
+    // A mistake for a moment, while someone writes, does not make it forget the scene.
+    session.run(&format!("p0 = nothing\n{}", script(4))).expect_err("a name that is not there");
+    session.run(&script(5)).expect("a good script");
+    assert_eq!(session.work().calculated, 1, "after a mistake");
+}
+
+/// A Boolean reserves room for more faces than it leaves, and that room is memory too.
+#[test]
+fn the_room_that_a_mesh_reserves_counts() {
+    let mut mesh = PolyMesh::new();
+    let before = mesh.heap_bytes();
+    mesh.faces.reserve_exact(1000);
+    mesh.verts.reserve_exact(1000);
+    assert!(mesh.heap_bytes() - before >= 1000 * (size_of::<Face>() + 3 * size_of::<f64>()));
 }
 
 /// Takes a text and keeps only its hash, because a scene in words has megabytes.
