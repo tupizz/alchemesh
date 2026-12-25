@@ -5,12 +5,10 @@ import { Picture } from "./picture.ts";
 import { expect, type Playground, test } from "./playground.ts";
 
 const BLOCK = 'units("mm")\nblock = box(40, 40, 120, z0=0) | mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)\n';
-/** Something small in a closed room. */
-const ROOM = `units("mm")
-room = box(200, 200, 200, z0=0) | sub(box(190, 190, 190, z0=5)) | mat("plaster", color=(0.9, 0.9, 0.9))
-ball = sphere(12) | move(0, 0, 60) | mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)
-`;
+const RED = 'mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)';
+const BLUE = 'mat("blue", color=(0.05, 0.05, 0.8), roughness=0.9)';
 const isRed = ([red, green]: number[]) => red > green * 2 + 40;
+const isBlue = ([red, , blue]: number[]) => blue > red * 2 + 40;
 
 interface Seen {
   picture: Picture | null;
@@ -18,12 +16,22 @@ interface Seen {
   failed: boolean;
 }
 
+type Look = { view: string; part?: string };
+
 /** The model looks once for each input, and then says that it did. */
-async function look(playground: Playground, claude: FakeClaude, ...inputs: { view: string; part?: string }[]): Promise<Seen[]> {
-  claude.willAnswer({ blocks: inputs.map((input) => ({ tool: "look", input })) }, { blocks: [{ text: "I looked." }] });
+async function look(playground: Playground, claude: FakeClaude, ...inputs: Look[]): Promise<Seen[]> {
+  return ask(playground, claude, "I looked.", inputs, () => playground.giveKey());
+}
+
+async function lookAgain(playground: Playground, claude: FakeClaude, ...inputs: Look[]): Promise<Seen[]> {
+  return ask(playground, claude, "I looked again.", inputs);
+}
+
+async function ask(playground: Playground, claude: FakeClaude, answer: string, inputs: Look[], then?: () => Promise<void>): Promise<Seen[]> {
+  claude.willAnswer({ blocks: inputs.map((input) => ({ tool: "look", input })) }, { blocks: [{ text: answer }] });
   await playground.ask("What do you see?");
-  await playground.giveKey();
-  await expect(playground.conversation).toContainText("I looked.");
+  await then?.();
+  await expect(playground.conversation).toContainText(answer);
   const results = claude.received.at(-1)!.body.messages.at(-1)!.content;
   return Promise.all(
     results.map(async ({ content, is_error }) => {
@@ -74,22 +82,155 @@ test("the model sees a part that the person hid", async ({ playground, page, cla
 test("four views come in one picture", async ({ playground, claude }) => {
   await playground.work('units("mm")\na = box(40, 40, 40) | mat("red", color=(0.8, 0.05, 0.05))\nb = box(40, 40, 40) | move(60, 0, 0) | mat("blue", color=(0.05, 0.05, 0.8))\n', "a");
   const [{ picture }] = await look(playground, claude, { view: "quad" });
-  const isBlue = ([red, , blue]: number[]) => blue > red * 2 + 40;
   // From the front the red one is at the left. From the right only the blue one can be seen.
   expect(isRed(picture!.colour(0.13, 0.25))).toBe(true);
   expect(isBlue(picture!.colour(0.37, 0.25))).toBe(true);
   expect(isBlue(picture!.colour(0.75, 0.25))).toBe(true);
   expect(isRed(picture!.colour(0.13, 0.75))).toBe(true);
+  expect(isRed(picture!.colour(0.68, 0.75))).toBe(true);
+  expect(isBlue(picture!.colour(0.84, 0.75))).toBe(true);
 });
 
-test("a part is seen from near, and what hides it is cut away", async ({ playground, claude }) => {
-  await playground.work(ROOM, "ball");
-  const [whole, near, free] = await look(playground, claude, { view: "front" }, { view: "front", part: "ball" }, { view: "front", part: "room" });
+test("a part in a closed room is shown alone, and the answer says so", async ({ playground, claude }) => {
+  // The needle is thinner than a line of a small picture, and the wall is far from the bead.
+  await playground.work(
+    `units("mm")
+room = box(200, 200, 200, z0=0) | sub(box(190, 190, 190, z0=5)) | mat("plaster", color=(0.9, 0.9, 0.9))
+ball = sphere(12) | move(0, 0, 60) | ${RED}
+needle = cyl(0.5, 100) | move(50, 0, 100) | ${RED}
+bead = sphere(2) | move(-50, 0, 60) | ${RED}
+`,
+    "ball",
+  );
+  const [whole, ball, needle, bead, room] = await look(playground, claude, { view: "front" }, { view: "front", part: "ball" }, { view: "front", part: "needle" }, { view: "front", part: "bead" }, { view: "front", part: "room" });
   expect(redRows(whole.picture!)).toBe(0);
-  expect(redRows(near.picture!)).toBeGreaterThan(0.75);
-  expect(near.words).toContain("in front of ball");
-  expect(free.words).toBe("");
+  expect(redRows(ball.picture!)).toBeGreaterThan(0.75);
+  expect(isRed(needle.picture!.colour(0.5, 0.5, 3))).toBe(true);
+  expect(redRows(bead.picture!)).toBeGreaterThan(0.75);
+  for (const [name, { words }] of Object.entries({ ball, needle, bead })) expect(words).toContain(`hide ${name}`);
+  expect(room.words).toBe("");
   await expect(playground.conversation).toContainText("Looked at ball");
+});
+
+test("a part in a tight tube or behind a curtain is shown alone, and one behind glass is not", async ({ playground, claude }) => {
+  await playground.work(
+    `units("mm")
+sleeve = pipe(11, 10.2, 100) | mat("steel", color=(0.6, 0.6, 0.6))
+shaft = cyl(10, 100) | ${RED}
+curtain = sheet([[(300,-60,-50),(200,-60,-50)],[(300,-60,50),(200,-60,50)]], open=true) | mat("green", color=(0.2, 0.7, 0.2), double_sided=true)
+chest = box(40, 40, 40) | move(250, 0, 0) | ${RED}
+pane = box(100, 2, 100) | move(500, -60, 0) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)
+vase = box(40, 40, 40) | move(500, 0, 0) | ${RED}
+`,
+    "shaft",
+  );
+  const [shaft, chest, vase] = await look(playground, claude, { view: "iso", part: "shaft" }, { view: "front", part: "chest" }, { view: "front", part: "vase" });
+  for (const { picture } of [shaft, chest, vase]) expect(isRed(picture!.colour(0.5, 0.5))).toBe(true);
+  expect(shaft.words).toContain("hide shaft");
+  expect(chest.words).toContain("hide chest");
+  expect(vase.words).toBe("");
+});
+
+test("copies are in the picture, and every name of the engine finds them", async ({ playground, page, claude }) => {
+  await playground.work(
+    `units("mm")
+_leg = box(20, 20, 60) | ${RED}
+_arm = box(20, 20, 60) | ${BLUE}
+seat = box(20, 20, 20) | move(0, 200, 0)
+inst(_leg, at=[(0, 0, 0), (40, 0, 0), (80, 0, 0)], name="leg")
+inst(_arm, at=[(400, 0, 0), (440, 0, 0)], name="leg_1")
+`,
+    "seat",
+  );
+  const [whole, leg, one, arms, arm, none] = await look(playground, claude, { view: "front" }, { view: "iso", part: "leg" }, { view: "iso", part: "leg_2" }, { view: "iso", part: "leg_1" }, { view: "iso", part: "leg_1_1" }, { view: "iso", part: "leg_7" });
+  const seen = ({ picture }: Seen, is: typeof isRed) => Array.from({ length: 100 }, (_, i) => picture!.rows((i + 0.5) / 100, is).length).reduce((sum, rows) => sum + rows) / 100 / picture!.height;
+  expect(seen(whole, isRed)).toBeGreaterThan(0.003);
+  expect(seen(whole, isBlue)).toBeGreaterThan(0.003);
+  for (const red of [leg, one]) {
+    expect(seen(red, isRed)).toBeGreaterThan(0.1);
+    expect(red.words).toContain("all 3 copies of leg");
+  }
+  for (const blue of [arms, arm]) {
+    expect(seen(blue, isBlue)).toBeGreaterThan(0.1);
+    expect(blue.words).toContain("all 2 copies of leg_1");
+  }
+  expect(none).toMatchObject({ picture: null, failed: true });
+
+  await page.evaluate(() => document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!.loseContext());
+  const previews = await lookAgain(playground, claude, { view: "front", part: "leg" }, { view: "front", part: "leg_2" }, { view: "front", part: "leg_1" }, { view: "front", part: "leg_7" });
+  expect(previews.map(({ failed }) => failed)).toEqual([false, false, false, true]);
+  expect(isRed(previews[1].picture!.colour(0.5, 0.5))).toBe(true);
+  expect(isBlue(previews[2].picture!.colour(0.5, 0.5))).toBe(true);
+});
+
+test("a look right after a change by hand sees the change, or says that the scene is an earlier one", async ({ playground, claude }) => {
+  await playground.work(BLOCK, "block");
+  const [before] = await look(playground, claude, { view: "iso" });
+  expect(redRows(before.picture!)).toBeGreaterThan(0.5);
+  expect(before.words).toBe("");
+
+  const holes = Array.from({ length: 6 }, (_, i) => ` | sub(sphere(4) | move(20, 0, ${i * 18 + 15}))`).join("");
+  await playground.replaceScript(`units("mm")\nblock = box(40, 40, 120, z0=0)${holes} | ${BLUE}\n`);
+  const [after] = await lookAgain(playground, claude, { view: "iso" });
+  expect(after.picture!.rows(0.5, isBlue).length / after.picture!.height).toBeGreaterThan(0.5);
+  expect(after.words).toBe("");
+
+  await playground.replaceScript(`${BLOCK}leg = nothing(3)\n`);
+  claude.willAnswer({ blocks: [{ tool: "look", input: { view: "iso" } }] }, { blocks: [{ text: "It is broken." }] });
+  await playground.ask("And now?");
+  await expect(playground.conversation).toContainText("It is broken.");
+  expect(JSON.stringify(claude.received.at(-1)!.body.messages.at(-1))).toContain("This is an earlier scene");
+});
+
+test("many looks at glass leave nothing behind on the graphics card", async ({ playground, page, claude }) => {
+  await page.evaluate(() => {
+    const card = WebGL2RenderingContext.prototype;
+    Object.assign(window, { made: 0 });
+    for (const kind of ["Texture", "Renderbuffer", "Framebuffer"] as const) {
+      const [create, remove] = [card[`create${kind}`], card[`delete${kind}`]] as [() => object, (it: object | null) => void];
+      Object.assign(card, {
+        [`create${kind}`](this: WebGL2RenderingContext) {
+          (window as unknown as { made: number }).made++;
+          return create.call(this);
+        },
+        [`delete${kind}`](this: WebGL2RenderingContext, it: object | null) {
+          if (it) (window as unknown as { made: number }).made--;
+          remove.call(this, it);
+        },
+      });
+    }
+  });
+  await playground.work('units("mm")\nglass = cyl(20, 60) | mat("glass", color=(1, 1, 1), transmission=0.9)\n', "glass");
+  const made = () => page.evaluate(() => (window as unknown as { made: number }).made);
+  await look(playground, claude, { view: "iso" }, { view: "front" });
+  const before = await made();
+  expect(before).toBeGreaterThan(0);
+  await lookAgain(playground, claude, { view: "iso" }, { view: "front" }, { view: "iso" });
+  expect(await made()).toBe(before);
+});
+
+test("a graphics card that takes seconds for a picture is left alone for a while", async ({ playground, page, claude }) => {
+  await playground.work(BLOCK, "block");
+  // The clock of the page jumps, as if the card had needed that long.
+  await page.evaluate(() => {
+    let late = 0;
+    const [now, read] = [performance.now.bind(performance), WebGL2RenderingContext.prototype.readPixels];
+    performance.now = () => now() + late;
+    WebGL2RenderingContext.prototype.readPixels = function (...pixels: unknown[]) {
+      late += 5000;
+      return Reflect.apply(read, this, pixels);
+    };
+  });
+  // The first picture also prepares the card, so it does not count.
+  const [first, second, third] = await look(playground, claude, { view: "front" }, { view: "front" }, { view: "front" });
+  for (const { words } of [first, second]) expect(words).toBe("");
+  expect(third.words).toContain("preview");
+  expect(redRows(third.picture!)).toBeGreaterThan(0.3);
+  await page.evaluate(() => {
+    const now = performance.now;
+    performance.now = () => now() + 200_000;
+  });
+  expect((await lookAgain(playground, claude, { view: "front" }))[0].words).toBe("");
 });
 
 test("a picture full of small things still leaves room in a conversation", async ({ playground, claude }) => {

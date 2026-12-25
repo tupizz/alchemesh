@@ -567,7 +567,8 @@ export class Studio {
       look: async (view, part) => {
         // A change by hand may still be on its way.
         await this.#engine.turn();
-        return look(this.#viewer, this.#engine, view, part);
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#drawn === this.document.text };
+        return look(stage, view, part);
       },
       check: (part) => this.#engine.check(part),
     };
@@ -585,13 +586,15 @@ export class Studio {
 
   /** Runs text that is still arriving. It may not make sense yet, so its errors are not shown. */
   #lastLive = "";
+  /** The script that the scene in the view comes from. */
+  #drawn: string | null = null;
   #runLive(script: string): void {
     if (script === this.#lastLive) return;
     this.#lastLive = script;
     const start = performance.now();
     void this.#engine.run(script).then((result) => {
       if (!result?.ok || this.#disposed) return;
-      this.#show(result);
+      this.#show(result, script);
       performance.measure("alchemesh:line-to-scene", { start });
     });
   }
@@ -604,7 +607,7 @@ export class Studio {
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     if (result.ok) {
-      this.#show(result);
+      this.#show(result, script);
       this.#isAnother = false;
       this.document.markError(null);
       this.#set({ error: null, warnings: result.warnings });
@@ -621,7 +624,8 @@ export class Studio {
     return result;
   }
 
-  #show(scene: Extract<RunResult, { ok: true }>): void {
+  #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
+    this.#drawn = script;
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);

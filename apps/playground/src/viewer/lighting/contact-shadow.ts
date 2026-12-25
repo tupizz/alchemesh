@@ -16,7 +16,8 @@ import {
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
-const SIZE = 512;
+/** It is soft everywhere, so it needs few points. */
+const SIZE = 256;
 
 /**
  * The dark patch under a scene. It looks up from the floor, keeps the nearest surfaces, and blurs
@@ -40,8 +41,8 @@ export class ContactShadow extends Group {
         varying vec2 vUv;
         void main() {
           float sum = 0.0, total = 0.0;
-          for (int i = -8; i <= 8; i++) {
-            float w = exp(-float(i * i) / 32.0);
+          for (int i = -4; i <= 4; i++) {
+            float w = exp(-float(i * i) / 8.0);
             sum += texture2D(uMap, vUv + uStep * float(i)).a * w;
             total += w;
           }

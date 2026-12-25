@@ -1,116 +1,191 @@
-/** Pictures of a scene for a model, drawn by the renderer of the page and copied before anyone sees them. */
+/** Pictures of a scene for a model, drawn by the renderer of the page beside what the person sees. */
 import {
   Box3,
+  DoubleSide,
+  FrontSide,
   Group,
+  InstancedMesh,
+  type Material,
   type Mesh,
   MeshBasicMaterial,
   type OrthographicCamera,
   type PerspectiveCamera,
   Scene,
-  Vector2,
+  SRGBColorSpace,
   Vector3,
   type WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
 import type { View } from "../engine/types.ts";
-import { TurntableCamera } from "./camera.ts";
+import { TurntableCamera, type ViewName } from "./camera.ts";
+import type { Backdrops } from "./lighting/backdrops.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { studio } from "./lighting/studio.ts";
-import { reach, type Solid } from "./reach.ts";
+import type { Solid } from "./reach.ts";
 
 export interface Thing {
+  name: string;
   mesh: Mesh;
   solid: Solid;
-  /** The picture is about it. */
-  isSubject: boolean;
 }
 
 export interface Photo {
   canvas: OffscreenCanvas;
-  /** Something stood in front of the subject, and was cut away. */
-  isCut: boolean;
+  /** The other things hide the one that was asked for, so they are not in the picture. */
+  isAlone: boolean;
+}
+
+/** A square in the picture. The place is of its upper left corner. */
+interface Frame {
+  from: ViewName;
+  x: number;
+  y: number;
+  side: number;
 }
 
 const SIDE = 640;
 const QUAD = ["front", "right", "top", "iso"] as const;
-/** With less than this part of the subject in sight, the picture would be about something else. */
+/** With less than this part of a thing in sight, the picture would be about something else. */
 const ENOUGH = 0.4;
 
-export function photograph(renderer: WebGLRenderer, things: Thing[], view: View): Photo {
-  const views = view === "quad" ? QUAD : [view];
-  const columns = Math.sqrt(views.length);
-  const side = SIDE / columns;
-  const canvas = new OffscreenCanvas(SIDE, SIDE);
-  const paper = canvas.getContext("2d")!;
-  const [size, ratio] = [renderer.getSize(new Vector2()), renderer.getPixelRatio()];
-  const scene = new Scene();
-  const model = new Group().add(...things.map(({ mesh }) => mesh));
-  scene.add(model);
-  const lighting = new Lighting(renderer, scene, studio);
-  const subject = things.filter(({ isSubject }) => isSubject).map(({ solid }) => solid);
-  let isCut = false;
-  try {
-    lighting.fit(things.reduce((all, { solid }) => all.union(solid.box), new Box3()));
-    renderer.setPixelRatio(1);
-    renderer.setSize(side, side, false);
-    views.forEach((name, i) => {
-      const turntable = new TurntableCamera();
-      turntable.isOrthographic = name !== "iso";
-      turntable.look(name, false);
-      turntable.frame(subject, false);
-      turntable.update(0);
-      const camera = turntable.active;
-      if (inSight(renderer, model, things, camera) < ENOUGH) {
-        cut(camera, subject);
-        isCut = true;
-      }
-      lighting.draw(camera, turntable.distance);
-      const [x, y] = [(i % columns) * side, Math.floor(i / columns) * side];
-      paper.drawImage(renderer.domElement, x, y);
-      if (views.length > 1) label(paper, name, x, y);
-    });
-  } finally {
-    renderer.setPixelRatio(ratio);
-    renderer.setSize(size.x, size.y, false);
-    lighting.dispose();
+/**
+ * It keeps its scene, its shadows and its cameras, because a model often looks many times at the
+ * same things, and three.js keeps what glass needs for each camera that it meets.
+ */
+export class Photographer {
+  #renderer: WebGLRenderer;
+  #lighting: Lighting;
+  #scene = new Scene();
+  #model = new Group();
+  #things: Thing[] = [];
+  #box = new Box3();
+  /** The one thing that the light is set for, or `null` for all of them. */
+  #lit: string | null | undefined;
+  #turntable = new TurntableCamera();
+  #film = new WebGLRenderTarget(SIDE, SIDE, { samples: 4, colorSpace: SRGBColorSpace, internalFormat: "RGBA8" });
+
+  constructor(renderer: WebGLRenderer, backdrops: Backdrops) {
+    this.#renderer = renderer;
+    // Only for a target of this kind does three.js use the tones and the colours of the screen.
+    Object.assign(this.#film, { isXRRenderTarget: true, scissorTest: true });
+    this.#scene.add(this.#model);
+    this.#lighting = new Lighting(renderer, this.#scene, backdrops, studio);
   }
-  return { canvas, isCut };
+
+  /** The things that the next pictures show. */
+  place(things: Thing[]): void {
+    this.#model.clear();
+    for (const { mesh } of this.#things) if (mesh instanceof InstancedMesh) mesh.dispose();
+    this.#things = things;
+    this.#box = boxOf(things);
+    this.#lit = undefined;
+    for (const { mesh } of things) this.#model.add(mesh);
+  }
+
+  /** Of one thing in its place, or of all of them. */
+  take(view: View, name: string | null): Photo {
+    const views = view === "quad" ? QUAD : [view];
+    const columns = Math.sqrt(views.length);
+    const side = SIDE / columns;
+    const frames = views.map((from, i): Frame => ({ from, x: (i % columns) * side, y: Math.floor(i / columns) * side, side }));
+    const subject = this.#things.filter((thing) => name === null || thing.name === name).map(({ solid }) => solid);
+    const isAlone = name !== null && frames.some((frame) => this.#inSight(name, subject, frame) < ENOUGH);
+    this.#light(isAlone ? name : null);
+    for (const frame of frames) {
+      const camera = this.#aim(subject, frame);
+      this.#lighting.draw(camera, this.#turntable.distance);
+    }
+    const canvas = this.#develop();
+    if (frames.length > 1) for (const frame of frames) label(canvas.getContext("2d")!, frame);
+    return { canvas, isAlone };
+  }
+
+  dispose(): void {
+    this.place([]);
+    this.#film.dispose();
+    this.#lighting.dispose();
+  }
+
+  #light(only: string | null): void {
+    if (this.#lit === only) return;
+    this.#lit = only;
+    for (const { name, mesh } of this.#things) mesh.visible = only === null || name === only;
+    this.#lighting.fit(boxOf(this.#things.filter(({ mesh }) => mesh.visible)));
+  }
+
+  /** What is drawn next falls on this square of the film. */
+  #aim(subject: Solid[], { from, x, y, side }: Frame): PerspectiveCamera | OrthographicCamera {
+    this.#turntable.isOrthographic = from !== "iso";
+    this.#turntable.look(from, false);
+    this.#turntable.frame(subject, false);
+    this.#turntable.update(0);
+    const camera = this.#turntable.active;
+    seeAll(camera, this.#box, this.#turntable.distance);
+    this.#film.viewport.set(x, SIDE - side - y, side, side);
+    this.#film.scissor.copy(this.#film.viewport);
+    this.#renderer.setRenderTarget(this.#film);
+    return camera;
+  }
+
+  /** How much of a thing nothing else hides, from 0 to 1. What the picture is too small to show counts as hidden. */
+  #inSight(name: string, subject: Solid[], frame: Frame): number {
+    const camera = this.#aim(subject, frame);
+    const { x, y, side } = frame;
+    const paint = (color: number, side: typeof FrontSide | typeof DoubleSide) => new MeshBasicMaterial({ color, side, toneMapped: false });
+    const paints = [paint(0xffffff, FrontSide), paint(0xffffff, DoubleSide), paint(0, FrontSide), paint(0, DoubleSide)];
+    const before = this.#things.map(({ mesh }) => ({ mesh, material: mesh.material, visible: mesh.visible }));
+    for (const { name: other, mesh } of this.#things) {
+      const materials = mesh.material as Material[];
+      mesh.visible = other === name || !materials.every(isClear);
+      mesh.material = materials.map((material) => paints[Number(material.side === DoubleSide) + (other === name ? 0 : 2)]);
+    }
+    const count = () => {
+      const pixels = new Uint8Array(side * side * 4);
+      this.#renderer.render(this.#model, camera);
+      this.#renderer.readRenderTargetPixels(this.#film, x, SIDE - side - y, side, side, pixels);
+      let sum = 0;
+      for (let i = 0; i < pixels.length; i += 4) sum += pixels[i];
+      return sum;
+    };
+    const seen = count();
+    for (const { name: other, mesh } of this.#things) mesh.visible = other === name;
+    const whole = count();
+    for (const { mesh, ...rest } of before) Object.assign(mesh, rest);
+    for (const paint of paints) paint.dispose();
+    return whole ? seen / whole : 0;
+  }
+
+  #develop(): OffscreenCanvas {
+    const row = SIDE * 4;
+    const film = new Uint8Array(row * SIDE);
+    this.#renderer.readRenderTargetPixels(this.#film, 0, 0, SIDE, SIDE, film);
+    this.#renderer.setRenderTarget(null);
+    const image = new ImageData(SIDE, SIDE);
+    // The first row of the film is the lowest one.
+    for (let y = 0; y < SIDE; y++) image.data.set(film.subarray(y * row, (y + 1) * row), (SIDE - 1 - y) * row);
+    const canvas = new OffscreenCanvas(SIDE, SIDE);
+    canvas.getContext("2d")!.putImageData(image, 0, 0);
+    return canvas;
+  }
 }
 
-/** How much of the subject nothing else hides, from 0 to 1. */
-function inSight(renderer: WebGLRenderer, model: Group, things: Thing[], camera: PerspectiveCamera | OrthographicCamera): number {
-  if (things.every(({ isSubject }) => isSubject)) return 1;
-  const side = 96;
-  const target = new WebGLRenderTarget(side, side);
-  const [white, black] = [0xffffff, 0].map((color) => new MeshBasicMaterial({ color, toneMapped: false }));
-  const own = things.map(({ mesh }) => mesh.material);
-  for (const { mesh, isSubject } of things) mesh.material = isSubject ? white : black;
-  const count = () => {
-    const pixels = new Uint8Array(side * side * 4);
-    renderer.setRenderTarget(target);
-    renderer.render(model, camera);
-    renderer.readRenderTargetPixels(target, 0, 0, side, side, pixels);
-    return pixels.reduce((sum, value, i) => sum + Number(i % 4 === 0 && value > 127), 0);
-  };
-  const seen = count();
-  for (const { mesh, isSubject } of things) mesh.visible = isSubject;
-  const whole = count();
-  renderer.setRenderTarget(null);
-  things.forEach(({ mesh }, i) => Object.assign(mesh, { material: own[i], visible: true }));
-  for (const made of [target, white, black]) made.dispose();
-  return whole ? seen / whole : 1;
-}
+const boxOf = (things: Thing[]) => things.reduce((all, { solid }) => all.union(solid.box), new Box3());
 
-/** Draws only what is as far as the subject, or further. */
-function cut(camera: PerspectiveCamera | OrthographicCamera, subject: Solid[]): void {
-  const back = camera.getWorldDirection(new Vector3()).negate();
-  const front = camera.position.dot(back) - reach(subject, back);
-  camera.near = front - Math.abs(front) * 1e-4;
+/** People see through it. */
+const isClear = (material: Material & { transmission?: number }) => material.transparent || Boolean(material.transmission);
+
+/** A camera that is set for a small thing would leave out the wall in front of it, and the one behind. */
+function seeAll(camera: PerspectiveCamera | OrthographicCamera, box: Box3, distance: number): void {
+  const ahead = camera.getWorldDirection(new Vector3());
+  const center = box.getCenter(new Vector3()).sub(camera.position).dot(ahead);
+  const half = box.getSize(new Vector3()).length() / 2;
+  camera.near = Math.max("isOrthographicCamera" in camera ? -Infinity : distance * 0.01, Math.min(camera.near, center - half));
+  camera.far = Math.max(camera.far, center + half);
   camera.updateProjectionMatrix();
 }
 
-function label(paper: OffscreenCanvasRenderingContext2D, name: string, x: number, y: number): void {
+function label(paper: OffscreenCanvasRenderingContext2D, { from, x, y }: Frame): void {
   paper.font = "600 13px sans-serif";
   paper.fillStyle = "#1d1d1d";
-  paper.fillText(name, x + 10, y + 20);
+  paper.fillText(from, x + 10, y + 20);
 }

@@ -26,13 +26,14 @@ import type { Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
+import { Backdrops } from "./lighting/backdrops.ts";
 import { ENVIRONMENTS } from "./lighting/environments.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
-import { type Photo, photograph, type Thing } from "./photo.ts";
+import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
 
 export type { Motion, Other, Pose, Shading, Tool, ViewName };
@@ -56,6 +57,9 @@ const ARRIVAL_MS = 280;
 const SELECTION = "#ffaf29";
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
+/** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
+const SLOW_MS = 4000;
+const REST = 20;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -82,7 +86,12 @@ export class Viewer {
   #renderer: WebGLRenderer;
   #scene = new ThreeScene();
   #camera = new TurntableCamera();
+  #backdrops: Backdrops;
   #lighting: Lighting;
+  #photographer: Photographer | null = null;
+  /** The photographer has the scene of now. */
+  #isPosed = false;
+  #restsUntil = 0;
   #outline = new Outline();
   #others: Others;
   #pointing = 0;
@@ -119,7 +128,8 @@ export class Viewer {
     container.append(renderer.domElement);
     this.#others = new Others(container);
 
-    this.#lighting = new Lighting(renderer, this.#scene, ENVIRONMENTS[this.#shading]);
+    this.#backdrops = new Backdrops(renderer);
+    this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
     this.#overlay.add(this.#gizmo);
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
@@ -143,6 +153,7 @@ export class Viewer {
   /** Shows these parts. `geometries` are the ones that earlier calls did not bring. */
   show(parts: Part[], geometries: Geometry[], unit: string): void {
     this.#unit = unit;
+    this.#isPosed = false;
     for (const source of geometries) {
       this.#drop(source.id);
       this.#shapes.set(source.id, { source, mesh: toBuffer(source), edges: null });
@@ -280,24 +291,21 @@ export class Viewer {
 
   /**
    * A picture of what the script makes, for someone who is not at the screen. It has nothing of the
-   * person in it, not even what they hid, and they see nothing of it. An empty name stands for the
-   * whole scene. `null` when the graphics card does not answer.
+   * person in it, not even what they hid, and they see nothing of it. No name stands for the whole
+   * scene. `null` when the graphics card does not answer, or is too slow for it.
    */
-  photograph(view: View, name: string): Photo | null {
-    const known = [name, name.replace(/_\d+$/, "") + " copies"].find((known) => this.#shown.has(known));
-    if (name && !known) throw new Error(`There is no part named ${name} in the scene.`);
+  photograph(view: View, name: string | null): Photo | null {
     if (!this.#shown.size || this.#renderer.getContext().isContextLost()) return null;
-    const things = [...this.#shown.values()].map((shown): Thing => {
-      const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
-      const mesh = surface(this.#shapes.get(shown.part.geometry)!, places, this.#materials, "material");
-      return { mesh, solid: this.#solid(shown), isSubject: !name || shown.part.name === known };
-    });
-    try {
-      return photograph(this.#renderer, things, view);
-    } finally {
-      for (const { mesh } of things) if (mesh instanceof InstancedMesh) mesh.dispose();
-      this.#render(performance.now());
-    }
+    const start = performance.now();
+    if (start < this.#restsUntil) return null;
+    const isFirst = this.#photographer === null;
+    this.#photographer ??= new Photographer(this.#renderer, this.#backdrops);
+    if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
+    this.#isPosed = true;
+    const photo = this.#photographer.take(view, name);
+    const took = performance.now() - start;
+    if (took > SLOW_MS && !isFirst) this.#restsUntil = start + took * REST;
+    return photo;
   }
 
   dispose(): void {
@@ -310,6 +318,8 @@ export class Viewer {
     this.#outline.dispose();
     this.#gizmo.dispose();
     this.#lighting.dispose();
+    this.#photographer?.dispose();
+    this.#backdrops.dispose();
     this.#wire.dispose();
     this.#renderer.dispose();
     this.#renderer.domElement.remove();
@@ -485,6 +495,12 @@ export class Viewer {
 
   #solid({ part, box }: Shown): Solid {
     return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box };
+  }
+
+  #thing(shown: Shown): Thing {
+    const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
+    const mesh = surface(this.#shapes.get(shown.part.geometry)!, places, this.#materials, "material");
+    return { name: shown.part.name, mesh, solid: this.#solid(shown) };
   }
 
   #bounds(): Box3 {
