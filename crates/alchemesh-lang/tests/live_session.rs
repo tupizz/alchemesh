@@ -590,6 +590,18 @@ fn a_scene_that_is_larger_than_the_limit_still_changes_one_part_at_a_time() {
     assert_eq!(session.work().calculated, 1, "after a mistake");
 }
 
+/// Without it, a change of the last step of a part calculates the expensive ones before it again.
+#[test]
+fn the_expensive_operations_are_kept_also_after_a_reset() {
+    let new = Session::new(scene(false), DEFAULT_MEMORY);
+    let mut reset = Session::new(scene(false), DEFAULT_MEMORY);
+    reset.restart(|scene| *scene = scene.fresh_with_same_cache());
+    for (what, mut session) in [("new", new), ("reset", reset)] {
+        session.run(PLATE).expect("a good script");
+        assert!(session.scene().has_op_cache(), "{what}");
+    }
+}
+
 /// A Boolean reserves room for more faces than it leaves, and that room is memory too.
 #[test]
 fn the_room_that_a_mesh_reserves_counts() {

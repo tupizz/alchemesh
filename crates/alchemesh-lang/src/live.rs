@@ -44,7 +44,9 @@ impl Session {
         start.assets = assets;
         start.count_file_reads();
         // Half for the statements, and half for the expensive operations inside the ones that change.
-        start.enable_op_cache(bytes / 2);
+        if !start.has_op_cache() {
+            start.enable_op_cache(bytes / 2);
+        }
         Self { scene, start, memory: Memory::new(bytes / 2) }
     }
 
@@ -87,9 +89,7 @@ impl Session {
     /// results of earlier runs are gone.
     pub fn restart<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
         let result = change(&mut self.scene);
-        self.start = self.scene.clone();
-        self.start.count_file_reads();
-        self.memory = Memory::new(self.memory.budget);
+        *self = Self::new(std::mem::take(&mut self.scene), 2 * self.memory.budget);
         result
     }
 
