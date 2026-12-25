@@ -1,6 +1,7 @@
 /** Keeps the editor and the shared script the same. */
 import type { ChangeSet, ChangeSpec } from "@codemirror/state";
 import { createAbsolutePositionFromRelativePosition, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, type Doc, type YTextEvent } from "yjs";
+import { type Difference, difference } from "../../language/replace.ts";
 import type { Presence } from "../person.ts";
 import { scriptOf } from "../script.ts";
 
@@ -90,23 +91,4 @@ export class Binding {
   end(): void {
     this.#stop();
   }
-}
-
-interface Difference {
-  from: number;
-  to: number;
-  insert: string;
-}
-
-/** The one piece to replace in `before` to get `after`. */
-function difference(before: string, after: string): Difference {
-  const shorter = Math.min(before.length, after.length);
-  let start = 0;
-  while (start < shorter && before[start] === after[start]) start++;
-  // Half of a character is none.
-  if (/[\uD800-\uDBFF]/.test(before[start - 1] ?? "")) start--;
-  let end = 0;
-  while (end < shorter - start && before.at(-1 - end) === after.at(-1 - end)) end++;
-  if (end && /[\uDC00-\uDFFF]/.test(before.at(-end)!)) end--;
-  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
 }
