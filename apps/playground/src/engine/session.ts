@@ -1,6 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
-import type { Format, Measures, Part, RunResult, Vec3, View } from "./types.ts";
+import { kindOf } from "../files/files.ts";
+import type { Box, Format, Measures, Part, RunResult, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -16,10 +17,37 @@ export class Session {
     this.#engine = engine;
   }
 
+  /** Lets scripts use a file. */
+  give(name: string, bytes: Uint8Array): void {
+    this.#live.insertAsset(name, bytes);
+  }
+
+  /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
+  measure(name: string, bytes: Uint8Array, unit = "m"): Box {
+    const alone = this.#engine.createSession();
+    try {
+      alone.insertAsset(name, bytes);
+      const shape = name.toLowerCase().endsWith(".ttf") ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
+      const { nodes } = alone.run(`units("${unit}")\nshape = ${shape}`, { strict: false });
+      const { positions } = alone.mesh(nodes[0].mesh);
+      const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+      positions.forEach((value, i) => {
+        box.min[i % 3] = Math.min(box.min[i % 3], value);
+        box.max[i % 3] = Math.max(box.max[i % 3], value);
+      });
+      return box;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError || !(error instanceof Error)) throw error;
+      // Where it happened and how to write the call help nobody who only dropped a file.
+      throw new Error(error.message.replace(/^line \d+: (?:\w+\(\): )?(?:font: )?/, "").replace(/ \(usage: [\s\S]*$/, ""));
+    } finally {
+      alone.free();
+    }
+  }
+
   run(script: string): RunResult {
     const start = performance.now();
-    // One scene for all runs: the engine calculates only what changed since the last one.
-    const scene = (this.#scene ??= this.#engine.createSession());
+    const scene = this.#live;
     try {
       const { unit, nodes, parts: measured, warnings, text } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
@@ -45,7 +73,8 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
-      return { ok: false, line: line ? Number(line) : null, message: rest ?? message };
+      const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
+      return { ok: false, line: line ? Number(line) : null, message: missing && kindOf(missing) ? `This page does not have ${missing}. Drop it here.` : (rest ?? message) };
     }
   }
 
@@ -65,6 +94,11 @@ export class Session {
 
   export(format: Format): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#current().exportSceneBytes(format));
+  }
+
+  /** One scene for all runs: the engine calculates only what changed since the last one. */
+  get #live(): AlchemeshSession {
+    return (this.#scene ??= this.#engine.createSession());
   }
 
   #current(): AlchemeshSession {

@@ -6,6 +6,9 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
+import { ACCEPTED, kindOf, missingFrom, nameFor } from "../files/files.ts";
+import { type Dropped, write as lineFor } from "../files/lines.ts";
+import { tidy } from "../files/table.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
@@ -16,7 +19,7 @@ import { type Key, toHash } from "../room/key.ts";
 import { Closed } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { copy } from "./clipboard.ts";
-import { type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
@@ -37,6 +40,8 @@ const JOIN_MS = 10_000;
 const SETTLE_MS = 400;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
+/** What the engine reads. */
+const LARGEST_FILE = 32 * 2 ** 20;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
 export class Studio {
@@ -74,6 +79,10 @@ export class Studio {
   #settling = 0;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
+  /** What the script can load. */
+  #files = new Map<string, Uint8Array>();
+  /** Resolves when the files that somebody dropped before are in the scene. */
+  #taking = Promise.resolve();
   #typing = 0;
   #lateError = 0;
   /** The page knows what the operations do. */
@@ -251,6 +260,7 @@ export class Studio {
       if (this.#state.room) {
         this.#unused = null;
         history.replaceState(null, "", toHash(key));
+        this.#noteFiles("Your friends do not get");
         return this.#state.room.links.edit!;
       }
       this.#together?.leave();
@@ -390,12 +400,86 @@ export class Studio {
 
   // Files
 
+  /** Why a file that somebody drops now goes nowhere. */
+  get takesNoFiles(): string | null {
+    return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
+  }
+
+  /** Asks the person for files, as if they had dropped them. */
+  pickFiles(): void {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
+    input.onchange = () => void this.take([...input.files!]);
+    input.click();
+  }
+
+  /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
+  take(files: readonly File[]): Promise<void> {
+    return (this.#taking = this.#taking.then(() => this.#takeAll(files)));
+  }
+
+  async #takeAll(files: readonly File[]): Promise<void> {
+    const taken: string[] = [];
+    for (const file of files) {
+      try {
+        const name = await this.#take(file);
+        if (name) taken.push(name);
+      } catch (error) {
+        this.#log({ kind: "problem", text: `${file.name}: ${(error as Error).message}`, fix: null });
+      }
+    }
+    if (this.#together) this.#noteFiles("The others in this scene do not have", taken);
+  }
+
+  /** Resolves with the name of a file that is new in the script. Fails with why the file cannot be used. */
+  async #take(file: File): Promise<string | null> {
+    const kind = kindOf(file.name);
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), a font (TTF) or a table (CSV).");
+    if (file.size > LARGEST_FILE) throw new Error(`this file has more than ${LARGEST_FILE / 2 ** 20} MB.`);
+    let bytes = new Uint8Array(await file.arrayBuffer());
+    const table = kind === "table" ? tidy(new TextDecoder().decode(bytes)) : null;
+    if (kind === "table" && !table) throw new Error("no column of this table has only numbers.");
+    if (table) bytes = new TextEncoder().encode(table.text);
+    // The script came from somewhere else, and this is the file that it waits for.
+    if (missingFrom(this.document.settled, this.#files).includes(file.name)) {
+      this.#give(file.name, bytes);
+      await this.#run(this.document.text);
+      return null;
+    }
+    const name = nameFor(file.name, bytes, this.#files);
+    const box = table ? null : await this.#engine.measure(name, bytes, this.#state.unit);
+    // The model or someone else can have started in the meantime.
+    const why = closed(this.#state);
+    if (why) throw new Error(`${why}.`);
+    this.#give(name, bytes);
+    const scene = this.#viewer?.bounds ?? null;
+    const { script, part } = lineFor(this.document.settled, (table ? { kind, name, table } : { kind, name, box }) as Dropped, scene);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.document.write(script, ++this.#turn);
+    this.#noteHistory();
+    const result = await this.#run(script);
+    if (result?.ok) this.select(part, true);
+    return name;
+  }
+
+  #give(name: string, bytes: Uint8Array): void {
+    this.#files.set(name, bytes);
+    this.#engine.give(name, bytes);
+  }
+
+  /** A link and a shared scene only have the script. */
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+    const used = missingFrom(this.document.settled, new Map());
+    const names = [...files].filter((name) => used.includes(name));
+    if (names.length) this.#log({ kind: "problem", text: `${who} ${names.join(", ")}. They can drop the same file on their page.`, fix: null });
+  }
+
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
     const link = toLink(this.document.text, location.href).then((address) => {
       history.replaceState(null, "", address);
       return address;
     });
+    this.#noteFiles("Who opens the link does not get");
     return copy(link);
   }
 

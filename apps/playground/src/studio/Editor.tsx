@@ -8,6 +8,7 @@ import { keepAwake } from "./awake.ts";
 import { fromHash as toRoom } from "../room/key.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
+import { Dropping } from "./Dropping.tsx";
 import { press } from "./commands.ts";
 import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
@@ -79,6 +80,7 @@ export function Editor({ operations }: { operations: Row[] }) {
       <Parts studio={studio} state={state} materials={useMaterials(studio, state)} />
       {studio && <Palette studio={studio} state={state} asked={() => setTab("Chat")} />}
       {studio && <Tips studio={studio} state={state} />}
+      {studio && <Dropping studio={studio} />}
       <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the script" />
       <Divider root={root} name="--right" axis="x" min={200} max={420} flip label="Resize the parts" />
       <Divider root={root} name="--chat" axis="y" min={160} max={640} flip label="Resize the conversation" />

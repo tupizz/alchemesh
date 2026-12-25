@@ -465,6 +465,20 @@ h2 {
   color: #c4c4c4;
 }
 
+.dropping {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(29 29 29 / 0.72);
+  box-shadow: inset 0 0 0 3px var(--select-hover);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+  animation: appear 0.15s;
+}
+
 .waits {
   position: absolute;
   left: 50%;

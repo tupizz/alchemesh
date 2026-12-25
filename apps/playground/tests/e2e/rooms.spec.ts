@@ -3,6 +3,7 @@ import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
+import { drop, LOGO } from "./dropping.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -393,6 +394,31 @@ test("a click on a person looks through their eyes, until the camera moves by ha
   await expect(bo.faces).toHaveAttribute("aria-pressed", "false");
   await ana.leave();
   await bo.leave();
+});
+
+test("a friend is asked for the file of the scene, also one who can only look, and can add no other", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  const link = await ana.copy("view");
+  await ana.page.keyboard.press("Escape");
+  await drop(ana.page, { name: "logo.svg", body: LOGO });
+  await expect(ana.partNames).toHaveText(["leg", "logo", "top"]);
+  await expect(ana.conversation.getByRole("alert")).toContainText("The others in this scene do not have logo.svg.");
+  const before = await ana.text;
+
+  const cy = await Guest.arrive(browser, link);
+  for (const guest of [bo, cy]) {
+    await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it here.");
+    await drop(guest.page, { name: "logo.svg", body: LOGO });
+    await expect(guest.partNames).toHaveText(["leg", "logo", "top"]);
+    await expect(guest.scriptError).toBeHidden();
+    await expect(guest.conversation.getByRole("alert")).toHaveCount(0);
+  }
+  await drop(cy.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
+  await expect(cy.partNames).toHaveText(["leg", "logo", "top"]);
+  expect(await ana.text).toBe(before);
+  await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 
 test("the link to look shows every change and lets nobody write", async ({ browser, claude }) => {

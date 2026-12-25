@@ -36,6 +36,8 @@ export default function Privacy() {
         </ul>
         <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
+        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name, and a model gets pictures of the scene with its shape. It is gone when you close or reload the page.</p>
+
         <h2>Your key</h2>
         <p>
           A key lives in the memory of the page, and is gone when you close or reload it. If you tick “Keep in this browser”, an Anthropic key stays in this browser until you disconnect. Keys never go to the server of this site.

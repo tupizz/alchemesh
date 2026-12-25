@@ -37,6 +37,12 @@ export interface Geometry {
   materials: Material[];
 }
 
+/** What something fills, in the unit of the script. */
+export interface Box {
+  min: Vec3;
+  max: Vec3;
+}
+
 export interface Measures {
   size: Vec3;
   volume: number;
@@ -94,13 +100,21 @@ export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
+  | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "export"; format: Format };
 
 export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  measure: Box;
   export: Uint8Array<ArrayBuffer>;
+}
+
+/** Lets the scripts that come after it use a file. It has no answer. */
+export interface Gift {
+  name: string;
+  bytes: Uint8Array;
 }
 
 /** The first one says whether the engine is there, and what its language is. */

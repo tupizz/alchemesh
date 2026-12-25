@@ -151,6 +151,14 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
+| A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
+| The table comes from a spreadsheet of another country, with `;` and decimal commas | Its numbers are read as the person meant them | `unit/files`, `e2e/drop` |
+| Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
+| The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
+| Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
+| A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 

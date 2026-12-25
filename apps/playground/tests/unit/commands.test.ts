@@ -1,7 +1,7 @@
 /** One table feeds the keys, the buttons, the tips and the search. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
+import { closed, COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
 import { INITIAL, type State } from "../../src/studio/state.ts";
 
 const LAMP = { name: "lamp" } as State["parts"][number];
@@ -66,6 +66,8 @@ const SEARCHES: [string, CommandId][] = [
   ["colors", "material"],
   ["sign in", "connect"],
   ["orthographic", "perspective"],
+  ["import", "add-file"],
+  ["my logo", "add-file"],
 ];
 for (const [query, id] of SEARCHES) test(`"${query}" finds ${id} first`, () => assert.equal(find(query, { ...editing, canInvite: true })[0]?.id, id));
 
@@ -81,6 +83,13 @@ test("without words it offers what can be done now, and with words it says why s
   assert.match(find("scale", { ...editing, busy: true })[0].blocked!, /model is building/);
   const viewer = { ...editing, fields: null, room: { canEdit: false } as State["room"] };
   assert.match(find("scale", viewer)[0].blocked!, /only look/);
+});
+
+test("who can only look puts nothing in the scene, but can give a file that it waits for", () => {
+  const viewer: State = { ...editing, room: { canEdit: false } as State["room"] };
+  assert.match(closed(viewer)!, /only look/);
+  assert.equal(closed(viewer, false), null);
+  assert.match(closed({ ...viewer, opening: "soon" }, false)!, /opening/);
 });
 
 test("every name is different, and every action can be found by its own name", () => {

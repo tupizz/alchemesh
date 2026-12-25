@@ -22,7 +22,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Geometry, Part, View } from "../engine/types.ts";
+import type { Box, Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
@@ -501,6 +501,12 @@ export class Viewer {
     const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
     const mesh = surface(this.#shapes.get(shown.part.geometry)!, places, this.#materials, "material");
     return { name: shown.part.name, mesh, solid: this.#solid(shown) };
+  }
+
+  /** What the whole scene fills, also what is hidden. `null` when that is nothing. */
+  get bounds(): Box | null {
+    const box = this.#bounds();
+    return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
 
   #bounds(): Box3 {

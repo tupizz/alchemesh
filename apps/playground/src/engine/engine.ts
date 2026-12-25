@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
+import type { Box, Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -74,6 +74,8 @@ export class Engine {
   #work: Work | null = null;
   #said: Work | null = null;
   #id = 0;
+  /** What scripts can load. Each new worker gets them all. */
+  #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
   readonly #arrives: () => void;
 
@@ -135,6 +137,17 @@ export class Engine {
 
   check(part = ""): Promise<string> {
     return this.#ask({ kind: "check", part }, true);
+  }
+
+  /** Lets the scripts that come after this use a file. */
+  give(name: string, bytes: Uint8Array): void {
+    this.#files.set(name, bytes);
+    this.#worker?.postMessage({ gift: { name, bytes } });
+  }
+
+  /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
+  measure(name: string, bytes: Uint8Array, unit: string): Promise<Box> {
+    return this.#ask({ kind: "measure", name, bytes, unit }, true);
   }
 
   export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
@@ -233,6 +246,7 @@ export class Engine {
       if (this.#isRestoring) this.#good = null;
       this.#replace(noScene("The engine stopped on this script. Try a simpler shape."));
     };
+    for (const [name, bytes] of this.#files) worker.postMessage({ gift: { name, bytes } });
     return worker;
   }
 

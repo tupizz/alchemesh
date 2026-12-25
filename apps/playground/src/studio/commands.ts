@@ -39,6 +39,13 @@ function untouchable({ room, busy, selected, fields }: State): string | null {
   return fields ? null : "No line of the script makes only this part";
 }
 
+/** Why nobody can put something in the scene by hand, or give it a file that it waits for when nothing `changes`. */
+export function closed(state: State, changes = true): string | null {
+  if (changes && state.room && !state.room.canEdit) return "You can only look at this scene";
+  if (state.opening) return "The shared scene is opening";
+  return building(state) ?? (state.ready ? null : "The scene is still loading");
+}
+
 const tool = (id: Tool, name: string, keys: string, words: string): Command => ({
   name,
   words,
@@ -82,6 +89,7 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
+  "add-file": { name: "Add a file", words: "import open upload insert new model logo svg font table csv spreadsheet", blocked: (state) => closed(state), run: (studio) => studio.pickFiles() },
   hide: {
     name: "Hide or show the part",
     words: "invisible visible eye",

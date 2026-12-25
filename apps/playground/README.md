@@ -19,6 +19,7 @@ npm run dev -w apps/playground      # http://localhost:3000
 | --- | --- |
 | `src/engine` | Runs a script in the worker and returns its parts |
 | `src/language` | Reads and changes the text of a script |
+| `src/files` | Turns a file that somebody drops into lines of the script |
 | `src/viewer` | Draws the parts and lets a person pick, move, turn and scale them |
 | `src/agent` | The conversation with a model, its tools, and who can answer |
 | `src/demo` | The first scene and the demo that needs no key |
@@ -38,6 +39,13 @@ A tip follows anything with `data-command`, or with `data-tip` and a label of it
 
 What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
 An operation without a sentence there has none in its tip.
+
+## Files
+
+A model, a drawing, a font or a table that somebody drops on the page becomes a line of the script, beside the scene.
+The engine reads the file in the page, and no server gets it.
+The page has it until it is closed or loaded again.
+A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
 
 ## The free trial
 
