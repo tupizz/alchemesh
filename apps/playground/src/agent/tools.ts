@@ -7,12 +7,12 @@ const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
 export const TOOLS = {
   write_script: {
     description:
-      "Replace the whole script. Use it for a new model, or when most of the script changes. The person watches the text arrive, and each part appears when its line ends. Returns the size, volume and state of every part, or the error with its line.",
+      "Replace the whole script. Use it for a new model, or when most of the script changes. Returns the size, volume and state of every part, or the error with its line.",
     input: z.object({ script: z.string().describe("The complete Alchemesh-Pipe script.") }),
   },
   edit_script: {
     description:
-      "Replace one piece of the script and keep the rest, comments included. Prefer it for changes. Returns the same report as write_script.",
+      "Replace one piece of the script and keep the rest, comments included. Returns the same report as write_script. If the engine refuses the result, your text is in the script all the same: correct that text, do not send it again.",
     input: z.object({
       old_text: z.string().describe("Text to replace, copied exactly. It must appear once in the script."),
       new_text: z.string().describe("The text that takes its place."),

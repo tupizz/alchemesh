@@ -4,7 +4,7 @@ import { expect, test } from "./playground.ts";
 const say = (text: string) => ({ blocks: [{ text }] });
 let people = 0;
 
-// A server with the trial on, where a person has three requests a day. Each test is another person.
+// A server with the trial on, where a person has one message a day. Each test is another person.
 test.use({
   baseURL: `http://localhost:${TRIAL_PORT}`,
   timezoneId: "America/Sao_Paulo",
@@ -26,7 +26,7 @@ test("when the free messages end, the message waits for a connection and then go
   await expect(playground.conversation).toContainText("A stool from");
   await expect(playground.send).toBeVisible();
 
-  // The third request of the day writes the script, and there is no fourth to hear about it.
+  // The stool took two requests, and was one message.
   await playground.ask("Another stool");
   await expect(playground.conversation.getByRole("alert")).toContainText(/You used your free messages for today\. They come back (tomorrow )?at 0?9:00\sPM\./);
   await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
