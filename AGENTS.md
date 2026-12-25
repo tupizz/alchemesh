@@ -140,6 +140,7 @@ If you were asked to change its code, read these first:
 1. [`CONTRIBUTING.md`](CONTRIBUTING.md): how a pull request is made, and the budgets.
 2. [Engineering principles](docs/explanation/engineering-principles.md): where a change belongs.
 3. [How to write tests](docs/how-to/write-tests.md): the failing test comes first, and its output goes in the pull request.
+4. [How to review a change](docs/how-to/review-a-change.md): answer the questions that match your diff before you open the pull request.
 
 Paste real output as evidence.
 Say what you did not run or could not check.
