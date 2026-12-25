@@ -1,0 +1,135 @@
+//! What colour a point of a surface has, from its material and the studio around it.
+//!
+//! All light is linear. A surface that gets a light of 1 straight on shows its own colour.
+
+use crate::image::Image;
+
+type Rgb = [f32; 3];
+
+/// The material of a surface.
+#[derive(Clone, Copy, Debug)]
+pub struct Surface<'a> {
+    pub base: Rgb,
+    pub metallic: f32,
+    pub roughness: f32,
+    /// How much a surface that is not metal reflects when it is seen straight on.
+    pub reflectance: f32,
+    pub emissive: Rgb,
+    /// How much of what is behind the surface it hides.
+    pub opacity: f32,
+    /// How much of `opacity` is glass, whose reflections stay whole.
+    pub glass: f32,
+    /// Images that multiply `base` and `emissive`.
+    pub image: Option<&'a Image>,
+    pub emissive_image: Option<&'a Image>,
+}
+
+/// From where a point is seen.
+#[derive(Clone, Copy, Debug)]
+pub enum Eye {
+    /// Every ray has this direction to the eye.
+    Far([f32; 3]),
+    At([f32; 3]),
+}
+
+/// A photo studio: a dark floor, a bright ceiling, and two lights that follow the camera.
+#[derive(Clone, Debug)]
+pub struct Studio {
+    pub eye: Eye,
+    pub up: [f32; 3],
+    pub key: [f32; 3],
+    pub fill: [f32; 3],
+}
+
+/// The light that leaves a point: what the material gives, and what its gloss reflects.
+pub(crate) struct Light {
+    pub body: Rgb,
+    pub shine: Rgb,
+}
+
+impl Studio {
+    /// True when every point of a flat, plain face has one colour.
+    pub(crate) fn is_even(&self) -> bool {
+        matches!(self.eye, Eye::Far(_))
+    }
+
+    /// How bright the studio is in the direction `d`, blurred as `roughness` blurs a reflection.
+    fn mirrored(&self, d: [f32; 3], roughness: f32) -> f32 {
+        let spread = roughness * roughness;
+        // The ceiling is brightest at the horizon, and the floor is darkest there.
+        let height = dot(d, self.up);
+        let above = smooth(0.5 + height / (0.16 + 1.9 * spread));
+        let around = if height > 0.0 { 0.92 - 0.45 * height } else { 0.92 } * above + (0.07 - 0.30 * height.min(0.0)) * (1.0 - above);
+        // A light box is a disc in the sky. The lobe of GGX, about twice as wide as `spread`, makes
+        // it wider and as much weaker, so a rough surface reflects the same light in all.
+        let soft = 0.01 + spread * (0.4 + 0.5 * spread);
+        let disc = |to: [f32; 3], edge: f32, light: f32| {
+            let size = 1.0 - edge;
+            light * smooth(0.5 + (dot(d, to) - edge) / (2.0 * soft)) * size / (size + 2.0 * spread * spread)
+        };
+        around + disc(self.key, 0.975, 14.0) + disc(self.fill, 0.985, 5.0)
+    }
+
+    /// `n` is the normal of the surface, `place` where the point is.
+    pub(crate) fn light(&self, s: &Surface<'_>, base: Rgb, glow: Rgb, n: [f32; 3], place: [f32; 3]) -> Light {
+        let view = match self.eye {
+            Eye::Far(v) => v,
+            Eye::At(eye) => unit(sub(eye, place)),
+        };
+        let facing = dot(n, view).clamp(1e-3, 1.0);
+        let straight: Rgb = std::array::from_fn(|k| s.reflectance + (base[k] - s.reflectance) * s.metallic);
+        // Fresnel, as Schlick: everything reflects at a flat angle, less when it is rough.
+        let rim = fifth(1.0 - facing);
+        let gloss: Rgb = straight.map(|f| f + ((1.0 - s.roughness).max(f) - f) * rim);
+        let around = self.mirrored(sub(scale(n, 2.0 * dot(n, view)), view), s.roughness);
+        let shine: Rgb = gloss.map(|g| g * around);
+
+        // A metal has no colour of its own under its reflections.
+        let matte = base.map(|b| b * (1.0 - s.metallic));
+        let arriving = 0.05
+            + 0.09 * (0.5 + 0.5 * dot(n, self.up))
+            + 0.72 * dot(n, self.key).max(0.0)
+            + 0.12 * dot(n, self.fill).max(0.0);
+        Light { body: std::array::from_fn(|k| matte[k] * (1.0 - gloss[k]) * arriving + glow[k]), shine }
+    }
+}
+
+/// Keeps colours up to 0.8 as they are. Brighter ones approach white, without a change of hue.
+pub(crate) fn exposed(c: Rgb) -> Rgb {
+    const START: f32 = 0.8;
+    const ROOM: f32 = 1.0 - START;
+    let peak = c[0].max(c[1]).max(c[2]);
+    if peak <= START {
+        return c;
+    }
+    let over = peak - START;
+    let kept = START + ROOM * over / (over + ROOM);
+    let white = 1.0 - 1.0 / (1.0 + 0.05 * (peak - kept));
+    c.map(|v| { let v = v * kept / peak; v + (kept - v) * white })
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn fifth(x: f32) -> f32 {
+    let square = x * x;
+    square * square * x
+}
+
+pub(crate) fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: [f32; 3], s: f32) -> [f32; 3] {
+    a.map(|v| v * s)
+}
+
+pub(crate) fn unit(a: [f32; 3]) -> [f32; 3] {
+    scale(a, dot(a, a).max(1e-30).sqrt().recip())
+}
