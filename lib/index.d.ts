@@ -266,7 +266,7 @@ export class AlchemeshSession {
   syncStatus(): AlchemeshSyncStatus;
   /** Run deterministic Layer A geometric craftsmanship lint & assembly contact graph. */
   lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): AlchemeshLintReport;
-  /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. */
+  /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. A reset also forgets the attached files. */
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   /** Export a part as bytes. */
   exportBytes(format: AlchemeshExportFormat, opts?: { part?: string; size?: number; view?: AlchemeshRenderView | string }): Uint8Array;

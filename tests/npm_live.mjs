@@ -1,6 +1,12 @@
 // A session that runs a script again and again, as an editor does: what it draws is what the GLB
 // file of a new session draws, and only the meshes that changed are new.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { loadAlchemesh } from "../lib/index.mjs";
 
 const engine = await loadAlchemesh();
@@ -146,4 +152,38 @@ assert.equal(files.eval('b = load("part.glb")').ok, true);
 
 live.free();
 files.free();
+// A reset forgets the attached files, for `eval` and for `run`.
+const reused = engine.createSession();
+const withFile = 'include("lib.alchemesh")\na = box(thick, 1, 1)';
+reused.insertAsset("lib.alchemesh", new TextEncoder().encode("thick = 2"));
+assert.equal(reused.run(withFile).parts.a.volume, 2);
+assert.equal(reused.eval(withFile).parts.a.volume, 2);
+reused.tx("reset");
+assert.throws(() => reused.eval(withFile), /upload 'lib.alchemesh'/);
+assert.throws(() => reused.run(withFile), /upload 'lib.alchemesh'/);
+reused.insertAsset("lib.alchemesh", new TextEncoder().encode("thick = 3"));
+assert.equal(reused.run(withFile).parts.a.volume, 3);
+reused.free();
+
+// The MCP server reads a file again after a reset.
+const folder = mkdtempSync(join(tmpdir(), "alchemesh-live-"));
+const server = spawn(process.execPath, [fileURLToPath(new URL("../bin/alchemesh-mcp.mjs", import.meta.url)), "--root", folder], { stdio: ["pipe", "pipe", "inherit"] });
+try {
+  const answers = createInterface({ input: server.stdout })[Symbol.asyncIterator]();
+  const ask = async (method, params) => {
+    server.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n");
+    return JSON.stringify(JSON.parse((await answers.next()).value));
+  };
+  const call = (name, args) => ask("tools/call", { name, arguments: args });
+  await ask("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+  writeFileSync(join(folder, "lib.alchemesh"), "def peg(w) = box(w, 1, 1)");
+  assert.match(await call("eval", { code: 'include("lib.alchemesh")\na = peg(2)' }), /vol=2\.0/);
+  writeFileSync(join(folder, "lib.alchemesh"), "def peg(w) = box(w, 1, 10)");
+  await call("tx", { action: "reset" });
+  assert.match(await call("eval", { code: 'include("lib.alchemesh")\na = peg(2)' }), /vol=20\.0/);
+} finally {
+  server.kill();
+  rmSync(folder, { recursive: true });
+}
+
 console.log("npm live OK");

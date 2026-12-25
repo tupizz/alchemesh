@@ -83,6 +83,16 @@ impl Session {
         result
     }
 
+    /// Change the scene of now into the one that every run starts from. The attached files and the
+    /// results of earlier runs are gone.
+    pub fn restart<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
+        let result = change(&mut self.scene);
+        self.start = self.scene.clone();
+        self.start.count_file_reads();
+        self.memory = Memory::new(self.memory.budget);
+        result
+    }
+
     /// Whether a run refuses a part that is not closed.
     pub fn set_strict(&mut self, strict: bool) {
         self.start.strict_manifold = strict;

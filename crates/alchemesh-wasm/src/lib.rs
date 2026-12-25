@@ -591,10 +591,12 @@ pub unsafe extern "C" fn alchemesh_session_tx(
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(scene) = s.scene_mut(id) else {
+        let Some(session) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        match transaction(scene, &action, tag_opt.as_deref()) {
+        let change = |scene: &mut Scene| transaction(scene, &action, tag_opt.as_deref());
+        let result = if action == "reset" { session.live.restart(change) } else { change(session.live.scene_mut()) };
+        match result {
             Ok(msg) => s.set_ok_str(msg),
             Err(e) => s.set_err(e),
         }
