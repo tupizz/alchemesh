@@ -21,7 +21,11 @@ before(async () => {
   session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
 });
 
-type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
+type Message = { role: string; content: { type: string; id?: string; tool_use_id?: string; text?: string; content?: unknown }[] };
+
+/** What the API answers with a 400: a turn or a text without content, and a call of a tool without its result in the next turn. */
+const isWrong = (messages: Message[]) =>
+  messages.some(({ content }, i) => !content.length || content.some(({ type, text, id }) => (type === "text" && !text) || (type === "tool_use" && !messages[i + 1]?.content.some(({ tool_use_id }) => tool_use_id === id))));
 
 // The page asks its own site.
 Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
@@ -38,6 +42,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
     if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
+    if (isWrong(JSON.parse(String(init!.body)).messages)) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "Wrong." } }, { status: 400 });
     const events = (await (await model(url, init)).text()).split(/(?<=\n\n)/);
     return new Response((accidents.shift()?.(events) ?? events).join(""));
   };
@@ -146,6 +151,15 @@ test("Claude is overloaded only after it took the message: the page says so, and
     await ask("A stool");
     assert.equal(page.sent.at(-1)!.length, 1);
     await assert.rejects(ask("And a table"), { status: 429 });
+  }
+});
+
+test("a model that ends its turn without a word leaves a conversation that goes on", async () => {
+  for (const nothing of [{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }]) {
+    const { page, ask } = visit([write(scene("stool", 2)), nothing, nothing, say("It is oak.")]);
+    for (const message of ["A stool", "Is it stable?", "Which wood is it?"]) await ask(message);
+    assert.deepEqual(page.statuses, [200, 200, 200, 200]);
+    for (const known of ["A stool", "stool_1", "Is it stable?", "Which wood is it?"]) assert.ok(words(page.sent.at(-1)!).includes(known), known);
   }
 });
 

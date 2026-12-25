@@ -54,7 +54,9 @@ export class Conversation {
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
-    this.#add("assistant", content);
+    // The API refuses a turn without content and a text without words, with every message after it.
+    const turn = content.filter((block) => block.type !== "text" || block.text);
+    if (turn.length) this.#add("assistant", turn);
     const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (text) this.#said = [...this.#said, { who: "model", text }];
   }
