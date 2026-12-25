@@ -1554,8 +1554,42 @@ summary.line > svg:last-child {
   background: #334d80;
 }
 
-.outliner li[aria-selected="true"] .name {
+.outliner li[data-last="true"] .name {
   color: var(--active);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+
+.heading h2 {
+  flex: 1;
+  min-width: 0;
+}
+
+.heading .icon[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.more {
+  margin-left: 6px;
+  color: var(--text-quiet);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.part input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0 8px 0 -5px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--field);
+  user-select: text;
 }
 
 .part {
@@ -2205,10 +2239,24 @@ kbd {
     width: 48px;
   }
 
+  .heading {
+    padding-right: 4px;
+  }
+
+  .heading .icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .part input {
+    height: 32px;
+  }
+
   /* Safari zooms the page into a field with smaller text. */
   .composer textarea,
   .key input[type="password"],
   .me input,
+  .part input,
   .cm-editor {
     font-size: 16px;
   }

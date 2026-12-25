@@ -90,6 +90,28 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
     await hands.page.mouse.move(x + hands.whole(20, 120), y + 30, { steps: 5 });
     await hands.page.keyboard.press("Escape");
   },
+  "new shape": async ({ playground, page, one }) => {
+    const before = await playground.parts.count();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+A");
+    await page.keyboard.type(one(["box", "cone", "text"]));
+    await page.keyboard.press("Enter");
+    await expect(playground.parts).toHaveCount(before + 1);
+  },
+  copy: async (hands) => {
+    const { playground, page, whole } = hands;
+    const before = await playground.parts.count();
+    await select(hands, hands.one(["plate", "pin"]));
+    await page.keyboard.press("Shift+D");
+    await expect(page.getByRole("status").filter({ hasText: "Move" })).toBeVisible();
+    for (const key of ["x", ...String(whole(30, 90)), "Enter"]) await page.keyboard.press(key);
+    await expect(playground.parts).toHaveCount(before + 1);
+  },
+  "all together": async (hands) => {
+    await select(hands, "plate");
+    await hands.page.keyboard.press("a");
+    for (const key of ["g", "y", ...String(hands.whole(1, 60)), "Enter"]) await hands.page.keyboard.press(key);
+  },
   "panel, dragged": async (hands) => {
     await select(hands, "pin");
     const field = (await hands.page.getByRole("textbox", { name: hands.one(["cyl radius", "cyl height"]) }).boundingBox())!;

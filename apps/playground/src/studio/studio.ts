@@ -7,8 +7,9 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, edit, fields } from "../language/change.ts";
+import { type Change, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
+import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
@@ -77,6 +78,8 @@ export class Studio {
   /** The room of an invitation that failed. Nobody has its link, so the next one can take it. */
   #unused: Key | null = null;
   #settling = 0;
+  /** The copies that are in the hand. Taking the gesture back takes them back as well. */
+  #copying: { from: readonly string[]; names: string[] } | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
   #project: OpenProject | null = null;
@@ -139,7 +142,7 @@ export class Studio {
 
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
     this.#viewer = new Viewer(container, {
-      picked: (part) => this.select(part, true),
+      picked: (part, adds) => this.select(part, true, adds),
       turned: (rotation) => {
         turned(rotation);
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
@@ -194,8 +197,9 @@ export class Studio {
     setTimeout(() => this.#state.outcome === outcome && this.#set({ outcome: null }), OUTCOME_MS);
   }
 
-  search(isOpen: boolean): void {
-    this.#set({ searching: isOpen });
+  /** Opens the search with these words in it. `null` closes it. */
+  search(words: string | null): void {
+    this.#set({ searching: words });
   }
 
   showInvitation(isOpen: boolean): void {
@@ -253,13 +257,39 @@ export class Studio {
 
   // The scene
 
-  select(part: string | null, reveal: boolean): void {
-    const statement = part ? this.#statementOf(part) : null;
-    const canChange = part !== null && statement !== null && this.#canEdit;
-    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#operations) : null });
-    this.#viewer?.select(part, canChange && !this.#state.busy);
-    this.document.markPart(statement, reveal);
-    this.#together?.show({ selected: part });
+  /** `adds` leaves the other parts selected, and lets go of the one that the panels are about. */
+  select(part: string | null, reveal: boolean, adds = false): void {
+    const { selection, selected } = this.#state;
+    if (!adds) return this.#choose(part ? [part] : [], reveal);
+    const rest = selection.filter((name) => name !== part);
+    if (part) this.#choose(part === selected ? rest : [...rest, part], reveal);
+  }
+
+  /** Selects what the list has from the last selected part to this one. */
+  selectTo(part: string): void {
+    const { parts, selection, selected } = this.#state;
+    const names = parts.map(({ name }) => name);
+    const [from, to] = [names.indexOf(selected ?? part), names.indexOf(part)];
+    const between = names.slice(Math.min(from, to), Math.max(from, to) + 1);
+    this.#choose([...new Set([...selection, ...between])].filter((name) => name !== part).concat(part), true);
+  }
+
+  selectAll(): void {
+    const { parts, hidden, selected } = this.#state;
+    const names = parts.map(({ name }) => name).filter((name) => !hidden.has(name));
+    // The panels stay with the part that they are about.
+    this.#choose(names.toSorted((a, b) => Number(a === selected) - Number(b === selected)), false);
+  }
+
+  #choose(selection: readonly string[], reveal: boolean): void {
+    const selected = selection.at(-1) ?? null;
+    const made = selection.map((part) => this.#statementOf(part));
+    const shared = selection.find((_, i) => !made[i]) ?? null;
+    const canChange = selected !== null && this.#canEdit;
+    this.#set({ selection, selected, shared, fields: canChange && made.at(-1) ? fields(this.document.text, selected, this.#operations) : null });
+    this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
+    this.document.markParts(made.filter((statement) => statement !== null), reveal);
+    this.#together?.show({ selected });
   }
 
   use(tool: Tool): void {
@@ -267,29 +297,97 @@ export class Studio {
     this.#viewer?.use(tool);
   }
 
+  /** Puts a shape beside the scene. */
+  add(shape: Shape): void {
+    const scene = this.#viewer?.bounds() ?? null;
+    const { script, name } = add(this.document.settled, shape, beside(scene));
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#write(script, [name]);
+  }
+
+  /** Puts another of each selected part beside them. */
+  duplicate(): void {
+    const { selection } = this.#state;
+    const { script, names } = copyParts(this.document.settled, selection);
+    const box = this.#viewer?.bounds(selection);
+    const moved = box && carry(script, names, { kind: "move", by: [Number(((box.max[0] - box.min[0]) * 1.2).toPrecision(2)), 0, 0] });
+    this.#viewer?.follow("changes");
+    this.#write(moved ?? script, names);
+  }
+
+  /** Takes another of each selected part in the hand. It is there once the hand lets go of it. */
+  async duplicateInHand(): Promise<void> {
+    this.cancelChange();
+    const { selection: from } = this.#state;
+    const { script, names } = copyParts(this.document.settled, from);
+    const copying = (this.#copying = { from, names });
+    this.document.preview(script);
+    this.#viewer?.follow("nothing");
+    await this.#run(script);
+    if (this.#copying !== copying) return;
+    this.#choose(names, false);
+    if (!this.#viewer?.grab("move")) this.cancelChange();
+  }
+
+  /** Opens the field with the name of the part, or closes it. */
+  askName(isOpen: boolean): void {
+    this.#set({ renaming: isOpen ? this.#state.selected : null });
+  }
+
+  renamePart(part: string, written: string): void {
+    this.askName(false);
+    const before = this.document.settled;
+    const script = rename(before, part, written);
+    if (script === before || this.#state.busy || !this.#canEdit) return;
+    const at = statements(before).findLastIndex(({ name }) => name === part);
+    const name = statements(script)[at].name!;
+    const { hidden, selection } = this.#state;
+    const named = (one: string) => (one === part ? name : one);
+    if (hidden.has(part)) this.#hide(new Set([...hidden].map(named)));
+    this.#write(script, selection.map(named));
+  }
+
+  /** Takes the selected parts out of the scene. */
+  remove(): void {
+    this.#viewer?.follow("nothing");
+    this.#write(remove(this.document.settled, [...this.#state.selection]), []);
+  }
+
+  /** Writes what a hand did, as one step to undo. */
+  #write(script: string, selection: readonly string[], reveal = true): void {
+    this.#copying = null;
+    this.document.write(script, ++this.#turn);
+    this.#keep();
+    this.#noteHistory();
+    this.#choose(selection, reveal);
+    void this.#run(script);
+  }
+
   /**
-   * Writes a change of the selected part into the script. A preview can come many times, and the
-   * whole gesture is one step to undo.
+   * Writes a change of the selected parts into the script. A preview can come many times, and the
+   * whole gesture is one step to undo. A number and a color belong to one part, the last one.
    */
   change(change: Change, moment: "preview" | "keep"): void {
-    const { selected, busy } = this.#state;
+    const { selection, selected, hidden, busy } = this.#state;
     if (!selected || busy || !this.#canEdit) return;
     this.#viewer?.follow("nothing");
-    const before = this.document.settled;
-    const script = edit(before, selected, change);
+    const isShape = change.kind === "number" || change.kind === "color";
+    const { settled } = this.document;
+    // Someone else can write while the copies are in the hand.
+    const before = this.#copying ? copyParts(settled, this.#copying.from).script : settled;
+    const script = carry(before, isShape ? [selected] : selection.filter((part) => !hidden.has(part)), change);
     if (script === null) return this.cancelChange();
-    if (moment === "preview") this.document.preview(script);
-    else {
-      this.document.write(script, ++this.#turn);
-      this.#keep();
-      this.#noteHistory();
-    }
+    if (moment === "keep") return this.#write(script, selection, false);
+    this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
-    if (moment === "keep" || change.kind === "number" || change.kind === "color") void this.#run(script);
+    if (isShape) void this.#run(script);
   }
 
   cancelChange(): void {
+    const copying = this.#copying;
+    this.#copying = null;
     if (!this.document.restore()) return;
+    if (copying && this.#state.selected === copying.names.at(-1)) this.#choose(copying.from, false);
     void this.#run(this.document.text);
   }
 
@@ -398,7 +496,7 @@ export class Studio {
         this.#set({ opening: null });
         this.#project?.note({ script: this.document.settled });
         if (!this.#state.ready) void this.#run(this.document.text, false);
-        this.select(this.#state.selected, false);
+        this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
       changed: (room) => this.#set({ room }),
@@ -468,7 +566,7 @@ export class Studio {
     this.#set({ room: null });
     history.replaceState(null, "", address);
     this.document.lock(this.#state.busy);
-    this.select(this.#state.selected, false);
+    this.#choose(this.#state.selection, false);
   }
 
   // Files
@@ -502,9 +600,15 @@ export class Studio {
     void this.#run(this.document.text, false);
   }
 
-  toggleHidden(part: string): void {
+  /** Hides the parts, or shows them when none of them is on the screen. */
+  toggleHidden(parts: readonly string[]): void {
     const hidden = new Set(this.#state.hidden);
-    if (!hidden.delete(part)) hidden.add(part);
+    const hides = parts.some((part) => !hidden.has(part));
+    for (const part of parts) hides ? hidden.add(part) : hidden.delete(part);
+    this.#hide(hidden);
+  }
+
+  #hide(hidden: ReadonlySet<string>): void {
     this.#set({ hidden });
     this.#viewer?.hide(hidden);
   }
@@ -629,8 +733,8 @@ export class Studio {
     this.#set({ busy: true });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
-    this.select(this.#state.selected, false);
-    this.#log({ kind: "person", text, about: this.#state.selected });
+    this.#choose(this.#state.selection, false);
+    this.#log({ kind: "person", text, about: this.#about });
     let nobody = false;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
@@ -647,7 +751,7 @@ export class Studio {
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
     this.#noteHistory();
-    this.select(this.#state.selected, false);
+    this.#choose(this.#state.selection, false);
     // A site without a free trial asks for a connection as if it had never tried.
     if (nobody) {
       this.#hasTrial = false;
@@ -685,6 +789,11 @@ export class Studio {
     }
   }
 
+  /** The parts that a message is about. */
+  get #about(): string | null {
+    return this.#state.selection.join(", ") || null;
+  }
+
   get #scene(): Scene {
     return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
@@ -704,7 +813,7 @@ export class Studio {
     };
     return {
       script: () => document().text,
-      selected: () => this.#state.selected,
+      selected: () => this.#about,
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
@@ -813,7 +922,7 @@ export class Studio {
     this.#set({ ready: true });
     void this.#engine.reference().then((reference) => {
       this.#operations = describe(this.#rows, reference);
-      this.select(this.#state.selected, false);
+      this.#choose(this.#state.selection, false);
     });
     // Without the network it loads with the first message, which says what is wrong.
     whenIdle(() => void loadClient().catch(() => {}));
@@ -827,11 +936,13 @@ export class Studio {
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
-    const { selected } = this.#state;
+    const { selection } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
     clearTimeout(this.#latePicture);
     this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.#paint()), PICTURE_MS);
-    if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
+    if (!selection.length) return;
+    const names = new Set(scene.parts.map(({ name }) => name));
+    this.#choose(selection.filter((part) => names.has(part)), false);
   }
 
   async #askForRooms(): Promise<void> {

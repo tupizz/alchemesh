@@ -22,7 +22,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Geometry, Part, View } from "../engine/types.ts";
+import type { Geometry, Part, Vec3, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
@@ -39,8 +39,8 @@ import type { Solid } from "./reach.ts";
 export type { Motion, Other, Pose, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
-  /** A click on a part, or on nothing. */
-  picked: (part: string | null) => void;
+  /** A click on a part, or on nothing. `adds` leaves the rest of the selection as it is. */
+  picked: (part: string | null, adds: boolean) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
   /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
@@ -55,6 +55,8 @@ export interface ViewerEvents {
 
 const ARRIVAL_MS = 280;
 const SELECTION = "#ffaf29";
+/** The selected parts that the panels are not about. */
+const REST_OF_SELECTION = "#e0661f";
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -102,7 +104,8 @@ export class Viewer {
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
   #hidden: ReadonlySet<string> = new Set();
-  #selected: string | null = null;
+  /** The last one is the one that the panels are about. */
+  #selection: readonly string[] = [];
   #movable = false;
   #tool: Tool = "move";
   #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean } | null = null;
@@ -138,7 +141,7 @@ export class Viewer {
         this.#draw();
         events.steered();
       },
-      clicked: (x, y) => events.picked(this.#pick(x, y)),
+      clicked: (x, y, adds) => events.picked(this.#pick(x, y), adds),
     });
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
@@ -184,10 +187,10 @@ export class Viewer {
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
   }
 
-  /** `movable` puts handles on the part. */
-  select(part: string | null, movable: boolean): void {
-    if (this.#grab && part !== this.#selected) this.#release(false);
-    this.#selected = part;
+  /** `movable` puts handles on the parts. */
+  select(parts: readonly string[], movable: boolean): void {
+    if (this.#grab && !sameNames(parts, this.#selection)) this.#release(false);
+    this.#selection = parts;
     this.#movable = movable;
     this.#refresh();
   }
@@ -199,7 +202,7 @@ export class Viewer {
 
   /** Takes the selection in the hand, as G, R and S do in Blender. */
   grab(tool: Tool): boolean {
-    if (this.#grab || !this.#handled) return false;
+    if (this.#grab || !this.#handled.length) return false;
     this.#take(tool, "all", null);
     return true;
   }
@@ -278,10 +281,10 @@ export class Viewer {
   }
 
   #fit(selection: boolean): void {
-    const only = selection && this.#selected ? this.#shown.get(this.#selected) : null;
-    if (only) this.#following = "nothing";
-    this.#framed.copy(only ? only.box : this.#bounds());
-    this.#camera.frame(only ? [this.#solid(only)] : this.#solids, this.#moves);
+    const only = selection ? this.#selected : [];
+    if (only.length) this.#following = "nothing";
+    this.#framed.copy(only.length ? around(only) : this.#bounds());
+    this.#camera.frame(only.length ? only.map((shown) => this.#solid(shown)) : this.#solids, this.#moves);
     this.#draw();
   }
 
@@ -329,10 +332,27 @@ export class Viewer {
     return !this.#still.matches;
   }
 
-  /** The part that has handles, if it is on the screen. */
-  get #handled(): Shown | null {
-    const shown = this.#selected && this.#movable ? this.#shown.get(this.#selected) : null;
-    return shown && shown.group.visible ? shown : null;
+  /** What these parts fill, or the whole scene, also what is hidden. `null` when that is nothing. */
+  bounds(parts: Iterable<string> = this.#shown.keys()): { min: Vec3; max: Vec3 } | null {
+    const box = around([...parts].flatMap((name) => this.#shown.get(name) ?? []));
+    return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
+  }
+
+  get #selected(): Shown[] {
+    return this.#selection.flatMap((name) => this.#shown.get(name) ?? []);
+  }
+
+  /** The parts that move with the handles, which are the ones on the screen. */
+  get #handled(): Shown[] {
+    return this.#movable ? this.#selected.filter(({ group }) => group.visible) : [];
+  }
+
+  get #center(): Vector3 {
+    return around(this.#handled).getCenter(new Vector3());
+  }
+
+  #carryTo(motion: Motion | null): void {
+    for (const { group } of this.#handled) place(group, motion);
   }
 
   /** Runs before the navigation, and keeps from it what belongs to a gesture. */
@@ -410,8 +430,7 @@ export class Viewer {
 
   #take(tool: Tool, handle: Handle, pointer: number | null): void {
     const { clientWidth, clientHeight } = this.#container;
-    const center = this.#handled!.box.getCenter(new Vector3());
-    const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
+    const hand = new Grab(tool, handle, this.#center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
     this.#grab = { hand, motion: null, pointer, coarse: false };
     if (pointer === null) this.#carry(false);
   }
@@ -420,7 +439,7 @@ export class Viewer {
     const grab = this.#grab!;
     grab.coarse = coarse;
     grab.motion = grab.hand.motion(coarse);
-    place(this.#handled!.group, grab.motion);
+    this.#carryTo(grab.motion);
     this.#shadowIsOld = true;
     this.#draw();
     this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
@@ -429,8 +448,8 @@ export class Viewer {
   /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
   #keepHold(): void {
     if (!this.#grab) return;
-    if (!this.#handled) return this.#release(false);
-    this.#grab.hand.recenter(this.#handled.box.getCenter(new Vector3()));
+    if (!this.#handled.length) return this.#release(false);
+    this.#grab.hand.recenter(this.#center);
     if (this.#grab.motion) this.#carry(this.#grab.coarse);
   }
 
@@ -438,7 +457,7 @@ export class Viewer {
     const { motion } = this.#grab!;
     this.#grab = null;
     const kept = keep && motion && moves(motion) ? motion : null;
-    if (!kept && this.#handled) place(this.#handled.group, null);
+    if (!kept) this.#carryTo(null);
     this.#refresh();
     this.#events.dropped(kept);
   }
@@ -605,28 +624,30 @@ export class Viewer {
       this.#lighting.fit(this.#filled());
     }
     this.#lighting.draw(camera, this.#camera.distance);
-    for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);
-    this.#drawOutline(this.#selected, SELECTION, camera);
+    for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
+    this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
+    this.#drawOutline(this.#selection.slice(-1), SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     const pointing = this.#others.draw(camera, now, this.#moves);
     if (moving || arriving || pointing) this.#draw();
   }
 
-  #drawOutline(part: string | null, color: string, camera: TurntableCamera["active"]): void {
-    const group = part && this.#shown.get(part)?.group;
-    const solid = group && group.visible && solidOf(group);
-    if (!solid) return;
-    solid.layers.enable(OUTLINED);
+  #drawOutline(parts: readonly string[], color: string, camera: TurntableCamera["active"]): void {
+    const solids = parts.flatMap((name) => {
+      const group = this.#shown.get(name)?.group;
+      return (group?.visible && solidOf(group)) || [];
+    });
+    if (!solids.length) return;
+    for (const solid of solids) solid.layers.enable(OUTLINED);
     this.#outline.draw(this.#renderer, this.#scene, camera, color);
-    solid.layers.disable(OUTLINED);
+    for (const solid of solids) solid.layers.disable(OUTLINED);
   }
 
   #drawGizmo(camera: TurntableCamera["active"]): void {
-    const shown = this.#handled;
-    this.#gizmo.visible = shown !== null && !this.#grab;
-    if (!shown || this.#grab) return;
-    this.#gizmo.follow(shown.box.getCenter(new Vector3()), camera);
+    this.#gizmo.visible = this.#handled.length > 0 && !this.#grab;
+    if (!this.#gizmo.visible) return;
+    this.#gizmo.follow(this.#center, camera);
     const { autoClear } = this.#renderer;
     this.#renderer.autoClear = false;
     this.#renderer.clearDepth();
@@ -677,11 +698,16 @@ function place(group: Group, motion: Motion | null): void {
     group.position.set(...motion.by);
     return;
   }
-  const around = new Vector3(...motion.around);
+  const center = new Vector3(...motion.around);
   if (motion.kind === "scale") group.scale.set(...motion.by);
   else group.quaternion.setFromAxisAngle(new Vector3().setComponent(motion.axis, 1), (motion.degrees * Math.PI) / 180);
-  group.position.copy(around).sub(around.clone().multiply(group.scale).applyQuaternion(group.quaternion));
+  group.position.copy(center).sub(center.clone().multiply(group.scale).applyQuaternion(group.quaternion));
 }
+
+/** The box around the parts. */
+const around = (parts: Shown[]): Box3 => parts.reduce((all, { box }) => all.union(box), new Box3());
+
+export const sameNames = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name, i) => name === b[i]);
 
 const moves = (motion: Motion) => (motion.kind === "rotate" ? motion.degrees !== 0 : motion.by.some((value) => value !== (motion.kind === "move" ? 0 : 1)));
 

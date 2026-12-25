@@ -3,7 +3,7 @@
  * stays as it is, and so do the parts that nobody chose.
  */
 import type { Vec3 } from "../engine/types.ts";
-import { type Change, earlierOf, edit } from "./change.ts";
+import { type Change, earlierOf, edit, makerOf } from "./change.ts";
 import { type Statement, statements } from "./statements.ts";
 
 /** A name where a script uses it. */
@@ -32,6 +32,17 @@ export const SHAPES = {
 
 export type Shape = keyof typeof SHAPES;
 
+/** Next to everything that is there, on the same ground, and small enough to be a part of it. */
+export function beside(scene: { min: Vec3; max: Vec3 } | null): { size: number; at: Vec3 } {
+  if (!scene) return { size: 1, at: [0, 0, 0] };
+  const { min, max } = scene;
+  const quarter = Math.max(...max.map((value, i) => value - min[i]), 1e-6) / 4;
+  const power = 10 ** Math.floor(Math.log10(quarter));
+  const size = power * [5, 2, 1].find((step) => step * power <= quarter * (1 + 1e-9))!;
+  const step = size / 10;
+  return { size, at: [Math.ceil((max[0] + size) / step) * step, Math.round((min[1] + max[1]) / 2 / step) * step, min[2]] };
+}
+
 export function add(script: string, shape: Shape, { size, at }: { size: number; at: Vec3 }): { script: string; name: string } {
   const name = free(namesIn(script), `${shape}_1`);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
@@ -39,7 +50,7 @@ export function add(script: string, shape: Shape, { size, at }: { size: number; 
 }
 
 /** Another part for each of these, in the same place. */
-export function copy(script: string, parts: string[]): { script: string; names: string[] } {
+export function copy(script: string, parts: readonly string[]): { script: string; names: string[] } {
   const names: string[] = [];
   let text = script;
   for (const part of parts) {
@@ -71,7 +82,7 @@ export function rename(script: string, part: string, written: string): string {
  * Takes the parts out of the scene. One that others are made from stays in the script, under a name
  * that starts with `_`, which the scene does not show.
  */
-export function remove(script: string, parts: string[]): string {
+export function remove(script: string, parts: readonly string[]): string {
   let text = script;
   const needed = neededOf(text, parts);
   const unused: string[] = [];
@@ -95,9 +106,12 @@ export function remove(script: string, parts: string[]): string {
  * that is made from the other must not go twice, so it keeps using what the other was before.
  */
 export function carry(script: string, parts: readonly string[], change: Change): string | null {
-  let text: string | null = parts.length > 1 ? apart(script, parts) : script;
-  for (const part of parts) text = text && edit(text, part, change);
-  return text;
+  const start = parts.length > 1 ? apart(script, parts) : script;
+  const all = statements(start);
+  const makers = parts.map((part) => ({ part, maker: makerOf(start, part, all) }));
+  // From the end, so that the statements before are still where they were.
+  makers.sort((a, b) => (b.maker?.from ?? 0) - (a.maker?.from ?? 0));
+  return makers.reduce((text: string | null, { part, maker }) => (text !== null && maker ? edit(text, part, change, maker) : null), start);
 }
 
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */
@@ -141,7 +155,7 @@ export const madeBy = (script: string, part: string): Statement[] => statements(
 // Reading
 
 /** The parts that something needs which stays. */
-function neededOf(script: string, parts: string[]): Set<string> {
+function neededOf(script: string, parts: readonly string[]): Set<string> {
   const needed = new Set<string>();
   const all = statements(script);
   for (let before = -1; before < needed.size; ) {

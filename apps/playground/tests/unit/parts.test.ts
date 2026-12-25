@@ -4,9 +4,10 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
+import type { Vec3 } from "../../src/engine/types.ts";
 import { type Change, fields } from "../../src/language/change.ts";
 import { describe } from "../../src/language/operations.ts";
-import { add, carry, copy, remove, rename, SHAPES } from "../../src/language/parts.ts";
+import { add, beside, carry, copy, remove, rename, SHAPES } from "../../src/language/parts.ts";
 
 const session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
 
@@ -236,9 +237,30 @@ test("a part that no line makes does not go", () => {
 test("a hundred parts follow the hand", () => {
   const names = Array.from({ length: 100 }, (_, i) => `part_${i}`);
   const script = names.map((name, i) => `${name} = box(1, 1, 1${i ? "" : ", at=(1, 2, 3)"})${i ? ` | on(${names[i - 1]}) | mat("oak", color=(0.5, 0.3, 0.1))` : ""}\n`).join("");
-  carry(script, names, MOTIONS[0]);
-  const start = performance.now();
-  carry(script, names, MOTIONS[0]);
-  const took = performance.now() - start;
-  assert.ok(took < 100, `one movement of the pointer took ${took.toFixed(0)} ms`);
+  // The best of a few: the others say how busy the machine is.
+  const took = Math.min(...Array.from({ length: 8 }, () => {
+    const start = performance.now();
+    carry(script, names, MOTIONS[0]);
+    return performance.now() - start;
+  }));
+  assert.ok(took < 30, `one movement of the pointer took ${took.toFixed(0)} ms`);
+});
+
+test("a new shape goes beside the scene, on its ground, and is not lost in it or bigger than it", () => {
+  assert.deepEqual(beside(null), { size: 1, at: [0, 0, 0] });
+  const scenes: [Vec3, Vec3][] = [
+    [[-0.5, -0.5, 0], [0.5, 0.5, 1]],
+    [[-3000, 10, -20], [4000, 910, 2400]],
+    [[0.001, 0.001, 0.001], [0.013, 0.004, 0.002]],
+  ];
+  for (const [min, max] of scenes) {
+    const { size, at } = beside({ min, max });
+    const largest = Math.max(...max.map((value, i) => value - min[i]));
+    assert.ok(size <= largest / 4 && size >= largest / 10, `${size} in a scene of ${largest}`);
+    assert.ok(at[0] - size / 2 > max[0] && at[0] - size / 2 < max[0] + size, "beside, and near");
+    assert.ok(at[1] >= min[1] && at[1] <= max[1]);
+    assert.equal(at[2], min[2]);
+    const { script } = add("", "box", { size, at });
+    assert.ok(script.length < 70, script);
+  }
 });

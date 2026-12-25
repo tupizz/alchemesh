@@ -21,17 +21,17 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
   const { searching } = state;
 
   useEffect(() => {
-    if (searching) dialog.current?.showModal();
+    if (searching !== null) dialog.current?.showModal();
     else dialog.current?.close();
-    setQuery("");
+    setQuery(searching ?? "");
     setAt(0);
   }, [searching]);
   useEffect(() => {
     dialog.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }, [at]);
 
-  const close = () => studio.search(false);
-  const found = searching ? find(query, state) : [];
+  const close = () => studio.search(null);
+  const found = searching !== null ? find(query, state) : [];
   const rows: Row[] = found.map(({ id, blocked }) => ({ id, name: COMMANDS[id].name, keys: COMMANDS[id].keys, note: blocked, blocked: blocked !== null }));
   const text = query.trim();
   if (text && !rows.length && canAsk(state)) rows.push({ id: "ask", name: "Ask the model", note: text, blocked: false });
@@ -56,7 +56,7 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
 
   return (
     <dialog ref={dialog} className="palette" aria-label="Search actions" onCancel={close} onClick={(event) => event.target === event.currentTarget && close()}>
-      {searching && (
+      {searching !== null && (
         <>
           <input
             role="combobox"
