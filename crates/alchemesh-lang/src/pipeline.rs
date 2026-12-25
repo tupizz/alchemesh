@@ -14,6 +14,7 @@ use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
+use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
@@ -263,6 +264,8 @@ fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
         })
         .collect()
 }
+/// Puts the values that a formula gave for the corners of a face in it.
+type StoreCorners<'a> = dyn FnMut(&mut Face, Vec<Val>) -> Result<(), String> + 'a;
 // Keep repeated string joins bounded across loops and macro calls in one evaluation.
 pub(crate) const MAX_JOIN_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_COMP_ITERS: usize = limit!(range);
@@ -1344,6 +1347,44 @@ impl Evaluator<'_> {
                 "{ctx}: fn= expects a lambda like `(p, n) -> ...` or a `def` function name"
             )),
         }
+    }
+
+    /// Calculates `function` at each corner of the faces that `faces=` selects, from the position and
+    /// the normal there. `store` puts the results of one face in it.
+    fn each_corner(
+        &mut self,
+        mesh: &mut PolyMesh,
+        function: &Val,
+        kw: &HashMap<String, Val>,
+        ctx: &str,
+        line: usize,
+        store: &mut StoreCorners,
+    ) -> Result<(), String> {
+        let function = self.resolve_callable(function, ctx)?;
+        let mut selected = vec![true; mesh.faces.len()];
+        if let Some(text) = kw.get_any(&["faces", "tag"]) {
+            selected.fill(false);
+            for face in faces::select(mesh, text.as_str(ctx)?, ctx)?.select(mesh) {
+                selected[face] = true;
+            }
+        }
+        let point = |v: Vec3| Val::List(vec![Val::Num(v.x), Val::Num(v.y), Val::Num(v.z)]);
+        let (normals, starts) = mesh.compute_corner_normals_flat();
+        let mut evaluated = 0;
+        for index in (0..mesh.faces.len()).filter(|index| selected[*index]) {
+            let flat = mesh.face_normal(index);
+            let mut results = Vec::with_capacity(mesh.faces[index].verts.len());
+            for (corner, vertex) in mesh.faces[index].verts.iter().enumerate() {
+                evaluated += 1;
+                if evaluated > MAX_LAMBDA_EVALS {
+                    return Err(format!("{ctx}: fn= corner evaluation count exceeds limit ({MAX_LAMBDA_EVALS})"));
+                }
+                let normal = normals.get(starts[index] + corner).copied().unwrap_or(flat);
+                results.push(self.eval_lambda(&function, &[point(mesh.verts[*vertex]), point(normal)], line)?);
+            }
+            store(&mut mesh.faces[index], results)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn eval_call(
@@ -5111,56 +5152,17 @@ impl Evaluator<'_> {
                 }
             }
             "unwrap" | "uv" => {
-                if let Some(fn_val) = kw.get("fn") {
-                    let lam = self.resolve_callable(fn_val, &ctx)?;
-                    let sel = kw
-                        .get_any(&["faces", "tag"])
-                        .map(|v| v.as_str(&ctx))
-                        .transpose()?
-                        .map(|s| faces::select(&mesh, s, &ctx))
-                        .transpose()?;
-                    let (flat_n, offs) = mesh.compute_corner_normals_flat();
-                    let selected: Option<Vec<bool>> = sel.as_ref().map(|s| {
-                        let idxs = s.select(&mesh);
-                        let mut mask = vec![false; mesh.faces.len()];
-                        for fi in idxs {
-                            if fi < mask.len() {
-                                mask[fi] = true;
-                            }
-                        }
-                        mask
-                    });
-                    let mut eval_count = 0usize;
-                    for fi in 0..mesh.faces.len() {
-                        if let Some(ref mask) = selected {
-                            if !mask[fi] {
-                                continue;
-                            }
-                        }
-                        let n_verts = mesh.faces[fi].verts.len();
-                        let face_n = mesh.face_normal(fi);
-                        let mut uvs = Vec::with_capacity(n_verts);
-                        for ci in 0..n_verts {
-                            eval_count += 1;
-                            if eval_count > MAX_LAMBDA_EVALS {
-                                return Err(format!(
-                                    "{ctx}: fn= corner evaluation count exceeds limit ({MAX_LAMBDA_EVALS})"
-                                ));
-                            }
-                            let vi = mesh.faces[fi].verts[ci];
-                            let p = mesh.verts[vi];
-                            let n = flat_n.get(offs[fi] + ci).copied().unwrap_or(face_n);
-                            let p_val = Val::List(vec![Val::Num(p.x), Val::Num(p.y), Val::Num(p.z)]);
-                            let n_val = Val::List(vec![Val::Num(n.x), Val::Num(n.y), Val::Num(n.z)]);
-                            let res = self.eval_lambda(&lam, &[p_val, n_val], line)?;
-                            let (u, v) = res.as_vec2(&ctx)?;
-                            if !u.is_finite() || !v.is_finite() {
-                                return Err(format!("{ctx}: fn= returned non-finite UV ({u}, {v})"));
-                            }
-                            uvs.push([u as f32, v as f32]);
-                        }
-                        mesh.faces[fi].uvs = uvs;
-                    }
+                if let Some(function) = kw.get("fn") {
+                    self.each_corner(&mut mesh, function, &kw, &ctx, line, &mut |face, results| {
+                        face.uvs = results
+                            .iter()
+                            .map(|result| match result.as_vec2(&ctx)? {
+                                (u, v) if u.is_finite() && v.is_finite() => Ok([u as f32, v as f32]),
+                                (u, v) => Err(format!("{ctx}: fn= returned non-finite UV ({u}, {v})")),
+                            })
+                            .collect::<Result<_, _>>()?;
+                        Ok(())
+                    })?;
                     return Ok(mesh);
                 }
                 let angle = kw.get("angle").or(pos.first())
@@ -5233,72 +5235,20 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "vcolor" | "bake_color" => {
-                if let Some(fn_val) = kw.get("fn") {
-                    let lam = self.resolve_callable(fn_val, &ctx)?;
-                    let sel = kw
-                        .get_any(&["faces", "tag"])
-                        .map(|v| v.as_str(&ctx))
-                        .transpose()?
-                        .map(|s| faces::select(&mesh, s, &ctx))
-                        .transpose()?;
-                    let multiply = kw
-                        .get("multiply")
-                        .map(|v| v.as_bool(&ctx))
-                        .transpose()?
-                        .unwrap_or(false);
-                    let (flat_n, offs) = mesh.compute_corner_normals_flat();
-                    let selected: Option<Vec<bool>> = sel.as_ref().map(|s| {
-                        let idxs = s.select(&mesh);
-                        let mut mask = vec![false; mesh.faces.len()];
-                        for fi in idxs {
-                            if fi < mask.len() {
-                                mask[fi] = true;
+                if let Some(function) = kw.get("fn") {
+                    let multiply = kw.get("multiply").map(|v| v.as_bool(&ctx)).transpose()?.unwrap_or(false);
+                    self.each_corner(&mut mesh, function, &kw, &ctx, line, &mut |face, results| {
+                        let mut colors = Vec::with_capacity(results.len());
+                        for (corner, result) in results.iter().enumerate() {
+                            let mut color = result.as_rgba(&ctx)?.map(|channel| channel.clamp(0.0, 1.0));
+                            if let Some(before) = face.colors.get(corner).filter(|_| multiply) {
+                                color.iter_mut().zip(before).for_each(|(channel, before)| *channel *= before);
                             }
+                            colors.push(color);
                         }
-                        mask
-                    });
-                    let mut eval_count = 0usize;
-                    for fi in 0..mesh.faces.len() {
-                        if let Some(ref mask) = selected {
-                            if !mask[fi] {
-                                continue;
-                            }
-                        }
-                        let n_verts = mesh.faces[fi].verts.len();
-                        let face_n = mesh.face_normal(fi);
-                        let existing = mesh.faces[fi].colors.clone();
-                        let mut cols = Vec::with_capacity(n_verts);
-                        for ci in 0..n_verts {
-                            eval_count += 1;
-                            if eval_count > MAX_LAMBDA_EVALS {
-                                return Err(format!(
-                                    "{ctx}: fn= corner evaluation count exceeds limit ({MAX_LAMBDA_EVALS})"
-                                ));
-                            }
-                            let vi = mesh.faces[fi].verts[ci];
-                            let p = mesh.verts[vi];
-                            let n = flat_n.get(offs[fi] + ci).copied().unwrap_or(face_n);
-                            let p_val = Val::List(vec![Val::Num(p.x), Val::Num(p.y), Val::Num(p.z)]);
-                            let n_val = Val::List(vec![Val::Num(n.x), Val::Num(n.y), Val::Num(n.z)]);
-                            let res = self.eval_lambda(&lam, &[p_val, n_val], line)?;
-                            let mut c = res.as_rgba(&ctx)?;
-                            for ch in &mut c {
-                                *ch = ch.clamp(0.0, 1.0);
-                            }
-                            if multiply {
-                                if let Some(&prev) = existing.get(ci) {
-                                    c = [
-                                        c[0] * prev[0],
-                                        c[1] * prev[1],
-                                        c[2] * prev[2],
-                                        c[3] * prev[3],
-                                    ];
-                                }
-                            }
-                            cols.push(c);
-                        }
-                        mesh.faces[fi].colors = cols;
-                    }
+                        face.colors = colors;
+                        Ok(())
+                    })?;
                     return Ok(mesh);
                 }
                 let mut params = alchemesh_core::ops::VColorParams::default();

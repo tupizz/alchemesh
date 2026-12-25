@@ -102,35 +102,23 @@ pub(crate) fn expand_range(
     Ok(out)
 }
 
+/// What a value is, in the words of an error.
+fn kind_of(value: &Val) -> String {
+    match value {
+        Val::List(_) => "a list".to_string(),
+        Val::Num(number) => format!("number '{number}'"),
+        Val::Bool(holds) => format!("bool '{holds}'"),
+        Val::Str(text) | Val::BareAxis(text) => format!("string \"{text}\""),
+        Val::Mesh(_) => "a mesh".to_string(),
+        Val::Lambda(_) => "a function".to_string(),
+    }
+}
+
 /// Extracts a list iterable for `[expr for x in list]`, enforcing `max_iters`.
-pub(crate) fn expect_comp_list(val: Val, max_iters: usize, ctx: &str) -> Result<Vec<Val>, String> {
-    let items = match val {
+pub(crate) fn expect_comp_list(value: Val, max_iters: usize, ctx: &str) -> Result<Vec<Val>, String> {
+    let items = match value {
         Val::List(items) => items,
-        Val::Num(n) => {
-            return Err(format!(
-                "{ctx}: expected 'range(...)' or list after 'in', got number '{n}'"
-            ));
-        }
-        Val::Bool(b) => {
-            return Err(format!(
-                "{ctx}: expected 'range(...)' or list after 'in', got bool '{b}'"
-            ));
-        }
-        Val::Str(s) | Val::BareAxis(s) => {
-            return Err(format!(
-                "{ctx}: expected 'range(...)' or list after 'in', got string \"{s}\""
-            ));
-        }
-        Val::Mesh(_) => {
-            return Err(format!(
-                "{ctx}: expected 'range(...)' or list after 'in', got a mesh"
-            ));
-        }
-        Val::Lambda(_) => {
-            return Err(format!(
-                "{ctx}: expected 'range(...)' or list after 'in', got a function"
-            ));
-        }
+        other => return Err(format!("{ctx}: expected 'range(...)' or list after 'in', got {}", kind_of(&other))),
     };
     if items.len() > max_iters {
         return Err(format!(
@@ -151,17 +139,13 @@ pub(crate) fn unpack_comp_item(
     ctx: &str,
 ) -> Result<Vec<Val>, String> {
     let at = format!("{ctx}: element {} of {count}", idx + 1);
-    let unit = if want == 1 { "value" } else { "values" };
     match item {
         Val::List(values) if values.len() == want => Ok(values),
         Val::List(values) => Err(format!("{at} has {} values, expected {want}", values.len())),
-        Val::Num(n) => Err(format!("{at} is number '{n}', expected {want} {unit}")),
-        Val::Bool(b) => Err(format!("{at} is bool '{b}', expected {want} {unit}")),
-        Val::Str(s) | Val::BareAxis(s) => {
-            Err(format!("{at} is string \"{s}\", expected {want} {unit}"))
+        other => {
+            let unit = if want == 1 { "value" } else { "values" };
+            Err(format!("{at} is {}, expected {want} {unit}", kind_of(&other)))
         }
-        Val::Mesh(_) => Err(format!("{at} is a mesh, expected {want} {unit}")),
-        Val::Lambda(_) => Err(format!("{at} is a function, expected {want} {unit}")),
     }
 }
 
