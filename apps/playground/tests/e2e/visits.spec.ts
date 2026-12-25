@@ -6,8 +6,9 @@ import type { Page, Request } from "@playwright/test";
 import { SERVICES_PORT, TRIAL_PORT } from "../../playwright.config.ts";
 import { expect, test } from "./playground.ts";
 
-/** What the page counts, in the order that it says it. */
-function listen(page: Page): { names: string[]; requests: Request[] } {
+/** What the next page counts, in the order that it says it. The one that is open may still have to say its visit, so it goes first. */
+async function listen(page: Page): Promise<{ names: string[]; requests: Request[] }> {
+  await page.goto("about:blank");
   const heard = { names: [] as string[], requests: [] as Request[] };
   page.on("request", (request) => {
     if (new URL(request.url()).pathname !== "/api/visits") return;
@@ -32,8 +33,8 @@ test.describe("on the real site", () => {
 
   test("a visit says what happened in it, once, and nothing about who it was", async ({ playground, page }) => {
     const before = await today();
-    const { names, requests } = listen(page);
-    await page.reload();
+    const { names, requests } = await listen(page);
+    await playground.open();
     await expect.poll(() => names).toEqual(["visit"]);
 
     await playground.work('units("mm")\ncube = box(20, 20, 20)\n', "cube");
@@ -65,9 +66,8 @@ test.describe("on the real site", () => {
 for (const [setting, value] of [["doNotTrack", "1"], ["globalPrivacyControl", true]] as const) {
   test(`a browser with ${setting} says nothing`, async ({ playground, page }) => {
     await page.addInitScript(([setting, value]) => Object.defineProperty(Navigator.prototype, setting, { get: () => value }), [setting, value] as const);
-    const { names } = listen(page);
-    await page.reload();
-    await expect(playground.parts.first()).toBeVisible();
+    const { names } = await listen(page);
+    await playground.open();
     await page.getByRole("button", { name: "Copy link" }).click();
     // The rooms are asked for at the same moment as the visit is counted, or later.
     await expect(page.getByRole("button", { name: "Invite" })).toBeVisible();
