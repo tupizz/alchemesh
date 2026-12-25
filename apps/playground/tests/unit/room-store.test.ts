@@ -152,7 +152,7 @@ const openStore = (options: RedisOptions) => {
   return store;
 };
 before(async () => {
-  redis = await startRedis(6399);
+  redis = await startRedis();
   if (!redis && process.env.CI) throw new Error("CI must test the Redis store.");
   const ledger = crypto.randomUUID();
   if (redis) pair = { one: openStore({ ledger }), two: openStore({ ledger, mostChanges: 7 }), small: () => openStore({ ledger: crypto.randomUUID(), space: SMALL }) };
@@ -307,9 +307,10 @@ test("changes of one server become one, so that a room opens fast", async (t) =>
   if (!redis || !pair) return t.skip("There is no Redis here.");
   const start = firstState("");
   const write = writer(start);
-  await pair.two.create("long", start);
-  for (let i = 0; i < 50; i++) await pair.two.append("long", write("x"));
-  const kept = (await pair.two.load("long"))!;
+  const id = crypto.randomUUID();
+  await pair.two.create(id, start);
+  for (let i = 0; i < 50; i++) await pair.two.append(id, write("x"));
+  const kept = (await pair.two.load(id))!;
   assert.ok(kept.length <= 8, `${kept.length} changes are kept`);
   assert.equal(read(kept), "x".repeat(50));
 });

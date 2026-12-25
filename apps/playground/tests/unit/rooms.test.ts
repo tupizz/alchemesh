@@ -398,7 +398,7 @@ betweenServers("on two servers with one memory", () => {
 let redis: LocalRedis | null = null;
 const opened: RedisStore[] = [];
 before(async () => {
-  redis = await startRedis(6398);
+  redis = await startRedis();
   if (!redis && process.env.CI) throw new Error("CI must test the rooms on Redis.");
 });
 after(async () => {
