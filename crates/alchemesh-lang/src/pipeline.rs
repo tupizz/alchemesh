@@ -4,6 +4,7 @@
 //! `evaluate.rs` walks the tree and calls this file.
 
 use crate::evaluate::{Evaluator, LambdaDef};
+use crate::faces;
 use crate::lexer::{tokenize, Tok};
 use crate::live::{Kind, Memory};
 use crate::operations::{self, Args, Operation, When};
@@ -1581,10 +1582,7 @@ impl Evaluator<'_> {
                 }
                 let seed = rand_arg(get_num(2, "seed", Some(0.0))?, "seed", &ctx)?;
                 let sel = if let Some(fv) = kw.get("faces").or_else(|| kw.get("tag")).or_else(|| pos.get(3)) {
-                    Some(
-                        FaceSelector::parse_simple(fv.as_str(&ctx)?)
-                            .map_err(|e| format!("{ctx}: {e}"))?,
-                    )
+                    Some(faces::select(&target_mesh, fv.as_str(&ctx)?, &ctx)?)
                 } else {
                     None
                 };
@@ -4389,7 +4387,7 @@ impl Evaluator<'_> {
                 let sel_s = kw.get("faces").or(pos.first())
                     .ok_or(format!("{ctx}: missing faces selector"))?
                     .as_str(&ctx)?;
-                let sel = FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?;
+                let sel = faces::select(&mesh, sel_s, &ctx)?;
                 let dist = kw.get_any(&["dist", "d"]).or(pos.get(1))
                     .ok_or(format!("{ctx}: missing dist"))?
                     .as_num(&ctx)?;
@@ -4400,7 +4398,7 @@ impl Evaluator<'_> {
                 let sel_s = kw.get("faces").or(pos.first())
                     .ok_or(format!("{ctx}: missing faces selector"))?
                     .as_str(&ctx)?;
-                let sel = FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?;
+                let sel = faces::select(&mesh, sel_s, &ctx)?;
                 let amt = kw.get_any(&["amt", "amount"]).or(pos.get(1))
                     .ok_or(format!("{ctx}: missing amount"))?
                     .as_num(&ctx)?;
@@ -4658,9 +4656,10 @@ impl Evaluator<'_> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
-                let tag_filter = kw.get_any(&["faces", "tag"])
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?;
+                let painted = match kw.get_any(&["faces", "tag"]) {
+                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
+                    None => FaceSelector::All,
+                };
                 let base_color_tex = if let Some(tv) =
                     kw.get_any(&["texture", "map", "base_color_texture"])
                 {
@@ -4704,7 +4703,7 @@ impl Evaluator<'_> {
                             other_owner: None,
                         });
                 }
-                mesh.assign_material(mat, tag_filter);
+                mesh.assign_material_selector(mat, &painted);
                 Ok(mesh)
             }
             "color" => {
@@ -4743,9 +4742,10 @@ impl Evaluator<'_> {
                     rgba[2].clamp(0.0, 1.0),
                     rgba[3].clamp(0.0, 1.0),
                 ];
-                let tag_filter = kw.get_any(&["faces", "tag"])
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?;
+                let painted = match kw.get_any(&["faces", "tag"]) {
+                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
+                    None => FaceSelector::All,
+                };
                 let name = if rgba[3] < 1.0 - 1e-4 {
                     format!(
                         "rgba_{:.2}_{:.2}_{:.2}_{:.2}",
@@ -4761,7 +4761,7 @@ impl Evaluator<'_> {
                     roughness: 0.5,
                     ..Default::default()
                 };
-                mesh.assign_material(mat, tag_filter);
+                mesh.assign_material_selector(mat, &painted);
                 Ok(mesh)
             }
             "mirror" => {
@@ -5073,7 +5073,7 @@ impl Evaluator<'_> {
                         .get_any(&["faces", "tag"])
                         .map(|v| v.as_str(&ctx))
                         .transpose()?
-                        .map(|s| FaceSelector::parse_simple(s).map_err(|e| format!("{ctx}: {e}")))
+                        .map(|s| faces::select(&mesh, s, &ctx))
                         .transpose()?;
                     let (flat_n, offs) = mesh.compute_corner_normals_flat();
                     let selected: Option<Vec<bool>> = sel.as_ref().map(|s| {
@@ -5195,7 +5195,7 @@ impl Evaluator<'_> {
                         .get_any(&["faces", "tag"])
                         .map(|v| v.as_str(&ctx))
                         .transpose()?
-                        .map(|s| FaceSelector::parse_simple(s).map_err(|e| format!("{ctx}: {e}")))
+                        .map(|s| faces::select(&mesh, s, &ctx))
                         .transpose()?;
                     let multiply = kw
                         .get("multiply")
@@ -5337,7 +5337,7 @@ impl Evaluator<'_> {
                 if let Some(fv) = kw.get_any(&["faces", "tag"]) {
                     let sel_s = fv.as_str(&ctx)?;
                     params.selector =
-                        Some(FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?);
+                        Some(faces::select(&mesh, sel_s, &ctx)?);
                 }
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
@@ -5442,7 +5442,7 @@ impl Evaluator<'_> {
                 let curves = parse_imprint_curves(src_val, explicit_closed, &ctx)?;
                 let selector = if let Some(fv) = kw.get("faces").or(pos.get(1)) {
                     let sel_s = fv.as_str(&ctx)?;
-                    Some(FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?)
+                    Some(faces::select(&mesh, sel_s, &ctx)?)
                 } else {
                     None
                 };
@@ -5468,7 +5468,7 @@ impl Evaluator<'_> {
                         )
                     })?
                     .as_str(&ctx)?;
-                let sel = FaceSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?;
+                let sel = faces::select(&mesh, sel_s, &ctx)?;
                 let du = kw.get_any(&["du", "u"]).or(pos.get(1))
                     .map(|v| v.as_num(&ctx))
                     .transpose()?;

@@ -58,6 +58,10 @@ pub enum EdgeSelector {
 }
 
 impl FaceSelector {
+    /// The words for sides that a person writes. `parse_simple` also takes short forms such as `+z`.
+    pub const SIDES: &'static [&'static str] =
+        &["top", "bottom", "front", "back", "left", "right", "sides", "all"];
+
     pub fn parse_simple(s: &str) -> Result<Self, String> {
         let s = s.trim();
         match s.to_lowercase().as_str() {
