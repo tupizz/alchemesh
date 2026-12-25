@@ -11,12 +11,14 @@ Written before the code. Each line names the test that covers it.
 | The network falls before the page has the client of the API | The page says that the connection was lost, and "Try again" works when the network is back, for a message and for the demo | `e2e/errors` |
 | The script has an error | The line is marked, the message is shown, the last good scene stays | `e2e/editor` |
 | The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
+| The engine refuses the script after an edit, and Claude sends the same text again on top of it | The text stays in the script, Claude knows it, and corrects only what is wrong | `e2e/errors` |
 | The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
 | The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
 | The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
+| The model copies an example that this engine refuses or reads in another way, or tries to open a file that the page does not have | The examples of its instructions run in the engine and give what they say, and nothing in them is about files | `unit/prompt` |
 | The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |
 | A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
 | A node of the scene is an instance, a group, a light or a camera | Copies are drawn where they belong, also when there is nothing else, and the rest is skipped | `unit/session` |
@@ -37,6 +39,8 @@ Written before the code. Each line names the test that covers it.
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
+| A scene that takes many steps uses up the messages of a person | Only what the person sends counts, also when the conversation starts again in the middle | `unit/trial`, `unit/conversation` |
+| Someone sends only results of tools, never ends a message, or asks for the most expensive answer at every step | After 24 requests it is another message. A person and a day cannot cost more than 2 cents for each of their messages, and 2 cents on top | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
 | The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |

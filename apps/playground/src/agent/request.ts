@@ -1,6 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { TOOL_DEFINITIONS } from "./tools.ts";
 
+/** Requests that one message may cause. It stops a loop that would spend without end. */
+export const MAX_REQUESTS = 24;
+
 /** What every request has in common, from the page and from the free trial. */
 export const messageRequest = (model: string, system: string, messages: Anthropic.MessageParam[], max_tokens: number) =>
   ({

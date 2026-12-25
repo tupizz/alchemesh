@@ -23,7 +23,7 @@ before(async () => {
 type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
 
 /** A person at the page. The model gives the answers in order. */
-function visit(answers: Answer[], { most = 1e9, script = "", words = "" } = {}) {
+function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100 } = {}) {
   const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
@@ -31,7 +31,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "" } = {}) 
     if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
     return model(url, init);
   };
-  const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: "100" };
+  const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: String(messagesADay) };
   const client = new Anthropic({
     apiKey: "free-trial",
     maxRetries: 0,
@@ -105,6 +105,14 @@ test("a person improves a scene again and again, and the free trial never refuse
   for (const known of [...FOUR, "A house with three trees.", "Two floors, a porch and a chimney.", "street_74 = box"]) assert.ok(last.includes(known), known);
   assert.ok(!last.includes("cabin_0"));
   assert.ok(last.split('"type":"image"').length - 1 <= 2);
+});
+
+test("four messages are four messages for the free trial, also when the conversation starts again in the middle of one", async () => {
+  const { page, ask } = visit(ANSWERS, { messagesADay: 4 });
+  for (const message of FOUR) await ask(message);
+  assert.deepEqual([...new Set(page.statuses)], [200]);
+  assert.ok(page.sent.some((messages) => messages.length === 1 && words(messages).includes("already started")), "it never started again in the middle");
+  await assert.rejects(ask("And a dog"), { status: 429 });
 });
 
 test("a conversation only grows, or starts again without the thinking of before", async () => {

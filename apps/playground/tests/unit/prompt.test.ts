@@ -1,0 +1,85 @@
+/** What the model is told: its examples run in the real engine, and it hears nothing about what the page does not have. */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { systemPrompt } from "../../src/agent/prompt.ts";
+import { Session } from "../../src/engine/session.ts";
+
+const session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
+const reference = session.reference();
+const prompt = systemPrompt(reference);
+const [guide] = prompt.split("# Language reference");
+const run = (script: string) => {
+  const result = session.run(script);
+  assert.ok(result.ok, "message" in result ? `${result.message}\n${script}` : "");
+  return result;
+};
+const example = (pattern: RegExp) => {
+  const [found] = pattern.exec(guide) ?? [];
+  assert.ok(found, `the text has no ${pattern}`);
+  return found;
+};
+
+test("the holes of the example are 60 degrees apart", () => {
+  const at = example(/at=\[\(r\*cos.*?range\(6\)\]/);
+  const { geometries } = run(`units("mm")\nr = 35\ndisc = cyl(50, 10, z0=0) | cut(cyl(4, 30), ${at})`);
+  const { positions } = geometries[0];
+  const holes = new Set<number>();
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y] = [positions[i], positions[i + 1]];
+    if (Math.hypot(x, y) > 45) continue;
+    const angle = (Math.atan2(y, x) * 180) / Math.PI;
+    const nearest = Math.round(angle / 60) * 60;
+    // A hole of 4 mm at 35 mm from the middle is 6.6 degrees to each side.
+    assert.ok(Math.abs(angle - nearest) < 7, `a hole at ${angle.toFixed(1)} degrees`);
+    holes.add((nearest + 360) % 360);
+  }
+  assert.deepEqual([...holes].sort((a, b) => a - b), [0, 60, 120, 180, 240, 300]);
+});
+
+test("the material and the heights of the examples run as they are written", () => {
+  run(`a = box(1, 1, 1) | ${example(/mat\("oak".*?roughness=[\d.]+\)/)}`);
+  run(`leg_h = 400\nframe_h = 40\n${example(/seat_z = leg_h \+ frame_h/)}\nseat = box(300, 300, 20, z0=seat_z)`);
+});
+
+test("a material for many parts works as the text writes it, and the engine refuses one in a variable", () => {
+  const oak = example(/mat\("oak", color.*?roughness=[\d.]+\)/);
+  const shared = example(/def oak\(m\) = .*?mat\("oak", \.\.\.\)/).replace('mat("oak", ...)', oak);
+  const use = example(/\| oak\(\)/);
+  const { geometries } = run(`${shared}\nchair = box(3, 3, 1) | add(box(3, 1, 4)) ${use}\nstool = box(3, 3, 2) ${use}`);
+  assert.deepEqual(geometries.map(({ materials }) => materials.map(({ name }) => name)), [["oak"], ["oak"]]);
+  assert.ok(!session.run(`oak = ${oak}\nseat = box(3, 3, 1) | oak`).ok);
+});
+
+test("a tilted leg, and three of them in a list, stand on the floor when they end as the text says", () => {
+  const end = example(/align_z0\(0\)/);
+  const lowest = (legs: string) => Math.min(...run(`units("mm")\nlegs = ${legs}`).geometries[0].positions.filter((_, i) => i % 3 === 2));
+  const leg = "cyl(15, 430, z0=0) | rot(0, 12, 0) | move(100, 0, 0)";
+  for (const legs of [leg, `[${leg} | rot(0, 0, 120*i) for i in range(3)]`]) {
+    // Half the width of the leg, times the sine of 12 degrees.
+    assert.ok(Math.abs(lowest(`${legs} | move(0, 0, 0)`) + 3.12) < 0.01, legs);
+    assert.ok(Math.abs(lowest(`${legs} | ${end}`)) < 0.001, legs);
+  }
+});
+
+test("the words that stop a plain object from being decorated come before the ones that ask for detail", () => {
+  const [guard, detail] = [guide.indexOf("add nothing"), guide.indexOf("toy")];
+  assert.ok(guard > 0 && detail > guard, `${guard} ${detail}`);
+});
+
+test("nothing is said about files and programs that the page does not have", () => {
+  assert.doesNotMatch(prompt, /\bMCP\b|`load|include\(|"file\.|alchemesh-server|scene: true|--scene/);
+  for (const script of ['a = load("chair.glb")', 'a = heightfield("land.asc")']) assert.ok(!session.run(script).ok, script);
+  // Another program needs an option to show more than the last part. This page shows all of them.
+  assert.deepEqual(run("a = box(1, 1, 1)\nb = box(1, 1, 1, at=(3, 0, 0))").parts.map(({ name }) => name), ["a", "b"]);
+});
+
+test("every other operation of the reference stays, with the help for parts that people print", () => {
+  const operations = new Set([...reference.matchAll(/[`|] ?(\w+)\(|^def (\w+)\(/gm)].map(([, name, macro]) => name ?? macro));
+  assert.ok(operations.size > 100, String(operations.size));
+  const lost = [...operations].filter((name) => !new RegExp(`\\b${name}\\(`).test(prompt));
+  // A decal only means something to the program that opens the file.
+  assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load", "load_csv", "load_json", "load_scene", "load_solid"]);
+  for (const macro of ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"]) assert.match(prompt, new RegExp(`^def ${macro}\\(`, "m"));
+});
