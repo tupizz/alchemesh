@@ -45,6 +45,22 @@ test("a saved picture is what the person sees, at 4K, without the marks of the h
   expect((await Picture.take(page)).difference(marked)).toBeLessThan(12);
 });
 
+test("a corner is as dark in the picture as on the screen", async ({ playground, page }) => {
+  // From the right, which the sun does not reach, only the light of the room is there, and it hardly gets into the hole.
+  await playground.work('units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "wall");
+  await page.keyboard.press("Escape");
+  await playground.fit("3");
+  const screen = await Picture.take(page);
+  const places = [0, 0.12, 0.17, 0.35].map((aside) => 0.5 + (aside * screen.height) / screen.width);
+  const lights = (picture: Picture) => places.map((x) => picture.light(x, 0.5, Math.round(picture.width / 120)));
+  const onScreen = lights(screen);
+  // Otherwise the picture could be right without any corner.
+  expect(onScreen[0]).toBeLessThan(onScreen[3] * 0.85);
+  for (const name of ["Download a picture", "Download a picture without background"] as const) {
+    lights(await save(page, name)).forEach((light, i) => expect(Math.abs(light - onScreen[i]), `${name}, place ${i}`).toBeLessThan(6));
+  }
+});
+
 test("without its background, only the things are left, glass lets the next picture through, and the edges have no halo", async ({ playground, page }) => {
   await playground.work(TWO, "block");
   await playground.fit("1");
