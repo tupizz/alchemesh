@@ -104,6 +104,13 @@ fn a_slot_in_a_polygon_takes_away_what_it_cuts() {
     assert!((right - 76_516.7).abs() < 0.1, "{right}");
 }
 
+/// The corners of a square box with a bevel lie on one circle, as the ones of an octagon do.
+#[test]
+fn a_slot_in_a_bevelled_box_takes_away_what_it_cuts() {
+    let whole = 10.0 * (40.0 * 40.0 - 4.0 * 0.5 * 4.0 * 4.0);
+    assert_volumes("p = box(40, 40, 10, z0=0) | bevel(vertical, 4) | cut(box(1, 10, 30, at=(20, 0, 5)))", &[("p", whole - 0.5 * 10.0 * 10.0)]);
+}
+
 #[test]
 fn two_parts_that_touch_weigh_what_both_weigh() {
     let (plate, ring) = (typed(&CUT_CORNERS, 9.2, 12.0), typed(&CUT_CORNERS, -9.2, 9.2));
