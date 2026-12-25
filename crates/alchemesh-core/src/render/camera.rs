@@ -131,10 +131,13 @@ impl Frame {
             {
                 out.faces.push(face.clone());
             } else {
-                // Intersections share positions, but each face owns its corner colours.
+                // Intersections share positions, but each face owns the colours and the places in
+                // the image of its corners.
                 let has_colors = face.colors.len() == face.verts.len();
+                let has_uvs = face.uvs.len() == face.verts.len();
                 for tri in mesh.triangulate_face_corners(i) {
                     let mut colors = Vec::new();
+                    let mut uvs = Vec::new();
                     let mut clipped = smallvec::SmallVec::<[usize; 4]>::new();
                     for (u, v) in tri.into_iter().zip([tri[1], tri[2], tri[0]]) {
                         let (a, b) = (face.verts[u], face.verts[v]);
@@ -144,6 +147,9 @@ impl Frame {
                             clipped.push(a);
                             if has_colors {
                                 colors.push(face.colors[u]);
+                            }
+                            if has_uvs {
+                                uvs.push(face.uvs[u]);
                             }
                         }
                         if (da < self.near && db > self.near) || (da > self.near && db < self.near)
@@ -161,12 +167,19 @@ impl Frame {
                                     x[j] + (y[j] - x[j]) * t as f32
                                 }));
                             }
+                            if has_uvs {
+                                let (x, y) = (face.uvs[u], face.uvs[v]);
+                                uvs.push(std::array::from_fn(|j| {
+                                    x[j] + (y[j] - x[j]) * t as f32
+                                }));
+                            }
                         }
                     }
                     if clipped.len() >= 3 {
                         let index = out.add_face(clipped, face.op_id, None);
                         out.faces[index].mat_id = face.mat_id;
                         out.faces[index].colors = colors;
+                        out.faces[index].uvs = uvs;
                     }
                 }
             }

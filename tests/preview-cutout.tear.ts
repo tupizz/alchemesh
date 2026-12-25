@@ -28,9 +28,10 @@ const preview = host<AlchemeshSession, Action, boolean>({
     const red = pixel >>> 24, green = (pixel >>> 16) & 255, blue = (pixel >>> 8) & 255;
     // Two half-opaque layers give 75% opacity, with the nearer red surface dominant.
     const alpha = pixel & 255;
-    return green === 0 && red > blue && (scene
-      ? blue > 0 && Math.abs(alpha - 192) <= 1
-      : blue === 0 && Math.abs(alpha - 128) <= 1);
+    // The gloss of the box reflects a little white, so green says how much of each channel that is.
+    return red > green && red > blue && (scene
+      ? blue > green && Math.abs(alpha - 192) <= 1
+      : blue === green && Math.abs(alpha - 128) <= 1);
   },
   close: s => s.free(),
 });

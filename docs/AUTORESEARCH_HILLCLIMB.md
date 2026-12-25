@@ -57,7 +57,7 @@ Every iteration was gated by strict automated assertions on all 8 macro-modeling
    - `| on(base, gap=0)` (flush relational stacking), `| align(x|y|z, min|center|max, val)`.
    - `clearance(a, b)` (exact 3D surface minimum distance + intersection check) and `section(part, z)` (exact 2D cross-section loop count, area, perimeter, XY bounds).
 5. **Built-In Pure-Rust 3.9 ms Headless Software PNG Renderer (`render.rs`):**
-   - Zero-GPU, zero-Blender, zero-crate scanline Z-buffer rasterizer with Pineda incremental edge stepping, backface culling, hemisphere+key+rim lighting, sharp feature-edge wireframe overlays, and LUT-CRC32 PNG encoding.
+   - Zero-GPU, zero-Blender, zero-crate scanline Z-buffer rasterizer with Pineda incremental edge stepping, backface culling, studio lighting with metal, gloss and images, sharp feature-edge wireframe overlays, and LUT-CRC32 PNG encoding.
    - Exposed via `sculta render --out preview.png`, `sculta eval --render preview.png`, and `sculta-mcp` `export(path="preview.png")`.
 6. **Formal GBNF Constrained-Decoding Grammar (`grammar/sculta_pipe.gbnf` & `sculta spec --gbnf`):**
    - Ready for `llama.cpp`, `vLLM`, and `XGrammar` for 0%-syntax-error constrained decoding, while keeping `sculta-mcp` `tools/list` strictly `< 800` `o200k` tokens (**776 `o200k` tokens** verified)!
