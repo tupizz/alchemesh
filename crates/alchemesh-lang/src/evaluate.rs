@@ -3,11 +3,12 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
+use crate::arguments::check_allowed_kwargs;
 use crate::budget::{mesh_units, WorkBudget, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::pipe_expr;
 use crate::pipeline::{
-    apply_slice, attach_topic_usage_hint, check_allowed_kwargs, check_finite, edit_distance, eval_comparison,
+    apply_slice, attach_topic_usage_hint, check_finite, edit_distance, eval_comparison,
     is_bare_selector_kw, is_boolean_op, is_builtin_name, is_inplace_refinement_op, is_reserved_constant,
     is_sketch_pipe_op, is_smooth_boolean_op, merge_of_list, val_is_truthy, ArgNames, CachedChecks, NameOnlyMaterial,
     PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
