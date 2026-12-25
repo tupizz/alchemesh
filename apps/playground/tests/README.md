@@ -66,6 +66,7 @@ Written before the code. Each line names the test that covers it.
 | The store is silent for a while, or a connection to it dies without a word | Whoever waits for an answer gives up after 4 seconds. A connection that owes one for 2 seconds is replaced, so a dead one keeps nobody out | `unit/room-store`, `unit/rooms` |
 | The store is silent when the last person leaves, or someone comes back in that moment | The server stays awake until their words are kept, and whoever comes meanwhile finds them at once | `unit/rooms` |
 | The store refuses what the last person wrote, or has no space for it | It is tried three times, and then handed to another server that has people in the room. When there is none, one line of the log says that the words are lost | `unit/rooms` |
+| A delete takes long, or its answer gets lost | The page may say that the scene was not deleted. When it is gone after all, everyone hears it, on every server | `unit/rooms` |
 | A change that is sent again takes more space than the ledger knows | The room is measured again after a connection broke | `unit/room-store` |
 | Someone wants a shared scene gone, and it comes back when a page that still has it writes | It is deleted for everyone after a second click. What arrives late does not bring it back, and each person keeps a copy | `unit/room-store`, `unit/rooms`, `e2e/rooms` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |

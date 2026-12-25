@@ -94,10 +94,14 @@ export class Room {
   /** `null` when there is no such room. */
   static async open(name: string, store: RoomStore, server: string): Promise<Room | null> {
     const room = new Room(name, store, server);
+    const missed = async () => {
+      // Someone deleted it while nobody could tell this server.
+      if (!(await room.#catchUp())) room.#end(Closed.Missing);
+    };
     let exists = false;
     try {
       // Listening first: what happens while the room loads is heard, or is already in what loads.
-      room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void room.#catchUp().catch(report) });
+      room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void missed().catch(report) });
       exists = await room.#catchUp();
     } finally {
       if (!exists) await room.#leave();
@@ -191,11 +195,21 @@ export class Room {
     }));
   }
 
-  /** Deletes it for everyone. When that fails the room goes on. */
-  async delete(): Promise<void> {
-    await this.#store.delete(this.name);
-    this.#end(Closed.Deleted);
-    await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+  /** Deletes it for everyone, however long that takes. When it fails the room goes on. */
+  delete(): Promise<void> {
+    const deleted = this.#saving.then(async () => {
+      try {
+        await this.#store.delete(this.name);
+      } catch (error) {
+        // Maybe only the answer got lost.
+        if (await this.#store.load(this.name)) throw error;
+      }
+      this.#end(Closed.Deleted);
+      await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+    });
+    // Nothing is saved meanwhile, and a room that everyone left stays until this is done.
+    this.#saving = deleted.catch(() => {});
+    return deleted;
   }
 
   /** Everyone goes on alone, with the script that they have. */

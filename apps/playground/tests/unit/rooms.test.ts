@@ -345,6 +345,20 @@ describe("on one server", () => {
     assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
   });
 
+  test("a delete that worked is told to everyone, also when its answer got lost", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const { hub, key, store } = await room();
+    const remove = store.delete.bind(store);
+    store.delete = async (name) => {
+      await remove(name);
+      throw new Error("the connection broke");
+    };
+    const [ana, leo] = [await Visitor.enter(hub, key), await Visitor.enter(hub, key)];
+    ana.delete();
+    await settle();
+    assert.deepEqual([ana.closed, leo.closed], [Closed.Deleted, Closed.Deleted]);
+  });
+
   test("people learn that their changes cannot be kept any more, instead of losing them later", async () => {
     const store = new MemoryStore({ space: { roomy: 0, toMake: 1_000, toWrite: 2_000 } });
     const hub = new Hub(store);
@@ -468,6 +482,24 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       await leave(ana, leo);
       assert.equal((await Visitor.enter(one, key)).closed, Closed.Missing);
       assert.equal((await Visitor.enter(two, key)).closed, Closed.Missing);
+    });
+
+    test("a delete that takes long is told to everyone, also when whoever asked for it is gone", async (t) => {
+      const { one, two, key, pair } = (await world(t)) ?? {};
+      if (!one || !two || !key || !pair) return;
+      const speak = holdBack(t, pair.one, "delete");
+      const [ana, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+      ana.delete();
+      let maySleep = false;
+      const gone = ana.drop(LEFT).then(() => (maySleep = true));
+      const leo = await Visitor.enter(one, key);
+      await settle(100);
+      assert.deepEqual([leo.closed, eva.closed, maySleep], [null, null, false]);
+      speak();
+      await until(() => leo.closed !== null && eva.closed !== null, "both to be out");
+      assert.deepEqual([leo.closed, eva.closed], [Closed.Deleted, Closed.Deleted]);
+      await gone;
+      await leave(leo, eva);
     });
 
     test("a room that someone deletes while the last words of another are on their way stays gone", async (t) => {
@@ -627,6 +659,33 @@ describe("when the way of a server to Redis fails", { concurrency: true }, () =>
     line.speak();
     await asleep;
     assert.equal((await Visitor.enter(two, key)).text, "last seat\n");
+  });
+
+  test("a delete that waits for six seconds is told to everyone as soon as it is done, on every server", async (t) => {
+    const { line, one, two, key } = (await world(t)) ?? {};
+    if (!line || !one || !two || !key) return;
+    const people = [await Visitor.enter(one, key), await Visitor.enter(one, key), await Visitor.enter(two, key)];
+    line.hush();
+    people[0].delete();
+    await settle(6_000);
+    assert.deepEqual(people.map(({ closed }) => closed), [null, null, null]);
+    line.speak();
+    await until(() => people.every(({ closed }) => closed !== null), "everyone to be out");
+    assert.deepEqual(people.map(({ closed }) => closed), Array(3).fill(Closed.Deleted));
+    await Promise.all(people.map((person) => person.drop(LEFT)));
+  });
+
+  test("people whose server could not hear that the room was deleted learn it when it hears again", async (t) => {
+    const { line, one, two, key } = (await world(t)) ?? {};
+    if (!line || !one || !two || !key) return;
+    const [ana, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+    await line.cut();
+    eva.delete();
+    await until(() => eva.closed === Closed.Deleted, "the delete");
+    await line.mend();
+    await until(() => ana.closed !== null, "the first server to learn it");
+    assert.equal(ana.closed, Closed.Missing);
+    await Promise.all([ana, eva].map((person) => person.drop(LEFT)));
   });
 
   test("whoever knocks at a server whose connections died without a word gets in", async (t) => {
