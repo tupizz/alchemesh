@@ -1,22 +1,17 @@
 /** Puts a scene in an environment. It knows nothing about parts, tools or panels. */
 import {
   Box3,
-  CustomBlending,
   DirectionalLight,
-  Mesh,
-  OneFactor,
   type OrthographicCamera,
   type PerspectiveCamera,
-  PlaneGeometry,
   type Scene,
-  ShadowMaterial,
   Vector3,
   type WebGLRenderer,
-  ZeroFactor,
 } from "three";
 import type { Backdrops } from "./backdrops.ts";
 import { ContactShadow } from "./contact-shadow.ts";
 import type { Environment } from "./environment.ts";
+import { Floor } from "./floor.ts";
 import { Grid } from "./grid.ts";
 
 export class Lighting {
@@ -27,12 +22,7 @@ export class Lighting {
   #sun = new DirectionalLight();
   #grid = new Grid();
   #contact = new ContactShadow();
-  /** It is only shadow. Where there is none, people see the background, so it has no edge. */
-  #floor = new Mesh(
-    new PlaneGeometry(1, 1),
-    // Glass shows what three.js calls opaque, so the floor is, and it still blends. What was solid stays solid.
-    new ShadowMaterial({ opacity: 0.38, transparent: false, blending: CustomBlending, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor, depthWrite: false }),
-  );
+  #floor = new Floor();
 
   constructor(renderer: WebGLRenderer, scene: Scene, backdrops: Backdrops, environment: Environment) {
     this.#renderer = renderer;
@@ -46,8 +36,6 @@ export class Lighting {
     this.#sun.shadow.radius = 4;
     // It draws every part once more, so it waits for `fit`.
     this.#sun.shadow.autoUpdate = false;
-    this.#floor.receiveShadow = true;
-    this.#floor.renderOrder = -3;
     scene.add(this.#sun, this.#sun.target, this.#grid, this.#contact, this.#floor);
     this.use(environment);
   }
@@ -70,11 +58,10 @@ export class Lighting {
     if (!sun || box.isEmpty()) return;
     const center = box.getCenter(new Vector3());
     const radius = box.getSize(new Vector3()).length() / 2;
-    // A hair under the lowest point, or the two would fight for the same pixels.
-    this.#floor.position.set(center.x, center.y, box.min.z - radius * 0.001);
-    this.#floor.scale.setScalar(radius * 8);
     this.#sun.target.position.copy(center);
-    this.#sun.position.copy(center).addScaledVector(new Vector3(...sun.towards).normalize(), radius * 3);
+    const towards = new Vector3(...sun.towards).normalize();
+    this.#sun.position.copy(center).addScaledVector(towards, radius * 3);
+    this.#floor.fit(box, towards, this.#sun.shadow.mapSize.x / (radius * 2));
     const { shadow } = this.#sun;
     shadow.normalBias = radius * 0.0015;
     shadow.bias = -0.0004;
@@ -96,7 +83,6 @@ export class Lighting {
     this.#grid.geometry.dispose();
     this.#grid.material.dispose();
     this.#contact.dispose();
-    this.#floor.geometry.dispose();
-    this.#floor.material.dispose();
+    this.#floor.dispose();
   }
 }

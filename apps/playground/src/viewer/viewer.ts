@@ -507,6 +507,17 @@ export class Viewer {
     return this.#solids.reduce((all, { box }) => all.union(box), new Box3());
   }
 
+  /** What the parts fill where they are drawn now, which is not `#bounds` while one is in the hand or grows. */
+  #filled(): Box3 {
+    const all = new Box3();
+    for (const { group, box } of this.#shown.values()) {
+      if (!group.visible) continue;
+      group.updateMatrix();
+      all.union(box.clone().applyMatrix4(group.matrix));
+    }
+    return all;
+  }
+
   /** Whether the whole part is in the view. */
   #sees(name: string): boolean {
     const box = this.#shown.get(name)?.box;
@@ -591,7 +602,7 @@ export class Viewer {
     const camera = this.#camera.active;
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
-      this.#lighting.fit(this.#bounds());
+      this.#lighting.fit(this.#filled());
     }
     this.#lighting.draw(camera, this.#camera.distance);
     for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);

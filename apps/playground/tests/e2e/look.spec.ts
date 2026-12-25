@@ -18,6 +18,9 @@ interface Seen {
 
 type Look = { view: string; part?: string };
 
+// A test with many looks stops the clock of the page. On a busy machine one look can take seconds, and the page then
+// asks the engine for the next ones. That has a test of its own.
+
 /** The model looks once for each input, and then says that it did. */
 async function look(playground: Playground, claude: FakeClaude, ...inputs: Look[]): Promise<Seen[]> {
   return ask(playground, claude, "I looked.", inputs, () => playground.giveKey());
@@ -102,6 +105,7 @@ bead = sphere(2) | move(-50, 0, 60) | ${RED}
 `,
     "ball",
   );
+  await playground.stopClock();
   const [whole, ball, needle, bead, room] = await look(playground, claude, { view: "front" }, { view: "front", part: "ball" }, { view: "front", part: "needle" }, { view: "front", part: "bead" }, { view: "front", part: "room" });
   expect(redRows(whole.picture!)).toBe(0);
   expect(redRows(ball.picture!)).toBeGreaterThan(0.75);
@@ -124,6 +128,7 @@ vase = box(40, 40, 40) | move(500, 0, 0) | ${RED}
 `,
     "shaft",
   );
+  await playground.stopClock();
   const [shaft, chest, vase] = await look(playground, claude, { view: "iso", part: "shaft" }, { view: "front", part: "chest" }, { view: "front", part: "vase" });
   for (const { picture } of [shaft, chest, vase]) expect(isRed(picture!.colour(0.5, 0.5))).toBe(true);
   expect(shaft.words).toContain("hide shaft");
@@ -142,6 +147,7 @@ inst(_arm, at=[(400, 0, 0), (440, 0, 0)], name="leg_1")
 `,
     "seat",
   );
+  await playground.stopClock();
   const [whole, leg, one, arms, arm, none] = await look(playground, claude, { view: "front" }, { view: "iso", part: "leg" }, { view: "iso", part: "leg_2" }, { view: "iso", part: "leg_1" }, { view: "iso", part: "leg_1_1" }, { view: "iso", part: "leg_7" });
   const seen = ({ picture }: Seen, is: typeof isRed) => Array.from({ length: 100 }, (_, i) => picture!.rows((i + 0.5) / 100, is).length).reduce((sum, rows) => sum + rows) / 100 / picture!.height;
   expect(seen(whole, isRed)).toBeGreaterThan(0.003);

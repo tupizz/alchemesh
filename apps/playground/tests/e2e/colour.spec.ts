@@ -9,6 +9,10 @@ const MATERIALS = [
   { name: "walnut", color: [0.4, 0.25, 0.15], roughness: 0.55 },
   { name: "enamel", color: [0.76, 0.2, 0.12], roughness: 0.35 },
   { name: "cork", color: [0.76, 0.57, 0.39], roughness: 0.95 },
+  // Black reflects the room too. In this light Cycles draws it as 44 of 255.
+  { name: "black", color: [0, 0, 0], roughness: 0.5, above: 16 },
+  { name: "navy", color: [0.05, 0.1, 0.3], roughness: 0.5 },
+  { name: "red", color: [0.8, 0.05, 0.05], roughness: 0.5 },
 ];
 
 /** The mean colour of a small square in the middle of an image. */
@@ -25,7 +29,7 @@ const middle = (page: Page, png: Uint8Array) =>
 
 const mean = (colors: number[][]) => [0, 1, 2].map((channel) => colors.reduce((sum, color) => sum + color[channel], 0) / colors.length);
 
-for (const { name, color, roughness } of MATERIALS) {
+for (const { name, color, roughness, above = 12 } of MATERIALS) {
   test(`${name} has the colour of the script, between the swatch and the engine's own render`, async ({ playground, page }) => {
     const script = `units("mm")\nblock = box(60, 60, 60) | mat("${name}", color=(${color}), roughness=${roughness})\n`;
     const engine = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
@@ -45,7 +49,7 @@ for (const { name, color, roughness } of MATERIALS) {
     const swatch = color.map((value) => value * 255);
     const [view, render] = [mean(drawn), mean(rendered)];
     for (const channel of [0, 1, 2]) {
-      expect(view[channel], `channel ${channel} against the swatch`).toBeLessThan(swatch[channel] + 12);
+      expect(view[channel], `channel ${channel} against the swatch`).toBeLessThan(swatch[channel] + above);
       expect(view[channel], `channel ${channel} against the render`).toBeGreaterThan(render[channel] - 12);
     }
   });

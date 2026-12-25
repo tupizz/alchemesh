@@ -48,6 +48,31 @@ test("a thing stands on a bright floor with its shadow beside it, and the grid i
   expect(grid.axis).toBeGreaterThan(0);
 });
 
+test("a shadow is sharp where a thing stands, and soft far from it", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\npole = box(12, 12, 160, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "pole");
+  await playground.fit("7");
+  // Far enough to see more of it.
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 200);
+  await playground.cameraStops();
+  const picture = await Picture.take(page);
+  // From above, the shadow goes up and to the right. Its left edge is what is neither lit nor dark.
+  const edge = (y: number) => {
+    const row = Array.from({ length: picture.width - 40 }, (_, i) => picture.light((i + 20) / picture.width, y, 3));
+    const [lit, dark] = [row[0], Math.min(...row)];
+    const inside = (light: number) => (lit - light) / (lit - dark);
+    return row.findIndex((light) => inside(light) > 0.8) - row.findIndex((light) => inside(light) > 0.2);
+  };
+  expect(edge(0.25)).toBeGreaterThan(edge(0.39) + 5);
+});
+
+test("dark green keeps its gray, as in a photo", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\nhedge = box(40, 40, 60, z0=0) | mat("leaf", color=(0.08, 0.13, 0.04), roughness=0.9)\n', "hedge");
+  await playground.fit("1");
+  const [, green, blue] = (await Picture.take(page)).colour(0.5, 0.5);
+  // Green alone would be 0.3, which is what the swatch has.
+  expect(blue / green).toBeGreaterThan(0.36);
+});
+
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
   await playground.work(FIELD, "block");
   await playground.fit("7");
@@ -61,6 +86,24 @@ test("the shadow goes with a thing that someone moves", async ({ playground, pag
   await expect.poll(beside).toBeGreaterThan(dark * 1.15);
   await page.keyboard.press("Escape");
   await expect.poll(beside).toBeLessThan(dark * 1.05);
+});
+
+test("the shadow of a thing in the hand is the one that it has after", async ({ playground, page }) => {
+  await playground.work('units("mm")\ncube = box(16, 16, 16, z0=0) | move(20, 0, 0)\npole = box(12, 12, 100, z0=0)\n', "cube");
+  await playground.fit("7");
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 200);
+  const box = (await page.locator("canvas").boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height - 30);
+  await page.keyboard.type("gx30");
+  await playground.cameraStops();
+  const held = await Picture.take(page);
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("move(50, 0, 0)");
+  await playground.cameraStops();
+  const left = await Picture.take(page);
+  // Where the shadow of the cube starts, up and to the left of it.
+  const places = Array.from({ length: 60 }, (_, i) => [0.8 + (i % 6) * 0.01, 0.36 + Math.floor(i / 6) * 0.006]);
+  expect(Math.max(...places.map(([x, y]) => Math.abs(held.light(x, y, 3) - left.light(x, y, 3))))).toBeLessThan(4);
 });
 
 test("metal shows bright strips and the dark between them", async ({ playground, page }) => {
