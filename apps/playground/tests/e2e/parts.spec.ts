@@ -205,7 +205,8 @@ test("many parts turn around the middle of them all, and land where the view sho
   const { x, y, height } = await playground.middle();
   await page.mouse.click(x, y);
   await expect(playground.properties.getByRole("heading")).toHaveText("a");
-  await page.mouse.click(x + height * 0.42, y);
+  // The view is about as wide as it is high, so the only place beside them is above.
+  await page.mouse.click(x, y - height * 0.41);
   await expect(playground.properties).toHaveCount(0);
 });
 
@@ -222,7 +223,7 @@ test("a message is about all the parts that are chosen", async ({ playground, pa
 
 test("what a hand cannot change says why", async ({ playground, page }) => {
   await playground.replaceScript('units("mm")\na = box(9, 9, 9)\ninst(cyl(2, 5), at=[(20, 0, 0), (30, 0, 0)], name="bolt")\n');
-  await playground.parts.getByRole("button", { name: "bolt copies", exact: true }).click();
+  await playground.parts.getByRole("button", { name: "bolt copies ×2", exact: true }).click();
   const remove = page.getByRole("button", { name: "Delete" });
   await expect(remove).toHaveAttribute("aria-disabled", "true");
   await expect(remove).toHaveAccessibleDescription("No line of the script makes only bolt copies");
