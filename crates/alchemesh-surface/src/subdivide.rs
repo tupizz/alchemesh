@@ -47,8 +47,8 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
     }
     let cos_thresh = deg.to_radians().cos();
     let face_normals: Vec<Vec3> = (0..n_faces).map(|fi| mesh.face_normal(fi)).collect();
-    // (key=(lo<<32)|hi, fi, directed_lo_to_hi)
-    let mut half_edges: Vec<(u64, u32, bool)> = Vec::with_capacity(n_faces * 4);
+    // (key=(lo<<32)|hi, fi, 1 when it goes from lo to hi)
+    let mut half_edges: Vec<(u64, u32, u32)> = Vec::with_capacity(n_faces * 4);
     for (fi, f) in mesh.faces.iter().enumerate() {
         let k = f.verts.len();
         for i in 0..k {
@@ -56,11 +56,11 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
             let b = f.verts[(i + 1) % k];
             if a != b {
                 let (u, v, fwd) = if a < b { (a, b, true) } else { (b, a, false) };
-                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, fwd));
+                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, u32::from(fwd)));
             }
         }
     }
-    half_edges.sort_unstable_by_key(|&(k, _, _)| k);
+    sort_by_edge(&mut half_edges);
     let mut convex = 0usize;
     let mut concave = 0usize;
     let mut i = 0usize;
@@ -78,7 +78,7 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
             if n0.len_sq() > 1e-18 && n1.len_sq() > 1e-18 && n0.dot(n1) < cos_thresh {
                 let u = (key >> 32) as usize;
                 let v = (key & 0xFFFF_FFFF) as usize;
-                let e = if half_edges[i].2 {
+                let e = if half_edges[i].2 == 1 {
                     mesh.verts[v] - mesh.verts[u]
                 } else {
                     mesh.verts[u] - mesh.verts[v]
@@ -93,6 +93,10 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
         i = j;
     }
     (convex, concave)
+}
+
+fn sort_by_edge(half_edges: &mut [(u64, u32, u32)]) {
+    half_edges.sort_unstable_by_key(|&(key, _, _)| key);
 }
 
 /// Zero-HashMap, sort-based Catmull-Clark subdivision step (with optional sharp-crease preservation).
@@ -150,7 +154,7 @@ fn catmull_clark_step(
     }
 
     // 2. Sort half-edges to find unique edges, edge points, and O(1) corner->edge table (zero HashMaps/binary searches!)
-    half_edges.sort_unstable_by_key(|&(k, _, _)| k);
+    sort_by_edge(&mut half_edges);
 
     let mut v_edge_sum = vec![Vec3::ZERO; n_verts];
     let mut v_edge_cnt = vec![0u32; n_verts];
@@ -280,8 +284,21 @@ fn catmull_clark_step(
             let mut nf = Face::new(smallvec![v_curr, e_next, fp_idx, e_prev], f.lineage, op_id);
             nf.tags = f.tags.clone();
             nf.mat_id = f.mat_id;
+            nf.colors = colors_around(&f.colors, ci);
             out.faces.push(nf);
         }
     }
     out
+}
+
+/// The colors of the new face around corner `ci` of a face with these colors: the corner, the middle
+/// of the next edge, the middle of the face and the middle of the edge before.
+fn colors_around(colors: &[[f32; 4]], ci: usize) -> Vec<[f32; 4]> {
+    let k = colors.len();
+    if k == 0 {
+        return Vec::new();
+    }
+    let mean = |some: &[[f32; 4]]| std::array::from_fn(|c| some.iter().map(|color| color[c]).sum::<f32>() / some.len() as f32);
+    let (before, at, next) = (colors[(ci + k - 1) % k], colors[ci % k], colors[(ci + 1) % k]);
+    vec![at, mean(&[at, next]), mean(colors), mean(&[before, at])]
 }

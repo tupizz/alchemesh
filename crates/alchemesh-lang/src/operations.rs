@@ -474,6 +474,15 @@ static BY_NAME: LazyLock<HashMap<&'static str, &'static Operation>> = LazyLock::
         .collect()
 });
 
+/// Operations that are a mistake when the part comes out as it went in, and what to tell a person.
+const IF_UNCHANGED: &[(&str, &str)] =
+    &[("cut", "cut nothing: the tool does not reach the part. Check its size and where at= puts it")];
+
+pub(crate) fn advice_if_unchanged(name: &str) -> Option<&'static str> {
+    let op = find(name)?;
+    IF_UNCHANGED.iter().find(|(first_name, _)| *first_name == op.names[0]).map(|(_, advice)| *advice)
+}
+
 pub(crate) fn find(name: &str) -> Option<&'static Operation> {
     BY_NAME.get(name).copied()
 }

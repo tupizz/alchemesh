@@ -61,12 +61,21 @@ const HIDDEN_MISTAKES = [
   ["a = 1 or [2)", "line 2: '[' is closed by ')'"],
 ];
 
+/** Scripts that run and do not do what they say, and what the warning says. */
+const SILENT_TRAPS = [
+  ["p = box(1,1,1) | cut(box(1,1,1, at=(5,0,0)))", "cut nothing"],
+  ["p = box(1,1,1) | subsurf(2, crease=0.5)", "angle in degrees"],
+  ['p = box(1,1,1) | deform("noise", amount=0.05, scale=3)', "8 points"],
+];
+
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
  *          inFile    the parts whose name is in the file that was written
  *          leftOut   how many parts the answer says it left out
  *          json      fields that an answer in JSON has
+ *          warns     what the only warning says
+ *          paint     names of materials and of attributes that are in the file that was written
  */
 const REQUESTS = {
   "a box has the volume of its sides": {
@@ -129,6 +138,26 @@ const REQUESTS = {
   "the JSON answer has the sections and the accuracy of the curves": {
     request: { code: "chord_tol(0.01)\np = cyl(1, 2)\nsection(p, z=0.5)" },
     expect: { json: ["sections", "chord_features"] },
+  },
+  ...Object.fromEntries(SILENT_TRAPS.map(([code, warns]) => [`a trap is explained: ${code}`, { request: { code }, expect: { warns } }])),
+  "a selection of faces that matches nothing is refused with a suggestion": {
+    request: { code: 'p = box(1, 1, 1) | mat("red", color=(1,0,0), faces="topp")', out: "a.glb" },
+    expect: { refusal: "did you mean 'top'?" },
+  },
+  "a second set of copies with the same name is refused": {
+    request: { code: "_tile = box(1, 1, 1)\ninst(_tile, at=[(0, 0, 0)])\ninst(_tile, at=[(5, 0, 0)])", out: "a.glb", scene: true },
+    expect: { refusal: "already placed copies called 'tile'" },
+  },
+  "a painted part is still painted after subsurf": {
+    request: { code: "p = box(1, 1, 1) | vcolor(color=(1, 0, 0)) | subsurf(1, crease=30)", out: "a.glb" },
+    expect: { volumes: { p: 1 }, inFile: ["p"], paint: ["COLOR_0"] },
+  },
+  "glass stays on a window that is pushed in": {
+    request: {
+      code: 'p = box(4,0.3,3) | imprint(rect2d(1,1.4), faces=front, tag="win") | extrude("win", -0.12) | mat("glass", color=(0,0,1), faces="win")',
+      out: "a.glb",
+    },
+    expect: { volumes: { p: 3.432 }, inFile: ["p"], paint: ["glass"] },
   },
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
@@ -221,6 +250,13 @@ const CALLS = {
       toolCall("tx", { action: "undo" }),
     ].join("\n"),
     out: /ERR: line 2: unexpected number '2'[^]*OK undo\\nOK \[[\d.]+ms\] parts=1\\n- base: [^]* vol=1\.000 /,
+  },
+  "a new material is a change, with the material before it": {
+    input: [
+      toolCall("eval", { code: 'a = box(1,1,1) | mat("red", color=(1,0,0))\nb = box(2,2,2)\nc = box(3,3,3)' }),
+      toolCall("eval", { code: 'a = a | mat("blue", color=(0,0,1))' }),
+    ].join("\n"),
+    out: /unchanged\(2\): b, c [^]*diff: a: material red -> blue\b/,
   },
   "export writes all its files or none": {
     input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.xyz"] })}`,
@@ -403,12 +439,21 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
         if (expect.refusal) {
           assert.ok(got.error?.includes(expect.refusal), `expected a refusal with "${expect.refusal}", got: ${got.error ?? answer.text}`);
           assert.equal(answer.file, undefined, "a refused request writes no file");
+        } else if (expect.warns) {
+          const warnings = /^WARN: (.*)$/m.exec(answer.text ?? got.error)?.[1].split(" | line ") ?? [];
+          assert.equal(got.error, undefined);
+          assert.ok(warnings.length === 1 && warnings[0].includes(expect.warns), `expected a warning with "${expect.warns}", got: ${answer.text}`);
+          if (answer.json) assert.equal(answer.json.warnings.length, 1, "the JSON answer has the same warning");
         } else if (expect.json) {
           const missing = expect.json.filter((field) => answer.json && !answer.json[field]?.length);
           assert.deepEqual([got.error, ...missing], [undefined], "fields that the JSON answer does not have");
         } else {
           assert.equal(got.error, undefined);
-          assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...expect });
+          assert.match(answer.text, /^OK \[/, "a request that is accepted is no error");
+          assert.notEqual(answer.json?.ok, false, "the JSON answer says so too");
+          const { paint = [], ...rest } = expect;
+          assert.deepEqual(paint.filter((name) => !answer.file.includes(name)), [], "materials that the file does not have");
+          assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...rest });
         }
       })
     )

@@ -16,7 +16,7 @@ use crate::syntax::tree::{
     Arithmetic, Call, Clause, Element, ElementKind, Expr, ExprKind, Parameter, Script, Statement, StatementKind, Term,
 };
 use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 use alchemesh_core::{Pivot, PolyMesh, Scene};
 use std::path::PathBuf;
@@ -52,6 +52,8 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) invariant_err: Option<crate::LangError>,
     /// First name-only assignment for each material in this evaluation.
     pub(crate) name_only_mats: HashMap<String, NameOnlyMaterial>,
+    /// The names of the sets of copies that this script placed with `inst()`.
+    pub(crate) placed_sets: HashSet<String>,
 }
 
 /// A `def` of a script.
@@ -149,6 +151,7 @@ impl<'a> Evaluator<'a> {
             refined_reads: Vec::new(),
             invariant_err: None,
             name_only_mats: HashMap::new(),
+            placed_sets: HashSet::new(),
             scene,
         }
     }

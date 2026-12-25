@@ -19,6 +19,7 @@ macro_rules! limit {
 mod bare_expr;
 pub mod compact;
 mod evaluate;
+mod faces;
 mod lexer;
 pub mod live;
 mod operations;
@@ -188,7 +189,7 @@ fn eval_script_core(
 ) -> Result<Observation, LangError> {
     #[cfg(not(target_arch = "wasm32"))]
     let t0 = Instant::now();
-    let prev = scene.invariants_map();
+    let prev = scene.part_states();
     scene.with_transaction(|sc| {
         if let Some(unit) = unit {
             sc.unit = unit;

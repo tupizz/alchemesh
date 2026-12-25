@@ -47,13 +47,14 @@ fn scene_cached_invariants_preserve_parity_across_tx() {
 }
 
 #[test]
-fn observe_prints_err_header_for_invalid_open_mesh_in_non_strict_scene() {
+fn observe_prints_err_header_for_an_open_mesh_that_strict_does_not_accept() {
     let mut open = make_box(2.0, 2.0, 2.0, 1);
     open.faces.pop(); // Remove a face -> open mesh with boundary edges
 
     let mut s = Scene::new();
     s.strict_manifold = false;
     s.set_part("open_box", open).unwrap();
+    s.strict_manifold = true;
 
     let obs = s.observe(1.25, None);
     assert!(!obs.ok, "open mesh must set obs.ok = false");

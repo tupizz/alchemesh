@@ -1129,7 +1129,6 @@ fn pipe_warns_when_mat_with_only_a_name_does_not_reuse_the_material() {
     // Only definitions referenced by final faces count.
     for edit in [
         r#"mat("wood") | mat("steel")"#,
-        r#"mat("wood", faces="missing")"#,
         "mat(\"wood\")\ndel(\"b\")",
         "mat(\"wood\")\na = box(1,1,1)",
     ] {

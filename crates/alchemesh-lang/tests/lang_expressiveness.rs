@@ -626,11 +626,12 @@ fn an_instance_member_and_a_part_cannot_share_a_node_name() {
 }
 
 #[test]
-fn instance_names_match_exactly_and_replacing_a_set_is_allowed() {
+fn instance_names_match_exactly_and_a_later_script_can_replace_a_set() {
     let pair = r#"inst(pin, at=[(2,0,0),(4,0,0)], name="peg")"#;
     let single = r#"inst(pin, at=[(6,0,0)], name="peg_0")"#;
     for (first, second) in [(pair, single), (single, pair)] {
-        let (mut scene, _) = eval_strict(&format!("pin = box(1,1,1)\n{first}\n{first}\npeg_00 = box(1,1,1)"));
+        let (mut scene, _) = eval_strict(&format!("pin = box(1,1,1)\n{first}\npeg_00 = box(1,1,1)"));
+        eval_script(&mut scene, Dialect::Pipe, first).unwrap();
         let count = scene.total_instance_count();
         let err = eval_script(&mut scene, Dialect::Pipe, second).unwrap_err();
         assert!(err.contains("peg_0") && err.contains("instance set"), "{err}");

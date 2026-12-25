@@ -11,6 +11,7 @@
 //! - A scene-level model length unit (default metre) that unit-aware exporters (3MF, STEP, GLB) honour
 
 pub(crate) mod codecs;
+pub mod change;
 pub mod convert;
 pub mod env;
 pub mod export;
