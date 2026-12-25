@@ -22,7 +22,8 @@ export class Conversation {
   #seen: string | null = null;
   /** Whose thinking the messages carry. */
   #maker: string | null = null;
-  #picture: Anthropic.ImageBlockParam | null = null;
+  /** The last picture that it saw, with what was asked and said about it. */
+  #sight: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
   /** The last words of a tool in the turn that goes on. */
   #report: string | null = null;
 
@@ -59,9 +60,12 @@ export class Conversation {
   report(results: Anthropic.ToolResultBlockParam[], page: Page, limits: Size): void {
     this.#add("user", results);
     this.#seen = page.script;
-    for (const { content } of results) {
+    for (const { content, tool_use_id } of results) {
       if (typeof content === "string") this.#report = content;
-      else this.#picture = content?.find((block) => block.type === "image") ?? this.#picture;
+      else {
+        const seen = (content ?? []).filter((block) => block.type === "text" || block.type === "image");
+        this.#sight = [{ type: "text", text: `What you saw when you last looked, with ${JSON.stringify(this.#inputOf(tool_use_id))}:` }, ...seen];
+      }
     }
     if (!fits(sizeOf(this.#messages), limits)) this.startAgain(page);
   }
@@ -69,9 +73,15 @@ export class Conversation {
   startAgain({ script, selected }: Page): void {
     const asked = this.#said.findLastIndex(({ who }) => who === "person");
     const { text } = this.#said[asked];
-    const content = userMessage({ text, script, selected, said: this.#said.slice(0, asked), picture: this.#picture, report: this.#report });
+    const content = [...this.#sight, ...userMessage({ text, script, selected, said: this.#said.slice(0, asked), report: this.#report })];
     this.#messages = [{ role: "user", content }];
     this.#seen = script;
+  }
+
+  #inputOf(id: string): unknown {
+    for (const { content } of this.#messages) {
+      for (const block of typeof content === "string" ? [] : content) if (block.type === "tool_use" && block.id === id) return block.input;
+    }
   }
 
   #add(role: "user" | "assistant", content: Anthropic.MessageParam["content"]): void {
