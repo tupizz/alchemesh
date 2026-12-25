@@ -87,13 +87,14 @@ impl Given {
     ) -> Result<Self, String> {
         let mut given = Self(Vec::with_capacity(args.arguments.len()));
         for (place, argument) in args.arguments.iter().enumerate() {
-            let Some((_, described)) = argument.split_once(": ") else { continue };
-            let (kind, default) = match described.split_once(" = ") {
-                Some((kind, default)) => (kind, Some(default)),
-                None => (described, None),
+            let Some((_, described)) = argument.split_once(':') else { continue };
+            let (kind, default) = match described.split_once('=') {
+                Some((kind, default)) => (kind.trim(), Some(default.trim())),
+                None => (described.trim(), None),
             };
             let name = first_name(argument);
-            let written = names_of(argument).find_map(|name| kw.get(name)).or_else(|| pos.get(place));
+            // A value goes in once, so one that has a place has no name.
+            let written = pos.get(place).or_else(|| names_of(argument).find_map(|name| kw.get(name)));
             let value = match (written, default) {
                 (Some(value), _) => read_value(name, kind, value, part, ctx)?,
                 (None, Some(default)) => match given.find(default) {
@@ -141,14 +142,19 @@ fn default_value(text: &str) -> Val {
 fn read_value(name: &str, kind: &str, value: &Val, part: Option<&PolyMesh>, ctx: &str) -> Result<Value, String> {
     let (kind, limits) = match kind.rsplit_once(' ') {
         Some((kind, limits)) => (kind, limits),
-        None if kind.contains("..") => ("number", kind),
+        None if kind.starts_with(|c: char| c.is_ascii_digit() || c == '-') => ("number", kind),
         None => (kind, ""),
     };
-    let within = |number: f64| match limits.split_once("..") {
-        Some((least, most)) if !(bound(least)..=bound(most)).contains(&number) => {
-            Err(format!("{ctx}: {name} must be from {least} to {most} (got {number})"))
+    let within = |number: f64| {
+        if limits.is_empty() {
+            return Ok(number);
         }
-        _ => Ok(number),
+        match limits.split_once("..") {
+            Some((least, most)) if !(bound(least)..=bound(most)).contains(&number) => {
+                Err(format!("{ctx}: {name} must be from {least} to {most} (got {number})"))
+            }
+            _ => Ok(number),
+        }
     };
     Ok(match kind {
         "number" | "angle" => Value::Number(within(value.as_num(ctx)?)?),
@@ -187,9 +193,13 @@ fn bound(text: &str) -> f64 {
 /// Refuses what the operation would ignore: a keyword that it does not have, a positional argument
 /// too many, and an argument that is given twice.
 pub(crate) fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
+    let max = args.positional;
+    // Every call comes through here, and most of them, such as `sin(x)`, use no names.
+    if kw.is_empty() && positional <= max {
+        return Ok(());
+    }
     let names = args.names();
     check_allowed_kwargs(kw, &names, ctx)?;
-    let max = args.positional;
     if positional > max {
         let keywords = match names.as_slice() {
             [] => String::new(),
@@ -197,7 +207,9 @@ pub(crate) fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Va
         };
         return Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"));
     }
-    check_one_name(args.arguments, kw, ctx)?;
+    if kw.len() > 1 {
+        check_one_name(args.arguments, kw, ctx)?;
+    }
     check_one_place(positional, args.places(), kw, ctx)
 }
 
