@@ -1,3 +1,4 @@
+import { SENTENCES, type TrialError } from "../trial/sentences.ts";
 import { AgentError } from "../agent/agent.ts";
 import { loadClient } from "../agent/providers.ts";
 
@@ -22,15 +23,18 @@ const agentProblem = (reason: AgentError["reason"], maker: string): Problem =>
     input: { text: `${maker} sent a change that could not be read.`, fix: "retry" as const },
   })[reason];
 
-/** What the free trial answers, by the type of its error. */
-const TRIAL: Record<string, Problem> = {
-  trial_person_used_up: { text: "You used your free messages for today.", fix: "connect" },
-  trial_day_used_up: { text: "The free messages for everyone are used up for today.", fix: "connect" },
-  trial_month_used_up: { text: "The free messages of this month are used up.", fix: "connect" },
-  trial_closed: { text: "The free trial is closed right now.", fix: "connect" },
-  trial_busy: { text: "Your last message is still being answered.", fix: "retry" },
-  trial_too_long: { text: "This scene is too big for the free trial.", fix: "connect" },
+/** What a person can do when the free trial does not answer. */
+const TRIAL_FIXES: Record<TrialError, Problem["fix"]> = {
+  trial_person_used_up: "connect",
+  trial_day_used_up: "connect",
+  trial_month_used_up: "connect",
+  trial_closed: "connect",
+  trial_too_long: "connect",
+  trial_unavailable: "retry",
+  trial_busy: "retry",
 };
+/** By the type of its error. */
+const TRIAL: Record<string, Problem> = Object.fromEntries(Object.entries(SENTENCES).map(([type, text]) => [type, { text, fix: TRIAL_FIXES[type as TrialError] }]));
 
 const MINUTE = 60_000;
 

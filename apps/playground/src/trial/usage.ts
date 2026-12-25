@@ -3,15 +3,17 @@ import { cost, type ModelId, type Usage } from "../agent/models.ts";
 
 /**
  * `settle` runs once, before the last event goes out, so the next request of the same person finds
- * the door open. It gets `null` when the answer ended without saying what it cost.
+ * the door open. It gets `null` when the answer ended without saying what it cost, or when the
+ * person left, which `left` says also when nobody asks for the rest.
  */
-export function metered(answer: ReadableStream<Uint8Array>, model: ModelId, settle: (dollars: number | null) => Promise<void>): ReadableStream<Uint8Array> {
+export function metered(answer: ReadableStream<Uint8Array>, model: ModelId, left: AbortSignal, settle: (dollars: number | null) => Promise<void>): ReadableStream<Uint8Array> {
   const reader = answer.getReader();
   const decoder = new TextDecoder();
   let rest = "";
   let usage: Partial<Usage> = {};
   let settled: Promise<void> | null = null;
   const once = (dollars: number | null) => (settled ??= settle(dollars));
+  left.addEventListener("abort", () => void once(null), { once: true });
 
   const read = async (chunk: Uint8Array) => {
     const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");

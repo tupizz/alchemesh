@@ -57,6 +57,8 @@ On Vercel it pays through the AI Gateway with the token of the project, so there
 Elsewhere, `VERCEL_OIDC_TOKEN` can hold a key of the gateway.
 
 A message counts once, however many requests the model needs for it, and a person has one request at a time.
+A person is an internet address, so a home or an office shares its messages.
+A message that nobody answers, because Claude is overloaded or out of reach, is not counted.
 The server only hears from the browser that a request goes on with a message, so after the 24 requests that the page makes for one, the next counts as another message.
 A conversation has at most 55 KB of text, 5 images and 180 KB in total.
 Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
@@ -64,7 +66,8 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one, and so may the messages of everyone, so a day cannot cost more than 1.65 dollars.
 A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
-The trial closes when it cannot count.
+An answer whose price is not known keeps them, and so does one that the person stops.
+Whoever cannot be counted is not answered.
 
 ## Shared scenes
 
