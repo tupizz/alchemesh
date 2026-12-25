@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
+import { FIRST_FILES } from "../src/arrival.ts";
 import "./globals.css";
 
 // Inter is also the typeface of Blender's interface.
@@ -17,6 +18,9 @@ export const viewport: Viewport = { themeColor: "#161616", width: "device-width"
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: FIRST_FILES }} />
+      </head>
       <body>{children}</body>
     </html>
   );

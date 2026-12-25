@@ -1,5 +1,6 @@
 /** The conversation with a model: requests, tools and cost. It knows nothing about the page. */
 import type Anthropic from "@anthropic-ai/sdk";
+import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId, modelOf } from "./models.ts";
@@ -7,7 +8,6 @@ import { Conversation } from "./conversation.ts";
 import { systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { messageRequest } from "./request.ts";
-import { unlessStopped } from "./stopped.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
 /** What the agent can do to the page. */

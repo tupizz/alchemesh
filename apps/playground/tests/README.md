@@ -16,7 +16,10 @@ Written before the code. Each line names the test that covers it.
 | The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
 | The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
-| The engine does not arrive | The page says so, and "Try again" gets it | `e2e/patience` |
+| A bad network loses a file of the page, the engine, the client of the API or the code of the rooms | Each one is asked for again, up to three times, with longer waits. A worker without its code is replaced | `unit/engine`, `e2e/lost-files` |
+| A file of the page never comes, and the page looks ready and does nothing | It says that a part did not arrive, with a link to load it again | `e2e/lost-files` |
+| The client of the API takes 25 seconds, or never comes | The message waits and goes out by itself, and the person can stop it | `e2e/lost-files` |
+| The engine does not arrive after all tries | The page says so, and "Try again" gets it | `unit/engine`, `e2e/patience` |
 | A scene grew for an hour, and its link, a reload, an undo or a friend needs more than 20 seconds to make it again | Only a change has a limit. What somebody already made takes the time it needs, and the person can stop it | `e2e/patience`, `e2e/rooms` |
 | A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
 | A scene without a limit never ends, and a friend, the person or the model waits behind it for good | A newer script gives it 20 more seconds. In 1000 random orders the page ends with the scene of its script, and nothing runs | `unit/engine`, `e2e/patience`, `e2e/rooms` |

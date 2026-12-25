@@ -3,6 +3,7 @@ import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
+import { persist, unlessStopped } from "../arrival.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
@@ -260,7 +261,7 @@ export class Studio {
   }
 
   async #enter(key: Key): Promise<void> {
-    const { Together } = await import("./together.ts");
+    const { Together } = await persist(() => import("./together.ts"));
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
@@ -476,7 +477,7 @@ export class Studio {
     this.#log({ kind: "person", text, about: this.#state.selected });
     let nobody = false;
     try {
-      await agent.send(await line(), model, text, abort.signal);
+      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
     } catch (error) {
       nobody = hasNoTrial(error);
       const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
@@ -668,7 +669,7 @@ export class Studio {
   }
 
   async #askForRooms(): Promise<void> {
-    const { open } = (await (await fetch("/api/rooms")).json()) as { open: boolean };
+    const { open } = (await persist(async () => (await fetch("/api/rooms")).json())) as { open: boolean };
     this.#set({ canInvite: open });
   }
 

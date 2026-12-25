@@ -1,5 +1,6 @@
 /** Who can answer, and who pays. All of them speak the Messages API of Anthropic. */
 import type Anthropic from "@anthropic-ai/sdk";
+import { persist } from "../arrival.ts";
 import { LIMITS as TRIAL } from "../trial/limits.ts";
 import { MODELS, type ModelId, modelOf } from "./models.ts";
 import type { Size } from "./size.ts";
@@ -50,7 +51,7 @@ export const trialLine = async (): Promise<Line> => ({ client: await open({ apiK
 export const demoLine = async (fetch: typeof globalThis.fetch): Promise<Line> => ({ client: await open({ apiKey: "demo", fetch, maxRetries: 0 }), name: (model) => model, limits: WIDE });
 
 /** The first scene does not wait for the client. The page gets it afterwards, so that no click waits for it either. */
-export const loadClient = () => import("@anthropic-ai/sdk");
+export const loadClient = () => persist(() => import("@anthropic-ai/sdk"));
 
 async function open(options: NonNullable<ConstructorParameters<typeof Anthropic>[0]>): Promise<Anthropic> {
   const { default: Client } = await loadClient();

@@ -1,3 +1,4 @@
+import { WAITS_MS } from "../arrival.ts";
 import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
@@ -14,6 +15,9 @@ const NOT_STARTED = "This did not start: the scene of before was on its way back
 
 /** What the person waits for. */
 export type Work = "loading" | "calculating";
+
+/** The engine gave no answer, for a reason that is not in the script. The message is for the person. */
+export class EngineError extends Error {}
 
 interface Job {
   /** `null` only waits for its turn. */
@@ -39,6 +43,9 @@ export class Engine {
   #worker: Worker | null = null;
   /** The worker has the engine. */
   #isLoaded = false;
+  /** How many times in a row it did not arrive, and the timer of the next try. */
+  #losses = 0;
+  #nextTry = 0;
   /** The worker has a scene. */
   #hasScene = false;
   /** The script of the last scene that worked. */
@@ -127,6 +134,7 @@ export class Engine {
     this.#queue = [];
     this.#finish();
     this.#wait(null);
+    clearTimeout(this.#nextTry);
     this.#worker?.terminate();
   }
 
@@ -180,13 +188,13 @@ export class Engine {
 
   #load(): void {
     if (!this.#isLoaded) this.#wait("loading");
-    this.#worker ??= this.#start();
+    if (!this.#nextTry) this.#worker ??= this.#start();
   }
 
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#lost();
+      if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
       if (data.id === this.#id && this.#active) this.#answered(data);
     };
     worker.onerror = (event) => {
@@ -201,16 +209,30 @@ export class Engine {
 
   #arrived(reference: string): void {
     this.#isLoaded = true;
+    this.#losses = 0;
     this.#reference = reference;
     for (const { resolve } of this.#readers.splice(0)) resolve(reference);
     this.#next();
   }
 
-  /** Everyone who waits would only wait for the same download. */
+  /** A worker that did not get its own code stays without it, so each try has a new one. */
   #lost(): void {
     this.#empty();
+    const wait = WAITS_MS[this.#losses++];
+    if (wait) {
+      this.#nextTry = window.setTimeout(() => {
+        this.#nextTry = 0;
+        this.#load();
+      }, wait);
+    } else this.#missing();
+  }
+
+  /** Everyone who waits would only wait for the same download. */
+  #missing(): void {
+    this.#empty();
+    this.#losses = 0;
     const missing = noScene(WHY.missing, "missing");
-    for (const { reject } of this.#readers.splice(0)) reject(new Error(missing.message));
+    for (const { reject } of this.#readers.splice(0)) reject(new EngineError(missing.message));
     for (const job of this.#queue.splice(0)) fail(job, missing);
     this.#next();
   }
@@ -289,7 +311,7 @@ const noScene = (message: string, trouble?: Trouble): ScriptError => ({ ok: fals
 
 function fail(job: Job, result: ScriptError): void {
   if (isRun(job)) job.resolve(result as never);
-  else job.reject(new Error(result.message));
+  else job.reject(new EngineError(result.message));
 }
 
 /** Whether a script does all that another one did: the same lines, and more after them. A piece can also grow in its middle. */

@@ -1,6 +1,7 @@
 /** The queue of the engine, with a simulated worker and clock. Whatever people do, and in any order, the page ends with the scene of its script. */
 import assert from "node:assert/strict";
 import { after, before, mock, test } from "node:test";
+import { WAITS_MS } from "../../src/arrival.ts";
 import { Engine } from "../../src/engine/engine.ts";
 import type { Reply, Request, Scene } from "../../src/engine/types.ts";
 
@@ -21,6 +22,8 @@ const FRAGILE = "fragile";
 class FakeWorker {
   static alive = new Set<FakeWorker>();
   static made = new Set<string>();
+  /** How many of the next workers do not get their files. */
+  static lost = 0;
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
@@ -29,7 +32,9 @@ class FakeWorker {
 
   constructor() {
     FakeWorker.alive.add(this);
-    this.#later(LOADING_MS, () => this.onmessage({ data: { isLoaded: true, reference: "the language" } }));
+    const isLost = FakeWorker.lost > 0;
+    if (isLost) FakeWorker.lost--;
+    this.#later(LOADING_MS, () => (isLost ? this.onerror({ preventDefault: () => {} }) : this.onmessage({ data: { isLoaded: true, reference: "the language" } })));
   }
 
   get isWorking(): boolean {
@@ -97,6 +102,7 @@ test(`${ORDERS} random orders end with the scene of the script, and with nothing
   for (let seed = 1; seed <= ORDERS; seed++) {
     const roll = dice(seed);
     FakeWorker.made.clear();
+    FakeWorker.lost = roll(3);
     const story: string[] = [];
     let words: string | null = null;
     let scene: string | null = null;
@@ -134,6 +140,7 @@ test(`${ORDERS} random orders end with the scene of the script, and with nothing
       ["stops", () => engine.stop()],
       ["downloads", () => follow(`export ${story.length}`, engine.export("glb"), isOfScene)],
       ["checks", () => follow(`check ${story.length}`, engine.check(), isOfScene)],
+      ["loses the next downloads", () => void (FakeWorker.lost = 1 + roll(5))],
       ["waits for its turn", () => follow(`turn ${story.length}`, engine.turn())],
       ["asks for the language", () => follow(`reference ${story.length}`, engine.reference())],
     ];
@@ -149,6 +156,7 @@ test(`${ORDERS} random orders end with the scene of the script, and with nothing
       assert.ok(FakeWorker.alive.size <= 1, `seed ${seed}: ${story.join(", ")}: a second worker`);
     }
 
+    FakeWorker.lost = 0;
     run("last 10", { isNew: roll(2) > 0 });
     // The longest wait is the limit of what runs, the scene of before and what somebody asked for before this.
     advance(200_000);
@@ -253,5 +261,30 @@ test("a scene that is nearly there is not lost when somebody types", async () =>
   const typed = hear(engine.run("heavy 30000\nbox 10", NEW));
   await later(16_000);
   assert.equal(typed.said?.ok, true);
+  engine.dispose();
+});
+
+test("an engine that does not arrive is asked for again, and then the page says so", async () => {
+  const engine = new Engine(() => {});
+  FakeWorker.lost = WAITS_MS.length;
+  const first = hear(engine.run("box 10", NEW));
+  const language = hear(engine.reference());
+  await later(10_000);
+  assert.equal(first.said?.ok, true);
+  assert.equal(language.said, "the language");
+  engine.stop();
+
+  void engine.run(`slow ${FOREVER}`, NEW);
+  await later(1000);
+  engine.stop();
+  FakeWorker.lost = WAITS_MS.length + 1;
+  const second = hear(engine.run("box 20", NEW));
+  await later(5000);
+  assert.equal(second.said, undefined);
+  await later(5000);
+  assert.equal((second.said as unknown as { trouble?: string }).trouble, "missing");
+  const third = hear(engine.run("box 20", NEW));
+  await later(1000);
+  assert.equal(third.said?.ok, true);
   engine.dispose();
 });
