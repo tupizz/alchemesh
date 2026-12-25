@@ -405,6 +405,18 @@ const STALE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "the word `not`, which is a name in the whole script when something is called that",
+        &[
+            "b = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "not = 9\nb = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "b = 2 if not - 1 else 5\na = box(b, 1, 1)",
+            "n = 0\nc = 3 if not (n) else 5",
+            "n = 0\nc = 3 if not (n) else 5\nnot = 4",
+            "def f(n) = 3 if not (n) else 5\nc = f(0)",
+            "def f(n) = 3 if not (n) else 5\nc = f(0)\ndef g(not) = not",
+        ],
+    ),
+    (
         "comments and spaces between statements, which change nothing",
         &["a = box(1, 1, 1)", "# a box\n\n  a = box(1, 1, 1)  # here\n", "a = box(1, 1, 1); b = 2", "a =  box(1, 1, 1)"],
     ),

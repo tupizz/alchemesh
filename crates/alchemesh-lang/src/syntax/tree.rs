@@ -20,6 +20,8 @@ pub struct Script {
     pub statements: Vec<Statement>,
     /// The body of each lambda. An [`ExprKind::Lambda`] holds the index of its own.
     pub lambda_bodies: Vec<Expr>,
+    /// Whether something is called `not`. The word is then a name in every statement, and no operator.
+    pub not_is_a_name: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -22,6 +22,7 @@ type Read<T> = Result<T, String>;
 
 /// `not_is_a_name` says that something outside the script is called `not`.
 pub(crate) fn read_symbols(source: &str, symbols: &[Symbol], not_is_a_name: bool) -> Read<Script> {
+    let not_is_a_name = not_is_a_name || names_something_not(symbols);
     let mut reader = Reader {
         symbols,
         at: 0,
@@ -29,11 +30,11 @@ pub(crate) fn read_symbols(source: &str, symbols: &[Symbol], not_is_a_name: bool
         bodies: Vec::new(),
         waiting: VecDeque::new(),
         breaks: Vec::new(),
-        not_is_a_name: not_is_a_name || names_something_not(symbols),
+        not_is_a_name,
     };
     let statements = reader.statements()?;
     let lambda_bodies = reader.bodies.into_iter().flatten().collect();
-    Ok(Script { source: source.into(), statements, lambda_bodies })
+    Ok(Script { source: source.into(), statements, lambda_bodies, not_is_a_name })
 }
 
 /// Whether the script calls something `not`: a variable, a macro, a parameter or the value of a loop.

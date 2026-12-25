@@ -159,6 +159,8 @@ struct Place {
     settings: SceneSettings,
     /// Levels of nesting around it, when a script is included inside an expression
     depths: [usize; 3],
+    /// See [`crate::syntax::tree::Script::not_is_a_name`]
+    not_is_a_name: bool,
 }
 
 /// A value and what is known about it.
@@ -517,6 +519,7 @@ impl Evaluator<'_> {
         let place = Place {
             settings: self.scene.settings(),
             depths: [self.depth, self.macro_depth, self.bool_read_depth],
+            not_is_a_name: self.script.not_is_a_name,
         };
         let mut id = None;
         if let Some(kept) = self.recall(statement, &place) {
