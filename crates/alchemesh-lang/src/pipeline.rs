@@ -12,6 +12,7 @@ use crate::pipe_expr;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
+use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
@@ -571,6 +572,29 @@ fn warn_if_outside_unit(scene: &mut Scene, ctx: &str, param: &str, values: &[f32
         _ => "",
     };
     warn_if_outside_range(scene, ctx, param, values, 0.0, 1.0, hint);
+}
+
+/// Noise only moves the points that a part has. A bump, `1 / scale` wide, needs two of them.
+fn warn_if_too_coarse(scene: &mut Scene, mesh: &PolyMesh, scale: f64, ctx: &str) {
+    let mut longest = 0.0_f64;
+    for face in &mesh.faces {
+        let mut from = face.verts.last();
+        for to in &face.verts {
+            longest = longest.max(from.map_or(0.0, |&from| (mesh.verts[from] - mesh.verts[*to]).len()));
+            from = Some(to);
+        }
+    }
+    let halvings = (longest * scale * 2.0).log2();
+    if halvings.is_finite() && halvings > 0.0 {
+        let bump = 1.0 / scale;
+        scene.push_warning(format!(
+            "{ctx}: noise moves only the {} points of this part, too far apart ({longest:.3}) for bumps of {bump:.3} (1 / scale). \
+             Add points first, such as | subsurf({}, crease=true) or | remesh({:.3})",
+            mesh.verts.len(),
+            halvings.ceil().min(4.0),
+            bump / 4.0
+        ));
+    }
 }
 
 /// Refuses what the operation would ignore: a keyword that it does not have, a positional argument
@@ -4069,6 +4093,7 @@ impl Evaluator<'_> {
             (None, (None, None))
         };
 
+        let if_unchanged = operations::advice_if_unchanged(op_name).map(|advice| (advice, ShapePrint::of(&mesh)));
         let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
             if is_boolean_op(op_name) {
                 self.apply_boolean_op_certified(mesh, known_certs, op_name, pos, kw, line)
@@ -4079,6 +4104,9 @@ impl Evaluator<'_> {
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
+        if let Some((advice, _)) = if_unchanged.filter(|(_, before)| before.is_same(&ShapePrint::of(&res.0))) {
+            self.scene.push_warning(format!("line {line}: | {op_name}() {advice}"));
+        }
         if !events.is_empty() {
             let context = format!("line {line}: | {op_name}()");
             let target = self.current_target.as_deref().unwrap_or("result");
@@ -4421,7 +4449,15 @@ impl Evaluator<'_> {
                         match cv {
                             Val::Bool(true) => (Some(55.0), true),
                             Val::Bool(false) => (None, false),
-                            Val::Num(deg) if deg.is_finite() && *deg > 0.0 => (Some(*deg), false),
+                            Val::Num(deg) if deg.is_finite() && *deg > 0.0 => {
+                                if *deg <= 1.0 {
+                                    self.scene.push_warning(format!(
+                                        "{ctx}: crease={deg} is an angle in degrees, not a weight from 0 to 1, so almost every edge stays sharp. \
+                                         Leave crease out to round them all, or write crease=30 to keep only the edges sharper than 30 degrees"
+                                    ));
+                                }
+                                (Some(*deg), false)
+                            }
                             Val::Num(deg) if deg.is_finite() && *deg <= 0.0 => (None, false),
                             _ => {
                                 return Err(format!(
@@ -5025,6 +5061,7 @@ impl Evaluator<'_> {
                             "seed",
                             &ctx,
                         )?;
+                        warn_if_too_coarse(self.scene, &mesh, scale, &ctx);
                         alchemesh_core::deform::deform_noise(
                             &mesh,
                             amount,
