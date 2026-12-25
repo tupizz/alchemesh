@@ -191,6 +191,7 @@ export class Engine {
     };
     worker.onerror = (event) => {
       event.preventDefault();
+      if (worker !== this.#worker) return;
       if (!this.#isLoaded) return this.#lost();
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;

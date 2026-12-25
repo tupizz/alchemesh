@@ -1,6 +1,7 @@
 /** Waiting: for the engine to arrive, and for a scene that takes long. The clock of the page is simulated, the engine is not. */
 import { readFile } from "node:fs/promises";
 import { toLink } from "../../src/studio/share.ts";
+import { chromium } from "@playwright/test";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 /** Takes a few seconds to calculate, so the clock can run ahead in the middle of it, and nothing to draw. */
@@ -257,4 +258,17 @@ test("the model reads that its script took too long, or that the person stopped 
   expect(told[2]).toContain("The person stopped it");
   await expect(playground.partNames).toHaveText(["a"]);
   await expect(playground.waiting).toBeHidden();
+});
+
+test("an engine that breaks says so, and the next script gets a new one", async () => {
+  // With little memory the real engine breaks on a scene that is large, and not huge.
+  const browser = await chromium.launch({ channel: "chromium", args: ["--js-flags=--wasm-max-mem-pages=600"] });
+  const page = await browser.newPage({ baseURL: "http://localhost:4174" });
+  const playground = new Playground(page);
+  await playground.appear(await linkTo("balls = [sphere(5 + k*0.01, segs=200) | move(k * 12, 0, 0) for k in range(60)]\n"));
+  await expect(playground.scriptError).toContainText("The engine stopped on this script");
+  await expect(playground.waiting).toBeHidden();
+  await playground.replaceScript(SMALL);
+  await expect(playground.partNames).toHaveText(["a"]);
+  await browser.close();
 });

@@ -40,7 +40,8 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request }>
     return;
   } catch (error) {
     // After a trap the engine's memory cannot be trusted, so the page replaces this worker.
-    if (error instanceof WebAssembly.RuntimeError) throw error;
+    // It hears of an error that is reported, and not of one that a promise throws.
+    if (error instanceof WebAssembly.RuntimeError) return reportError(error);
     reply = { id: data.id, error: error instanceof Error ? error.message : String(error) };
   }
   self.postMessage(reply);
