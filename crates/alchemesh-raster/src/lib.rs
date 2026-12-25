@@ -8,10 +8,15 @@
 //! Its items are for the crates above and can change in any version.
 
 mod framebuffer;
+mod image;
+mod jpeg;
 mod png;
+mod png_read;
 mod shading;
 mod triangle;
 
 pub use framebuffer::Framebuffer;
+pub use image::{to_linear, Image};
 pub use png::crc32;
+pub use png_read::Inflate;
 pub use triangle::EyeDepth;
