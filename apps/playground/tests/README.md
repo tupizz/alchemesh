@@ -26,6 +26,7 @@ Written before the code. Each line names the test that covers it.
 | The model checks the parts of an earlier scene and does not know it | It reads that the scene is an earlier one | `e2e/patience` |
 | The engine breaks in the middle of a scene, and the page says "Calculating" for good | It says so, and the next script gets a new engine. The real one breaks in the test | `e2e/patience` |
 | A script is still refused after it worked, or a letter and its undo start a heavy scene again | What worked is not refused. The scene that was running goes on | `unit/engine` |
+| A comment of a friend takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while a line of that script is there | `unit/engine`, `e2e/rooms` |
 | On a small phone the buttons of the view lie over the words and their button | The words end before them | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |

@@ -287,10 +287,12 @@ export class Studio {
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
-    if (!this.#together?.someoneBuilds) return void this.#run(text, false);
+    // It is not new, but it can have a slow line in it that the model just wrote.
+    if (!this.#together?.someoneBuilds) return void this.#run(text, this.#engine.isOnTrial(text));
     if (this.#together.following === null) this.#viewer?.follow("changes");
     const end = text.indexOf("\n", at);
-    this.#runLive(runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1)), false);
+    const script = runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1));
+    this.#runLive(script, this.#engine.isOnTrial(script));
   }
 
   #ended(why: Closed): void {

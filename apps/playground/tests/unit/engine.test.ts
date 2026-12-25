@@ -305,6 +305,24 @@ test("a new script that comes back keeps the limit that it had", async () => {
   engine.dispose();
 });
 
+test("what a friend changes elsewhere leaves the limit and the refusal of a slow script as they are", async () => {
+  const engine = new Engine(() => {});
+  const slow = `a 10\nslow ${FOREVER}`;
+  void engine.run("a 10", NEW);
+  await later(1000);
+  assert.equal(engine.isOnTrial(slow), false);
+  void engine.run(slow, NEW);
+  await later(1000);
+  for (const text of [`${slow}\n#nice 0`, `#nice 0\n${slow}`]) assert.equal(engine.isOnTrial(text), true, text);
+  // Without the slow line it is only what the friend made.
+  assert.equal(engine.isOnTrial("a 10\nheavy 25000"), false);
+  await later(21_000);
+  assert.equal(engine.isOnTrial(`${slow}\n#nice 0`), true);
+  void engine.run("a 10", NEW);
+  await later(1000);
+  engine.dispose();
+});
+
 test("a line that comes between two others can make a slow script quick", async () => {
   const engine = new Engine(() => {});
   void engine.run(`a 10\nslow ${FOREVER}`, { isNew: true, isPiece: true });

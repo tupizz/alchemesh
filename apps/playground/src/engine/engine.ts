@@ -92,6 +92,14 @@ export class Engine {
     return this.#ask({ kind: "run", script }, isNew, isPiece);
   }
 
+  /** Whether a script still has a line that is in its limit of time now, or that was refused. */
+  isOnTrial(script: string): boolean {
+    const tried = [this.#active, ...this.#queue].flatMap((job) => (isRun(job) && job.isLimited ? job.request.script : []));
+    if (this.#refused) tried.push(this.#refused.script);
+    const [lines, known] = [script, this.#good ?? ""].map((text) => new Set(text.split("\n")));
+    return tried.some((text) => text.split("\n").some((line) => line.trim() && lines.has(line) && !known.has(line)));
+  }
+
   /** Resolves when everything that was asked for until now has its answer. */
   turn(): Promise<void> {
     return this.#ask(null);
