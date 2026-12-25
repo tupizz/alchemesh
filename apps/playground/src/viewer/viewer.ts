@@ -120,6 +120,8 @@ export class Viewer {
   /** What the camera saw in the last picture. */
   #view = new Matrix4();
   #isPointing = false;
+  /** A part has another shape or place than in the last picture, and more of them can come, as while someone drags a number. */
+  #isChanging = false;
   #shadowIsOld = true;
   #container: HTMLElement;
   #events: ViewerEvents;
@@ -180,7 +182,10 @@ export class Viewer {
         this.#shown.set(part.name, old);
         continue;
       }
-      if (old) this.#remove(old);
+      if (old) {
+        this.#remove(old);
+        this.#isChanging = true;
+      }
       this.#shown.set(part.name, this.#build(part, old ? 0 : now));
     }
     for (const gone of before.values()) this.#remove(gone);
@@ -629,8 +634,12 @@ export class Viewer {
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
-    const isInHurry = isSlow && (arriving || this.#isPointing || Boolean(this.#grab?.motion) || !view.equals(this.#view));
+    const wasPointing = this.#isPointing;
+    this.#isPointing = this.#others.draw(camera, now, this.#moves);
+    const isMoving = arriving || wasPointing || this.#isPointing || this.#isChanging || Boolean(this.#grab?.motion) || !view.equals(this.#view);
+    const isInHurry = isSlow && isMoving;
     this.#view = view;
+    this.#isChanging = false;
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
@@ -641,7 +650,6 @@ export class Viewer {
     this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
-    this.#isPointing = this.#others.draw(camera, now, this.#moves);
     if (moving || arriving || this.#isPointing) this.#draw();
   }
 

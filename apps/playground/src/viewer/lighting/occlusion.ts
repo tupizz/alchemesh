@@ -154,9 +154,8 @@ export class Occlusion {
     // A wall that the camera sees through from behind hides nothing.
     this.#normals.onBeforeRender = (_renderer, _scene, _camera, _geometry, object, group) => {
       const { material } = object as Mesh;
-      // The types say that this is another kind of group.
-      const { materialIndex } = group as unknown as BufferGeometry["groups"][number];
-      const { side } = Array.isArray(material) ? material[materialIndex!] : material;
+      // The types say that this is another kind of group. A mesh with one material has none.
+      const { side } = Array.isArray(material) ? material[(group as unknown as BufferGeometry["groups"][number]).materialIndex!] : material;
       if (this.#normals.side === side) return;
       this.#normals.side = side;
       this.#normals.needsUpdate = true;
@@ -217,11 +216,14 @@ export class Occlusion {
     renderer.clear();
     // The shadows of this frame are still to be made, and need everything that is away here.
     renderer.shadowMap.autoUpdate = false;
-    renderer.render(scene, camera);
-    renderer.shadowMap.autoUpdate = true;
-    scene.overrideMaterial = null;
-    scene.background = background;
-    away.forEach((object, i) => (object.visible = shown[i]));
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.shadowMap.autoUpdate = true;
+      scene.overrideMaterial = null;
+      scene.background = background;
+      away.forEach((object, i) => (object.visible = shown[i]));
+    }
   }
 
   dispose(): void {
