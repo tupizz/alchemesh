@@ -9,6 +9,8 @@ export interface Listener {
 
 /** Bytes that all rooms together may take. */
 export interface Space {
+  /** Under this every room lasts the same. Over it, one that nobody changed makes way after a day. */
+  roomy: number;
   /** Over this nobody makes another room, and the ones that are there go on. */
   toMake: number;
   /** Over this no room grows. */
@@ -16,7 +18,10 @@ export interface Space {
 }
 
 /** The store is at most 256 MB, and the free trial counts in it too. */
-export const SPACE: Space = { toMake: 160_000_000, toWrite: 200_000_000 };
+export const SPACE: Space = { roomy: 100_000_000, toMake: 160_000_000, toWrite: 200_000_000 };
+
+/** How long a room lasts from now, when all rooms together take `used` bytes. */
+export const daysOf = (isChanged: boolean, used: number, { roomy }: Space): number => (isChanged || used < roomy ? LIMITS.daysUnused : LIMITS.daysUnchanged);
 
 /** `missing` means that there is no such room, and `full` that the space for rooms is used up. */
 export type Kept = "kept" | "missing" | "full";
@@ -24,7 +29,7 @@ export type Kept = "kept" | "missing" | "full";
 export interface RoomStore {
   /** Keeps a new room. Returns false when there is no space for it. */
   create(room: string, state: Uint8Array): Promise<boolean>;
-  /** Every change of the room in order, or `null` when there is no such room. It counts as using the room. */
+  /** Every change of the room in order, or `null` when there is no such room. It counts as using the room, which never makes it last less. */
   load(room: string): Promise<Uint8Array[] | null>;
   append(room: string, change: Uint8Array): Promise<Kept>;
   delete(room: string): Promise<void>;
@@ -114,7 +119,7 @@ export class MemoryStore implements RoomStore {
   }
 
   #renew(room: Room): void {
-    room.until = this.#now() + (room.isChanged ? LIMITS.daysUnused : LIMITS.daysUnchanged) * DAY_MS;
+    room.until = Math.max(room.until, this.#now() + daysOf(room.isChanged, this.#used, this.#space) * DAY_MS);
   }
 
   /** The bytes of every room, without the ones whose time is over. */

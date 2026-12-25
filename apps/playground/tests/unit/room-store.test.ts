@@ -26,7 +26,7 @@ function writer(start: Uint8Array) {
   };
 }
 
-/** `small` has space for two rooms of 1000 bytes to be made, and for a little more to be written. */
+/** `small` has space for two rooms of 1000 bytes to be made, and for a little more to be written. It is never roomy. */
 function contract(name: string, open: () => { one: RoomStore; two: RoomStore; small: () => RoomStore } | null) {
   describe(name, () => {
     const stores = (t: { skip: (why: string) => void }) => {
@@ -138,9 +138,9 @@ function contract(name: string, open: () => { one: RoomStore; two: RoomStore; sm
   });
 }
 
-const SMALL = { toMake: 4_000, toWrite: 60_000 };
+const SMALL = { roomy: 0, toMake: 4_000, toWrite: 60_000 };
 const memory = new MemoryStore();
-contract("memory", () => ({ one: memory, two: memory, small: () => new MemoryStore({ space: { toMake: 2_500, toWrite: 6_000 } }) }));
+contract("memory", () => ({ one: memory, two: memory, small: () => new MemoryStore({ space: { roomy: 0, toMake: 2_500, toWrite: 6_000 } }) }));
 
 let redis: LocalRedis | null = null;
 let pair: { one: RedisStore; two: RedisStore; small: () => RedisStore } | null = null;
@@ -165,23 +165,25 @@ contract("Redis", () => pair);
 
 const DAY = 86_400_000;
 
-test("a room that someone changed is deleted 30 days after someone used it last", async () => {
-  let now = 0;
-  const store = new MemoryStore({ now: () => now });
-  const start = firstState("a");
-  await store.create("room", start);
-  await store.append("room", writer(start)("b"));
-  now = 29 * DAY;
-  assert.ok(await store.load("room"));
-  now = 58 * DAY;
-  assert.ok(await store.load("room"));
-  now = 88 * DAY;
-  assert.equal(await store.load("room"), null);
-});
+for (const isChanged of [true, false]) {
+  test(`a room that ${isChanged ? "someone" : "nobody"} changed is deleted 30 days after someone used it last`, async () => {
+    let now = 0;
+    const store = new MemoryStore({ now: () => now });
+    const start = firstState("a");
+    await store.create("room", start);
+    if (isChanged) await store.append("room", writer(start)("b"));
+    now = 29 * DAY;
+    assert.ok(await store.load("room"));
+    now = 58 * DAY;
+    assert.ok(await store.load("room"));
+    now = 88 * DAY;
+    assert.equal(await store.load("room"), null);
+  });
+}
 
-test("a room that nobody changed is deleted a day after someone used it last, and gives its space back", async () => {
+test("with little space left, a room that nobody changed is deleted a day after someone used it last, and gives its space back", async () => {
   let now = 0;
-  const store = new MemoryStore({ now: () => now, space: { toMake: 1_500, toWrite: 1_500 } });
+  const store = new MemoryStore({ now: () => now, space: { roomy: 0, toMake: 1_500, toWrite: 1_500 } });
   const start = firstState("x".repeat(1000));
   await store.create("room", start);
   now = 0.9 * DAY;
@@ -194,25 +196,58 @@ test("a room that nobody changed is deleted a day after someone used it last, an
   assert.equal(await store.create("another", start), true);
 });
 
-test("Redis deletes a room after a day, or after 30 when someone changed it, and starts again when someone uses it", async (t) => {
-  if (!redis || !pair) return t.skip("There is no Redis here.");
+test("a visit never takes days away from a room, also when the space got scarce since it was made", async () => {
+  let now = 0;
+  const store = new MemoryStore({ now: () => now, space: { roomy: 1_500, toMake: 5_000, toWrite: 5_000 } });
+  const start = firstState("x".repeat(1000));
+  await store.create("early", start);
+  await store.create("second", start);
+  await store.create("late", start);
+  assert.ok(await store.load("early"));
+  now = 2 * DAY;
+  assert.equal(await store.load("late"), null);
+  assert.ok(await store.load("early"));
+});
+
+test("Redis keeps a room for 30 days from its last use, or for a day when nobody changed it and the space is scarce", async (t) => {
+  if (!redis) return t.skip("There is no Redis here.");
   const { Redis } = await import("ioredis");
   const look = new Redis(redis.url);
   t.after(() => look.disconnect());
-  const id = crypto.randomUUID();
-  const [changes, version] = ["changes", "version"].map((what) => `test:room:${id}:${what}`);
-  const lives = async (key: string) => Math.round((await look.ttl(key)) / 86_400);
-  const start = firstState("a");
-  await pair.one.create(id, start);
-  assert.equal(await lives(changes), 1);
-  await look.expire(changes, 60);
-  await pair.one.load(id);
-  assert.equal(await lives(changes), 1);
-  await pair.one.append(id, writer(start)("b"));
-  assert.deepEqual([await lives(changes), await lives(version)], [30, 30]);
-  for (const key of [changes, version]) await look.expire(key, 60);
-  await pair.one.load(id);
-  assert.deepEqual([await lives(changes), await lives(version)], [30, 30]);
+  const start = firstState("x".repeat(1000));
+  // Each room takes about 1500 bytes, so the second one is made when the space is not roomy any more.
+  const ledger = crypto.randomUUID();
+  const store = openStore({ ledger, space: { roomy: 1_000, toMake: 100_000, toWrite: 100_000 } });
+  const keys = (id: string) => ["changes", "version"].map((what) => `test:room:${id}:${what}`);
+  const lives = async (id: string) => {
+    const [changes, version] = await Promise.all(keys(id).map(async (key) => Math.round((await look.ttl(key)) / 86_400)));
+    const until = Number(await look.zscore(`${ledger}:until`, `test:room:${id}`));
+    return { changes, version, ledger: Math.round((until - Date.now()) / DAY) };
+  };
+  /** As if most of its time went by. */
+  const age = async (id: string) => {
+    for (const key of keys(id)) await look.expire(key, 60);
+    await look.zadd(`${ledger}:until`, Date.now() + 60_000, `test:room:${id}`);
+  };
+  const [early, late] = [crypto.randomUUID(), crypto.randomUUID()];
+  await store.create(early, start);
+  await store.create(late, start);
+  assert.deepEqual([(await lives(early)).changes, (await lives(late)).changes], [30, 1]);
+  await store.load(early);
+  assert.deepEqual([(await lives(early)).changes, (await lives(early)).ledger], [30, 30], "a visit takes nothing away");
+  await age(early);
+  await store.load(early);
+  assert.deepEqual([(await lives(early)).changes, (await lives(early)).ledger], [1, 1]);
+  await store.append(late, writer(start)("b"));
+  assert.deepEqual(await lives(late), { changes: 30, version: 30, ledger: 30 });
+  await age(late);
+  await store.load(late);
+  assert.deepEqual(await lives(late), { changes: 30, version: 30, ledger: 30 });
+  await store.delete(late);
+  await age(early);
+  await store.delete(early);
+  await store.create(early, start);
+  assert.equal((await lives(early)).changes, 30, "with space again");
 });
 
 test("a room that Redis deleted by itself gives its space back", async (t) => {

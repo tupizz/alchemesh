@@ -1,7 +1,7 @@
 import { Redis } from "ioredis";
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { LIMITS } from "../protocol.ts";
-import { type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
+import { daysOf, type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
 
 const DAY_SECONDS = 86_400;
 /** More changes than this become one, so that a room opens fast. */
@@ -87,15 +87,16 @@ export class RedisStore implements RoomStore {
   }
 
   async create(room: string, state: Uint8Array): Promise<boolean> {
-    return (await this.#hold(room, LIMITS.daysUnchanged, OVERHEAD + state.length, this.#space.toMake, state)) === "kept";
+    const days = daysOf(false, Number(await this.#redis.get(this.#ledger[2])), this.#space);
+    return (await this.#hold(room, days, OVERHEAD + state.length, this.#space.toMake, state)) === "kept";
   }
 
   async load(room: string): Promise<Uint8Array[] | null> {
     const [changes, version] = this.#keys(room);
-    const [kept, isChanged] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).exists(version));
+    const [kept, isChanged, used] = await all(this.#redis.multi().lrangeBuffer(changes, 0, -1).exists(version).get(this.#ledger[2]));
     if (!(kept as Buffer[]).length) return null;
-    const life = (isChanged ? LIMITS.daysUnused : LIMITS.daysUnchanged) * DAY_SECONDS;
-    await all(this.#redis.multi().expire(changes, life).expire(version, life).zadd(this.#ledger[0], "XX", Date.now() + life * 1000, this.#nameOf(room)));
+    const life = daysOf(Boolean(isChanged), Number(used), this.#space) * DAY_SECONDS;
+    await all(this.#redis.multi().expire(changes, life, "GT").expire(version, life, "GT").zadd(this.#ledger[0], "XX", "GT", Date.now() + life * 1000, this.#nameOf(room)));
     return kept as Buffer[];
   }
 

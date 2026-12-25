@@ -265,7 +265,7 @@ describe("on one server", () => {
   });
 
   test("people learn that their changes cannot be kept any more, instead of losing them later", async () => {
-    const store = new MemoryStore({ space: { toMake: 1_000, toWrite: 2_000 } });
+    const store = new MemoryStore({ space: { roomy: 0, toMake: 1_000, toWrite: 2_000 } });
     const hub = new Hub(store);
     const key = newKey();
     await makeRoom(hub, key, "seat\n");
@@ -512,7 +512,7 @@ describe("making a room", () => {
   });
 
   test("when the space for rooms is used up the answer says so, and what else to do", async () => {
-    const store = new MemoryStore({ space: { toMake: 3_000, toWrite: 5_000 } });
+    const store = new MemoryStore({ space: { roomy: 0, toMake: 3_000, toWrite: 5_000 } });
     const script = "x".repeat(1000);
     const statuses = [];
     for (let i = 0; i < 3; i++) statuses.push(await createRoom(ask({ script }), store));
