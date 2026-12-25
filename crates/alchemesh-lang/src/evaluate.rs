@@ -494,12 +494,12 @@ impl<'a> Evaluator<'a> {
         check_step(name, &positional, &named, &ctx)?;
         let placement = Placement::read(name, &positional, &ctx)?;
         self.budget.spend(self.scene.copies(set).len().saturating_mul(COPY), line)?;
-        self.scene.place_copies(set, |copy| placement.of_copy(copy)).map_err(|copy| {
-            let why = match placement.mirrors() {
-                true => "a copy cannot be a mirror of its part. Give positive sizes".to_string(),
-                false => format!("'{copy}' is turned, and this size would lean it. Give the same size in every axis"),
-            };
-            format!("{ctx}: {why}, or change the part that it copies: inst(part | scale(...), at=...)")
+        let instead = match name {
+            "scale" => format!(", or change the part that it copies: inst(part | scale(...), at=..., name=\"{set}\")"),
+            _ => String::new(),
+        };
+        self.scene.place_copies(set, |copy| {
+            placement.of_copy(&copy.trs).map_err(|why| format!("{ctx}: '{}' {why}{instead}", copy.name))
         })
     }
 

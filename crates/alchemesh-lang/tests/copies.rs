@@ -86,6 +86,15 @@ fn a_step_costs_what_its_copies_cost() {
     assert!(error.contains("line 2") && error.contains("work budget"), "{error}");
 }
 
+#[test]
+fn a_step_that_leaves_no_finite_place_is_refused() {
+    let start = "_leg = box(1, 1, 1)\ninst(_leg, at=[(1e308, 0, 0)])";
+    for step in ["move(1e308, 0, 0)", "scale(10)", "move(1, 0, 0) | scale(1, 10, 10) | scale(10)"] {
+        let error = run(&format!("{start} | {step}")).expect_err("no such place");
+        assert!(error.contains("line 2") && error.contains("'leg' would be at a place that is not a finite number"), "{step}: {error}");
+    }
+}
+
 /// Only the value of `inst(...)` itself stands for the set. Every other number is a number, also when it is
 /// as large as the count.
 #[test]

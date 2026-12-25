@@ -2994,10 +2994,10 @@ impl Scene {
         self.instances.get(set).map_or(&[], Vec::as_slice)
     }
 
-    /// Gives every copy of a set another place. The error is the name of a copy that has none.
-    pub fn place_copies(&mut self, set: &str, place: impl Fn(&Trs) -> Option<Trs>) -> Result<(), String> {
+    /// Gives every copy of a set another place. When one has none, all stay where they are.
+    pub fn place_copies(&mut self, set: &str, place: impl Fn(&SceneInstance) -> Result<Trs, String>) -> Result<(), String> {
         let copies = self.instances.get_mut(set).map_or(&mut [][..], Vec::as_mut_slice);
-        let places = copies.iter().map(|copy| place(&copy.trs).ok_or_else(|| copy.name.clone())).collect::<Result<Vec<_>, _>>()?;
+        let places = copies.iter().map(place).collect::<Result<Vec<_>, _>>()?;
         copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
         self.revision += 1;
         Ok(())

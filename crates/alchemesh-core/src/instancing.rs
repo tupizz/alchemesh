@@ -96,6 +96,11 @@ impl Trs {
         })
     }
 
+    /// Whether each of its numbers is one that a file can hold.
+    pub fn is_finite(&self) -> bool {
+        self.translation.iter().chain(&self.rotation).chain(&self.scale).all(|number| number.is_finite())
+    }
+
     /// The same place, moved.
     pub fn then_moved(&self, by: Vec3) -> Self {
         let [x, y, z] = self.translation;
