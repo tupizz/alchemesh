@@ -101,15 +101,15 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# These override the faster levels inherited from `release`.
+# The same three crates as in `release`. `3` made the module larger without a clear gain in speed.
 [profile.wasm-release.package.alchemesh-geometry]
-opt-level = "z"
+opt-level = 2
 
 [profile.wasm-release.package.alchemesh-raster]
-opt-level = "z"
+opt-level = 2
 
 [profile.wasm-release.package.alchemesh-surface]
-opt-level = "z"
+opt-level = 2
 
 [profile.static-release]
 inherits = "release"
