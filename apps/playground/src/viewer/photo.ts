@@ -17,6 +17,7 @@ import {
 import type { View } from "../engine/types.ts";
 import { TurntableCamera, type ViewName } from "./camera.ts";
 import { Film, toCanvas } from "./film.ts";
+import { isGlass } from "./glass.ts";
 import type { Backdrops } from "./lighting/backdrops.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { studio } from "./lighting/studio.ts";
@@ -135,7 +136,7 @@ export class Photographer {
     const before = this.#things.map(({ mesh }) => ({ mesh, material: mesh.material, visible: mesh.visible }));
     for (const { name: other, mesh } of this.#things) {
       const materials = mesh.material as Material[];
-      mesh.visible = other === name || !materials.every(isClear);
+      mesh.visible = other === name || !materials.every(isGlass);
       mesh.material = materials.map((material) => paints[Number(material.side === DoubleSide) + (other === name ? 0 : 2)]);
     }
     const count = () => {
@@ -156,9 +157,6 @@ export class Photographer {
 }
 
 const boxOf = (things: Thing[]) => things.reduce((all, { solid }) => all.union(solid.box), new Box3());
-
-/** People see through it. */
-const isClear = (material: Material & { transmission?: number }) => material.transparent || Boolean(material.transmission);
 
 /** A camera that is set for a small thing would leave out the wall in front of it, and the one behind. */
 function seeAll(camera: PerspectiveCamera | OrthographicCamera, box: Box3, distance: number): void {
