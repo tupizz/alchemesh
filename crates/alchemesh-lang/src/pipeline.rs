@@ -12,6 +12,7 @@ use crate::live::{Kind, Memory};
 use crate::operations::{self, names_of, Operation, Run};
 use crate::ops::Work;
 use crate::pipe_expr;
+use crate::placement::Placement;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
@@ -2025,8 +2026,9 @@ impl Evaluator<'_> {
                     .collect();
                 let added = self
                     .scene
-                    .add_instances(inst_name, proto, transforms, grp)
+                    .add_instances(inst_name.clone(), proto, transforms, grp)
                     .map_err(|e| self.map_scene_err(&ctx, e))?;
+                self.new_sets.push((inst_name, added));
                 return Ok(Val::Num(added as f64));
             }
             "between" => {
@@ -3798,56 +3800,9 @@ impl Evaluator<'_> {
         let can_preserve = (known_checks.0.is_some()
             || known_checks.1.is_some()
             || known_certs.is_some())
-            && matches!(op_name, "move" | "translate" | "rot" | "rotate" | "scale");
+            && Placement::is_one(op_name);
         let preserved = if can_preserve {
-            let preserve_checks = match op_name {
-                "scale" => {
-                    let sx = pos.first().and_then(|v| v.as_num("").ok());
-                    let sy = pos.get(1).and_then(|v| v.as_num("").ok()).or(sx);
-                    let sz = pos.get(2).and_then(|v| v.as_num("").ok()).or(sy);
-                    matches!(
-                        (sx, sy, sz),
-                        (Some(x), Some(y), Some(z))
-                            if x.is_finite() && x > 0.0 && x == y && y == z
-                    )
-                }
-                "move" | "translate" => {
-                    let bb = mesh.aabb();
-                    let sz = bb.size();
-                    let ext = sz.x.max(sz.y).max(sz.z);
-                    let shift = if pos.len() == 1 {
-                        pos[0].as_vec3("").ok()
-                    } else {
-                        Some(Vec3::new(
-                            pos.first().and_then(|v| v.as_num("").ok()).unwrap_or(0.0),
-                            pos.get(1).and_then(|v| v.as_num("").ok()).unwrap_or(0.0),
-                            pos.get(2).and_then(|v| v.as_num("").ok()).unwrap_or(0.0),
-                        ))
-                    };
-                    if let Some(d) = shift {
-                        let max_abs = bb.min.x.abs().max(bb.max.x.abs())
-                            .max(bb.min.y.abs()).max(bb.max.y.abs())
-                            .max(bb.min.z.abs()).max(bb.max.z.abs());
-                        let d_max = d.x.abs().max(d.y.abs()).max(d.z.abs());
-                        ext > 0.0
-                            && ext.is_finite()
-                            && d_max.is_finite()
-                            && (max_abs + d_max) <= 1024.0 * ext
-                    } else {
-                        false
-                    }
-                }
-                "rot" | "rotate" => {
-                    let bb = mesh.aabb();
-                    let sz = bb.size();
-                    let ext = sz.x.max(sz.y).max(sz.z);
-                    let max_abs = bb.min.x.abs().max(bb.max.x.abs())
-                        .max(bb.min.y.abs()).max(bb.max.y.abs())
-                        .max(bb.min.z.abs()).max(bb.max.z.abs());
-                    ext > 0.0 && ext.is_finite() && max_abs <= 1024.0 * ext
-                }
-                _ => false,
-            };
+            let preserve_checks = Placement::read(op_name, &pos, "").is_ok_and(|placement| placement.keeps_gaps(&mesh));
             if preserve_checks {
                 let mf = known_certs.is_some_and(|(_, m)| m);
                 let si = known_certs.is_some_and(|(s, _)| s)
@@ -4267,74 +4222,8 @@ impl Evaluator<'_> {
                 }
                 Ok(out)
             }
-            "move" | "translate" => {
-                let v = if pos.len() == 1 {
-                    pos[0].as_vec3(&ctx)?
-                } else {
-                    Vec3::new(
-                        pos.first()
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(0.0),
-                        pos.get(1)
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(0.0),
-                        pos.get(2)
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(0.0),
-                    )
-                };
-                mesh.translate(v);
-                Ok(mesh)
-            }
-            "rot" | "rotate" => {
-                let rx = pos
-                    .first()
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                let ry = pos
-                    .get(1)
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                let rz = pos
-                    .get(2)
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                mesh.rotate_deg(rx, ry, rz);
-                Ok(mesh)
-            }
-            "scale" => {
-                let sx = pos
-                    .first()
-                    .ok_or(format!("{ctx}: missing scale"))?
-                    .as_num(&ctx)?;
-                let sy = pos
-                    .get(1)
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(sx);
-                let sz = pos
-                    .get(2)
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(sy);
-                if !sx.is_finite()
-                    || !sy.is_finite()
-                    || !sz.is_finite()
-                    || sx.abs() <= 1e-9
-                    || sy.abs() <= 1e-9
-                    || sz.abs() <= 1e-9
-                {
-                    return Err(format!(
-                        "{ctx}: scale requires non-zero finite axes (sx={sx}, sy={sy}, sz={sz})"
-                    ));
-                }
-                mesh.scale(Vec3::new(sx, sy, sz));
+            name if Placement::is_one(name) => {
+                Placement::read(name, &pos, &ctx)?.apply(&mut mesh);
                 Ok(mesh)
             }
             "align_z0" => {

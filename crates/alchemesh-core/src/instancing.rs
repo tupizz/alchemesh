@@ -96,6 +96,43 @@ impl Trs {
         })
     }
 
+    /// The same place, moved.
+    pub fn then_moved(&self, by: Vec3) -> Self {
+        let [x, y, z] = self.translation;
+        Self { translation: [x + by.x, y + by.y, z + by.z], ..*self }
+    }
+
+    /// The same place, turned around the origin of the world as [`PolyMesh::rotate_deg`] turns.
+    pub fn then_turned(&self, degrees: Vec3) -> Self {
+        let turn = Vec3::euler_xyz_deg_matrix(degrees.x, degrees.y, degrees.z);
+        let [x, y, z] = self.translation;
+        Self {
+            translation: Vec3::new(x, y, z).mul_mat3(&turn).to_array(),
+            rotation: mat3_to_quat(&mat3_mul(&turn, &self.rotation_mat3())),
+            scale: self.scale,
+        }
+    }
+
+    /// The same place, larger or smaller away from the origin of the world. `None` when that would lean the
+    /// copy or turn it inside out.
+    pub fn then_scaled(&self, size: Vec3) -> Option<Self> {
+        let [x, y, z] = self.translation;
+        let translation = Vec3::new(x * size.x, y * size.y, z * size.z);
+        if size.x == size.y && size.y == size.z && size.x > 0.0 {
+            return Some(Self { translation: translation.to_array(), scale: self.scale.map(|side| side * size.x), ..*self });
+        }
+        let largest = |sides: [f64; 3]| sides.into_iter().fold(0.0, f64::max);
+        // Sizes near 1, because a very small copy has almost no volume.
+        let old = largest(self.scale);
+        let near_one = Self { scale: self.scale.map(|side| side / old), ..*self };
+        let grown = mat3_mul(&[[size.x, 0.0, 0.0], [0.0, size.y, 0.0], [0.0, 0.0, size.z]], &near_one.linear_mat3());
+        let new = Self::from_mat3_translation(grown, translation)?;
+        // A lean that is too small for that function still puts the corners elsewhere.
+        let limit = 1e-9 * largest(new.scale);
+        let is_same = new.linear_mat3().iter().flatten().zip(grown.iter().flatten()).all(|(a, b)| (a - b).abs() <= limit);
+        is_same.then(|| Self { scale: new.scale.map(|side| side * old), ..new })
+    }
+
     #[inline]
     pub fn rotation_mat3(&self) -> [[f64; 3]; 3] {
         quat_to_mat3(self.rotation)
