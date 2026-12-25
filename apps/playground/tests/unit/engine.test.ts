@@ -326,7 +326,7 @@ test("what a friend changes elsewhere leaves the limit and the refusal of a slow
   assert.equal(engine.isOnTrial(slow), false);
   void engine.run(slow, NEW);
   await later(1000);
-  for (const text of [`${slow}\n#nice 0`, `#nice 0\n${slow}`]) assert.equal(engine.isOnTrial(text), true, text);
+  for (const text of [`${slow}\n#nice 0`, `#nice 0\n${slow}`, `${slow}  # nice`]) assert.equal(engine.isOnTrial(text), true, text);
   // Without the slow line it is only what the friend made.
   assert.equal(engine.isOnTrial("a 10\nheavy 25000"), false);
   await later(21_000);

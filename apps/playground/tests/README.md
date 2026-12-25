@@ -28,7 +28,7 @@ Written before the code. Each line names the test that covers it.
 | The first line of an edit is slow alone, and the next one makes it quick | The whole edit is tried once, with a limit of its own. If it is slow too, the model reads that | `unit/engine`, `e2e/patience` |
 | A model splits a scene that was too slow, as it should, and the second half is refused without running | What the engine finished since then can make it quick, so it is tried again | `unit/engine`, `e2e/patience` |
 | A script is still refused after it worked, or a letter and its undo start a heavy scene again | What worked is not refused. The scene that was running goes on | `unit/engine` |
-| A comment of a friend takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while a line of that script is there | `unit/engine`, `e2e/rooms` |
+| A comment of a friend, above a slow line or at its end, takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while the code of a line of that script is there | `unit/engine`, `e2e/rooms` |
 | On a small phone the buttons of the view lie over the words and their button | The words end before them | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |

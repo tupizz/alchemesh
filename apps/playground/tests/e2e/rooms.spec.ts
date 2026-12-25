@@ -533,7 +533,10 @@ test("a slow line that a friend corrects does not keep the old scene here", asyn
   await bo.leave();
 });
 
-test("a comment of a friend does not keep the model waiting for its slow script", async ({ browser, claude }) => {
+for (const [where, keys, comment] of [
+  ["above it", ["ControlOrMeta+Home"], "# nice\n"],
+  ["at the end of it", ["ControlOrMeta+End", "ArrowLeft"], "  # nice"],
+] as const) test(`a comment of a friend does not keep the model waiting for its slow line, ${where}`, async ({ browser, claude }) => {
   claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: ENDLESS } }] }, { blocks: [{ tool: "check", input: { part: "" } }] }, { blocks: [{ text: "Checked." }] });
   const { ana, bo } = await together(browser);
   await ana.replaceScript("a = box(1, 1, 1)\n");
@@ -541,19 +544,19 @@ test("a comment of a friend does not keep the model waiting for its slow script"
   await ana.page.clock.install();
   await ana.ask("Many spheres");
   await ana.giveKey();
-  await ana.page.clock.runFor(3000);
+  // Her clock stays behind while the model writes, or the server ends a connection that sends too fast.
+  await expect(bo.script).toContainText("for k in range(100)]");
   await expect(ana.stopCalculating).toBeVisible();
 
   await bo.script.click();
-  await bo.page.keyboard.press("ControlOrMeta+Home");
-  await bo.page.keyboard.insertText("# nice\n");
+  for (const key of keys) await bo.page.keyboard.press(key);
+  await bo.page.keyboard.insertText(comment);
   await expect(ana.script).toContainText("# nice");
-  for (let i = 0; i < 2; i++) {
-    await ana.page.clock.runFor(1500);
+  // Once for the script and once for the one with the comment, which starts when its new engine is there.
+  await expect(async () => {
     await ana.page.clock.fastForward(20_000);
-  }
-  await ana.page.clock.runFor(1000);
-  await expect(ana.conversation).toContainText("Checked.");
+    await expect(ana.conversation).toContainText("Checked.", { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
   await ana.leave();
   await bo.leave();
 });

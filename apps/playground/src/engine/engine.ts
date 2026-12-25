@@ -1,3 +1,4 @@
+import { codeOf } from "../language/statements.ts";
 import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
@@ -98,10 +99,10 @@ export class Engine {
     return this.#ask({ kind: "run", script }, isNew, isPiece);
   }
 
-  /** Whether a script still has a line of the newest one with a limit, and that line has not worked. */
+  /** Whether a script still has a line of the newest one with a limit, and that line has not worked. A comment does not count. */
   isOnTrial(script: string): boolean {
-    const [tried, lines, known] = [this.#tried, script, this.#good].map((text) => new Set((text ?? "").split("\n")));
-    return [...tried].some((line) => line.trim() && lines.has(line) && !known.has(line));
+    const [tried, lines, known] = [this.#tried, script, this.#good].map((text) => new Set((text ?? "").split("\n").map(codeOf)));
+    return [...tried].some((line) => line && lines.has(line) && !known.has(line));
   }
 
   /** Resolves when everything that was asked for until now has its answer. */
