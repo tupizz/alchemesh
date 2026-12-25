@@ -2,10 +2,12 @@
 import { readFile } from "node:fs/promises";
 import { toLink } from "../../src/studio/share.ts";
 import { chromium } from "@playwright/test";
+import type { FakeClaude } from "./fake-claude.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 /** Takes a few seconds to calculate, so the clock can run ahead in the middle of it, and nothing to draw. */
-const HEAVY = "_sieve = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\nplate = box(20, 20, 1)\n";
+const sieve = (name: string, hole: number) => `${name} = box(20, 20, 1) | cut(cyl(${hole}, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n`;
+const HEAVY = `${sieve("_sieve", 0.3)}plate = box(20, 20, 1)\n`;
 const SMALL = "a = box(1, 1, 1)\n";
 const say = (text: string) => ({ blocks: [{ text }] });
 
@@ -258,6 +260,39 @@ test("the model reads that its script took too long, or that the person stopped 
   expect(told[2]).toContain("The person stopped it");
   await expect(playground.partNames).toHaveText(["a"]);
   await expect(playground.waiting).toBeHidden();
+});
+
+test.describe("a script of the model that was too slow", () => {
+  const edit = (old_text: string, new_text: string) => ({ blocks: [{ tool: "edit_script", input: { old_text, new_text } }] });
+  const told = (claude: FakeClaude) => claude.received.slice(1).map(({ body }) => JSON.stringify(body.messages.at(-1)!.content));
+  /** Lets the limit of time pass while the engine is in the middle of a script. */
+  const waitTooLong = async ({ page, stopCalculating }: Playground) => {
+    await page.clock.runFor(1500);
+    await expect(stopCalculating).toBeVisible();
+    await page.clock.fastForward(20_000);
+  };
+
+  test("is calculated when the model writes it again in two halves", async ({ playground, page, claude }) => {
+    const last = "plate = box(20, 20, 1)\n";
+    const rest = `${sieve("_second", 0.31)}lid = box(20, 20, 1, at=(0, 0, 9))\n`;
+    const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
+    claude.willAnswer({ ...write(HEAVY + rest), holdAfter: HEAVY }, write(HEAVY), edit(last, last + rest), say("Both."));
+    await page.clock.install();
+    await playground.ask("Two sieves");
+    await playground.giveKey();
+    await claude.held;
+    await expect(playground.partNames).toHaveText(["plate"]);
+    claude.resume();
+    await expect(playground.script).toContainText("lid =");
+    await waitTooLong(playground);
+    await expect(playground.conversation).toContainText("Both.");
+
+    expect(told(claude)[0]).toContain("more than 20 seconds");
+    expect(told(claude)[1]).toContain("parts=1");
+    expect(told(claude)[2]).toContain("parts=2");
+    await expect(playground.partNames).toHaveText(["lid", "plate"]);
+    await expect(playground.waiting).toBeHidden();
+  });
 });
 
 test("an engine that breaks says so, and the next script gets a new one", async () => {

@@ -318,6 +318,10 @@ test("what a friend changes elsewhere leaves the limit and the refusal of a slow
   assert.equal(engine.isOnTrial("a 10\nheavy 25000"), false);
   await later(21_000);
   assert.equal(engine.isOnTrial(`${slow}\n#nice 0`), true);
+  // The scene of before comes back for a check.
+  void engine.check();
+  await later(1000);
+  assert.equal(engine.isOnTrial(`${slow}\n#nice 0`), true);
   void engine.run("a 10", NEW);
   await later(1000);
   engine.dispose();
