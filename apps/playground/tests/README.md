@@ -44,6 +44,8 @@ Written before the code. Each line names the test that covers it.
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
 | Claude is overloaded, or our own instructions do not load, and the tries use up the messages of a person | A message that nobody answers is given back, and the page says that Claude cannot answer right now, with "Try again" | `unit/trial`, `unit/problems`, `e2e/trial` |
+| The first answer to a message cannot be read, or the conversation starts again after the model only looked, and the message counts again | The page says that a request goes on, so it counts once. The model knows that it already began | `unit/conversation`, `unit/trial` |
+| The text for the model shows a call that the engine refuses | Every call in it runs in the engine | `unit/prompt` |
 | One call to the counter fails or gets lost, and the person waits five minutes for a lock that nobody holds | The lock goes back in every case, tried twice. What was added is never added again | `unit/trial` |
 | The person stops the answer, or leaves before it begins | The lock goes back at once, and the message counts | `unit/trial` |
 | Two people behind one address read about a message that the other one sent | The words speak of the network | `unit/trial`, `unit/problems` |

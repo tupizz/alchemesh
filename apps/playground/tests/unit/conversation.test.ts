@@ -8,10 +8,10 @@ import { before, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import { trialLine } from "../../src/agent/providers.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
 import { replaceOnce } from "../../src/language/replace.ts";
-import { LIMITS } from "../../src/trial/limits.ts";
 import { trial } from "../../src/trial/trial.ts";
 import { FakeStore } from "../fakes/store.ts";
 
@@ -22,21 +22,26 @@ before(async () => {
 
 type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
 
-/** A person at the page. The model gives the answers in order. */
-function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100 } = {}) {
+// The page asks its own site.
+Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
+
+/** A person at the page. The model gives the answers in order, and the first `broken` ones have a tool input that is not JSON. */
+function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, broken = 0 } = {}) {
   const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
     if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
-    return model(url, init);
+    const answer = await model(url, init);
+    return broken-- > 0 ? new Response((await answer.text()).replaceAll('"partial_json":"{', '"partial_json":"{{')) : answer;
   };
   const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: String(messagesADay) };
   const client = new Anthropic({
     apiKey: "free-trial",
     maxRetries: 0,
     fetch: async (_, init) => {
-      const request = new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: init!.body });
+      const request = new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: new Headers(init!.headers), body: init!.body });
+      request.headers.set("sec-fetch-site", "same-origin");
       const { messages } = JSON.parse(String(init!.body));
       const refuses = JSON.stringify(messages).length > most;
       const response = refuses
@@ -70,7 +75,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
     },
     (event) => page.events.push(event),
   );
-  const ask = (text: string) => agent.send({ client, name: (id) => id, limits: LIMITS }, "claude-haiku-5-5", text, new AbortController().signal);
+  const ask = async (text: string) => agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
   return { page, ask };
 }
 
@@ -113,6 +118,27 @@ test("four messages are four messages for the free trial, also when the conversa
   assert.deepEqual([...new Set(page.statuses)], [200]);
   assert.ok(page.sent.some((messages) => messages.length === 1 && words(messages).includes("already started")), "it never started again in the middle");
   await assert.rejects(ask("And a dog"), { status: 429 });
+});
+
+test("a message counts once, also when the first answers to it cannot be read", async () => {
+  for (const broken of [1, 2]) {
+    const { page, ask } = visit([...Array.from({ length: broken + 1 }, () => write(scene("stool", 2))), say("A stool.")], { messagesADay: 1, broken });
+    await ask("A stool");
+    assert.deepEqual(page.statuses, Array.from({ length: broken + 2 }, () => 200));
+    assert.match(page.script, /stool_1/);
+    await assert.rejects(ask("And a table"), { status: 429 });
+  }
+});
+
+test("a model that only looked, until the conversation started again, knows that it began, and the message counts once", async () => {
+  const { page, ask } = visit([...Array.from({ length: 6 }, () => look()), say("It is a lamp.")], { messagesADay: 1, script: scene("lamp", 3) });
+  await ask("What is this?");
+  assert.deepEqual([...new Set(page.statuses)], [200]);
+  const again = page.sent.find((messages, i) => i > 0 && messages.length === 1)!;
+  assert.ok(again, "it never started again");
+  assert.match(words(again), /already started/);
+  assert.match(words(again), /"type":"image"/);
+  await assert.rejects(ask("And this?"), { status: 429 });
 });
 
 test("a conversation only grows, or starts again without the thinking of before", async () => {

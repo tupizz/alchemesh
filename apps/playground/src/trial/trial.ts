@@ -4,10 +4,10 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { cost, modelOf } from "../agent/models.ts";
-import { goesOn, systemPrompt } from "../agent/prompt.ts";
+import { systemPrompt } from "../agent/prompt.ts";
 import { messageRequest } from "../agent/request.ts";
 import { readConversation } from "./conversation.ts";
-import { LIMITS } from "./limits.ts";
+import { GOES_ON, LIMITS } from "./limits.ts";
 import { type Admission, type Limits, Meter, type Refusal } from "./meter.ts";
 import { TRIAL_MODEL } from "./model.ts";
 import { report } from "./report.ts";
@@ -101,7 +101,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     let admission: Admission | Refusal;
     try {
       const meter = new Meter(store, limits(env), fetch, after);
-      admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, goesOn(messages));
+      admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, request.headers.has(GOES_ON));
     } catch (error) {
       report("counter", error);
       return "unavailable";

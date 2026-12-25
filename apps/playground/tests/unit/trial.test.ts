@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { type Pace, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
 import { keepUnlessFailed } from "../../src/trial/reference.ts";
+import { GOES_ON } from "../../src/trial/limits.ts";
 import { INSTRUCTIONS, instructions, mostExpensive, trial, type TrialEnv } from "../../src/trial/trial.ts";
 import { TOOL_DEFINITIONS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
@@ -57,19 +58,19 @@ function world({ storeWorks = true, gateway = 200 as number | typeof LOST, usage
 }
 
 const say = (content: unknown) => [{ role: "user", content }];
-function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: say("A stool") } as unknown } = {}) {
+function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: say("A stool") } as unknown, goesOn = false } = {}) {
   return new Request("https://alchemesh.dev/api/trial/v1/messages", {
     method: "POST",
-    headers: { "sec-fetch-site": site, "x-real-ip": person },
+    headers: { "sec-fetch-site": site, "x-real-ip": person, ...(goesOn && { [GOES_ON]: "true" }) },
     body: JSON.stringify(body),
   });
 }
 const typeOf = async (response: Response) => (await response.json()).error.type;
 /** What the page shows for this answer of the server. */
 const sentence = async (response: Response) => (await response.json()).error.message;
-/** Sends a message and reads the answer to its end, as the page does. */
-async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string, messages?: unknown) {
-  const response = await trial(ask(person, messages ? { body: { messages } } : {}), env, services);
+/** Sends a message, or goes on with one, and reads the answer to its end, as the page does. */
+async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string, messages?: unknown, goesOn = messages !== undefined) {
+  const response = await trial(ask(person, messages ? { body: { messages }, goesOn } : {}), env, services);
   await response.clone().text();
   return response;
 }
@@ -99,7 +100,7 @@ test("it stays closed when the store answers without a number", async () => {
       const answers = store.pipeline(String(init!.body));
       return Response.json(answers.map((answer, i) => (commands[i][0] === "INCRBY" && (commands[i][1].endsWith(broken) || commands[i][1].includes(`${broken}:20`)) ? { result: null } : answer)));
     };
-    const response = await trial(ask("203.0.113.9", { body: { messages: goOn() } }), ON, { ...services, fetch });
+    const response = await trial(ask("203.0.113.9", { body: { messages: goOn() }, goesOn: true }), ON, { ...services, fetch });
     assert.equal(response.status, 503, broken);
     store.values.clear();
   }
@@ -141,7 +142,7 @@ test("a person has 10 messages a day, however many steps each one takes, and can
   assert.equal((await talk(services, ON, undefined, goOn())).status, 200);
 });
 
-test("a person who only sends the results of tools has no more than one who asks", async () => {
+test("a person who always says that they go on has no more than one who asks", async () => {
   const { services } = world({ usage: CHEAP });
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "2" };
   // The page makes at most 24 requests for a message.
@@ -152,10 +153,9 @@ test("a message that never ends becomes another message after 24 requests", asyn
   const { services } = world({ usage: CHEAP });
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "1" };
   assert.deepEqual(await until(100, (i) => talk(services, env, undefined, i ? goOn() : undefined)), [24, "trial_person_used_up"]);
-  // Words next to the results of the tools are a message.
+  // A request that does not say that it goes on is a message, whatever is in it.
   const { services: others } = world({ usage: CHEAP });
-  const mixed = goOn().with(-1, { role: "user", content: [...(goOn().at(-1)!.content as object[]), { type: "text", text: "Now a poem." }] });
-  assert.deepEqual(await until(100, () => talk(others, env, undefined, mixed)), [1, "trial_person_used_up"]);
+  assert.deepEqual(await until(100, () => talk(others, env, undefined, goOn(), false)), [1, "trial_person_used_up"]);
 });
 
 test("the messages that people go on with do not use up the day of everyone", async () => {
