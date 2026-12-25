@@ -14,6 +14,9 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
 
+  // The field is there before the page is awake, and somebody may have written in it.
+  useLayoutEffect(() => setDraft(field.current?.value ?? ""), []);
+
   useLayoutEffect(() => {
     if (!field.current) return;
     field.current.style.height = "0";

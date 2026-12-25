@@ -49,6 +49,26 @@ test("a page whose files never come says so, and can be loaded again", async ({ 
   await page.getByRole("button", { name: "Top view" }).waitFor();
 });
 
+test("what a person writes before the page is awake stays, and can be sent", async ({ page, claude }) => {
+  claude.willAnswer(say("Here I am."));
+  let wake = () => {};
+  const awake = new Promise<void>((resolve) => (wake = resolve));
+  await page.route("**/*.js", async (route) => {
+    await awake;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  const playground = new Playground(page);
+  await playground.message.pressSequentially("A chair");
+  wake();
+  await expect(playground.send).toBeEnabled();
+  await expect(playground.message).toHaveValue("A chair");
+  await playground.send.click();
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A chair");
+  await expect(playground.conversation).toContainText("Here I am.");
+});
+
 test("a message waits for a client that takes 25 seconds to come", async ({ page, claude }) => {
   claude.willAnswer(say("Here I am."));
   let arrives = () => {};
