@@ -1,6 +1,7 @@
 /** A bad network loses some of the files of the page. The browser of the test cuts them off, so nothing here depends on a real network. */
 import { readdir, readFile, stat } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { toHash } from "../../src/room/key.ts";
 import { toLink } from "../../src/studio/share.ts";
 import { expect, Playground, test } from "./playground.ts";
 
@@ -37,6 +38,7 @@ async function lose(page: Page, file: (url: URL) => boolean, { times = Infinity,
 }
 
 const MISSING = "Part of this page did not arrive.";
+const BOX = toLink("a = box(1, 1, 1)\n", "http://localhost:4174/");
 const invitation = (page: Page) => page.getByRole("dialog", { name: "Invite" });
 
 test("every file that gets lost once is asked for again, and the page works", async ({ page, claude }) => {
@@ -48,7 +50,7 @@ test("every file that gets lost once is asked for again, and the page works", as
     asked.set(url, (asked.get(url) ?? 0) + 1);
     return asked.get(url) === 1 ? route.abort("timedout") : route.continue();
   });
-  await playground.appear(await toLink("a = box(1, 1, 1)\n", "http://localhost:4174/"));
+  await playground.appear(await BOX);
   await playground.parts.first().waitFor();
   await expect(playground.waiting).toBeHidden();
   await expect(playground.scriptError).toBeHidden();
@@ -133,21 +135,38 @@ for (const [width, height] of [
   });
 }
 
+/** A page of 900 by 500 with one box, because without a graphics card a large one takes long to draw. */
+async function small(page: Page, address: string): Promise<Playground> {
+  await page.setViewportSize({ width: 900, height: 500 });
+  const playground = new Playground(page);
+  await playground.appear(address);
+  return playground;
+}
+
 test("the words about lost styles are in sight without the styles", async ({ page }) => {
   await page.route(/\.css$/, (route) => route.fulfill({ status: 404, body: "" }));
-  await page.goto("/");
-  await expect(page.getByRole("alert").filter({ hasText: MISSING })).toBeInViewport({ ratio: 1 });
+  await small(page, await BOX);
+  const words = page.getByRole("alert").filter({ hasText: MISSING });
+  await words.waitFor();
+  const { x, y, width, height } = (await words.boundingBox())!;
+  expect([x >= 0, y >= 0, x + width <= 900, y + height <= 500]).toEqual([true, true, true, true]);
 });
 
-test("what a person writes while they invite stays, for them and for their friend", async ({ page, browser, playground }) => {
+/** The link to a shared scene that somebody made before. */
+async function linkTo(script: string, page: Page): Promise<string> {
+  const answer = await page.request.post("/api/rooms", { headers: { "sec-fetch-site": "same-origin" }, data: { script } });
+  return `/${toHash(await answer.json())}`;
+}
+
+test("what a person writes while they invite stays, for them and for their friend", async ({ page }) => {
   await lose(page, await isRooms(), { times: 2 });
   // The server also takes a moment.
   await page.route("**/api/rooms", async (route) => {
     if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1000));
     await route.continue();
   });
-  await playground.replaceScript("a = box(1, 1, 1)\n");
-  await expect(playground.partNames).toHaveText(["a"]);
+  const playground = await small(page, await BOX);
+  await playground.parts.first().waitFor();
   const asksServer = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/rooms"));
   await page.getByRole("button", { name: "Invite" }).click();
   await playground.script.press("ControlOrMeta+End");
@@ -158,48 +177,58 @@ test("what a person writes while they invite stays, for them and for their frien
   await expect(playground.partNames).toHaveText(["a", "b", "c"]);
   await expect(playground.script).toContainText("c = box(3, 3, 3)");
 
-  const context = await browser.newContext();
-  const friend = new Playground(await context.newPage());
-  await friend.page.goto(page.url());
-  await expect(friend.partNames).toHaveText(["a", "b", "c"]);
-  await context.close();
-
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(playground.script).not.toContainText("c = box");
   await expect(playground.script).toContainText("a = box");
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(playground.partNames).toHaveText(["a", "b", "c"]);
+
+  // Now the page has only what a friend would get from the server.
+  await page.reload();
+  await playground.parts.first().waitFor();
+  await expect(playground.partNames).toHaveText(["a", "b", "c"]);
 });
 
-test("a link to a shared scene says that it opens, takes no text until then, and works again after a reload", async ({ page, browser, playground }) => {
-  await playground.replaceScript("a = box(1, 1, 1)\n");
-  await expect(playground.partNames).toHaveText(["a"]);
-  await page.getByRole("button", { name: "Invite" }).click();
-  await invitation(page).waitFor();
-  const link = page.url();
-
-  const context = await browser.newContext();
-  const friend = new Playground(await context.newPage());
-  const rooms = await isRooms();
-  await lose(friend.page, rooms, { after: 300 });
-  await friend.appear(link);
+test("a link to a shared scene says that it opens, and takes no text until then", async ({ page, claude }) => {
+  claude.willAnswer();
+  let arrives = () => {};
+  const arrival = new Promise<void>((resolve) => (arrives = resolve));
+  await page.route(await isRooms(), async (route) => {
+    await arrival;
+    await route.continue();
+  });
+  const friend = await small(page, await linkTo("a = box(1, 1, 1)\n", page));
   await expect(friend.waiting).toHaveText("Opening the shared scene");
   await friend.script.click();
-  await friend.page.keyboard.insertText("mine = box(9, 9, 9)");
+  await page.keyboard.insertText("mine = box(9, 9, 9)");
   await expect(friend.script).not.toContainText("mine");
   await friend.ask("A lid");
   await expect(friend.message).toHaveValue("A lid");
-  await expect(friend.conversation.getByRole("alert")).toContainText(MISSING);
-  // The person can go on alone.
+  arrives();
   await friend.parts.first().waitFor();
+  await expect(friend.partNames).toHaveText(["a"]);
   await expect(friend.waiting).toBeHidden();
+  await expect(friend.message).toHaveValue("A lid");
+  await expect(friend.send).toBeEnabled();
+});
+
+test("a shared scene that cannot be opened leaves a page that works, and opens after a reload", async ({ page }) => {
+  const link = await linkTo("a = box(1, 1, 1)\n", page);
+  const rooms = await isRooms();
+  await lose(page, rooms);
+  const friend = await small(page, link);
+  await friend.conversation.getByRole("alert").waitFor();
+  await expect(friend.conversation.getByRole("alert")).toHaveText(`${MISSING} Reload the page to open the shared scene.`);
   await friend.replaceScript("mine = box(9, 9, 9)");
   await expect(friend.partNames).toHaveText(["mine"]);
+  await expect(friend.waiting).toBeHidden();
 
-  expect(friend.page.url()).toBe(link);
-  await friend.page.unroute(rooms);
-  await friend.page.reload();
+  expect(page.url()).toContain(link);
+  await page.unroute(rooms);
+  await page.reload();
+  await friend.parts.first().waitFor();
   await expect(friend.partNames).toHaveText(["a"]);
-  await context.close();
 });
 
 test("a file that is gone for good has the same words in the chat and in the invitation, and makes no room", async ({ page, claude }) => {
@@ -209,8 +238,7 @@ test("a file that is gone for good has the same words in the chat and in the inv
   await lose(page, rooms, { status: 404 });
   let made = 0;
   page.on("request", (request) => (made += Number(request.method() === "POST" && request.url().endsWith("/api/rooms"))));
-  const playground = new Playground(page);
-  await playground.appear("/");
+  const playground = await small(page, await BOX);
   await playground.ask("Hello");
   await page.getByRole("button", { name: "Invite" }).click();
   const words = `${MISSING} Copy the link to your scene to keep it, then reload the page.`;
@@ -224,8 +252,7 @@ test("an engine that arrives for a message also builds the scene that waited for
   const engine = /turbopack-worker[^/]*\.js/;
   await page.route(engine, (route) => route.fulfill({ status: 500, body: "" }));
   await page.clock.install();
-  const playground = new Playground(page);
-  await playground.appear("/");
+  const playground = await small(page, await BOX);
   const pass = (until: () => Promise<void>) =>
     expect(async () => {
       await page.clock.runFor(2000);
