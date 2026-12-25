@@ -34,6 +34,8 @@ const REACH = 0.4;
 const THICKNESS = 0.2;
 /** A point for every four of the picture. */
 const SCALE = 0.5;
+/** Neighbours this far apart, as a part of the size of the scene, do not share their light. The distances are kept in this unit. */
+const NEAR = 0.01;
 
 /** What the materials read. Only one picture is drawn at a time. */
 const shared = { uOcclusion: { value: null as WebGLRenderTarget["texture"] | null }, uFrame: { value: new Vector2(1, 1) }, uIsOccluded: { value: false } };
@@ -64,11 +66,13 @@ const LOOK = /* glsl */ `
   uniform sampler2D uDepth, uNormal;
   uniform mat4 uProjection, uInverse;
   uniform vec2 uSize;
-  uniform float uReach, uThickness;
+  uniform float uReach, uThickness, uNear;
   uniform bool uIsFlat;
   varying vec2 vUv;
   const float PI = 3.14159265;
   const int DIRECTIONS = 2, STEPS = 6;
+  // Above 65504 a number of 16 bits is infinite, and the blur would make black of it.
+  const float FARTHEST = 6e4;
 
   vec3 placeOf( vec2 at ) {
     vec4 place = uInverse * vec4( vec3( at, texture2D( uDepth, at ).r ) * 2.0 - 1.0, 1.0 );
@@ -86,7 +90,7 @@ const LOOK = /* glsl */ `
   }
 
   void main() {
-    gl_FragColor = vec4( 1.0, 1e6, 0.0, 1.0 );
+    gl_FragColor = vec4( 1.0, FARTHEST, 0.0, 1.0 );
     if ( texture2D( uDepth, vUv ).r >= 1.0 ) return;
     vec3 place = placeOf( vUv );
     vec3 normal = normalize( texture2D( uNormal, vUv ).xyz * 2.0 - 1.0 );
@@ -118,21 +122,20 @@ const LOOK = /* glsl */ `
       }
       hidden += countOf( taken );
     }
-    gl_FragColor = vec4( 1.0 - float( hidden ) / float( 32 * DIRECTIONS ), -place.z, 0.0, 1.0 );
+    gl_FragColor = vec4( 1.0 - float( hidden ) / float( 32 * DIRECTIONS ), min( -place.z / uNear, FARTHEST ), 0.0, 1.0 );
   }`;
 
 /** Only with neighbours that are as far away, or the light of a wall would go into the thing before it. */
 const BLUR = /* glsl */ `
   uniform sampler2D uMap;
   uniform vec2 uPoint;
-  uniform float uNear;
   varying vec2 vUv;
   void main() {
     vec2 here = texture2D( uMap, vUv ).rg;
     float sum = 0.0, total = 0.0;
     for ( int y = -2; y <= 2; y ++ ) for ( int x = -2; x <= 2; x ++ ) {
       vec2 there = texture2D( uMap, vUv + vec2( x, y ) * uPoint ).rg;
-      float share = exp( -abs( there.g - here.g ) / uNear ) + 1e-4;
+      float share = exp( -abs( there.g - here.g ) ) + 1e-4;
       sum += there.r * share;
       total += share;
     }
@@ -144,8 +147,8 @@ export class Occlusion {
   #grainy = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false });
   #smooth = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false, wrapS: RepeatWrapping, wrapT: RepeatWrapping });
   #normals = new MeshNormalMaterial({ side: DoubleSide, blending: NoBlending });
-  #look = pass({ uDepth: null, uNormal: null, uProjection: new Matrix4(), uInverse: new Matrix4(), uSize: new Vector2(), uReach: 0, uThickness: 0, uIsFlat: false }, LOOK);
-  #blur = pass({ uMap: null, uPoint: new Vector2(), uNear: 0 }, BLUR);
+  #look = pass({ uDepth: null, uNormal: null, uProjection: new Matrix4(), uInverse: new Matrix4(), uSize: new Vector2(), uReach: 0, uThickness: 0, uNear: 0, uIsFlat: false }, LOOK);
+  #blur = pass({ uMap: null, uPoint: new Vector2() }, BLUR);
 
   /** Before the picture itself. `size` is of the scene, and `hide` has what is not part of it. */
   prepare(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera, size: number, hide: Object3D[]): void {
@@ -164,6 +167,7 @@ export class Occlusion {
     look.uSize.value.set(across, up);
     look.uReach.value = size * REACH;
     look.uThickness.value = size * THICKNESS;
+    look.uNear.value = size * NEAR;
     look.uIsFlat.value = "isOrthographicCamera" in camera;
     renderer.setRenderTarget(this.#grainy);
     this.#look.render(renderer);
@@ -171,7 +175,6 @@ export class Occlusion {
     const blur = this.#blur.material.uniforms;
     blur.uMap.value = this.#grainy.texture;
     blur.uPoint.value.set(1 / across, 1 / up);
-    blur.uNear.value = size * 0.01;
     renderer.setRenderTarget(this.#smooth);
     this.#blur.render(renderer);
 
