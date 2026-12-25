@@ -147,9 +147,13 @@ jobs:
         run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
       - name: Build the release programs
-        run: cargo build --locked --release -p alchemesh-cli -p alchemesh-mcp
+        run: |
+          cargo build --locked --profile cli -p alchemesh-cli
+          cargo build --locked --release -p alchemesh-mcp
+      - name: Crash the command line on purpose
+        run: ALCHEMESH_BIN="$PWD/target/cli/alchemesh" cargo test --locked -p alchemesh-cli --test crash
       - name: Check native binary & MCP schema budgets
-        run: python3 scripts/check_budgets.py --native target/release/alchemesh --mcp target/release/alchemesh-mcp
+        run: python3 scripts/check_budgets.py --native target/cli/alchemesh --mcp target/release/alchemesh-mcp
 
   occt-step-verify:
     name: OpenCASCADE STEP B-Rep verification

@@ -77,6 +77,10 @@ A boolean or a preview spends its time in loops over triangles and pixels, so `a
 Code that runs once per statement or per file, like the parser and the file formats, stays small.
 A loop that shows up in a profile belongs in one of the three.
 
+`[profile.cli]` is the same with `panic = "abort"`, for the `alchemesh` program alone: it does one job and ends, so it leaves out the tables that unwind the stack.
+CI measures this program and the release workflows package it.
+The MCP and HTTP servers keep unwinding, because they answer after a panic.
+
 ### Opt-in surfaces (excluded from `default-members`)
 
 - **`alchemesh-wasm`**: Compiles `alchemesh-lang` and `alchemesh-core` to `wasm32-unknown-unknown` using `[profile.wasm-release]` (`opt-level = "z"`, full LTO, single codegen unit, stripped symbols, plus optional `wasm-opt -Oz`). The zero-dependency npm package `alchemesh` wraps this module across three conditional entry points: `lib/workerd.mjs` (zero-boilerplate Cloudflare Workers), `lib/edge.mjs` (pure Web-standard Edge/browser loader with automatic trap-recovery cache eviction), and `lib/index.mjs` (Node.js/Bun/Deno with lazy local file loading).

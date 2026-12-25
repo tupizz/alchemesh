@@ -55,7 +55,11 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
           cargo build --locked --profile static-release --target ${{ matrix.target }} \
-            -p alchemesh-cli -p alchemesh-mcp -p alchemesh-server
+            -p alchemesh-mcp -p alchemesh-server
+          # The command line has a profile of its own, the one that CI measures.
+          cargo build --locked --profile cli --target ${{ matrix.target }} -p alchemesh-cli
+          ext=""; [[ "${{ matrix.target }}" == *windows* ]] && ext=".exe"
+          cp "target/${{ matrix.target }}/cli/alchemesh$ext" "$OUT/"
           ls -l "$OUT"
 
       - name: Smoke test native binaries

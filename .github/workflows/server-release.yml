@@ -40,8 +40,11 @@ jobs:
         env:
           RUSTFLAGS: "--remap-path-prefix=/home/runner=/home -C target-feature=+crt-static -C force-frame-pointers=yes"
         run: |
-          cargo build --locked --profile static-release --target ${{ matrix.target }} -p alchemesh-cli -p alchemesh-mcp -p alchemesh-server
           out="target/${{ matrix.target }}/static-release"
+          cargo build --locked --profile static-release --target ${{ matrix.target }} -p alchemesh-mcp -p alchemesh-server
+          # The command line has a profile of its own, the one that CI measures.
+          cargo build --locked --profile cli --target ${{ matrix.target }} -p alchemesh-cli
+          cp "target/${{ matrix.target }}/cli/alchemesh" "$out/"
           ls -lh "$out/alchemesh" "$out/alchemesh-mcp" "$out/alchemesh-server"
           file "$out/alchemesh" "$out/alchemesh-server"
 
