@@ -442,13 +442,17 @@ h2 {
   white-space: nowrap;
 }
 
+/* What is behind it can be bright. */
 .stats {
   position: absolute;
-  left: 12px;
-  top: 9px;
+  left: 8px;
+  top: 8px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: rgb(29 29 29 / 0.85);
+  line-height: 26px;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
 }
 
 .stats span {

@@ -61,10 +61,15 @@ export class ContactShadow extends Group {
     };
     this.#plane = new Mesh(
       new PlaneGeometry(1, 1),
-      new MeshBasicMaterial({ map: this.#target.texture, transparent: true, depthWrite: false, opacity: 0.62, toneMapped: false }),
+      new MeshBasicMaterial({ map: this.#target.texture, transparent: true, depthWrite: false, toneMapped: false }),
     );
     this.#plane.renderOrder = -2;
     this.add(this.#plane);
+  }
+
+  /** From 0 to 1. */
+  set strength(value: number) {
+    this.#plane.material.opacity = value;
   }
 
   draw(renderer: WebGLRenderer, scene: Scene, box: Box3, hide: { visible: boolean }[]): void {

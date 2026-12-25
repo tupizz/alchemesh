@@ -1,4 +1,5 @@
 import { Box3, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+import { reach, type Solid } from "./reach.ts";
 
 export type ViewName = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
 
@@ -10,10 +11,12 @@ const ANGLES: Record<ViewName, [yaw: number, pitch: number]> = {
   left: [Math.PI, 0],
   top: [-HALF, HALF],
   bottom: [-HALF, -HALF],
-  iso: [-0.95, 0.42],
+  iso: [-0.95, 0.3],
 };
 const FOV = 32;
 const TWEEN_MS = 320;
+/** What stays free around a scene. */
+const MARGIN = 1.12;
 
 /** Where someone looks from. */
 export interface Pose {
@@ -95,21 +98,19 @@ export class TurntableCamera {
     this.#go({ ...this.#goal(), yaw: near, pitch }, animate);
   }
 
-  /** Moves the camera so that the box fills the view, from the angle it has now. */
-  frame(box: Box3, animate: boolean): void {
-    if (box.isEmpty()) return;
+  /** Moves the camera so that the shapes fill the view, from the angle it has now. */
+  frame(solids: Solid[], animate: boolean): void {
+    if (!solids.length) return;
+    const box = solids.reduce((all, one) => all.union(one.box), new Box3());
     const goal = this.#goal();
     const target = box.getCenter(new Vector3());
     const { right, up, back } = axes(goal.yaw, goal.pitch);
     const tanV = Math.tan((FOV * Math.PI) / 360);
-    let distance = 0;
-    for (let i = 0; i < 8; i++) {
-      const corner = new Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(target);
-      const spread = Math.max(Math.abs(corner.dot(right)) / (tanV * this.#aspect), Math.abs(corner.dot(up)) / tanV);
-      distance = Math.max(distance, spread + corner.dot(back));
-    }
+    // One direction for each edge of the view: whatever is further out needs a camera further back.
+    const edges = [right.multiplyScalar(1 / (tanV * this.#aspect)), up.multiplyScalar(1 / tanV)].flatMap((edge) => [edge, edge.clone().negate()]);
+    const distance = Math.max(...edges.map((edge) => edge.add(back)).map((edge) => reach(solids, edge) - target.dot(edge)));
     this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
-    this.#go({ ...goal, target, distance: Math.max(distance * 1.3, this.#radius * 0.1) }, animate);
+    this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1) }, animate);
   }
 
   /** Writes the pose to the camera. Returns true while a movement is in progress. */

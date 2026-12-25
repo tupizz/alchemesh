@@ -2,12 +2,9 @@
  * The 3D view. It takes the parts of a scene and knows nothing about scripts, panels or React.
  */
 import {
-  AmbientLight,
   Box3,
   BufferAttribute,
   BufferGeometry,
-  Color,
-  DirectionalLight,
   EdgesGeometry,
   Group,
   InstancedMesh,
@@ -15,31 +12,27 @@ import {
   LineSegments,
   Matrix4,
   Mesh,
-  NeutralToneMapping,
-  NoToneMapping,
   type Object3D,
   PCFShadowMap,
   Plane,
-  PMREMGenerator,
   Quaternion,
   Raycaster,
   Scene as ThreeScene,
-  type Texture,
   Vector2,
   Vector3,
   WebGLRenderer,
 } from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Geometry, Part } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
-import { ContactShadow } from "./contact-shadow.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
-import { Grid } from "./grid.ts";
+import { ENVIRONMENTS } from "./lighting/environments.ts";
+import { Lighting } from "./lighting/lighting.ts";
 import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
+import type { Solid } from "./reach.ts";
 
 export type { Motion, Other, Pose, Shading, Tool, ViewName };
 
@@ -88,16 +81,13 @@ export class Viewer {
   #renderer: WebGLRenderer;
   #scene = new ThreeScene();
   #camera = new TurntableCamera();
-  #grid = new Grid();
-  #shadow = new ContactShadow();
+  #lighting: Lighting;
   #outline = new Outline();
   #others: Others;
   #pointing = 0;
   #gizmo = new Gizmo();
   #overlay = new ThreeScene();
   #materials = new Materials();
-  #environment: Texture;
-  #sun = new DirectionalLight(0xffffff, 0.6);
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -128,22 +118,7 @@ export class Viewer {
     container.append(renderer.domElement);
     this.#others = new Others(container);
 
-    const pmrem = new PMREMGenerator(renderer);
-    this.#environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    pmrem.dispose();
-    this.#scene.background = new Color("#3b3b3b");
-    this.#scene.environment = this.#environment;
-    // A lit face has the colour of the script: together the lights add up to about one.
-    // The room alone would light the front three times as much as the right.
-    this.#scene.environmentIntensity = 0.4;
-    this.#scene.add(new AmbientLight(0xffffff, 0.35 * Math.PI));
-    // The room is Y-up and the scene is Z-up.
-    this.#scene.environmentRotation.set(Math.PI / 2, 0, 0);
-    this.#sun.castShadow = true;
-    this.#sun.shadow.mapSize.set(2048, 2048);
-    this.#sun.shadow.radius = 5;
-    this.#scene.add(this.#sun, this.#sun.target, this.#grid, this.#shadow);
-
+    this.#lighting = new Lighting(renderer, this.#scene, ENVIRONMENTS[this.#shading]);
     this.#overlay.add(this.#gizmo);
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
@@ -245,6 +220,7 @@ export class Viewer {
   shade(shading: Shading): void {
     if (shading === this.#shading) return;
     this.#shading = shading;
+    this.#lighting.use(ENVIRONMENTS[shading]);
     for (const [name, shown] of this.#shown) {
       this.#remove(shown);
       this.#shown.set(name, this.#build(shown.part, 0));
@@ -272,7 +248,7 @@ export class Viewer {
   look(view: ViewName): void {
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
-    if (this.#following === "scene") this.#camera.frame(this.#bounds(), this.#moves);
+    if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
     this.#draw();
     this.#events.steered();
   }
@@ -293,7 +269,7 @@ export class Viewer {
     const only = selection && this.#selected ? this.#shown.get(this.#selected) : null;
     if (only) this.#following = "nothing";
     this.#framed.copy(only ? only.box : this.#bounds());
-    this.#camera.frame(this.#framed, this.#moves);
+    this.#camera.frame(only ? [this.#solid(only)] : this.#solids, this.#moves);
     this.#draw();
   }
 
@@ -310,8 +286,7 @@ export class Viewer {
     this.#materials.dispose();
     this.#outline.dispose();
     this.#gizmo.dispose();
-    this.#shadow.dispose();
-    this.#environment.dispose();
+    this.#lighting.dispose();
     this.#wire.dispose();
     this.#renderer.dispose();
     this.#renderer.domElement.remove();
@@ -485,10 +460,17 @@ export class Viewer {
     this.#draw();
   }
 
+  /** The parts in the view. */
+  get #solids(): Solid[] {
+    return [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+  }
+
+  #solid({ part, box }: Shown): Solid {
+    return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box };
+  }
+
   #bounds(): Box3 {
-    const box = new Box3();
-    for (const { box: part, group } of this.#shown.values()) if (group.visible) box.union(part);
-    return box;
+    return this.#solids.reduce((all, { box }) => all.union(box), new Box3());
   }
 
   /** Whether the whole part is in the view. */
@@ -508,7 +490,7 @@ export class Viewer {
     if (box.isEmpty() || box.equals(this.#framed)) return;
     const first = this.#framed.isEmpty();
     this.#framed.copy(box);
-    this.#camera.frame(box, this.#moves && !first);
+    this.#camera.frame(this.#solids, this.#moves && !first);
     this.#draw();
   }
 
@@ -557,7 +539,7 @@ export class Viewer {
     this.#renderer.setSize(width, height, false);
     this.#outline.resize(width, height, pixelRatio);
     this.#camera.resize(width / height);
-    if (this.#following === "scene") this.#camera.frame(this.#bounds(), false);
+    if (this.#following === "scene") this.#camera.frame(this.#solids, false);
     this.#render(performance.now());
   }
 
@@ -573,18 +555,11 @@ export class Viewer {
     const moving = this.#camera.update(now);
     const arriving = this.#arrive(now);
     const camera = this.#camera.active;
-    const box = this.#bounds();
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
-      this.#light(box);
-      this.#shadow.draw(this.#renderer, this.#scene, this.#shading === "wire" ? new Box3() : box, [this.#grid]);
+      this.#lighting.fit(this.#bounds());
     }
-    const back = camera.getWorldDirection(new Vector3()).negate();
-    const target = camera.position.clone().addScaledVector(back, -this.#camera.distance);
-    this.#grid.follow(target, this.#camera.distance);
-    this.#shadow.seenFrom(this.#camera.isOrthographic ? back.z * Infinity || 0 : camera.position.z);
-    this.#renderer.toneMapping = this.#shading === "material" ? NeutralToneMapping : NoToneMapping;
-    this.#renderer.render(this.#scene, camera);
+    this.#lighting.draw(camera, this.#camera.distance);
     for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);
     this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);
@@ -629,18 +604,6 @@ export class Viewer {
       else arriving = true;
     }
     return arriving;
-  }
-
-  #light(box: Box3): void {
-    if (box.isEmpty()) return;
-    const center = box.getCenter(new Vector3());
-    const radius = box.getSize(new Vector3()).length() / 2;
-    this.#sun.target.position.copy(center);
-    this.#sun.position.copy(center).add(new Vector3(-0.5, -0.75, 1.15).normalize().multiplyScalar(radius * 3));
-    this.#sun.shadow.normalBias = radius * 0.004;
-    this.#sun.shadow.bias = -0.0004;
-    Object.assign(this.#sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: radius, far: radius * 5 });
-    this.#sun.shadow.camera.updateProjectionMatrix();
   }
 }
 
