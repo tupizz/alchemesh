@@ -3,6 +3,8 @@ import { type Box3, CustomBlending, Mesh, OneFactor, PlaneGeometry, ShaderChunk,
 /** The sun of a lamp and a soft box, 6 degrees wide. */
 const WIDTH = Math.tan((6 * Math.PI) / 180) / 2;
 const SAMPLES = 24;
+/** The outermost samples. Where they agree there is no edge near, and they are enough. */
+const FIRST = 8;
 
 /**
  * Only the shadow that the sun leaves under a scene. Where there is none, people see the background,
@@ -48,16 +50,26 @@ export class Floor extends Mesh<PlaneGeometry, ShadowMaterial> {
   }
 }
 
-/** three.js takes 5 samples in a circle that has the same size everywhere. */
+/** three.js takes 5 samples in a circle that has the same size everywhere. That stays where things stand. */
 function softer(chunk: string): string {
   const five = /shadow = \(\s*(?:texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( \d, 5, phi \) \* radius, shadowCoord\.z \) \)[\s+]*){5}\) \* 0\.2;/;
   if (!five.test(chunk)) throw new Error("three.js draws its shadows in another way now.");
+  const sample = `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, ${SAMPLES}, phi ) * radius, shadowCoord.z ) )`;
   return chunk.replace(
     five,
-    /* glsl */ `vec2 away = max( max( uStands.xy - vPlace, vPlace - uStands.zw ), 0.0 );
-      radius += length( away ) * uSoftens * texelSize;
-      shadow = 0.0;
-      for ( int i = 0; i < ${SAMPLES}; i ++ ) shadow += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, ${SAMPLES}, phi ) * radius, shadowCoord.z ) );
-      shadow /= ${SAMPLES}.0;`,
+    (sharp) => /* glsl */ `vec2 away = max( max( uStands.xy - vPlace, vPlace - uStands.zw ), 0.0 );
+      if ( away == vec2( 0.0 ) ) {
+        ${sharp}
+      } else {
+        radius += length( away ) * uSoftens * texelSize;
+        shadow = 0.0;
+        for ( int i = ${SAMPLES - FIRST}; i < ${SAMPLES}; i ++ ) shadow += ${sample};
+        if ( shadow == 0.0 || shadow == ${FIRST}.0 ) {
+          shadow /= ${FIRST}.0;
+        } else {
+          for ( int i = 0; i < ${SAMPLES - FIRST}; i ++ ) shadow += ${sample};
+          shadow /= ${SAMPLES}.0;
+        }
+      }`,
   );
 }
