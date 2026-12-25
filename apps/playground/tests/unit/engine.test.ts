@@ -200,25 +200,38 @@ test("a script is not blamed for the scene of before, which somebody stopped on 
   engine.dispose();
 });
 
-for (const [name, before, after] of [
-  ["after it", "", ""],
-  ["in the middle of a script", "a 10\n", "\nz 10"],
-]) {
-  test(`one stop is enough for a slow line ${name}, when more lines come`, async () => {
-    const engine = new Engine(() => {});
-    void engine.run(`${before}slow ${FOREVER}${after}`, { isNew: true, isPiece: true });
-    await later(2000);
-    engine.stop();
-    const whole = hear(engine.run(`${before}slow ${FOREVER}\nb 10\nc 10${after}`, NEW));
-    await later(1000);
-    assert.equal((whole.said as { trouble?: string }).trouble, "stopped");
-    // A person who types a line above it may have made it quick.
-    const other = hear(engine.run(`quick 10\n${before}slow 10${after}`, NEW));
-    await later(1000);
-    assert.equal(other.said?.ok, true);
-    engine.dispose();
-  });
-}
+test("one stop is enough for a slow line, when more lines come after it", async () => {
+  const engine = new Engine(() => {});
+  void engine.run(`slow ${FOREVER}`, { isNew: true, isPiece: true });
+  await later(2000);
+  engine.stop();
+  const whole = hear(engine.run(`slow ${FOREVER}\nb 10\nc 10`, NEW));
+  await later(1000);
+  assert.equal((whole.said as { trouble?: string }).trouble, "stopped");
+  // A person who types a line above it may have made it quick.
+  const other = hear(engine.run("quick 10\nslow 10", NEW));
+  await later(1000);
+  assert.equal(other.said?.ok, true);
+  engine.dispose();
+});
+
+test("an edit that was too slow while it arrived has the limit once more when it is whole", async () => {
+  const engine = new Engine(() => {});
+  void engine.run(`a 10\nslow ${FOREVER}\nz 10`, { isNew: true, isPiece: true });
+  await later(21_000);
+  // The last line of the edit can make the ones around it quick, and only the engine knows.
+  const script = `a 10\nslow ${FOREVER}\nb 10\nz 10`;
+  const trouble = ({ said }: ReturnType<typeof hear>) => (said as { trouble?: string } | undefined)?.trouble;
+  const whole = hear(engine.run(script, NEW));
+  await later(19_000);
+  assert.equal(trouble(whole), undefined);
+  await later(2000);
+  assert.equal(trouble(whole), "slow");
+  const again = hear(engine.run(script, NEW));
+  await later(100);
+  assert.equal(trouble(again), "slow");
+  engine.dispose();
+});
 
 test("a scene that other people add to is not started again each time", async () => {
   const engine = new Engine(() => {});

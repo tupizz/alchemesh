@@ -178,9 +178,7 @@ export class Engine {
     if (!job.request) return true;
     if (!isRun(job) || !job.isLimited || !this.#refused) return null;
     const { script, isPiece, trouble } = this.#refused;
-    // The whole script is the last one that can be the same answer.
-    if (!job.isPiece) this.#refused.isPiece = false;
-    return hasAll(job.request.script, script, isPiece) ? noScene(WHY[trouble], trouble) : null;
+    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(WHY[trouble], trouble) : null;
   }
 
   /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
@@ -322,7 +320,7 @@ function fail(job: Job, result: ScriptError): void {
   else job.reject(new Error(result.message));
 }
 
-/** Whether a script does all that another one did: the same lines, and more after them. A piece can also grow in its middle. */
+/** Whether a script does all that another one did: the same lines, and more after them. While it arrives, it can also grow in its middle. */
 function hasAll(script: string, other: string, isPiece: boolean): boolean {
   const [lines, others] = [script, other].map((text) => text.trim().split("\n"));
   if (others.length > lines.length) return false;

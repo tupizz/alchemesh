@@ -293,6 +293,25 @@ test.describe("a script of the model that was too slow", () => {
     await expect(playground.partNames).toHaveText(["lid", "plate"]);
     await expect(playground.waiting).toBeHidden();
   });
+
+  test("is calculated when the last line of an edit makes the first one quick", async ({ page, claude }) => {
+    claude.willAnswer({ ...edit("copies = 1\n", "copies = 20\nholes = 2\n"), holdAfter: "copies = 20\n" }, say("Two holes in each."));
+    const playground = new Playground(page);
+    await page.clock.install();
+    const rows = "_rows = [box(20, 20, 1) | cut(cyl(0.3 + k*0.001, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(holes)]) for k in range(copies)]\n";
+    await playground.appear(await linkTo(`holes = 400\ncopies = 1\n${rows}plate = box(20, 20, 1)\n`));
+    await expect(playground.partNames).toHaveText(["plate"]);
+    await playground.ask("Twenty of them");
+    await playground.giveKey();
+    await claude.held;
+    await waitTooLong(playground);
+    await expect(playground.stopCalculating).toBeHidden();
+    claude.resume();
+    await expect(playground.conversation).toContainText("Two holes in each.");
+
+    expect(told(claude)[0]).toContain("parts=1");
+    await expect(playground.waiting).toBeHidden();
+  });
 });
 
 test("an engine that breaks says so, and the next script gets a new one", async () => {

@@ -20,11 +20,12 @@ Written before the code. Each line names the test that covers it.
 | A scene grew for an hour, and its link, a reload, an undo or a friend needs more than 20 seconds to make it again | Only a change has a limit. What somebody already made takes the time it needs, and the person can stop it | `e2e/patience`, `e2e/rooms` |
 | A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
 | A scene without a limit never ends, and a friend, the person or the model waits behind it for good | A newer script gives it 20 more seconds. In 1000 random orders the page ends with the scene of its script, and nothing runs | `unit/engine`, `e2e/patience`, `e2e/rooms` |
-| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, also when more lines follow, and the model reads who stopped it | `unit/engine`, `e2e/patience` |
+| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, also when more lines come after the slow one, and the model reads who stopped it | `unit/engine`, `e2e/patience` |
 | A stop while the scene of before comes back is told as a fault of the new script | It reads that it did not start, and it runs at the next try | `unit/engine` |
 | The model waits for a scene that never ends, and its Stop does nothing | The first message waits for no scene, and Stop frees the page at once | `e2e/patience` |
 | The model checks the parts of an earlier scene and does not know it | It reads that the scene is an earlier one | `e2e/patience` |
 | The engine breaks in the middle of a scene, and the page says "Calculating" for good | It says so, and the next script gets a new engine. The real one breaks in the test | `e2e/patience` |
+| The first line of an edit is slow alone, and the next one makes it quick | The whole edit is tried once, with a limit of its own. If it is slow too, the model reads that | `unit/engine`, `e2e/patience` |
 | A model splits a scene that was too slow, as it should, and the second half is refused without running | What the engine finished since then can make it quick, so it is tried again | `unit/engine`, `e2e/patience` |
 | A script is still refused after it worked, or a letter and its undo start a heavy scene again | What worked is not refused. The scene that was running goes on | `unit/engine` |
 | A comment of a friend takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while a line of that script is there | `unit/engine`, `e2e/rooms` |
