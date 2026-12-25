@@ -158,7 +158,7 @@ export interface AlchemeshObservation {
 export interface AlchemeshNode {
   name: string;
   group: string | null;
-  /** The part that this is a copy of. */
+  /** The set of copies that it is in: the `name=` of its `inst()`, or the name of the part without the `_` in front. `null` for a part. */
   copy_of: string | null;
   /** The name of its mesh. Two meshes with the same content have the same name. */
   mesh: string;

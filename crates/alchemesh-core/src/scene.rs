@@ -1743,9 +1743,9 @@ impl Scene {
         self.parts.iter().map(|(name, entry)| (name.as_str(), self.part_group(name), &entry.mesh))
     }
 
-    /// The copies that `inst(...)` made, by the part that they copy.
+    /// The copies that `inst(...)` made, by the name of their set.
     pub(crate) fn shown_copies(&self) -> impl Iterator<Item = (&str, &[SceneInstance])> {
-        self.instances.iter().map(|(part, copies)| (part.as_str(), copies.as_slice()))
+        self.instances.iter().map(|(set, copies)| (set.as_str(), copies.as_slice()))
     }
 
     /// Export ALL named scene parts and lightweight instances as a hierarchical glTF 2.0 `.glb`

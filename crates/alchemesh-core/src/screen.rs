@@ -21,7 +21,7 @@ use std::sync::Arc;
 pub struct ScreenNode {
     pub name: String,
     pub group: Option<String>,
-    /// The part that this is a copy of
+    /// The set of copies that it is in: the `name=` of its `inst(...)`, or the name of the part
     pub copy_of: Option<String>,
     /// The name of its [`ScreenMesh`]
     pub mesh: String,
@@ -132,13 +132,13 @@ impl Screen {
                 matrix: prepared.pivot.to_matrix(),
             });
         }
-        for (part, copies) in scene.shown_copies() {
+        for (set, copies) in scene.shown_copies() {
             for copy in copies {
                 let Some(prepared) = self.prepare(&mut before, &copy.mesh, true) else { continue };
                 nodes.push(ScreenNode {
                     name: copy.name.clone(),
                     group: copy.group.clone(),
-                    copy_of: Some(part.to_string()),
+                    copy_of: Some(set.to_string()),
                     mesh: prepared.id.clone(),
                     matrix: copy.trs.to_matrix(),
                 });

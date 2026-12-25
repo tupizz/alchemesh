@@ -126,9 +126,9 @@ assert.deepEqual(after.filter(({ mesh }) => !names.has(mesh)).map(({ name }) => 
 const twins = live.run("a = box(1, 1, 1)\nb = box(1, 1, 1)").nodes;
 assert.equal(twins[0].mesh, twins[1].mesh);
 
-// A copy says which part it copies.
-const copies = live.run('peg = box(1, 1, 1)\ninst(peg, at=[(2, 0, 0), (4, 0, 0)])').nodes;
-assert.deepEqual(copies.map(({ copy_of }) => copy_of), [null, "peg", "peg"]);
+// A copy says which set of copies it is in: the one that `name=` gives, or the name of the part.
+const copies = live.run('peg = box(1, 1, 1)\ninst(peg, at=[(2, 0, 0), (4, 0, 0)])\n_nut = box(1, 2, 1)\ninst(_nut, at=[(0, 5, 0)])\ninst(_nut, at=[(0, 9, 0)], name="spare")').nodes;
+assert.deepEqual(copies.map(({ copy_of }) => copy_of), [null, "nut", "peg", "peg", "spare"]);
 
 // A script with a mistake leaves the last scene, and a mesh that is gone is an error.
 const [kept] = live.run("a = box(1, 1, 1)").nodes;
