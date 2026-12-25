@@ -107,8 +107,9 @@ export class TurntableCamera {
     const { right, up, back } = axes(goal.yaw, goal.pitch);
     const tanV = Math.tan((FOV * Math.PI) / 360);
     // One direction for each edge of the view: whatever is further out needs a camera further back.
+    // So does what is nearer, but only in perspective.
     const edges = [right.multiplyScalar(1 / (tanV * this.#aspect)), up.multiplyScalar(1 / tanV)].flatMap((edge) => [edge, edge.clone().negate()]);
-    const distance = Math.max(...edges.map((edge) => edge.add(back)).map((edge) => reach(solids, edge) - target.dot(edge)));
+    const distance = Math.max(...edges.map((edge) => (this.isOrthographic ? edge : edge.add(back))).map((edge) => reach(solids, edge) - target.dot(edge)));
     this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
     this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1) }, animate);
   }
