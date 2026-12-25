@@ -10,13 +10,14 @@ use crate::export_opts::{
     export_mesh_with_options, export_mesh_with_options_named, write_glb_bytes_opts_named,
     ExportSettings, GlbOptions,
 };
+use crate::change::part_changes;
 use crate::convert::ConvertOptions;
 use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
 use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
-use crate::invariants::{length_text, point_text, DisplayVolume, MeshInvariants};
+use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
@@ -77,9 +78,9 @@ pub struct OpMark {
 }
 
 #[derive(Debug)]
-struct CachedPart {
-    mesh: Arc<PolyMesh>,
-    inv: MeshInvariants,
+pub(crate) struct CachedPart {
+    pub(crate) mesh: Arc<PolyMesh>,
+    pub(crate) inv: MeshInvariants,
     certs: (bool, bool),
     /// What was known when the part was made. `checks` can learn more later.
     given: KnownChecks,
@@ -286,6 +287,10 @@ pub struct ChordFeatureReport {
     pub met: bool,
 }
 
+/// The parts of a scene as they were. The scene shares them, so it costs no copy of a mesh.
+#[derive(Debug, Clone)]
+pub struct PartStates(BTreeMap<String, Arc<CachedPart>>);
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Observation {
     pub ok: bool,
@@ -357,16 +362,6 @@ pub struct Scene {
 impl Default for Scene {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-fn observed_volume_delta(previous: f64, current: f64) -> f64 {
-    let delta = current - previous;
-    let tolerance = previous.abs().max(current.abs()) * 1e-9;
-    if delta.abs() > tolerance {
-        delta
-    } else {
-        0.0
     }
 }
 
@@ -2069,13 +2064,9 @@ impl Scene {
         ))
     }
 
-    /// Snapshot cached `MeshInvariants` for all named parts without recomputing.
-    pub fn invariants_map(&self) -> BTreeMap<String, MeshInvariants> {
-        let mut map = BTreeMap::new();
-        for (name, entry) in &self.parts {
-            map.insert(name.clone(), entry.inv.clone());
-        }
-        map
+    /// Every named part as it is now, to pass to [`Scene::observe`] after a change.
+    pub fn part_states(&self) -> PartStates {
+        PartStates(self.parts.clone())
     }
 
     fn capture_snapshot(&self) -> SceneSnapshot {
@@ -3502,8 +3493,9 @@ impl Scene {
     pub fn observe(
         &self,
         elapsed_ms: f64,
-        prev: Option<&BTreeMap<String, MeshInvariants>>,
+        prev: Option<&PartStates>,
     ) -> Observation {
+        let prev = prev.map(|PartStates(parts)| parts);
         let mut invs = BTreeMap::new();
         let mut warnings = self.eval_warnings.clone();
         if self.boolean_approximate
@@ -3518,6 +3510,7 @@ impl Scene {
         let mut all_manifold = true;
         let collapse_unchanged = prev.is_some() && self.parts.len() > 2;
         let mut unchanged_names: Vec<&str> = Vec::new();
+        let mut diff_parts: Vec<String> = Vec::new();
         for (name, entry) in &self.parts {
             let inv = &entry.inv;
             let mut part_has_issue = false;
@@ -3600,19 +3593,17 @@ impl Scene {
                     inv.degenerate_faces
                 ));
             }
-            let part_changed = match prev.and_then(|pm| pm.get(name)) {
-                None => true,
-                Some(old) => {
-                    observed_volume_delta(old.volume, inv.volume) != 0.0
-                        || inv.faces != old.faces
-                        || inv.verts != old.verts
-                        || inv.components != old.components
-                        || (0..3).any(|k| {
-                            (inv.bbox_min[k] - old.bbox_min[k]).abs() > 1e-5
-                                || (inv.bbox_max[k] - old.bbox_max[k]).abs() > 1e-5
-                        })
-                }
+            let before = prev.map(|parts| parts.get(name));
+            let changes = match before {
+                Some(Some(old)) => part_changes(old, entry),
+                _ => String::new(),
             };
+            let part_changed = !matches!(before, Some(Some(_))) || !changes.is_empty();
+            if let Some(None) = before {
+                diff_parts.push(format!("+{name} (vol={})", DisplayVolume(inv.volume)));
+            } else if !changes.is_empty() {
+                diff_parts.push(format!("{name}: {changes}"));
+            }
             if collapse_unchanged && !part_changed && !part_has_issue {
                 unchanged_names.push(name.as_str());
             } else {
@@ -3679,38 +3670,8 @@ impl Scene {
             )
         };
 
-        let mut diff_parts = Vec::new();
-        if let Some(prev_map) = prev {
-            for (name, cur) in &invs {
-                if let Some(old) = prev_map.get(name) {
-                    let dv = observed_volume_delta(old.volume, cur.volume);
-                    let df = cur.faces as i64 - old.faces as i64;
-                    if dv != 0.0 || df != 0 {
-                        diff_parts.push(format!(
-                            "{name}: vol {:+} -> {} | F {df:+}",
-                            DisplayVolume(dv),
-                            DisplayVolume(cur.volume)
-                        ));
-                    } else if (0..3).any(|k| {
-                        (cur.bbox_min[k] - old.bbox_min[k]).abs() > 1e-5
-                            || (cur.bbox_max[k] - old.bbox_max[k]).abs() > 1e-5
-                    }) {
-                        diff_parts.push(format!(
-                            "{name}: bbox={}..{}",
-                            point_text(&cur.bbox_min, &cur.size),
-                            point_text(&cur.bbox_max, &cur.size),
-                        ));
-                    }
-                } else {
-                    diff_parts.push(format!("+{name} (vol={})", DisplayVolume(cur.volume)));
-                }
-            }
-            for old_name in prev_map.keys() {
-                if !invs.contains_key(old_name) {
-                    diff_parts.push(format!("-{old_name}"));
-                }
-            }
-        }
+        let removed = prev.into_iter().flat_map(BTreeMap::keys).filter(|name| !invs.contains_key(*name));
+        diff_parts.extend(removed.map(|name| format!("-{name}")));
         let diff = diff_parts.join("; ");
         if !diff.is_empty() {
             lines.push(format!("diff: {diff}"));
@@ -4224,7 +4185,7 @@ mod tests {
         // 4. Rigid move emits bbox delta in observe().diff
         let mut s = Scene::new();
         s.add_box("b", 2.0, 2.0, 2.0, Vec3::ZERO).unwrap();
-        let prev = s.invariants_map();
+        let prev = s.part_states();
         s.transform("b", Vec3::new(5.0, 0.0, 0.0), Vec3::ZERO, Vec3::splat(1.0))
             .unwrap();
         let obs = s.observe(0.1, Some(&prev));

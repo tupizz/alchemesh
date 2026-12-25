@@ -403,15 +403,15 @@ fn scene_revision_staleness_and_view_bytes_helpers() {
 #[test]
 fn observations_keep_small_nonzero_volumes_visible() {
     let mut scene = Scene::new();
-    let empty = scene.invariants_map();
+    let empty = scene.part_states();
     scene.add_box("part", 0.012, 0.010, 0.008, Vec3::ZERO).unwrap();
     let obs = scene.observe(0.0, Some(&empty));
     assert!(scene.observe_part("part").unwrap().contains("vol=9.60e-7 "));
     assert_eq!(obs.diff, "+part (vol=9.60e-7)");
 
-    let small = scene.invariants_map();
+    let small = scene.part_states();
     scene.add_box("part", 0.02, 0.1, 0.1, Vec3::ZERO).unwrap();
-    let larger = scene.invariants_map();
+    let larger = scene.part_states();
     assert_eq!(
         scene.observe(0.0, Some(&small)).diff,
         "part: vol +1.99e-4 -> 2.00e-4 | F +0"
@@ -432,17 +432,24 @@ fn volume_diffs_use_the_part_scale() {
     scene.add_box("part", 0.1, 0.1, 0.15, Vec3::ZERO).unwrap();
     assert!(scene.observe_part("part").unwrap().contains("vol=0.00150 "));
 
-    let prev = scene.invariants_map();
+    let prev = scene.part_states();
     scene.add_box("part", 0.1, 0.1, 0.145, Vec3::ZERO).unwrap();
     let diff = scene.observe(0.0, Some(&prev)).diff;
     assert_eq!(diff, "part: vol -5.00e-5 -> 0.00145 | F +0");
 
     scene.add_box("part", 300.0, 200.0, 100.0, Vec3::ZERO).unwrap();
-    let mut prev = scene.invariants_map();
-    let part = prev.get_mut("part").unwrap();
-    part.volume -= 9.31e-10;
+    let prev = scene.part_states();
+    // The next number after 300 makes the volume larger by 1e-9.
+    scene.add_box("part", 300.0_f64.next_up(), 200.0, 100.0, Vec3::ZERO).unwrap();
+    assert!(scene.get_invariants("part").unwrap().volume > 6e6);
     assert!(scene.observe(0.0, Some(&prev)).diff.is_empty());
-    prev.get_mut("part").unwrap().faces -= 1;
+
+    let mut split = (**scene.get_part("part").unwrap()).clone();
+    let quad = split.faces[0].clone();
+    let corners = |c: [usize; 3]| c.map(|i| quad.verts[i]).into_iter().collect();
+    split.faces[0].verts = corners([0, 1, 2]);
+    split.faces.push(alchemesh_core::mesh::Face { verts: corners([0, 2, 3]), ..quad.clone() });
+    scene.set_part("part", split).unwrap();
     let diff = scene.observe(0.0, Some(&prev)).diff;
     assert_eq!(diff, "part: vol +0.000 -> 6000000.000 | F +1");
 }
