@@ -170,6 +170,19 @@ test.describe("a link whose scene never ends", () => {
     await expect(playground.partNames).toHaveText(["a"]);
   });
 
+  test("does not keep the person from stopping the model, whatever it waits for", async ({ page, claude }) => {
+    claude.willAnswer({ blocks: [{ tool: "look", input: { view: "iso" } }] });
+    const playground = new Playground(page);
+    await playground.ask("What is this?");
+    await playground.giveKey();
+    await expect.poll(() => claude.received.length).toBe(1);
+    await expect(playground.conversation).toContainText("Look");
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
+    await expect(playground.script).toHaveAttribute("contenteditable", "true");
+    await expect(playground.stopCalculating).toBeVisible();
+  });
+
   test("gives way to the script that a person writes over it", async ({ page, claude }) => {
     claude.willAnswer();
     const playground = new Playground(page);

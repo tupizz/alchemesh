@@ -7,6 +7,7 @@ import { Conversation } from "./conversation.ts";
 import { systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { messageRequest } from "./request.ts";
+import { unlessStopped } from "./stopped.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
 /** What the agent can do to the page. */
@@ -60,7 +61,7 @@ export class Agent {
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
     const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
-    this.#system ??= systemPrompt(await this.#workspace.reference());
+    this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
     const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
 
     for (let request = 0; request < MAX_REQUESTS; request++) {
@@ -83,7 +84,7 @@ export class Agent {
       if (message.stop_reason !== "tool_use") return;
 
       const results: Anthropic.ToolResultBlockParam[] = [];
-      for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block));
+      for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block, signal));
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
       signal.throwIfAborted();
@@ -141,7 +142,7 @@ export class Agent {
     }
   }
 
-  async #use(block: Anthropic.ToolUseBlock): Promise<Anthropic.ToolResultBlockParam> {
+  async #use(block: Anthropic.ToolUseBlock, signal: AbortSignal): Promise<Anthropic.ToolResultBlockParam> {
     const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Picture) => {
       this.#emit({ kind: "result", id: block.id, ok, image });
       return { type: "tool_result" as const, tool_use_id: block.id, content, is_error: !ok };
@@ -156,26 +157,26 @@ export class Agent {
     try {
       switch (block.name) {
         case "write_script": {
-          const { ok, report } = await this.#workspace.write((parsed.data as ToolInput<"write_script">).script);
+          const { ok, report } = await unlessStopped(this.#workspace.write((parsed.data as ToolInput<"write_script">).script), signal);
           return answer(report, ok);
         }
         case "edit_script": {
           const { old_text, new_text } = parsed.data as ToolInput<"edit_script">;
-          const { ok, report } = await this.#workspace.edit(old_text, new_text);
+          const { ok, report } = await unlessStopped(this.#workspace.edit(old_text, new_text), signal);
           return answer(report, ok);
         }
         case "look": {
           const { view, part = "" } = parsed.data as ToolInput<"look">;
-          const { picture, words } = await this.#workspace.look(view, part);
+          const { picture, words } = await unlessStopped(this.#workspace.look(view, part), signal);
           const source = { type: "base64" as const, media_type: picture.type, data: base64(picture.bytes) };
           const said = words ? [{ type: "text" as const, text: words }] : [];
           return answer([...said, { type: "image", source }], true, picture);
         }
         case "check":
-          return answer(await this.#workspace.check((parsed.data as ToolInput<"check">).part), true);
+          return answer(await unlessStopped(this.#workspace.check((parsed.data as ToolInput<"check">).part), signal), true);
       }
     } catch (error) {
-      return answer(error instanceof Error ? error.message : String(error), false);
+      return answer(signal.aborted ? "The person stopped this." : error instanceof Error ? error.message : String(error), false);
     }
   }
 }
