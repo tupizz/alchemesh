@@ -425,6 +425,7 @@ h2 {
 
 .viewport {
   grid-area: view;
+  container: view / inline-size;
   position: relative;
   background: #3b3b3b;
 }
@@ -480,10 +481,14 @@ h2 {
   position: absolute;
   left: 8px;
   top: 8px;
+  max-width: calc(100% - 80px);
+  overflow: hidden;
   padding: 0 8px;
   border-radius: 5px;
   background: rgb(29 29 29 / 0.85);
   line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
@@ -2053,6 +2058,42 @@ kbd {
     color: var(--text);
   }
 
+  /* The bar has room for the name of the site or for people, and not for both. */
+  header:has(.faces li, .away) h1 {
+    font-size: 0;
+  }
+
+  .actions {
+    gap: 0;
+    min-width: 0;
+  }
+
+  .actions > button {
+    flex: none;
+  }
+
+  .not-kept:empty {
+    margin: 0;
+  }
+
+  .faces li + li {
+    margin-left: -8px;
+  }
+
+  .faces :is(button, .more) {
+    box-shadow: 0 0 0 2px var(--gap);
+  }
+
+  .away {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .away + .faces {
+    display: none;
+  }
+
   .divider,
   .actions > .github,
   .wide > span:not([data-icons]) {
@@ -2142,20 +2183,6 @@ kbd {
     font-size: 16px;
   }
 
-  .view-tools {
-    top: auto;
-    bottom: 10px;
-  }
-
-  /* The buttons of the view reach down to it at the right. */
-  .waits {
-    bottom: 56px;
-    left: 8px;
-    max-width: calc(100% - 70px);
-    text-wrap: balance;
-    translate: none;
-  }
-
   .segments:not(.tools) button {
     width: 44px;
     height: 32px;
@@ -2208,5 +2235,28 @@ kbd {
   #invite {
     scale: none !important;
     filter: none !important;
+  }
+}
+
+/* The count, the shadings and the compass do not fit beside each other. */
+@container view (max-width: 600px) {
+  .view-tools {
+    top: auto;
+    bottom: 10px;
+  }
+
+  /* The buttons of the view reach down to it at the right. */
+  .waits {
+    bottom: 56px;
+    left: 8px;
+    max-width: calc(100% - 70px);
+    text-wrap: balance;
+    translate: none;
+  }
+}
+
+@container view (max-width: 320px) {
+  .stats span {
+    display: none;
   }
 }

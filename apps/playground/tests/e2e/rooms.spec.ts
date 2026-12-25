@@ -432,6 +432,32 @@ test("the link to look shows every change and lets nobody write", async ({ brows
   await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 
+test("every button of the bar is within reach on a phone, with friends in the scene and without a connection", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await Guest.arrive(browser, await toLink(TABLE, "http://localhost:4174/"), { width: 390, height: 844 });
+  await ana.parts.first().waitFor({ state: "attached" });
+  const shared = await ana.invite();
+  await ana.page.keyboard.press("Escape");
+  const friends: Guest[] = [];
+  for (let i = 0; i < 4; i++) friends.push(await Guest.arrive(browser, shared, SMALL));
+  await expect(ana.faces).toHaveCount(4);
+  const isInReach = async () => {
+    const buttons = ana.page.getByRole("banner").getByRole("button");
+    for (const button of await buttons.all()) {
+      const box = await button.boundingBox();
+      if (box) expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+    // Nothing lies over the mark of the site.
+    const [name, first] = [await ana.page.locator("h1 svg").boundingBox(), await buttons.first().boundingBox()];
+    expect(name!.x + name!.width).toBeLessThanOrEqual(first!.x);
+  };
+  await isInReach();
+  await ana.cut();
+  await expect(ana.page.getByText("Reconnecting")).toBeVisible();
+  await isInReach();
+  for (const one of [ana, ...friends]) await one.leave();
+});
+
 for (const how of ["drops", "goes silent"] as const) {
   test(`when the connection ${how}, nothing that anyone wrote is lost`, async ({ browser, claude }) => {
     claude.willAnswer();
