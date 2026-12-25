@@ -7,24 +7,20 @@
 Alchemesh is a 3D modelling program in Rust that makes models from short scripts, written by you or by an AI agent.
 It wants to be a Blender on steroids, friendly to developers from day 0.
 
+[Try it in the browser](https://alchemesh.dev), or [make your first part](#your-first-part-in-one-minute).
+
 ## One sentence, one scene
 
-![Three sentences, each turned into a scene by Haiku 5.5, GPT-6.1 Terra, Mistral 5 Flash and Sonnet 5.6: a bakery with two bicycles, an island with a hut and a treasure chest, and a table with four chairs](docs/assets/one-sentence-one-scene.jpg)
+![Twelve scenes: each row is one of the sentences below, and each column is an AI model, from Sonnet 5.6 to Mistral 5 Flash, GPT-6.1 Terra and Haiku 5.5](docs/assets/one-sentence-one-scene.jpg)
 
-Each model got the same instructions and one sentence, and wrote a script in the language of Alchemesh.
-The engine turned that script into named parts, which you can move, measure, change and export.
+Each row is one sentence, and each column is the first try of one AI model:
 
-| Model | Score, out of 10 | Price of a scene | Time to write it |
-|---|---:|---:|---:|
-| Sonnet 5.6 | 8.7 | 18 cents | about 1 minute |
-| Mistral 5 Flash (preview) | 7.2 | 1.9 cents | about 2 minutes |
-| GPT-6.1 Terra | 6.0 | 2.8 cents | about 40 seconds |
-| Haiku 5.5 | 3.3 | 0.5 cents | about 30 seconds |
+1. "A corner bakery with a shop window, an awning and two bicycles", asked in Portuguese
+2. "A low poly island with palm trees, a hut and a treasure chest"
+3. "A round table with four chairs and a teapot"
 
-Measured on 25 December 2026 with five sentences and one or two tries for each.
-The score is the mean of two AI judges, who saw only the pictures and did not know the model.
-Prices are in US cents, at list price.
-The pictures show the first try of each model, and the sentence about the bakery was in Portuguese.
+The AI model wrote a script, and Alchemesh turned it into named parts, which you can move, measure, change and export.
+[The scripts, the instructions, the scores and the prices](bench/one-sentence/README.md) are in the repository.
 
 ## Try it in the browser
 
@@ -36,7 +32,9 @@ Change a number in the script and the lamp changes.
 Click a part to move, turn or resize it, and the script changes.
 **Download** saves the scene as GLB, 3MF, STL or STEP.
 
-To have a model write the script, connect an OpenRouter account or an Anthropic API key.
+Or type a sentence, and an AI model writes the script.
+A few messages a day are free.
+For more, connect an OpenRouter account or an Anthropic API key.
 
 ## Your first part, in one minute
 
@@ -48,16 +46,20 @@ git clone https://github.com/tupizz/alchemesh.git
 cd alchemesh
 ```
 
-Save this as `mug.alchemesh`:
+Save this in that folder as `mug.alchemesh`:
 
 ```alchemesh
 units("mm")
 
-_body = cyl(40, 90, segs=96, z0=6) | shell(4, open_top=true)
+_body = cyl(40, 90, segs=96, z0=6)
+  | shell(4, open_top=true)
 _handle = arc_tube(center=(38, 0, 51), rx=26, rz=28, r=5)
-mug = _body | add(_handle) | mat("glaze", color=(0.15, 0.5, 0.52), roughness=0.2)
+mug = _body
+  | add(_handle)
+  | mat("glaze", color=(0.15, 0.5, 0.52), roughness=0.2)
 
-coaster = cyl(55, 6, segs=96, z0=0) | mat("cork", color=(0.8, 0.62, 0.42), roughness=0.9)
+coaster = cyl(55, 6, segs=96, z0=0)
+  | mat("cork", color=(0.8, 0.62, 0.42), roughness=0.9)
 ```
 
 Run it:
@@ -71,17 +73,16 @@ node bin/alchemesh.mjs eval mug.alchemesh --scene --render mug.png --view iso --
 </p>
 
 That picture is `mug.png`.
-`mug.glb` has the mug and the coaster as two objects, and opens in Blender.
+With `--scene`, `mug.glb` has both parts, the mug and the coaster, and it opens in Blender.
 The command also prints the size of each part, and `WT=ok` when it is a closed solid.
 
-Now change `90` to `140` and run it again, or [open the same script in the playground](https://alchemesh.dev/#s=XY_NqsIwEIX3eYqhqwRCidEWu8izlJgO7cU0kfzAtfjwd4oiehdzFvPznTk1_JTMm3VtBGPjJU53MODunp-UhIEq45zN0EvYlOkFPCAv6GksId4wjCXeTEkVBRsXGyaPdG6TG0u9IHcYCibDj2cJhOoOQkL6NZpoaTOausl0gq11pqun-QPsNPEXa7dbbeHN7O2GjQQXfSSeag8dEdun6J0a67wEzNmoVlMSF20m61eWjhb77yjqzXYxXT_R-69tr3c9_UcPgv0B).
+Now change `90` to `140` and run it again, or [open the same script in the playground](https://alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
 The [tutorial](docs/tutorials/first-part.md) goes further, with holes, a section and a file for 3D printing.
 
 ### Compile it
 
 The native program runs the same scripts, converts files from one format to another, and takes a camera of your own.
 You need [rustup](https://rustup.rs) and a C linker.
-The first build takes less than two minutes on GitHub's Linux machines, and much longer on a computer that is busy.
 
 ```bash
 cargo build --release
@@ -98,6 +99,9 @@ claude mcp add alchemesh -- node /path/to/alchemesh/bin/alchemesh-mcp.mjs --root
 ```
 
 `--root` keeps the server inside that folder.
+`claude mcp list` shows it as connected.
+Then start `claude` there, and ask for a mug on a coaster, saved as `mug.glb`.
+
 [Other agents](docs/how-to/connect-ai-agents.md) use the same command in their own settings.
 An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent-setup.md).
 
@@ -107,11 +111,14 @@ An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent
 |---|---|
 | Make shapes, and cut, join, round or hollow them | [Operations](docs/reference/operations.md) |
 | Know that a part is a closed solid, and that parts do not collide | [Lint codes](docs/reference/cli.md#lint-codes) |
-| Open 17 file formats and save 19, such as GLB, STEP, 3MF and USDZ | [Formats](docs/reference/language-and-formats.md#export-and-import-formats) |
+| Open 17 file formats, such as GLB, FBX and USDZ, and save 19, such as GLB, 3MF and STEP | [Formats](docs/reference/language-and-formats.md#export-and-import-formats) |
 | Get a drawing with dimensions | [`draw`](docs/reference/cli.md#draw) |
-| Move one object in a GLB that you have, and leave the rest as it was | [Edit a GLB](docs/how-to/edit-existing-glb.md) |
-| Open STEP files, or check a part for printing, bending or load | [Optional crates](docs/explanation/architecture.md#opt-in-domain-crates-excluded-from-default-members) |
 | Edit a scene together with other people | [Shared scenes](apps/playground/README.md#shared-scenes) |
+| Move one object in a GLB that you have, and leave the rest as it was | [Edit a GLB](docs/how-to/edit-existing-glb.md) |
+| Open a STEP file | [`alchemesh-cad`](crates/alchemesh-cad/README.md#build--run) |
+| Check a part for printing, bending or load | [Optional crates](docs/explanation/architecture.md#opt-in-domain-crates-excluded-from-default-members) |
+
+The last three are separate programs, and each one needs Rust and its own build.
 
 It does not animate, sculpt or trace light yet.
 The [roadmap](ROADMAP.md#where-this-is-going) says in what order that comes.
@@ -120,12 +127,15 @@ The [roadmap](ROADMAP.md#where-this-is-going) says in what order that comes.
 
 ### JavaScript
 
-There is no npm package yet, so make one from your clone:
+There is no npm package yet, so make one from your clone.
+Run this in the folder of your own project:
 
 ```bash
 npm pack /path/to/alchemesh
 npm install ./alchemesh-*.tgz
 ```
+
+Save this as `cup.mjs`, and run it with `node cup.mjs`:
 
 ```js
 import { writeFile } from "node:fs/promises";
@@ -142,7 +152,8 @@ The same package runs in [browsers, Cloudflare Workers and other edge runtimes](
 
 ### HTTP
 
-Start the server in your clone, and ask it for a file from another terminal:
+The server needs Rust, like [the native program](#compile-it).
+Start it in your clone, and ask it for a file from another terminal:
 
 ```bash
 cargo run --release -p alchemesh-server
