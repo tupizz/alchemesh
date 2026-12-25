@@ -5,7 +5,7 @@ import type { Replies, Reply, Request } from "./types.ts";
 
 const session = loadAlchemesh().then((engine) => new Session(engine as never));
 session.then(
-  () => self.postMessage({ isLoaded: true } satisfies Reply),
+  (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
   () => self.postMessage({ isLoaded: false } satisfies Reply),
 );
 
@@ -13,8 +13,6 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
   switch (request.kind) {
     case "run":
       return on.run(request.script);
-    case "reference":
-      return on.reference();
     case "look":
       return lighten(on.look(request.view, request.part, request.size));
     case "check":

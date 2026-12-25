@@ -1,12 +1,10 @@
 /** Waiting: for the engine to arrive, and for a scene that takes long. The clock of the page is simulated, the engine is not. */
 import { readFile } from "node:fs/promises";
 import { toLink } from "../../src/studio/share.ts";
-import { expect, Playground, test } from "./playground.ts";
+import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 /** Takes a few seconds to calculate, so the clock can run ahead in the middle of it, and nothing to draw. */
 const HEAVY = "_sieve = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\nplate = box(20, 20, 1)\n";
-/** Takes longer than any test. */
-const ENDLESS = "slow = union([sphere(10, segs=96) | cut(sphere(10, segs=96) | move(1 + i*0.1, 2 + j*0.1, 3)) for i in range(60) for j in range(60)])\n";
 const SMALL = "a = box(1, 1, 1)\n";
 const say = (text: string) => ({ blocks: [{ text }] });
 
@@ -148,21 +146,75 @@ test.describe("a change that takes too long", () => {
   });
 });
 
+test.describe("a link whose scene never ends", () => {
+  const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
+
+  test.beforeEach(async ({ page }) => {
+    const playground = new Playground(page);
+    await page.clock.install();
+    await playground.appear(await linkTo(ENDLESS));
+    await page.clock.runFor(1500);
+    await expect(playground.stopCalculating).toBeVisible();
+  });
+
+  test("lets a message go, and gives way to what the model makes", async ({ page, claude }) => {
+    claude.willAnswer(write(SMALL), say("A box."));
+    const playground = new Playground(page);
+    await playground.ask("This never ends, make it a box");
+    await playground.giveKey();
+    await expect.poll(() => claude.received.length).toBe(1);
+    await expect(playground.script).toContainText("a = box(1, 1, 1)");
+    await page.clock.runFor(1000);
+    await page.clock.fastForward(20_000);
+    await expect(playground.conversation).toContainText("A box.");
+    await expect(playground.partNames).toHaveText(["a"]);
+  });
+
+  test("gives way to the script that a person writes over it", async ({ page, claude }) => {
+    claude.willAnswer();
+    const playground = new Playground(page);
+    await playground.replaceScript(SMALL);
+    await page.clock.runFor(1000);
+    await page.clock.fastForward(20_000);
+    await expect(playground.partNames).toHaveText(["a"]);
+    await expect(playground.waiting).toBeHidden();
+  });
+});
+
+test("a model has the limit of time also when there is no scene before its own", async ({ page, claude }) => {
+  claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: ENDLESS } }] }, { blocks: [{ tool: "write_script", input: { script: SMALL } }] }, say("Fixed."));
+  const playground = new Playground(page);
+  await page.clock.install();
+  await playground.appear(await linkTo("a = nope(1)\n"));
+  await playground.ask("Fix it");
+  await playground.giveKey();
+  await expect(playground.script).toContainText("slow =");
+  await page.clock.runFor(1500);
+  await expect(playground.stopCalculating).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(playground.conversation).toContainText("Fixed.");
+  expect(JSON.stringify(claude.received[1].body.messages.at(-1)!.content)).toContain("more than 20 seconds");
+  await expect(playground.partNames).toHaveText(["a"]);
+});
+
 test("the model reads that its script took too long, or that the person stopped it, and goes on", async ({ playground, page, claude }) => {
   const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
-  claude.willAnswer(write(ENDLESS), write(`${ENDLESS}# again\n`), write(SMALL), say("One box."));
+  claude.willAnswer(write(ENDLESS), write(`${ENDLESS}a = box(1, 1, 1)\n`), write(ENDLESS.replace("slow", "slower")), write(SMALL), say("One box."));
   await page.clock.install();
   await playground.ask("Many spheres");
   await playground.giveKey();
   await expect(playground.stopCalculating).toBeVisible();
   await page.clock.fastForward(20_000);
-  await expect.poll(() => claude.received.length).toBe(2);
+  // The same slow line with one more after it needs no other 20 seconds.
+  await expect.poll(() => claude.received.length).toBe(3);
+  await page.clock.runFor(1500);
   await playground.stopCalculating.click();
   await expect(playground.conversation).toContainText("One box.");
 
-  const told = claude.received.slice(1, 3).map(({ body }) => JSON.stringify(body.messages.at(-1)!.content));
+  const told = claude.received.slice(1, 4).map(({ body }) => JSON.stringify(body.messages.at(-1)!.content));
   expect(told[0]).toContain("more than 20 seconds");
-  expect(told[1]).toContain("The person stopped it");
+  expect(told[1]).toContain("more than 20 seconds");
+  expect(told[2]).toContain("The person stopped it");
   await expect(playground.partNames).toHaveText(["a"]);
   await expect(playground.waiting).toBeHidden();
 });

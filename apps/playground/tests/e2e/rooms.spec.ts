@@ -2,7 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { expect, Playground, test } from "./playground.ts";
+import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
 
@@ -507,6 +507,27 @@ test("what a friend makes has no limit of time here, because their computer may 
   await expect(bo.stopCalculating).toBeVisible();
   await bo.page.clock.fastForward(90_000);
   await expect(bo.partNames).toHaveText(["plate"]);
+  await expect(bo.waiting).toBeHidden();
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a slow line that a friend corrects does not keep the old scene here", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("a = box(1, 1, 1)\n");
+  await expect(bo.partNames).toHaveText(["a"]);
+  await bo.page.clock.install();
+  await ana.replaceScript(`a = box(1, 1, 1)\n${ENDLESS}`);
+  await expect(bo.script).toContainText("slow =");
+  await bo.page.clock.runFor(1500);
+  await expect(bo.stopCalculating).toBeVisible();
+
+  await ana.replaceScript("a = box(1, 1, 1)\nb = box(2, 2, 2, at=(3, 0, 0))\n");
+  await expect(bo.script).not.toContainText("slow =");
+  await bo.page.clock.runFor(1000);
+  await bo.page.clock.fastForward(20_000);
+  await expect(bo.partNames).toHaveText(["a", "b"]);
   await expect(bo.waiting).toBeHidden();
   await ana.leave();
   await bo.leave();

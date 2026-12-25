@@ -115,6 +115,9 @@ export class Playground {
   }
 }
 
+/** Takes minutes on a fast machine, and stays under the work budget of the engine. */
+export const ENDLESS = "slow = [box(20, 20, 1) | cut(cyl(0.3 + k*0.001, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)]) | decimate(0.01) for k in range(100)]\n";
+
 /** `SLOW=6` runs the tests as on a machine with a processor six times as slow. */
 const SLOW = Number(process.env.SLOW ?? 1);
 

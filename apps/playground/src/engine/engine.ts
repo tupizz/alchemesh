@@ -1,4 +1,4 @@
-import type { Format, Picture, Replies, Reply, Request, RunResult, Trouble, View } from "./types.ts";
+import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -10,6 +10,7 @@ const WHY: Record<Trouble, string> = {
   stopped: "This script takes long. The person stopped it.",
   missing: "The engine could not be downloaded.",
 };
+const NOT_STARTED = "This did not start: the scene of before was on its way back, and the person stopped that. Try again.";
 
 /** What the person waits for. */
 export type Work = "loading" | "calculating";
@@ -18,16 +19,21 @@ interface Job {
   /** `null` only waits for its turn. */
   request: Request | null;
   isLimited: boolean;
+  /** The script still arrives, and more lines come. */
+  isPiece: boolean;
   resolve: (value: never) => void;
   reject: (error: Error) => void;
 }
 
+type RunJob = Job & { request: Extract<Request, { kind: "run" }> };
+const isRun = (job: Job | null): job is RunJob => job?.request?.kind === "run";
+
 /**
- * The engine, in a worker. Requests run one at a time, in order. A run that has not started is
- * dropped when a newer one arrives, because only the newest script matters.
+ * The engine, in a worker. Requests run one at a time, in order. Only the newest script matters: a
+ * run that has not started is dropped when a newer one arrives, and one that has gets the limit.
  *
- * A worker that takes too long, or breaks, is replaced by an empty one. The next request then gets
- * the last good scene back first, without a limit, so the limit is only for what is new.
+ * A worker that takes too long, or breaks, is replaced by an empty one. The last good scene then
+ * comes back before what needs it, without a limit, so the limit is only for what is new.
  */
 export class Engine {
   #worker: Worker | null = null;
@@ -37,14 +43,23 @@ export class Engine {
   #hasScene = false;
   /** The script of the last scene that worked. */
   #good: string | null = null;
-  #isRestoring = false;
+  /** The person did not want to wait for that scene, so a new script goes first. */
+  #isGoodSkipped = false;
   /** The last script that took too long. A model's script runs while it arrives and again when it is whole, and one no is enough. */
-  #refused: { script: string; result: RunResult } | null = null;
+  #refused: { script: string; isPiece: boolean; trouble: "slow" | "stopped" } | null = null;
+  #reference: string | null = null;
+  #readers: { resolve: (reference: string) => void; reject: (error: Error) => void }[] = [];
   #queue: Job[] = [];
   #active: Job | null = null;
+  /** The last good scene is on its way back, and nobody asked for it. */
+  #isRestoring = false;
+  /** A newer script waits for the end of the active one. */
+  #isReplaced = false;
   #limit = 0;
   #notice = 0;
+  /** What the person waits for, and what they read. The words come later. */
   #work: Work | null = null;
+  #said: Work | null = null;
   #id = 0;
   readonly #waits: (work: Work | null) => void;
 
@@ -53,15 +68,27 @@ export class Engine {
     this.#waits = waits;
   }
 
-  /** `null` means that a newer run took its place. A script that is new to this page has a limit of time. */
-  run(script: string, isNew: boolean): Promise<RunResult | null> {
+  /**
+   * `null` means that a newer run took its place. A script that is new to this page has a limit of
+   * time, and `isPiece` says that more of it comes.
+   */
+  run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
     if (!isNew) this.#refused = null;
     this.#queue = this.#queue.filter((job) => {
-      if (job.request?.kind !== "run") return true;
+      if (!isRun(job)) return true;
       job.resolve(null as never);
       return false;
     });
-    return this.#ask({ kind: "run", script }, isNew);
+    if (isRun(this.#active) && !this.#isRestoring) {
+      const { script: before } = this.#active.request;
+      // It goes on when the new script starts from it: from the last good scene, or, without a limit, from a part of itself.
+      const isStart = isNew ? before === this.#good : hasAll(script, before, false);
+      if (!isStart) {
+        this.#isReplaced = true;
+        this.#startLimit();
+      }
+    }
+    return this.#ask({ kind: "run", script }, isNew, isPiece);
   }
 
   /** Resolves when everything that was asked for until now has its answer. */
@@ -69,8 +96,13 @@ export class Engine {
     return this.#ask(null);
   }
 
+  /** It comes with the engine, so it waits for no scene. */
   reference(): Promise<string> {
-    return this.#ask({ kind: "reference" });
+    if (this.#reference !== null) return Promise.resolve(this.#reference);
+    return new Promise((resolve, reject) => {
+      this.#readers.push({ resolve, reject });
+      this.#load();
+    });
   }
 
   /** An empty name stands for the whole scene. */
@@ -88,136 +120,184 @@ export class Engine {
 
   /** Gives up what it is doing. */
   stop(): void {
-    if (this.#active) this.#replace(WHY.stopped, "stopped");
+    if (this.#active) this.#give("stopped");
   }
 
   dispose(): void {
     this.#queue = [];
     this.#finish();
+    this.#wait(null);
     this.#worker?.terminate();
   }
 
   #ask(request: null): Promise<void>;
-  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean): Promise<Replies[K]>;
-  #ask(request: Request | null, isLimited = false): Promise<unknown> {
+  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean): Promise<Replies[K]>;
+  #ask(request: Request | null, isLimited = false, isPiece = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      this.#queue.push({ request, isLimited, resolve: resolve as Job["resolve"], reject });
+      this.#queue.push({ request, isLimited, isPiece, resolve: resolve as Job["resolve"], reject });
       this.#next();
     });
   }
 
   #next(): void {
-    if (this.#active) return;
-    const job = this.#queue.shift();
-    if (!job) return this.#say(null);
-    const known = this.#knows(job);
-    if (known !== null) {
-      job.resolve(known as never);
-      return this.#next();
+    while (!this.#active && this.#queue.length) {
+      const [job] = this.#queue;
+      const known = this.#knows(job);
+      if (known !== null) {
+        this.#queue.shift();
+        job.resolve(known as never);
+        continue;
+      }
+      this.#load();
+      if (!this.#isLoaded) return;
+      this.#isRestoring = this.#needsScene(job);
+      if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isPiece: false, resolve: () => {}, reject: () => {} };
+      else this.#active = this.#queue.shift()!;
+      this.#worker!.postMessage({ id: ++this.#id, request: this.#active.request! });
+      if (this.#active.isLimited && !(isRun(this.#active) && this.#active.request.script === this.#good)) this.#startLimit();
+      this.#wait("calculating");
     }
-    this.#active = job;
-    this.#worker ??= this.#start();
-    if (this.#isLoaded) this.#send();
-    else this.#sayLater("loading");
+    if (!this.#active && !this.#readers.length) this.#wait(null);
   }
 
   /** The answer that needs no worker, or `null`. */
-  #knows({ request, isLimited }: Job): RunResult | true | null {
-    if (!request) return true;
-    if (request.kind !== "run" || !isLimited || request.script.trim() !== this.#refused?.script.trim()) return null;
-    return this.#refused.result;
+  #knows(job: Job): RunResult | true | null {
+    if (!job.request) return true;
+    if (!isRun(job) || !job.isLimited || !this.#refused) return null;
+    const { script, isPiece, trouble } = this.#refused;
+    return hasAll(job.request.script, script, isPiece) ? noScene(WHY[trouble], trouble) : null;
   }
 
-  /** Gives the worker the active request, or first the scene that the request needs. */
-  #send(): void {
-    const { request, isLimited } = this.#active!;
-    const isBehind = !this.#hasScene && this.#good !== null && request!.kind !== "reference";
-    this.#isRestoring = isBehind && !(request!.kind === "run" && request!.script === this.#good);
-    this.#worker!.postMessage({ id: ++this.#id, request: this.#isRestoring ? { kind: "run", script: this.#good! } : request! });
-    if (isLimited && this.#hasScene) this.#limit = window.setTimeout(() => this.#replace(WHY.slow, "slow"), TIME_LIMIT_MS);
-    this.#sayLater("calculating");
+  /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
+  #needsScene(job: Job): boolean {
+    if (this.#hasScene || this.#good === null) return false;
+    return isRun(job) ? job.isLimited && !this.#isGoodSkipped && job.request.script !== this.#good : true;
+  }
+
+  #startLimit(): void {
+    this.#limit ||= window.setTimeout(() => this.#give("slow"), TIME_LIMIT_MS);
+  }
+
+  #load(): void {
+    if (!this.#isLoaded) this.#wait("loading");
+    this.#worker ??= this.#start();
   }
 
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
-      if ("isLoaded" in data) return this.#arrived(data.isLoaded);
-      if (data.id !== this.#id || !this.#active) return;
-      const { request } = this.#active;
-      if (this.#isRestoring || request?.kind === "run") {
-        const isGood = "value" in data && (data.value as RunResult).ok;
-        this.#hasScene ||= isGood;
-        if (this.#isRestoring) {
-          if (!isGood) this.#good = null;
-          return this.#send();
-        }
-        if (isGood) this.#good = (request as Extract<Request, { kind: "run" }>).script;
-      }
-      const job = this.#finish();
-      if ("error" in data) job?.reject(new Error(data.error));
-      else job?.resolve(data.value as never);
-      this.#next();
+      if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#lost();
+      if (data.id === this.#id && this.#active) this.#answered(data);
     };
     worker.onerror = (event) => {
       event.preventDefault();
-      if (!this.#isLoaded) return this.#arrived(false);
+      if (!this.#isLoaded) return this.#lost();
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
-      this.#replace("The engine stopped on this script. Try a simpler shape.");
+      this.#replace(noScene("The engine stopped on this script. Try a simpler shape."));
     };
     return worker;
   }
 
-  #arrived(isLoaded: boolean): void {
-    this.#isLoaded = isLoaded;
-    if (isLoaded) {
-      if (this.#active) this.#send();
-      return;
+  #arrived(reference: string): void {
+    this.#isLoaded = true;
+    this.#reference = reference;
+    for (const { resolve } of this.#readers.splice(0)) resolve(reference);
+    this.#next();
+  }
+
+  /** Everyone who waits would only wait for the same download. */
+  #lost(): void {
+    this.#empty();
+    const missing = noScene(WHY.missing, "missing");
+    for (const { reject } of this.#readers.splice(0)) reject(new Error(missing.message));
+    for (const job of this.#queue.splice(0)) fail(job, missing);
+    this.#next();
+  }
+
+  #answered(data: Exclude<Reply, { isLoaded: boolean }>): void {
+    if (isRun(this.#active)) {
+      const isGood = "value" in data && (data.value as RunResult).ok;
+      this.#hasScene ||= isGood;
+      if (isGood) {
+        this.#good = this.#active.request.script;
+        this.#isGoodSkipped = false;
+      } else if (this.#isRestoring) this.#good = null;
     }
-    // Everyone who waits would only wait for the same download.
-    const waiting = this.#queue;
-    this.#queue = [];
-    this.#replace(WHY.missing, "missing");
-    for (const job of waiting) fail(job, WHY.missing, "missing");
+    const job = this.#finish();
+    if ("error" in data) job?.reject(new Error(data.error));
+    else job?.resolve(data.value as never);
+    this.#next();
   }
 
   #finish(): Job | null {
     clearTimeout(this.#limit);
-    clearTimeout(this.#notice);
-    this.#isRestoring = false;
+    this.#limit = 0;
+    this.#isRestoring = this.#isReplaced = false;
     const job = this.#active;
     this.#active = null;
     return job;
   }
 
-  /** Throws the worker away, reports the job it was on, and goes on with a new one. */
-  #replace(message: string, trouble?: Trouble): void {
-    this.#worker?.terminate();
-    this.#worker = null;
-    this.#isLoaded = false;
-    this.#hasScene = false;
-    const job = this.#finish();
-    if (job) {
-      if (job.request?.kind === "run" && trouble !== "missing") this.#refused = { script: job.request.script, result: { ok: false, line: null, message, trouble } };
-      fail(job, message, trouble);
+  /** Ends the active job, which takes too long. */
+  #give(trouble: "slow" | "stopped"): void {
+    const result = noScene(WHY[trouble], trouble);
+    if (!this.#isRestoring) {
+      if (isRun(this.#active)) this.#refused = { script: this.#active.request.script, isPiece: this.#active.isPiece, trouble };
+      return this.#replace(result);
     }
+    // Who waited for the scene of before has not started, so nothing is wrong with it.
+    this.#isGoodSkipped = true;
+    const at = this.#queue.findIndex(({ request }) => request);
+    if (at >= 0) fail(this.#queue.splice(at, 1)[0], noScene(NOT_STARTED, trouble));
+    this.#replace(result);
+  }
+
+  /** Throws the worker away, reports the job that it was on, and goes on with a new one. */
+  #replace(result: ScriptError): void {
+    this.#empty();
+    const isReplaced = this.#isReplaced;
+    const job = this.#finish();
+    if (isReplaced) job?.resolve(null as never);
+    else if (job) fail(job, result);
     this.#next();
   }
 
-  /** The words of before stay until then, so that they do not blink. */
-  #sayLater(work: Work): void {
+  #empty(): void {
+    this.#worker?.terminate();
+    this.#worker = null;
+    this.#isLoaded = this.#hasScene = false;
+  }
+
+  /** The words of before stay until the new ones, so that they do not blink. */
+  #wait(work: Work | null): void {
+    if (work === "loading" && this.#work === "loading") return;
+    this.#work = work;
     clearTimeout(this.#notice);
-    this.#notice = window.setTimeout(() => this.#say(work), NOTICE_MS);
+    if (work) this.#notice = window.setTimeout(() => this.#say(work), NOTICE_MS);
+    else this.#say(null);
   }
 
   #say(work: Work | null): void {
-    if (work === this.#work) return;
-    this.#work = work;
+    if (work === this.#said) return;
+    this.#said = work;
     this.#waits(work);
   }
 }
 
-function fail(job: Job, message: string, trouble?: Trouble): void {
-  if (job.request?.kind === "run") job.resolve({ ok: false, line: null, message, trouble } satisfies RunResult as never);
-  else job.reject(new Error(message));
+const noScene = (message: string, trouble?: Trouble): ScriptError => ({ ok: false, line: null, message, trouble });
+
+function fail(job: Job, result: ScriptError): void {
+  if (isRun(job)) job.resolve(result as never);
+  else job.reject(new Error(result.message));
+}
+
+/** Whether a script does all that another one did: the same lines, and more after them. A piece can also grow in its middle. */
+function hasAll(script: string, other: string, isPiece: boolean): boolean {
+  const [lines, others] = [script, other].map((text) => text.trim().split("\n"));
+  if (others.length > lines.length) return false;
+  const same = others.findIndex((line, i) => line !== lines[i]);
+  if (same < 0) return true;
+  const after = others.length - same;
+  return isPiece && others.slice(same).every((line, i) => line === lines[lines.length - after + i]);
 }

@@ -124,7 +124,7 @@ export class Studio {
       },
     });
     if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
-    else void this.#run(this.document.text);
+    else void this.#run(this.document.text, false);
   }
 
   dispose(): void {
@@ -267,7 +267,7 @@ export class Studio {
       isBusy: () => this.#state.busy,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
-        if (!this.#state.ready) void this.#run(this.document.text);
+        if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
       received: (at) => this.#received(at),
@@ -302,7 +302,7 @@ export class Studio {
   #cannotEnter(text: string): void {
     this.#alone();
     this.document.write(FIRST_SCRIPT, 0);
-    void this.#run(this.document.text);
+    void this.#run(this.document.text, false);
     this.#log({ kind: "problem", text, fix: null });
   }
 
@@ -600,7 +600,7 @@ export class Studio {
     if (script === this.#lastLive) return;
     this.#lastLive = script;
     const start = performance.now();
-    void this.#engine.run(script, isNew).then((result) => {
+    void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
       if (!result || this.#disposed) return;
       if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
       this.#show(result, script);
@@ -613,7 +613,7 @@ export class Studio {
     clearTimeout(this.#typing);
     this.#typing = 0;
     this.#set({ trouble: null });
-    const result = await this.#engine.run(script, isNew);
+    const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     if (result.ok) {

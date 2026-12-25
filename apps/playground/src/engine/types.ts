@@ -92,18 +92,16 @@ export type Format = (typeof FORMATS)[number];
 
 export type Request =
   | { kind: "run"; script: string }
-  | { kind: "reference" }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
   | { kind: "export"; format: Format };
 
 export interface Replies {
   run: RunResult;
-  reference: string;
   look: Picture;
   check: string;
   export: Uint8Array<ArrayBuffer>;
 }
 
-/** The first one says whether the engine is there. */
-export type Reply = { isLoaded: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
+/** The first one says whether the engine is there, and what its language is. */
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
