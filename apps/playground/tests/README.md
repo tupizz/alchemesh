@@ -21,6 +21,7 @@ Written before the code. Each line names the test that covers it.
 | The client of the API takes 25 seconds, or never comes | The message waits and goes out by itself, and the person can stop it | `e2e/lost-files` |
 | The engine does not arrive after all tries | The page says so, and "Try again" gets it | `unit/engine`, `e2e/patience` |
 | Someone writes a message before the page is awake | The words stay and can be sent | `e2e/lost-files` |
+| An error of the page itself is told as a lost connection | It has its own words, and the console has the error | `unit/problems` |
 | A scene grew for an hour, and its link, a reload, an undo or a friend needs more than 20 seconds to make it again | Only a change has a limit. What somebody already made takes the time it needs, and the person can stop it | `e2e/patience`, `e2e/rooms` |
 | A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
 | A scene without a limit never ends, and a friend, the person or the model waits behind it for good | A newer script gives it 20 more seconds. In 1000 random orders the page ends with the scene of its script, and nothing runs | `unit/engine`, `e2e/patience`, `e2e/rooms` |

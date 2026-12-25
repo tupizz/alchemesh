@@ -31,3 +31,15 @@ test("a server that does not say when leaves the hour out", async () => {
   const error = APIError.generate(429, { type: "error", error: { type: "trial_person_used_up", message: "no" } }, "no", new Headers());
   assert.equal((await explain(error, false, TRIAL))!.text, "You used your free messages for today.");
 });
+
+test("a mistake of the page does not pass for the network, and is in the console", async (t) => {
+  const console = t.mock.method(globalThis.console, "error", () => {});
+  const mistake = new TypeError("x is not a function");
+  assert.deepEqual(await explain(mistake, false, TRIAL), { text: "Something went wrong in Alchemesh.", fix: "retry" });
+  assert.equal(console.mock.calls[0].arguments[0], mistake);
+});
+
+test("a file of the page that got lost is the connection to this site, whoever answers", async () => {
+  const error = Object.assign(new Error("Failed to load chunk"), { name: "ChunkLoadError" });
+  assert.equal((await explain(error, false, { maker: "Claude", provider: "Anthropic" }))!.text, "The connection to Alchemesh was lost.");
+});
