@@ -378,6 +378,33 @@ const STALE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "a second set of copies with the name of one that stays, or of one that changes its name",
+        &[
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"peg\")\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"peg\")\ninst(_p, at=[(5, 0, 0)], name=\"peg\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(2, 0, 0)], name=\"pin\")\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+            "_p = box(1, 1, 1)\ninst(_p, at=[(5, 0, 0)], name=\"pin\")",
+        ],
+    ),
+    (
+        "the warning of an operation that does nothing, or not what it says",
+        &[
+            "a = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2)\nc = box(1, 1, 1) | subsurf(1, crease=0.5)",
+            "a = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0))) | move(1, 0, 0)\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2) | move(1, 0, 0)\nc = box(1, 1, 1) | subsurf(1, crease=0.5) | move(1, 0, 0)",
+            "\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2)\nc = box(1, 1, 1) | subsurf(1, crease=0.5)",
+            "x = 9\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(x, 0, 0)))",
+            "x = 0\na = box(2, 2, 2) | cut(cyl(0.3, 3, at=(x, 0, 0)))",
+        ],
+    ),
+    (
+        "a face selection that matches nothing after the part changes",
+        &[
+            "_p = box(2, 2, 2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+            "_p = box(2, 2, 0.2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+            "_p = box(2, 2, 2)\na = _p | mat(\"red\", color=(1, 0, 0), faces=\"z>0.5\")",
+        ],
+    ),
+    (
         "comments and spaces between statements, which change nothing",
         &["a = box(1, 1, 1)", "# a box\n\n  a = box(1, 1, 1)  # here\n", "a = box(1, 1, 1); b = 2", "a =  box(1, 1, 1)"],
     ),
