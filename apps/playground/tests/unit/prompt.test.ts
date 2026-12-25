@@ -43,6 +43,15 @@ test("the material and the heights of the examples run as they are written", () 
   run(`leg_h = 400\nframe_h = 40\n${example(/seat_z = leg_h \+ frame_h/)}\nseat = box(300, 300, 20, z0=seat_z)`);
 });
 
+test("a material for many parts works as the text writes it, and the engine refuses one in a variable", () => {
+  const oak = example(/mat\("oak", color.*?roughness=[\d.]+\)/);
+  const shared = example(/def oak\(m\) = .*?mat\("oak", \.\.\.\)/).replace('mat("oak", ...)', oak);
+  const use = example(/\| oak\(\)/);
+  const { geometries } = run(`${shared}\nchair = box(3, 3, 1) | add(box(3, 1, 4)) ${use}\nstool = box(3, 3, 2) ${use}`);
+  assert.deepEqual(geometries.map(({ materials }) => materials.map(({ name }) => name)), [["oak"], ["oak"]]);
+  assert.ok(!session.run(`oak = ${oak}\nseat = box(3, 3, 1) | oak`).ok);
+});
+
 test("a tilted leg, and three of them in a list, stand on the floor when they end as the text says", () => {
   const end = example(/align_z0\(0\)/);
   const lowest = (legs: string) => Math.min(...run(`units("mm")\nlegs = ${legs}`).geometries[0].positions.filter((_, i) => i % 3 === 2));
