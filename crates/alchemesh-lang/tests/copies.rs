@@ -77,6 +77,15 @@ fn other_steps_and_other_numbers_say_what_to_do() {
     }
 }
 
+/// Each step places every copy again, so it counts as work, as it does for a part.
+#[test]
+fn a_step_costs_what_its_copies_cost() {
+    let steps = |count: usize| format!("_leg = box(1, 1, 1)\ninst(_leg, at=[(i, 0, 0) for i in range(20000)]){}", " | move(1, 0, 0)".repeat(count));
+    run(&steps(20)).expect("some steps");
+    let error = run(&steps(4100)).expect_err("82 million copies");
+    assert!(error.contains("line 2") && error.contains("work budget"), "{error}");
+}
+
 /// Only the value of `inst(...)` itself stands for the set. Every other number is a number, also when it is
 /// as large as the count.
 #[test]

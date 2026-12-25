@@ -4,7 +4,7 @@
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
 use crate::arguments::{check_allowed_kwargs, check_step};
-use crate::budget::{mesh_units, WorkBudget, TEXT};
+use crate::budget::{mesh_units, WorkBudget, COPY, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::operations;
 use crate::pipe_expr;
@@ -493,6 +493,7 @@ impl<'a> Evaluator<'a> {
         }
         check_step(name, &positional, &named, &ctx)?;
         let placement = Placement::read(name, &positional, &ctx)?;
+        self.budget.spend(self.scene.copies(set).len().saturating_mul(COPY), line)?;
         self.scene.place_copies(set, |copy| placement.of_copy(copy)).map_err(|copy| {
             let why = match placement.mirrors() {
                 true => "a copy cannot be a mirror of its part. Give positive sizes".to_string(),

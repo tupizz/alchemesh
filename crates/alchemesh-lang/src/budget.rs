@@ -19,6 +19,10 @@ pub(crate) const TEXT: usize = 16;
 /// A line that a call adds to the answer, such as a measure or a warning. Someone has to read it.
 const LINE: usize = 1000;
 
+/// A copy that a step places again: the three numbers of its place, the four of its turn and the three of
+/// its size.
+pub(crate) const COPY: usize = 10;
+
 /// What a mesh takes to read or to make. A face is worth about three numbers and a vertex four, and a
 /// list of tiny meshes still fills the memory, so each one costs something before its first face.
 pub(crate) fn mesh_units(mesh: &PolyMesh) -> usize {
