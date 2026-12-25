@@ -1,6 +1,7 @@
 /** Counts what the free trial gives away. Whoever cannot be counted is not answered. */
 import { MAX_REQUESTS } from "../agent/request.ts";
 import { visitor } from "../visitor.ts";
+import { Refused, report } from "./report.ts";
 
 /** Messages for a person and for everyone in a day, and dollars for everyone in a month. */
 export interface Limits {
@@ -13,12 +14,20 @@ export interface Limits {
 export type Refusal = "busy" | "person" | "day" | "month";
 
 export interface Admission {
-  /** Replaces the reserved dollars with the real ones and lets the person ask again. */
-  settle: (dollars: number) => Promise<void>;
+  /**
+   * Replaces the reserved dollars with the real ones and lets the person ask again. It never fails.
+   * When nobody answered, the person and the day get back the message that this request counted, but
+   * not the dollars that may have been spent.
+   */
+  settle: (dollars: number, isAnswered: boolean) => Promise<void>;
 }
 
 /** Longer than an answer can take, so a lock never outlives a request by much. */
 const BUSY_SECONDS = 320;
+/** The counter answers in a few milliseconds, or something is wrong. */
+const ANSWER_MS = 5_000;
+/** A lock can end while its request still runs. The one that is there then belongs to someone else. */
+const UNLOCK = 'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end return 0';
 const TWO_DAYS = 172_800;
 const FORTY_DAYS = 3_456_000;
 const micro = (dollars: number) => Math.ceil(dollars * 1e6);
@@ -39,13 +48,16 @@ export class Meter {
   #prefix: string;
   #limits: Limits;
   #fetch: typeof globalThis.fetch;
+  #after: (work: Promise<unknown>) => void;
 
-  constructor(store: { url: string; token: string; environment: string }, limits: Limits, fetch: typeof globalThis.fetch) {
+  /** `after` keeps the server awake for work that nobody has to wait for. */
+  constructor(store: { url: string; token: string; environment: string }, limits: Limits, fetch: typeof globalThis.fetch, after: (work: Promise<unknown>) => void) {
     this.#url = store.url;
     this.#token = store.token;
     this.#prefix = `${store.environment}:trial`;
     this.#limits = limits;
     this.#fetch = fetch;
+    this.#after = after;
   }
 
   /**
@@ -55,45 +67,69 @@ export class Meter {
   async admit(address: string | null, reserve: number, goesOn: boolean): Promise<Admission | Refusal> {
     const today = new Date().toISOString().slice(0, 10);
     const person = visitor(address, today, this.#token);
-    const busy = `${this.#prefix}:busy:${person}`;
-    const [free] = await this.#run([["SET", busy, 1, "NX", "EX", BUSY_SECONDS]]);
-    if (free !== "OK") return "busy";
+    const lock = `${this.#prefix}:busy:${person}`;
+    const unlock: Command = ["EVAL", UNLOCK, 1, lock, crypto.randomUUID()];
+    /** Takes back the message that this request counts. */
+    const uncount: Command[] = [];
+    try {
+      const [free] = await this.#run([["SET", lock, unlock[4], "NX", "EX", BUSY_SECONDS]]);
+      if (free !== "OK") return "busy";
+      const refuse = async (refusal: Refusal, sums: Command[] = []) => {
+        await this.#end(unlock, [...sums, ...uncount]);
+        return refusal;
+      };
 
-    const own = `${this.#prefix}:${today}:${person}`;
-    const everyone = `${this.#prefix}:${today}`;
-    // Anyone can say that they go on, so a message has as many requests as the page makes for one. The next is another message.
-    const left = `${own}:left`;
-    if (!goesOn || (await this.#count(left, -1, TWO_DAYS)) < 0) {
-      // A person over their limit does not use up the day of the others.
-      if ((await this.#count(own, 1, TWO_DAYS)) > this.#limits.perPerson) return this.#release(busy, "person");
-      if ((await this.#count(everyone, 1, TWO_DAYS)) > this.#limits.perDay) return this.#release(busy, "day");
-      await this.#run([["SET", left, MAX_REQUESTS - 1, "EX", TWO_DAYS]]);
-    }
+      const own = `${this.#prefix}:${today}:${person}`;
+      const everyone = `${this.#prefix}:${today}`;
+      // Anyone can say that they go on, so a message has as many requests as the page makes for one. The next is another message.
+      const left = `${own}:left`;
+      if (!goesOn || (await this.#count(left, -1, TWO_DAYS)) < 0) {
+        // A person over their limit does not use up the day of the others.
+        for (const { key, most, refusal } of [
+          { key: own, most: this.#limits.perPerson, refusal: "person" as const },
+          { key: everyone, most: this.#limits.perDay, refusal: "day" as const },
+        ]) {
+          const count = await this.#count(key, 1, TWO_DAYS);
+          uncount.push(["INCRBY", key, -1]);
+          if (count > most) return await refuse(refusal);
+        }
+        await this.#run([["SET", left, MAX_REQUESTS - 1, "EX", TWO_DAYS]]);
+        uncount.push(["DEL", left]);
+      }
 
-    // On average a message costs at most what the most expensive request does. This one comes on top, until it is settled.
-    const messages = (count: number) => (count + 1) * micro(reserve);
-    const purses: Purse[] = [
-      { key: `${own}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perPerson), refusal: "person" },
-      { key: `${everyone}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perDay), refusal: "day" },
-      { key: `${this.#prefix}:dollars:${today.slice(0, 7)}`, seconds: FORTY_DAYS, most: micro(this.#limits.dollarsPerMonth), refusal: "month" },
-    ];
-    const add = (dollars: number) => purses.map(({ key }): Command => ["INCRBY", key, dollars]);
-    const spent = await this.#run([...add(micro(reserve)), ...purses.map(({ key, seconds }): Command => ["EXPIRE", key, seconds])]);
-    const empty = purses.find(({ most }, i) => toNumber(spent[i]) > most);
-    if (empty) {
-      await this.#run(add(-micro(reserve)));
-      return this.#release(busy, empty.refusal);
+      // On average a message costs at most what the most expensive request does. This one comes on top, until it is settled.
+      const messages = (count: number) => (count + 1) * micro(reserve);
+      const purses: Purse[] = [
+        { key: `${own}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perPerson), refusal: "person" },
+        { key: `${everyone}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perDay), refusal: "day" },
+        { key: `${this.#prefix}:dollars:${today.slice(0, 7)}`, seconds: FORTY_DAYS, most: micro(this.#limits.dollarsPerMonth), refusal: "month" },
+      ];
+      const add = (dollars: number) => purses.map(({ key }): Command => ["INCRBY", key, dollars]);
+      const spent = await this.#run([...add(micro(reserve)), ...purses.map(({ key, seconds }): Command => ["EXPIRE", key, seconds])]);
+      const empty = purses.find(({ most }, i) => toNumber(spent[i]) > most);
+      if (empty) return await refuse(empty.refusal, add(-micro(reserve)));
+      return {
+        settle: (real, isAnswered) => {
+          const pay = add(micro(real) - micro(reserve));
+          return this.#end(unlock, isAnswered ? pay : [...pay, ...uncount]);
+        },
+      };
+    } catch (error) {
+      // The lock may be there although its answer got lost. The person does not wait for this.
+      this.#after(this.#end(unlock, uncount));
+      throw error;
     }
-    return {
-      settle: async (real) => {
-        await this.#run([...add(micro(real) - micro(reserve)), ["DEL", busy]]);
-      },
-    };
   }
 
-  async #release(busy: string, refusal: Refusal): Promise<Refusal> {
-    await this.#run([["DEL", busy]]);
-    return refusal;
+  /** Nobody can do anything about a counter that fails here, so it only says so in the log. */
+  async #end(unlock: Command, sums: Command[]): Promise<void> {
+    try {
+      await this.#run([...sums, unlock]);
+    } catch (error) {
+      report("counter", error);
+      // The sums may have arrived, and then a second time would be wrong. The lock can go back twice.
+      await this.#run([unlock]).catch((error) => report("counter", error));
+    }
   }
 
   async #count(key: string, by: number, seconds: number): Promise<number> {
@@ -102,15 +138,20 @@ export class Meter {
   }
 
   async #run(commands: Command[]): Promise<unknown[]> {
-    const response = await this.#fetch(`${this.#url}/pipeline`, { method: "POST", headers: { authorization: `Bearer ${this.#token}` }, body: JSON.stringify(commands) });
-    if (!response.ok) throw new Error(`The counter answered ${response.status}.`);
+    const response = await this.#fetch(`${this.#url}/pipeline`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.#token}` },
+      body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(ANSWER_MS),
+    });
+    if (!response.ok) throw new Refused(response.status);
     const answers = (await response.json()) as { result?: unknown; error?: string }[];
-    if (answers.some(({ error }) => error)) throw new Error("The counter refused a command.");
+    if (answers.some(({ error }) => error)) throw new Refused("with an error");
     return answers.map(({ result }) => result);
   }
 }
 
 function toNumber(count: unknown): number {
-  if (typeof count !== "number") throw new Error("The counter did not answer with a number.");
+  if (typeof count !== "number") throw new Refused("without a number");
   return count;
 }

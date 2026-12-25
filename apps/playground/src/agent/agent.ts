@@ -62,10 +62,12 @@ export class Agent {
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
     const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
 
+    let isAnswered = false;
     for (let request = 0; request < MAX_REQUESTS; request++) {
       let message: Anthropic.Message;
       try {
-        message = await this.#request(line, model, signal);
+        message = await this.#request(line, model, signal, isAnswered);
+        isAnswered = true;
         this.#emit({ kind: "cost", dollars: cost(model, message.usage) });
         if (message.stop_reason === "refusal") throw new AgentError("refusal");
         if (message.stop_reason === "max_tokens") throw new AgentError("length");
@@ -83,6 +85,8 @@ export class Agent {
 
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block, signal));
+      // Claude can stop for a tool and name none. A message without content is refused, with every one after it.
+      if (!results.length) return;
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
       signal.throwIfAborted();
@@ -90,7 +94,7 @@ export class Agent {
     throw new AgentError("steps");
   }
 
-  async #request({ client, name }: Line, model: ModelId, signal: AbortSignal): Promise<Anthropic.Message> {
+  async #request({ client, name, goesOn }: Line, model: ModelId, signal: AbortSignal, isAnswered: boolean): Promise<Anthropic.Message> {
     for (let attempt = 0; ; attempt++) {
       let tool: { id: string; name: ToolName } | null = null;
       let json = "";
@@ -99,7 +103,8 @@ export class Agent {
       try {
         const stream = client.messages.stream(
           messageRequest(name(model), this.#system!, this.#conversation.messages, 64_000),
-          { signal },
+          // An answer that could not be read was one too.
+          { signal, headers: isAnswered || attempt ? goesOn : undefined },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));
         stream.on("thinking", (_, text) => this.#emit({ kind: "thinking", text: (thought = text), done: false }));
@@ -132,9 +137,9 @@ export class Agent {
         return message;
       } catch (error) {
         if (writes) this.#workspace.interrupted();
-        const { APIError, APIUserAbortError } = await import("@anthropic-ai/sdk");
-        if (signal.aborted || error instanceof APIError || error instanceof APIUserAbortError) throw error;
-        // What is left is tool input that is not JSON. The turn never entered the history, so ask again.
+        // The client reads the input of a tool, and fails when it is not JSON. The turn never entered the history, so ask again.
+        const isBrokenInput = error instanceof Error && error.cause instanceof SyntaxError;
+        if (signal.aborted || !isBrokenInput) throw error;
         if (attempt >= MAX_BROKEN_INPUTS) throw new AgentError("input");
       }
     }

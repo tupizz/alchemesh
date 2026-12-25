@@ -5,6 +5,7 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwareness
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import { Closed, Kind, LIMITS, pack } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
+import { report } from "./report.ts";
 import type { RoomStore } from "./store.ts";
 
 /** Someone in the room who is connected to this server. */
@@ -378,5 +379,3 @@ export class Room {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-export const report = (error: unknown) => console.error("rooms:", (error as Error).name);

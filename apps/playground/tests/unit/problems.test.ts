@@ -1,17 +1,17 @@
 /** What the page says when the free messages end, on the clock of whoever reads it. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { APIError } from "@anthropic-ai/sdk";
+import Anthropic, { AnthropicError, APIError } from "@anthropic-ai/sdk";
 import { explain } from "../../src/studio/problems.ts";
 
 const refused = (type: string, seconds: number) => APIError.generate(429, { type: "error", error: { type, message: "no" } }, "no", new Headers({ "retry-after": String(seconds) }));
 const TRIAL = { maker: "Claude", provider: null };
 
 const CASES: [zone: string, now: string, type: string, says: string][] = [
-  ["America/Sao_Paulo", "2026-12-24T18:29:30Z", "trial_person_used_up", "You used your free messages for today. They come back at 21:00."],
+  ["America/Sao_Paulo", "2026-12-24T18:29:30Z", "trial_person_used_up", "The free messages of this network are used up for today. They come back at 21:00."],
   ["America/Sao_Paulo", "2026-12-24T18:29:30Z", "trial_day_used_up", "The free messages for everyone are used up for today. They come back at 21:00."],
-  ["Asia/Tokyo", "2026-12-24T14:00:00Z", "trial_person_used_up", "You used your free messages for today. They come back tomorrow at 09:00."],
-  ["Asia/Tokyo", "2026-12-24T16:00:00Z", "trial_person_used_up", "You used your free messages for today. They come back at 09:00."],
+  ["Asia/Tokyo", "2026-12-24T14:00:00Z", "trial_person_used_up", "The free messages of this network are used up for today. They come back tomorrow at 09:00."],
+  ["Asia/Tokyo", "2026-12-24T16:00:00Z", "trial_person_used_up", "The free messages of this network are used up for today. They come back at 09:00."],
   ["Asia/Kolkata", "2026-12-24T12:00:00Z", "trial_day_used_up", "The free messages for everyone are used up for today. They come back tomorrow at 05:30."],
 ];
 for (const [zone, now, type, says] of CASES) {
@@ -29,7 +29,24 @@ for (const [zone, now, type, says] of CASES) {
 
 test("a server that does not say when leaves the hour out", async () => {
   const error = APIError.generate(429, { type: "error", error: { type: "trial_person_used_up", message: "no" } }, "no", new Headers());
-  assert.equal((await explain(error, false, TRIAL))!.text, "You used your free messages for today.");
+  assert.equal((await explain(error, false, TRIAL))!.text, "The free messages of this network are used up for today.");
+});
+
+test("Claude can be overloaded before its answer or inside it, and a person with a key reads the same words", async () => {
+  const body = '{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}';
+  for (const answer of [new Response(body, { status: 529 }), new Response(`event: error\ndata: ${body}\n\n`)]) {
+    const client = new Anthropic({ apiKey: "key", maxRetries: 0, fetch: async () => answer });
+    const error = await client.messages.stream({ model: "claude-haiku-5-5", max_tokens: 1, messages: [{ role: "user", content: "A stool" }] }).finalMessage().catch((error) => error);
+    assert.deepEqual(await explain(error, false, { maker: "Claude", provider: "Anthropic" }), { text: "Claude is overloaded right now.", fix: "retry" });
+  }
+});
+
+test("a visitor who gets no answer can try again, and one who finds it closed can connect", async () => {
+  const refused = (type: string) => explain(APIError.generate(503, { type: "error", error: { type, message: "no" } }, "no", new Headers()), false, TRIAL);
+  assert.deepEqual(await refused("trial_unavailable"), { text: "Claude cannot answer right now.", fix: "retry" });
+  assert.deepEqual(await refused("trial_busy"), { text: "Another message from this network is being answered. Try again in a moment.", fix: "retry" });
+  assert.deepEqual(await refused("trial_closed"), { text: "The free trial is closed right now.", fix: "connect" });
+  assert.deepEqual(await refused("trial_refused"), { text: "Claude cannot go on with this conversation.", fix: "connect" });
 });
 
 test("a mistake of the page does not pass for the network, and is in the console", async (t) => {
@@ -47,4 +64,13 @@ test("a file of the page that got lost is no lost connection, unless there is no
   t.after(() => Reflect.deleteProperty(navigator, "onLine"));
   // A page that is loaded again without a network is gone.
   assert.equal(await words(), "The connection to Alchemesh was lost.");
+});
+
+test("an answer that ends before its time is a lost connection, and no mistake of the page", async (t) => {
+  const console = t.mock.method(globalThis.console, "error", () => {});
+  // The words of the client when the answer has no end, and when the network falls in the middle of it.
+  for (const error of [new AnthropicError("request ended without sending any chunks"), Object.assign(new AnthropicError("network error"), { cause: new TypeError("network error") })]) {
+    assert.deepEqual(await explain(error, false, TRIAL), { text: "The connection to Alchemesh was lost.", fix: "retry" });
+  }
+  assert.equal(console.mock.callCount(), 0);
 });
