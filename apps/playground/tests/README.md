@@ -5,6 +5,7 @@ Written before the code. Each line names the test that covers it.
 | Failure | What the person must see | Test |
 | --- | --- | --- |
 | A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
+| The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
 | Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
@@ -136,7 +137,7 @@ Written before the code. Each line names the test that covers it.
 | The model asks for one of many copies, by any name that the engine gives, and gets an error or a picture without them | It sees the copies and reads that it sees all of them. A copy that does not exist is an error | `e2e/look` |
 | The model looks right after a change by hand, and gets the scene of before | It waits for the engine. When the script has an error, it reads that the scene is an earlier one | `e2e/look` |
 | A conversation starts again, and a picture of one part passes for the whole scene | The picture keeps the question and the words that came with it | `unit/conversation` |
-| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones | `e2e/look` |
+| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones. The picture for the list of projects does not count, and waits for no slow card | `e2e/look` |
 | Each look at glass leaves memory taken on the graphics card | The second round of looks makes nothing that stays | `e2e/look` |
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |

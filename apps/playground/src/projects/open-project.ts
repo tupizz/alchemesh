@@ -168,7 +168,14 @@ export class OpenProject {
   /** One write at a time. What changes in the meantime goes with the next one. */
   #save(): void {
     this.#isChanged = true;
-    this.#saving ??= this.#write().finally(() => (this.#saving = null));
+    if (this.#saving) return;
+    const leave = () => this.#isKept && this.#shelf.leave(this.#project);
+    addEventListener("pagehide", leave);
+    this.#saving = this.#write().finally(() => {
+      this.#saving = null;
+      removeEventListener("pagehide", leave);
+      this.#shelf.forget(this.#project.id);
+    });
   }
 
   async #write(): Promise<void> {
