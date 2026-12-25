@@ -26,6 +26,15 @@ pub(crate) struct Operation {
     pub(crate) hints_usage: bool,
     /// The arguments that the operation would ignore, and when.
     pub(crate) no_effect: &'static [NoEffect],
+    /// Costly, and its result depends only on what it is given, so a scene with a cache keeps it.
+    pub(crate) cached: bool,
+    /// Changes the part that it is given and brings in no other. A script that gives the result a new
+    /// name leaves two parts in the same place, which it is told about.
+    pub(crate) refines: bool,
+    /// Takes another part into the one that it is given.
+    pub(crate) joins: bool,
+    /// Works on a flat profile, which is a list of points and not a part.
+    pub(crate) sketch: bool,
 }
 
 /// Arguments, by the first of their names, that have no effect in a form of the operation.
@@ -89,40 +98,31 @@ const fn args(positional: usize, arguments: &'static [&'static str]) -> Args {
     Args { positional, arguments, moving: false }
 }
 
+/// What a row does not say.
+const NOTHING: Operation = Operation {
+    names: &[],
+    call: None,
+    step: None,
+    topic: None,
+    usage: None,
+    hints_usage: true,
+    no_effect: &[],
+    cached: false,
+    refines: false,
+    joins: false,
+    sketch: false,
+};
+
 const fn call(names: &'static [&'static str], call: Args) -> Operation {
-    Operation {
-        names,
-        call: Some(call),
-        step: None,
-        topic: None,
-        usage: None,
-        hints_usage: true,
-        no_effect: &[],
-    }
+    Operation { names, call: Some(call), ..NOTHING }
 }
 
 const fn step(names: &'static [&'static str], step: Args) -> Operation {
-    Operation {
-        names,
-        call: None,
-        step: Some(step),
-        topic: None,
-        usage: None,
-        hints_usage: true,
-        no_effect: &[],
-    }
+    Operation { names, step: Some(step), ..NOTHING }
 }
 
 const fn both(names: &'static [&'static str], call: Args, step: Args) -> Operation {
-    Operation {
-        names,
-        call: Some(call),
-        step: Some(step),
-        topic: None,
-        usage: None,
-        hints_usage: true,
-        no_effect: &[],
-    }
+    Operation { names, call: Some(call), step: Some(step), ..NOTHING }
 }
 
 impl Operation {
@@ -145,6 +145,27 @@ impl Operation {
 
     const fn ignores(mut self, no_effect: &'static [NoEffect]) -> Self {
         self.no_effect = no_effect;
+        self
+    }
+
+    const fn cached(mut self) -> Self {
+        self.cached = true;
+        self
+    }
+
+    const fn refines(mut self) -> Self {
+        self.refines = true;
+        self
+    }
+
+    /// What it joins is costly to calculate, so it is also kept.
+    const fn joins(mut self) -> Self {
+        self.joins = true;
+        self.cached()
+    }
+
+    const fn sketch(mut self) -> Self {
+        self.sketch = true;
         self
     }
 
@@ -176,7 +197,7 @@ const TABLE: &[Operation] = &[
             no_effect(&["cap"], With(&["closed"])),
             no_effect(&["scale_end"], With(&["scales"])),
         ]),
-    both(&["extrude2d"], args(3, &["points pts", "z0", "z1", "holes", "rot rotate", "at center"]), args(2, &["z0", "z1", "holes", "rot rotate", "at center"])),
+    both(&["extrude2d"], args(3, &["points pts", "z0", "z1", "holes", "rot rotate", "at center"]), args(2, &["z0", "z1", "holes", "rot rotate", "at center"])).sketch(),
     call(&["loft"], args(3, &["sections profiles", "segs segments", "thickness t wall", "align", "exact", "interp interpolation", "steps subdivs", "rot rotate", "at center", "z0"]))
         .ignores(&[
             no_effect(&["segs", "align"], With(&["exact"])),
@@ -230,21 +251,21 @@ const TABLE: &[Operation] = &[
         .topic("curves").usage("slot2d(length, width, at=(0,0), segs=16)"),
     call(&["regpoly2d"], args(3, &["n sides", "r radius", "rot rotate", "at center"]))
         .topic("curves").usage("regpoly2d(n, r, at=(0,0), rot=0)"),
-    both(&["fillet2d"], args(3, &["points pts profile", "r radius", "segs segments"]), args(2, &["r radius", "segs segments"]))
+    both(&["fillet2d"], args(3, &["points pts profile", "r radius", "segs segments"]), args(2, &["r radius", "segs segments"])).sketch()
         .topic("curves").usage("fillet2d(r, segs=6)"),
-    both(&["chamfer2d"], args(2, &["points pts profile", "d dist distance"]), args(1, &["d dist distance"]))
+    both(&["chamfer2d"], args(2, &["points pts profile", "d dist distance"]), args(1, &["d dist distance"])).sketch()
         .topic("curves").usage("chamfer2d(d)"),
-    both(&["offset2d"], args(4, &["points pts profile", "d delta dist", "join", "segs segments"]), args(3, &["d delta dist", "join", "segs segments"]))
+    both(&["offset2d"], args(4, &["points pts profile", "d delta dist", "join", "segs segments"]), args(3, &["d delta dist", "join", "segs segments"])).sketch()
         .topic("curves").usage(r#"offset2d(d, join="miter"|"round", segs=6)"#)
         .ignores(&[
             no_effect(&["segs"], With(&["join=miter/sharp"])),
             no_effect(&["segs"], Without(&["join=round"])),
         ]),
-    both(&["union2d"], args(2, &["a", "b other"]), args(1, &["other b"]))
+    both(&["union2d"], args(2, &["a", "b other"]), args(1, &["other b"])).sketch()
         .topic("curves").usage("union2d(other_2d_profile)"),
-    both(&["cut2d"], args(2, &["a", "b other"]), args(1, &["other b"]))
+    both(&["cut2d"], args(2, &["a", "b other"]), args(1, &["other b"])).sketch()
         .topic("curves").usage("cut2d(other_2d_profile)"),
-    both(&["intersect2d"], args(2, &["a", "b other"]), args(1, &["other b"]))
+    both(&["intersect2d"], args(2, &["a", "b other"]), args(1, &["other b"])).sketch()
         .topic("curves").usage("intersect2d(other_2d_profile)"),
 
     // Curves
@@ -256,14 +277,14 @@ const TABLE: &[Operation] = &[
         .topic("curves").usage("spline([(x,y,z),...], segs=12, closed=false)"),
 
     // Combining parts
-    step(&["add", "union"], args(1, &["other", "at", "rot rotate"])),
-    step(&["cut", "sub", "diff"], args(1, &["other", "at", "rot rotate"])),
-    step(&["intersect"], args(1, &["other", "at", "rot rotate"])),
-    both(&["smooth_add", "sadd"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"]))
+    step(&["add", "union"], args(1, &["other", "at", "rot rotate"])).joins(),
+    step(&["cut", "sub", "diff"], args(1, &["other", "at", "rot rotate"])).joins(),
+    step(&["intersect"], args(1, &["other", "at", "rot rotate"])).joins(),
+    both(&["smooth_add", "sadd"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"])).joins()
         .topic("deform").usage("smooth_add(other, r, voxel_size=0.0, at=)"),
-    both(&["smooth_cut", "scut"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"]))
+    both(&["smooth_cut", "scut"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"])).joins()
         .topic("deform").usage("smooth_cut(other, r, voxel_size=0.0, at=)"),
-    both(&["smooth_intersect", "sintersect"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"]))
+    both(&["smooth_intersect", "sintersect"], args(4, &["a", "b other", "r radius k", "voxel_size size"]), args(3, &["other b", "r radius k", "voxel_size size", "at"])).joins()
         .topic("deform").usage("smooth_intersect(other, r, voxel_size=0.0, at=)"),
     both(&["hull"], args(ANY, &["parts points pts", "rot rotate", "at center", "z0"]), args(0, &[]))
         .topic("deform").usage("hull(a, b, ...)"),
@@ -271,16 +292,16 @@ const TABLE: &[Operation] = &[
         .topic("remesh").usage("merge(a, b, ...)"),
 
     // Shape
-    step(&["bevel"], args(4, &["edges select", "w width r radius", "segs segments", "shape"]).moving()),
-    step(&["shell"], args(2, &["t thickness wall", "open_top"])),
+    step(&["bevel"], args(4, &["edges select", "w width r radius", "segs segments", "shape"]).moving()).cached().refines(),
+    step(&["shell"], args(2, &["t thickness wall", "open_top"])).cached().refines(),
     both(&["offset"], args(2, &["mesh part", "d dist distance offset"]), args(1, &["d dist distance offset"]))
         .topic("deform").usage("offset(d)"),
-    step(&["extrude"], args(2, &["faces", "dist d"])),
-    step(&["inset"], args(3, &["faces", "amt amount", "depth"])),
-    step(&["subsurf", "subdiv"], args(2, &["levels level n", "crease"])),
-    step(&["solidify"], args(3, &["t thickness", "offset", "open_top"]))
+    step(&["extrude"], args(2, &["faces", "dist d"])).cached().refines(),
+    step(&["inset"], args(3, &["faces", "amt amount", "depth"])).cached().refines(),
+    step(&["subsurf", "subdiv"], args(2, &["levels level n", "crease"])).cached().refines(),
+    step(&["solidify"], args(3, &["t thickness", "offset", "open_top"])).cached().refines()
         .topic("deform").usage("solidify(t, offset=-1.0, open_top=false)"),
-    step(&["deform"], args(5, &["mode", "axis", "path", "corners", "angle", "factor", "subdivs", "amount amp", "scale", "octaves", "seed"]).moving())
+    step(&["deform"], args(5, &["mode", "axis", "path", "corners", "angle", "factor", "subdivs", "amount amp", "scale", "octaves", "seed"]).moving()).cached().refines()
         .topic("deform")
         .usage(r#"deform("bend"|"twist"|"taper", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform("curve", path=[(x,y,z),...], axis=x|y|z) | deform("lattice", corners=[8 pts]) | deform("noise", amount=0.2, scale=1.0, octaves=4, seed=0)"#)
         .ignores(&[
@@ -294,20 +315,20 @@ const TABLE: &[Operation] = &[
     step(&["mirror"], args(2, &["axis", "union"])),
     step(&["array", "pattern_linear"], args(3, &["count n", "step", "union"])),
     step(&["radial", "pattern_radial"], args(3, &["count n", "r radius", "axis", "union"]).moving()),
-    step(&["imprint"], args(2, &["curves curve profile text", "faces", "tag", "closed"]))
+    step(&["imprint"], args(2, &["curves curve profile text", "faces", "tag", "closed"])).cached()
         .topic("deform").usage(r#"imprint([(x,y),...], faces=top, tag="name", closed=)"#),
     step(&["grid_on"], args(5, &["faces face sel tag", "du u", "dv v", "w width", "d depth t thickness", "origin at", "offset"]))
         .topic("deform").usage("grid_on(front, du=, dv=, w=0.05, d=0.1)"),
 
     // Mesh
-    both(&["repair"], args(4, &["mesh part", "weld_tol tol", "fill_holes", "fix_winding"]), args(3, &["weld_tol tol", "fill_holes", "fix_winding"]))
+    both(&["repair"], args(4, &["mesh part", "weld_tol tol", "fill_holes", "fix_winding"]), args(3, &["weld_tol tol", "fill_holes", "fix_winding"])).cached().refines()
         .topic("remesh").usage("repair(weld_tol=0.0, fill_holes=true, fix_winding=true)"),
-    step(&["remesh"], args(1, &["voxel_size size"]))
+    step(&["remesh"], args(1, &["voxel_size size"])).cached().refines()
         .topic("remesh").usage("remesh(voxel_size=0.0)"),
-    step(&["decimate", "lod"], args(1, &["ratio", "faces target_faces"]))
+    step(&["decimate", "lod"], args(1, &["ratio", "faces target_faces"])).cached().refines()
         .topic("uv").usage("decimate(ratio=0.5) or decimate(faces=500)")
         .ignores(&[no_effect(&["ratio"], With(&["faces"]))]),
-    step(&["bisect"], args(3, &["normal", "offset", "clear_inner"]))
+    step(&["bisect"], args(3, &["normal", "offset", "clear_inner"])).cached().refines()
         .topic("remesh").usage("bisect(normal=(0,0,1), offset=0.0, clear_inner=false)"),
 
     // Placement
@@ -321,9 +342,9 @@ const TABLE: &[Operation] = &[
         .topic("scene"),
 
     // Appearance
-    step(&["mat", "material"], args(5, &["name", "color", "metallic m", "roughness r", "alpha opacity a", "emissive", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"]))
+    step(&["mat", "material"], args(5, &["name", "color", "metallic m", "roughness r", "alpha opacity a", "emissive", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"])).refines()
         .ignores(&[no_effect(&["emissive_strength", "emissive_texture"], Without(&["emissive"]))]),
-    step(&["color"], args(4, &["alpha opacity a", "faces tag"]).moving()),
+    step(&["color"], args(4, &["alpha opacity a", "faces tag"]).moving()).refines(),
     step(&["vcolor", "bake_color"], args(1, &["color", "low", "high", "ramp", "axis", "sun", "shadow", "ambient", "steps", "ao", "faces tag", "multiply", "fn"]))
         .topic("uv")
         .usage("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)")
@@ -335,9 +356,9 @@ const TABLE: &[Operation] = &[
             no_effect(&["ambient"], With(&["shadow"])),
             no_effect(&["ambient"], Without(&["sun", "steps"])),
         ]),
-    both(&["smooth"], args(3, &["angle", "weighted"]).moving(), args(2, &["angle", "weighted"])),
-    both(&["flat"], args(1, &[]), args(0, &[])),
-    step(&["unwrap", "uv"], args(2, &["angle", "margin", "fn", "faces tag"]))
+    both(&["smooth"], args(3, &["angle", "weighted"]).moving(), args(2, &["angle", "weighted"])).refines(),
+    both(&["flat"], args(1, &[]), args(0, &[])).refines(),
+    step(&["unwrap", "uv"], args(2, &["angle", "margin", "fn", "faces tag"])).cached().refines()
         .topic("uv").usage("unwrap(angle=45, margin=0.01)")
         .ignores(&[
             no_effect(&["angle", "margin"], With(&["fn"])),
@@ -485,6 +506,21 @@ pub(crate) fn advice_if_unchanged(name: &str) -> Option<&'static str> {
 
 pub(crate) fn find(name: &str) -> Option<&'static Operation> {
     BY_NAME.get(name).copied()
+}
+
+/// Whether an operation takes another part into the one that it is given.
+pub(crate) fn joins(name: &str) -> bool {
+    find(name).is_some_and(|op| op.joins)
+}
+
+/// Whether an operation changes the part that it is given and brings in no other.
+pub(crate) fn refines(name: &str) -> bool {
+    find(name).is_some_and(|op| op.refines)
+}
+
+/// Whether an operation works on a flat profile.
+pub(crate) fn is_sketch(name: &str) -> bool {
+    find(name).is_some_and(|op| op.sketch)
 }
 
 /// The text of a topic, followed by a line with the operations that it does not show.

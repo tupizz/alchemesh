@@ -668,7 +668,7 @@ const MAX_INCLUDE_DEPTH: usize = 16;
 
 
 #[inline]
-pub(crate) fn is_boolean_op(name: &str) -> bool {
+fn is_boolean_op(name: &str) -> bool {
     matches!(name, "add" | "union" | "cut" | "sub" | "diff" | "intersect")
 }
 
@@ -902,22 +902,6 @@ fn first_operand_label(script: &Script, call: &Call) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-#[inline]
-pub(crate) fn is_smooth_boolean_op(name: &str) -> bool {
-    matches!(
-        name,
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect"
-    )
-}
-
-#[inline]
-pub(crate) fn is_sketch_pipe_op(name: &str) -> bool {
-    matches!(
-        name,
-        "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d"
-    )
-}
-
 fn loop_2d_to_val(pts: Vec<(f64, f64)>) -> Val {
     Val::List(
         pts.into_iter()
@@ -1006,33 +990,6 @@ pub(crate) fn eval_comparison(op: Comparison, lhs: &Val, rhs: &Val, ctx: &str) -
             "{ctx}: cannot compare incompatible values with '{sym}'"
         )),
     }
-}
-
-#[inline]
-pub(crate) fn is_inplace_refinement_op(name: &str) -> bool {
-    matches!(
-        name,
-        "bevel"
-            | "shell"
-            | "extrude"
-            | "inset"
-            | "subsurf"
-            | "subdiv"
-            | "mat"
-            | "material"
-            | "color"
-            | "decimate"
-            | "lod"
-            | "smooth"
-            | "flat"
-            | "solidify"
-            | "deform"
-            | "unwrap"
-            | "uv"
-            | "remesh"
-            | "repair"
-            | "bisect"
-    )
 }
 
 impl Evaluator<'_> {
@@ -3993,14 +3950,7 @@ impl Evaluator<'_> {
         pos: &[Val],
         kw: &HashMap<String, Val>,
     ) -> Option<OpKey> {
-        let cacheable = is_boolean_op(op_name)
-            || is_smooth_boolean_op(op_name)
-            || matches!(
-                op_name,
-                "bevel" | "shell" | "extrude" | "inset" | "subsurf" | "subdiv" | "decimate" | "lod"
-                    | "solidify" | "deform" | "unwrap" | "uv" | "repair" | "remesh" | "bisect" | "imprint"
-            );
-        if !cacheable
+        if !operations::find(op_name).is_some_and(|op| op.cached)
             || !self.scene.has_op_cache()
             || kw.contains_key("fn")
         {
