@@ -529,6 +529,12 @@ impl<'a> Evaluator<'a> {
     }
 
     fn arithmetic(&mut self, term: &Term, left: Val, right: Val) -> Result<Val, String> {
+        // Nearly every operation ends here, and the text for an error takes longer than the number.
+        if let (Val::Num(a), Val::Num(b)) = (&left, &right) {
+            if let Some(number) = calculate(term.sign, *a, *b).filter(|number| number.is_finite()) {
+                return Ok(Val::Num(number));
+            }
+        }
         let ctx = format!("line {}: arithmetic", term.line);
         if term.sign == Arithmetic::Add {
             // `"book_" + n` joins strings (and numbers) so a palette macro can
@@ -554,15 +560,8 @@ impl<'a> Evaluator<'a> {
             }
         }
         let (a, b) = (left.as_num(&ctx)?, right.as_num(&ctx)?);
-        let result = match term.sign {
-            Arithmetic::Add => a + b,
-            Arithmetic::Subtract => a - b,
-            Arithmetic::Multiply => a * b,
-            Arithmetic::Divide => a / b,
-            Arithmetic::FloorDivide => pipe_expr::floored_div(a, b).ok_or_else(|| format!("{ctx}: '//' by zero"))?,
-            Arithmetic::Remainder => pipe_expr::floored_rem(a, b).ok_or_else(|| format!("{ctx}: '%' by zero"))?,
-        };
-        finite(result, &ctx)
+        let sign = if term.sign == Arithmetic::Remainder { "%" } else { "//" };
+        finite(calculate(term.sign, a, b).ok_or_else(|| format!("{ctx}: '{sign}' by zero"))?, &ctx)
     }
 
     /// A value with nothing before or after it. What needs brackets to be here starts again from the
@@ -583,8 +582,11 @@ impl<'a> Evaluator<'a> {
             }
             ExprKind::Call(call) => this.call(call),
             ExprKind::Element { value, steps } => {
-                let value = this.operand(value)?;
-                steps.iter().try_fold(value, |value, step| this.element(value, step))
+                let (value, done) = match value.as_name() {
+                    Some(name) => this.named_element(value.line, name, steps)?,
+                    None => (this.operand(value)?, 0),
+                };
+                steps[done..].iter().try_fold(value, |value, step| this.element(value, step))
             }
             ExprKind::Negative(value) => match this.operand(value)? {
                 Val::Str(axis) | Val::BareAxis(axis) if matches!(axis.as_str(), "x" | "y" | "z") => {
@@ -633,14 +635,10 @@ impl<'a> Evaluator<'a> {
             "pi" | "PI" => return Ok(Val::Num(PI)),
             _ => {}
         }
-        self.saw(Kind::Variable, name);
-        self.saw(Kind::Part, name);
+        self.read(name);
         let part = self.scene.get_part(name).ok();
         let found = self.vars.get(name).cloned().or_else(|| part.map(|mesh| Val::Mesh(Arc::clone(mesh))));
         if let Some(value) = found {
-            if self.bool_read_depth > 0 && part.is_some() {
-                self.consumed_reads.push(name.to_string());
-            }
             return Ok(value);
         }
         self.saw(Kind::Macro, name);
@@ -654,6 +652,15 @@ impl<'a> Evaluator<'a> {
             return Ok(Val::Str(name.to_string()));
         }
         Err(self.unknown_name(line, name))
+    }
+
+    /// Writes down that the statement read a variable or a part.
+    fn read(&mut self, name: &str) {
+        self.saw(Kind::Variable, name);
+        self.saw(Kind::Part, name);
+        if self.bool_read_depth > 0 && self.scene.get_part(name).is_ok() {
+            self.consumed_reads.push(name.to_string());
+        }
     }
 
     fn unknown_name(&self, line: usize, name: &str) -> String {
@@ -671,19 +678,38 @@ impl<'a> Evaluator<'a> {
         format!("line {line}: unknown identifier '{name}'{hint}")
     }
 
+    /// The value of `name[i][j]`, and how many of the steps it took. The items of a list are read in
+    /// their place: a copy of the whole list for each one would make a loop over it slow.
+    fn named_element(&mut self, line: usize, name: &str, steps: &[Element]) -> Result<(Val, usize), String> {
+        if !matches!((self.vars.get(name), &steps[0].kind), (Some(Val::List(_)), ElementKind::Index(_))) {
+            return Ok((self.name(line, name)?, 0));
+        }
+        self.read(name);
+        let mut path = Vec::new();
+        while let Some(Val::List(items)) = self.vars.get(name).and_then(|list| item_at(list, &path)) {
+            let length = items.len();
+            let Some(Element { line, kind: ElementKind::Index(index) }) = steps.get(path.len()) else { break };
+            path.push(place(self.whole(index, *line)?, length, "list", *line)?);
+        }
+        let item = self.vars.get(name).and_then(|list| item_at(list, &path)).cloned();
+        let item = item.ok_or_else(|| self.unknown_name(line, name))?;
+        Ok((item, path.len()))
+    }
+
+    fn whole(&mut self, bound: &Expr, line: usize) -> Result<i64, String> {
+        let number = self.value(bound)?.as_num(&format!("line {line}: list index"))?;
+        if !number.is_finite() || number.fract() != 0.0 || number.abs() > 1e12 {
+            return Err(format!("line {line}: list index must be an integer, got {number}"));
+        }
+        Ok(number as i64)
+    }
+
     fn element(&mut self, value: Val, step: &Element) -> Result<Val, String> {
         let line = step.line;
-        let mut whole = |bound: &Expr| -> Result<i64, String> {
-            let number = self.value(bound)?.as_num(&format!("line {line}: list index"))?;
-            if !number.is_finite() || number.fract() != 0.0 || number.abs() > 1e12 {
-                return Err(format!("line {line}: list index must be an integer, got {number}"));
-            }
-            Ok(number as i64)
-        };
         let index = match &step.kind {
-            ElementKind::Index(index) => whole(index)?,
+            ElementKind::Index(index) => self.whole(index, line)?,
             ElementKind::Slice { start, stop, step } => {
-                let mut bound = |bound: &Option<Expr>| bound.as_ref().map(&mut whole).transpose();
+                let mut bound = |bound: &Option<Expr>| bound.as_ref().map(|bound| self.whole(bound, line)).transpose();
                 let (start, stop, step) = (bound(start)?, bound(stop)?, bound(step)?.unwrap_or(1));
                 if step == 0 {
                     return Err(format!("line {line}: slice step cannot be zero"));
@@ -691,21 +717,14 @@ impl<'a> Evaluator<'a> {
                 return apply_slice(value, start, stop, step, line);
             }
         };
-        let place = |length: usize, kind: &str| {
-            let at = if index < 0 { length as i64 + index } else { index };
-            usize::try_from(at)
-                .ok()
-                .filter(|at| *at < length)
-                .ok_or_else(|| format!("line {line}: index {index} out of range for {kind} of length {length}"))
-        };
         let kind = match value {
             Val::List(mut items) => {
-                let at = place(items.len(), "list")?;
+                let at = place(index, items.len(), "list", line)?;
                 return Ok(items.swap_remove(at));
             }
             Val::Str(text) => {
                 let letters: Vec<char> = text.chars().collect();
-                return Ok(Val::Str(letters[place(letters.len(), "string")?].to_string()));
+                return Ok(Val::Str(letters[place(index, letters.len(), "string", line)?].to_string()));
             }
             Val::Num(_) => "number",
             Val::Bool(_) => "boolean",
@@ -851,6 +870,32 @@ impl<'a> Evaluator<'a> {
         self.script = caller;
         result
     }
+}
+
+/// `None` for a floor division or a remainder by zero.
+fn calculate(sign: Arithmetic, a: f64, b: f64) -> Option<f64> {
+    match sign {
+        Arithmetic::Add => Some(a + b),
+        Arithmetic::Subtract => Some(a - b),
+        Arithmetic::Multiply => Some(a * b),
+        Arithmetic::Divide => Some(a / b),
+        Arithmetic::FloorDivide => pipe_expr::floored_div(a, b),
+        Arithmetic::Remainder => pipe_expr::floored_rem(a, b),
+    }
+}
+
+/// The item of a list of lists that `path` leads to.
+fn item_at<'v>(list: &'v Val, path: &[usize]) -> Option<&'v Val> {
+    path.iter().try_fold(list, |value, index| if let Val::List(items) = value { items.get(*index) } else { None })
+}
+
+/// The place that an index means, which counts from the end when it is negative.
+fn place(index: i64, length: usize, kind: &str, line: usize) -> Result<usize, String> {
+    let at = if index < 0 { length as i64 + index } else { index };
+    usize::try_from(at)
+        .ok()
+        .filter(|at| *at < length)
+        .ok_or_else(|| format!("line {line}: index {index} out of range for {kind} of length {length}"))
 }
 
 fn finite(value: f64, ctx: &str) -> Result<Val, String> {
