@@ -685,7 +685,7 @@ impl Evaluator<'_> {
         }
         let traces = self.scene.traces_since(&mark);
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((outcome, None)) };
-        let sets = self.new_sets.drain(..).map(|(set, _)| (set, statement.span.start));
+        let sets = self.new_sets.drain(..).map(|set| (set, statement.span.start));
         // A set of an included script comes from no statement of this one.
         memory.makers.sets.extend(sets.filter(|_| outer.is_none()));
         let Some(reading) = std::mem::replace(&mut memory.reading, outer) else { return Ok((outcome, None)) };

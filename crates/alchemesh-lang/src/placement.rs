@@ -47,6 +47,11 @@ impl Placement {
         }
     }
 
+    /// Whether left becomes right.
+    pub(crate) fn mirrors(self) -> bool {
+        matches!(self, Self::Size(Vec3 { x, y, z }) if x * y * z < 0.0)
+    }
+
     /// The new place of a copy. `None` when the copy would lean or turn inside out, which the place of a
     /// copy cannot say.
     pub(crate) fn of_copy(self, copy: &Trs) -> Option<Trs> {

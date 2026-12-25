@@ -121,16 +121,22 @@ impl Trs {
         if size.x == size.y && size.y == size.z && size.x > 0.0 {
             return Some(Self { translation: translation.to_array(), scale: self.scale.map(|side| side * size.x), ..*self });
         }
-        let largest = |sides: [f64; 3]| sides.into_iter().fold(0.0, f64::max);
-        // Sizes near 1, because a very small copy has almost no volume.
-        let old = largest(self.scale);
-        let near_one = Self { scale: self.scale.map(|side| side / old), ..*self };
-        let grown = mat3_mul(&[[size.x, 0.0, 0.0], [0.0, size.y, 0.0], [0.0, 0.0, size.z]], &near_one.linear_mat3());
-        let new = Self::from_mat3_translation(grown, translation)?;
-        // A lean that is too small for that function still puts the corners elsewhere.
-        let limit = 1e-9 * largest(new.scale);
-        let is_same = new.linear_mat3().iter().flatten().zip(grown.iter().flatten()).all(|(a, b)| (a - b).abs() <= limit);
-        is_same.then(|| Self { scale: new.scale.map(|side| side * old), ..new })
+        if size.x * size.y * size.z <= 0.0 {
+            return None;
+        }
+        // Each column is where a side of the copy goes. They stay square, or the copy leans.
+        let turn = self.rotation_mat3();
+        let sides = [0, 1, 2].map(|side| Vec3::new(turn[0][side] * size.x, turn[1][side] * size.y, turn[2][side] * size.z));
+        let lengths = sides.map(Vec3::len);
+        let [a, b, c] = [0, 1, 2].map(|side| sides[side] * (1.0 / lengths[side]));
+        if [a.dot(b), a.dot(c), b.dot(c)].iter().any(|lean| lean.abs() > 1e-9) {
+            return None;
+        }
+        Some(Self {
+            translation: translation.to_array(),
+            rotation: mat3_to_quat(&[[a.x, b.x, c.x], [a.y, b.y, c.y], [a.z, b.z, c.z]]),
+            scale: [0, 1, 2].map(|side| self.scale[side] * lengths[side]),
+        })
     }
 
     #[inline]

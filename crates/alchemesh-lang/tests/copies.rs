@@ -76,3 +76,84 @@ fn other_steps_and_other_numbers_say_what_to_do() {
         assert!(error.contains("expected mesh"), "{error}");
     }
 }
+
+/// Only the value of `inst(...)` itself stands for the set. Every other number is a number, also when it is
+/// as large as the count.
+#[test]
+fn a_function_gets_the_number_of_copies() {
+    let start = "_leg = cyl(0.05, 0.7)\ndef top(n) = box(1.2, 0.3 * n, 0.05)\ndef two(n) = n\ndef row() = inst(_leg, at=[(0, 0, 0), (1, 0, 0)])\n";
+    for table in [
+        "inst(_leg, at=[(0, 0, 0), (1, 0, 0)]) | top()",
+        "inst(_leg, at=[(0, 0, 0), (1, 0, 0)]) * 1 | top()",
+        "(2 if inst(_leg, at=[(0, 0, 0), (1, 0, 0)]) > 1 else 5) | top()",
+        "inst(_leg, at=[(0, 0, 0), (1, 0, 0)]) | two() | top()",
+        "inst(_leg, at=[(0, 0, 0), (1, 0, 0)]) | move(0, 0, 1) | top()",
+        "row() | top()",
+    ] {
+        let scene = run(&format!("{start}table = {table}")).unwrap_or_else(|error| panic!("{error}\n{table}"));
+        let size = scene.get_part("table").expect("a table").aabb().size();
+        assert!((size.y - 0.6).abs() < 1e-9 && scene.copies("leg").len() == 2, "{table}: {size:?}");
+    }
+    for number in ["inst(_leg, at=[(0, 0, 0)]) * 1", "max(inst(_leg, at=[(0, 0, 0)]), 1)", "[inst(_leg, at=[(0, 0, 0)])][0]", "two(row())"] {
+        let error = run(&format!("{start}{number} | move(1, 0, 0)")).expect_err("a number has no place");
+        assert!(error.contains("expected mesh"), "{number}: {error}");
+    }
+    // The set that the value is, and not the one that was made on the way to it.
+    let scene = run(&format!("{start}inst(_leg, at=[(i, 0, 0) for i in range(row())], name=\"far\") | move(0, 9, 0)")).expect("two sets");
+    assert!(scene.copies("leg").iter().all(|copy| copy.trs.translation[1] == 0.0));
+    assert!(scene.copies("far").iter().all(|copy| copy.trs.translation[1] == 9.0));
+}
+
+#[test]
+fn a_script_can_include_another_in_the_expression_that_makes_a_set() {
+    let start = "_leg = box(1, 1, 1)\ndef two(a, b) = a\n";
+    for line in [
+        "x = [inst(_leg, at=[(0, 0, 0), (3, 0, 0)]), include(\"lib.alchemesh\")]",
+        "x = two(inst(_leg, at=[(0, 0, 0), (3, 0, 0)]), include(\"lib.alchemesh\"))",
+        "x = inst(_leg, at=[(0, 0, 0), (3, 0, 0)]) | two(include(\"lib.alchemesh\"))",
+        "x = include(\"lib.alchemesh\") and inst(_leg, at=[(0, 0, 0), (3, 0, 0)])",
+    ] {
+        let mut scene = Scene::new();
+        scene.insert_asset("lib.alchemesh", b"base = box(9, 9, 0.2)\ninst(base, at=[(0, 0, 5)], name=\"lid\")\n".to_vec());
+        eval_script(&mut scene, Dialect::Pipe, &format!("{start}{line}")).unwrap_or_else(|error| panic!("{error}\n{line}"));
+        assert_eq!([scene.copies("leg").len(), scene.copies("lid").len()], [2, 1], "{line}");
+        assert!(scene.get_part("base").is_ok(), "{line}");
+    }
+    let mut scene = Scene::new();
+    scene.insert_asset("lib.alchemesh", b"_a = box(1, 1, 1)\ninst(_a, at=[(0, 0, 5)])\n".to_vec());
+    let error = eval_script(&mut scene, Dialect::Pipe, "include(\"lib.alchemesh\") | move(1, 0, 0)").expect_err("a file has no place");
+    assert!(error.contains("expected mesh"), "{error}");
+}
+
+/// What the error says to write is written, and it works.
+#[test]
+fn a_group_goes_into_the_call() {
+    let start = "_leg = box(1, 1, 1)\ninst(_leg, at=[(1, 0, 0)]";
+    let error = run(&format!("{start}) | group(\"legs\")")).expect_err("a set has no step for a group");
+    assert!(error.contains("line 2") && error.contains("inst(part, at=..., group=\"legs\")"), "{error}");
+    let scene = run(&format!("{start}, group=\"legs\")")).expect("a group");
+    assert!(scene.placed_nodes().any(|node| node.name == "leg" && node.group.as_deref() == Some("legs")));
+}
+
+#[test]
+fn a_step_that_is_not_there_is_named_with_the_one_that_is_near() {
+    let error = run("_leg = box(1, 1, 1)\ninst(_leg, at=[(1, 0, 0)]) | mov(1, 0, 0)").expect_err("no such step");
+    assert!(error.contains("line 2") && error.contains("unknown pipeline op 'mov'") && error.contains("did you mean 'move'"), "{error}");
+}
+
+#[test]
+fn a_size_that_is_refused_says_why() {
+    let start = "_leg = box(1, 1, 1)\ninst(_leg, at=[(1, 2, 4)])";
+    for mirror in ["scale(-1)", "scale(-1, 1, 1)", "scale(2, 3, -1)"] {
+        let error = run(&format!("{start} | {mirror}")).expect_err("a copy is no mirror");
+        assert!(error.contains("mirror") && !error.contains("is turned"), "{mirror}: {error}");
+    }
+    // Two mirrors are a turn, and a size can be tiny in one direction.
+    for (size, [x, y, z]) in [("-1, -1, 1", [-1.0, -1.0, 1.0]), ("0.0001, 0.0001, 0.00005", [1e-4, 1e-4, 5e-5]), ("1, 0.0000001, 0.0000001", [1.0, 1e-7, 1e-7])] {
+        let scene = run(&format!("{start} | scale({size})")).unwrap_or_else(|error| panic!("{size}: {error}"));
+        let size = scene.resolve_instance_mesh("leg").expect("a copy").aabb();
+        let wanted = Vec3::new(x, 2.0 * y, 4.0 * z);
+        let sides = Vec3::new(x.abs(), y.abs(), z.abs());
+        assert!((size.center() - wanted).len() < 1e-9 && (size.size() - sides).len() < 1e-9, "{size:?}");
+    }
+}
