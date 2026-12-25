@@ -8410,8 +8410,9 @@ impl CollapseIndex {
                 }
                 self.visited[id] = self.query;
                 if let Some(old) = &self.faces[id] {
-                    if !old.verts.contains(&u) && !old.verts.contains(&v)
-                        && old.tri.aabb.overlaps(&face.tri.aabb, pad) && face.overlaps(old)
+                    // The boxes first: they rule out most of the faces in a cell.
+                    if old.tri.aabb.overlaps(&face.tri.aabb, pad)
+                        && !old.verts.iter().any(|&w| w == u || w == v) && face.overlaps(old)
                     {
                         return true;
                     }
@@ -8448,11 +8449,11 @@ impl CollapseIndex {
         v: usize,
         new_p: Vec3,
         points: &[Vec3],
-        incident: impl Iterator<Item = (usize, [usize; 3])>,
+        incident: &[(usize, [usize; 3])],
     ) -> bool {
-        let mut patch: Vec<IndexedSiTri> = Vec::new();
+        let mut patch: Vec<IndexedSiTri> = Vec::with_capacity(incident.len());
         let mut removed = SmallVec::<[usize; 2]>::new();
-        for (id, verts) in incident {
+        for &(id, verts) in incident {
             if verts.contains(&u) && verts.contains(&v) {
                 if !removed.contains(&id) {
                     removed.push(id);

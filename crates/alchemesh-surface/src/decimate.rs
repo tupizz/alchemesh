@@ -80,8 +80,12 @@ fn decimation_triangles(mesh: &PolyMesh) -> Vec<DecimationTri> {
     tris
 }
 
+fn has_corner(t: [usize; 3], v: usize) -> bool {
+    t[0] == v || t[1] == v || t[2] == v
+}
+
 fn preserves_incident_normal(t: [usize; 3], verts: &[Vec3], u: usize, v: usize, p: Vec3) -> bool {
-    if t.contains(&u) && t.contains(&v) {
+    if has_corner(t, u) && has_corner(t, v) {
         return true; // This triangle disappears.
     }
     let [a, b, c] = t.map(|i| verts[i]);
@@ -259,8 +263,11 @@ struct Collapse {
     vert_ver: Vec<u32>,
     heap: BinaryHeap<EdgeItem>,
     index: Option<CollapseIndex>,
-    nbrs_u: Vec<usize>,
-    nbrs_v: Vec<usize>,
+    /// The last question about neighbours that each vertex was part of, by its number.
+    asked: Vec<u64>,
+    question: u64,
+    nbrs: Vec<usize>,
+    incident: Vec<(usize, [usize; 3])>,
 }
 
 impl Collapse {
@@ -292,6 +299,7 @@ impl Collapse {
         }
 
         let vert_ver = vec![0u32; verts.len()];
+        let asked = vec![0u64; verts.len()];
         let mut seen_edges = set_with_capacity::<(usize, usize)>(tris.len() * 2);
         let mut heap: BinaryHeap<EdgeItem> = BinaryHeap::with_capacity(tris.len() * 2);
 
@@ -323,8 +331,10 @@ impl Collapse {
             vert_ver,
             heap,
             index,
-            nbrs_u: Vec::with_capacity(16),
-            nbrs_v: Vec::with_capacity(16),
+            asked,
+            question: 0,
+            nbrs: Vec::with_capacity(16),
+            incident: Vec::with_capacity(16),
         }
     }
 
@@ -345,8 +355,10 @@ impl Collapse {
             vert_ver,
             heap,
             index,
-            nbrs_u,
-            nbrs_v,
+            asked,
+            question,
+            nbrs,
+            incident,
         } = self;
         let Some(item) = heap.pop() else { return false };
         let (u, v) = (item.u, item.v);
@@ -358,22 +370,23 @@ impl Collapse {
             return true;
         }
 
-        // Gather neighbors of u and v across live incident triangles
-        nbrs_u.clear();
-        nbrs_v.clear();
+        // Gather the neighbors of u across live incident triangles, then mark those that v shares
+        *question += 2;
+        let (of_u, of_both) = (*question - 1, *question);
+        nbrs.clear();
         let mut shared_tris = 0usize;
         for &ti in &v_tris[u] {
             if !alive_tri[ti] {
                 continue;
             }
             let t = tris[ti].0;
-            let has_v = t[0] == v || t[1] == v || t[2] == v;
-            if has_v {
+            if has_corner(t, v) {
                 shared_tris += 1;
             }
             for &w in &t {
-                if w != u && !nbrs_u.contains(&w) {
-                    nbrs_u.push(w);
+                if w != u && asked[w] != of_u {
+                    asked[w] = of_u;
+                    nbrs.push(w);
                 }
             }
         }
@@ -386,8 +399,8 @@ impl Collapse {
                 continue;
             }
             for &w in &tris[ti].0 {
-                if w != v && !nbrs_v.contains(&w) {
-                    nbrs_v.push(w);
+                if w != v && asked[w] == of_u {
+                    asked[w] = of_both;
                 }
             }
         }
@@ -398,8 +411,8 @@ impl Collapse {
         // (which collapses a 4-tri tetrahedron component into two zero-volume opposing triangles).
         let mut common_verts = [0usize; 2];
         let mut common = 0usize;
-        for &w in nbrs_u.iter() {
-            if w != v && nbrs_v.contains(&w) {
+        for &w in nbrs.iter() {
+            if asked[w] == of_both {
                 if common < 2 {
                     common_verts[common] = w;
                 }
@@ -410,24 +423,23 @@ impl Collapse {
             return true;
         }
         let (c0, c1) = (common_verts[0], common_verts[1]);
-        let u_has_c0c1 = v_tris[u].iter().any(|&ti| {
-            alive_tri[ti] && {
-                let t = tris[ti].0;
-                t.contains(&c0) && t.contains(&c1)
-            }
-        });
-        let v_has_c0c1 = v_tris[v].iter().any(|&ti| {
-            alive_tri[ti] && {
-                let t = tris[ti].0;
-                t.contains(&c0) && t.contains(&c1)
-            }
-        });
-        if u_has_c0c1 && v_has_c0c1 {
+        let has_c0c1 = |around: &[usize]| {
+            around.iter().any(|&ti| {
+                alive_tri[ti] && has_corner(tris[ti].0, c0) && has_corner(tris[ti].0, c1)
+            })
+        };
+        if has_c0c1(&v_tris[u]) && has_c0c1(&v_tris[v]) {
             return true;
         }
 
-        let incident = v_tris[u].iter().chain(&v_tris[v])
-            .copied().filter(|&ti| alive_tri[ti]).map(|ti| (ti, tris[ti].0));
+        incident.clear();
+        for around in [&v_tris[u], &v_tris[v]] {
+            for &ti in around {
+                if alive_tri[ti] {
+                    incident.push((ti, tris[ti].0));
+                }
+            }
+        }
         // On a guarded edge an endpoint may keep a thin wall intact even when
         // the QEM optimum crosses it. Apply the same normal check to each point.
         let endpoints = [verts[u], verts[v]];
@@ -436,8 +448,8 @@ impl Collapse {
             .chain(fallback.iter().copied().filter(|&p| p != item.best_pt));
         let Some(new_p) = candidates.find(|&p| {
             p.is_finite()
-                && incident.clone().all(|(_, t)| preserves_incident_normal(t, verts, u, v, p))
-                && index.as_mut().is_none_or(|idx| idx.try_collapse(u, v, p, verts, incident.clone()))
+                && incident.iter().all(|&(_, t)| preserves_incident_normal(t, verts, u, v, p))
+                && index.as_mut().is_none_or(|idx| idx.try_collapse(u, v, p, verts, incident))
         }) else {
             return true;
         };
@@ -469,15 +481,17 @@ impl Collapse {
         v_tris[u].retain(|&ti| alive_tri[ti]);
 
         // Re-score incident edges of u
-        let mut uniq_n: Vec<usize> = Vec::with_capacity(16);
+        *question += 1;
+        nbrs.clear();
         for &ti in &v_tris[u] {
             for &w in &tris[ti].0 {
-                if w != u && alive_vert[w] && !uniq_n.contains(&w) {
-                    uniq_n.push(w);
+                if w != u && alive_vert[w] && asked[w] != *question {
+                    asked[w] = *question;
+                    nbrs.push(w);
                 }
             }
         }
-        for w in uniq_n {
+        for &w in nbrs.iter() {
             let (a, b) = if u < w { (u, w) } else { (w, u) };
             let (cost, best_pt) = score_edge(a, b, verts, quadrics);
             heap.push(EdgeItem {
