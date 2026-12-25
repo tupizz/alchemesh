@@ -18,7 +18,7 @@ import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { look } from "./look.ts";
+import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain } from "./problems.ts";
 import { toLink } from "./share.ts";
@@ -575,10 +575,13 @@ export class Studio {
       look: async (view, part) => {
         // A change by hand may still be on its way.
         await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#drawn === this.document.text };
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent };
         return look(stage, view, part);
       },
-      check: (part) => this.#engine.check(part),
+      check: async (part) => {
+        const findings = await this.#engine.check(part);
+        return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
+      },
     };
   }
 
@@ -596,6 +599,9 @@ export class Studio {
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
+  get #isCurrent(): boolean {
+    return this.#drawn === this.document.text;
+  }
   #runLive(script: string, isNew = true): void {
     if (script === this.#lastLive) return;
     this.#lastLive = script;

@@ -210,6 +210,18 @@ test("a model has the limit of time also when there is no scene before its own",
   await expect(playground.partNames).toHaveText(["a"]);
 });
 
+test("a check of an earlier scene says so", async ({ playground, page, claude }) => {
+  const tool = (tool: string, input: Record<string, unknown>) => ({ blocks: [{ tool, input }] });
+  claude.willAnswer(tool("write_script", { script: "a = box(2, 2, 2)\nc = box(2, 2, 2) | move(1, 0, 0)\n" }), tool("check", { part: "" }), tool("write_script", { script: "a = nope(1)\n" }), tool("check", { part: "" }), say("Done."));
+  await playground.ask("Check it");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("Done.");
+  const told = [2, 4].map((at) => JSON.stringify(claude.received[at].body.messages.at(-1)!.content));
+  expect(told[0]).not.toContain("earlier scene");
+  expect(told[1]).toContain("This is an earlier scene");
+  expect(told[1]).toContain("LINT");
+});
+
 test("the model reads that its script took too long, or that the person stopped it, and goes on", async ({ playground, page, claude }) => {
   const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
   claude.willAnswer(write(ENDLESS), write(`${ENDLESS}a = box(1, 1, 1)\n`), write(ENDLESS.replace("slow", "slower")), write(SMALL), say("One box."));
