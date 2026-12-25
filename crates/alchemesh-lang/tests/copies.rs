@@ -166,7 +166,7 @@ fn a_group_goes_into_the_call() {
     let error = run(&format!("{start}) | group(\"legs\")")).expect_err("a set has no step for a group");
     assert!(error.contains("line 2") && error.contains("inst(part, at=..., group=\"legs\")"), "{error}");
     let scene = run(&format!("{start}, group=\"legs\")")).expect("a group");
-    assert!(scene.placed_nodes().any(|node| node.name == "leg" && node.group.as_deref() == Some("legs")));
+    assert!(scene.placed_nodes().any(|node| node.name == "leg" && node.group == Some("legs")));
 }
 
 #[test]
