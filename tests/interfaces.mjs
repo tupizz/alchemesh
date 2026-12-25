@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
 import { loadAlchemesh } from "../lib/index.mjs";
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
@@ -68,6 +69,52 @@ const SILENT_TRAPS = [
   ['p = box(1,1,1) | deform("noise", amount=0.05, scale=3)', "8 points"],
 ];
 
+/** An image of two pixels: red, then blue. */
+const RED_BLUE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR42mP4z8DAwPAfAAcAAf/Hcw2XAAAAAElFTkSuQmCC", "base64");
+const BALL = "sphere(0.5, segs=48, rings=24";
+
+/** Scripts whose picture shows what the material says, and the colours in its front view. */
+const PICTURES = {
+  "the image of a material": {
+    code: 'block_7 = box(1, 1, 1) | box_uv(rect=(0, 0, 1, 1)) | mat("photo", texture="red_blue.png")',
+    files: { "red_blue.png": RED_BLUE },
+    volumes: { block_7: 1 },
+    shows: [[0.15, 0.3, "red"], [0.35, 0.3, "blue"]],
+  },
+  "what a metal reflects, in its own colour, beside a plastic that reflects white": {
+    code: `brass_7 = ${BALL}, at=(-0.6, 0, 0)) | mat("brass", color=(0.9, 0, 0), metallic=1, roughness=0.5)
+plastic_7 = ${BALL}, at=(0.6, 0, 0)) | mat("plastic", color=(0.9, 0, 0), metallic=0, roughness=0)`,
+    volumes: { brass_7: 0.52, plastic_7: 0.52 },
+    // The middle of each ball, moved up and right to where the key light is mirrored.
+    shows: [[0.157, 0.236, "red"], [0.392, 0.236, "white"]],
+  },
+};
+
+/** Whether red, green and blue, from 0 to 255, are the colour of that name. */
+const COLORS = {
+  red: ([r, g, b]) => r > 60 && r > 1.6 * Math.max(g, b),
+  blue: ([r, g, b]) => b > 60 && b > 1.6 * Math.max(r, g),
+  white: (rgb) => Math.min(...rgb) > 120,
+};
+
+/** The colours of a preview, at places from 0 to 1. Its rows have 8 bits and the PNG filter Sub. */
+function pixels(png) {
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  const data = [];
+  for (let i = 8; i < png.length; i += 12 + png.readUInt32BE(i)) {
+    if (png.toString("latin1", i + 4, i + 8) === "IDAT") data.push(png.subarray(i + 8, i + 8 + png.readUInt32BE(i)));
+  }
+  const rows = inflateSync(Buffer.concat(data));
+  const stride = 1 + 3 * width;
+  assert.equal(rows.length, stride * height);
+  return (u, v) => {
+    const row = Math.floor(v * height) * stride;
+    const sum = [0, 0, 0];
+    for (let x = 0; x <= Math.floor(u * width); x++) for (let k = 0; k < 3; k++) sum[k] = (sum[k] + rows[row + 1 + 3 * x + k]) & 255;
+    return sum;
+  };
+}
+
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
@@ -75,6 +122,7 @@ const SILENT_TRAPS = [
  *          leftOut   how many parts the answer says it left out
  *          json      fields that an answer in JSON has
  *          warns     what the only warning says
+ *          shows     colours of the picture, as [from the left, from the top, name]
  *          paint     names of materials and of attributes that are in the file that was written
  */
 const REQUESTS = {
@@ -167,6 +215,10 @@ const REQUESTS = {
     request: { code: "p = box(1, 1, 1)\nx = [i for i in range(100000000)]", out: "a.glb" },
     expect: { refusal: "line 2: the script needs more than its work budget of 80000000 units" },
   },
+  ...Object.fromEntries(Object.entries(PICTURES).map(([what, { code, files, volumes, shows }]) => [
+    `a picture shows ${what}`,
+    { request: { code, files, out: "a.png", scene: true }, expect: { volumes, shows } },
+  ])),
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
     expect: { refusal: "supported: .glb" },
@@ -436,7 +488,7 @@ async function check(name, who, test) {
 }
 
 for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
-  const full = { strict: true, scene: false, files: {}, ...request };
+  const full = { strict: true, scene: false, ...request, files: request.files ?? {} };
   const partNames = [...full.code.matchAll(/^(\w+) = /gm)].map((m) => m[1]);
   await Promise.all(
     Object.entries(INTERFACES).map(([who, ask]) =>
@@ -459,7 +511,11 @@ for (const [name, { request, expect }] of Object.entries(REQUESTS)) {
           assert.equal(got.error, undefined);
           assert.match(answer.text, /^OK \[/, "a request that is accepted is no error");
           assert.notEqual(answer.json?.ok, false, "the JSON answer says so too");
-          const { paint = [], ...rest } = expect;
+          const { paint = [], shows = [], ...rest } = expect;
+          for (const [u, v, color] of shows) {
+            const seen = pixels(answer.file)(u, v);
+            assert.ok(COLORS[color](seen), `expected ${color} at ${u}, ${v} of the picture, got ${seen}`);
+          }
           assert.deepEqual(paint.filter((name) => !answer.file.includes(name)), [], "materials that the file does not have");
           assert.deepEqual({ inFile: [], leftOut: 0, ...got, error: undefined }, { inFile: [], leftOut: 0, error: undefined, ...rest });
         }
