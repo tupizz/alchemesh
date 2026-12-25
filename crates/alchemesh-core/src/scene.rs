@@ -1748,6 +1748,12 @@ impl Scene {
         self.instances.iter().map(|(set, copies)| (set.as_str(), copies.as_slice()))
     }
 
+    /// The set of copies that has this name or that a copy of this name is in: the `name=` of its
+    /// `inst(...)`, or the name of the part.
+    pub fn set_of_copy(&self, name: &str) -> Option<&str> {
+        self.shown_copies().find(|(set, copies)| *set == name || copies.iter().any(|copy| copy.name == name)).map(|(set, _)| set)
+    }
+
     /// Export ALL named scene parts and lightweight instances as a hierarchical glTF 2.0 `.glb`
     /// with automatic O(V) structural/geometric deduplication.
     pub fn export_scene_glb_bytes(&self, yup: bool) -> Result<Vec<u8>, SceneError> {

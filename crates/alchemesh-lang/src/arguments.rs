@@ -138,13 +138,41 @@ fn default_value(text: &str) -> Val {
     }
 }
 
-/// One value, when it is what the row describes. The table in [`Given`] has the kinds.
-fn read_value(name: &str, kind: &str, value: &Val, part: Option<&PolyMesh>, ctx: &str) -> Result<Value, String> {
-    let (kind, limits) = match kind.rsplit_once(' ') {
+/// The numbers that an argument accepts, as far as its row says.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Limits {
+    /// The value is a list with a number for each channel.
+    pub(crate) is_color: bool,
+    pub(crate) whole: bool,
+    pub(crate) min: Option<f64>,
+    pub(crate) max: Option<f64>,
+}
+
+/// The limits in the text of an argument, such as `"segs segments: whole 3..512 = 32"`.
+pub(crate) fn limits_of(argument: &str) -> Limits {
+    let described = argument.split_once(':').map_or("", |(_, described)| described);
+    let (kind, limits) = kind_and_limits(described.split('=').next().unwrap_or_default().trim());
+    let (min, max) = limits.split_once("..").map_or((None, None), |(least, most)| (Some(bound(least)), Some(bound(most))));
+    match kind {
+        "whole" => Limits { whole: true, min: min.or(Some(0.0)), max, is_color: false },
+        "size" => Limits { min: Some(0.0), ..Limits::default() },
+        "color" => Limits { min: Some(0.0), max: Some(1.0), is_color: true, whole: false },
+        _ => Limits { min, max, ..Limits::default() },
+    }
+}
+
+/// `whole 3..512` is `whole` and `3..512`, and `0..1` is a number with those limits.
+fn kind_and_limits(kind: &str) -> (&str, &str) {
+    match kind.rsplit_once(' ') {
         Some((kind, limits)) => (kind, limits),
         None if kind.starts_with(|c: char| c.is_ascii_digit() || c == '-') => ("number", kind),
         None => (kind, ""),
-    };
+    }
+}
+
+/// One value, when it is what the row describes. The table in [`Given`] has the kinds.
+fn read_value(name: &str, kind: &str, value: &Val, part: Option<&PolyMesh>, ctx: &str) -> Result<Value, String> {
+    let (kind, limits) = kind_and_limits(kind);
     let within = |number: f64| {
         if limits.is_empty() {
             return Ok(number);
