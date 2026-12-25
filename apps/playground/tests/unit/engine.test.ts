@@ -1,35 +1,96 @@
-/** The queue of the engine, with a simulated worker and clock. Whatever people do, and in any order, the page ends with the scene of its script. */
+/** The queue of the engine, with a simulated worker and clock. Whatever people do, and in any order, the page keeps its promises. */
 import assert from "node:assert/strict";
-import { after, before, mock, test } from "node:test";
+import { before, test } from "node:test";
 import { Engine } from "../../src/engine/engine.ts";
-import type { Reply, Request, Scene } from "../../src/engine/types.ts";
+import type { Reply, Request, RunResult } from "../../src/engine/types.ts";
 
 const ORDERS = 1000;
 const STEPS = 14;
 const LOADING_MS = 300;
+const LIMIT_MS = 20_000;
 const FOREVER = "forever";
 const BROKEN = "broken";
-const NO_SCENE = "There is no scene.";
 const CRASH = "crash";
 /** Works in the worker that made it, and breaks every other one. */
 const FRAGILE = "fragile";
+/** Makes the lines after it quick, as a smaller number does. */
+const FEW = "few 0";
+const NO_SCENE = "There is no scene.";
+
+/** Every promise that can go on has gone on. */
+const settled = () => new Promise<void>((resolve) => process.nextTick(resolve));
+
+/** Time passes only here, from one timer to the next. */
+class Clock {
+  #now = 0;
+  #last = 0;
+  readonly #timers = new Map<number, { at: number; then: () => void }>();
+
+  set = (then: () => void, ms = 0): number => {
+    this.#timers.set(++this.#last, { at: this.#now + ms, then });
+    return this.#last;
+  };
+  clear = (id: number): void => void this.#timers.delete(id);
+
+  async pass(ms: number): Promise<void> {
+    const end = this.#now + ms;
+    for (;;) {
+      const [next] = [...this.#timers].filter(([, { at }]) => at <= end).sort(([, a], [, b]) => a.at - b.at);
+      if (!next) break;
+      const [id, { at, then }] = next;
+      this.#timers.delete(id);
+      this.#now = at;
+      then();
+      await settled();
+    }
+    this.#now = end;
+    await settled();
+  }
+}
+const clock = new Clock();
 
 /**
- * Each line is a name and the time that it takes, as in `lamp 3000`. Like the engine, it keeps what it
- * calculated, stops at an error with the last scene in its hands, and can break.
+ * How long a script takes and how it ends, for an engine that has the results of `known`. Each line is
+ * a name and its time, as in `lamp 3000`. The lines before an error, or before the end, are known after it.
  */
+function calculate(script: string, known: Set<string>): { ms: number; end: "scene" | "error" | "crash" | "never" } {
+  let ms = 1;
+  let isQuick = false;
+  for (const line of script.split("\n")) {
+    const code = line.replace(/#.*/, "").trim();
+    const time = code.split(" ")[1];
+    const result = `${isQuick} ${code}`;
+    if (!code || known.has(result)) continue;
+    if (time === BROKEN) return { ms, end: "error" };
+    if (time === CRASH || (time === FRAGILE && FakeWorker.made.has(code))) return { ms, end: "crash" };
+    if (time === FOREVER && !isQuick) return { ms, end: "never" };
+    ms += time === FRAGILE ? 0 : isQuick ? 10 : Number(time);
+    if (code === FEW) isQuick = true;
+    else known.add(result);
+  }
+  return { ms, end: "scene" };
+}
+
+/** Like the real one, it keeps what it calculated, stays at the last scene after an error, and can break. */
 class FakeWorker {
   static alive = new Set<FakeWorker>();
+  static most = 0;
+  static sent: string[] = [];
   static made = new Set<string>();
+  /** The next one cannot be downloaded. */
+  static isLost = false;
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
-  #known = new Set<string>();
-  #timers = new Set<NodeJS.Timeout>();
+  readonly known = new Set<string>();
+  readonly #timers = new Set<number>();
 
   constructor() {
     FakeWorker.alive.add(this);
-    this.#later(LOADING_MS, () => this.onmessage({ data: { isLoaded: true, reference: "the language" } }));
+    FakeWorker.most = Math.max(FakeWorker.most, FakeWorker.alive.size);
+    const isLoaded = !FakeWorker.isLost;
+    FakeWorker.isLost = false;
+    this.#later(LOADING_MS, () => this.onmessage({ data: isLoaded ? { isLoaded, reference: "the language" } : { isLoaded } }));
   }
 
   get isWorking(): boolean {
@@ -39,36 +100,120 @@ class FakeWorker {
   postMessage({ id, request }: { id: number; request: Request }): void {
     const say = (value: unknown) => this.onmessage({ data: { id, value } as Reply });
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
-    let ms = 1;
-    for (const line of request.script.split("\n")) {
-      const [, time] = line.split(" ");
-      if (time === FOREVER) return this.#later(1e9, () => {});
-      if (time === CRASH || (time === FRAGILE && FakeWorker.made.has(line) && !this.#known.has(line))) return this.#later(ms, () => this.onerror({ preventDefault: () => {} }));
-      if (time === BROKEN) return this.#later(ms, () => say({ ok: false, line: 1, message: "An error." }));
-      if (time === FRAGILE) FakeWorker.made.add(line);
-      else if (!this.#known.has(line)) ms += Number(time);
-      this.#known.add(line);
-    }
+    const { script } = request;
+    FakeWorker.sent.push(script);
+    const { ms, end } = calculate(script, this.known);
+    for (const [code] of script.matchAll(/\w+ fragile/g)) if (this.known.has(`false ${code}`)) FakeWorker.made.add(code);
+    if (end === "never") return this.#later(1e12, () => {});
     this.#later(ms, () => {
-      this.scene = request.script;
-      say({ ok: true, report: request.script });
+      if (end === "crash") return this.onerror({ preventDefault: () => {} });
+      if (end === "error") return say({ ok: false, line: 1, message: "An error." });
+      this.scene = script;
+      say({ ok: true, report: script });
     });
   }
 
   terminate(): void {
-    for (const timer of this.#timers) clearTimeout(timer);
+    for (const timer of this.#timers) clock.clear(timer);
     this.#timers.clear();
     FakeWorker.alive.delete(this);
   }
 
   #later(ms: number, then: () => void): void {
-    const timer = setTimeout(() => {
+    const timer = clock.set(() => {
       this.#timers.delete(timer);
       then();
     }, ms);
     this.#timers.add(timer);
   }
 }
+
+/** The page around the queue: what it shows, what it waits for, and what went wrong. */
+class Page {
+  script = "";
+  scene: string | null = null;
+  /** Why the script on the page has no scene. */
+  told: string | null = null;
+  work: string | null = null;
+  readonly open = new Set<string>();
+  readonly wrong: string[] = [];
+  readonly engine = new Engine((work) => (this.work = work));
+  /** Scripts that somebody lets take their time. */
+  readonly patient = new Set<string>();
+  /** The person did not want to wait for the scene of before, so a script can start from nothing. */
+  #isStopped = false;
+  #asked = 0;
+
+  run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): void {
+    this.script = script;
+    this.told = null;
+    if (!isNew) this.patient.add(script);
+    const since = FakeWorker.sent.length;
+    this.#follow("run", this.engine.run(script, { isNew, isPiece }), (result) => {
+      if (result?.ok) {
+        this.scene = result.report;
+        this.told = null;
+        this.#isStopped = false;
+      } else if (result) this.told = result.message;
+      // While a script arrives, each piece can have the answer of the last one. The whole script comes after them.
+      const isUntried = !isPiece && !FakeWorker.sent.includes(script, since);
+      if (result && !result.ok && result.trouble === "slow" && isUntried && this.#isQuick(script)) this.wrong.push(`"${script}" is not slow`);
+    });
+  }
+
+  /** A model's script runs while it arrives, and again when it is whole. */
+  async arrive(scripts: string[], pause: number): Promise<void> {
+    for (const script of scripts) {
+      this.run(script, { isNew: true, isPiece: true });
+      await clock.pass(pause);
+    }
+    this.run(scripts.at(-1)!, { isNew: true });
+  }
+
+  /** What a friend changed has a limit only while a slow line of someone else is in it. A comment changes nothing. */
+  receive(script: string): void {
+    const isComment = codeOf(script) === codeOf(this.script);
+    const isPatient = !isComment || [script, this.script].some((text) => this.patient.has(text));
+    this.run(script, { isNew: this.engine.isOnTrial(script) });
+    if (!isPatient) this.patient.delete(script);
+  }
+
+  stop(): void {
+    this.#isStopped = true;
+    this.engine.stop();
+  }
+
+  /** A download, a check or a picture is of the scene on the page. */
+  ask(what: "export" | "check" | "look"): void {
+    const work: Promise<unknown> = what === "export" ? this.engine.export("glb") : what === "check" ? this.engine.check() : this.engine.look("iso");
+    this.#follow(what, work, (of) => {
+      if (of !== this.scene) this.wrong.push(`${what} of "${of}" and not of "${this.scene}"`);
+    });
+  }
+
+  wait(what: "turn" | "reference"): void {
+    this.#follow<unknown>(what, this.engine[what](), () => {});
+  }
+
+  #follow<T>(what: string, work: Promise<T>, then: (value: T) => void): void {
+    const name = `${what} ${++this.#asked}`;
+    this.open.add(name);
+    const failed = ({ message }: Error) => {
+      if (message === NO_SCENE && this.scene !== null && !this.scene.includes(FRAGILE)) this.wrong.push(`${what} lost the scene`);
+    };
+    void work.then(then, failed).finally(() => this.open.delete(name));
+  }
+
+  /** Whether a script would have a scene or an error in time, now. An empty worker gets the last scene back first. */
+  #isQuick(script: string): boolean {
+    const known = new Set([...FakeWorker.alive].flatMap((worker) => [...worker.known]));
+    if (!known.size && this.scene !== null && !this.#isStopped && calculate(this.scene, known).end !== "scene") known.clear();
+    const { ms, end } = calculate(script, known);
+    return (end === "scene" || end === "error") && ms <= LIMIT_MS;
+  }
+}
+
+const codeOf = (script: string) => script.replace(/ *#.*/g, "").replace(/\n+/g, "\n").trim();
 
 /** The same numbers each time (mulberry32). */
 function dice(seed: number): (sides: number) => number {
@@ -80,91 +225,95 @@ function dice(seed: number): (sides: number) => number {
   };
 }
 
-/** In small steps, because a timer that starts during a step counts from the end of it. */
-function advance(ms: number): void {
-  for (let passed = 0; passed < ms; passed += 100) mock.timers.tick(Math.min(100, ms - passed));
-}
-
-const settled = () => new Promise((resolve) => setImmediate(resolve));
+const NEW = { isNew: true };
 
 before(() => {
-  mock.timers.enable({ apis: ["setTimeout"] });
-  Object.assign(globalThis, { window: globalThis, Worker: FakeWorker });
+  Object.assign(globalThis, { window: globalThis, Worker: FakeWorker, setTimeout: clock.set, clearTimeout: clock.clear });
 });
-after(() => mock.timers.reset());
 
-test(`${ORDERS} random orders end with the scene of the script, and with nothing left to do`, async () => {
+/** What people and models do. */
+function steps(page: Page, roll: (sides: number) => number): [string, () => void | Promise<void>][] {
+  const one = <T,>(...choices: T[]): T => choices[roll(choices.length)];
+  const line = () => `${one(..."abcdef")} ${one<number | string>(10, 3000, 8000, 13_000, FOREVER, FOREVER, FRAGILE)}`;
+  const lines = () => page.script.split("\n");
+  const add = (text: string, at = roll(lines().length + 1)) => lines().toSpliced(at, 0, text).join("\n");
+  let slow = ["a 13000", "b 13000"];
+  return [
+    ["types a line", () => page.run(add(line(), lines().length), NEW)],
+    ["types a line somewhere", () => page.run(add(line()), NEW)],
+    ["types an error", () => page.run(add(`x ${one(BROKEN, CRASH)}`), NEW)],
+    ["types a letter and takes it back", () => [`${page.script}\n# 0`, page.script].forEach((script) => page.run(script, NEW))],
+    ["starts again", () => page.run(line(), NEW)],
+    ["goes back", () => page.run(lines().slice(0, -1).join("\n") || line(), { isNew: false })],
+    ["calculates anyway", () => page.run(page.script, { isNew: false })],
+    ["stops", () => page.stop()],
+    ["the model writes", () => {
+      slow = one(["a 13000", "b 13000"], [line(), line(), line()]);
+      return page.arrive(slow.map((_, i) => slow.slice(0, i + 1).join("\n")), one(0, 5000, 21_000));
+    }],
+    ["the model writes all of it again", () => page.run(slow.join("\n"), NEW)],
+    ["the model writes it in two halves", async () => {
+      page.run(one(slow[0], `${slow[0]}\nx ${BROKEN}`), NEW);
+      await clock.pass(one(5000, 21_000));
+      page.run(slow.join("\n"), NEW);
+    }],
+    ["the model changes a line", () => {
+      const at = roll(lines().length);
+      const added = [line(), one(FEW, line())];
+      return page.arrive(added.map((_, i) => lines().toSpliced(at, 1, ...added.slice(0, i + 1)).join("\n")), one(0, 5000, 21_000));
+    }],
+    ["a friend adds a line", () => page.receive(add(line()))],
+    ["a friend adds a comment", () => page.receive(add("# nice"))],
+    ["a friend adds a comment to a line", () => {
+      const at = roll(lines().length);
+      page.receive(lines().with(at, `${lines()[at]}  # nice`).join("\n"));
+    }],
+    ["downloads", () => page.ask("export")],
+    ["checks", () => page.ask("check")],
+    ["looks", () => page.ask("look")],
+    ["waits for its turn", () => page.wait("turn")],
+    ["asks for the language", () => page.wait("reference")],
+    ["loses the network for a moment", () => void (FakeWorker.isLost = true)],
+  ];
+}
+
+test(`${ORDERS} random orders keep the promises of the queue`, async () => {
   for (let seed = 1; seed <= ORDERS; seed++) {
     const roll = dice(seed);
     FakeWorker.made.clear();
+    FakeWorker.sent.length = FakeWorker.most = 0;
+    FakeWorker.isLost = false;
+    const page = new Page();
+    const all = steps(page, roll);
     const story: string[] = [];
-    let words: string | null = null;
-    let scene: string | null = null;
-    const open = new Set<string>();
-    const wrong: string[] = [];
-    const engine = new Engine((work) => (words = work));
-    const follow = <T>(name: string, work: Promise<T>, then: (value: T) => void = () => {}) => {
-      open.add(name);
-      void work.then(then, ({ message }: Error) => message === NO_SCENE && !scene?.includes(FRAGILE) && isOfScene(null)).finally(() => open.delete(name));
-    };
-    const run = (script: string, how: { isNew: boolean; isPiece?: boolean }) =>
-      follow(`run ${story.length}`, engine.run(script, how), (result) => {
-        if (result?.ok) scene = (result as Scene).report;
-      });
-
-    const isOfScene = (value: unknown) => {
-      if (value !== scene) wrong.push(`${value} instead of ${scene}`);
-    };
-
-    let script = "first 28000";
-    const steps: [string, () => void][] = [
-      ["adds a line", () => run((script += `\npart${roll(9)} ${[10, 10, 3000, 12_000, FRAGILE][roll(5)]}`), { isNew: roll(4) > 0 })],
-      ["adds a slow line", () => run((script += `\nslow ${FOREVER}`), { isNew: roll(4) > 0 })],
-      ["adds a line with an error", () => run((script += `\n${roll(2) ? `bad ${BROKEN}` : `worse ${CRASH}`}`), { isNew: true })],
-      ["starts again", () => run((script = `other${roll(9)} 10`), { isNew: roll(4) > 0 })],
-      ["corrects the last line", () => run((script = script.split("\n").slice(0, -1).join("\n") || "first 28000"), { isNew: roll(4) > 0 })],
-      ["writes, line by line", () => {
-        const lines = [`a${roll(9)} 10`, `b ${roll(3) ? 500 : FOREVER}`, "c 10"];
-        script = "";
-        for (const line of lines) run((script += (script ? "\n" : "") + line), { isNew: true, isPiece: true });
-        run(script, { isNew: true });
-      }],
-      ["types a letter and takes it back", () => {
-        run(`${script}\n# 0`, { isNew: true });
-        run(script, { isNew: true });
-      }],
-      ["calculates anyway", () => run(script, { isNew: false })],
-      ["stops", () => engine.stop()],
-      ["stops", () => engine.stop()],
-      ["downloads", () => follow(`export ${story.length}`, engine.export("glb"), isOfScene)],
-      ["checks", () => follow(`check ${story.length}`, engine.check(), isOfScene)],
-      ["waits for its turn", () => follow(`turn ${story.length}`, engine.turn())],
-      ["asks for the language", () => follow(`reference ${story.length}`, engine.reference())],
-    ];
-    run(script, { isNew: false });
+    page.run(["a 10", "a 10", "a 8000\nb 8000\nc 8000"][roll(3)], { isNew: false });
     for (let i = 0; i < STEPS; i++) {
-      const [name, step] = steps[roll(steps.length)];
-      story.push(name);
-      step();
+      const [name, step] = all[roll(all.length)];
+      await step();
       const ms = [0, 0, 400, 5000, 21_000][roll(5)];
-      if (ms) story.push(`${ms} ms`);
-      advance(ms);
-      await settled();
-      assert.ok(FakeWorker.alive.size <= 1, `seed ${seed}: ${story.join(", ")}: a second worker`);
+      story.push(name, ...(ms ? [`${ms} ms`] : []));
+      await clock.pass(ms);
     }
 
-    run("last 10", { isNew: roll(2) > 0 });
-    // The longest wait is the limit of what runs, the scene of before and what somebody asked for before this.
-    advance(200_000);
-    await settled();
-    const told = `seed ${seed}: ${story.join(", ")}`;
-    assert.equal(scene, "last 10", told);
-    assert.deepEqual([...open], [], told);
-    assert.deepEqual(wrong, [], told);
-    assert.equal(words, null, told);
-    assert.ok([...FakeWorker.alive].every((worker) => !worker.isWorking), told);
-    engine.dispose();
-    assert.equal(FakeWorker.alive.size, 0, told);
+    const told = (what: string) => `seed ${seed}: ${story.join(", ")}\nthe script:\n${page.script}\nthe scene:\n${page.scene}\n${what}`;
+    const isWorking = () => [...FakeWorker.alive].some((worker) => worker.isWorking);
+    await clock.pass(300_000);
+    // Only what somebody lets take its time still runs, and they can stop it. What a friend added to it may need one more.
+    for (let stops = 0; stops < 3 && isWorking(); stops++) {
+      const now = FakeWorker.sent.at(-1)!;
+      assert.ok(page.patient.has(now) && page.script.startsWith(now), told(`still calculates "${now}"`));
+      assert.equal(page.work, "calculating", told("does not say that it calculates"));
+      page.stop();
+      await clock.pass(300_000);
+    }
+    assert.ok(!isWorking(), told("still works"));
+    assert.deepEqual([...page.open], [], told("has no answer"));
+    assert.deepEqual(page.wrong, [], told(page.wrong.join("\n")));
+    assert.ok(page.scene === page.script || page.told, told("no words say why"));
+    assert.equal(page.work, null, told("says that it works"));
+    assert.ok(FakeWorker.most <= 1, told("two workers"));
+    page.engine.dispose();
+    assert.equal(FakeWorker.alive.size, 0, told("a worker is left"));
   }
 });
 
@@ -174,11 +323,7 @@ function hear<T>(work: Promise<T>): { said: T | undefined } {
   void work.then((value) => (heard.said = value));
   return heard;
 }
-const later = async (ms: number) => {
-  advance(ms);
-  await settled();
-};
-const NEW = { isNew: true };
+const later = (ms: number) => clock.pass(ms);
 
 test("a script is not blamed for the scene of before, which somebody stopped on its way back", async () => {
   const engine = new Engine(() => {});
@@ -348,15 +493,8 @@ test("a line that comes between two others can make a slow script quick", async 
   const whole = hear(engine.run(`a 10\nslow ${FOREVER}`, NEW));
   await later(100);
   assert.equal((whole.said as { trouble?: string }).trouble, "stopped");
-  let isAsked = false;
-  const { postMessage } = FakeWorker.prototype;
-  FakeWorker.prototype.postMessage = function (message) {
-    isAsked ||= message.request.kind === "run" && message.request.script.includes("n 10");
-    postMessage.call(this, message);
-  };
-  void engine.run(`a 10\nn 10\nslow ${FOREVER}`, NEW);
+  const quick = hear(engine.run(`a 10\n${FEW}\nslow ${FOREVER}`, NEW));
   await later(1000);
-  FakeWorker.prototype.postMessage = postMessage;
-  assert.ok(isAsked);
+  assert.equal(quick.said?.ok, true);
   engine.dispose();
 });
