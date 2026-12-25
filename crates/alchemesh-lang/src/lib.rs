@@ -14,6 +14,7 @@ macro_rules! limit {
     (parse_depth) => { 128 };
 }
 
+mod arguments;
 mod bare_expr;
 mod budget;
 pub mod compact;
@@ -22,6 +23,7 @@ mod faces;
 mod lexer;
 pub mod live;
 mod operations;
+mod ops;
 mod pipe_expr;
 pub mod pipeline;
 mod repair;
