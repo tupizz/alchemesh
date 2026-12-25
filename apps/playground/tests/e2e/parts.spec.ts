@@ -221,11 +221,11 @@ test("a message is about all the parts that are chosen", async ({ playground, pa
 });
 
 test("what a hand cannot change says why", async ({ playground, page }) => {
-  await playground.replaceScript('units("mm")\na = box(9, 9, 9)\nbox(5, 5, 5, at=(20, 0, 0))\n');
-  await playground.parts.getByRole("button", { name: "result", exact: true }).click();
+  await playground.replaceScript('units("mm")\na = box(9, 9, 9)\ninst(cyl(2, 5), at=[(20, 0, 0), (30, 0, 0)], name="bolt")\n');
+  await playground.parts.getByRole("button", { name: "bolt copies", exact: true }).click();
   const remove = page.getByRole("button", { name: "Delete" });
   await expect(remove).toHaveAttribute("aria-disabled", "true");
-  await expect(remove).toHaveAccessibleDescription("No line of the script makes only result");
+  await expect(remove).toHaveAccessibleDescription("No line of the script makes only bolt copies");
   await page.keyboard.press("x");
-  await expect(playground.partNames).toHaveText(["a", "result"]);
+  await expect(playground.partNames).toHaveText(["a", "bolt copies"]);
 });

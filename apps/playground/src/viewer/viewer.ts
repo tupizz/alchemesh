@@ -380,8 +380,8 @@ export class Viewer {
         this.#release(event.button === 0);
         return;
       }
-      const handle = event.button === 0 && this.#gizmo.pick(this.#rayAt(event.clientX, event.clientY));
-      if (handle === false || handle === null) return;
+      const handle = event.button === 0 ? this.#handleAt(event) : null;
+      if (handle === null) return;
       mine(event);
       element.setPointerCapture(event.pointerId);
       this.#take(this.#tool, handle, event.pointerId);
@@ -408,7 +408,7 @@ export class Viewer {
         this.#grab.hand.follow(this.#pointer);
         this.#carry(event.ctrlKey || event.metaKey);
       } else if (!event.buttons) {
-        const handle = this.#gizmo.pick(this.#rayAt(event.clientX, event.clientY));
+        const handle = this.#handleAt(event);
         element.style.cursor = handle === null ? "" : "grab";
         if (this.#gizmo.hover(handle)) this.#draw();
       }
@@ -566,6 +566,11 @@ export class Viewer {
     this.#draw();
   }
 
+  /** None once the part is let go, also before the next frame takes the handles away. */
+  #handleAt({ clientX, clientY }: PointerEvent): Handle | null {
+    return this.#handled.length ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
+  }
+
   #pick(clientX: number, clientY: number): string | null {
     return this.#hit(this.#rayAt(clientX, clientY))?.name ?? null;
   }
@@ -600,6 +605,8 @@ export class Viewer {
       new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2),
       this.#camera.active,
     );
+    // The flat view also shows what is on this side of its camera.
+    if (this.#camera.isOrthographic) ray.ray.recast(this.#camera.orthographic.near);
     return ray;
   }
 
