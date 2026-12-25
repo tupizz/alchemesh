@@ -48,6 +48,30 @@ test("a thing stands on a bright floor with its shadow beside it, and the grid i
   expect(grid.axis).toBeGreaterThan(0);
 });
 
+test("a shadow is sharp where a thing stands, and soft far from it", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\npole = box(12, 12, 160, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "pole");
+  await playground.fit("7");
+  // Far enough to see more of it.
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 200);
+  await playground.cameraStops();
+  const picture = await Picture.take(page);
+  // From above, the shadow goes up and to the right. Its left edge is what is neither lit nor dark.
+  const edge = (y: number) => {
+    const row = Array.from({ length: picture.width - 40 }, (_, i) => picture.light((i + 20) / picture.width, y, 3));
+    const [lit, dark] = [row[0], Math.min(...row)];
+    const inside = (light: number) => (lit - light) / (lit - dark);
+    return row.findIndex((light) => inside(light) > 0.8) - row.findIndex((light) => inside(light) > 0.2);
+  };
+  expect(edge(0.25)).toBeGreaterThan(edge(0.39) + 5);
+});
+
+test("dark green keeps its gray, as in a photo", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\nhedge = box(40, 40, 60, z0=0) | mat("leaf", color=(0.08, 0.13, 0.04), roughness=0.9)\n', "hedge");
+  await playground.fit("1");
+  const [, green, blue] = (await Picture.take(page)).colour(0.5, 0.5);
+  expect(blue / green).toBeGreaterThan(0.5);
+});
+
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
   await playground.work(FIELD, "block");
   await playground.fit("7");
