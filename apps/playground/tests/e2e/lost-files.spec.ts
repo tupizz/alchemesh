@@ -139,6 +139,86 @@ test("the words about lost styles are in sight without the styles", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: MISSING })).toBeInViewport({ ratio: 1 });
 });
 
+test("what a person writes while they invite stays, for them and for their friend", async ({ page, browser, playground }) => {
+  await lose(page, await isRooms(), { times: 2 });
+  // The server also takes a moment.
+  await page.route("**/api/rooms", async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  await playground.replaceScript("a = box(1, 1, 1)\n");
+  await expect(playground.partNames).toHaveText(["a"]);
+  const asksServer = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/api/rooms"));
+  await page.getByRole("button", { name: "Invite" }).click();
+  await playground.script.press("ControlOrMeta+End");
+  await page.keyboard.insertText("b = box(2, 2, 2)\n");
+  await asksServer;
+  await page.keyboard.insertText("c = box(3, 3, 3)\n");
+  await invitation(page).waitFor();
+  await expect(playground.partNames).toHaveText(["a", "b", "c"]);
+  await expect(playground.script).toContainText("c = box(3, 3, 3)");
+
+  const context = await browser.newContext();
+  const friend = new Playground(await context.newPage());
+  await friend.page.goto(page.url());
+  await expect(friend.partNames).toHaveText(["a", "b", "c"]);
+  await context.close();
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(playground.script).not.toContainText("c = box");
+  await expect(playground.script).toContainText("a = box");
+});
+
+test("a link to a shared scene says that it opens, takes no text until then, and works again after a reload", async ({ page, browser, playground }) => {
+  await playground.replaceScript("a = box(1, 1, 1)\n");
+  await expect(playground.partNames).toHaveText(["a"]);
+  await page.getByRole("button", { name: "Invite" }).click();
+  await invitation(page).waitFor();
+  const link = page.url();
+
+  const context = await browser.newContext();
+  const friend = new Playground(await context.newPage());
+  const rooms = await isRooms();
+  await lose(friend.page, rooms, { after: 300 });
+  await friend.appear(link);
+  await expect(friend.waiting).toHaveText("Opening the shared scene");
+  await friend.script.click();
+  await friend.page.keyboard.insertText("mine = box(9, 9, 9)");
+  await expect(friend.script).not.toContainText("mine");
+  await friend.ask("A lid");
+  await expect(friend.message).toHaveValue("A lid");
+  await expect(friend.conversation.getByRole("alert")).toContainText(MISSING);
+  // The person can go on alone.
+  await friend.parts.first().waitFor();
+  await expect(friend.waiting).toBeHidden();
+  await friend.replaceScript("mine = box(9, 9, 9)");
+  await expect(friend.partNames).toHaveText(["mine"]);
+
+  expect(friend.page.url()).toBe(link);
+  await friend.page.unroute(rooms);
+  await friend.page.reload();
+  await expect(friend.partNames).toHaveText(["a"]);
+  await context.close();
+});
+
+test("a file that is gone for good has the same words in the chat and in the invitation, and makes no room", async ({ page, claude }) => {
+  claude.willAnswer();
+  const [client, rooms] = [await isClient(), await isRooms()];
+  await lose(page, client, { status: 404 });
+  await lose(page, rooms, { status: 404 });
+  let made = 0;
+  page.on("request", (request) => (made += Number(request.method() === "POST" && request.url().endsWith("/api/rooms"))));
+  const playground = new Playground(page);
+  await playground.appear("/");
+  await playground.ask("Hello");
+  await page.getByRole("button", { name: "Invite" }).click();
+  const words = `${MISSING} Copy the link to your scene to keep it, then reload the page.`;
+  await expect(playground.conversation.getByRole("alert")).toContainText(words);
+  await expect(invitation(page).getByRole("alert")).toHaveText(words);
+  expect(made).toBe(0);
+});
+
 test("an engine that arrives for a message also builds the scene that waited for it", async ({ page, claude }) => {
   claude.willAnswer(say("Here I am."));
   const engine = /turbopack-worker[^/]*\.js/;

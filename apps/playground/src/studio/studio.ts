@@ -21,7 +21,7 @@ import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
-import { explain } from "./problems.ts";
+import { explain, explainLostFile } from "./problems.ts";
 import { toLink } from "./share.ts";
 import { type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
@@ -45,7 +45,7 @@ export class Studio {
     (work) => this.#set({ work }),
     // Something else asked for it, and the scene had given up.
     () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
-  )
+  );
   #viewer: Viewer | null = null;
   #agent: Agent;
   #abort: AbortController | null = null;
@@ -88,7 +88,7 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited !== null });
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -128,7 +128,7 @@ export class Studio {
         else this.cancelChange();
       },
     });
-    if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
+    if (this.#invited) void this.#open(this.#invited);
     else void this.#run(this.document.text, false);
   }
 
@@ -226,11 +226,13 @@ export class Studio {
 
   /** Makes a room with this scene, and resolves with the link to edit it. */
   async invite(): Promise<string> {
+    // It may take long, and the script can change until it is here.
+    const { Together } = await loadRooms();
     const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script: this.document.settled }) });
     const body = await answer.json();
     if (!answer.ok) throw new Error(body.message);
     const key = body as Key;
-    await this.#enter(key);
+    await this.#enter(Together, key, true);
     history.replaceState(null, "", toHash(key));
     return this.#state.room!.links.edit!;
   }
@@ -264,14 +266,25 @@ export class Studio {
     });
   }
 
-  async #enter(key: Key): Promise<void> {
-    const { Together } = await persist(() => import("./together.ts"));
+  /** Goes into the room of a link. Until its script is here, there is nothing to write in. */
+  async #open(key: Key): Promise<void> {
+    this.document.lock(true);
+    try {
+      const { Together } = await loadRooms();
+      if (!this.#disposed) await this.#enter(Together, key, false);
+    } catch (error) {
+      this.#cannotEnter(explainLostFile(error, "Reload the page to open the shared scene.")?.text ?? "The shared scene could not be opened. Reload the page to try again.");
+    }
+  }
+
+  async #enter(rooms: typeof Together, key: Key, isMaker: boolean): Promise<void> {
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
       isBusy: () => this.#state.busy,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
+        this.#set({ opening: false });
         if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
@@ -279,9 +292,7 @@ export class Studio {
       changed: (room) => this.#set({ room }),
       ended: (why) => this.#ended(why),
     };
-    // Until the script of the room is here, there is nothing to write in.
-    if (this.#invited) this.document.lock(true);
-    const together = await Together.enter(key, host);
+    const together = await rooms.enter(key, host, isMaker);
     if (this.#disposed) return together.leave();
     this.#together = together;
     together.show({ builds: this.#state.busy });
@@ -306,18 +317,20 @@ export class Studio {
     this.#alone();
   }
 
+  /** The link stays in the address bar, so that loading the page again tries again. */
   #cannotEnter(text: string): void {
-    this.#alone();
+    this.#alone(location.href);
+    this.#set({ opening: false });
     this.document.write(FIRST_SCRIPT, 0);
     void this.#run(this.document.text, false);
     this.#log({ kind: "problem", text, fix: null });
   }
 
-  #alone(): void {
+  #alone(address = location.pathname): void {
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", address);
     this.document.lock(this.#state.busy);
     this.select(this.#state.selected, false);
   }
@@ -720,6 +733,8 @@ const ENDED: Partial<Record<Closed, string>> = {
   [Closed.NoSpace]: "There is no space left for changes to shared scenes. You now work on a copy of your own.",
   [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
 };
+
+const loadRooms = () => persist(() => import("./together.ts"));
 
 /** Safari does not say when it is idle. */
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));

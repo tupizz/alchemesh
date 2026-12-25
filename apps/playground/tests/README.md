@@ -23,6 +23,8 @@ Written before the code. Each line names the test that covers it.
 | Several files of the worker get lost one after the other | Each has its own tries | `unit/engine` |
 | The engine did not come for the scene, and then comes for a message | The scene is built too | `e2e/lost-files` |
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
+| Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
+| The code of the rooms does not arrive for a link to a shared scene | The page says from the start that the scene opens, takes no text that would be replaced, and a reload tries again | `e2e/lost-files` |
 | The client of the API takes 25 seconds, or never comes | The message waits and goes out by itself, and the person can stop it | `e2e/lost-files` |
 | The engine does not arrive after all tries | The page says so, and "Try again" gets it | `unit/engine`, `e2e/patience` |
 | Someone writes a message before the page is awake | The words stay and can be sent | `e2e/lost-files` |
