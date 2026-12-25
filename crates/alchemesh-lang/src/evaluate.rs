@@ -487,7 +487,7 @@ impl<'a> Evaluator<'a> {
                     let group = group.and_then(|group| group.as_str(&ctx).ok()).unwrap_or("...");
                     format!("Give the group in the call: inst(part, at=..., group=\"{group}\")")
                 }
-                _ => format!("Change the part that it copies: inst(part | {name}(...), at=...)"),
+                _ => format!("Change the part that it copies: inst(part | {name}(...), at=..., name=\"{set}\")"),
             };
             return Err(format!("{ctx}: a set of copies takes only `move`, `rot` and `scale`. {advice}"));
         }

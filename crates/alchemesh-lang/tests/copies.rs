@@ -70,11 +70,27 @@ fn the_number_of_copies_is_still_the_value() {
 #[test]
 fn other_steps_and_other_numbers_say_what_to_do() {
     let error = run("_leg = box(1, 1, 1)\ninst(_leg, at=[(1, 0, 0)]) | color(1, 0, 0)").expect_err("no colour for a set");
-    assert!(error.contains("line 2") && error.contains("inst(part | color(...), at=...)"), "{error}");
+    assert!(error.contains("line 2") && error.contains("inst(part | color(...), at=..., name=\"leg\")"), "{error}");
+    // The advice, for two sets of the same part: each one keeps its name.
+    let scene = run("_leg = box(1, 1, 1)\ninst(_leg | color(1, 0, 0), at=[(1, 0, 0)], name=\"leg\")\ninst(_leg | color(0, 1, 0), at=[(5, 0, 0)], name=\"arm\")")
+        .expect("two painted sets");
+    assert_eq!([scene.copies("leg").len(), scene.copies("arm").len()], [1, 1]);
     for number in ["5 | move(1, 0, 0)", "a = 1\nb = a | move(1, 0, 0)", "(inst(_leg, at=[(9, 0, 0)], name=\"c\") + 1) | move(1, 0, 0)"] {
         let error = run(&format!("_leg = box(1, 1, 1)\nn = inst(_leg, at=[(1, 0, 0)])\n{number}")).expect_err("a number has no place");
         assert!(error.contains("expected mesh"), "{error}");
     }
+}
+
+/// The variable of a set has the number of its copies. The error says where the step goes, and it works there.
+#[test]
+fn a_step_on_the_variable_of_a_set_says_where_it_goes() {
+    let start = "_leg = box(1, 1, 1)\nlegs = inst(_leg, at=[(1, 0, 0), (2, 0, 0)])";
+    for step in ["\nlegs | move(1, 0, 0)", "\nmove(legs, 1, 0, 0)", "\nmove(inst(_leg, at=[(1, 0, 0)], name=\"b\"), 1, 0, 0)", "\nx = legs | color(1, 0, 0)"] {
+        let error = run(&format!("{start}{step}")).expect_err("a number has no place");
+        assert!(error.contains("line 3") && error.contains("inst(part, at=...) | move(...)"), "{step}: {error}");
+    }
+    let scene = run(&format!("{start} | move(1, 0, 0)")).expect("the step on the line of the call");
+    assert_eq!(scene.copies("leg").iter().map(|copy| copy.trs.translation[0]).collect::<Vec<_>>(), [2.0, 3.0]);
 }
 
 /// Each step places every copy again, so it counts as work, as it does for a part.

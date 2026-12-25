@@ -3724,6 +3724,10 @@ impl Evaluator<'_> {
                 Ok(Arc::new(joined))
             }
             Val::Mesh(m) => Ok(m),
+            // The likely one is the variable of a set of copies.
+            Val::Num(_) => Err(format!(
+                "{ctx}: expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)"
+            )),
             other => other.as_mesh(ctx).map(Arc::new),
         }
     }
