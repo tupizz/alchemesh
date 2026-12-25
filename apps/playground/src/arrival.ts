@@ -27,7 +27,7 @@ export function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise
 
 const DRAFT = "alchemesh.draft";
 
-/** The message that was not sent when the person loaded the page again. */
+/** The message that was not sent when the person loaded the page again. It comes back once. */
 export function takeDraft(): string {
   try {
     const draft = sessionStorage.getItem(DRAFT);
@@ -48,6 +48,17 @@ export const FIRST_FILES = `(${askAgain})(${JSON.stringify(WAITS_MS)},${JSON.str
 function askAgain(waits: number[], draft: string): void {
   const tries: Record<string, number> = {};
   let isOver = false;
+  addEventListener("pagehide", () => {
+    // An empty field takes nothing away: the page may not be awake yet, and still have the message of before.
+    const text = document.querySelector("textarea")?.value;
+    try {
+      if (text) sessionStorage.setItem(draft, text);
+    } catch {}
+  });
+  // The browser kept the whole page, with its message in the field.
+  addEventListener("pageshow", ({ persisted }) => {
+    if (persisted) sessionStorage.removeItem(draft);
+  });
   addEventListener(
     "error",
     (event) => {
@@ -70,14 +81,13 @@ function askAgain(waits: number[], draft: string): void {
         words.setAttribute("role", "alert");
         words.style.cssText = "position:fixed;z-index:9;inset:30% 12px auto;width:fit-content;margin:0 auto;padding:7px 12px;border-radius:8px;background:#3a2523;color:#ffc4b8";
         words.innerHTML = 'Part of this page did not arrive. <a href="" style="color:inherit">Load it again</a>';
-        words.querySelector("a")!.onclick = () => {
-          try {
-            sessionStorage.setItem(draft, document.querySelector("textarea")?.value ?? "");
-          } catch {}
-          location.reload();
-          return false;
-        };
         document.body.append(words);
+        // On the way down to the link, before React holds the click for a file that does not come.
+        addEventListener("click", (event) => {
+          if (!words.querySelector("a")!.contains(event.target as Node)) return;
+          event.preventDefault();
+          location.reload();
+        }, true);
       }
     },
     true,

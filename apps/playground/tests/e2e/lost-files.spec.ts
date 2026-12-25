@@ -65,15 +65,77 @@ test("every file that gets lost once is asked for again, and the page works", as
   expect(await page.locator(".studio").evaluate((studio) => getComputedStyle(studio).display)).toBe("grid");
 });
 
-test("a page whose files never come says so, and can be loaded again", async ({ page }) => {
-  await page.route(isCode, (route) => (route.request().url().endsWith(".js") ? route.abort("timedout") : route.continue()));
-  await page.goto("/");
-  const playground = new Playground(page);
-  await playground.message.fill("A chair with four legs");
-  await expect(page.getByRole("alert")).toContainText(MISSING);
-  await page.unroute(isCode);
-  await page.getByRole("link", { name: "Load it again" }).click();
-  // The page draws the axes when it is awake.
+for (const [what, isLost] of [
+  ["all its files", async () => (url: URL) => url.pathname.endsWith(".js")],
+  // React starts, waits for this one, and holds every click until it comes.
+  ["its largest file", isLargest],
+] as const) {
+  for (const how of ["the link", "the browser"]) {
+    test(`a page without ${what} says so, and ${how} loads it again with the scene and the message`, async ({ page }) => {
+      const file = await isLost();
+      await lose(page, file);
+      const address = await BOX;
+      await page.setViewportSize({ width: 900, height: 500 });
+      await page.goto(address);
+      const playground = new Playground(page);
+      await playground.message.fill("A chair with four legs");
+      await expect(page.getByRole("alert")).toContainText(MISSING);
+      await page.unroute(file);
+      if (how === "the link") await page.getByRole("link", { name: "Load it again" }).click();
+      else await page.reload();
+      await playground.parts.first().waitFor();
+      await expect(playground.partNames).toHaveText(["a"]);
+      expect(page.url()).toBe(address);
+      await expect(playground.message).toHaveValue("A chair with four legs");
+      await expect(playground.send).toBeEnabled();
+      expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+    });
+  }
+}
+
+for (const second of ["", "The second"]) {
+  test(`a message waits for a page that is awake, ${second ? "and gives way to a newer one" : "through two reloads"}, and comes back once`, async ({ page }) => {
+    let wake = () => {};
+    const awake = new Promise<void>((resolve) => (wake = resolve));
+    await page.route("**/*.js", async (route) => {
+      await awake;
+      await route.continue();
+    });
+    await page.setViewportSize({ width: 900, height: 500 });
+    await page.goto(await BOX, { waitUntil: "commit" });
+    const playground = new Playground(page);
+    const isAwake = () => page.getByRole("button", { name: "Top view" }).waitFor();
+    await playground.message.fill("The first");
+    await page.reload({ waitUntil: "commit" });
+    await playground.message.waitFor();
+    await page.reload({ waitUntil: "commit" });
+    await playground.message.fill(second);
+    wake();
+    await isAwake();
+    await expect(playground.message).toHaveValue(second || "The first");
+    await playground.message.fill("");
+    await page.reload();
+    await isAwake();
+    await expect(playground.message).toHaveValue("");
+  });
+}
+
+test("a message that was sent after a visit to another page does not come back", async ({ playwright }) => {
+  // Playwright turns off the memory of the browser for whole pages.
+  const browser = await playwright.chromium.launch({ channel: "chromium", ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+  const page = await browser.newPage();
+  await page.addInitScript(() => addEventListener("pageshow", ({ persisted }) => Object.assign(window, { isFromMemory: persisted })));
+  const playground = await small(page, await BOX);
+  await playground.message.fill("Sent later");
+  // The browser takes no page that is still loading.
+  await expect(async () => {
+    await page.goto("http://localhost:4174/privacy");
+    await page.goBack({ waitUntil: "commit" });
+    expect(await page.evaluate(() => Reflect.get(window, "isFromMemory"))).toBe(true);
+  }).toPass();
+  await expect(playground.message).toHaveValue("Sent later");
+  await playground.message.fill("");
+  await page.reload();
   await page.getByRole("button", { name: "Top view" }).waitFor();
   await expect(playground.message).toHaveValue("A chair with four legs");
   await expect(playground.send).toBeEnabled();

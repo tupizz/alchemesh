@@ -18,7 +18,7 @@ Written before the code. Each line names the test that covers it.
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
 | The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
 | A bad network loses a file of the page, the engine, the client of the API or the code of the rooms | Each one is asked for again, up to three times, with longer waits. A worker without its code is replaced | `unit/engine`, `e2e/lost-files` |
-| A file of the page never comes, and the page looks ready and does nothing | It says that a part did not arrive, in sight and over no button, with a link to load it again. A message that was not sent is still there after that | `e2e/lost-files` |
+| A file of the page never comes, and the page looks ready and does nothing | It says that a part did not arrive, in sight and over no button, with a link to load it again. A message that was not sent is still there after that, also when the browser loads it again, and comes back once | `e2e/lost-files` |
 | A file gets lost late, or before the styles arrive, when the loader of Next.js or nobody hears it | It is asked for again like any other | `e2e/lost-files` |
 | The page breaks, for example without WebGL | It says so, with a button that loads it again | `e2e/lost-files` |
 | Several files of the worker get lost one after the other | Each has its own tries | `unit/engine` |
