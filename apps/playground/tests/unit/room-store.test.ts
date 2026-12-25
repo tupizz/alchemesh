@@ -6,7 +6,7 @@ import { firstState, scriptOf } from "../../src/room/script.ts";
 import { type RedisOptions, RedisStore } from "../../src/room/server/redis-store.ts";
 import { MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { until } from "../fakes/people.ts";
-import { type LocalRedis, startRedis } from "../fakes/redis.ts";
+import { type LocalRedis, startRedis, startSilentRedis } from "../fakes/redis.ts";
 
 const read = (changes: Uint8Array[] | null) => {
   const doc = new Doc();
@@ -248,6 +248,31 @@ test("Redis keeps a room for 30 days from its last use, or for a day when nobody
   await store.delete(early);
   await store.create(early, start);
   assert.equal((await lives(early)).changes, 30, "with space again");
+});
+
+test("a Redis that takes connections and never answers fails in a few seconds, for everything that a room asks of it", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const silent = await startSilentRedis();
+  const store = new RedisStore(silent.url, "test");
+  t.after(async () => {
+    store.close();
+    await silent.stop();
+  });
+  const id = crypto.randomUUID();
+  const start = performance.now();
+  const asked: Promise<unknown>[] = [
+    store.create(id, firstState("a")),
+    store.load(id),
+    store.append(id, firstState("a")),
+    store.delete(id),
+    store.tell(id, new Uint8Array([1])),
+    store.count(id, 60),
+    store.listen(id, { heard: () => {}, missed: () => {} }),
+  ];
+  const answers = await Promise.race([Promise.allSettled(asked), new Promise<null>((resolve) => setTimeout(resolve, 9_000, null))]);
+  assert.ok(answers, "something still waits after 9 seconds");
+  assert.deepEqual(answers.map(({ status }) => status), asked.map(() => "rejected"));
+  assert.ok(performance.now() - start < 9_000);
 });
 
 test("a room that Redis deleted by itself gives its space back", async (t) => {

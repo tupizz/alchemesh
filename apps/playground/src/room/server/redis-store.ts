@@ -2,6 +2,7 @@ import { Redis } from "ioredis";
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { LIMITS } from "../protocol.ts";
 import { daysOf, type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
+import { within } from "./within.ts";
 
 const DAY_SECONDS = 86_400;
 /** More changes than this become one, so that a room opens fast. */
@@ -10,6 +11,8 @@ const MOST_CHANGES = 100;
 const SLACK = 16_000;
 /** What Redis needs for a room besides its bytes: the names of its keys and its lines in the ledger. */
 const OVERHEAD = 500;
+/** Redis answers in a few milliseconds, or something is wrong. */
+const ANSWER_MS = 4_000;
 
 /**
  * Redis does not say how much the rooms take, so a ledger does: for each room the bytes that it may
@@ -82,7 +85,7 @@ export class RedisStore implements RoomStore {
     this.#space = space;
     this.#ledger = [`${ledger}:until`, `${ledger}:bytes`, `${ledger}:sum`];
     // Without `ready` checks: they are commands too. Without a queue, a store out of reach is an error at once.
-    this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: 1, connectTimeout: 5_000, lazyConnect: true });
+    this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: 1, connectTimeout: ANSWER_MS, commandTimeout: ANSWER_MS, lazyConnect: true });
     this.#redis.on("error", report);
   }
 
@@ -121,12 +124,18 @@ export class RedisStore implements RoomStore {
     const channel = `${this.#prefix}:${room}`;
     this.#listeners.set(channel, listener);
     const ears = (this.#ears ??= this.#listenAll());
-    await ears.subscribe(channel);
-    return async () => {
+    const stop = async () => {
       this.#left.delete(room);
       this.#listeners.delete(channel);
-      await ears.unsubscribe(channel);
+      await within(ears.unsubscribe(channel), ANSWER_MS).catch(report);
     };
+    try {
+      await within(ears.subscribe(channel), ANSWER_MS);
+    } catch (error) {
+      void stop();
+      throw error;
+    }
+    return stop;
   }
 
   tell(room: string, message: Uint8Array): Promise<number> {
@@ -179,7 +188,8 @@ export class RedisStore implements RoomStore {
   }
 
   #listenAll(): Redis {
-    const ears = this.#redis.duplicate({ lazyConnect: false, maxRetriesPerRequest: null });
+    // What it asks for has to survive a connection that comes back, so only whoever asks stops waiting.
+    const ears = this.#redis.duplicate({ lazyConnect: false, maxRetriesPerRequest: null, commandTimeout: undefined });
     ears.on("error", report);
     ears.on("messageBuffer", (channel: Buffer, message: Buffer) => this.#listeners.get(channel.toString())?.heard(message));
     let first = true;

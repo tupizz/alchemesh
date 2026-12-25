@@ -6,6 +6,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates 
 import { Closed, Kind, LIMITS, pack } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
 import type { RoomStore } from "./store.ts";
+import { within } from "./within.ts";
 
 /** Someone in the room who is connected to this server. */
 export interface Member {
@@ -23,6 +24,10 @@ const MEASURE_EVERY = 64_000;
 /** The pages still have what was not saved, and send it again when they come back. */
 const SAVE_MS = 3000;
 const SAVE_AGAIN_MS = 5000;
+/** How long to wait before each new try to save the last words of a room. */
+const LAST_WAITS_MS = [500, 1500];
+/** Whoever comes next waits for that, and their page gives up after 8 seconds. */
+const LAST_MS = 6000;
 /** Other servers hear everything that happened in this time as one message. */
 const TELL_MS = 200;
 /** Each message to the other servers costs. A room may send this many at once, and gets one more every `SLOW_TELL_MS`. */
@@ -202,12 +207,33 @@ export class Room {
   /** Nobody is here any more. */
   async close(): Promise<void> {
     if (this.#borrowed) this.#unsaved.push(encodeStateAsUpdate(this.doc));
-    await this.save();
-    if (this.#others.size) {
-      await this.#tell();
-      await this.#hello(false);
+    await this.#saveLast();
+    try {
+      if (this.#others.size) {
+        await this.#tell();
+        await this.#hello(false);
+      }
+    } finally {
+      await this.#leave();
     }
-    await this.#leave();
+  }
+
+  /** The same change can arrive twice, so a save whose answer got lost is tried again too. */
+  async #saveLast(): Promise<void> {
+    let isSaved = false;
+    let isOver = false;
+    const tries = async () => {
+      for (const wait of [...LAST_WAITS_MS, 0]) {
+        await this.save();
+        isSaved = !this.#unsaved.length;
+        if (isSaved || isOver) return;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    };
+    await within(tries(), LAST_MS).catch(() => {});
+    isOver = true;
+    // The other servers of this room have it too, and save it when they close.
+    if (!isSaved && !this.#others.size) console.error("rooms: the last changes of a room were lost, because the store did not take them");
   }
 
   async #leave(): Promise<void> {

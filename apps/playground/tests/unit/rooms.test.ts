@@ -8,7 +8,7 @@ import { scriptOf } from "../../src/room/script.ts";
 import { Hub } from "../../src/room/server/hub.ts";
 import { RedisStore } from "../../src/room/server/redis-store.ts";
 import { createRoom, storeFor } from "../../src/room/server/rooms.ts";
-import { type Listener, MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
+import { type Kept, type Listener, MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { closeAll, makeRoom, presenceOf, until, Visitor } from "../fakes/people.ts";
 import { type LocalRedis, startRedis } from "../fakes/redis.ts";
 
@@ -250,6 +250,49 @@ describe("on one server", () => {
     await ana.drop();
     await hub.release(open);
     assert.equal((await Visitor.enter(new Hub(store), key)).text, "still a seat\n");
+  });
+
+  /** A store whose next saves fail, and what the log says meanwhile. */
+  async function failing(t: TestContext, save: (n: number) => Promise<Kept> | null) {
+    const { hub, key, store } = await room();
+    const append = store.append.bind(store);
+    let tries = 0;
+    store.append = (name, change) => save(++tries) ?? append(name, change);
+    const logged = t.mock.method(console, "error", () => {});
+    return { hub, key, store, tries: () => tries, log: () => logged.mock.calls.map(({ arguments: words }) => words.join(" ")) };
+  }
+  const outOfReach = () => Promise.reject(new Error("out of reach"));
+
+  test("the last words of a room are tried three times before it closes", async (t) => {
+    const { hub, key, store, tries } = await failing(t, (n) => (n < 3 ? outOfReach() : null));
+    const ana = await Visitor.enter(hub, key);
+    ana.write(0, "last words and a ");
+    await ana.drop(LEFT);
+    assert.equal(tries(), 3);
+    assert.equal((await Visitor.enter(new Hub(store), key)).text, "last words and a seat\n");
+  });
+
+  test("a room that cannot save its last words says so once in the log, and can be opened again", async (t) => {
+    const { hub, key, tries, log } = await failing(t, outOfReach);
+    const ana = await Visitor.enter(hub, key);
+    ana.write(0, "my secret ");
+    await ana.drop(LEFT);
+    assert.equal(tries(), 3);
+    assert.equal(log().filter((line) => line === "rooms: the last changes of a room were lost, because the store did not take them").length, 1);
+    assert.doesNotMatch(log().join(), /secret|seat/);
+    assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
+  });
+
+  test("a store that never answers holds up whoever comes next for less than the page waits", async (t) => {
+    const { hub, key, log } = await failing(t, () => new Promise(() => {}));
+    const ana = await Visitor.enter(hub, key);
+    ana.write(0, "a ");
+    const start = performance.now();
+    void ana.drop(LEFT);
+    assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
+    // `OPEN_MS` in src/room/client/connection.ts.
+    assert.ok(performance.now() - start < 8_000);
+    assert.equal(log().length, 1);
   });
 
   test("a room that cannot be deleted stays, and nobody is told that it went", async () => {

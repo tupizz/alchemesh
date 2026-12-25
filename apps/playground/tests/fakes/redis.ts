@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AddressInfo, createConnection, createServer, type Server } from "node:net";
+import { type AddressInfo, createConnection, createServer, type Server, type Socket } from "node:net";
 
 export interface LocalRedis {
   url: string;
@@ -24,6 +24,20 @@ export async function startRedis(): Promise<LocalRedis | null> {
   if (await Promise.race([failed, answers(port)])) return { url: `redis://127.0.0.1:${port}`, stop };
   await stop();
   return null;
+}
+
+/** A Redis that takes every connection and says nothing. */
+export async function startSilentRedis(): Promise<LocalRedis> {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => sockets.add(socket.on("error", () => {})));
+  const port = await listen(server);
+  return {
+    url: `redis://127.0.0.1:${port}`,
+    stop: async () => {
+      for (const socket of sockets) socket.destroy();
+      server.close();
+    },
+  };
 }
 
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
