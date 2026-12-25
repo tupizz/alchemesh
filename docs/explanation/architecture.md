@@ -67,6 +67,10 @@ flowchart LR
 | `alchemesh-edit` | Moves one node of an existing GLB | `alchemesh-core`, `alchemesh-verify` |
 | `alchemesh-verify` | Checks a saved GLB against the file it came from | nothing here, on purpose |
 
+Each one is a program of its own.
+To build one, name it: `cargo build --release -p alchemesh-print`.
+It goes to `target/release`, and its `--help` lists the commands.
+
 The rules behind these boundaries are in [Engineering principles](engineering-principles.md).
 
 ### Speed where it is spent
