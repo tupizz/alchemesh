@@ -69,7 +69,7 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
 test("nothing in the view lies on something else, however narrow it is", async ({ playground, page }) => {
   await playground.replaceScript("ball = icosphere(1, 5) | subsurf(1)\nfoot = box(4, 4, 1)\n");
   await expect(playground.parts).toHaveCount(2);
-  await playground.parts.getByRole("button", { name: "foot" }).click();
+  await playground.parts.getByRole("button", { name: "foot", exact: true }).click();
   const view = page.getByRole("region", { name: "3D view" });
   const things = [view.getByText(/^2 parts/), view.getByRole("radiogroup", { name: "Shading" }), view.getByRole("radiogroup", { name: "Tool" }), view.locator(".view-side")];
   for (const width of [1440, 1100, 1000, 900, 821, 700, 390]) {
