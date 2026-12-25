@@ -300,6 +300,7 @@ export class AlchemeshSession {
    * The script with one part changed, and every other character as it was. The same gesture again
    * changes the same step. The new script runs first, so an answer is a script that works, and
    * `run` with it costs nothing more. The current scene stays. An error says why it cannot change.
+   * `part` is the name of a part, or the `copy_of` of a copy, and then all its copies change.
    */
   edit(code: string, part: string, change: AlchemeshChange): AlchemeshEdit;
   /** The numbers that shape a part, in the order of the text. */

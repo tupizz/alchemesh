@@ -3,7 +3,7 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
-use crate::arguments::check_allowed_kwargs;
+use crate::arguments::{check_allowed_kwargs, check_step};
 use crate::budget::{mesh_units, WorkBudget, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::operations;
@@ -13,6 +13,7 @@ use crate::pipeline::{
     is_bare_selector_kw, is_builtin_name, is_reserved_constant, merge_of_list, val_is_truthy, ArgNames, CachedChecks,
     NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
 };
+use crate::placement::Placement;
 use crate::syntax::tree::{
     Arithmetic, Call, Clause, Element, ElementKind, Expr, ExprKind, Parameter, Script, Statement, StatementKind, Term,
 };
@@ -53,6 +54,8 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) name_only_mats: HashMap<String, NameOnlyMaterial>,
     /// The names of the sets of copies that this script placed with `inst()`.
     pub(crate) placed_sets: HashSet<String>,
+    /// The sets that the current statement placed, and how many copies each has.
+    pub(crate) new_sets: Vec<(String, usize)>,
 }
 
 /// A `def` of a script.
@@ -149,6 +152,7 @@ impl<'a> Evaluator<'a> {
             invariant_err: None,
             name_only_mats: HashMap::new(),
             placed_sets: HashSet::new(),
+            new_sets: Vec::new(),
             scene,
         }
     }
@@ -184,6 +188,7 @@ impl<'a> Evaluator<'a> {
         self.pending_group = None;
         self.consumed_reads.clear();
         self.refined_reads.clear();
+        self.new_sets.clear();
         let line = statement.line;
         match &statement.kind {
             StatementKind::Assign { name, value } => self.assign(statement, name, value),
@@ -396,7 +401,21 @@ impl<'a> Evaluator<'a> {
             ExprKind::Pipe { input, operations } => (&**input, operations.as_slice()),
             _ => (expr, [].as_slice()),
         };
+        let sets = self.new_sets.len();
         let value = self.sum(input)?;
+        let made = &self.new_sets[sets..];
+        if let (Some((set, count)), Val::Num(number), [step, ..]) = (made.last(), &value, operations) {
+            // The number of copies stands for the set that was made just now.
+            if *number == *count as f64 {
+                if made.len() > 1 {
+                    let (line, name) = (step.line, &step.name);
+                    return Err(format!("line {line}: | {name}(): this makes {} sets of copies. Put the step after each `inst(...)`", made.len()));
+                }
+                let set = set.clone();
+                operations.iter().try_for_each(|step| self.place_copies(&set, step))?;
+                return Ok((value, None, NOTHING_KNOWN));
+            }
+        }
         let head = input.as_name();
         let checks = match (head, &value) {
             (Some(name), Val::Mesh(mesh)) => self.part_checks(name, mesh),
@@ -457,6 +476,21 @@ impl<'a> Evaluator<'a> {
             }
         }
         Ok(values)
+    }
+
+    /// `inst(...) | move(...)`: the step changes the place of every copy of the set.
+    fn place_copies(&mut self, set: &str, step: &Call) -> Result<(), String> {
+        let CallValues { positional, named, .. } = self.call_values(step)?;
+        let (line, name) = (step.line, step.name.as_str());
+        let ctx = format!("line {line}: | {name}()");
+        if !Placement::is_one(name) || self.macros.contains_key(name) {
+            return Err(format!("{ctx}: a set of copies takes only `move`, `rot` and `scale`. Change the part that it copies: inst(part | {name}(...), at=...)"));
+        }
+        check_step(name, &positional, &named, &ctx)?;
+        let placement = Placement::read(name, &positional, &ctx)?;
+        self.scene.place_copies(set, |copy| placement.of_copy(copy)).map_err(|copy| {
+            format!("{ctx}: '{copy}' is turned, and this size would lean it or turn it inside out. Give the same size in every axis, or change the part that it copies: inst(part | scale(...), at=...)")
+        })
     }
 
     /// One `| op(...)`. `head` is the name before the first `|`, when there is only a name there.
