@@ -43,6 +43,17 @@ test("the material and the heights of the examples run as they are written", () 
   run(`leg_h = 400\nframe_h = 40\n${example(/seat_z = leg_h \+ frame_h/)}\nseat = box(300, 300, 20, z0=seat_z)`);
 });
 
+test("a tilted leg, and three of them in a list, stand on the floor when they end as the text says", () => {
+  const end = example(/align_z0\(0\)/);
+  const lowest = (legs: string) => Math.min(...run(`units("mm")\nlegs = ${legs}`).geometries[0].positions.filter((_, i) => i % 3 === 2));
+  const leg = "cyl(15, 430, z0=0) | rot(0, 12, 0) | move(100, 0, 0)";
+  for (const legs of [leg, `[${leg} | rot(0, 0, 120*i) for i in range(3)]`]) {
+    // Half the width of the leg, times the sine of 12 degrees.
+    assert.ok(Math.abs(lowest(`${legs} | move(0, 0, 0)`) + 3.12) < 0.01, legs);
+    assert.ok(Math.abs(lowest(`${legs} | ${end}`)) < 0.001, legs);
+  }
+});
+
 test("the words that stop a plain object from being decorated come before the ones that ask for detail", () => {
   const [guard, detail] = [guide.indexOf("add nothing"), guide.indexOf("toy")];
   assert.ok(guard > 0 && detail > guard, `${guard} ${detail}`);

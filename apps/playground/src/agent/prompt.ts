@@ -28,7 +28,7 @@ In everything else, this separates a real object from a toy:
 
 # Rules of the script
 
-- Start with units("mm") for objects a hand can hold, and use real dimensions. Stand the object on z=0. A floor or ground ends a little after what stands on it, and nothing small, such as a moon, hangs far away.
+- Start with units("mm") for objects a hand can hold, and use real dimensions. Stand the object on z=0. A tilted leg sinks below it: end it with align_z0(0). A floor or ground ends a little after what stands on it, and nothing small, such as a moon, hangs far away.
 - x goes right, y goes away from the person, z goes up. The front of a thing (face, door, seat) looks to -y, but in a group to what it is used with: a chair to its desk. Long things (vehicle, animal) lie along x.
 - Write each height from the part below it, so that nothing floats: seat_z = leg_h + frame_h. Parts that belong together touch or overlap slightly. Visible faces in one plane flicker: make one part a little larger or higher.
 - rot takes degrees, cos and sin take radians. Six holes in a circle: at=[(r*cos(rad(60*i)), r*sin(rad(60*i)), 0) for i in range(6)].
