@@ -116,3 +116,9 @@ inherits = "release"
 lto = true
 codegen-units = 1
 strip = "symbols"
+
+# For the command line alone: a panic ends the program at once instead of unwinding, so the tables
+# that unwinding needs are left out. The MCP and HTTP servers answer after a panic and need them.
+[profile.cli]
+inherits = "release"
+panic = "abort"
