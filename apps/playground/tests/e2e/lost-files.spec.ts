@@ -267,6 +267,12 @@ test("a link to a shared scene says that it opens, and takes no text until then"
   await expect(friend.script).not.toContainText("mine");
   await friend.ask("A lid");
   await expect(friend.message).toHaveValue("A lid");
+  // The search does not send it either, and the link of the room stays in the address.
+  await page.getByRole("button", { name: "Search actions" }).click();
+  await page.keyboard.type("a zebra castle");
+  await expect(page.getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Copy link" })).toHaveAttribute("aria-disabled", "true");
   arrives();
   await friend.parts.first().waitFor();
   await expect(friend.partNames).toHaveText(["a"]);

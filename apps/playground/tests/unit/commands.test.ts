@@ -24,6 +24,14 @@ test("the keys that people bring from Blender still work", () => {
   assert.equal(press("Escape", { code: "Escape" }), "deselect");
 });
 
+test("while a shared scene opens, its link stays in the address", () => {
+  const opening: State = { ...INITIAL, opening: true, room: { canEdit: true } as State["room"] };
+  assert.match(COMMANDS.share.blocked!(opening)!, /opening/i);
+  // Without the script there is nothing to take along.
+  assert.ok(!find("leave", opening).some(({ id, blocked }) => id === "leave" && !blocked));
+  assert.equal(COMMANDS.share.blocked!({ ...opening, opening: false }), null);
+});
+
 test("on a Mac the key is Command, and elsewhere Control", () => {
   assert.equal(press("z", { metaKey: true }), "undo");
   assert.equal(press("Z", { metaKey: true, shiftKey: true }), "redo");

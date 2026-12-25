@@ -119,7 +119,8 @@ const table = {
     name: "Copy link",
     words: "share send url address",
     offered: ({ room }) => !room,
-    blocked: building,
+    // Its address is the link of the shared scene, which has no script here yet.
+    blocked: (state) => (state.opening ? "The shared scene is opening" : building(state)),
     run: (studio) => studio.share(),
   },
   invite: {
@@ -130,7 +131,7 @@ const table = {
     blocked: ({ ready }) => (ready ? null : "The scene is still loading"),
     run: (studio) => studio.showInvitation(true),
   },
-  leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room }) => room !== null, run: (studio) => studio.leaveRoom() },
+  leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room, opening }) => room !== null && !opening, run: (studio) => studio.leaveRoom() },
   "download-glb": download("glb", "games and the web", "gltf blender unity godot three"),
   "download-3mf": download("3mf", "3D printing", "print printer slicer"),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),

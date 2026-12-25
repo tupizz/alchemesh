@@ -23,7 +23,7 @@ import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { toLink } from "./share.ts";
-import { type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
+import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
@@ -401,7 +401,7 @@ export class Studio {
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
   async ask(text: string): Promise<void> {
-    if (this.#state.busy || !this.#canEdit) return;
+    if (!canAsk(this.#state)) return;
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });

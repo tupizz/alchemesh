@@ -118,3 +118,6 @@ export const INITIAL: State = {
   operation: null,
   explained: null,
 };
+
+/** A message can go to the model now. */
+export const canAsk = ({ busy, opening, room }: State): boolean => !busy && !opening && (room?.canEdit ?? true);
