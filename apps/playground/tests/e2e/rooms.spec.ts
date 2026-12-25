@@ -2,7 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { toLink } from "../../src/studio/share.ts";
+import { fromHash, toLink } from "../../src/studio/share.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -204,7 +204,6 @@ test("nobody gets the link before whoever invites is in the scene, so nothing th
   claude.willAnswer();
   const ana = await alone(browser);
   const { page } = ana;
-  const own = page.url();
   ana.loseNext(3000);
   await ana.inviteButton.click();
   await expect.poll(() => ana.connections).toBe(1);
@@ -212,7 +211,7 @@ test("nobody gets the link before whoever invites is in the scene, so nothing th
   await page.keyboard.insertText("b = box(2, 2, 2)\n");
   // The page has the key, and nobody else can.
   while (ana.connections < 2) {
-    expect([page.url(), await ana.invitation.isVisible()]).toEqual([own, false]);
+    expect([new URL(page.url()).hash.slice(0, 3), await ana.invitation.isVisible()]).toEqual(["#s=", false]);
     await page.waitForTimeout(100);
   }
   await ana.invitation.waitFor();
@@ -234,14 +233,13 @@ test("nobody gets the link before whoever invites is in the scene, so nothing th
 test("an invitation that cannot connect says so, leaves the scene as it was, and works the next time", async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await alone(browser);
-  const own = ana.page.url();
   await ana.cut();
   await ana.inviteButton.click();
   await ana.script.press("ControlOrMeta+End");
   await ana.page.keyboard.insertText("b = box(2, 2, 2)\n");
   await expect(ana.invitation.getByRole("alert")).toHaveText("The shared scene could not be reached.");
   await expect(ana.partNames).toHaveText(["a", "b"]);
-  expect(ana.page.url()).toBe(own);
+  expect(new URL(ana.page.url()).hash).toMatch(/^#s=/);
 
   ana.mend();
   const tried = ana.connections;
@@ -251,6 +249,20 @@ test("an invitation that cannot connect says so, leaves the scene as it was, and
   expect(ana.connections).toBe(tried + 1);
   await ana.page.reload();
   await expect(ana.partNames).toHaveText(["a", "b"]);
+  await ana.leave();
+});
+
+test("a reload while the invitation waits keeps what was written before it and since", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  await ana.writeAtEndOf("a = box", "\nb = box(2, 2, 2)");
+  await ana.cut();
+  await ana.inviteButton.click();
+  await expect.poll(() => ana.connections).toBeGreaterThan(0);
+  await ana.writeAtEndOf("b = box", "\nc = box(3, 3, 3)");
+  await expect.poll(() => fromHash(new URL(ana.page.url()).hash)).toContain("c = box");
+  await ana.page.reload();
+  await expect(ana.partNames).toHaveText(["a", "b", "c"]);
   await ana.leave();
 });
 

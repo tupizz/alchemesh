@@ -33,6 +33,8 @@ const ERROR_MS = 450;
 const DELETE_MS = 5000;
 /** How long whoever makes a shared scene waits to be in it, and how long a friend waits before the page offers a way out. */
 const JOIN_MS = 10_000;
+/** Safari takes at most 100 new addresses in half a minute. */
+const SETTLE_MS = 400;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
@@ -66,6 +68,8 @@ export class Studio {
   #together: Together | null = null;
   /** The room to go into before there is anything to show. */
   #invited: Key | null;
+  #isInviting = false;
+  #settling = 0;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
   #typing = 0;
@@ -83,7 +87,12 @@ export class Studio {
       typed: (isAll) => this.#editedByHand(isAll, true),
       restored: (isAll) => this.#editedByHand(isAll, false),
       cursor: (at) => this.#selectAt(at),
-      changed: (changes) => this.#together?.wrote(changes),
+      changed: (changes) => {
+        this.#together?.wrote(changes);
+        if (!this.#isInviting) return;
+        clearTimeout(this.#settling);
+        this.#settling = window.setTimeout(() => void this.#keepInAddress(), SETTLE_MS);
+      },
       focused: (range) => {
         this.#together?.focused(range);
         if (range) this.#noteOperation();
@@ -228,18 +237,32 @@ export class Studio {
 
   /** Makes a room with this scene, goes into it, and resolves with the link to edit it. */
   async invite(): Promise<string> {
-    // It may take long, and the script can change until it is here.
-    const { Together } = await loadRooms();
-    const key = await makeRoom(this.document.settled);
-    await this.#enter(Together, key, true);
-    await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
-    if (!this.#state.room) {
-      this.#together?.leave();
-      this.#together = null;
-      throw new Error("The shared scene could not be reached.");
+    this.#isInviting = true;
+    try {
+      void this.#keepInAddress();
+      // It may take long, and the script can change until it is here.
+      const { Together } = await loadRooms();
+      const key = await makeRoom(this.document.settled);
+      await this.#enter(Together, key, true);
+      await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
+      if (!this.#state.room) {
+        this.#together?.leave();
+        this.#together = null;
+        throw new Error("The shared scene could not be reached.");
+      }
+      history.replaceState(null, "", toHash(key));
+      return this.#state.room.links.edit!;
+    } finally {
+      this.#isInviting = false;
     }
-    history.replaceState(null, "", toHash(key));
-    return this.#state.room.links.edit!;
+  }
+
+  /** Until the shared scene has the script, a reload finds it in the address. */
+  async #keepInAddress(): Promise<void> {
+    const script = this.document.settled;
+    // One that is too long for a link is too long for a room as well, and the server says so.
+    const address = await toLink(script, location.href).catch(() => null);
+    if (address && this.#isInviting && script === this.document.settled) history.replaceState(null, "", address);
   }
 
   rename(name: string): void {

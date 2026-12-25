@@ -26,6 +26,7 @@ Written before the code. Each line names the test that covers it.
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
 | A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
+| Someone reloads while the invitation waits, and what they wrote is gone | The address keeps the script from the click on, and again after each pause | `e2e/rooms` |
 | The connection of a friend never comes, and the page opens the shared scene for ever | After 10 seconds there is a way to leave, and the search has it from the start. The link stays in the address, and what comes late changes nothing | `e2e/rooms`, `e2e/lost-files`, `unit/commands` |
 | A button looks ready and does nothing while a shared scene opens | It is off until the scene is there | `e2e/rooms`, `unit/commands` |
 | Someone sends a message from the search, or copies the link, while a shared scene opens | Neither can be done until the scene is there | `unit/commands`, `e2e/lost-files` |
