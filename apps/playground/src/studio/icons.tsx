@@ -7,6 +7,27 @@ const Icon = ({ children, ...props }: SVGProps<SVGSVGElement>) => (
   </svg>
 );
 
+export const Projects = () => (
+  <Icon>
+    <path d="M1.75 12V4c0-.55.45-1 1-1h3.1l1.6 1.75h5.8c.55 0 1 .45 1 1V12c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1Z" />
+  </Icon>
+);
+export const Plus = () => (
+  <Icon>
+    <path d="M8 3v10M3 8h10" />
+  </Icon>
+);
+export const Duplicate = () => (
+  <Icon>
+    <rect x="5.75" y="5.75" width="7.5" height="7.5" rx="1.25" />
+    <path d="M10.25 3.75v-.5c0-.3-.2-.5-.5-.5h-6.5c-.3 0-.5.2-.5.5v6.5c0 .3.2.5.5.5h.5" />
+  </Icon>
+);
+export const Trash = () => (
+  <Icon>
+    <path d="M2.75 4.25h10.5M6 4V2.75h4V4M4 4.5l.6 8.25h6.8L12 4.5M6.75 7v3.25M9.25 7v3.25" />
+  </Icon>
+);
 export const Eye = () => (
   <Icon>
     <path d="M1.5 8S4 3.75 8 3.75 14.5 8 14.5 8 12 12.25 8 12.25 1.5 8 1.5 8Z" />

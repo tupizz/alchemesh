@@ -3,6 +3,8 @@ const PREFIX = "#s=";
 /** Far more than a script, and far less than a file made to fill the memory. */
 const LONGEST = 400_000;
 
+export const isLink = (hash: string): boolean => hash.startsWith(PREFIX);
+
 export async function toLink(script: string, page: string): Promise<string> {
   const packed = await pipe(new TextEncoder().encode(script), new CompressionStream("deflate-raw"));
   const base64 = btoa(Array.from(packed, (byte) => String.fromCharCode(byte)).join(""));
@@ -11,7 +13,7 @@ export async function toLink(script: string, page: string): Promise<string> {
 
 /** `null` when the address carries no script. Fails when it carries one that cannot be read. */
 export async function fromHash(hash: string): Promise<string | null> {
-  if (!hash.startsWith(PREFIX)) return null;
+  if (!isLink(hash)) return null;
   const base64 = hash.slice(PREFIX.length).replaceAll("-", "+").replaceAll("_", "/");
   const packed = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
   return new TextDecoder("utf-8", { fatal: true }).decode(await pipe(packed, new DecompressionStream("deflate-raw")));

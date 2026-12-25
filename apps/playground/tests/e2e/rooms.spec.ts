@@ -2,7 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { fromHash, toLink } from "../../src/studio/share.ts";
+import { toLink } from "../../src/studio/share.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -213,7 +213,7 @@ test("nobody gets the link before whoever invites is in the scene, so nothing th
   await page.keyboard.insertText("b = box(2, 2, 2)\n");
   // The page has the key, and nobody else can.
   while (ana.connections < 2) {
-    expect([new URL(page.url()).hash.slice(0, 3), await ana.invitation.isVisible()]).toEqual(["#s=", false]);
+    expect([page.url().includes("edit"), await ana.invitation.isVisible()]).toEqual([false, false]);
     await page.waitForTimeout(100);
   }
   await ana.invitation.waitFor();
@@ -241,7 +241,6 @@ test("an invitation that cannot connect says so, and the next one works in the s
   await ana.page.keyboard.insertText("b = box(2, 2, 2)\n");
   await expect(ana.invitation.getByRole("alert")).toHaveText("The shared scene could not be reached.");
   await expect(ana.partNames).toHaveText(["a", "b"]);
-  expect(new URL(ana.page.url()).hash).toMatch(/^#s=/);
 
   ana.mend();
   const tried = ana.connections;
@@ -280,7 +279,6 @@ test("a reload while the invitation waits keeps what was written before it and s
   await ana.inviteButton.click();
   await expect.poll(() => ana.connections).toBeGreaterThan(0);
   await ana.writeAtEndOf("b = box", "\nc = box(3, 3, 3)");
-  await expect.poll(() => fromHash(new URL(ana.page.url()).hash)).toContain("c = box");
   await ana.page.reload();
   await expect(ana.partNames).toHaveText(["a", "b", "c"]);
   await ana.leave();
@@ -307,6 +305,12 @@ for (const access of ["edit", "view"] as const) test(`whoever waits too long for
   await expect(bo.partNames).toHaveText(["leg", "top"]);
   await expect(bo.message).toBeVisible();
   expect([new URL(bo.page.url()).hash, bo.connections]).toEqual([hash, tried]);
+  // A reload tries the link again, and what they made is a project.
+  await bo.page.reload();
+  await expect(bo.waiting).toContainText("Opening the shared scene");
+  await bo.page.goto("about:blank");
+  await bo.page.goto("/");
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
   await bo.leave();
 });
 
@@ -591,6 +595,54 @@ test("a link to a scene that does not exist says so, and the page works", async 
   await guest.replaceScript(TABLE);
   await expect(guest.partNames).toHaveText(["leg", "top"]);
   await guest.leave();
+});
+
+test("whoever made a shared scene finds the way back into it, and to their copy when it is gone", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.page.goto("about:blank");
+  await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  // Without the link in the address.
+  await ana.page.goto("/");
+  await expect(ana.script).toContainText("move(40, 20, 0)");
+  await expect(ana.page).toHaveURL(/#edit=/);
+  await expect(ana.faces).toHaveCount(1);
+
+  await ana.page.goto("about:blank");
+  await bo.inviteButton.click();
+  await bo.invitation.getByRole("button", { name: "Delete" }).click();
+  await bo.invitation.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(bo.inviteButton).toBeEnabled();
+  await ana.page.goto("/");
+  await expect(ana.conversation).toContainText("This shared scene does not exist.");
+  await expect(ana.partNames).toHaveText(["leg", "top"]);
+  await expect(ana.script).toContainText("move(40, 20, 0)");
+  await expect(ana.page).toHaveURL(/\/$/);
+  for (const guest of [ana, bo]) await guest.leave();
+});
+
+test("a friend who only looks keeps nothing, and one who changes something keeps it", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  const projects = (guest: Guest) =>
+    guest.page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const request = indexedDB.open("alchemesh");
+          request.onsuccess = () => {
+            const count = request.result.transaction("projects").objectStore("projects").count();
+            count.onsuccess = () => resolve(count.result);
+          };
+        }),
+    );
+  await ana.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await expect(bo.script).toContainText("move(40, 20, 0)");
+  expect(await projects(ana)).toBe(1);
+  expect(await projects(bo)).toBe(0);
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 5)");
+  await expect(ana.script).toContainText("move(0, 0, 5)");
+  await expect.poll(() => projects(bo)).toBe(1);
+  for (const guest of [ana, bo]) await guest.leave();
 });
 
 test("a person chooses a name, and keeps it", async ({ browser, claude }) => {

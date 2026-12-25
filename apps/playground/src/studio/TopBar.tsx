@@ -1,12 +1,14 @@
 import { FORMATS } from "../engine/types.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
-import { Check, Cross, Download, GitHub, Link, Logo, Redo, Search, Undo } from "./icons.tsx";
+import { Check, Cross, Download, GitHub, Link, Logo, Projects, Redo, Search, Undo } from "./icons.tsx";
 import { People } from "./People.tsx";
+import type { NotKept } from "../projects/shelf.ts";
 import type { Outcome, State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 const SHARE = { waiting: COMMANDS.share.name, done: "Copied", failed: "Not copied" };
+const NOT_KEPT: Record<NotKept, string> = { full: "Not saved: no space left", newer: "Not saved: reload the page", lost: "Not saved" };
 const DOWNLOAD = { waiting: "Download", done: "Saved", failed: "Failed" };
 
 export function TopBar({ studio, state }: { studio: Studio | null; state: State }) {
@@ -19,6 +21,15 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
         <Logo />
         Alchemesh
       </h1>
+      {state.project && (
+        <CommandButton id="projects" studio={studio} state={state} className="project" label={`Projects: ${state.project.name}`}>
+          <Projects />
+          <span>{state.project.name}</span>
+        </CommandButton>
+      )}
+      <p className="not-kept" role="status" aria-label="Project">
+        {state.notKept && NOT_KEPT[state.notKept]}
+      </p>
       <div className="actions">
         <People studio={studio} state={state} />
         <CommandButton id="search" studio={studio} state={state}>

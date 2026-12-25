@@ -61,8 +61,20 @@ const download = (format: Format, purpose: string, words: string): Command => ({
 
 const open = (address: string) => () => void window.open(address, "_blank", "noreferrer");
 
+const switching = (state: State) => (state.opening ? "The shared scene is opening" : building(state));
+
 const table = {
   search: { name: "Search actions", words: "find command", keys: "Mod+K", everywhere: true, offered: () => false, run: (studio) => studio.search(true) },
+  projects: {
+    name: "Projects",
+    words: "open recent saved files scenes list switch rename duplicate delete",
+    keys: "Mod+O",
+    everywhere: true,
+    offered: ({ project }) => project !== null,
+    blocked: switching,
+    run: (studio) => studio.list(true),
+  },
+  "new-project": { name: "New project", words: "empty blank start over clear file scene", offered: ({ project }) => project !== null, blocked: switching, run: (studio) => studio.go("new") },
   undo: {
     name: "Undo",
     words: "go back revert mistake",
@@ -120,7 +132,7 @@ const table = {
     words: "share send url address",
     offered: ({ room }) => !room,
     // Its address is the link of the shared scene, which has no script here yet.
-    blocked: (state) => (state.opening ? "The shared scene is opening" : building(state)),
+    blocked: switching,
     run: (studio) => studio.share(),
   },
   invite: {

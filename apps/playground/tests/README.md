@@ -4,6 +4,14 @@ Written before the code. Each line names the test that covers it.
 
 | Failure | What the person must see | Test |
 | --- | --- | --- |
+| A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
+| Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
+| A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
+| A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
+| Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
+| The disk is full, the browser keeps nothing or never answers, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
+| Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
 | A bracket or a quote sits inside a comment or a string | The statement still ends where it ends | `unit/statements` |
@@ -26,7 +34,7 @@ Written before the code. Each line names the test that covers it.
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
 | A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
-| Someone reloads while the invitation waits, and what they wrote is gone | The address keeps the script from the click on, and again after each pause | `e2e/rooms` |
+| Someone reloads while the invitation waits, and what they wrote is gone | The browser has kept it. When it keeps nothing, the address has the script from the click on, and again after each pause | `e2e/rooms` |
 | Each new try of an invitation makes another room that nobody can delete | The next try goes into the same room. It makes another only when that one is gone | `e2e/rooms` |
 | Whoever invites looks at another tab at once, and the page waits without connecting | An invitation connects in a tab that nobody looks at too | `e2e/rooms` |
 | The connection of a friend never comes, and the page opens the shared scene for ever | After 10 seconds there is a way to leave, and the search has it from the start. The link stays in the address, and what comes late changes nothing | `e2e/rooms`, `e2e/lost-files`, `unit/commands` |
