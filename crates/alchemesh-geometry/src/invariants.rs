@@ -392,7 +392,8 @@ impl MeshInvariants {
                 bucket_start[k + 1] += bucket_start[k];
             }
             let total_he = bucket_start[verts] as usize;
-            let mut grouped: Vec<(u32, u32, i8)> = vec![(0, 0, 0); total_he];
+            // The higher vertex, the face and whether it goes up the edge: 32, 31 and 1 bits.
+            let mut grouped: Vec<u64> = vec![0; total_he];
             let mut corner_count: Vec<u32> = vec![0; verts];
             {
                 let mut fill = bucket_start[..verts].to_vec();
@@ -411,10 +412,10 @@ impl MeshInvariants {
                             continue;
                         }
                         face_edges += 1;
-                        let (lo, hi, dir) = if u < v { (u, v, 1i8) } else { (v, u, -1i8) };
+                        let (lo, hi) = (u.min(v), u.max(v));
                         let slot = fill[lo] as usize;
                         fill[lo] += 1;
-                        grouped[slot] = (hi as u32, fi32, dir);
+                        grouped[slot] = ((hi as u64) << 32) | (fi32 as u64) << 1 | u64::from(u < v);
                     }
                     if n >= 3 && face_edges >= 3 {
                         if face_edges == n {
@@ -450,17 +451,19 @@ impl MeshInvariants {
                 let mut i = 0;
                 let blen = bucket.len();
                 while i < blen {
-                    let v = bucket[i].0;
-                    let f0 = bucket[i].1;
+                    let face = |packed: u64| (packed as u32) >> 1;
+                    let dir = |packed: u64| if packed & 1 == 1 { 1 } else { -1 };
+                    let v = bucket[i] >> 32;
+                    let f0 = face(bucket[i]);
                     let mut j = i + 1;
-                    let mut dir_sum = bucket[i].2 as i32;
+                    let mut dir_sum: i32 = dir(bucket[i]);
                     let mut intra_face_self_pair = false;
-                    while j < blen && bucket[j].0 == v {
-                        dir_sum += bucket[j].2 as i32;
-                        if bucket[j].1 == f0 {
+                    while j < blen && bucket[j] >> 32 == v {
+                        dir_sum += dir(bucket[j]);
+                        if face(bucket[j]) == f0 {
                             intra_face_self_pair = true;
                         }
-                        dsu_union(&mut parent, f0, bucket[j].1);
+                        dsu_union(&mut parent, f0, face(bucket[j]));
                         j += 1;
                     }
                     edges += 1;
