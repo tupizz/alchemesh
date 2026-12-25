@@ -19,6 +19,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
   /** The first click on "Delete" only asks. */
   const [asks, setAsks] = useState(false);
   const { room } = state;
+  const isMaking = waits && !room;
 
   useEffect(() => {
     if (!copied) return;
@@ -26,12 +27,13 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     return () => clearTimeout(timer);
   }, [copied]);
 
-
   const copyLink = async (which: "edit" | "view", link: Promise<string>) => {
     if (await copy(link)) setCopied(which);
   };
   const invite = async () => {
     if (room) return menu.current?.togglePopover();
+    if (waits) return;
+    menu.current?.hidePopover();
     setProblem(null);
     setWaits(true);
     try {
@@ -76,7 +78,12 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
       )}
       {room && <Faces studio={studio} room={room} />}
       <button type="button" className="wide invite" aria-label="Invite" data-tip disabled={waits || !state.ready} onPointerDown={(event) => room && event.preventDefault()} onClick={() => void invite()}>
-        <Invite />
+        <span className="swap" data-icons>
+          <i data-shown={!isMaking}>
+            <Invite />
+          </i>
+          <i data-shown={isMaking} className="spinner" />
+        </span>
         <span>Invite</span>
       </button>
       <div id="invite" ref={menu} popover="auto" role="dialog" aria-label="Invite" onToggle={({ newState }) => newState === "closed" && close()}>
@@ -99,6 +106,11 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
           </>
         )}
         {problem && <p role="alert">{problem}</p>}
+        {problem && !room && (
+          <button type="button" className="way" onClick={() => void invite()}>
+            Try again
+          </button>
+        )}
       </div>
     </>
   );

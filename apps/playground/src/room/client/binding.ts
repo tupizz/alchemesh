@@ -20,8 +20,9 @@ export class Binding {
   readonly #stop: () => void;
 
   /**
-   * `received` gets the place in the text where the last change ended. Whoever made the room may
-   * have written more since then, so their text wins. Everyone else starts with the text of the room.
+   * `received` gets the place in the text where the last change ended. Everyone starts with the text
+   * of the room, but whoever made it. They sent that text, and may have written more since then. Nobody
+   * else has the link yet, so what differs is theirs alone.
    */
   constructor(doc: Doc, editor: SharedEditor, received: (at: number) => void, isMaker = false) {
     this.#doc = doc;

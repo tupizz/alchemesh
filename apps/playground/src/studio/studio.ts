@@ -31,6 +31,8 @@ const TYPING_MS = 90;
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
 const DELETE_MS = 5000;
+/** How long whoever makes a shared scene waits to be in it. */
+const JOIN_MS = 10_000;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
@@ -224,7 +226,7 @@ export class Studio {
     return this.#state.room?.canEdit ?? true;
   }
 
-  /** Makes a room with this scene, and resolves with the link to edit it. */
+  /** Makes a room with this scene, goes into it, and resolves with the link to edit it. */
   async invite(): Promise<string> {
     // It may take long, and the script can change until it is here.
     const { Together } = await loadRooms();
@@ -233,8 +235,14 @@ export class Studio {
     if (!answer.ok) throw new Error(body.message);
     const key = body as Key;
     await this.#enter(Together, key, true);
+    await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
+    if (!this.#state.room) {
+      this.#together?.leave();
+      this.#together = null;
+      throw new Error("The shared scene could not be reached.");
+    }
     history.replaceState(null, "", toHash(key));
-    return this.#state.room!.links.edit!;
+    return this.#state.room.links.edit!;
   }
 
   rename(name: string): void {
@@ -255,14 +263,21 @@ export class Studio {
   /** Deletes the shared scene for everyone. Returns false when the server does not say that it did. */
   deleteRoom(): Promise<boolean> {
     this.#together?.delete();
+    return this.#until(() => this.#state.room === null, DELETE_MS);
+  }
+
+  /** Whether it is so before that time is over. */
+  #until(isSo: () => boolean, ms: number): Promise<boolean> {
     return new Promise((resolve) => {
-      const done = (isDeleted: boolean) => {
+      const look = () => isSo() && done(true);
+      const done = (isDone: boolean) => {
         clearTimeout(timer);
         stop();
-        resolve(isDeleted);
+        resolve(isDone);
       };
-      const timer = setTimeout(() => done(false), DELETE_MS);
-      const stop = this.subscribe(() => this.#state.room || done(true));
+      const timer = setTimeout(() => done(false), ms);
+      const stop = this.subscribe(look);
+      look();
     });
   }
 

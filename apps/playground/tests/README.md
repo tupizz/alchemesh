@@ -25,6 +25,9 @@ Written before the code. Each line names the test that covers it.
 | The engine did not come for the scene, and then comes for a message | The scene is built too | `e2e/lost-files` |
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
+| A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
+| Someone sends a message from the search, or copies the link, while a shared scene opens | Neither can be done until the scene is there | `unit/commands`, `e2e/lost-files` |
+| A shared scene is deleted while a friend has no engine | The friend keeps the copy | `e2e/lost-files` |
 | The code of the rooms does not arrive for a link to a shared scene | The page says from the start that the scene opens, takes no text that would be replaced, and a reload tries again | `e2e/lost-files` |
 | The client of the API takes 25 seconds, or never comes | The message waits and goes out by itself, and the person can stop it | `e2e/lost-files` |
 | The engine does not arrive after all tries | The page says so, and "Try again" gets it | `unit/engine`, `e2e/patience` |

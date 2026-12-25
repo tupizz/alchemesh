@@ -301,6 +301,11 @@ small {
   padding: 4px;
 }
 
+#invite > .way {
+  width: 100%;
+  margin-top: 4px;
+}
+
 #invite > .leave {
   display: flex;
   align-items: center;
@@ -1941,7 +1946,8 @@ kbd {
     height: 48px;
   }
 
-  .link-row .way {
+  .link-row .way,
+  #invite > .way {
     height: 40px;
   }
 

@@ -2,9 +2,12 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
+import { toLink } from "../../src/studio/share.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
+
+const SMALL = { width: 900, height: 500 };
 
 /** Someone in a room, with the wire of their connection in the hands of the test. */
 class Guest extends Playground {
@@ -13,6 +16,7 @@ class Guest extends Playground {
   readonly #context: BrowserContext;
   #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
   #isCut = false;
+  #silentMs = 0;
   connections = 0;
 
   static async arrive(browser: Browser, link: string, size?: { width: number; height: number }): Promise<Guest> {
@@ -38,7 +42,9 @@ class Guest extends Playground {
     await this.page.routeWebSocket(/./, (page) => {
       this.addresses.push(page.url());
       this.connections++;
-      if (this.#isCut) return void page.close({ code: 1001 });
+      const ms = this.#silentMs;
+      this.#silentMs = 0;
+      if (this.#isCut || ms) return void setTimeout(() => page.close({ code: 1001 }), ms);
       const server = page.connectToServer();
       this.#wire = { page, server };
     });
@@ -47,8 +53,13 @@ class Guest extends Playground {
   /** The network goes away. Nobody says goodbye. */
   async cut(): Promise<void> {
     this.#isCut = true;
-    await this.#wire!.server.close({ code: 1001 });
-    await this.#wire!.page.close({ code: 1001 });
+    await this.#wire?.server.close({ code: 1001 });
+    await this.#wire?.page.close({ code: 1001 });
+  }
+
+  /** The next connection says nothing for this long, and then gets lost. */
+  loseNext(ms: number): void {
+    this.#silentMs = ms;
   }
 
   mend(): void {
@@ -167,6 +178,67 @@ test("a friend opens the link, both change the scene, and each sees the other", 
   await bo.leave();
   await expect(ana.faces).toHaveCount(0);
   await expect(ana.arrows).toHaveCount(0);
+  await ana.leave();
+});
+
+/** Someone alone with one box, in a page that is small enough to draw twice on a slow machine. */
+async function alone(browser: Browser): Promise<Guest> {
+  const ana = await Guest.arrive(browser, await toLink("a = box(1, 1, 1)\n", "http://localhost:4174/"), SMALL);
+  await ana.parts.first().waitFor();
+  return ana;
+}
+
+test("nobody gets the link before whoever invites is in the scene, so nothing that both write is lost", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  const { page } = ana;
+  const own = page.url();
+  ana.loseNext(3000);
+  await ana.inviteButton.click();
+  await expect.poll(() => ana.connections).toBe(1);
+  await ana.script.press("ControlOrMeta+End");
+  await page.keyboard.insertText("b = box(2, 2, 2)\n");
+  // The page has the key, and nobody else can.
+  while (ana.connections < 2) {
+    expect([page.url(), await ana.invitation.isVisible()]).toEqual([own, false]);
+    await page.waitForTimeout(100);
+  }
+  await ana.invitation.waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(page.url()).toBe(link);
+  await page.keyboard.press("Escape");
+
+  const bo = await Guest.arrive(browser, link, SMALL);
+  await expect(bo.partNames).toHaveText(["a", "b"]);
+  await bo.script.press("ControlOrMeta+End");
+  await Promise.all([bo.page.keyboard.insertText("c = box(3, 3, 3)\n"), ana.writeAtEndOf("a = box", " | move(4, 4, 4)")]);
+  await same(ana, bo);
+  await expect(ana.partNames).toHaveText(["a", "b", "c"]);
+  await expect(bo.script).toContainText("move(4, 4, 4)");
+  await ana.leave();
+  await bo.leave();
+});
+
+test("an invitation that cannot connect says so, leaves the scene as it was, and works the next time", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  const own = ana.page.url();
+  await ana.cut();
+  await ana.inviteButton.click();
+  await ana.script.press("ControlOrMeta+End");
+  await ana.page.keyboard.insertText("b = box(2, 2, 2)\n");
+  await expect(ana.invitation.getByRole("alert")).toHaveText("The shared scene could not be reached.");
+  await expect(ana.partNames).toHaveText(["a", "b"]);
+  expect(ana.page.url()).toBe(own);
+
+  ana.mend();
+  const tried = ana.connections;
+  await ana.invitation.getByRole("button", { name: "Try again" }).click();
+  await ana.invitation.getByRole("button", { name: "Copy link, can edit" }).waitFor();
+  // The room of the first time is over for this page.
+  expect(ana.connections).toBe(tried + 1);
+  await ana.page.reload();
+  await expect(ana.partNames).toHaveText(["a", "b"]);
   await ana.leave();
 });
 
