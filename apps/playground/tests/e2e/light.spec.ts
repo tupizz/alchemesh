@@ -73,6 +73,23 @@ test("dark green keeps its gray, as in a photo", async ({ playground, page }) =>
   expect(blue / green).toBeGreaterThan(0.36);
 });
 
+test("the light of the room does not reach the inside of a deep hole, and stays on the wall around it", async ({ playground, page }) => {
+  const chalk = 'mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)';
+  // From the right, which the sun does not reach, the back of the hole and the wall look the same way.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | ${chalk}\n`, "wall");
+  await playground.fit("3");
+  const picture = await Picture.take(page);
+  const aside = (0.35 * picture.height) / picture.width;
+  const [hole, wall] = [picture.light(0.5, 0.5), picture.light(0.5 + aside, 0.5)];
+  // How dark is a matter of taste for a drawing this quick. Without the room being hidden, both are the same.
+  expect(hole).toBeLessThan(wall * 0.85);
+  expect(hole).toBeGreaterThan(15);
+  // As bright as a block without a hole.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | ${chalk}\n`, "wall");
+  await playground.fit("3");
+  expect(Math.abs((await Picture.take(page)).light(0.5 + aside, 0.5) - wall)).toBeLessThan(6);
+});
+
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
   await playground.work(FIELD, "block");
   await playground.fit("7");
