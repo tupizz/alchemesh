@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { PROVIDERS } from "../agent/providers.ts";
+import { takeDraft } from "../arrival.ts";
 import { DEMO, DEMO_REQUEST } from "../demo/headphone-stand.ts";
 import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
@@ -15,7 +16,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
   const field = useRef<HTMLTextAreaElement>(null);
 
   // The field is there before the page is awake, and somebody may have written in it.
-  useLayoutEffect(() => setDraft(field.current?.value ?? ""), []);
+  useLayoutEffect(() => setDraft((draft) => field.current?.value || takeDraft() || draft), []);
 
   useLayoutEffect(() => {
     if (!field.current) return;

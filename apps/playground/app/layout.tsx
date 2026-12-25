@@ -19,7 +19,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: FIRST_FILES }} />
+        {/* scripts/lock-scripts.mjs puts it before the files. */}
+        <script id="first-files" dangerouslySetInnerHTML={{ __html: FIRST_FILES }} />
       </head>
       <body>{children}</body>
     </html>

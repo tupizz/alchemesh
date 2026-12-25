@@ -1,5 +1,6 @@
 /** A bad network loses some of the files of the page. The browser of the test cuts them off, so nothing here depends on a real network. */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
+import type { Page } from "@playwright/test";
 import { toLink } from "../../src/studio/share.ts";
 import { expect, Playground, test } from "./playground.ts";
 
@@ -7,13 +8,36 @@ const say = (text: string) => ({ blocks: [{ text }] });
 const isCode = (url: URL) => /\.(js|css|wasm)$/.test(url.pathname);
 const CHUNKS = new URL("../../.next/static/chunks/", import.meta.url);
 
-/** Whether an address is the client of the API, which is the only file with these words. */
-async function isClient(): Promise<(url: URL) => boolean> {
-  for (const name of await readdir(CHUNKS)) {
-    if (name.endsWith(".js") && (await readFile(new URL(name, CHUNKS), "utf8")).includes("Could not resolve authentication method")) return (url) => url.pathname.endsWith(name);
-  }
-  throw new Error("The build has no file with the client of the API.");
+const names = async () => (await readdir(CHUNKS)).filter((name) => name.endsWith(".js"));
+const isAt = (name: string) => (url: URL) => url.pathname.endsWith(name);
+
+/** The only file with these words. */
+async function fileWith(words: string): Promise<(url: URL) => boolean> {
+  for (const name of await names()) if ((await readFile(new URL(name, CHUNKS), "utf8")).includes(words)) return isAt(name);
+  throw new Error(`The build has no file with "${words}".`);
 }
+const isClient = () => fileWith("Could not resolve authentication method");
+const isRooms = () => fileWith("/api/rooms/live");
+
+/** The editor and the 3D view, which most visitors wait for. */
+async function isLargest(): Promise<(url: URL) => boolean> {
+  const sizes = await Promise.all((await names()).map(async (name) => ({ name, size: (await stat(new URL(name, CHUNKS))).size })));
+  return isAt(sizes.sort((a, b) => b.size - a.size)[0].name);
+}
+
+/** Loses a file some times, each time after a while. */
+async function lose(page: Page, file: (url: URL) => boolean, { times = Infinity, after = 0, status = 500 } = {}): Promise<{ asked: number }> {
+  const count = { asked: 0 };
+  await page.route(file, async (route) => {
+    if (++count.asked > times) return route.continue();
+    if (after) await new Promise((resolve) => setTimeout(resolve, after));
+    await route.fulfill({ status, body: "" });
+  });
+  return count;
+}
+
+const MISSING = "Part of this page did not arrive.";
+const invitation = (page: Page) => page.getByRole("dialog", { name: "Invite" });
 
 test("every file that gets lost once is asked for again, and the page works", async ({ page, claude }) => {
   claude.willAnswer(say("Here I am."));
@@ -42,11 +66,77 @@ test("every file that gets lost once is asked for again, and the page works", as
 test("a page whose files never come says so, and can be loaded again", async ({ page }) => {
   await page.route(isCode, (route) => (route.request().url().endsWith(".js") ? route.abort("timedout") : route.continue()));
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("Part of this page did not arrive");
+  const playground = new Playground(page);
+  await playground.message.fill("A chair with four legs");
+  await expect(page.getByRole("alert")).toContainText(MISSING);
   await page.unroute(isCode);
   await page.getByRole("link", { name: "Load it again" }).click();
   // The page draws the axes when it is awake.
   await page.getByRole("button", { name: "Top view" }).waitFor();
+  await expect(playground.message).toHaveValue("A chair with four legs");
+  await expect(playground.send).toBeEnabled();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+});
+
+test("the largest file comes late and gets lost twice, and the page still works", async ({ page }) => {
+  const file = await lose(page, await isLargest(), { times: 2, after: 400 });
+  await page.goto("/", { waitUntil: "commit" });
+  const playground = new Playground(page);
+  await playground.message.fill("A chair");
+  await playground.parts.first().waitFor();
+  await expect(playground.message).toHaveValue("A chair");
+  expect(file.asked).toBe(3);
+});
+
+test("a file that gets lost before the styles arrive is asked for again", async ({ page }) => {
+  let lost = () => {};
+  const loss = new Promise<void>((resolve) => (lost = resolve));
+  await page.route(/\.css$/, async (route) => {
+    await loss;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  const largest = await isLargest();
+  await lose(page, largest, { times: 1 });
+  page.on("requestfinished", (request) => largest(new URL(request.url())) && lost());
+  await page.goto("/", { waitUntil: "commit" });
+  await new Playground(page).parts.first().waitFor();
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [1100, 800],
+  [830, 700],
+  [390, 780],
+]) {
+  test(`the words about a lost file are in sight, over no button, in a window of ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.clock.install();
+    await lose(page, await isLargest());
+    await page.goto("/");
+    const words = page.getByRole("alert");
+    await expect(async () => {
+      await page.clock.runFor(2000);
+      await expect(words).toBeVisible({ timeout: 200 });
+    }).toPass();
+    const covered = await words.evaluate((box) => {
+      const { left, right, top, bottom } = box.getBoundingClientRect();
+      return [...document.querySelectorAll("button, textarea")]
+        .filter((control) => control.checkVisibility({ visibilityProperty: true }) && !box.contains(control))
+        .filter((control) => {
+          const at = control.getBoundingClientRect();
+          return at.left < right && at.right > left && at.top < bottom && at.bottom > top;
+        })
+        .map((control) => control.getAttribute("aria-label") ?? control.textContent);
+    });
+    expect(covered).toEqual([]);
+  });
+}
+
+test("the words about lost styles are in sight without the styles", async ({ page }) => {
+  await page.route(/\.css$/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/");
+  await expect(page.getByRole("alert").filter({ hasText: MISSING })).toBeInViewport({ ratio: 1 });
 });
 
 test("what a person writes before the page is awake stays, and can be sent", async ({ page, claude }) => {

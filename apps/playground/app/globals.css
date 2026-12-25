@@ -497,17 +497,6 @@ h2 {
   inset: -9px -4px;
 }
 
-.unfinished {
-  position: fixed;
-  inset: auto 0 12px;
-  width: max-content;
-  margin: 0 auto;
-  padding: 7px 12px;
-  border-radius: 8px;
-  background: #3a2523;
-  color: #ffc4b8;
-}
-
 .view-tools {
   position: absolute;
   top: 8px;
