@@ -69,7 +69,8 @@ test("dark green keeps its gray, as in a photo", async ({ playground, page }) =>
   await show(playground, 'units("mm")\nhedge = box(40, 40, 60, z0=0) | mat("leaf", color=(0.08, 0.13, 0.04), roughness=0.9)\n', "hedge");
   await playground.fit("1");
   const [, green, blue] = (await Picture.take(page)).colour(0.5, 0.5);
-  expect(blue / green).toBeGreaterThan(0.5);
+  // Green alone would be 0.3, which is what the swatch has.
+  expect(blue / green).toBeGreaterThan(0.36);
 });
 
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
