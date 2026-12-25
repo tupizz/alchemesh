@@ -88,6 +88,24 @@ test("the shadow goes with a thing that someone moves", async ({ playground, pag
   await expect.poll(beside).toBeLessThan(dark * 1.05);
 });
 
+test("the shadow of a thing in the hand is the one that it has after", async ({ playground, page }) => {
+  await playground.work('units("mm")\ncube = box(16, 16, 16, z0=0) | move(20, 0, 0)\npole = box(12, 12, 100, z0=0)\n', "cube");
+  await playground.fit("7");
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 200);
+  const box = (await page.locator("canvas").boundingBox())!;
+  await page.mouse.move(box.x + 30, box.y + box.height - 30);
+  await page.keyboard.type("gx30");
+  await playground.cameraStops();
+  const held = await Picture.take(page);
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("move(50, 0, 0)");
+  await playground.cameraStops();
+  const left = await Picture.take(page);
+  // Where the shadow of the cube starts, up and to the left of it.
+  const places = Array.from({ length: 60 }, (_, i) => [0.8 + (i % 6) * 0.01, 0.36 + Math.floor(i / 6) * 0.006]);
+  expect(Math.max(...places.map(([x, y]) => Math.abs(held.light(x, y, 3) - left.light(x, y, 3))))).toBeLessThan(4);
+});
+
 test("metal shows bright strips and the dark between them", async ({ playground, page }) => {
   await show(playground, 'units("mm")\npole = cyl(20, 100, segs=128) | mat("brass", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.2)\n', "pole");
   await playground.fit("1");
