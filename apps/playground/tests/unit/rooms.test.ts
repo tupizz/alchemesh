@@ -7,6 +7,7 @@ import { Closed, Kind, LEFT, LIMITS } from "../../src/room/protocol.ts";
 import { scriptOf } from "../../src/room/script.ts";
 import { Hub } from "../../src/room/server/hub.ts";
 import { RedisStore } from "../../src/room/server/redis-store.ts";
+import { report } from "../../src/room/server/report.ts";
 import { createRoom, storeFor } from "../../src/room/server/rooms.ts";
 import { type Listener, MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { closeAll, makeRoom, presenceOf, until, Visitor } from "../fakes/people.ts";
@@ -279,7 +280,8 @@ describe("on one server", () => {
     assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
   });
 
-  test("a store that is out of reach says so instead of an empty room", async () => {
+  test("a store that is out of reach says so instead of an empty room, and the log names it", async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
     const { hub, key, store } = await room();
     store.load = async () => {
       throw new Error("out of reach");
@@ -287,6 +289,7 @@ describe("on one server", () => {
     const ana = await Visitor.enter(hub, key);
     assert.equal(ana.closed, Closed.Lost);
     await ana.drop();
+    assert.deepEqual(logged.mock.calls.map(({ arguments: words }) => words.join(" ")), ["rooms: the store failed (Error)"]);
     assert.equal(await store.tell(await roomOf(key), new Uint8Array()), 0, "nothing stays behind that listens");
   });
 });
@@ -518,6 +521,14 @@ describe("making a room", () => {
     for (let i = 0; i < 3; i++) statuses.push(await createRoom(ask({ script }), store));
     assert.deepEqual(statuses.map(({ status }) => status), [200, 200, 507]);
     assert.match(((await statuses[2].json()) as { message: string }).message, /no space.*Copy link/);
+  });
+
+  test("the log says why Redis refused, and not with which words", (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const refused = Object.assign(new Error("OOM command not allowed when used memory > 'maxmemory'. script: a secret seat"), { name: "ReplyError", command: { args: ["a secret seat"] } });
+    report(refused);
+    report(Object.assign(new Error("connect ECONNREFUSED 10.0.0.1"), { code: "ECONNREFUSED" }));
+    assert.deepEqual(logged.mock.calls.map(({ arguments: words }) => words.join(" ")), ["rooms: the store failed (ReplyError OOM)", "rooms: the store failed (Error ECONNREFUSED)"]);
   });
 
   test("a store that is out of reach is an answer, not a crash", async () => {

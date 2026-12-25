@@ -1,5 +1,6 @@
 import { Redis } from "ioredis";
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
+import { report } from "./report.ts";
 import { LIMITS } from "../protocol.ts";
 import { type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
 
@@ -210,5 +211,3 @@ async function all(transaction: ReturnType<Redis["multi"]>): Promise<unknown[]> 
     return value;
   });
 }
-
-const report = (error: Error) => console.error("rooms:", error.name, (error as { code?: string }).code ?? "");
