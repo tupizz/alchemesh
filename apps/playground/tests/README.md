@@ -15,6 +15,11 @@ Written before the code. Each line names the test that covers it.
 | The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
 | The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
+| The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
+| The engine does not arrive | The page says so, and "Try again" gets it | `e2e/patience` |
+| A scene grew for an hour, and its link, a reload, an undo or a friend needs more than 20 seconds to make it again | Only a change has a limit. What somebody already made takes the time it needs, and the person can stop it | `e2e/patience`, `e2e/rooms` |
+| A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
+| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, and the model reads who stopped it | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
 | The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |

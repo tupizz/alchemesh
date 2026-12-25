@@ -496,3 +496,18 @@ test("a site without shared scenes offers no invitation", async ({ browser, clau
   await expect(guest.page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await guest.leave();
 });
+
+test("what a friend makes has no limit of time here, because their computer may be faster", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.page.clock.install();
+  await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n");
+  await expect(bo.script).toContainText("plate =");
+  await bo.page.clock.runFor(1500);
+  await expect(bo.stopCalculating).toBeVisible();
+  await bo.page.clock.fastForward(90_000);
+  await expect(bo.partNames).toHaveText(["plate"]);
+  await expect(bo.waiting).toBeHidden();
+  await ana.leave();
+  await bo.leave();
+});

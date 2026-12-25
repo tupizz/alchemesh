@@ -4,6 +4,10 @@ import { Session } from "./session.ts";
 import type { Replies, Reply, Request } from "./types.ts";
 
 const session = loadAlchemesh().then((engine) => new Session(engine as never));
+session.then(
+  () => self.postMessage({ isLoaded: true } satisfies Reply),
+  () => self.postMessage({ isLoaded: false } satisfies Reply),
+);
 
 async function answer(on: Session, request: Request): Promise<Replies[keyof Replies]> {
   switch (request.kind) {

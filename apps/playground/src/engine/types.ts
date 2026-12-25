@@ -66,10 +66,14 @@ export interface Scene {
   ms: number;
 }
 
+/** Why a script has no answer, when that is not the fault of the script. */
+export type Trouble = "slow" | "stopped" | "missing";
+
 export interface ScriptError {
   ok: false;
   line: number | null;
   message: string;
+  trouble?: Trouble;
 }
 
 export type RunResult = Scene | ScriptError;
@@ -101,4 +105,5 @@ export interface Replies {
   export: Uint8Array<ArrayBuffer>;
 }
 
-export type Reply = { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
+/** The first one says whether the engine is there. */
+export type Reply = { isLoaded: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };

@@ -15,11 +15,11 @@ test("an error marks its line and the last good scene stays", async ({ playgroun
 
 test("a script that never ends is stopped, and the next one runs", async ({ playground, page }) => {
   await page.clock.install();
-  await playground.replaceScript("slow = [sphere(10, segs=256) | cut(sphere(10, segs=256) | move(1 + i*0.1, 2, 3)) for i in range(60)]\n");
+  await playground.replaceScript("slow = [sphere(10, segs=96) | cut(sphere(10, segs=96) | move(1 + i*0.1, 2 + j*0.1, 3)) for i in range(60) for j in range(60)]\n");
   await page.clock.runFor(1000);
   await page.clock.fastForward(20_000);
   await page.clock.runFor(1000);
-  await expect(playground.scriptError).toContainText("more than 20 seconds");
+  await expect(playground.waiting).toContainText("more than 20 seconds");
 
   await playground.replaceScript("a = box(1, 1, 1)\n");
   await page.clock.runFor(1000);

@@ -15,6 +15,12 @@ export class Playground {
     await this.parts.first().waitFor();
   }
 
+  /** Opens an address and waits for the 3D view, but not for a scene. Without a graphics card the first drawing takes seconds. */
+  async appear(address: string): Promise<void> {
+    await this.page.goto(address);
+    await this.page.getByRole("button", { name: "Top view" }).waitFor();
+  }
+
   get parts() {
     return this.page.getByRole("region", { name: "Parts" }).getByRole("listitem");
   }
@@ -28,6 +34,13 @@ export class Playground {
   get scriptError() {
     return this.page.getByRole("region", { name: "Script" }).getByRole("alert");
   }
+  /** What the 3D view says while a scene takes long, or when it has none. */
+  get waiting() {
+    return this.page.getByRole("region", { name: "3D view" }).getByRole("status", { name: "Scene" });
+  }
+  get stopCalculating() {
+    return this.waiting.getByRole("button", { name: "Stop the calculation" });
+  }
   get properties() {
     return this.page.getByRole("region", { name: "Properties" });
   }
@@ -38,7 +51,7 @@ export class Playground {
     return this.page.getByRole("textbox", { name: "Message" });
   }
   get stop() {
-    return this.page.getByRole("button", { name: "Stop" });
+    return this.page.getByRole("button", { name: "Stop", exact: true });
   }
   get send() {
     return this.page.getByRole("button", { name: "Send" });
