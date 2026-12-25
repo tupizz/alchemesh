@@ -459,8 +459,8 @@ export class Studio {
   async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
-    clearTimeout(this.#typing);
     this.cancelChange();
+    if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
     this.#together?.show({ builds: true });
@@ -529,7 +529,7 @@ export class Studio {
     const settle = async (script: string) => {
       this.#arriving = null;
       document().write(script, this.#turn, true);
-      const result = await this.#run(script);
+      const result = await this.#run(document().text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
     };
@@ -564,7 +564,11 @@ export class Studio {
       interrupted: () => {
         if (this.#arriving) void settle(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
       },
-      look: (view, part) => look(this.#viewer, this.#engine, view, part),
+      look: async (view, part) => {
+        // A change by hand may still be on its way.
+        await this.#engine.turn();
+        return look(this.#viewer, this.#engine, view, part);
+      },
       check: (part) => this.#engine.check(part),
     };
   }
@@ -594,6 +598,8 @@ export class Studio {
 
   async #run(script: string): Promise<RunResult | null> {
     this.#lastLive = "";
+    clearTimeout(this.#typing);
+    this.#typing = 0;
     const result = await this.#engine.run(script);
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);

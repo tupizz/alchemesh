@@ -4,7 +4,8 @@ import type { Format, Picture, Replies, Reply, Request, RunResult, View } from "
 const TIME_LIMIT_MS = 20_000;
 
 interface Job {
-  request: Request;
+  /** `null` only waits for its turn. */
+  request: Request | null;
   resolve: (value: never) => void;
   reject: (error: Error) => void;
 }
@@ -23,11 +24,16 @@ export class Engine {
   /** `null` means that a newer run took its place. */
   run(script: string): Promise<RunResult | null> {
     this.#queue = this.#queue.filter((job) => {
-      if (job.request.kind !== "run") return true;
+      if (job.request?.kind !== "run") return true;
       job.resolve(null as never);
       return false;
     });
     return this.#ask({ kind: "run", script });
+  }
+
+  /** Resolves when everything that was asked for until now has its answer. */
+  turn(): Promise<void> {
+    return this.#ask(null);
   }
 
   reference(): Promise<string> {
@@ -54,7 +60,9 @@ export class Engine {
     this.#active = null;
   }
 
-  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>): Promise<Replies[K]> {
+  #ask(request: null): Promise<void>;
+  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>): Promise<Replies[K]>;
+  #ask(request: Request | null): Promise<unknown> {
     return new Promise((resolve, reject) => {
       this.#queue.push({ request, resolve: resolve as Job["resolve"], reject });
       this.#next();
@@ -64,6 +72,10 @@ export class Engine {
   #next(): void {
     if (this.#active || !this.#queue.length) return;
     const job = (this.#active = this.#queue.shift()!);
+    if (!job.request) {
+      this.#finish()!.resolve(undefined as never);
+      return this.#next();
+    }
     this.#worker ??= this.#start();
     this.#worker.postMessage({ id: ++this.#id, request: job.request });
     this.#timer = window.setTimeout(
@@ -100,7 +112,7 @@ export class Engine {
     this.#worker?.terminate();
     this.#worker = null;
     const job = this.#finish();
-    if (job?.request.kind === "run") job.resolve({ ok: false, line: null, message } satisfies RunResult as never);
+    if (job?.request?.kind === "run") job.resolve({ ok: false, line: null, message } satisfies RunResult as never);
     else job?.reject(new Error(message));
     this.#next();
   }
