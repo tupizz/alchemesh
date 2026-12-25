@@ -83,7 +83,8 @@ export class Engine {
       const { script: before } = this.#active.request;
       // It goes on when the new script starts from it: from the last good scene, or, without a limit, from a part of itself.
       const isStart = isNew ? before === this.#good : hasAll(script, before, false);
-      if (!isStart) {
+      if (script === before) this.#keep();
+      else if (!isStart) {
         this.#isReplaced = true;
         this.#startLimit();
       }
@@ -154,7 +155,7 @@ export class Engine {
       if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isPiece: false, resolve: () => {}, reject: () => {} };
       else this.#active = this.#queue.shift()!;
       this.#worker!.postMessage({ id: ++this.#id, request: this.#active.request! });
-      if (this.#active.isLimited && !(isRun(this.#active) && this.#active.request.script === this.#good)) this.#startLimit();
+      if (this.#hasLimit) this.#startLimit();
       this.#wait("calculating");
     }
     if (!this.#active && !this.#readers.length) this.#wait(null);
@@ -165,6 +166,8 @@ export class Engine {
     if (!job.request) return true;
     if (!isRun(job) || !job.isLimited || !this.#refused) return null;
     const { script, isPiece, trouble } = this.#refused;
+    // The whole script is the last one that can be the same answer.
+    if (!job.isPiece) this.#refused.isPiece = false;
     return hasAll(job.request.script, script, isPiece) ? noScene(WHY[trouble], trouble) : null;
   }
 
@@ -172,6 +175,18 @@ export class Engine {
   #needsScene(job: Job): boolean {
     if (this.#hasScene || this.#good === null) return false;
     return isRun(job) ? job.isLimited && !this.#isGoodSkipped && job.request.script !== this.#good : true;
+  }
+
+  get #hasLimit(): boolean {
+    return this.#active !== null && this.#active.isLimited && !(isRun(this.#active) && this.#active.request.script === this.#good);
+  }
+
+  /** The active script is the newest one again. */
+  #keep(): void {
+    this.#isReplaced = false;
+    if (this.#hasLimit) return;
+    clearTimeout(this.#limit);
+    this.#limit = 0;
   }
 
   #startLimit(): void {
@@ -223,6 +238,7 @@ export class Engine {
       if (isGood) {
         this.#good = this.#active.request.script;
         this.#isGoodSkipped = false;
+        if (this.#refused && hasAll(this.#good, this.#refused.script, this.#refused.isPiece)) this.#refused = null;
       } else if (this.#isRestoring) this.#good = null;
     }
     const job = this.#finish();
