@@ -92,6 +92,9 @@ export class Viewer {
   /** The photographer has the scene of now. */
   #isPosed = false;
   #restsUntil = 0;
+  #hasLooked = false;
+  /** The last photo took long, and not because it was the first. */
+  #isSlowAtPhotos = false;
   #outline = new Outline();
   #others: Others;
   #pointing = 0;
@@ -292,19 +295,24 @@ export class Viewer {
   /**
    * A picture of what the script makes, for someone who is not at the screen. It has nothing of the
    * person in it, not even what they hid, and they see nothing of it. No name stands for the whole
-   * scene. `null` when the graphics card does not answer, or is too slow for it.
+   * scene. `null` when the graphics card does not answer, or is too slow for it. One that nobody
+   * asked for waits for no slow card, and takes nothing from the ones that somebody asks for.
    */
-  photograph(view: View, name: string | null): Photo | null {
+  photograph(view: View, name: string | null, isAsked = true): Photo | null {
     if (!this.#shown.size || this.#renderer.getContext().isContextLost()) return null;
     const start = performance.now();
-    if (start < this.#restsUntil) return null;
+    if (start < this.#restsUntil || (this.#isSlowAtPhotos && !isAsked)) return null;
     const isFirst = this.#photographer === null;
     this.#photographer ??= new Photographer(this.#renderer, this.#backdrops);
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
     this.#isPosed = true;
     const photo = this.#photographer.take(view, name);
     const took = performance.now() - start;
-    if (took > SLOW_MS && !isFirst) this.#restsUntil = start + took * REST;
+    this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
+    if (isAsked) {
+      if (took > SLOW_MS && this.#hasLooked) this.#restsUntil = start + took * REST;
+      this.#hasLooked = true;
+    }
     return photo;
   }
 

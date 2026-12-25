@@ -245,7 +245,7 @@ export class Studio {
     clearTimeout(this.#latePicture);
     if (!this.#project?.needsPicture || !this.#isCurrent) return;
     const script = this.document.settled;
-    const photo = this.#viewer?.photograph("iso", null);
+    const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
     const { bytes, type } = await toPicture(photo.canvas);
     await this.#project.paint(new Blob([bytes], { type }), script);
