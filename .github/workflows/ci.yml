@@ -93,6 +93,15 @@ jobs:
         run: |
           npx playwright install --with-deps --no-shell chromium
           npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
+      # The log says which test failed. The trace shows what the page looked like when it did.
+      - name: Keep the traces of the tests that failed
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          # A number, because the name of an artifact cannot have the slash of "page 1/3".
+          name: playground-browser-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
+          path: apps/playground/test-results
+          retention-days: 14
 
   workflow-files:
     name: Workflow files
