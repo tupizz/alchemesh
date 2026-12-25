@@ -33,6 +33,7 @@ import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
+import { Pace } from "./pace.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
 
@@ -60,9 +61,7 @@ const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
 const SLOW_MS = 4000;
 const REST = 20;
-/** A card that is this late for so many frames in a row draws less while things move, and the rest when this time passes without a frame. */
-const LATE_MS = 50;
-const LATE_FRAMES = 3;
+/** Nothing moves any more when this time passes without a frame. */
 const CALM_MS = 150;
 /** No camera draws this layer. */
 const UNSEEN = 2;
@@ -116,9 +115,11 @@ export class Viewer {
   #following: Following = "scene";
   #framed = new Box3();
   #frame = 0;
-  #late = 0;
-  #isSlow = false;
+  #pace = new Pace();
   #calm = 0;
+  /** What the camera saw in the last picture. */
+  #view = new Matrix4();
+  #isPointing = false;
   #shadowIsOld = true;
   #container: HTMLElement;
   #events: ViewerEvents;
@@ -593,7 +594,7 @@ export class Viewer {
     this.#outline.resize(width, height, pixelRatio);
     this.#camera.resize(width / height);
     if (this.#following === "scene") this.#camera.frame(this.#solids, false);
-    this.#render(performance.now());
+    this.#render(performance.now(), this.#isSlow);
   }
 
   /** Draws in the next frame. Nothing is drawn while nothing changes. */
@@ -602,20 +603,35 @@ export class Viewer {
     const asked = performance.now();
     this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0;
-      this.#late = performance.now() - asked > LATE_MS ? this.#late + 1 : 0;
-      this.#isSlow ||= this.#late === LATE_FRAMES;
-      this.#render(now, this.#isSlow && this.#shading === "material");
+      this.#pace.came(performance.now() - asked);
+      this.#render(now, this.#isSlow);
     });
   }
 
-  /** In a hurry it leaves out what takes long, and draws that when nothing moves any more. */
-  #render(now: number, isInHurry = false): void {
-    clearTimeout(this.#calm);
+  get #isSlow(): boolean {
+    return this.#pace.isSlow && this.#shading === "material";
+  }
+
+  /** What takes long, after everything stopped. */
+  #settle(): void {
     // A frame that is still to come draws what moves, and then waits again.
-    if (isInHurry) this.#calm = window.setTimeout(() => this.#frame || this.#render(performance.now()), CALM_MS);
+    if (this.#frame) return;
+    const start = performance.now();
+    this.#render(start);
+    this.#pace.sent(this.#renderer.getContext() as WebGL2RenderingContext, start);
+  }
+
+  /** On a slow card it leaves out what takes long while something moves. */
+  #render(now: number, isSlow = false): void {
+    clearTimeout(this.#calm);
     const moving = this.#camera.update(now);
     const arriving = this.#arrive(now);
     const camera = this.#camera.active;
+    camera.updateMatrixWorld();
+    const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
+    const isInHurry = isSlow && (arriving || this.#isPointing || Boolean(this.#grab?.motion) || !view.equals(this.#view));
+    this.#view = view;
+    if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
       this.#lighting.fit(this.#filled());
@@ -625,8 +641,8 @@ export class Viewer {
     this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
-    const pointing = this.#others.draw(camera, now, this.#moves);
-    if (moving || arriving || pointing) this.#draw();
+    this.#isPointing = this.#others.draw(camera, now, this.#moves);
+    if (moving || arriving || this.#isPointing) this.#draw();
   }
 
   #drawOutline(part: string | null, color: string, camera: TurntableCamera["active"]): void {

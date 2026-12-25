@@ -117,45 +117,89 @@ test("glass hides nothing of the room, also when a part has something solid as w
   expect(Math.abs((await beside(wall + glass)) - alone)).toBeLessThan(6);
 });
 
+/** A card that takes for ever, with frames that come 200 ms after someone asked for them. */
+async function slowDown(page: Page): Promise<{ drawn(): Promise<{ frames: number[]; after: number }>; end(): Promise<void> }> {
+  await page.evaluate(() => {
+    // How many times each frame drew, and how many times the page drew since the last one.
+    const log = { frames: [] as number[], after: 0, isSlow: true };
+    const card = WebGL2RenderingContext.prototype;
+    for (const name of ["drawElements", "drawArrays"] as const) {
+      const draw = card[name] as (...input: unknown[]) => void;
+      Object.assign(card, { [name](this: WebGL2RenderingContext, ...input: unknown[]) {
+        log.after++;
+        draw.apply(this, input);
+      } });
+    }
+    card.getSyncParameter = () => (log.isSlow ? card.UNSIGNALED : card.SIGNALED);
+    window.requestAnimationFrame = (then) => window.setTimeout(() => {
+      const before = log.after;
+      log.after = 0;
+      then(performance.now());
+      // A frame of the test itself draws nothing.
+      if (log.after) log.frames.push(log.after);
+      log.after = log.after ? 0 : before;
+    }, log.isSlow ? 200 : 16);
+    Object.assign(window, { log });
+  });
+  type Log = { log: { frames: number[]; after: number; isSlow: boolean } };
+  return {
+    drawn: () => page.evaluate(() => {
+      const { log } = window as unknown as Log;
+      return { frames: log.frames.splice(0), after: log.after };
+    }),
+    end: () => page.evaluate(() => void ((window as unknown as Log).log.isSlow = false)),
+  };
+}
+
 test("a machine that is late for its frames draws less while the camera moves, and everything after it", async ({ playground, page }) => {
   // Small enough to be quick without a graphics card too.
   await page.setViewportSize({ width: 900, height: 500 });
   await show(playground, BLOCK, "block");
   await playground.fit("1");
   const still = await Picture.take(page);
-  // Each frame comes 200 ms after it was asked for, so a glide to another view takes two. `drawn` has how many times each one drew.
-  await page.evaluate(() => {
-    const drawn: number[] = [];
-    const card = WebGL2RenderingContext.prototype;
-    for (const name of ["drawElements", "drawArrays"] as const) {
-      const draw = card[name] as (...input: unknown[]) => void;
-      Object.assign(card, { [name](this: WebGL2RenderingContext, ...input: unknown[]) {
-        drawn[drawn.length - 1]++;
-        draw.apply(this, input);
-      } });
-    }
-    window.requestAnimationFrame = (then) => window.setTimeout(() => {
-      drawn.push(0);
-      then(performance.now());
-    }, 200);
-    Object.assign(window, { drawn });
-  });
-  // The page finds out that it is late.
+  const card = await slowDown(page);
+  // The page finds out that it is late. A glide to another view takes two frames.
   await playground.fit("7");
   await playground.fit("3");
-  await page.evaluate(() => ((window as unknown as { drawn: number[] }).drawn.length = 0));
-  await page.keyboard.press("1");
-  // The last frame also has what the others left out, which comes without a frame of its own.
-  await expect(async () => {
-    const drawn = await page.evaluate(() => (window as unknown as { drawn: number[] }).drawn);
-    const last = drawn.at(-1)!;
-    const least = Math.min(...drawn);
-    expect(least).toBeGreaterThan(0);
-    expect(drawn.slice(0, -1)).toEqual(drawn.slice(0, -1).map(() => least));
-    expect(last).toBeGreaterThan(least * 2);
-  }).toPass();
+  await playground.cameraStops();
+  await card.drawn();
   await playground.fit("1");
+  await playground.cameraStops();
+  const { frames, after } = await card.drawn();
+  const least = Math.min(...frames);
+  expect(least).toBeGreaterThan(0);
+  // What they left out comes without a frame of its own.
+  expect(frames).toEqual(frames.map(() => least));
+  expect(after).toBeGreaterThan(least);
   expect((await Picture.take(page)).difference(still)).toBeLessThan(8);
+
+  // A click moves nothing, so the light stays as it is.
+  const { x, y } = await playground.middle();
+  await page.mouse.click(x, y);
+  await expect(playground.properties).toBeVisible();
+  await playground.cameraStops();
+  const clicked = await card.drawn();
+  expect(Math.min(...clicked.frames)).toBeGreaterThanOrEqual(after);
+  expect(clicked.after).toBe(0);
+});
+
+test("a machine that was late only for a while draws everything again", async ({ playground, page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  await show(playground, BLOCK, "block");
+  const card = await slowDown(page);
+  await playground.fit("7");
+  await playground.fit("3");
+  await playground.cameraStops();
+  await card.end();
+  // The page sees it when this movement stops.
+  await playground.fit("1");
+  await playground.cameraStops();
+  expect((await card.drawn()).after).toBeGreaterThan(0);
+  await playground.fit("3");
+  await playground.cameraStops();
+  const { frames, after } = await card.drawn();
+  expect(frames.length).toBeGreaterThan(1);
+  expect(after).toBe(0);
 });
 
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
