@@ -580,7 +580,7 @@ fn render_framebuffer(
     // (#788). On default auto-smooth (35 deg), use 25 deg between distinct/planar faces (so 31.4 deg
     // chamfer miters stay crisp across all corners) while keeping 35 deg on faces sharing the same
     // curved analytic surface (so 12-16 seg cylinders/spheres stay smooth).
-    edge_runs.sort_unstable_by_key(|&(k, _)| k);
+    edge_runs.sort_unstable();
     let default_smooth = crate::mesh::DEFAULT_SMOOTH_ANGLE_DEG;
     let has_smooth_spans = !mesh.smooth_spans().is_empty();
     let cos_for = |smooth_opt: Option<f64>, same_curved_surface: bool| -> f64 {
@@ -1896,7 +1896,7 @@ fn blueprint_sheets(
             }
         }
     }
-    edge_runs.sort_unstable_by_key(|&(k, _)| k);
+    edge_runs.sort_unstable();
     let cos_thresh = 22.0f64.to_radians().cos();
     let mut feature_edges: Vec<(Vec3, Vec3)> = Vec::new();
     // Smooth manifold edges with their two face normals: drawn per view where they form the
