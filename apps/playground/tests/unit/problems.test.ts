@@ -46,4 +46,5 @@ test("a visitor who gets no answer can try again, and one who finds it closed ca
   assert.deepEqual(await refused("trial_unavailable"), { text: "Claude cannot answer right now.", fix: "retry" });
   assert.deepEqual(await refused("trial_busy"), { text: "Another message from this network is being answered. Try again in a moment.", fix: "retry" });
   assert.deepEqual(await refused("trial_closed"), { text: "The free trial is closed right now.", fix: "connect" });
+  assert.deepEqual(await refused("trial_refused"), { text: "Claude cannot go on with this conversation.", fix: "connect" });
 });

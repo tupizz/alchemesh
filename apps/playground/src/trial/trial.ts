@@ -120,6 +120,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
       const isLost = !status || status === 504;
       // A wrong one counts, and so does one that its person stopped.
       await settle(isLost ? mostExpensive.dollars : 0, status === 400 || request.signal.aborted);
+      if (status === 400) return "refused";
       return OF_THE_OWNER.includes(status ?? 0) ? "closed" : "unavailable";
     }
   }
@@ -143,11 +144,12 @@ const refuse = (status: number, type: string, message: string, headers: Record<s
 const trialError = (status: number, type: TrialError, headers?: Record<string, string>) => refuse(status, type, SENTENCES[type], headers);
 /** The counters start again at midnight in UTC. */
 const untilTomorrow = () => ({ "retry-after": String(Math.ceil(DAY_SECONDS - ((Date.now() / 1000) % DAY_SECONDS))) });
-const REFUSALS: Record<Refusal | "closed" | "unavailable", () => Response> = {
+const REFUSALS: Record<Refusal | "closed" | "unavailable" | "refused", () => Response> = {
   busy: () => trialError(429, "trial_busy"),
   person: () => trialError(429, "trial_person_used_up", untilTomorrow()),
   day: () => trialError(429, "trial_day_used_up", untilTomorrow()),
   month: () => trialError(429, "trial_month_used_up"),
   closed: () => trialError(503, "trial_closed"),
   unavailable: () => trialError(503, "trial_unavailable"),
+  refused: () => trialError(400, "trial_refused"),
 };

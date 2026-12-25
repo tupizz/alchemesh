@@ -369,7 +369,7 @@ for (const gateway of [504, LOST] as const) {
 
 test("a message that the gateway calls wrong stays counted, so nobody can send wrong ones without end", async () => {
   const { services, counted } = world({ gateway: 400 });
-  assert.deepEqual(await until(20, () => talk(services)), [0, "trial_unavailable"]);
+  assert.deepEqual(await until(20, () => talk(services)), [0, "trial_refused"]);
   assert.deepEqual(counted(), [1, 1]);
 });
 
