@@ -1,5 +1,6 @@
-import { BackSide, Color, Group, Mesh, MeshBasicMaterial, NeutralToneMapping, PlaneGeometry, SphereGeometry } from "three";
+import { BackSide, Color, Group, Mesh, MeshBasicMaterial, PlaneGeometry, SphereGeometry } from "three";
 import type { Environment } from "./environment.ts";
+import { softTones } from "./tones.ts";
 
 /** A bright sheet that stands around the scene: `turn` in degrees from the X axis against the clock, `height` of its middle. */
 function sheet(turn: number, middle: number, width: number, height: number, light: number): Mesh {
@@ -28,7 +29,7 @@ function room(): Mesh {
 /** To look at what was made: a light room for pictures of things, with one sun and long bright strips. */
 export const studio: Environment = {
   background: ["#b4b8bd", "#d9dbdd"],
-  tone: NeutralToneMapping,
+  tone: softTones,
   hasGrid: false,
   contact: 0.4,
   sun: { towards: [-0.5, -0.75, 1.15], strength: 2.8 },
