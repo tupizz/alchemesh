@@ -1240,6 +1240,11 @@ summary.line > svg:last-child {
   width: min(680px, calc(100vw - 32px));
 }
 
+/* What it shows is still being read. */
+.projects:empty {
+  opacity: 0;
+}
+
 .projects .sheet {
   max-height: min(640px, calc(100dvh - 64px));
   grid-template-rows: auto;

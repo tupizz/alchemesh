@@ -22,7 +22,7 @@ class Projects {
   }
   async open(): Promise<void> {
     await this.button.click();
-    await this.list.waitFor();
+    await this.list.getByRole("button", { name: "New project" }).waitFor();
   }
   async expectNames(...names: string[]): Promise<void> {
     await expect(this.names).toHaveCount(names.length);
@@ -74,6 +74,39 @@ test("the last word is kept when the page goes away before the disk has it", asy
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("alchemesh.left")))).toEqual([]);
   await page.reload();
   await expect(playground.partNames).toHaveText(["table"]);
+});
+
+test("Escape right after the list was asked for closes it, however slow the disk is", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  // The list has everything when the test says so.
+  await page.evaluate(() => {
+    const { getAll } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.getAll = function (...input) {
+      const request = getAll.apply(this, input);
+      const { transaction } = this;
+      let told: (() => void) | null = null;
+      Object.defineProperty(transaction, "oncomplete", { set: (then) => (told = then) });
+      request.addEventListener("success", () => Object.assign(window, { answer: () => told!() }));
+      return request;
+    };
+  });
+  const list = page.getByRole("dialog", { name: "Projects" });
+  await page.keyboard.press("ControlOrMeta+O");
+  await page.waitForFunction(() => "answer" in window);
+  await page.keyboard.press("Escape");
+  await expect(list).toBeHidden();
+  const answer = () => page.evaluate(() => {
+    (window as unknown as { answer: () => void }).answer();
+    Reflect.deleteProperty(window, "answer");
+  });
+  await answer();
+  await page.waitForTimeout(300);
+  await expect(list).toBeHidden();
+  // The next time it has everything again.
+  await page.keyboard.press("ControlOrMeta+O");
+  await page.waitForFunction(() => "answer" in window);
+  await answer();
+  await expect(list.getByRole("button", { name: "Open", exact: true })).toHaveCount(1);
 });
 
 test("what does not work yet is kept too", async ({ playground, page }) => {
