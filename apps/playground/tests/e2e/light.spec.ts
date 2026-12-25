@@ -1,0 +1,122 @@
+/** What a person made looks like a thing in a place, and the place is not part of it. */
+import { readFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { Picture } from "./picture.ts";
+import { expect, type Playground, test } from "./playground.ts";
+
+const BLOCK = 'units("mm")\nblock = box(40, 40, 120, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n';
+
+/** Nothing is selected, and the keys are for the camera. */
+async function show(playground: Playground, script: string, part: string): Promise<void> {
+  await playground.work(script, part);
+  await playground.page.keyboard.press("Escape");
+  await expect(playground.properties).toBeHidden();
+}
+const shade = (page: Page, name: "Solid" | "Material") => page.getByRole("radio", { name }).click();
+
+test("one side of a thing is in the light, and the other is not", async ({ playground, page }) => {
+  await show(playground, BLOCK, "block");
+  await playground.fit("1");
+  const front = (await Picture.take(page)).light(0.5, 0.5);
+  await playground.fit("3");
+  const right = (await Picture.take(page)).light(0.5, 0.5);
+  expect(front).toBeGreaterThan(right * 1.5);
+  // The dark side still has a colour.
+  expect(right).toBeGreaterThan(50);
+});
+
+test("a thing stands on a bright floor with its shadow beside it, and the grid is there to model", async ({ playground, page }) => {
+  await show(playground, BLOCK, "block");
+  await playground.fit("7");
+  // From above, with Y up on the screen. The sun is at the lower left. No axis goes through these places.
+  const beside = async () => {
+    const picture = await Picture.take(page);
+    const aside = (0.23 * picture.height) / picture.width;
+    return { shadow: picture.light(0.5 + aside, 0.15), lit: picture.light(0.5 - aside, 0.85), axis: picture.rows(0.1, ([red, green]) => red > green + 20).length };
+  };
+  const seen = await beside();
+  expect(seen.lit).toBeGreaterThan(150);
+  expect(seen.shadow).toBeLessThan(seen.lit * 0.85);
+  expect(seen.axis).toBe(0);
+  await shade(page, "Solid");
+  await playground.cameraStops();
+  const grid = await beside();
+  expect(grid.lit).toBeLessThan(110);
+  expect(grid.axis).toBeGreaterThan(0);
+});
+
+test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
+  await playground.work(BLOCK, "block");
+  await playground.fit("7");
+  const beside = async () => {
+    await playground.cameraStops();
+    const picture = await Picture.take(page);
+    return picture.light(0.5 + (0.23 * picture.height) / picture.width, 0.15);
+  };
+  const dark = await beside();
+  await page.keyboard.type("gx-90");
+  await expect.poll(beside).toBeGreaterThan(dark * 1.15);
+  await page.keyboard.press("Escape");
+  await expect.poll(beside).toBeLessThan(dark * 1.05);
+});
+
+test("metal shows bright strips and the dark between them", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\npole = cyl(20, 100, segs=128) | mat("brass", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.2)\n', "pole");
+  await playground.fit("1");
+  const picture = await Picture.take(page);
+  // The pole is a third of the height wide.
+  const half = (0.14 * picture.height) / picture.width;
+  const across = Array.from({ length: 60 }, (_, i) => picture.light(0.5 + half * (i / 30 - 1), 0.5, 3));
+  expect(Math.max(...across)).toBeGreaterThan(Math.min(...across) * 1.6);
+  expect(across.reduce((sum, light) => sum + light) / across.length).toBeGreaterThan(95);
+});
+
+test("a scene fills the view when it opens", async ({ playground, page }) => {
+  await show(playground, BLOCK, "block");
+  await playground.fit("1");
+  const picture = await Picture.take(page);
+  const own = picture.light(0.5, 0.5);
+  const rows = picture.rows(0.5, ([red, green, blue]) => Math.abs((red + green + blue) / 3 - own) < 12);
+  expect((rows.at(-1)! - rows[0]) / picture.height).toBeGreaterThan(0.8);
+  expect((rows.at(-1)! - rows[0]) / picture.height).toBeLessThan(0.98);
+});
+
+test("a round thing fills the view too, though the corners of its box are empty", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\ndisc = cyl(200, 6, segs=96) | mat("red", color=(0.8, 0.05, 0.05))\n', "disc");
+  await playground.fit();
+  const picture = await Picture.take(page);
+  const columns = Array.from({ length: 200 }, (_, i) => i / 200).filter((x) => picture.rows(x, ([red, green]) => red > green * 2 + 40).length);
+  expect(columns.at(-1)! - columns[0]).toBeGreaterThan(0.86);
+  expect(columns.at(-1)! - columns[0]).toBeLessThan(0.98);
+});
+
+test("the floor cannot be selected or downloaded", async ({ playground, page }) => {
+  await playground.work(BLOCK, "block");
+  await playground.fit("7");
+  const box = (await page.locator("canvas").boundingBox())!;
+  await page.mouse.click(box.x + 40, box.y + box.height - 40);
+  await expect(playground.properties).toBeHidden();
+
+  await page.getByRole("button", { name: "Download" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: ".glb" }).click()]);
+  const glb = await readFile(await download.path());
+  const { nodes, extensionsUsed = [] } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
+  expect(nodes.map(({ name }: { name: string }) => name)).toEqual(["block"]);
+  expect(extensionsUsed).not.toContain("KHR_lights_punctual");
+});
+
+test("the page draws nothing while nothing changes", async ({ playground, page }) => {
+  await playground.cameraStops();
+  const frames = await page.evaluate(async () => {
+    const { requestAnimationFrame } = window;
+    let asked = 0;
+    window.requestAnimationFrame = (draw) => {
+      asked++;
+      return requestAnimationFrame(draw);
+    };
+    await new Promise((later) => setTimeout(later, 1000));
+    window.requestAnimationFrame = requestAnimationFrame;
+    return asked;
+  });
+  expect(frames).toBe(0);
+});

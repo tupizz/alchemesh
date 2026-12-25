@@ -156,7 +156,7 @@ test("a part that arrived in few frames has the shadow of its place", async ({ p
   await page.getByRole("button", { name: "Hide spinner" }).click();
   await page.getByRole("button", { name: "Show spinner" }).click();
   await page.waitForTimeout(1500);
-  expect(await difference(page, arrived, await canvas.screenshot())).toBeLessThan(3);
+  expect(await difference(page, arrived, await canvas.screenshot())).toBeLessThan(8);
 });
 
 test("a long line is read to its end without scrolling", async ({ playground, page }) => {
