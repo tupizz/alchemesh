@@ -67,7 +67,7 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
 });
 
 test("nothing in the view lies on something else, however narrow it is", async ({ playground, page }) => {
-  await playground.replaceScript("balls = sphere(1, segs=96) | array(100, step=(3, 0, 0))\nfoot = box(4, 4, 1)\n");
+  await playground.replaceScript("balls = sphere(1, segs=64) | array(100, step=(3, 0, 0))\nfoot = box(4, 4, 1)\n");
   await expect(playground.parts).toHaveCount(2);
   await playground.parts.getByRole("button", { name: "foot" }).click();
   const view = page.getByRole("region", { name: "3D view" });

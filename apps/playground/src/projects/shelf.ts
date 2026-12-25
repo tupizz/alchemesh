@@ -23,6 +23,8 @@ const PROJECTS = "projects";
 const PICTURES = "pictures";
 /** Opening takes a few milliseconds. Some browsers never answer, and the page has to start. */
 const OPEN_MS = 1500;
+/** What the disk did not have yet when a page went away, by project. */
+const LEFT = "alchemesh.left.";
 
 export class Shelf {
   readonly #data: IDBDatabase;
@@ -65,6 +67,33 @@ export class Shelf {
 
   picture(id: string): Promise<Blob | undefined> {
     return this.#do("readonly", (_, pictures) => pictures.get(id));
+  }
+
+  /** Keeps it at once, for a page that goes away before the disk has it. The next page writes it. */
+  leave(project: Project): void {
+    try {
+      localStorage.setItem(LEFT + project.id, JSON.stringify(project));
+    } catch {}
+  }
+
+  /** The disk has it now, or it was deleted. */
+  forget(id: string): void {
+    try {
+      localStorage.removeItem(LEFT + id);
+    } catch {}
+  }
+
+  /** Writes what earlier pages left. */
+  async takeLeft(): Promise<void> {
+    let left: Project[] = [];
+    try {
+      left = Object.entries({ ...localStorage }).flatMap(([key, text]) => (key.startsWith(LEFT) ? [JSON.parse(text)] : []));
+    } catch {}
+    for (const project of left) {
+      const kept = await this.read(project.id);
+      if (!kept || kept.changed <= project.changed) await this.write(project);
+      this.forget(project.id);
+    }
   }
 
   async write(project: Project): Promise<void> {

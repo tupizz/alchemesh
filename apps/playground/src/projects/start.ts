@@ -31,6 +31,7 @@ export async function start(wanted: Wanted, engine: string): Promise<Start> {
   let notKept: NotKept | null = null;
   try {
     kept = await (shelf ??= Shelf.open());
+    await kept.takeLeft().catch(() => {});
   } catch (error) {
     // Without a place to keep it, the page works as it always did.
     if (whyNotKept(error) === "newer") notKept = "newer";

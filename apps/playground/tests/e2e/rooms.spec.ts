@@ -451,7 +451,7 @@ test("the link to look shows every change and lets nobody write", async ({ brows
 test("every button of the bar is within reach on a phone, with friends in the scene and without a connection", async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await Guest.arrive(browser, await toLink(TABLE, "http://localhost:4174/"), { width: 390, height: 844 });
-  await ana.parts.first().waitFor({ state: "attached" });
+  await expect(ana.page.getByText("2 parts")).toBeVisible();
   const shared = await ana.invite();
   await ana.page.keyboard.press("Escape");
   const friends: Guest[] = [];

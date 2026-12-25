@@ -61,6 +61,21 @@ test("the last word is kept, also when the tab closes right after it", async ({ 
   await expect(next.playground.partNames).toHaveText(["stool"]);
 });
 
+test("the last word is kept when the page goes away before the disk has it", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  // From here on nothing gets to the disk.
+  await page.evaluate(() => {
+    IDBDatabase.prototype.transaction = () => ({ objectStore: () => ({ put: () => ({}) }), commit() {} }) as unknown as IDBTransaction;
+  });
+  await playground.replaceScript("table = box(900, 600, 30)\n");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["table"]);
+  // The disk has it now, and nothing is left beside it.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("alchemesh.left")))).toEqual([]);
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["table"]);
+});
+
 test("what does not work yet is kept too", async ({ playground, page }) => {
   await playground.replaceScript(`${STOOL}leg = cyl(`);
   await expect(playground.scriptError).toBeVisible();
