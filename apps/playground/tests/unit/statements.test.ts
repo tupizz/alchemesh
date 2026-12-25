@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runnablePrefix, statements } from "../../src/language/statements.ts";
+import { codeOf, runnablePrefix, statements } from "../../src/language/statements.ts";
 
 const names = (script: string) => statements(script).map((statement) => statement.name);
 
@@ -18,6 +18,11 @@ test("operations on the following lines belong to the statement above", () => {
 test("brackets and quotes inside comments and strings do not count", () => {
   assert.deepEqual(names('a = text3d(")(", height=1) # (\nb = box(1, 1, 1)'), ["a", "b"]);
   assert.deepEqual(names("# it's here\na = box(1, 1, 1)"), ["a"]);
+});
+
+test("the code of a line has no comment, and a colour is not one", () => {
+  assert.equal(codeOf('  a = box(1, 1, 1) | color("#f00")  # red'), 'a = box(1, 1, 1) | color("#f00")');
+  assert.equal(codeOf("# only words"), "");
 });
 
 test("a semicolon ends a statement, and a comparison is not an assignment", () => {

@@ -5,7 +5,7 @@ import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/
 import { type Answer, replay } from "../agent/replay.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, RunResult } from "../engine/types.ts";
+import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -18,7 +18,7 @@ import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { look } from "./look.ts";
+import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain } from "./problems.ts";
 import { toLink } from "./share.ts";
@@ -40,7 +40,7 @@ export class Studio {
   materials = new Map<string, Material[]>();
   #state: State = INITIAL;
   #listeners = new Set<() => void>();
-  #engine = new Engine();
+  #engine = new Engine((work) => this.#set({ work }));
   #viewer: Viewer | null = null;
   #agent: Agent;
   #abort: AbortController | null = null;
@@ -63,6 +63,8 @@ export class Studio {
   #isAnother = false;
   #typing = 0;
   #lateError = 0;
+  /** The page knows what the operations do. */
+  #isTaught = false;
   #entry = 0;
   #disposed = false;
 
@@ -71,8 +73,8 @@ export class Studio {
     this.#rows = rows;
     this.#operations = describe(rows, "");
     this.document = new ScriptDocument(script, {
-      typed: (isAll) => this.#editedByHand(isAll),
-      restored: (isAll) => this.#editedByHand(isAll),
+      typed: (isAll) => this.#editedByHand(isAll, true),
+      restored: (isAll) => this.#editedByHand(isAll, false),
       cursor: (at) => this.#selectAt(at),
       changed: (changes) => this.#together?.wrote(changes),
       focused: (range) => {
@@ -122,11 +124,7 @@ export class Studio {
       },
     });
     if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
-    else void this.#run(this.document.text);
-    void this.#engine.reference().then((reference) => {
-      this.#operations = describe(this.#rows, reference);
-      this.select(this.#state.selected, false);
-    });
+    else void this.#run(this.document.text, false);
   }
 
   dispose(): void {
@@ -269,7 +267,7 @@ export class Studio {
       isBusy: () => this.#state.busy,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
-        if (!this.#state.ready) void this.#run(this.document.text);
+        if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
       received: (at) => this.#received(at),
@@ -289,10 +287,12 @@ export class Studio {
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
-    if (!this.#together?.someoneBuilds) return void this.#run(text);
+    // It is not new, but it can have a slow line in it that the model just wrote.
+    if (!this.#together?.someoneBuilds) return void this.#run(text, this.#engine.isOnTrial(text));
     if (this.#together.following === null) this.#viewer?.follow("changes");
     const end = text.indexOf("\n", at);
-    this.#runLive(runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1)));
+    const script = runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1));
+    this.#runLive(script, this.#engine.isOnTrial(script));
   }
 
   #ended(why: Closed): void {
@@ -304,7 +304,7 @@ export class Studio {
   #cannotEnter(text: string): void {
     this.#alone();
     this.document.write(FIRST_SCRIPT, 0);
-    void this.#run(this.document.text);
+    void this.#run(this.document.text, false);
     this.#log({ kind: "problem", text, fix: null });
   }
 
@@ -336,6 +336,16 @@ export class Studio {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     return true;
+  }
+
+  /** Gives up a scene that takes too long. The script stays, and so does the last scene. */
+  halt(): void {
+    this.#engine.stop();
+  }
+
+  /** Runs the script again, for as long as it takes. */
+  calculate(): void {
+    void this.#run(this.document.text, false);
   }
 
   toggleHidden(part: string): void {
@@ -567,77 +577,95 @@ export class Studio {
       look: async (view, part) => {
         // A change by hand may still be on its way.
         await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#drawn === this.document.text };
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent };
         return look(stage, view, part);
       },
-      check: (part) => this.#engine.check(part),
+      check: async (part) => {
+        const findings = await this.#engine.check(part);
+        return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
+      },
     };
   }
 
   // The script
 
-  #editedByHand(isAll: boolean): void {
+  #editedByHand(isAll: boolean, isNew: boolean): void {
     this.#isAnother ||= isAll;
     this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
-    this.#typing = window.setTimeout(() => void this.#run(this.document.text), TYPING_MS);
+    this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);
   }
 
   /** Runs text that is still arriving. It may not make sense yet, so its errors are not shown. */
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
-  #runLive(script: string): void {
+  get #isCurrent(): boolean {
+    return this.#drawn === this.document.text;
+  }
+  #runLive(script: string, isNew = true): void {
     if (script === this.#lastLive) return;
     this.#lastLive = script;
     const start = performance.now();
-    void this.#engine.run(script).then((result) => {
-      if (!result?.ok || this.#disposed) return;
+    void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
+      if (!result || this.#disposed) return;
+      if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
       this.#show(result, script);
       performance.measure("alchemesh:line-to-scene", { start });
     });
   }
 
-  async #run(script: string): Promise<RunResult | null> {
+  async #run(script: string, isNew = true): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
-    const result = await this.#engine.run(script);
+    this.#set({ trouble: null });
+    const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;
-      this.document.markError(null);
-      this.#set({ error: null, warnings: result.warnings });
-      return result;
+      this.#set({ warnings: result.warnings });
     }
-    this.#lateError = window.setTimeout(
-      () => {
-        this.document.markError(result.line);
-        this.#set({ error: result });
-      },
-      this.#state.busy ? 0 : ERROR_MS,
-    );
-    if (!this.#state.ready) this.#set({ ready: true });
+    const trouble = result.ok ? null : (result.trouble ?? null);
+    const error = result.ok || trouble ? null : result;
+    if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
+    else this.#blame(null);
+    this.#set({ trouble });
+    if (trouble !== "missing") this.#begin();
     return result;
   }
 
+  #blame(error: ScriptError | null): void {
+    this.document.markError(error?.line ?? null);
+    this.#set({ error });
+  }
+
+  /** The first script had its turn. The page gets what it needs next. */
+  #begin(): void {
+    if (this.#isTaught) return;
+    this.#isTaught = true;
+    this.#set({ ready: true });
+    void this.#engine.reference().then((reference) => {
+      this.#operations = describe(this.#rows, reference);
+      this.select(this.#state.selected, false);
+    });
+    // Without the network it loads with the first message, which says what is wrong.
+    whenIdle(() => void loadClient().catch(() => {}));
+    whenIdle(() => void this.#askForRooms().catch(() => {}));
+  }
+
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
+    if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
-    if (!this.#state.ready) {
-      performance.mark("alchemesh:first-scene");
-      // Without the network it loads with the first message, which says what is wrong.
-      whenIdle(() => void loadClient().catch(() => {}));
-      whenIdle(() => void this.#askForRooms().catch(() => {}));
-    }
     const { selected } = this.#state;
-    this.#set({ ready: true, parts: scene.parts, unit: scene.unit });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
   }
 

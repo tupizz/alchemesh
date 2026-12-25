@@ -78,7 +78,7 @@ test("without words it offers what can be done now, and with words it says why s
 test("every name is different, and every action can be found by its own name", () => {
   const all = Object.entries(COMMANDS);
   assert.equal(new Set(all.map(([, { name }]) => name)).size, all.length);
-  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, room: { canEdit: true } as State["room"] }];
+  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, room: { canEdit: true } as State["room"] }];
   for (const [id, { name }] of all) {
     // The search is where the person already is.
     if (id === "search") continue;

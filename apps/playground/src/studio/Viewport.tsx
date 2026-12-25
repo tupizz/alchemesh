@@ -41,6 +41,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
           <span>{triangles.toLocaleString("en")} triangles</span>
         </p>
       )}
+      <Waiting studio={studio} state={state} />
       {state.fields && !state.busy && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
@@ -55,6 +56,35 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </CommandButton>
       </div>
     </section>
+  );
+}
+
+const TROUBLES = {
+  slow: { words: "This takes more than 20 seconds", fix: "Calculate anyway" },
+  stopped: { words: "Stopped", fix: "Calculate again" },
+  missing: { words: "The engine could not be downloaded", fix: "Try again" },
+};
+
+/** Says why the scene is not there yet, or not the one of the script, and what the person can do. */
+function Waiting({ studio, state }: { studio: Studio | null; state: State }) {
+  const { work, busy } = state;
+  const trouble = work || busy || !state.trouble ? null : TROUBLES[state.trouble];
+  if (!work && !trouble) return null;
+  return (
+    <div className="waits" role="status" aria-label="Scene">
+      {work && <i className="spinner" />}
+      {trouble?.words ?? (work === "loading" ? "Loading the engine" : "Calculating")}
+      {work === "calculating" && (
+        <CommandButton id="halt" studio={studio} state={state}>
+          Stop
+        </CommandButton>
+      )}
+      {trouble && (
+        <CommandButton id="calculate" studio={studio} state={state} label={trouble.fix}>
+          {trouble.fix}
+        </CommandButton>
+      )}
+    </div>
   );
 }
 

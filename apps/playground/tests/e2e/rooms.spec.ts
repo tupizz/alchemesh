@@ -2,7 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { expect, Playground, test } from "./playground.ts";
+import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
 
@@ -495,4 +495,68 @@ test("a site without shared scenes offers no invitation", async ({ browser, clau
   await expect(guest.inviteButton).toHaveCount(0);
   await expect(guest.page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await guest.leave();
+});
+
+test("what a friend makes has no limit of time here, because their computer may be faster", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.page.clock.install();
+  await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n");
+  await expect(bo.script).toContainText("plate =");
+  await bo.page.clock.runFor(1500);
+  await expect(bo.stopCalculating).toBeVisible();
+  await bo.page.clock.fastForward(90_000);
+  await expect(bo.partNames).toHaveText(["plate"]);
+  await expect(bo.waiting).toBeHidden();
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a slow line that a friend corrects does not keep the old scene here", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("a = box(1, 1, 1)\n");
+  await expect(bo.partNames).toHaveText(["a"]);
+  await bo.page.clock.install();
+  await ana.replaceScript(`a = box(1, 1, 1)\n${ENDLESS}`);
+  await expect(bo.script).toContainText("slow =");
+  await bo.page.clock.runFor(1500);
+  await expect(bo.stopCalculating).toBeVisible();
+
+  await ana.replaceScript("a = box(1, 1, 1)\nb = box(2, 2, 2, at=(3, 0, 0))\n");
+  await expect(bo.script).not.toContainText("slow =");
+  await bo.page.clock.runFor(1000);
+  await bo.page.clock.fastForward(20_000);
+  await expect(bo.partNames).toHaveText(["a", "b"]);
+  await expect(bo.waiting).toBeHidden();
+  await ana.leave();
+  await bo.leave();
+});
+
+for (const [where, keys, comment] of [
+  ["above it", ["ControlOrMeta+Home"], "# nice\n"],
+  ["at the end of it", ["ControlOrMeta+End", "ArrowLeft"], "  # nice"],
+] as const) test(`a comment of a friend does not keep the model waiting for its slow line, ${where}`, async ({ browser, claude }) => {
+  claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: ENDLESS } }] }, { blocks: [{ tool: "check", input: { part: "" } }] }, { blocks: [{ text: "Checked." }] });
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("a = box(1, 1, 1)\n");
+  await expect(bo.partNames).toHaveText(["a"]);
+  await ana.page.clock.install();
+  await ana.ask("Many spheres");
+  await ana.giveKey();
+  // Her clock stays behind while the model writes, or the server ends a connection that sends too fast.
+  await expect(bo.script).toContainText("for k in range(100)]");
+  await expect(ana.stopCalculating).toBeVisible();
+
+  await bo.script.click();
+  for (const key of keys) await bo.page.keyboard.press(key);
+  await bo.page.keyboard.insertText(comment);
+  await expect(ana.script).toContainText("# nice");
+  // Once for the script and once for the one with the comment, which starts when its new engine is there.
+  await expect(async () => {
+    await ana.page.clock.fastForward(20_000);
+    await expect(ana.conversation).toContainText("Checked.", { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+  await ana.leave();
+  await bo.leave();
 });
