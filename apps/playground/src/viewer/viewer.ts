@@ -40,6 +40,7 @@ import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
+import type { Solid } from "./reach.ts";
 
 export type { Motion, Other, Pose, Shading, Tool, ViewName };
 
@@ -272,7 +273,7 @@ export class Viewer {
   look(view: ViewName): void {
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
-    if (this.#following === "scene") this.#camera.frame(this.#bounds(), this.#moves);
+    if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
     this.#draw();
     this.#events.steered();
   }
@@ -293,7 +294,7 @@ export class Viewer {
     const only = selection && this.#selected ? this.#shown.get(this.#selected) : null;
     if (only) this.#following = "nothing";
     this.#framed.copy(only ? only.box : this.#bounds());
-    this.#camera.frame(this.#framed, this.#moves);
+    this.#camera.frame(only ? [this.#solid(only)] : this.#solids, this.#moves);
     this.#draw();
   }
 
@@ -485,10 +486,17 @@ export class Viewer {
     this.#draw();
   }
 
+  /** The parts in the view. */
+  get #solids(): Solid[] {
+    return [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+  }
+
+  #solid({ part, box }: Shown): Solid {
+    return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box };
+  }
+
   #bounds(): Box3 {
-    const box = new Box3();
-    for (const { box: part, group } of this.#shown.values()) if (group.visible) box.union(part);
-    return box;
+    return this.#solids.reduce((all, { box }) => all.union(box), new Box3());
   }
 
   /** Whether the whole part is in the view. */
@@ -508,7 +516,7 @@ export class Viewer {
     if (box.isEmpty() || box.equals(this.#framed)) return;
     const first = this.#framed.isEmpty();
     this.#framed.copy(box);
-    this.#camera.frame(box, this.#moves && !first);
+    this.#camera.frame(this.#solids, this.#moves && !first);
     this.#draw();
   }
 
@@ -557,7 +565,7 @@ export class Viewer {
     this.#renderer.setSize(width, height, false);
     this.#outline.resize(width, height, pixelRatio);
     this.#camera.resize(width / height);
-    if (this.#following === "scene") this.#camera.frame(this.#bounds(), false);
+    if (this.#following === "scene") this.#camera.frame(this.#solids, false);
     this.#render(performance.now());
   }
 
