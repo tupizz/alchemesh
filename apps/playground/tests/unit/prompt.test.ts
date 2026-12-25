@@ -49,9 +49,10 @@ test("the words that stop a plain object from being decorated come before the on
 });
 
 test("nothing is said about files and programs that the page does not have", () => {
-  assert.doesNotMatch(prompt, /\bMCP\b|`load|include\(|alchemesh-server|scene: true/);
-  const refused = session.run('a = load("chair.glb")');
-  assert.ok(!refused.ok);
+  assert.doesNotMatch(prompt, /\bMCP\b|`load|include\(|"file\.|alchemesh-server|scene: true|--scene/);
+  for (const script of ['a = load("chair.glb")', 'a = heightfield("land.asc")']) assert.ok(!session.run(script).ok, script);
+  // Another program needs an option to show more than the last part. This page shows all of them.
+  assert.deepEqual(run("a = box(1, 1, 1)\nb = box(1, 1, 1, at=(3, 0, 0))").parts.map(({ name }) => name), ["a", "b"]);
 });
 
 test("every other operation of the reference stays, with the help for parts that people print", () => {

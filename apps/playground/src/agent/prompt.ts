@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
 /** What the reference says about files and about other programs. A script of this page can use none of it. */
-const ELSEWHERE = /^(?:Topics:|- (?:.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval)).*\n|, `(?:load_\w+|include)\([^)]*\)`/gm;
+const ELSEWHERE = /^(?:Topics:|- (?:.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
 export const systemPrompt = (reference: string): string => `You build 3D models in the Alchemesh playground, a small 3D editor in the browser. You write a script in the Alchemesh-Pipe language, and the engine turns it into parts.
