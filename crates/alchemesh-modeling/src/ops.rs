@@ -21,7 +21,7 @@ use alchemesh_geometry::boolean::{
 use crate::curves::make_extrude_2d_with_holes;
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
-use alchemesh_geometry::mesh::{edge_key, Face, PolyMesh};
+use alchemesh_geometry::mesh::{edge_key, EdgeAdjacency, Face, PolyMesh};
 use crate::primitives::make_extrude_2d;
 use alchemesh_geometry::polygon2d::{
     poly_area_2d, segs_properly_intersect, triangulate_polygon_with_holes_2d,
@@ -503,48 +503,20 @@ fn loops_cross_2d(a: &[(f64, f64)], b: &[(f64, f64)]) -> bool {
     false
 }
 
-/// Inset a connected coplanar region of selected faces as one merged surface (outer loop + holes).
-fn inset_coplanar_region(
-    mesh: &PolyMesh,
-    out: &mut PolyMesh,
-    region: &[usize],
-    amount: f64,
-    depth: f64,
-    op_id: u32,
-) -> Result<(), String> {
-    let rep_fi = region[0];
-    let rep = &mesh.faces[rep_fi];
-    let mat_id = rep.mat_id;
-    let lineage = rep.lineage;
-
-    // Area-weighted region normal.
-    let mut nrm_sum = Vec3::ZERO;
-    for &fi in region {
-        let fv = &mesh.faces[fi].verts;
-        if fv.len() >= 3 {
-            let p0 = mesh.verts[fv[0]];
-            for i in 1..fv.len() - 1 {
-                nrm_sum += (mesh.verts[fv[i]] - p0).cross(mesh.verts[fv[i + 1]] - p0);
-            }
-        }
-    }
-    let nrm = nrm_sum.normalized();
-    if nrm.len_sq() < 0.5 {
-        return Err(format!(
-            "inset: region starting at face {rep_fi} is degenerate"
-        ));
-    }
-
-    // Orthonormal 2D basis (bu, bv) on the region plane with bu x bv = +nrm.
+/// Two axes on the plane with normal `nrm`, with `bu` x `bv` = `nrm`.
+fn plane_axes(nrm: Vec3) -> (Vec3, Vec3) {
     let up = if nrm.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
     let bu = up.cross(nrm).normalized();
-    let bv = nrm.cross(bu).normalized();
-    let origin = mesh.face_centroid(rep_fi);
-    let proj2d = |p: Vec3| -> (f64, f64) {
-        let d = p - origin;
-        (d.dot(bu), d.dot(bv))
-    };
+    (bu, nrm.cross(bu).normalized())
+}
 
+/// The closed loops of vertices around a flat region of faces: outer loops turn left, holes right.
+fn region_boundary(
+    mesh: &PolyMesh,
+    region: &[usize],
+    proj2d: &dyn Fn(Vec3) -> (f64, f64),
+) -> Result<Vec<Vec<usize>>, String> {
+    let rep_fi = region[0];
     // Cancel shared interior half-edges to obtain surviving boundary loops.
     let mut directed: std::collections::BTreeMap<(usize, usize), usize> =
         std::collections::BTreeMap::new();
@@ -584,12 +556,12 @@ fn inset_coplanar_region(
             loop_v.push(cur);
             let Some(cands) = next_map.get_mut(&cur) else {
                 return Err(format!(
-                    "inset: open boundary in coplanar region at face {rep_fi}"
+                    "open boundary in coplanar region at face {rep_fi}"
                 ));
             };
             if cands.is_empty() {
                 return Err(format!(
-                    "inset: open boundary in coplanar region at face {rep_fi}"
+                    "open boundary in coplanar region at face {rep_fi}"
                 ));
             }
             let pick = if cands.len() == 1 {
@@ -620,11 +592,53 @@ fn inset_coplanar_region(
         }
         if cur != start || loop_v.len() < 3 {
             return Err(format!(
-                "inset: failed to extract closed boundary loop for region at face {rep_fi}"
+                "failed to extract closed boundary loop for region at face {rep_fi}"
             ));
         }
         raw_loops.push(loop_v);
     }
+    Ok(raw_loops)
+}
+
+/// Inset a connected coplanar region of selected faces as one merged surface (outer loop + holes).
+fn inset_coplanar_region(
+    mesh: &PolyMesh,
+    out: &mut PolyMesh,
+    region: &[usize],
+    amount: f64,
+    depth: f64,
+    op_id: u32,
+) -> Result<(), String> {
+    let rep_fi = region[0];
+    let rep = &mesh.faces[rep_fi];
+    let mat_id = rep.mat_id;
+    let lineage = rep.lineage;
+
+    // Area-weighted region normal.
+    let mut nrm_sum = Vec3::ZERO;
+    for &fi in region {
+        let fv = &mesh.faces[fi].verts;
+        if fv.len() >= 3 {
+            let p0 = mesh.verts[fv[0]];
+            for i in 1..fv.len() - 1 {
+                nrm_sum += (mesh.verts[fv[i]] - p0).cross(mesh.verts[fv[i + 1]] - p0);
+            }
+        }
+    }
+    let nrm = nrm_sum.normalized();
+    if nrm.len_sq() < 0.5 {
+        return Err(format!(
+            "inset: region starting at face {rep_fi} is degenerate"
+        ));
+    }
+
+    let (bu, bv) = plane_axes(nrm);
+    let origin = mesh.face_centroid(rep_fi);
+    let proj2d = |p: Vec3| -> (f64, f64) {
+        let d = p - origin;
+        (d.dot(bu), d.dot(bv))
+    };
+    let raw_loops = region_boundary(mesh, region, &proj2d).map_err(|e| format!("inset: {e}"))?;
 
     // Simplify straight collinear runs into true-corner chains so boolean-split straight edges
     // don't artificially clamp `max_amount`, while retaining every outer vertex on the rim faces
@@ -2564,9 +2578,10 @@ fn try_bevel_z_rims_footprint(
 /// partitioned into contiguous sectors separated by selected edges. Faces sharing an *unselected*
 /// Compute rational quadratic Bézier control point `P_1` and conic weight `w = cos(theta/2)`
 /// for a G1-tangent circular/elliptical fillet arc between `(p0, n0)` and `(p1, n1)`.
-fn conic_rail_control(p0: Vec3, n0: Vec3, p1: Vec3, n1: Vec3, linear: bool) -> (Vec3, f64) {
+/// A corner without a normal gives a straight rail.
+fn conic_rail_control(p0: Vec3, n0: Vec3, p1: Vec3, n1: Vec3) -> (Vec3, f64) {
     let mid = (p0 + p1) * 0.5;
-    if linear || n0.len_sq() < 0.5 || n1.len_sq() < 0.5 {
+    if n0.len_sq() < 0.5 || n1.len_sq() < 0.5 {
         return (mid, 1.0);
     }
     let c = n0.dot(n1).clamp(-1.0, 1.0);
@@ -2599,9 +2614,132 @@ fn eval_conic_arc(p0: Vec3, p1: Vec3, ctrl: Vec3, weight: f64, t: f64) -> Vec3 {
     (p0 * b0 + ctrl * b1 + p1 * b2) * (1.0 / denom)
 }
 
+/// The cosine of the angle between two normals of the same flat side.
+const FLAT: f64 = 1.0 - 1e-9;
+
+/// The new vertices of each corner `(face, vertex)`: one, or both ends of the rail of a bevel that
+/// ends on the face.
+type CornerMap = FastMap<(usize, usize), SmallVec<[usize; 2]>>;
+
+/// Flat faces that a bevel builds again together, because the lines between them cross the new corners.
+struct FlatRegion {
+    first_face: usize,
+    /// Each loop as the corners to go through.
+    loops: Vec<Vec<(usize, usize)>>,
+}
+
+impl FlatRegion {
+    /// The flat region of `start`, when its outline with the new corners still is one side with
+    /// holes that do not touch. Also gives the faces in it. It ends at the beveled edges.
+    fn find(
+        mesh: &PolyMesh,
+        adj: &EdgeAdjacency,
+        beveled: &FastSet<(usize, usize)>,
+        normals: &[Vec3],
+        start: usize,
+        corners: &CornerMap,
+        verts: &[Vec3],
+    ) -> Option<(Self, FastSet<usize>)> {
+        let first = &mesh.faces[start];
+        let mut region = vec![start];
+        let mut seen: FastSet<usize> = FastSet::default();
+        seen.insert(start);
+        let mut next = 0;
+        while let Some(&fi) = region.get(next) {
+            next += 1;
+            let fv = &mesh.faces[fi].verts;
+            for i in 0..fv.len() {
+                let key = edge_key(fv[i], fv[(i + 1) % fv.len()]);
+                if beveled.contains(&key) {
+                    continue;
+                }
+                for &other in adj.edge_faces.get(&key).into_iter().flatten() {
+                    let face = &mesh.faces[other];
+                    let same_side = normals[other].dot(normals[start]) > FLAT
+                        && face.mat_id == first.mat_id
+                        && face.surface == first.surface
+                        && face.tags == first.tags;
+                    if same_side && seen.insert(other) {
+                        region.push(other);
+                    }
+                }
+            }
+        }
+        if region.len() < 2 {
+            return None;
+        }
+        let (bu, bv) = plane_axes(normals[start]);
+        let proj2d = |p: Vec3| (p.dot(bu), p.dot(bv));
+        let mut loops = Vec::new();
+        let mut outer = None;
+        let mut holes = Vec::new();
+        for line in region_boundary(mesh, &region, &proj2d).ok()? {
+            let mut through = Vec::with_capacity(line.len() * 2);
+            let mut outline = Vec::new();
+            for (i, &from) in line.iter().enumerate() {
+                let to = line[(i + 1) % line.len()];
+                let goes_along = |fi: &&usize| {
+                    let fv = &mesh.faces[**fi].verts;
+                    seen.contains(*fi) && (0..fv.len()).any(|k| fv[k] == from && fv[(k + 1) % fv.len()] == to)
+                };
+                let &face = adj.edge_faces.get(&edge_key(from, to))?.iter().find(goes_along)?;
+                for at in [(face, from), (face, to)] {
+                    outline.extend(corners.get(&at)?.iter().map(|&v| proj2d(verts[v])));
+                    through.push(at);
+                }
+            }
+            loops.push(through);
+            let outline = simplify_collinear_2d(&outline, 1e-12);
+            if poly_has_self_intersection_2d(&outline) {
+                return None;
+            }
+            if poly_area_2d(&outline) < 0.0 {
+                holes.push(outline);
+            } else if outer.replace(outline).is_some() {
+                return None;
+            }
+        }
+        let outer = outer?;
+        for (i, hole) in holes.iter().enumerate() {
+            if !loops_disjoint_and_contained(&outer, hole) || holes[..i].iter().any(|other| loops_cross_2d(hole, other)) {
+                return None;
+            }
+        }
+        Some((Self { first_face: start, loops }, seen))
+    }
+
+    fn emit(&self, mesh: &PolyMesh, corners: &CornerMap, rails: &mut FilletRails, out: &mut PolyMesh, sec_nrms: &mut Vec<Vec3>) {
+        let face = &mesh.faces[self.first_face];
+        let (bu, bv) = plane_axes(mesh.face_normal(self.first_face));
+        let mut outer = None;
+        let mut holes = Vec::new();
+        for line in &self.loops {
+            let mut verts: SmallVec<[usize; 4]> = SmallVec::new();
+            for &at in line {
+                rails.push_corner(corners, at, &mut verts, &mut out.verts, sec_nrms);
+            }
+            if verts.len() > 1 && verts.first() == verts.last() {
+                verts.pop();
+            }
+            let points: Vec<(f64, f64)> = verts.iter().map(|&v| (out.verts[v].dot(bu), out.verts[v].dot(bv))).collect();
+            let line = (points, verts.to_vec());
+            if poly_area_2d(&line.0) > 0.0 { outer = Some(line) } else { holes.push(line) }
+        }
+        let Some((points, verts)) = outer else {
+            return;
+        };
+        for tri in triangulate_polygon_with_holes_2d(&points, &verts, &holes) {
+            let fi = out.add_face_with_tags(SmallVec::from_slice(&tri), face.op_id, Some(face.lineage), &face.tags);
+            out.faces[fi].mat_id = face.mat_id;
+            out.faces[fi].surface = face.surface;
+        }
+    }
+}
+
 struct FilletRails {
+    /// The vertices of each rail, and the control point and the weight of its arc. A rail without
+    /// vertices is an arc that is known before its ends have their place.
     cache: FastMap<(usize, usize), (Vec<usize>, Vec3, f64)>,
-    linear_rails: FastSet<(usize, usize)>,
     segments: usize,
     op_id: u32,
 }
@@ -2624,14 +2762,18 @@ impl FilletRails {
         }
         let key = edge_key(u0, u1);
         let (lo, hi) = key;
-        let is_linear = self.linear_rails.contains(&key);
         let segments = self.segments;
-        let entry = self.cache.entry(key).or_insert_with(|| {
+        let entry = self.cache.entry(key).or_insert((Vec::new(), Vec3::ZERO, 0.0));
+        if entry.0.is_empty() {
             let p_lo = verts[lo];
             let p_hi = verts[hi];
             let n_lo = sec_nrms[lo];
             let n_hi = sec_nrms[hi];
-            let (ctrl, w) = conic_rail_control(p_lo, n_lo, p_hi, n_hi, is_linear);
+            let (ctrl, w) = if entry.2 > 0.0 {
+                (entry.1, entry.2)
+            } else {
+                conic_rail_control(p_lo, n_lo, p_hi, n_hi)
+            };
             let mut chain = Vec::with_capacity(segments + 1);
             chain.push(lo);
             let n_sum = n_lo + n_hi;
@@ -2642,24 +2784,43 @@ impl FilletRails {
             };
             for s in 1..segments {
                 let t = (s as f64) / (segments as f64);
-                let pt = if is_linear {
-                    p_lo.lerp(p_hi, t)
-                } else {
-                    eval_conic_arc(p_lo, p_hi, ctrl, w, t)
-                };
                 let idx = verts.len();
-                verts.push(pt);
+                verts.push(eval_conic_arc(p_lo, p_hi, ctrl, w, t));
                 sec_nrms.push(n_mid);
                 chain.push(idx);
             }
             chain.push(hi);
-            (chain, ctrl, w)
-        });
+            *entry = (chain, ctrl, w);
+        }
         let (mut chain, ctrl, w) = entry.clone();
         if u0 != lo {
             chain.reverse();
         }
         (chain, ctrl, w)
+    }
+
+    /// Add to `line` the vertices that stand for the corner `(face, vertex)`, with its whole rail
+    /// when the face ends a bevel.
+    fn push_corner(
+        &mut self,
+        corners: &CornerMap,
+        at: (usize, usize),
+        line: &mut SmallVec<[usize; 4]>,
+        verts: &mut Vec<Vec3>,
+        sec_nrms: &mut Vec<Vec3>,
+    ) {
+        let Some(corner) = corners.get(&at) else {
+            return;
+        };
+        let chain = match corner.as_slice() {
+            &[a, b] => self.rail(a, b, verts, sec_nrms).0,
+            other => other.to_vec(),
+        };
+        for v in chain {
+            if line.last() != Some(&v) {
+                line.push(v);
+            }
+        }
     }
 
     fn emit_tri_patch(
@@ -2824,11 +2985,11 @@ fn bevel_general_polyhedron(
     // Track output vertex list for every (fi, orig_v) (1 vertex normally; 2 vertices on cap faces
     // meeting an isolated beveled edge endpoint), plus tentative displacement from orig_v
     // so we can perform a global triangle-flip safety clamp before finalizing coordinates.
-    let mut face_corner_map: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
+    let mut face_corner_map = CornerMap::default();
     let mut out_orig_pos: Vec<Vec3> = Vec::new();
     let mut out_disp: Vec<Vec3> = Vec::new();
     let mut out_sec_nrm: Vec<Vec3> = Vec::new();
-    let mut linear_rails: FastSet<(usize, usize)> = FastSet::default();
+    let mut rail_arcs: FastMap<(usize, usize), (Vec<usize>, Vec3, f64)> = FastMap::default();
     let mut corner_polys: Vec<(SmallVec<[usize; 4]>, u16)> = Vec::new();
     let mut min_clamped_w: Option<f64> = None;
 
@@ -2915,8 +3076,23 @@ fn bevel_general_polyhedron(
             let rec_left = fan[s];
             let rec_right = fan[(s + 1) % d];
             let w_sel = rec_left.2;
-            let w_left = rec_left.1;
-            let w_right = rec_right.2;
+            // A flat side can be several triangles, for example after a boolean. The bevel slides
+            // along the crease at the end of all of them, not along a line inside the side.
+            let flat_run = |first: usize, step: usize| {
+                let n = face_normals[fan[first].0];
+                (1..d - 1)
+                    .take_while(|i| face_normals[fan[(first + i * step) % d].0].dot(n) > FLAT)
+                    .count()
+            };
+            let left_run = flat_run(s, d - 1);
+            let right_run = flat_run((s + 1) % d, 1);
+            // The faces where the edge ends, from the right side to the left one.
+            let caps = d.saturating_sub(left_run + right_run + 2);
+            let (left_run, right_run, caps) = if caps == 0 { (0, 0, d - 2) } else { (left_run, right_run, caps) };
+            let start_cap = (s + 2 + right_run) % d;
+            let cap_face = |i: usize| fan[(start_cap + i) % d].0;
+            let w_left = fan[(s + d - left_run) % d].1;
+            let w_right = fan[(s + 1 + right_run) % d].2;
             let v_sel = mesh.verts[w_sel] - p;
             let v_left = mesh.verts[w_left] - p;
             let v_right = mesh.verts[w_right] - p;
@@ -2976,24 +3152,30 @@ fn bevel_general_polyhedron(
             }
             let vl = add_out_vert(p, u_left * t_left, face_normals[rec_left.0]);
             let vr = add_out_vert(p, u_right * t_right, face_normals[rec_right.0]);
-            face_corner_map.insert((rec_left.0, vi), smallvec![vl]);
-            face_corner_map.insert((rec_right.0, vi), smallvec![vr]);
-            if d == 3 {
-                let f_cap = fan[(s + 2) % 3].0;
-                linear_rails.insert(edge_key(vr, vl));
-                face_corner_map.insert((f_cap, vi), smallvec![vr, vl]);
+            for i in 0..=left_run {
+                face_corner_map.insert((fan[(s + d - i) % d].0, vi), smallvec![vl]);
+            }
+            for i in 0..=right_run {
+                face_corner_map.insert((fan[(s + 1 + i) % d].0, vi), smallvec![vr]);
+            }
+            let cap_normal = face_normals[cap_face(0)];
+            if (1..caps).all(|i| face_normals[cap_face(i)].dot(cap_normal) > FLAT) {
+                // One flat end: its first face takes the whole arc, and the others meet it at `vl`.
+                // A plane cuts a cylinder as it projects it, so the arc leaves both sides towards
+                // their corner with the weight of the fillet itself.
+                let c = face_normals[rec_left.0].dot(face_normals[rec_right.0]).clamp(-1.0, 1.0);
+                let weight = (0.5 * (1.0 + c)).clamp(0.04, 1.0).sqrt();
+                rail_arcs.insert(edge_key(vr, vl), (Vec::new(), p, weight));
+                face_corner_map.insert((cap_face(0), vi), smallvec![vr, vl]);
+                for i in 1..caps {
+                    face_corner_map.insert((cap_face(i), vi), smallvec![vl]);
+                }
             } else {
                 let vm = add_out_vert(p, Vec3::ZERO, Vec3::ZERO);
-                let start_cap = (s + 2) % d;
-                let end_cap = (s + d - 1) % d;
-                linear_rails.insert(edge_key(vr, vm));
-                linear_rails.insert(edge_key(vm, vl));
-                face_corner_map.insert((fan[start_cap].0, vi), smallvec![vr, vm]);
-                face_corner_map.insert((fan[end_cap].0, vi), smallvec![vm, vl]);
-                let mut k = (start_cap + 1) % d;
-                while k != end_cap {
-                    face_corner_map.insert((fan[k].0, vi), smallvec![vm]);
-                    k = (k + 1) % d;
+                face_corner_map.insert((cap_face(0), vi), smallvec![vr, vm]);
+                face_corner_map.insert((cap_face(caps - 1), vi), smallvec![vm, vl]);
+                for i in 1..caps - 1 {
+                    face_corner_map.insert((cap_face(i), vi), smallvec![vm]);
                 }
                 corner_polys.push((smallvec![vl, vm, vr], mesh.faces[rec_left.0].mat_id));
             }
@@ -3028,9 +3210,15 @@ fn bevel_general_polyhedron(
 
             let n_first = face_normals[first_rec.0];
             let n_last = face_normals[last_rec.0];
+            // Each flat side counts once, however many triangles it has.
             let mut n_sec_sum = Vec3::ZERO;
+            let mut n_last_side = Vec3::ZERO;
             for &idx in &sec_indices {
-                n_sec_sum += face_normals[fan[idx].0];
+                let n = face_normals[fan[idx].0];
+                if n.dot(n_last_side) <= FLAT {
+                    n_sec_sum += n;
+                    n_last_side = n;
+                }
             }
             let sec_nrm = if n_sec_sum.len_sq() > 1e-12 {
                 n_sec_sum.normalized()
@@ -3134,13 +3322,18 @@ fn bevel_general_polyhedron(
 
     // Global face-orientation safety guard: ensure no original mesh triangle flips or collapses
     // (e.g. a narrow boolean triangulation sliver on a flat cap next to a hole).
+    let adj = mesh.build_adjacency();
+    let mut regions: Vec<FlatRegion> = Vec::new();
+    // Faces that a flat region builds again, and faces of regions where that is not possible.
+    let mut rebuilt: FastSet<usize> = FastSet::default();
+    let mut rigid: FastSet<usize> = FastSet::default();
     let mut global_scale = 1.0f64;
     for (fi, &n_orig) in face_normals.iter().enumerate() {
-        if n_orig.len_sq() < 1e-12 {
+        if n_orig.len_sq() < 1e-12 || rebuilt.contains(&fi) {
             continue;
         }
         // Check each triangulated sub-triangle of the face using every mapped corner variant.
-        for [ia, ib, ic] in mesh.triangulate_face(fi) {
+        'triangles: for [ia, ib, ic] in mesh.triangulate_face(fi) {
             let Some(mas) = face_corner_map.get(&(fi, ia)) else {
                 continue;
             };
@@ -3173,6 +3366,16 @@ fn bevel_general_polyhedron(
                             (pb - pa).cross(pc - pa).dot(n_orig)
                         };
                         if eval_2a(global_scale) < min_2a {
+                            if !rigid.contains(&fi) {
+                                match FlatRegion::find(mesh, &adj, &sel_set, &face_normals, fi, &face_corner_map, &out.verts) {
+                                    Some((region, faces)) => {
+                                        regions.push(region);
+                                        rebuilt.extend(faces);
+                                        break 'triangles;
+                                    }
+                                    None => rigid.insert(fi),
+                                };
+                            }
                             let mut lo = 0.0f64;
                             let mut hi = global_scale;
                             for _ in 0..16 {
@@ -3203,34 +3406,23 @@ fn bevel_general_polyhedron(
     // from `lo` to `hi` along the G1 rational conic fillet arc (or straight line on flat-cap terminations),
     // guaranteeing watertight vertex sharing across adjacent bevel strips, flat caps, and corner patches.
     let mut rails = FilletRails {
-        cache: FastMap::default(),
-        linear_rails,
+        cache: rail_arcs,
         segments,
         op_id,
     };
 
     // 1. Emit original faces with their sector-mapped vertices (expanding 2-vert isolated cap pairs
     // along `rails.rail` when `segments > 1` so flat caps stay T-junction-free).
+    for region in &regions {
+        region.emit(mesh, &face_corner_map, &mut rails, &mut out, &mut out_sec_nrm);
+    }
     for (fi, f) in mesh.faces.iter().enumerate() {
+        if rebuilt.contains(&fi) {
+            continue;
+        }
         let mut new_fv: SmallVec<[usize; 4]> = SmallVec::with_capacity(f.verts.len() + segments);
         for &v in &f.verts {
-            if let Some(nvs) = face_corner_map.get(&(fi, v)) {
-                if segments > 1 && nvs.len() == 2 && nvs[0] != nvs[1] {
-                    let (chain, _, _) =
-                        rails.rail(nvs[0], nvs[1], &mut out.verts, &mut out_sec_nrm);
-                    for nvi in chain {
-                        if new_fv.last().copied() != Some(nvi) {
-                            new_fv.push(nvi);
-                        }
-                    }
-                } else {
-                    for &nvi in nvs {
-                        if new_fv.last().copied() != Some(nvi) {
-                            new_fv.push(nvi);
-                        }
-                    }
-                }
-            }
+            rails.push_corner(&face_corner_map, (fi, v), &mut new_fv, &mut out.verts, &mut out_sec_nrm);
         }
         if new_fv.len() > 1 && new_fv.first() == new_fv.last() {
             new_fv.pop();
@@ -3243,7 +3435,6 @@ fn bevel_general_polyhedron(
     }
 
     // 2. Emit bevel/fillet strips ONLY across selected edges (deterministic sorted order)
-    let adj = mesh.build_adjacency();
     let mut sorted_sel: Vec<(usize, usize)> = sel_set.iter().copied().collect();
     sorted_sel.sort_shared();
     let mut strips_emitted = 0usize;
