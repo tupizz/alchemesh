@@ -336,14 +336,17 @@ export class Viewer {
     try {
       this.#place(performance.now());
       const { active: camera, distance } = this.#camera;
-      const take = (behind: string | null) => {
-        this.#renderer.setRenderTarget(film.target);
-        if (behind) this.#lighting.drawAlone(camera, distance, new Color(behind));
-        else this.#lighting.draw(camera, distance);
-        return film.develop();
-      };
-      const image = take(hasBackground ? null : "black");
-      if (!hasBackground) cutOut(image.data, take("white").data);
+      const images: ImageData[] = [];
+      this.#renderer.setRenderTarget(film.target);
+      if (hasBackground) this.#lighting.draw(camera, distance);
+      else {
+        this.#lighting.drawAlone(camera, distance, [new Color("black"), new Color("white")], () => {
+          images.push(film.develop());
+          this.#renderer.setRenderTarget(film.target);
+        });
+      }
+      const [image, other] = hasBackground ? [film.develop()] : images;
+      if (other) cutOut(image.data, other.data);
       // A picture of this size can be too much for the card, and then there is nothing in it.
       return card.isContextLost() ? null : toCanvas(image);
     } finally {

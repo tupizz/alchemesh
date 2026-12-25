@@ -61,7 +61,7 @@ test("a corner is as dark in the picture as on the screen", async ({ playground,
   }
 });
 
-test("without its background, only the things are left, glass lets the next picture through, and the edges have no halo", async ({ playground, page }) => {
+test("without its background, only the things are left, and the edges have no halo", async ({ playground, page }) => {
   await playground.work(TWO, "block");
   await playground.fit("1");
   const cutout = await save(page, "Download a picture without background");
@@ -71,17 +71,20 @@ test("without its background, only the things are left, glass lets the next pict
   const solid = middle.filter(([, , , alpha]) => alpha === 255);
   expect(solid.length).toBeGreaterThan(500);
   const paint = solid[solid.length >> 1];
+  // What is half in and half out has the colour of the thing, and not of what was behind it.
+  for (const [red, green, blue] of middle.filter(([, , , alpha]) => alpha > 60 && alpha < 200).slice(0, 2)) {
+    expect(Math.max(Math.abs(red - paint[0]), Math.abs(green - paint[1]), Math.abs(blue - paint[2]))).toBeLessThan(60);
+  }
+});
+
+test("glass in a picture without background lets what is behind it through", async ({ playground, page }) => {
+  await playground.work(TWO, "block");
   await page.getByRole("button", { name: "Hide block" }).click();
   await playground.fit("3");
   const pane = await save(page, "Download a picture without background");
   const glass = pane.point(pane.width >> 1, pane.height >> 1);
   expect(glass[3]).toBeGreaterThan(0);
   expect(glass[3]).toBeLessThan(160);
-
-  // What is half in and half out has the colour of the thing, and not of what was behind it.
-  for (const [red, green, blue] of middle.filter(([, , , alpha]) => alpha > 60 && alpha < 200).slice(0, 2)) {
-    expect(Math.max(Math.abs(red - paint[0]), Math.abs(green - paint[1]), Math.abs(blue - paint[2]))).toBeLessThan(60);
-  }
 });
 
 test("a graphics card that gives up in the middle saves no empty picture, and the page says so", async ({ playground, page }) => {
