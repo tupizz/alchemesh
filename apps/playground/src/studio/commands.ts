@@ -274,19 +274,20 @@ export function find(query: string, state: State): Found[] {
   const offered = IDS.filter((id) => COMMANDS[id].offered?.(state) ?? true).map((id): Found => ({ id, blocked: COMMANDS[id].blocked?.(state) ?? null }));
   const asked = wordsOf(query).filter((word) => !EMPTY_WORDS.has(word));
   if (!asked.length) return query.trim() ? [] : offered.filter(({ blocked }) => !blocked);
+  const writing = /[\p{L}\p{N}]$/u.test(query) ? asked.at(-1)! : null;
   return offered
-    .map((found) => ({ found, score: score(COMMANDS[found.id], asked) }))
+    .map((found) => ({ found, score: score(COMMANDS[found.id], asked, writing) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
     .map(({ found }) => found);
 }
 
-/** Zero unless every word is there. The start of a word is enough. */
-function score({ name, words }: Command, asked: string[]): number {
+/** Zero unless every word is there. The start of a word is enough in the name, and elsewhere for the word that is still being written. */
+function score({ name, words }: Command, asked: string[], writing: string | null): number {
   const [own, other] = [wordsOf(name), wordsOf(words)];
   let sum = 0;
   for (const word of asked) {
-    const best = own.includes(word) ? 4 : own.some((one) => one.startsWith(word)) ? 3 : other.includes(word) ? 2 : other.some((one) => one.startsWith(word)) ? 1 : 0;
+    const best = own.includes(word) ? 4 : own.some((one) => one.startsWith(word)) ? 3 : other.includes(word) ? 2 : word === writing && other.some((one) => one.startsWith(word)) ? 1 : 0;
     if (!best) return 0;
     sum += best;
   }

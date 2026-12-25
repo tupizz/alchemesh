@@ -91,6 +91,12 @@ test("words that no action has find nothing, so that Claude can be asked", () =>
   for (const query of ["paint it red", "add a chimney", "qwerty"]) assert.deepEqual(find(query, editing), []);
 });
 
+test("the list of shapes has nothing else in it", () => {
+  assert.deepEqual(find("Add ", editing).map(({ id }) => COMMANDS[id].name), ["Add box", "Add cylinder", "Add sphere", "Add cone", "Add ring", "Add text"]);
+  // A word that is not finished can still become another one.
+  assert.ok(find("addr", editing).some(({ id }) => id === "share"));
+});
+
 test("without words it offers what can be done now, and with words it says why something cannot", () => {
   const open = find("", { ...INITIAL, ready: true, parts: [LAMP] }).map(({ id }) => id);
   assert.ok(!open.includes("scale") && !open.includes("undo") && open.includes("top"));
