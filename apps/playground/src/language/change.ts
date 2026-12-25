@@ -68,7 +68,7 @@ export function fields(script: string, part: string, operations: Operations): Fi
     if (variable) add(step, text, variable);
     else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to });
   };
-  for (const { name, args } of stepsOf(script, part) ?? []) {
+  for (const { name, args } of ownSteps(script, part)) {
     if (!name || PAINT.has(name)) continue;
     const operation = operations.get(name);
     args.forEach((argument, i) => {
@@ -99,6 +99,21 @@ export function callAround(script: string, at: number): { name: string; from: nu
 }
 
 // Reading
+
+/** The steps that make this part and no other. */
+function ownSteps(script: string, part: string): Step[] {
+  const steps = stepsOf(script, part) ?? [];
+  const earlier = earlierOf(script, part);
+  return earlier ? [...ownSteps(script, earlier), ...steps] : steps;
+}
+
+/** The name of what a part was before it went somewhere together with others, like `_leg` for `leg`. */
+export function earlierOf(script: string, part: string): string | null {
+  const [first] = stepsOf(script, part) ?? [];
+  const name = first ? script.slice(first.from, first.to) : "";
+  // Another name can be something that several parts share.
+  return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
+}
 
 function stepsOf(script: string, part: string): Step[] | null {
   const statement = statements(script).findLast(({ name }) => name === part);
