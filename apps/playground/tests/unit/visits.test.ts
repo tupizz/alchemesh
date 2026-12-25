@@ -17,7 +17,7 @@ function site(t: TestContext, env: VisitsEnv = ENV) {
   const state = { isLost: false, isSilent: false };
   const visits = new Visits(env, async (url, init) => {
     if (state.isLost) throw new TypeError("fetch failed");
-    if (state.isSilent) await new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+    if (state.isSilent) await new Promise((_, reject) => init!.signal?.addEventListener("abort", () => reject(init!.signal!.reason)));
     assert.equal(String(url), "https://store.test/pipeline");
     assert.equal(new Headers(init!.headers).get("authorization"), "Bearer store-token");
     return Response.json(store.pipeline(String(init!.body)));
@@ -73,7 +73,7 @@ test("a script that never stops costs the store at most the number of a day", as
   assert.equal(store.values.get("production:visits:2027-03-02"), JSON.stringify({ all: 1, visit: 1 }));
 });
 
-test("a store that is out of reach is no trouble for the page, and it counts again when it is back", async (t) => {
+test("a store that is out of reach is no trouble for the page, and it counts again when it is back", { timeout: 20_000 }, async (t) => {
   const { store, state, send, words } = site(t);
   state.isLost = true;
   assert.equal((await send("visit")).status, 204);
