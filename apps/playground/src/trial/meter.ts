@@ -16,8 +16,8 @@ export type Refusal = "busy" | "person" | "day" | "month";
 export interface Admission {
   /**
    * Replaces the reserved dollars with the real ones and lets the person ask again. It never fails.
-   * When nobody answered, the person and the day get back the message that this request counted and
-   * its dollars. The month keeps what may have been spent.
+   * When nobody answered, the person and the day get back the message that this request counted, but
+   * not the dollars that may have been spent.
    */
   settle: (dollars: number, isAnswered: boolean) => Promise<void>;
 }
@@ -110,7 +110,7 @@ export class Meter {
       if (empty) return await refuse(empty.refusal, add(-micro(reserve)));
       return {
         settle: (real, isAnswered) => {
-          const pay = purses.map(({ key, refusal }): Command => ["INCRBY", key, (isAnswered || refusal === "month" ? micro(real) : 0) - micro(reserve)]);
+          const pay = add(micro(real) - micro(reserve));
           return this.#end(unlock, isAnswered ? pay : [...pay, ...uncount]);
         },
       };

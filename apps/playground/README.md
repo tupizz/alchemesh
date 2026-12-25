@@ -67,6 +67,8 @@ The messages of a person in a day may cost as much as that for each one, and so 
 A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
+A request that got lost, or that the gateway did not wait for (504), keeps them too, because it may have been charged.
+The message is given back, but after about 11 of those the person has spent what their day may cost.
 Whoever cannot be counted is not answered.
 
 `vercel.json` lets Vercel stop the function when a person presses "Stop" or closes the page.

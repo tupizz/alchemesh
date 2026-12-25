@@ -116,8 +116,10 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     } catch (error) {
       const status = error instanceof Anthropic.APIError ? error.status : undefined;
       if (!request.signal.aborted) report("gateway", error);
-      // A request that was refused was not charged. One that got lost may have been. A wrong one counts, and so does one that its person stopped.
-      await settle(status ? 0 : mostExpensive.dollars, status === 400 || request.signal.aborted);
+      // A request that was refused was not charged. One that got lost may have been, and so may one that the gateway did not wait for.
+      const isLost = !status || status === 504;
+      // A wrong one counts, and so does one that its person stopped.
+      await settle(isLost ? mostExpensive.dollars : 0, status === 400 || request.signal.aborted);
       return OF_THE_OWNER.includes(status ?? 0) ? "closed" : "unavailable";
     }
   }

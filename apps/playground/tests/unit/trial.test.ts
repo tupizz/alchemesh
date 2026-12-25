@@ -278,7 +278,7 @@ test("a person who leaves in the middle is counted and can come back", async () 
   assert.deepEqual(locks(), []);
 });
 
-for (const gateway of [429, 500, 529, LOST] as const) {
+for (const gateway of [429, 500, 529]) {
   test(`ten messages that nobody answers (${gateway}) leave a person their day`, async () => {
     const { services, next, counted, locks, spent } = world({ gateway });
     for (let i = 0; i < 10; i++) {
@@ -288,12 +288,34 @@ for (const gateway of [429, 500, 529, LOST] as const) {
     }
     assert.deepEqual(counted(), [0, 0]);
     assert.deepEqual(locks(), []);
+    assert.equal(spent(), 0);
     next.gateway = 200;
     assert.deepEqual(await until(20, () => talk(services)), [10, "trial_person_used_up"]);
     assert.deepEqual(counted(), [10, 10]);
-    // An answer that got lost may have been paid, so the month keeps its price.
-    const paid = 10 * DOLLARS + (gateway === LOST ? 10 * mostExpensive.dollars : 0);
-    assert.ok(Math.abs(spent() - paid) < 0.0001, `${spent()} and not ${paid}`);
+  });
+}
+
+// The gateway stops waiting with a 504, and Claude may have answered it.
+for (const gateway of [504, LOST] as const) {
+  test(`messages that get lost (${gateway}) are given back, and one person cannot spend the month with them`, async () => {
+    const { services, next, counted, locks, spent, asked } = world({ gateway });
+    const says = [];
+    for (let i = 0; i < 50; i++) says.push(await typeOf(await trial(ask(), ON, services)));
+    assert.deepEqual([...new Set(says)], ["trial_unavailable", "trial_person_used_up"]);
+    assert.equal(asked.length, 11);
+    assert.deepEqual(counted(), [0, 0]);
+    assert.deepEqual(locks(), []);
+    assert.equal(spent().toFixed(4), (11 * mostExpensive.dollars).toFixed(4));
+    next.gateway = 200;
+    assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
+  });
+
+  test(`the lost messages (${gateway}) of everyone cost at most what a day may cost`, async () => {
+    const { services, spent } = world({ gateway });
+    const says = [];
+    for (let i = 0; i < 200; i++) says.push(await typeOf(await trial(ask(`198.51.100.${i}`), ON, services)));
+    assert.equal(says.at(-1), "trial_day_used_up");
+    assert.ok(spent() > 1.6 && spent() <= 1.65, String(spent()));
   });
 }
 
@@ -341,6 +363,7 @@ test("instructions that did not load are loaded again, and the ones that did are
 const WAYS: [string, Parameters<typeof world>[0], TrialEnv][] = [
   ["is answered", {}, ON],
   ["is not answered", { gateway: 529 }, ON],
+  ["gets lost", { gateway: LOST }, ON],
   ["is over the limit of the person", {}, { ...ON, FREE_TRIAL_PER_PERSON: "0" }],
   ["is over the limit of the day", {}, { ...ON, FREE_TRIAL_PER_DAY: "0" }],
   ["is over the limit of the month", {}, { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: "0.001" }],
@@ -359,7 +382,7 @@ for (const [way, options, env] of WAYS) {
         await Promise.all(late);
         assert.deepEqual(locks(), [], `call ${n}`);
         // What is not known counts as spent.
-        assert.ok(spent() >= (asked.length && options!.gateway === undefined ? DOLLARS : 0), `call ${n}: ${spent()}`);
+        assert.ok(spent() >= (asked.length && options!.gateway !== 529 ? DOLLARS : 0), `call ${n}: ${spent()}`);
         assert.ok(Math.min(...counted()) >= 0, `call ${n}: ${counted()}`);
       }
     });
