@@ -190,6 +190,22 @@ A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a 
 
 The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. When the new script would stop, `edit()` throws with the reason and nothing changes.
 
+## Put a preview over another image
+
+A preview has a background and the names of its views. `exportViewPngBytes()` can leave both out:
+
+```js
+import { writeFile } from "node:fs/promises";
+import { loadAlchemesh } from "alchemesh";
+
+const session = (await loadAlchemesh()).createSession();
+session.eval("plate = box(4, 2, 0.4) | cut(cyl(0.5, 1))");
+await writeFile("plate.png", session.exportViewPngBytes({ view: "top", transparent: true, labels: false }));
+session.free();
+```
+
+`transparent: true` writes a PNG with an alpha channel. `labels: false` leaves out the names and the lines between the views, and puts the model in the middle. Each one works without the other, on one part or on all of them with `scene: true`.
+
 ## Query the compiled spec and GBNF grammar at runtime
 
 ```js
