@@ -1,0 +1,121 @@
+units("mm")
+
+# Round pedestal dining table; all dimensions in millimetres.
+table_radius = 450
+table_height = 750
+top_thickness = 35
+top_z = table_height - top_thickness
+
+_foot = extrude2d([(35, -52), (285, -38), (360, -22), (360, 22), (285, 38), (35, 52)], 0, 42)
+  | bevel(vertical, 9, segs=3)
+  | bevel(top_rim, 4, segs=3)
+  | mat("oak", color=(0.48, 0.29, 0.14), roughness=0.48)
+feet = inst(_foot, at=[(0, 0, 0) for i in range(4)], rot=[(0, 0, 90*i) for i in range(4)], group="table", name="foot")
+
+hub = revolve([(0, 0), (80, 0), (95, 15), (95, 55), (75, 85), (0, 85)], segs=96)
+  | mat("oak", color=(0.48, 0.29, 0.14), roughness=0.48)
+
+column = revolve([(0, 60), (65, 60), (80, 90), (55, 140), (48, 260), (58, 330), (48, 400), (52, 540), (75, 620), (105, 675), (105, 722), (0, 722)], segs=96)
+  | smooth(35)
+  | mat("oak", color=(0.52, 0.32, 0.16), roughness=0.44)
+
+_support_arm = extrude2d([(70, -24), (380, -24), (380, 24), (70, 24)], 650, 695)
+  | bevel(vertical, 5, segs=2)
+  | mat("oak", color=(0.43, 0.25, 0.12), roughness=0.55)
+arms = inst(_support_arm, at=[(0, 0, 0) for i in range(4)], rot=[(0, 0, 90*i) for i in range(4)], group="table", name="support_arm")
+
+apron = pipe(410, 365, 72, z0=645, segs=96)
+  | bevel(top_rim, 3, segs=2)
+  | bevel(bottom_rim, 3, segs=2)
+  | mat("oak", color=(0.43, 0.25, 0.12), roughness=0.55)
+
+top = cyl(table_radius, top_thickness, z0=top_z, segs=128)
+  | bevel(top_rim, 6, segs=4)
+  | bevel(bottom_rim, 3, segs=3)
+  | smooth(35)
+  | mat("oak", color=(0.62, 0.40, 0.20), roughness=0.38)
+
+# Four wooden dining chairs, modeled facing -y then turned toward the table.
+chair_radius = 650
+seat_top = 450
+seat_thickness = 35
+seat_bottom = seat_top - seat_thickness
+
+_chair_leg = [
+  sweep(circle2d(22, segs=20), [(x, y, 0), (x*1.03, y*1.03, 220), (x*1.06, y*1.06, 420)], scale_end=0.78, cap="flat")
+  for (x, y) in [(-165, -155), (165, -155), (-165, 155), (165, 155)]
+] | mat("walnut", color=(0.30, 0.16, 0.075), roughness=0.42)
+
+_chair_stretcher = [
+  tube([(-165, -155, 190), (165, -155, 190)], r=11),
+  tube([(-165, 155, 190), (165, 155, 190)], r=11),
+  tube([(-165, -155, 190), (-165, 155, 190)], r=11),
+  tube([(165, -155, 190), (165, 155, 190)], r=11)
+] | mat("walnut", color=(0.30, 0.16, 0.075), roughness=0.42)
+
+_chair_frame = [
+  extrude2d(rect2d(340, 28, at=(0, -155)), 375, 420),
+  extrude2d(rect2d(340, 28, at=(0, 155)), 375, 420),
+  extrude2d(rect2d(28, 310, at=(-165, 0)), 375, 420),
+  extrude2d(rect2d(28, 310, at=(165, 0)), 375, 420)
+] | mat("walnut", color=(0.34, 0.18, 0.085), roughness=0.46)
+
+_chair_seat = extrude2d(rect2d(420, 400, r=42, segs=8), seat_bottom, seat_top)
+  | bevel(top_rim, 5, segs=3)
+  | bevel(bottom_rim, 2, segs=2)
+  | mat("walnut seat", color=(0.40, 0.22, 0.10), roughness=0.38)
+
+_chair_back_post = [
+  sweep(circle2d(19, segs=20), [(x, 155, 410), (x*1.03, 172, 680), (x*1.09, 195, 950)], scale_end=0.85, cap="flat")
+  for x in [-165, 165]
+] | mat("walnut", color=(0.30, 0.16, 0.075), roughness=0.42)
+
+_chair_back = [
+  extrude2d(rect2d(370, 38, r=12, at=(0, 168)), 650, 692),
+  extrude2d(rect2d(390, 42, r=14, at=(0, 192)), 885, 942),
+  extrude2d(rect2d(34, 30, r=8, at=(-90, 180)), 685, 895),
+  extrude2d(rect2d(34, 30, r=8, at=(0, 180)), 685, 895),
+  extrude2d(rect2d(34, 30, r=8, at=(90, 180)), 685, 895)
+] | bevel(top_rim, 2, segs=2) | mat("walnut", color=(0.34, 0.18, 0.085), roughness=0.44)
+
+_chair_at = [(0, -chair_radius, 0), (chair_radius, 0, 0), (0, chair_radius, 0), (-chair_radius, 0, 0)]
+_chair_rot = [(0, 0, 180), (0, 0, -90), (0, 0, 0), (0, 0, 90)]
+chair_legs = inst(_chair_leg, at=_chair_at, rot=_chair_rot, group="chairs", name="legs")
+chair_stretchers = inst(_chair_stretcher, at=_chair_at, rot=_chair_rot, group="chairs", name="stretchers")
+chair_frames = inst(_chair_frame, at=_chair_at, rot=_chair_rot, group="chairs", name="seat_frame")
+chair_seats = inst(_chair_seat, at=_chair_at, rot=_chair_rot, group="chairs", name="seat")
+chair_back_posts = inst(_chair_back_post, at=_chair_at, rot=_chair_rot, group="chairs", name="back_post")
+chair_backs = inst(_chair_back, at=_chair_at, rot=_chair_rot, group="chairs", name="backrest")
+
+# Celadon teapot, standing on the table at z = table_height.
+teapot_z = table_height
+
+teapot_foot = pipe(76, 58, 14, z0=teapot_z, segs=96)
+  | bevel(top_rim, 2, segs=2)
+  | mat("celadon", color=(0.50, 0.68, 0.58), roughness=0.24)
+
+teapot_body = revolve([(0, teapot_z+2), (60, teapot_z+2), (74, teapot_z+12), (72, teapot_z+28), (96, teapot_z+50), (116, teapot_z+88), (118, teapot_z+116), (105, teapot_z+146), (75, teapot_z+162), (0, teapot_z+162)], segs=96)
+  | smooth(35)
+  | mat("celadon", color=(0.55, 0.72, 0.62), roughness=0.22)
+
+teapot_handle = arc_tube(center=(-68, 0, teapot_z+102), rx=88, rz=72, start=90, end=270, r=15)
+  | smooth(35)
+  | mat("celadon", color=(0.55, 0.72, 0.62), roughness=0.22)
+
+_spout_path = bezier([(72, 0, teapot_z+75), (135, 0, teapot_z+80), (165, 0, teapot_z+125), (205, 0, teapot_z+160)], segs=28)
+teapot_spout = sweep(circle2d(25, segs=24), _spout_path, scale_end=0.48, cap="flat")
+  | smooth(35)
+  | mat("celadon", color=(0.55, 0.72, 0.62), roughness=0.22)
+
+spout_opening = cyl(11, 3, z0=-1.5, segs=32)
+  | rot(0, 49, 0)
+  | move(206, 0, teapot_z+161)
+  | mat("tea shadow", color=(0.045, 0.035, 0.025), roughness=0.8)
+
+teapot_lid = revolve([(0, teapot_z+158), (76, teapot_z+158), (88, teapot_z+166), (84, teapot_z+177), (58, teapot_z+188), (22, teapot_z+194), (0, teapot_z+194)], segs=96)
+  | smooth(35)
+  | mat("celadon lid", color=(0.60, 0.76, 0.66), roughness=0.20)
+
+lid_knob = sphere(18, segs=48, rings=24)
+  | move(0, 0, teapot_z+208)
+  | mat("celadon lid", color=(0.60, 0.76, 0.66), roughness=0.20)

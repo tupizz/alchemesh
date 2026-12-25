@@ -1,0 +1,135 @@
+units("m")
+
+# Padaria de esquina. Frente para -y, lateral para +x, porta no canto chanfrado.
+s = 0.15        # altura da calçada
+h = 3.7         # altura das paredes
+win_z = s + 0.6 # peitoril da vitrine
+win_h = 1.85
+
+street = box(11.4, 9.6, 0.05, at=(0.9, 1.0, 0.025)) | mat("asphalt", color=(0.17, 0.17, 0.19), roughness=0.95)
+
+sidewalk = box(9.2, 7.9, s, at=(0.4, 1.45, s/2)) | mat("stone", color=(0.62, 0.59, 0.54), roughness=0.85)
+
+_out = [(-3, 0), (1.8, 0), (3, 1.2), (3, 5), (-3, 5)]
+_in = [(-2.8, 0.2), (1.72, 0.2), (2.8, 1.28), (2.8, 4.8), (-2.8, 4.8)]
+_big = [(-3.07, -0.07), (1.83, -0.07), (3.07, 1.17), (3.07, 5.07), (-3.07, 5.07)]
+
+walls = extrude2d(_out, s, s + h, holes=[_in])
+  | cut(box(3.9, 0.6, win_h, at=(-0.65, 0, win_z + win_h/2)))
+  | cut(box(0.6, 2.8, win_h, at=(3, 3.0, win_z + win_h/2)))
+  | cut(box(1.16, 0.7, 2.5) | rot(0, 0, 45) | move(2.4, 0.6, s + 1.25))
+  | mat("plaster", color=(0.93, 0.78, 0.52), roughness=0.9)
+
+floor = extrude2d(_in, s - 0.01, s + 0.02) | mat("tile", color=(0.55, 0.3, 0.2), roughness=0.6)
+
+base = extrude2d(_big, s, s + 0.45, holes=[_in])
+  | cut(box(1.16, 0.9, 2) | rot(0, 0, 45) | move(2.4, 0.6, s + 0.9))
+  | mat("brick", color=(0.45, 0.2, 0.14), roughness=0.85)
+
+cornice = extrude2d([(-3.15, -0.15), (1.86, -0.15), (3.15, 1.14), (3.15, 5.15), (-3.15, 5.15)], s + h - 0.05, s + h + 0.13)
+  | mat("trim", color=(0.96, 0.93, 0.85), roughness=0.7)
+
+parapet = extrude2d(_out, s + h + 0.12, s + h + 0.55, holes=[_in]) | mat("plaster", color=(0.93, 0.78, 0.52), roughness=0.9)
+
+coping = extrude2d(_big, s + h + 0.54, s + h + 0.63, holes=[_in]) | mat("trim", color=(0.96, 0.93, 0.85), roughness=0.7)
+
+# vitrines
+def bar(sx, sy, sz, x, y, z) = box(sx, sy, sz, at=(x, y, z))
+_zc = win_z + win_h/2
+
+frames = union(concat([bar(3.96, 0.12, 0.08, -0.65, 0.07, z) for z in [win_z + 0.03, win_z + win_h - 0.03]], [bar(0.07, 0.11, win_h, x, 0.07, _zc) for x in [-2.57, -1.29, -0.01, 1.27]], [bar(0.12, 2.86, 0.08, 2.93, 3.0, z) for z in [win_z + 0.03, win_z + win_h - 0.03]], [bar(0.11, 0.07, win_h, 2.93, y, _zc) for y in [1.63, 3.0, 4.37]]))
+  | mat("green wood", color=(0.1, 0.27, 0.22), roughness=0.45)
+
+glass = union([bar(3.9, 0.015, win_h - 0.05, -0.65, 0.08, _zc), bar(0.015, 2.8, win_h - 0.05, 2.92, 3.0, _zc)])
+  | mat("window glass", color=(0.75, 0.88, 0.92), alpha=0.18, roughness=0.05)
+
+sills = union([bar(4.1, 0.22, 0.07, -0.65, -0.03, win_z - 0.02), bar(0.22, 3.0, 0.07, 3.03, 3.0, win_z - 0.02)])
+  | mat("trim", color=(0.96, 0.93, 0.85), roughness=0.7)
+
+# porta no canto
+def corner(m) = m | rot(0, 0, 45) | move(2.4, 0.6, s)
+
+door = corner(union(concat([bar(0.13, 0.08, 2.5, x, 0.1, 1.25) for x in [-0.52, 0.52]], [bar(1.0, 0.08, 0.11, 0, 0.1, 2.44), bar(1.0, 0.08, 0.09, 0, 0.1, 1.95), bar(1.0, 0.08, 0.09, 0, 0.1, 0.99), bar(1.0, 0.08, 0.4, 0, 0.1, 0.2), bar(1.0, 0.04, 0.6, 0, 0.1, 0.65)])))
+  | mat("green wood", color=(0.1, 0.27, 0.22), roughness=0.45)
+
+door_glass = corner(union([bar(0.94, 0.015, 1.42, 0, 0.1, 1.72)])) | mat("window glass", color=(0.75, 0.88, 0.92), alpha=0.18, roughness=0.05)
+
+handle = corner(tube([(0.36, 0.07, 0.95), (0.36, -0.02, 0.98), (0.36, -0.02, 1.32), (0.36, 0.07, 1.35)], r=0.018))
+  | mat("brass", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.25)
+
+step = corner(bar(1.4, 0.55, 0.08, 0, -0.2, 0.03)) | mat("granite", color=(0.4, 0.38, 0.37), roughness=0.6)
+
+# prateleiras e pães
+shelves = union(concat([bar(3.8, 0.42, 0.04, -0.65, 0.42, z) for z in [s + 0.75, s + 1.35]], [bar(0.42, 2.7, 0.04, 2.55, 3.0, z) for z in [s + 0.75, s + 1.35]], [bar(0.05, 0.3, 1.36, x, 0.45, s + 0.68) for x in [-2.5, -0.65, 1.2]], [bar(0.3, 0.05, 1.36, 2.55, y, s + 0.68) for y in [1.75, 4.25]]))
+  | mat("oak", color=(0.55, 0.37, 0.2), roughness=0.6)
+
+_loaf = ellipsoid(0.16, 0.09, 0.075, segs=20) | mat("crust", color=(0.78, 0.47, 0.18), roughness=0.7)
+_round = ellipsoid(0.11, 0.11, 0.08, segs=20) | mat("dark crust", color=(0.6, 0.32, 0.12), roughness=0.7)
+loaves = inst(_loaf, at=[(-2.3 + 0.4*i, 0.4, s + 0.84) for i in range(9)], rot=[(0, 0, 70 + 40*rand(i, 1)) for i in range(9)], name="loaf")
+rounds = inst(_round, at=[(-2.25 + 0.36*i, 0.4, s + 1.44) for i in range(10)], name="round_bread")
+side_loaves = inst(_loaf, at=[(2.55, 1.95 + 0.42*i, s + 0.84) for i in range(6)], rot=[(0, 0, 40*rand(i, 2) - 20) for i in range(6)], name="side_loaf")
+side_rounds = inst(_round, at=[(2.55, 1.95 + 0.42*i, s + 1.44) for i in range(6)], name="side_round")
+
+counter = box(2.4, 0.6, 0.95, at=(-0.9, 2.6, s + 0.475)) | mat("oak", color=(0.55, 0.37, 0.2), roughness=0.6)
+
+lamps = union([sphere(0.11, segs=20) | move(x, 1.3, s + 2.55) for x in [-1.8, -0.4, 1.0]])
+  | mat("warm light", color=(1, 0.9, 0.65), emissive=(1, 0.75, 0.4))
+
+# toldos listrados
+aw_z = s + 2.95
+_prof = [(0.02, 0), (-0.9, -0.36), (-0.9, -0.54), (-0.87, -0.54), (-0.87, -0.39), (0.02, -0.04)]
+def stripe(x0, w) = extrude2d(_prof, x0, x0 + w) | rot(90, 0, 90)
+def scallop(x, w) = cyl(w/2, 0.03, axis=y, segs=24) | move(x, -0.885, -0.54)
+def awning(len, n, odd) = union(concat([stripe(-len/2 + len/n*(2*i + odd), len/n) for i in range((n + 1 - odd)//2)], [scallop(-len/2 + len/n*(2*i + odd + 0.5), len/n*0.98) for i in range((n + 1 - odd)//2)]))
+
+awning_red = union([awning(4.6, 13, 0) | move(-0.73, 0, aw_z), awning(3.5, 11, 0) | rot(0, 0, 90) | move(3, 3.05, aw_z), awning(1.6, 5, 0) | rot(0, 0, 45) | move(2.4, 0.6, aw_z)])
+  | mat("red canvas", color=(0.72, 0.13, 0.11), roughness=0.85)
+
+awning_white = union([awning(4.6, 13, 1) | move(-0.73, 0, aw_z), awning(3.5, 11, 1) | rot(0, 0, 90) | move(3, 3.05, aw_z), awning(1.6, 5, 1) | rot(0, 0, 45) | move(2.4, 0.6, aw_z)])
+  | mat("cream canvas", color=(0.95, 0.91, 0.8), roughness=0.85)
+
+# letreiro
+sign_board = box(3.4, 0.08, 0.6, at=(-0.65, -0.03, s + 3.33)) | mat("green wood", color=(0.1, 0.27, 0.22), roughness=0.45)
+sign_text = text3d("PADARIA", height=0.36, depth=0.04) | rot(90, 0, 0) | align(x, center, -0.65) | align(y, max, -0.06) | align(z, center, s + 3.33)
+  | mat("gold", color=(0.95, 0.74, 0.3), metallic=0.8, roughness=0.3)
+
+# bicicletas (ao longo de x, rodas no chão)
+_rear = (-0.52, 0, 0.348)
+_front = (0.54, 0, 0.348)
+_bb = (-0.08, 0, 0.31)
+_seat = (-0.24, 0, 0.8)
+_htop = (0.34, 0, 0.84)
+_hbot = (0.39, 0, 0.69)
+def wheel_t(c) = torus(0.32, 0.028, segs=48, rings=10) | rot(90, 0, 0) | move(c[0], c[1], c[2])
+def wheel_m(c) = union(concat([torus(0.288, 0.012, segs=48, rings=8) | rot(90, 0, 0), cyl(0.028, 0.09, axis=y, segs=16) | move(0, 0, 0)], [box(0.58, 0.005, 0.005) | rot(0, 22.5*i, 0) for i in range(8)])) | move(c[0], c[1], c[2])
+_tires = union([wheel_t(_rear), wheel_t(_front)])
+_wheels = union([wheel_m(_rear), wheel_m(_front)])
+_frame = union([tube([_bb, _seat], r=0.018), tube([_bb, _hbot], r=0.02), tube([(-0.22, 0, 0.74), (0.355, 0, 0.79)], r=0.017), tube([_htop, _hbot], r=0.025), tube([_bb, _rear], r=0.013), tube([(-0.22, 0, 0.74), _rear], r=0.012), tube([(0.385, 0, 0.71), (0.45, 0, 0.55), _front], r=0.015)])
+_metal = union([tube([(-0.235, 0, 0.78), (-0.27, 0, 0.89)], r=0.012), tube([_htop, (0.31, 0, 0.96)], r=0.013), tube([(0.24, -0.23, 0.98), (0.31, -0.15, 0.96), (0.31, 0.15, 0.96), (0.24, 0.23, 0.98)], r=0.012), cyl(0.085, 0.02, axis=y, segs=32) | move(-0.08, -0.035, 0.31), tube([(-0.08, -0.05, 0.31), (-0.02, -0.07, 0.18)], r=0.01), tube([(-0.08, 0.05, 0.31), (-0.14, 0.07, 0.44)], r=0.01), tube([(-0.12, 0.02, 0.3), (-0.22, 0.17, 0.012)], r=0.01)])
+_black = union([ellipsoid(0.13, 0.06, 0.03, segs=20) | move(-0.28, 0, 0.9), box(0.09, 0.06, 0.025, at=(-0.02, -0.095, 0.18)), box(0.09, 0.06, 0.025, at=(-0.14, 0.095, 0.44)), tube([(0.265, -0.205, 0.974), (0.22, -0.26, 0.985)], r=0.018), tube([(0.265, 0.205, 0.974), (0.22, 0.26, 0.985)], r=0.018)])
+_basket = cone(0.11, 0.15, 0.2, segs=24) | shell(0.015, open_top=true) | move(0.5, 0, 0.74)
+_bread = union([capsule(0.03, 0.3, segs=12) | rot(8, 14, 0) | move(0.47, -0.03, 0.93), capsule(0.03, 0.28, segs=12) | rot(-10, -6, 0) | move(0.54, 0.04, 0.92)])
+
+def park_a(m) = m | move(-1.4, -1.55, s)
+def park_b(m) = m | rot(0, 0, 90) | move(4.35, 3.1, s)
+
+bike_red = park_a(_frame) | mat("red paint", color=(0.75, 0.08, 0.08), metallic=0.4, roughness=0.3)
+bike_blue = park_b(_frame) | mat("blue paint", color=(0.08, 0.32, 0.62), metallic=0.4, roughness=0.3)
+tires = union([park_a(_tires), park_b(_tires), park_a(_black), park_b(_black)]) | mat("rubber", color=(0.04, 0.04, 0.045), roughness=0.85)
+bike_metal = union([park_a(_wheels), park_b(_wheels), park_a(_metal), park_b(_metal)]) | mat("chrome", color=(0.75, 0.76, 0.78), metallic=1, roughness=0.3)
+basket = park_a(_basket) | mat("wicker", color=(0.62, 0.43, 0.2), roughness=0.8)
+baguettes = park_a(_bread) | mat("crust", color=(0.82, 0.55, 0.24), roughness=0.7)
+
+# vasos e cavalete na calçada
+_pp = [(-2.75, -0.35), (3.35, 4.75)]
+pots = union([cone(0.14, 0.2, 0.36, segs=24) | move(x, y, s + 0.18) for (x, y) in _pp]) | mat("terracotta", color=(0.68, 0.32, 0.18), roughness=0.85)
+bushes = union([icosphere(0.24, subdiv=3) | deform("noise", amount=0.06, scale=0.12, seed=3) | move(x, y, s + 0.53) for (x, y) in _pp]) | mat("leaves", color=(0.2, 0.45, 0.17), roughness=0.9)
+
+_leg = box(0.55, 0.035, 0.9, at=(0, 0, 0.45))
+easel = union([_leg | rot(-14, 0, 0) | move(0, -0.22, 0), _leg | rot(14, 0, 0) | move(0, 0.22, 0)]) | rot(0, 0, 25) | move(2.9, -0.75, s)
+  | mat("oak", color=(0.55, 0.37, 0.2), roughness=0.6)
+chalkboard = box(0.45, 0.012, 0.62, at=(0, -0.022, 0.5)) | rot(-14, 0, 0) | move(0, -0.22, 0) | rot(0, 0, 25) | move(2.9, -0.75, s)
+  | mat("slate", color=(0.08, 0.1, 0.1), roughness=0.9)
+def chalk_line(t, hz) = text3d(t, height=0.07, depth=0.006) | rot(90, 0, 0) | align(x, center, 0) | align(y, max, -0.026) | align(z, center, hz)
+menu = union([chalk_line("PÃO", 0.64), chalk_line("QUENTE", 0.5)]) | rot(-14, 0, 0) | move(0, -0.22, 0) | rot(0, 0, 25) | move(2.9, -0.75, s)
+  | mat("chalk", color=(0.95, 0.95, 0.9), roughness=0.9)

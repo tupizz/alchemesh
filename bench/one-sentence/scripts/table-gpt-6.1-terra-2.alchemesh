@@ -1,0 +1,36 @@
+units("mm")
+
+# Round dining set
+table_r = 550
+table_h = 740
+top_t = 30
+seat_h = 450
+chair_offset = 830
+
+base = cyl(260, 20, z0=0, segs=64) | bevel(top_rim, 8, segs=3) | mat("dark oak", color=(0.30, 0.16, 0.08), roughness=0.55)
+pedestal = cone(90, 65, table_h-top_t-20, z0=20, segs=48) | mat("dark oak", color=(0.30, 0.16, 0.08), roughness=0.55)
+tabletop = cyl(table_r, top_t, z0=table_h-top_t, segs=96) | bevel(top_rim, 5, segs=3) | mat("oak", color=(0.55, 0.34, 0.17), roughness=0.48)
+
+# Four chairs face the table
+_chair_seat = box(410, 400, 30, at=(0, 0, seat_h-15)) | bevel(all, 5, segs=3) | mat("oak", color=(0.55, 0.34, 0.17), roughness=0.48)
+_chair_legs = [box(36, 36, seat_h-30, at=(x,y,(seat_h-30)/2)) for x in [-175,175] for y in [-165,165]] | mat("dark oak", color=(0.30, 0.16, 0.08), roughness=0.55)
+_chair_back = box(410, 35, 420, at=(0, 180, seat_h+195)) | bevel(all, 6, segs=3) | mat("oak", color=(0.55, 0.34, 0.17), roughness=0.48)
+_places = [(0,-chair_offset,0),(0,chair_offset,0),(-chair_offset,0,0),(chair_offset,0,0)]
+_turns = [(0,0,180),(0,0,0),(0,0,90),(0,0,-90)]
+seats = inst(_chair_seat, at=_places, rot=_turns, name="seat")
+legs = inst(_chair_legs, at=_places, rot=_turns, name="legs")
+backs = inst(_chair_back, at=_places, rot=_turns, name="back")
+
+# Chair stretchers
+_stretchers = [box(350, 24, 26, at=(0,y,180)) for y in [-165,165]] + [box(24,330,26, at=(x,0,180)) for x in [-175,175]] | mat("dark oak", color=(0.30,0.16,0.08), roughness=0.55)
+stretchers = inst(_stretchers, at=_places, rot=_turns, name="stretcher")
+
+# Glazed ceramic teapot on the tabletop
+pot_z = table_h
+pot = revolve([(0,0),(58,0),(78,12),(95,40),(100,75),(93,112),(75,140),(56,148),(51,148),(70,135),(86,108),(92,75),(87,42),(72,18),(54,8),(0,8)], segs=64) | move(0,0,pot_z) | mat("sage glaze", color=(0.39,0.57,0.47), roughness=0.25)
+lid = revolve([(0,0),(55,0),(55,5),(48,10),(32,18),(0,20)], segs=64) | move(0,0,pot_z+145) | mat("sage glaze", color=(0.39,0.57,0.47), roughness=0.25)
+knob = sphere(13, segs=32) | move(0,0,pot_z+171) | mat("sage glaze", color=(0.39,0.57,0.47), roughness=0.25)
+_spout_path = bezier([(80,0,pot_z+65),(125,0,pot_z+62),(140,0,pot_z+125),(175,0,pot_z+137)], segs=24)
+spout = sweep(circle2d(19,segs=32), _spout_path, scale_end=0.55) | mat("sage glaze", color=(0.39,0.57,0.47), roughness=0.25)
+_handle_path = bezier([(-72,0,pot_z+119),(-175,0,pot_z+155),(-180,0,pot_z+22),(-79,0,pot_z+35)], segs=32)
+handle = tube(_handle_path, r=10) | mat("sage glaze", color=(0.39,0.57,0.47), roughness=0.25)
