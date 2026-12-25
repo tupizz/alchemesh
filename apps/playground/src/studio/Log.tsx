@@ -51,7 +51,7 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
 const STEPS: Record<ToolName, Record<"running" | "done" | "failed", string>> = {
   write_script: { running: "Writing the script", done: "Wrote the script", failed: "Wrote a script with an error" },
   edit_script: { running: "Editing the script", done: "Edited the script", failed: "An edit did not work" },
-  look: { running: "Looking at the scene", done: "Looked at the scene", failed: "Could not see the scene" },
+  look: { running: "Looking at", done: "Looked at", failed: "Could not see" },
   check: { running: "Measuring", done: "Measured", failed: "Could not measure" },
 };
 
@@ -92,7 +92,8 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
 }
 
 function Step({ entry: { tool, input, state, image, before, after } }: { entry: Extract<Entry, { kind: "step" }> }) {
-  const part = tool === "check" ? (input as { part?: string }).part : "";
+  const { part = "" } = input as { part?: string };
+  const about = part || (tool === "look" ? "the scene" : "");
   const change = useMemo(() => (after ? compare(before, state === "failed" ? { ...after, parts: before.parts } : after) : null), [before, after, state]);
   return (
     <div className="step" data-state={state}>
@@ -100,7 +101,7 @@ function Step({ entry: { tool, input, state, image, before, after } }: { entry: 
         {state === "running" ? <i /> : state === "done" ? <Check /> : <Cross />}
         <span>
           {STEPS[tool][state]}
-          {part && ` ${part}`}
+          {about && ` ${about}`}
         </span>
         {change && <small>{change}</small>}
       </Fold>

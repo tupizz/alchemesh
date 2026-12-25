@@ -74,6 +74,13 @@ export interface ScriptError {
 
 export type RunResult = Scene | ScriptError;
 
+/** What a model gets when it looks. */
+export interface Sight {
+  picture: Picture;
+  /** What the picture does not say about itself. */
+  words: string;
+}
+
 export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
 
 export const FORMATS = ["glb", "3mf", "stl", "step"] as const;
@@ -82,7 +89,7 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "reference" }
-  | { kind: "look"; view: View; size: number }
+  | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
   | { kind: "export"; format: Format };
 

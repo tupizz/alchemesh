@@ -19,8 +19,12 @@ export const TOOLS = {
     }),
   },
   look: {
-    description: "See the scene as an image. `quad` shows front, right, top and iso at once.",
-    input: z.object({ view: z.enum(VIEWS) }),
+    description:
+      "See the scene as an image, in the light in which the person sees it. `quad` shows front, right, top and iso at once. With a part name you see that part from near.",
+    input: z.object({
+      view: z.enum(VIEWS),
+      part: z.string().optional().describe("The name of the part to see from near. Leave it out for the whole scene."),
+    }),
   },
   check: {
     description:

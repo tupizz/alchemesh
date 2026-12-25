@@ -40,7 +40,7 @@ for (const { name, color, roughness } of MATERIALS) {
       await playground.fit(key);
       const { x, y } = await playground.middle();
       drawn.push(await middle(page, await page.screenshot({ clip: { x: x - 30, y: y - 30, width: 60, height: 60 } })));
-      rendered.push(await middle(page, engine.look(face, 512)));
+      rendered.push(await middle(page, engine.look(face, "", 512)));
     }
     const swatch = color.map((value) => value * 255);
     const [view, render] = [mean(drawn), mean(rendered)];

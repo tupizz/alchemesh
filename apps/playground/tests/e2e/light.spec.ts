@@ -6,6 +6,9 @@ import { expect, type Playground, test } from "./playground.ts";
 
 const BLOCK = 'units("mm")\nblock = box(40, 40, 120, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n';
 
+/** The block in the middle of a field that is wide enough for its shadow. */
+const FIELD = `${BLOCK}corners = box(2, 2, 2) | array(2, step=(238, 0, 0)) | array(2, step=(0, 238, 0)) | move(-119, -119, 0)\n`;
+
 /** Nothing is selected, and the keys are for the camera. */
 async function show(playground: Playground, script: string, part: string): Promise<void> {
   await playground.work(script, part);
@@ -26,13 +29,13 @@ test("one side of a thing is in the light, and the other is not", async ({ playg
 });
 
 test("a thing stands on a bright floor with its shadow beside it, and the grid is there to model", async ({ playground, page }) => {
-  await show(playground, BLOCK, "block");
+  await show(playground, FIELD, "block");
   await playground.fit("7");
   // From above, with Y up on the screen. The sun is at the lower left. No axis goes through these places.
   const beside = async () => {
     const picture = await Picture.take(page);
-    const aside = (0.23 * picture.height) / picture.width;
-    return { shadow: picture.light(0.5 + aside, 0.15), lit: picture.light(0.5 - aside, 0.85), axis: picture.rows(0.1, ([red, green]) => red > green + 20).length };
+    const aside = (0.13 * picture.height) / picture.width;
+    return { shadow: picture.light(0.5 + aside, 0.3), lit: picture.light(0.5 - aside, 0.7), axis: picture.rows(0.1, ([red, green]) => red > green + 20).length };
   };
   const seen = await beside();
   expect(seen.lit).toBeGreaterThan(150);
@@ -46,12 +49,12 @@ test("a thing stands on a bright floor with its shadow beside it, and the grid i
 });
 
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
-  await playground.work(BLOCK, "block");
+  await playground.work(FIELD, "block");
   await playground.fit("7");
   const beside = async () => {
     await playground.cameraStops();
     const picture = await Picture.take(page);
-    return picture.light(0.5 + (0.23 * picture.height) / picture.width, 0.15);
+    return picture.light(0.5 + (0.13 * picture.height) / picture.width, 0.3);
   };
   const dark = await beside();
   await page.keyboard.type("gx-90");
@@ -79,6 +82,15 @@ test("a scene fills the view when it opens", async ({ playground, page }) => {
   const rows = picture.rows(0.5, ([red, green, blue]) => Math.abs((red + green + blue) / 3 - own) < 12);
   expect((rows.at(-1)! - rows[0]) / picture.height).toBeGreaterThan(0.8);
   expect((rows.at(-1)! - rows[0]) / picture.height).toBeLessThan(0.98);
+});
+
+test("a deep thing fills a view along its axis, which has no depth", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\ntunnel = box(40, 400, 40) | mat("red", color=(0.8, 0.05, 0.05))\n', "tunnel");
+  await playground.fit("1");
+  const picture = await Picture.take(page);
+  const columns = Array.from({ length: 200 }, (_, i) => i / 200).filter((x) => picture.rows(x, ([red, green]) => red > green * 2 + 40).length > 20);
+  expect(columns.at(-1)! - columns[0]).toBeGreaterThan(0.86);
+  expect(columns.at(-1)! - columns[0]).toBeLessThan(0.98);
 });
 
 test("a round thing fills the view too, though the corners of its box are empty", async ({ playground, page }) => {

@@ -23,7 +23,7 @@ before(async () => {
 type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
 
 /** A person at the page. The model gives the answers in order. */
-function visit(answers: Answer[], { most = 1e9, script = "" } = {}) {
+function visit(answers: Answer[], { most = 1e9, script = "", words = "" } = {}) {
   const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
@@ -65,7 +65,7 @@ function visit(answers: Answer[], { most = 1e9, script = "" } = {}) {
         const edited = replaceOnce(page.script, from, to);
         return "error" in edited ? { ok: false, report: edited.error } : run(edited.script);
       },
-      look: async () => ({ type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }),
+      look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }, words }),
       check: async (part) => session.check(part),
     },
     (event) => page.events.push(event),
@@ -141,6 +141,21 @@ test("a server that takes less than it says gets the short conversation, and the
   assert.ok(page.statuses.includes(413));
   assert.equal(page.statuses.at(-1), 200);
   assert.match(words(page.sent.at(-1)!), /With a door/);
+});
+
+test("when it starts again, a picture of one part does not pass for the whole scene", async () => {
+  const close: Answer = { blocks: [{ tool: "look", input: { view: "front", part: "ball" } }] };
+  const { page, ask } = visit([write(scene("room", 10)), look(), look(), close, say("A room."), say("Blue.")], { words: "Other parts hide ball from here, so it is shown alone." });
+  await ask("A room");
+  await ask("Make the room blue");
+  const again = page.sent.at(-1)!;
+  assert.equal(again.length, 1);
+  const at = again[0].content.findIndex(({ type }) => type === "image");
+  const before = words(again).slice(0, words(again).indexOf('"type":"image"'));
+  assert.ok(at > 0);
+  assert.match(before, /front/);
+  assert.match(before, /ball/);
+  assert.match(before, /shown alone/);
 });
 
 test("a scene that does not fit alone is refused once, and the conversation stays as it was", async () => {

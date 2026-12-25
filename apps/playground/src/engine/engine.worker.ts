@@ -12,7 +12,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "reference":
       return on.reference();
     case "look":
-      return lighten(on.look(request.view, request.size));
+      return lighten(on.look(request.view, request.part, request.size));
     case "check":
       return on.check(request.part);
     case "export":

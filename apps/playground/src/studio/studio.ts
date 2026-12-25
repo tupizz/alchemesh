@@ -18,6 +18,7 @@ import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain } from "./problems.ts";
 import { toLink } from "./share.ts";
@@ -458,8 +459,8 @@ export class Studio {
   async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
-    clearTimeout(this.#typing);
     this.cancelChange();
+    if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
     this.#together?.show({ builds: true });
@@ -528,7 +529,7 @@ export class Studio {
     const settle = async (script: string) => {
       this.#arriving = null;
       document().write(script, this.#turn, true);
-      const result = await this.#run(script);
+      const result = await this.#run(document().text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
     };
@@ -563,7 +564,12 @@ export class Studio {
       interrupted: () => {
         if (this.#arriving) void settle(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
       },
-      look: (view) => this.#engine.look(view),
+      look: async (view, part) => {
+        // A change by hand may still be on its way.
+        await this.#engine.turn();
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#drawn === this.document.text };
+        return look(stage, view, part);
+      },
       check: (part) => this.#engine.check(part),
     };
   }
@@ -580,24 +586,28 @@ export class Studio {
 
   /** Runs text that is still arriving. It may not make sense yet, so its errors are not shown. */
   #lastLive = "";
+  /** The script that the scene in the view comes from. */
+  #drawn: string | null = null;
   #runLive(script: string): void {
     if (script === this.#lastLive) return;
     this.#lastLive = script;
     const start = performance.now();
     void this.#engine.run(script).then((result) => {
       if (!result?.ok || this.#disposed) return;
-      this.#show(result);
+      this.#show(result, script);
       performance.measure("alchemesh:line-to-scene", { start });
     });
   }
 
   async #run(script: string): Promise<RunResult | null> {
     this.#lastLive = "";
+    clearTimeout(this.#typing);
+    this.#typing = 0;
     const result = await this.#engine.run(script);
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     if (result.ok) {
-      this.#show(result);
+      this.#show(result, script);
       this.#isAnother = false;
       this.document.markError(null);
       this.#set({ error: null, warnings: result.warnings });
@@ -614,7 +624,8 @@ export class Studio {
     return result;
   }
 
-  #show(scene: Extract<RunResult, { ok: true }>): void {
+  #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
+    this.#drawn = script;
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);

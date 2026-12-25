@@ -1,6 +1,6 @@
 /** The conversation with a model: requests, tools and cost. It knows nothing about the page. */
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Picture, View } from "../engine/types.ts";
+import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId, modelOf } from "./models.ts";
 import { Conversation } from "./conversation.ts";
@@ -22,7 +22,8 @@ export interface Workspace {
   edit: (oldText: string, newText: string) => Promise<{ ok: boolean; report: string }>;
   /** The text stopped before its end. */
   interrupted: () => void;
-  look: (view: View) => Promise<Picture>;
+  /** An empty name stands for the whole scene. */
+  look: (view: View, part: string) => Promise<Sight>;
   check: (part: string) => Promise<string>;
 }
 
@@ -164,9 +165,11 @@ export class Agent {
           return answer(report, ok);
         }
         case "look": {
-          const image = await this.#workspace.look((parsed.data as ToolInput<"look">).view);
-          const source = { type: "base64" as const, media_type: image.type, data: base64(image.bytes) };
-          return answer([{ type: "image", source }], true, image);
+          const { view, part = "" } = parsed.data as ToolInput<"look">;
+          const { picture, words } = await this.#workspace.look(view, part);
+          const source = { type: "base64" as const, media_type: picture.type, data: base64(picture.bytes) };
+          const said = words ? [{ type: "text" as const, text: words }] : [];
+          return answer([...said, { type: "image", source }], true, picture);
         }
         case "check":
           return answer(await this.#workspace.check((parsed.data as ToolInput<"check">).part), true);

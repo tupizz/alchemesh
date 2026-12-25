@@ -16,7 +16,10 @@ export class Picture {
 
   /** The 3D view, without the panels around it. */
   static async take(page: Page): Promise<Picture> {
-    const png = await page.locator("canvas").screenshot();
+    return Picture.read(page, (await page.locator("canvas").screenshot()).toString("base64"));
+  }
+
+  static async read(page: Page, base64: string): Promise<Picture> {
     const { width, height, data } = await page.evaluate(async (base64) => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0))]));
       const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
@@ -25,7 +28,7 @@ export class Picture {
       let binary = "";
       for (let i = 0; i < data.length; i += 0x8000) binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
       return { width: image.width, height: image.height, data: btoa(binary) };
-    }, png.toString("base64"));
+    }, base64);
     return new Picture(width, height, Buffer.from(data, "base64"));
   }
 

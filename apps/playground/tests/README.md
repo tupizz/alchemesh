@@ -80,6 +80,16 @@ Written before the code. Each line names the test that covers it.
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |
+| A thing is small in a view along an axis, because the camera allows for a depth that this view does not have | It fills the view | `e2e/light` |
+| The model judges a picture that the person never sees: other colours, an outline, a part that is hidden | It gets the scene in the light of the page, whole, and the view of the person stays as it is | `e2e/look` |
+| The model asks for a part and gets a picture of the wall, the tube or the curtain that hides it, however thin or small the part is | The part is shown alone, and the answer says so. What stands behind glass is not hidden | `e2e/look` |
+| The model asks for one of many copies, by any name that the engine gives, and gets an error or a picture without them | It sees the copies and reads that it sees all of them. A copy that does not exist is an error | `e2e/look` |
+| The model looks right after a change by hand, and gets the scene of before | It waits for the engine. When the script has an error, it reads that the scene is an earlier one | `e2e/look` |
+| A conversation starts again, and a picture of one part passes for the whole scene | The picture keeps the question and the words that came with it | `unit/conversation` |
+| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones | `e2e/look` |
+| Each look at glass leaves memory taken on the graphics card | The second round of looks makes nothing that stays | `e2e/look` |
+| The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
