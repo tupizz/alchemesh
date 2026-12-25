@@ -295,7 +295,11 @@ for (const access of ["edit", "view"] as const) test(`whoever waits too long for
   await expect(bo.waiting).toContainText("Opening the shared scene");
   // Nothing that looks ready does nothing.
   if (access === "view") await expect(bo.page.getByRole("button", { name: "Edit a copy" })).toBeDisabled();
-  await bo.waiting.getByRole("button", { name: "Leave the shared scene" }).click();
+  const leave = bo.waiting.getByRole("button", { name: "Leave the shared scene" });
+  await expect(leave).toBeVisible();
+  // The connection that never came did not get lost.
+  await expect(bo.page.getByText("Reconnecting")).toBeHidden();
+  await leave.click();
   await expect(bo.parts).toHaveCount(5);
   await expect(bo.waiting).toBeHidden();
   const tried = bo.connections;

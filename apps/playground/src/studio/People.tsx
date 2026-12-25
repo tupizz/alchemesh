@@ -71,7 +71,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
 
   return (
     <>
-      {room && !room.isLive && (
+      {room && !room.isLive && !state.opening && (
         <p className="away" role="status">
           Reconnecting
         </p>
