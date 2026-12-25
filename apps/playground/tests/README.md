@@ -137,6 +137,10 @@ Written before the code. Each line names the test that covers it.
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
 | The shadow of a large scene has an edge like a cut in paper | It is sharp where a thing stands and soft far from it | `e2e/light` |
 | Dark things and leaves come out darker and more vivid than in a photo with the same light | They keep their light and their gray | `e2e/light` |
+| The light of the room reaches the inside of a box, a corner or the space under a chair as if nothing were around | It loses the part that something hides, and an open wall keeps all of it | `e2e/light` |
+| A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
+| A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
+| A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |

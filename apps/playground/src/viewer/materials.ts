@@ -1,5 +1,7 @@
 import { CanvasTexture, Color, DoubleSide, FrontSide, type Material as ThreeMaterial, MeshMatcapMaterial, MeshPhysicalMaterial, SRGBColorSpace } from "three";
 import type { Material } from "../engine/types.ts";
+import { isGlass } from "./glass.ts";
+import { occlude } from "./lighting/occlusion.ts";
 
 export type Shading = "wire" | "solid" | "material";
 
@@ -33,7 +35,7 @@ export class Materials {
 
 function physical(source: Material, vertexColors: boolean): ThreeMaterial {
   const clear = source.opacity < 1 || source.transmission > 0;
-  return new MeshPhysicalMaterial({
+  const material = new MeshPhysicalMaterial({
     color: new Color(...source.color),
     metalness: source.metallic,
     roughness: source.roughness,
@@ -47,6 +49,8 @@ function physical(source: Material, vertexColors: boolean): ThreeMaterial {
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });
+  if (!isGlass(material)) occlude(material);
+  return material;
 }
 
 /** A soft light from the upper left, painted on a sphere. */
