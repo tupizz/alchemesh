@@ -24,28 +24,18 @@ fn assert_limit(name: &str, limit: usize, script: impl Fn(usize) -> String) {
 }
 
 #[test]
-fn range_limit() {
-    assert_limit("range", 2048, |n| format!("xs = [i for i in range({n})]"));
-}
-
-#[test]
 fn placement_limit() {
     assert_limit("at=[...]", 512, |n| format!("p = box(1, 1, 1, at=[(2 * i, 0, 0) for i in range({n})])"));
 }
 
 #[test]
-fn comprehension_step_limit() {
-    let full = "xs = [i for i in range(2048)]\n".repeat(15);
-    assert_limit("comprehension steps", 32_768, |n| {
-        format!("{full}ys = [i for i in range(2047)]\nzs = [i for i in range({})]", n - 15 * 2048 - 2047)
-    });
-}
-
-#[test]
-fn macro_call_limit() {
-    let full = "xs = [f(i) for i in range(2048)]\n".repeat(3);
-    assert_limit("macro calls", 8192, |n| {
-        format!("def f(a) = a\n{full}ys = [f(i) for i in range(2047)]\nzs = [f(i) for i in range({})]", n - 3 * 2048 - 2047)
+fn work_budget() {
+    // `range(m)` is 2 values and m items, and each `_x` after it copies the m items and is 1 value.
+    let items = 1_000_000;
+    let copies = "_y = _x\n".repeat(78);
+    let before = 2 + items + 78 * (1 + items);
+    assert_limit("work budget", 80_000_000, |n| {
+        format!("_x = range({items})\n{copies}_z = range({})", n - before - 2)
     });
 }
 
@@ -71,16 +61,15 @@ fn copy_limit() {
 fn every_text_states_those_limits() {
     let topic = spec_topic("limits").expect("limits topic exists");
     let texts = [
-        ("spec", SPEC_PIPE, ["4096 stmts", "2048 range", "512 at/batch", "32768 comp", "16/8192 macro", "256 array"]),
+        ("spec", SPEC_PIPE, ["4096 stmts", "80000000 work units", "512 at/batch", "16 macro depth", "256 array"]),
         (
             "limits topic",
             topic,
             [
                 "4096 default",
-                "comprehensions: 2048 items",
+                "Work budget: 80000000 units",
                 "batches: 512 items",
-                "32768 total comprehension steps",
-                "16 call depth 8192 macro calls",
+                "16 call depth",
                 "max 256 copies",
             ],
         ),
@@ -89,10 +78,9 @@ fn every_text_states_those_limits() {
             SKILL,
             [
                 "eval:** 4096",
-                "comprehensions:** 2048 items",
+                "Work budget:** 80000000 units",
                 "batches:** 512 items",
-                "32768 total comprehension steps",
-                "16 call depth 8192 calls/eval",
+                "16 call depth",
                 "max 256 copies",
             ],
         ),
@@ -101,11 +89,10 @@ fn every_text_states_those_limits() {
             REFERENCE,
             [
                 "statement limit is 4096",
-                "2048 items per range()",
+                "work budget of 80000000 units",
                 "up to 512 placements",
-                "32768 comprehension steps",
-                "8192 macro calls",
                 "nest 16 deep",
+                "4096 mesh instances",
             ],
         ),
     ];

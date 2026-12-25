@@ -463,19 +463,6 @@ fn string_joins_share_a_budget_across_statements() {
 }
 
 #[test]
-fn range_limit_error_points_at_the_split() {
-    // #459: the range() cap names the workaround (several smaller calls) instead of only the refusal.
-    let msg = err("a = 1\nxs = [i for i in range(3000)]");
-    assert!(msg.starts_with("line 2:"), "{msg}");
-    assert!(msg.contains("(3000) exceeds limit (2048)"), "{msg}");
-    assert!(msg.contains("Split into ranges of 2048 or fewer"), "{msg}");
-    assert_num_in(
-        "xs = [i for i in range(2048)]\nys = [i for i in range(2048)]\nv = len(xs) + len(ys)",
-        4096.0,
-    );
-}
-
-#[test]
 fn boolean_limit_counts_every_tool_in_each_placement() {
     let tools = "[box(1,1,1), box(1,1,1,at=(0,2,0))]";
     let cut = |n| format!("p = box(1,1,1) | cut({tools},at=[(i+5,0,0) for i in range({n})])");

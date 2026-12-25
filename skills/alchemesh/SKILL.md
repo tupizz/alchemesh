@@ -27,10 +27,10 @@ Pure-Rust headless 3D modeling engine. Evaluates `Alchemesh-Pipe` into strict, w
 
 - **Statements / eval:** `4,096` (`1,024` on `alchemesh-server`)
 - **Faces / part or prototype:** `200,000` (`subsurf` levels ≤ 4, `icosphere` subdiv 0..5)
-- **`range()` and lists in comprehensions:** `2,048` items/call, `32,768` total comprehension steps/eval
-- **`at=[...]`, joined lists and boolean batches:** `512` items/call (`tools * placements <= 512`)
+- **Work budget:** `80,000,000` units/eval: 1 for each value calculated and list item made or copied, about 5 for each face in or out of an operation. Loops, `def` calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own
+- **`at=[...]` and boolean batches:** `512` items/call (`tools * placements <= 512`)
 - **Patterns:** `array()` / `radial()` max `256` copies (`64` overlapping CSG unions) — use `inst(proto, at=[...])` for large repeated counts
-- **Macros & nesting:** `16` call depth, `8,192` calls/eval, `128` parser levels (~63 nested parens/brackets), `16 MiB` string joins
+- **Macros & nesting:** `16` call depth, `128` parser levels (~63 nested parens/brackets), `16 MiB` string joins
 
 Run `alchemesh spec --topic limits` or `inspect({ topic: "limits" })` for full segment/import caps, and see `docs/reference/language-and-formats.md` for complete reference details.
 
