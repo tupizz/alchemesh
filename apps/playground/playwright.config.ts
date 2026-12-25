@@ -1,13 +1,14 @@
 import { defineConfig } from "@playwright/test";
 
 const PORT = 4174;
-/** The same page with the free trial on. */
+/** The same page with the free trial on, as the real site: it also counts visits. */
 export const TRIAL_PORT = 4175;
-const SERVICES_PORT = 4176;
+export const SERVICES_PORT = 4176;
 
 const TRIAL = {
   NEXT_PUBLIC_FREE_TRIAL: "on",
   FREE_TRIAL_PER_PERSON: "1",
+  VERCEL_ENV: "production",
   VERCEL_OIDC_TOKEN: "site-token",
   KV_REST_API_URL: `http://127.0.0.1:${SERVICES_PORT}/store`,
   KV_REST_API_TOKEN: "store-token",

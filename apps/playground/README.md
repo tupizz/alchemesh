@@ -105,6 +105,20 @@ Without either, the page has no "Invite".
 
 `next start` cannot open a WebSocket. `scripts/serve.mjs` can, and `npm start` uses it.
 
+## Visits
+
+The site counts how many visits a day has, and in how many of them someone moved a part, sent a message, downloaded or shared.
+It keeps one number for each of those and nothing about who it was.
+Only a deployment with `VERCEL_ENV=production` counts, in the store of `KV_REST_API_URL`.
+Without a store the page works as always.
+
+```bash
+vercel env run -e production -- npm run visits -w apps/playground
+```
+
+This prints the last 30 days, or as many as `DAYS` says.
+The list of names is in `src/visits/names.ts`, and the limit of a day is in `src/visits/visits.ts`.
+
 [app/privacy/page.tsx](app/privacy/page.tsx) tells visitors what goes where.
 A change to what the server keeps, or to who gets a message, has to change that page too.
 

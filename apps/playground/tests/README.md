@@ -120,6 +120,14 @@ Written before the code. Each line names the test that covers it.
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 | The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |
+| The count of visits tells something about a person: an address, a code, the browser, their words, or that two things were done by the same one | The page sends one name of a short list, alone. The store only gets a day and that name | `unit/visits`, `e2e/visits` |
+| Someone who asked not to be followed is counted | With Do Not Track or Global Privacy Control the page sends nothing | `e2e/visits` |
+| A visit counts twice, because the person did a thing twice or opened another project | Each name goes once until the page is loaded again | `e2e/visits` |
+| The count delays the first scene, or the page breaks when it is blocked, lost or refused | It starts after the first scene is on the screen, and nobody hears how it went | `e2e/visits` |
+| A script or another site makes the numbers up, or uses up the commands of the store that the rooms and the free trial need | Another site is refused, a name that is not in the list costs nothing, and after 3000 in a day nothing is counted until the next one | `unit/visits` |
+| A copy on someone's computer, a preview or a test counts in the store of the real site | Only production counts. Everything else gets the same answer | `unit/visits` |
+| The store is out of reach, or the site has none | The answer is the same, and nothing is written in the log | `unit/visits` |
+| The numbers stay for ever | Each day ends by itself after 400 days | `unit/visits` |
 | A tip covers what the person wants to click, leaves the screen, or repeats what the button says | It finds a free place next to its control, and a button with its name on it has none | `unit/place`, `e2e/tips` |
 | A tip blinks under a hurried pointer, or stays after its control is gone | It waits for a pause, and closes with `Escape`, a key, a click or a scroll | `e2e/tips` |
 | A tip opens by itself, because the page changed under a pointer at rest or gave the focus back | It waits for the pointer to move, or for a key that goes to another control | `e2e/search` |
