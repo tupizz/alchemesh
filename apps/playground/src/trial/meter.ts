@@ -146,12 +146,12 @@ export class Meter {
     });
     if (!response.ok) throw new Refused(response.status);
     const answers = (await response.json()) as { result?: unknown; error?: string }[];
-    if (answers.some(({ error }) => error)) throw new Error("The counter refused a command.");
+    if (answers.some(({ error }) => error)) throw new Refused("with an error");
     return answers.map(({ result }) => result);
   }
 }
 
 function toNumber(count: unknown): number {
-  if (typeof count !== "number") throw new Error("The counter did not answer with a number.");
+  if (typeof count !== "number") throw new Refused("without a number");
   return count;
 }

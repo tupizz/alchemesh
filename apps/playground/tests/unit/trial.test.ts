@@ -457,6 +457,8 @@ test("the log names the service that failed, and never what a person wrote", asy
     [/^free trial: the gateway did not answer/, () => send(world({ gateway: LOST }).services)],
     [/^free trial: the counter did not answer/, () => send(world({ storeWorks: false }).services)],
     [/^free trial: the counter answered 401$/, () => send({ ...world().services, fetch: async () => Response.json({ error: "WRONGPASS" }, { status: 401 }) })],
+    [/^free trial: the counter answered with an error$/, () => send({ ...world().services, fetch: async () => Response.json([{ error: "ERR max requests limit exceeded" }]) })],
+    [/^free trial: the counter answered without a number$/, () => send({ ...world().services, fetch: async (_, init) => Response.json(JSON.parse(String(init!.body)).map(([name]: string[]) => ({ result: name === "SET" ? "OK" : null }))) })],
     [/^free trial: the reference did not load/, () => send({ ...world().services, reference: () => Promise.reject(new Error("My secret stool")) })],
     [/^free trial: closed without KV_REST_API_TOKEN$/, () => send(world().services, { ...ON, KV_REST_API_TOKEN: undefined })],
     [/^free trial: closed without VERCEL_OIDC_TOKEN$/, () => send({ ...world().services, token: null })],
