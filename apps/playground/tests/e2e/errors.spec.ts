@@ -1,4 +1,4 @@
-import { expect, test } from "./playground.ts";
+import { expect, Playground, test } from "./playground.ts";
 
 const BOX = `a = box(1, 1, 1)\nb = box(1, 1, 1) | move(2, 0, 0)\nc = box(1, 1, 1) | move(4, 0, 0)\n`;
 const LAMP = ["bulb", "foot", "shade", "stem", "switch"];
@@ -76,3 +76,39 @@ for (const { name, end } of [
     claude.resume();
   });
 }
+
+test.describe("the network falls right after the first scene", () => {
+  test.beforeEach(async ({ page, claude }) => {
+    claude.willAnswer();
+    // The page gets the client of the API when it has nothing else to do. Here that moment did not come.
+    await page.addInitScript(() => {
+      window.requestIdleCallback = () => 0;
+    });
+    await new Playground(page).open();
+    await page.context().setOffline(true);
+  });
+
+  test("a message says so, and goes out when the network is back", async ({ page, claude }) => {
+    const playground = new Playground(page);
+    await playground.ask("Hello");
+    await expect(playground.conversation.getByRole("alert")).toContainText("The connection to Alchemesh was lost.");
+    await expect(playground.send).toBeVisible();
+
+    await page.context().setOffline(false);
+    claude.willAnswer(say("Here I am."));
+    await playground.conversation.getByRole("button", { name: "Try again" }).click();
+    await playground.giveKey();
+    await expect(playground.conversation).toContainText("Here I am.");
+  });
+
+  test("the demo says so, and plays when the network is back", async ({ page, claude }) => {
+    const playground = new Playground(page);
+    await page.getByRole("button", { name: "Watch a scripted demo" }).click();
+    await expect(playground.conversation.getByRole("alert")).toContainText("The connection to Alchemesh was lost.");
+
+    await page.context().setOffline(false);
+    await playground.conversation.getByRole("button", { name: "Try again" }).click();
+    await expect(playground.script).toContainText("base_r");
+    expect(claude.received).toHaveLength(0);
+  });
+});

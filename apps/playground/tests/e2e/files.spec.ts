@@ -32,6 +32,7 @@ test("a copied link opens the same scene for someone else", async ({ playground,
   const script = '# Ação "é" 😀 + / =\nplate = box(30, 20, 4) | mat("oak", color=(1, 0, 0))\n';
   await playground.replaceScript(script);
   await expect(playground.partNames).toHaveText(["plate"]);
+  await playground.stopClock();
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());

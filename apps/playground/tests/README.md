@@ -8,6 +8,7 @@ Written before the code. Each line names the test that covers it.
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
 | A bracket or a quote sits inside a comment or a string | The statement still ends where it ends | `unit/statements` |
 | The tool input is not valid, or does not match its schema | Claude gets the error back and tries again. The scene stays | `e2e/errors` |
+| The network falls before the page has the client of the API | The page says that the connection was lost, and "Try again" works when the network is back, for a message and for the demo | `e2e/errors` |
 | The script has an error | The line is marked, the message is shown, the last good scene stays | `e2e/editor` |
 | The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
 | The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
@@ -73,7 +74,10 @@ Written before the code. Each line names the test that covers it.
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
 | A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
 | Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
+| The machine draws few frames, and a movement ends between two of them | The end is the same: the exact number, and the shadow of the place where the part is | `e2e/touch`, `e2e/editor` |
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
+
+`SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 
 The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.

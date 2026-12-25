@@ -1,4 +1,5 @@
 import { AgentError } from "../agent/agent.ts";
+import { loadClient } from "../agent/providers.ts";
 
 export interface Problem {
   text: string;
@@ -47,8 +48,9 @@ export async function explain(error: unknown, stopped: boolean, { maker, provide
   if (stopped) return null;
   if (error instanceof AgentError) return agentProblem(error.reason, maker);
   const service = provider ?? "Alchemesh";
-  const { APIConnectionError, APIError } = await import("@anthropic-ai/sdk");
-  if (error instanceof APIConnectionError || !(error instanceof APIError)) return { text: `The connection to ${service} was lost.`, fix: "retry" };
+  // Without a network the client itself may be what did not arrive.
+  const api = await loadClient().catch(() => null);
+  if (!api || error instanceof api.APIConnectionError || !(error instanceof api.APIError)) return { text: `The connection to ${service} was lost.`, fix: "retry" };
   const trial = TRIAL[error.type ?? ""];
   const seconds = Number(error.headers?.get("retry-after"));
   if (trial && !provider) return seconds ? { ...trial, text: trial.text + comesBack(seconds, locale) } : trial;

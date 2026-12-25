@@ -1,4 +1,4 @@
-import { type Page, test as base } from "@playwright/test";
+import { type BrowserContext, type Page, test as base } from "@playwright/test";
 import { FakeClaude } from "./fake-claude.ts";
 
 export { expect } from "@playwright/test";
@@ -74,6 +74,12 @@ export class Playground {
     await this.page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
   }
 
+  /** From here on time passes only with `page.clock.runFor`, so a slow machine sees what a fast one does. */
+  async stopClock(): Promise<void> {
+    await this.page.clock.install();
+    await this.page.clock.pauseAt(Date.now() + 10_000);
+  }
+
   async middle(): Promise<{ x: number; y: number; height: number }> {
     const { x, y, width, height } = (await this.page.locator("canvas").boundingBox())!;
     return { x: x + width / 2, y: y + height / 2, height };
@@ -96,6 +102,17 @@ export class Playground {
   }
 }
 
+/** `SLOW=6` runs the tests as on a machine with a processor six times as slow. */
+const SLOW = Number(process.env.SLOW ?? 1);
+
+/** Every page of the context has the slow processor, also the ones that a test opens. */
+async function slowDown(context: BrowserContext): Promise<void> {
+  if (SLOW === 1) return;
+  const slow = async (page: Page) => (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOW });
+  context.on("page", (page) => void slow(page).catch(() => {}));
+  for (const page of context.pages()) await slow(page);
+}
+
 export const test = base.extend<{ playground: Playground }, { claude: FakeClaude }>({
   claude: [
     async ({}, use) => {
@@ -112,6 +129,10 @@ export const test = base.extend<{ playground: Playground }, { claude: FakeClaude
     },
     { scope: "worker" },
   ],
+  context: async ({ context }, use) => {
+    await slowDown(context);
+    await use(context);
+  },
   playground: async ({ page, claude }, use) => {
     claude.willAnswer();
     const playground = new Playground(page);

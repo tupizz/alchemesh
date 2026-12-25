@@ -8,15 +8,18 @@ const LONG = 900;
 
 test("a pause over an icon says its name and its key, and the next icon says it at once", async ({ playground, page }) => {
   await playground.fit();
+  await playground.stopClock();
   await page.getByRole("button", { name: "Frame all" }).hover();
-  await page.waitForTimeout(200);
+  await page.clock.runFor(200);
   await expect(tip(page)).toBeHidden();
+  await page.clock.runFor(LONG);
   await expect(tip(page)).toContainText("Frame all");
   await expect(tip(page).locator("kbd")).toHaveText(["Home"]);
   await expect(tip(page)).toContainText("Fits the whole scene in the view");
 
   await page.getByRole("button", { name: "Perspective" }).hover();
-  await expect(tip(page)).toContainText("Perspective", { timeout: 150 });
+  await page.clock.runFor(16);
+  await expect(tip(page)).toContainText("Perspective");
   await page.mouse.move(600, 500);
   await expect(tip(page)).toBeHidden();
 });
@@ -48,9 +51,10 @@ test("a tip covers no other control, and stays on the screen", async ({ playgrou
   const controls = page.locator("[data-tip]:visible, [data-command]:visible");
   const covered: string[] = [];
   let shown = 0;
+  await playground.stopClock();
   for (const control of await controls.all()) {
     await control.hover({ force: true });
-    await page.waitForTimeout(shown ? 80 : LONG);
+    await page.clock.runFor(LONG);
     if (!(await tip(page).isVisible())) continue;
     shown++;
     const mistake = await control.evaluate((own) => {

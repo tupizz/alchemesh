@@ -1,36 +1,44 @@
 /** Every control answers the hand that touches it, and says how it went. */
-import type { Page } from "@playwright/test";
-import { expect, test } from "./playground.ts";
+import type { Locator, Page } from "@playwright/test";
+import { expect, Playground, test } from "./playground.ts";
 
-/** The values that something takes on the screen, frame by frame, while `act` runs and for a while after it. */
-async function watch(page: Page, read: string, act: () => Promise<void>, ms = 600): Promise<string[]> {
-  await page.evaluate(
-    ([read, ms]) => {
-      const seen: string[] = ((window as never as { seen: string[] }).seen = []);
-      const look = new Function(`return (${read})`) as () => unknown;
-      const until = performance.now() + (ms as number);
-      const frame = () => {
-        const value = String(look());
-        if (seen.at(-1) !== value) seen.push(value);
-        if (performance.now() < until) requestAnimationFrame(frame);
-      };
-      frame();
-    },
-    [read, ms + 1000] as const,
-  );
-  await act();
-  await page.waitForTimeout(ms);
-  return page.evaluate(() => (window as never as { seen: string[] }).seen);
+/** The values that a field shows, frame by frame, from now until the last one. The clock of the page is stopped. */
+async function values(page: Page, field: Locator, last: string): Promise<string[]> {
+  const seen = [await field.inputValue()];
+  await expect(async () => {
+    await page.clock.runFor(16);
+    seen.push(await field.inputValue());
+    expect(seen.at(-1)).toBe(last);
+  }).toPass({ intervals: [0] });
+  return seen;
 }
-
-const MARK = `getComputedStyle(document.querySelector("[aria-label=Shading]"), "::before").translate`;
-const WIDTH = `document.querySelector("[aria-label='box width']").value`;
 
 test("the mark of a choice slides to the next one, and the arrow keys move it", async ({ playground: _, page }) => {
   await page.getByRole("radio", { name: "Material" }).click();
   await page.waitForTimeout(400);
-  const seen = await watch(page, MARK, () => page.getByRole("radio", { name: "Wireframe" }).click());
-  expect(seen.length).toBeGreaterThan(3);
+  // The browser stops the movement where the test asks, so a slow machine sees the same places.
+  const places = page.getByRole("radiogroup", { name: "Shading" }).evaluate(
+    (group) =>
+      new Promise<number[]>((seen) =>
+        group.addEventListener("transitionrun", (event) => {
+          const slide = group.getAnimations({ subtree: true }).find((animation) => (animation as CSSTransition).transitionProperty === "translate");
+          if ((event as TransitionEvent).propertyName !== "translate" || !slide) return;
+          const end = Number(slide.effect!.getComputedTiming().duration);
+          slide.pause();
+          seen(
+            [0, end / 2, end].map((time) => {
+              slide.currentTime = time;
+              return Number.parseFloat(getComputedStyle(group, "::before").translate.replace("calc(", ""));
+            }),
+          );
+          slide.finish();
+        }),
+      ),
+  );
+  await page.getByRole("radio", { name: "Wireframe" }).click();
+  const [from, middle, to] = await places;
+  expect(middle).toBeLessThan(from);
+  expect(middle).toBeGreaterThan(to);
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Solid" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Solid" })).toBeFocused();
@@ -46,39 +54,60 @@ test("a number that something else changed runs to its new value, and stops at t
   await page.keyboard.type("90");
   await page.keyboard.press("Enter");
   await expect(playground.properties).toContainText("90 × 20 × 4 mm");
-  const seen = await watch(page, WIDTH, () => page.getByRole("button", { name: "Undo" }).click());
+  await playground.stopClock();
+  await page.getByRole("button", { name: "Undo" }).click();
+  const seen = await values(page, width, "30");
   expect(seen[0]).toBe("90");
-  expect(seen.at(-1)).toBe("30");
-  expect(seen.length).toBeGreaterThan(4);
   for (const value of seen) expect(value).toMatch(/^\d+$/);
+  const numbers = seen.map(Number);
+  expect(numbers).toEqual(numbers.toSorted((a, b) => b - a));
+  expect(numbers.some((value) => value > 30 && value < 90)).toBe(true);
 });
 
 test("a person who asked for less motion gets the end at once", async ({ playground, page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await playground.work('units("mm")\nplate = box(30, 20, 4)\n', "plate");
-  await page.getByRole("textbox", { name: "box width" }).click();
+  const width = page.getByRole("textbox", { name: "box width" });
+  await width.click();
   await page.keyboard.type("90");
   await page.keyboard.press("Enter");
   await expect(playground.properties).toContainText("90 × 20 × 4 mm");
-  expect(await watch(page, WIDTH, () => page.getByRole("button", { name: "Undo" }).click())).toEqual(["90", "30"]);
-  expect((await watch(page, MARK, () => page.getByRole("radio", { name: "Wireframe" }).click())).length).toBe(2);
+  await playground.stopClock();
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect([...new Set(await values(page, width, "30"))].filter((value) => value !== "90")).toEqual(["30"]);
+
+  const shading = page.getByRole("radiogroup", { name: "Shading" });
+  const slides = await shading.evaluateHandle((group) => {
+    const slides: string[] = [];
+    group.addEventListener("transitionrun", (event) => slides.push((event as TransitionEvent).propertyName));
+    return slides;
+  });
+  const place = () => shading.evaluate((group) => getComputedStyle(group, "::before").translate);
+  const before = await place();
+  await page.getByRole("radio", { name: "Wireframe" }).click();
+  await expect.poll(place).not.toBe(before);
+  await page.waitForTimeout(300);
+  expect(await slides.jsonValue()).not.toContain("translate");
 });
 
-test("the button itself says that it worked, and nothing around it moves", async ({ playground: _, page, context }) => {
+test("the button itself says that it worked, and nothing around it moves", async ({ playground, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   // It arrives when the site has said that it has shared scenes.
   await page.getByRole("button", { name: "Invite" }).waitFor();
   const places = () => page.getByRole("banner").evaluate((bar) => [...bar.querySelectorAll(".actions > button, a")].map((piece) => piece.getBoundingClientRect().x));
   const before = await places();
+  await playground.stopClock();
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
   expect(await places()).toEqual(before);
+  await page.clock.runFor(3000);
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
 
   await page.getByRole("button", { name: "Download" }).click();
   await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: ".glb" }).click()]);
   await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
   expect(await places()).toEqual(before);
+  await page.clock.runFor(3000);
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
 });
 
@@ -88,14 +117,17 @@ test("a link that did not reach the clipboard is not called copied", async ({ pa
     const refuse = () => Promise.reject(new DOMException("no", "NotAllowedError"));
     Object.defineProperty(navigator, "clipboard", { value: { write: refuse, writeText: refuse } });
   });
-  await page.goto("/");
+  const playground = new Playground(page);
+  await playground.open();
+  await playground.stopClock();
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.getByRole("button", { name: "Not copied" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Copied", exact: true })).toHaveCount(0);
 });
 
-test("an action from the search shows its result on its button", async ({ playground: _, page, context }) => {
+test("an action from the search shows its result on its button", async ({ playground, page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await playground.stopClock();
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("share");
   await page.keyboard.press("Enter");

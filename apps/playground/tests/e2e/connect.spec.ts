@@ -53,7 +53,7 @@ test("a code that belongs to someone else does not connect", async ({ playground
   const stranger = await context.newPage();
   await stranger.goto("/connected?code=code-1&state=not-ours");
   await expect(stranger.getByText("You can close this window.")).toBeVisible();
-  expect(stranger.url()).not.toContain("code-1");
+  await expect(stranger).not.toHaveURL(/code-1/);
   await page.waitForTimeout(500);
   // This page did not even try the code, and still waits for its own.
   await expect(playground.connect.getByRole("alert")).toBeHidden();
