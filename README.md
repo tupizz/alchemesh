@@ -20,7 +20,16 @@ Each row is one sentence, and each column is the first try of one AI model:
 3. "A round table with four chairs and a teapot"
 
 The AI model wrote a script, and Alchemesh turned it into named parts, which you can move, measure, change and export.
-[The scripts, the instructions, the scores and the prices](bench/one-sentence/README.md) are in the repository.
+
+| AI model | Score, out of 10 | Price of a scene | Time to write it |
+|---|---:|---:|---:|
+| Sonnet 5.6 | 8.7 | 18 cents | about 1 minute |
+| Mistral 5 Flash (preview) | 7.2 | 1.9 cents | about 2 minutes |
+| GPT-6.1 Terra | 6.0 | 2.8 cents | about 40 seconds |
+| Haiku 5.5 | 3.3 | 0.5 cents | about 30 seconds |
+
+The score is from two AI judges, who saw only the pictures.
+[The scripts, the instructions and every score](bench/one-sentence/README.md) are in the repository.
 
 ## Try it in the browser
 
