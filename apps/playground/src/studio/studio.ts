@@ -41,7 +41,11 @@ export class Studio {
   materials = new Map<string, Material[]>();
   #state: State = INITIAL;
   #listeners = new Set<() => void>();
-  #engine = new Engine((work) => this.#set({ work }));
+  #engine = new Engine(
+    (work) => this.#set({ work }),
+    // Something else asked for it, and the scene had given up.
+    () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+  )
   #viewer: Viewer | null = null;
   #agent: Agent;
   #abort: AbortController | null = null;

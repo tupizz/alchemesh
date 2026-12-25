@@ -139,6 +139,30 @@ test("the words about lost styles are in sight without the styles", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: MISSING })).toBeInViewport({ ratio: 1 });
 });
 
+test("an engine that arrives for a message also builds the scene that waited for it", async ({ page, claude }) => {
+  claude.willAnswer(say("Here I am."));
+  const engine = /turbopack-worker[^/]*\.js/;
+  await page.route(engine, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.clock.install();
+  const playground = new Playground(page);
+  await playground.appear("/");
+  const pass = (until: () => Promise<void>) =>
+    expect(async () => {
+      await page.clock.runFor(2000);
+      await until();
+    }).toPass();
+  const fast = { timeout: 200 };
+  await pass(() => expect(playground.waiting).toContainText("The engine could not be downloaded", fast));
+  await playground.ask("Hello");
+  await pass(() => expect(playground.conversation.getByRole("alert")).toContainText("The engine could not be downloaded", fast));
+  await page.unroute(engine);
+  await playground.conversation.getByRole("button", { name: "Try again" }).click();
+  await playground.giveKey();
+  await pass(() => expect(playground.conversation).toContainText("Here I am.", fast));
+  await pass(() => expect(playground.parts.first()).toBeVisible(fast));
+  await expect(playground.waiting).toBeHidden();
+});
+
 test("a page that breaks says so, and its button loads it again", async ({ page }) => {
   // A browser without WebGL, the first time.
   await page.addInitScript(() => {

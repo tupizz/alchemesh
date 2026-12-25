@@ -43,8 +43,8 @@ export class Engine {
   #worker: Worker | null = null;
   /** The worker has the engine. */
   #isLoaded = false;
-  /** How many times in a row it did not arrive, and the timer of the next try. */
-  #losses = 0;
+  /** How many times in a row each of its files did not arrive, and the timer of the next try. */
+  #losses = new Map<string, number>();
   #nextTry = 0;
   /** The worker has a scene. */
   #hasScene = false;
@@ -69,10 +69,12 @@ export class Engine {
   #said: Work | null = null;
   #id = 0;
   readonly #waits: (work: Work | null) => void;
+  readonly #arrives: () => void;
 
-  /** `waits` hears what takes long enough for a person to ask themselves what happens. */
-  constructor(waits: (work: Work | null) => void) {
+  /** `waits` hears what takes long enough for a person to ask themselves what happens, and `arrives` when there is an engine. */
+  constructor(waits: (work: Work | null) => void, arrives = () => {}) {
     this.#waits = waits;
+    this.#arrives = arrives;
   }
 
   /**
@@ -223,7 +225,7 @@ export class Engine {
     worker.onerror = (event) => {
       event.preventDefault();
       if (worker !== this.#worker) return;
-      if (!this.#isLoaded) return this.#lost();
+      if (!this.#isLoaded) return this.#lost(event.message);
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
       this.#replace(noScene("The engine stopped on this script. Try a simpler shape."));
@@ -233,16 +235,19 @@ export class Engine {
 
   #arrived(reference: string): void {
     this.#isLoaded = true;
-    this.#losses = 0;
+    this.#losses.clear();
     this.#reference = reference;
     for (const { resolve } of this.#readers.splice(0)) resolve(reference);
+    this.#arrives();
     this.#next();
   }
 
-  /** A worker that did not get its own code stays without it, so each try has a new one. */
-  #lost(): void {
+  /** A worker that did not get its own code stays without it, so each try has a new one. The message says which file it was, in the browsers that tell. */
+  #lost(message: string): void {
     this.#empty();
-    const wait = WAITS_MS[this.#losses++];
+    const losses = this.#losses.get(message) ?? 0;
+    this.#losses.set(message, losses + 1);
+    const wait = WAITS_MS[losses];
     if (wait) {
       this.#nextTry = window.setTimeout(() => {
         this.#nextTry = 0;
@@ -254,7 +259,7 @@ export class Engine {
   /** Everyone who waits would only wait for the same download. */
   #missing(): void {
     this.#empty();
-    this.#losses = 0;
+    this.#losses.clear();
     const missing = noScene(WHY.missing, "missing");
     for (const { reject } of this.#readers.splice(0)) reject(new EngineError(missing.message));
     for (const job of this.#queue.splice(0)) fail(job, missing);

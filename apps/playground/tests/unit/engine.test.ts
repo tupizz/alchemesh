@@ -24,8 +24,10 @@ class FakeWorker {
   static made = new Set<string>();
   /** How many of the next workers do not get their files. */
   static lost = 0;
+  /** The file that each of them does not get, as the browser says it. */
+  static files: string[] = [];
   onmessage: (event: { data: Reply }) => void = () => {};
-  onerror: (event: { preventDefault: () => void }) => void = () => {};
+  onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
   #known = new Set<string>();
   #timers = new Set<NodeJS.Timeout>();
@@ -34,7 +36,8 @@ class FakeWorker {
     FakeWorker.alive.add(this);
     const isLost = FakeWorker.lost > 0;
     if (isLost) FakeWorker.lost--;
-    this.#later(LOADING_MS, () => (isLost ? this.onerror({ preventDefault: () => {} }) : this.onmessage({ data: { isLoaded: true, reference: "the language" } })));
+    const message = isLost ? FakeWorker.files.shift() : undefined;
+    this.#later(LOADING_MS, () => (isLost ? this.onerror({ message, preventDefault: () => {} }) : this.onmessage({ data: { isLoaded: true, reference: "the language" } })));
   }
 
   get isWorking(): boolean {
@@ -290,6 +293,16 @@ test("an engine that does not arrive is asked for again, and then the page says 
   const third = hear(engine.run("box 20", NEW));
   await later(1000);
   assert.equal(third.said?.ok, true);
+  engine.dispose();
+});
+
+test("each file of the worker has tries of its own", async () => {
+  const engine = new Engine(() => {});
+  FakeWorker.files = ["first.js", "second.js", "third.js", "third.js", "third.js"].map((file) => `The script at ${file} failed to load.`);
+  FakeWorker.lost = FakeWorker.files.length;
+  const scene = hear(engine.run("box 10", NEW));
+  await later(12_000);
+  assert.equal(scene.said?.ok, true);
   engine.dispose();
 });
 
