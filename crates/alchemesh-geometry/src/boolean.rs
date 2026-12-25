@@ -563,9 +563,7 @@ fn subdivide_tri_local(
         let d0 = ta.normal.dot(tb.v[0]) - ta.w;
         let d1 = ta.normal.dot(tb.v[1]) - ta.w;
         let d2 = ta.normal.dot(tb.v[2]) - ta.w;
-        if (d0 > PLANE_EPS && d1 > PLANE_EPS && d2 > PLANE_EPS)
-            || (d0 < -PLANE_EPS && d1 < -PLANE_EPS && d2 < -PLANE_EPS)
-        {
+        if on_one_side([d0, d1, d2]) {
             continue;
         }
         let dot_n = ta.normal.dot(tb.normal).abs();
@@ -598,9 +596,7 @@ fn subdivide_tri_local(
             let e0 = tb.normal.dot(ta.v[0]) - tb.w;
             let e1 = tb.normal.dot(ta.v[1]) - tb.w;
             let e2 = tb.normal.dot(ta.v[2]) - tb.w;
-            if (e0 > PLANE_EPS && e1 > PLANE_EPS && e2 > PLANE_EPS)
-                || (e0 < -PLANE_EPS && e1 < -PLANE_EPS && e2 < -PLANE_EPS)
-            {
+            if on_one_side([e0, e1, e2]) {
                 continue;
             }
             let line_dir = ta.normal.cross(tb.normal);
@@ -1128,6 +1124,16 @@ const ARR_GRADE: f64 = 4.0;
 /// Most pieces one edge is split into by [`long_edge_points`].
 const ARR_MAX_EDGE_PIECES: usize = 32;
 
+/// Whether three distances to a plane put a triangle strictly on one side of it.
+///
+/// Written out, because it runs for every pair of triangles that come near each other, and a crate
+/// compiled for size keeps a loop over three values as a loop.
+#[inline]
+fn on_one_side(d: [f64; 3]) -> bool {
+    (d[0] > PLANE_EPS && d[1] > PLANE_EPS && d[2] > PLANE_EPS)
+        || (d[0] < -PLANE_EPS && d[1] < -PLANE_EPS && d[2] < -PLANE_EPS)
+}
+
 /// Intersection segments of `t` with the candidate triangles `cands` of the other operand, into
 /// `segs`, and overlapping coplanar candidate indices into `coplanar_cands`. `false` when a
 /// crossing is outside what the exact split proves (grazing planes, sub-weld segments).
@@ -1142,8 +1148,8 @@ fn arrangement_segments(
     coplanar_cands.clear();
     for &ci in cands {
         let tb = &other_tris[ci as usize];
-        let d = [tb.v[0], tb.v[1], tb.v[2]].map(|p| t.normal.dot(p) - t.w);
-        if d.iter().all(|&x| x > PLANE_EPS) || d.iter().all(|&x| x < -PLANE_EPS) {
+        let d = [t.normal.dot(tb.v[0]) - t.w, t.normal.dot(tb.v[1]) - t.w, t.normal.dot(tb.v[2]) - t.w];
+        if on_one_side(d) {
             continue;
         }
         if t.normal.dot(tb.normal).abs() > 1.0 - 1e-6 {
@@ -1155,8 +1161,8 @@ fn arrangement_segments(
             }
             continue;
         }
-        let e = [t.v[0], t.v[1], t.v[2]].map(|p| tb.normal.dot(p) - tb.w);
-        if e.iter().all(|&x| x > PLANE_EPS) || e.iter().all(|&x| x < -PLANE_EPS) {
+        let e = [tb.normal.dot(t.v[0]) - tb.w, tb.normal.dot(t.v[1]) - tb.w, tb.normal.dot(t.v[2]) - tb.w];
+        if on_one_side(e) {
             continue;
         }
         let dir = t.normal.cross(tb.normal);
@@ -2310,16 +2316,14 @@ impl LocalPatch {
             let pad = 1e-3 + 1e-4 * fb.size().len();
             let hit = |w: &Aabb| {
                 INSIDE_RAYS.iter().any(|&(_, inv)| {
-                    let mut t0 = 0.0_f64;
-                    let mut t1 = f64::INFINITY;
-                    for (fmin, fmax, wmin, wmax, i) in [
-                        (fb.min.x, fb.max.x, w.min.x, w.max.x, inv.x),
-                        (fb.min.y, fb.max.y, w.min.y, w.max.y, inv.y),
-                        (fb.min.z, fb.max.z, w.min.z, w.max.z, inv.z),
-                    ] {
-                        t0 = t0.max((fmin - pad - wmax) * i);
-                        t1 = t1.min((fmax + pad - wmin) * i);
-                    }
+                    let t0 = 0.0_f64
+                        .max((fb.min.x - pad - w.max.x) * inv.x)
+                        .max((fb.min.y - pad - w.max.y) * inv.y)
+                        .max((fb.min.z - pad - w.max.z) * inv.z);
+                    let t1 = f64::INFINITY
+                        .min((fb.max.x + pad - w.min.x) * inv.x)
+                        .min((fb.max.y + pad - w.min.y) * inv.y)
+                        .min((fb.max.z + pad - w.min.z) * inv.z);
                     t0 <= t1
                 })
             };
