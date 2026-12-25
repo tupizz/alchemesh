@@ -1,15 +1,17 @@
 /**
  * How bright light becomes a colour of the screen. It is the neutral curve of Khronos, which keeps the
  * colours of things, with one number changed: what it takes away for the reflections that make every
- * surface paler. That is 0.04 of a room of brightness 1, and the rooms here have a quarter of it. With
- * 0.04 the dark sides lost half of their light, and green grass its last gray.
+ * surface paler. That is 0.04 of a room of brightness 1. In the rooms here, a black face in the light
+ * reflects 0.02. With more, the sides in the shade go dark, and with less, black goes gray.
  */
 import { CustomToneMapping, ShaderChunk } from "three";
 
-const PALE = 0.01;
+const PALE = 0.02;
+const EMPTY = "vec3 CustomToneMapping( vec3 color ) { return color; }";
 
+if (!ShaderChunk.tonemapping_pars_fragment.includes(EMPTY)) throw new Error("three.js draws its tones in another way now.");
 ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace(
-  "vec3 CustomToneMapping( vec3 color ) { return color; }",
+  EMPTY,
   /* glsl */ `vec3 CustomToneMapping( vec3 color ) {
     color *= toneMappingExposure;
     const float pale = ${PALE.toFixed(3)};
