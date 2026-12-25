@@ -1,7 +1,7 @@
 /** What the page says when the free messages end, on the clock of whoever reads it. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { APIError } from "@anthropic-ai/sdk";
+import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import { explain } from "../../src/studio/problems.ts";
 
 const refused = (type: string, seconds: number) => APIError.generate(429, { type: "error", error: { type, message: "no" } }, "no", new Headers({ "retry-after": String(seconds) }));
@@ -30,6 +30,15 @@ for (const [zone, now, type, says] of CASES) {
 test("a server that does not say when leaves the hour out", async () => {
   const error = APIError.generate(429, { type: "error", error: { type: "trial_person_used_up", message: "no" } }, "no", new Headers());
   assert.equal((await explain(error, false, TRIAL))!.text, "The free messages of this network are used up for today.");
+});
+
+test("Claude can be overloaded before its answer or inside it, and a person with a key reads the same words", async () => {
+  const body = '{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}';
+  for (const answer of [new Response(body, { status: 529 }), new Response(`event: error\ndata: ${body}\n\n`)]) {
+    const client = new Anthropic({ apiKey: "key", maxRetries: 0, fetch: async () => answer });
+    const error = await client.messages.stream({ model: "claude-haiku-5-5", max_tokens: 1, messages: [{ role: "user", content: "A stool" }] }).finalMessage().catch((error) => error);
+    assert.deepEqual(await explain(error, false, { maker: "Claude", provider: "Anthropic" }), { text: "Claude is overloaded right now.", fix: "retry" });
+  }
 });
 
 test("a visitor who gets no answer can try again, and one who finds it closed can connect", async () => {

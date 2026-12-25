@@ -43,7 +43,7 @@ Written before the code. Each line names the test that covers it.
 | Someone sends only results of tools, never ends a message, or asks for the most expensive answer at every step | After 24 requests it is another message. A person and a day cannot cost more than 2 cents for each of their messages, and 2 cents on top | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
-| Claude is overloaded, or our own instructions do not load, and the tries use up the messages of a person | A message that nobody answers is given back, and the page says that Claude cannot answer right now, with "Try again" | `unit/trial`, `unit/problems`, `e2e/trial` |
+| Claude is overloaded, also when it says so only after a 200, or our own instructions do not load, and the tries use up the messages of a person | A message that nobody answers is given back, and the page says that Claude cannot answer right now, with "Try again" | `unit/trial`, `unit/conversation`, `unit/problems`, `e2e/trial` |
 | The gateway is out of reach, and one person who tries again and again closes the trial for everyone until the next month | What a lost request may have cost stays with the person and the day too, so about 11 tries end the day of that person and the others go on | `unit/trial` |
 | The first answer to a message cannot be read, or the conversation starts again after the model only looked, and the message counts again | The page says that a request goes on, so it counts once. The model knows that it already began | `unit/conversation`, `unit/trial` |
 | The text for the model shows a call that the engine refuses | Every call in it runs in the engine | `unit/prompt` |
@@ -51,7 +51,7 @@ Written before the code. Each line names the test that covers it.
 | The person stops the answer, or leaves before it begins | The lock goes back at once, and the message counts | `unit/trial` |
 | Two people behind one address read about a message that the other one sent | The words speak of the network | `unit/trial`, `unit/problems` |
 | The day, the month and the year end while people ask | Every count starts again, and an answer from before is paid where it began | `unit/trial` |
-| A service fails and the log does not say which | One line names it and its status, and nothing that anyone wrote | `unit/trial`, `unit/rooms` |
+| A service fails, before an answer or in the middle of one, and the log does not say which | One line names it and its status, and nothing that anyone wrote | `unit/trial`, `unit/rooms` |
 | The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |
 | The site has no free trial | The first message asks for a connection, and nothing is lost | `e2e/key`, `e2e/connect` |
 | Connecting OpenRouter loses the scene, or the browser blocks its window | The scene never leaves the page, and the button is also a link | `e2e/connect` |

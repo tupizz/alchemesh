@@ -94,7 +94,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     try {
       told = instructions(await reference());
     } catch (error) {
-      report("reference", error);
+      report("reference", error, "did not load");
       return "unavailable";
     }
 
@@ -112,7 +112,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     try {
       const client = new Anthropic({ apiKey: null, authToken: token, baseURL: env.AI_GATEWAY_URL ?? GATEWAY, fetch, maxRetries: 0 });
       const answer = await client.messages.create({ ...messageRequest(modelOf(TRIAL_MODEL).routed, told, messages, MOST_OUTPUT), stream: true }, { signal: request.signal }).asResponse();
-      return metered(answer.body!, TRIAL_MODEL, request.signal, (dollars) => settle(dollars ?? mostExpensive.dollars, true).then(over.resolve));
+      return metered(answer.body!, TRIAL_MODEL, request.signal, (dollars, isAnswered) => settle(dollars ?? mostExpensive.dollars, isAnswered).then(over.resolve));
     } catch (error) {
       const status = error instanceof Anthropic.APIError ? error.status : undefined;
       if (!request.signal.aborted) report("gateway", error);

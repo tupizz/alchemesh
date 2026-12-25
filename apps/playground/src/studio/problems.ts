@@ -55,10 +55,12 @@ export async function explain(error: unknown, stopped: boolean, { maker, provide
   // Without a network the client itself may be what did not arrive.
   const api = await loadClient().catch(() => null);
   if (!api || error instanceof api.APIConnectionError || !(error instanceof api.APIError)) return { text: `The connection to ${service} was lost.`, fix: "retry" };
-  const trial = TRIAL[error.type ?? ""];
+  // Claude can also say it inside an answer, which has another status.
+  const isOverloaded = error.type === "overloaded_error";
+  const trial = TRIAL[isOverloaded ? "trial_unavailable" : (error.type ?? "")];
   const seconds = Number(error.headers?.get("retry-after"));
   if (trial && !provider) return seconds ? { ...trial, text: trial.text + comesBack(seconds, locale) } : trial;
-  switch (error.status) {
+  switch (isOverloaded ? 529 : error.status) {
     case 401:
       return { text: `${service} did not accept this key.`, fix: "connect" };
     case 402:

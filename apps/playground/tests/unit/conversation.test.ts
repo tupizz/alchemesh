@@ -11,6 +11,7 @@ import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
 import { trialLine } from "../../src/agent/providers.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
+import { explain } from "../../src/studio/problems.ts";
 import { replaceOnce } from "../../src/language/replace.ts";
 import { trial } from "../../src/trial/trial.ts";
 import { FakeStore } from "../fakes/store.ts";
@@ -25,15 +26,20 @@ type Message = { role: string; content: { type: string; text?: string; content?:
 // The page asks its own site.
 Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
 
-/** A person at the page. The model gives the answers in order, and the first `broken` ones have a tool input that is not JSON. */
-function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, broken = 0 } = {}) {
+/** What can happen to an answer on its way. */
+type Accident = (events: string[]) => string[];
+const notJson: Accident = (events) => events.map((event) => event.replace('"partial_json":"{', '"partial_json":"{{'));
+const overloaded = (after: number): Accident => (events) => [...events.slice(0, after), 'event: error\ndata: {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}\n\n'];
+
+/** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
+function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
   const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
     if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
-    const answer = await model(url, init);
-    return broken-- > 0 ? new Response((await answer.text()).replaceAll('"partial_json":"{', '"partial_json":"{{')) : answer;
+    const events = (await (await model(url, init)).text()).split(/(?<=\n\n)/);
+    return new Response((accidents.shift()?.(events) ?? events).join(""));
   };
   const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: String(messagesADay) };
   const client = new Anthropic({
@@ -122,10 +128,23 @@ test("four messages are four messages for the free trial, also when the conversa
 
 test("a message counts once, also when the first answers to it cannot be read", async () => {
   for (const broken of [1, 2]) {
-    const { page, ask } = visit([...Array.from({ length: broken + 1 }, () => write(scene("stool", 2))), say("A stool.")], { messagesADay: 1, broken });
+    const { page, ask } = visit([...Array.from({ length: broken + 1 }, () => write(scene("stool", 2))), say("A stool.")], { messagesADay: 1, accidents: Array.from({ length: broken }, () => notJson) });
     await ask("A stool");
     assert.deepEqual(page.statuses, Array.from({ length: broken + 2 }, () => 200));
     assert.match(page.script, /stool_1/);
+    await assert.rejects(ask("And a table"), { status: 429 });
+  }
+});
+
+/** What the page says when the free trial does not finish a message. */
+const problem = (asked: Promise<void>) => asked.then(() => null, (error) => explain(error, false, { maker: "Claude", provider: null }));
+
+test("Claude is overloaded only after it took the message: the page says so, and the only message of the day is answered at the next try", async () => {
+  for (const after of [0, 1]) {
+    const { page, ask } = visit([say("Never read."), say("A stool.")], { messagesADay: 1, accidents: [overloaded(after)] });
+    assert.deepEqual(await problem(ask("A stool")), { text: "Claude cannot answer right now.", fix: "retry" });
+    await ask("A stool");
+    assert.equal(page.sent.at(-1)!.length, 1);
     await assert.rejects(ask("And a table"), { status: 429 });
   }
 });
