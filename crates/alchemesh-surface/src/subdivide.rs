@@ -280,8 +280,21 @@ fn catmull_clark_step(
             let mut nf = Face::new(smallvec![v_curr, e_next, fp_idx, e_prev], f.lineage, op_id);
             nf.tags = f.tags.clone();
             nf.mat_id = f.mat_id;
+            nf.colors = colors_around(&f.colors, ci);
             out.faces.push(nf);
         }
     }
     out
+}
+
+/// The colors of the new face around corner `ci` of a face with these colors: the corner, the middle
+/// of the next edge, the middle of the face and the middle of the edge before.
+fn colors_around(colors: &[[f32; 4]], ci: usize) -> Vec<[f32; 4]> {
+    let k = colors.len();
+    if k == 0 {
+        return Vec::new();
+    }
+    let mean = |some: &[[f32; 4]]| std::array::from_fn(|c| some.iter().map(|color| color[c]).sum::<f32>() / some.len() as f32);
+    let (before, at, next) = (colors[(ci + k - 1) % k], colors[ci % k], colors[(ci + 1) % k]);
+    vec![at, mean(&[at, next]), mean(colors), mean(&[before, at])]
 }
