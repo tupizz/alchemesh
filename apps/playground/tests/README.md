@@ -19,7 +19,7 @@ Written before the code. Each line names the test that covers it.
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
 | The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |
 | A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
-| A GLB node is an instance, a group, a light or a camera | Copies are drawn where they belong and the rest is skipped | `unit/glb` |
+| A node of the scene is an instance, a group, a light or a camera | Copies are drawn where they belong, also when there is nothing else, and the rest is skipped | `unit/session` |
 | A gesture writes the wrong place, loses a variable, or leaves ten steps after ten gestures | The part stays where the hand left it, and the text reads as if a person wrote it | `unit/change`, `e2e/hands` |
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |

@@ -82,6 +82,11 @@ impl OpKeyBuilder {
         self.ok &= mesh.hash_content(self);
     }
 
+    /// The hash of what the key has so far, whatever the ids of the operations are.
+    pub fn content(self) -> u128 {
+        self.hash.finish()
+    }
+
     /// `base` is the scene's operation counter. `None` when the inputs hold something the key
     /// does not cover.
     pub fn finish(mut self, base: u32) -> Option<OpKey> {

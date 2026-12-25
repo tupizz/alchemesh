@@ -1738,6 +1738,16 @@ impl Scene {
             .map_err(SceneError::OpFailed)
     }
 
+    /// Every part, with its group.
+    pub(crate) fn shown_parts(&self) -> impl Iterator<Item = (&str, Option<&str>, &Arc<PolyMesh>)> {
+        self.parts.iter().map(|(name, entry)| (name.as_str(), self.part_group(name), &entry.mesh))
+    }
+
+    /// The copies that `inst(...)` made, by the name of their set.
+    pub(crate) fn shown_copies(&self) -> impl Iterator<Item = (&str, &[SceneInstance])> {
+        self.instances.iter().map(|(set, copies)| (set.as_str(), copies.as_slice()))
+    }
+
     /// Export ALL named scene parts and lightweight instances as a hierarchical glTF 2.0 `.glb`
     /// with automatic O(V) structural/geometric deduplication.
     pub fn export_scene_glb_bytes(&self, yup: bool) -> Result<Vec<u8>, SceneError> {

@@ -154,6 +154,48 @@ export interface AlchemeshObservation {
   text: string;
 }
 
+/** A part, or a copy that `inst(...)` made. */
+export interface AlchemeshNode {
+  name: string;
+  group: string | null;
+  /** The set of copies that it is in: the `name=` of its `inst()`, or the name of the part without the `_` in front. `null` for a part. */
+  copy_of: string | null;
+  /** The name of its mesh. Two meshes with the same content have the same name. */
+  mesh: string;
+  /** From the mesh to the scene, column by column. */
+  matrix: number[];
+}
+
+/** What {@link AlchemeshSession.run} answers. */
+export interface AlchemeshRun extends AlchemeshObservation {
+  unit: AlchemeshUnit;
+  nodes: AlchemeshNode[];
+}
+
+/** Colours are linear RGB, as glTF stores them. Images are only in the exported files. */
+export interface AlchemeshMeshMaterial {
+  name: string;
+  color: [number, number, number];
+  opacity: number;
+  metallic: number;
+  roughness: number;
+  emissive: [number, number, number];
+  transmission: number;
+  doubleSided: boolean;
+}
+
+export interface AlchemeshMesh {
+  /** Three numbers for each vertex. */
+  positions: Float32Array;
+  normals: Float32Array;
+  /** Linear RGBA for each vertex, or `null` when no vertex has a colour of its own. */
+  colors: Float32Array | null;
+  indices: Uint32Array;
+  /** Ranges of `indices`, each drawn with one entry of `materials`. */
+  groups: { start: number; count: number; material: number }[];
+  materials: AlchemeshMeshMaterial[];
+}
+
 export interface LoadAlchemeshOptions {
   /** Create a fresh WebAssembly.Instance instead of reusing the cached engine. */
   fresh?: boolean;
@@ -209,6 +251,13 @@ export class AlchemeshSession {
   insertAsset(name: string, bytes: Uint8Array): string;
   /** Evaluate a modeling script transactionally and return invariants + diff. */
   eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation;
+  /**
+   * Make the scene the one that a Pipe script describes, as an editor does at each change. It gives
+   * what a new session gives, and calculates only what changed since the last run.
+   */
+  run(code: string, opts?: { strict?: boolean }): AlchemeshRun;
+  /** The triangles of a mesh of the last run. Z is up, and lengths are in the unit of the script. */
+  mesh(name: string): AlchemeshMesh;
   /** Inspect current scene invariants without mutating state. */
   inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */
@@ -217,7 +266,7 @@ export class AlchemeshSession {
   syncStatus(): AlchemeshSyncStatus;
   /** Run deterministic Layer A geometric craftsmanship lint & assembly contact graph. */
   lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): AlchemeshLintReport;
-  /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. */
+  /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. A reset also forgets the attached files. */
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   /** Export a part as bytes. */
   exportBytes(format: AlchemeshExportFormat, opts?: { part?: string; size?: number; view?: AlchemeshRenderView | string }): Uint8Array;

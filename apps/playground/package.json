@@ -9,7 +9,8 @@
     "start": "node scripts/serve.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test 'tests/unit/*.test.ts'",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "speed": "node tests/speed.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

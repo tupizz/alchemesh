@@ -107,4 +107,7 @@ npm run build -w apps/playground && npm run test:e2e -w apps/playground
 The tests of the shared scenes also use a real Redis: the one in `REDIS_URL`, or a `redis-server` of this machine.
 They skip that part when there is none, except in CI.
 
+`npm run speed -w apps/playground` measures the time from the text to the pixels, on a scene with 300 parts.
+It needs the build and the browser of the lines above, and a graphics card.
+
 [tests/README.md](tests/README.md) lists what can go wrong and which test covers it.

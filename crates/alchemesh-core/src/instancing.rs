@@ -112,6 +112,13 @@ impl Trs {
         ]
     }
 
+    /// The 4x4 matrix, column by column.
+    pub fn to_matrix(&self) -> [f64; 16] {
+        let [x, y, z] = self.linear_mat3();
+        let [tx, ty, tz] = self.translation;
+        [x[0], y[0], z[0], 0.0, x[1], y[1], z[1], 0.0, x[2], y[2], z[2], 0.0, tx, ty, tz, 1.0]
+    }
+
     #[inline]
     pub fn apply_point(&self, p: Vec3) -> Vec3 {
         let sp = Vec3::new(

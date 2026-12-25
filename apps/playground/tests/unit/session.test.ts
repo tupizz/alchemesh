@@ -80,3 +80,24 @@ test("an error carries its line, and an empty script is an empty scene", () => {
   assert.deepEqual(run("", session).parts, []);
   assert.deepEqual(run("# nothing yet\n", session).parts, []);
 });
+
+test("copies are drawn when the scene has nothing else", () => {
+  const scene = run('_peg = box(1, 1, 1)\ninst(_peg, at=[(2, 0, 0), (4, 0, 0)], name="peg")');
+  assert.deepEqual(scene.parts.map(({ name, matrices }) => [name, matrices.length]), [["peg copies", 2]]);
+  assert.deepEqual(bounds(scene, scene.parts[0], 1), [[3.5, -0.5, -0.5], [4.5, 0.5, 0.5]]);
+});
+
+test("the colours of the vertices are the ones of the script, also without a material", () => {
+  const scene = run('a = box(1, 1, 1) | mat("red", color=(1, 0, 0))\nb = box(1, 1, 1, at=(3, 0, 0)) | vcolor(color=(1, 1, 1))');
+  const { colors, materials } = scene.geometries.find(({ id }) => id === part(scene, "b").geometry)!;
+  assert.deepEqual([...colors!.slice(0, 3)].map((value, i) => value * materials[0].color[i]), [1, 1, 1]);
+});
+
+test("after an error the scene before it is still there to look at", () => {
+  const session = new Session(engine as never);
+  run("a = box(1, 2, 3)", session);
+  const seen = session.check("a");
+  assert.ok(!session.run("a = box(1, 2, 3)\nb = boxx(1)").ok);
+  assert.equal(session.check("a"), seen);
+  assert.deepEqual(run("a = box(1, 2, 3)", session).geometries, []);
+});

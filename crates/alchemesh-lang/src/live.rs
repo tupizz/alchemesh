@@ -20,16 +20,18 @@ use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
 
-/// How much a session keeps besides the scene, in bytes. A result that no longer fits is calculated again.
+/// How much a session keeps besides the scene of now, in bytes. A result that no longer fits is
+/// calculated again when a script needs it.
 pub const DEFAULT_MEMORY: usize = 64 << 20;
 
-/// Results kept for the same text, besides the ones of this run and the last. A statement that depends
+/// Results kept for the same text, besides the ones of the scene, of this run and of the last. A statement that depends
 /// on a part that moves has a new one each time.
 const RESULTS_PER_TEXT: usize = 8;
 
 pub struct Session {
     /// The scene that every run starts from: the settings and the attached files.
     start: Scene,
+    /// The scene of now, without the attached files
     scene: Scene,
     memory: Memory,
 }
@@ -37,10 +39,13 @@ pub struct Session {
 impl Session {
     pub fn new(start: Scene, bytes: usize) -> Self {
         let mut start = start;
+        let assets = std::mem::take(&mut start.assets);
+        let scene = start.clone();
+        start.assets = assets;
         start.count_file_reads();
         // Half for the statements, and half for the expensive operations inside the ones that change.
         start.enable_op_cache(bytes / 2);
-        Self { scene: start.clone(), start, memory: Memory::new(bytes / 2) }
+        Self { scene, start, memory: Memory::new(bytes / 2) }
     }
 
     /// Run the whole script. The scene, the observation and the error are the ones of a new scene.
@@ -52,16 +57,45 @@ impl Session {
         scene.assets = assets;
         let result = evaluate_script(&mut scene, Dialect::Pipe, src, None, Some(&mut self.memory));
         self.start.assets = std::mem::take(&mut scene.assets);
-        self.memory.fit();
         if result.is_ok() {
             self.scene = scene;
+            self.memory.mark_scene();
         }
+        self.memory.fit();
         result
     }
 
     /// The scene of the last script without an error.
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// The scene of now, to change by hand. The next [`Session::run`] starts again without the change.
+    pub fn scene_mut(&mut self) -> &mut Scene {
+        &mut self.scene
+    }
+
+    /// The same, with the attached files in it: `load("name")` finds them.
+    pub fn with_files<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
+        std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
+        let result = change(&mut self.scene);
+        std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
+        result
+    }
+
+    /// Change the scene of now into the one that every run starts from. The attached files and the
+    /// results of earlier runs are gone.
+    pub fn restart<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
+        let result = change(&mut self.scene);
+        self.start = self.scene.clone();
+        self.start.count_file_reads();
+        self.memory = Memory::new(self.memory.budget);
+        result
+    }
+
+    /// Whether a run refuses a part that is not closed.
+    pub fn set_strict(&mut self, strict: bool) {
+        self.start.strict_manifold = strict;
     }
 
     /// Attach a file for `load("name")`.
@@ -76,7 +110,7 @@ impl Session {
         self.memory.files += 1;
     }
 
-    /// The bytes that the results of the statements take.
+    /// The bytes that the results of the statements take, besides the ones of the scene of now.
     pub fn bytes(&self) -> usize {
         self.memory.bytes
     }
@@ -135,6 +169,8 @@ struct Place {
     settings: SceneSettings,
     /// Levels of nesting around it, when a script is included inside an expression
     depths: [usize; 3],
+    /// See [`crate::syntax::tree::Script::not_is_a_name`]
+    not_is_a_name: bool,
 }
 
 /// A value and what is known about it.
@@ -182,6 +218,8 @@ struct Kept {
     files: u64,
     bytes: usize,
     last_run: u64,
+    /// Whether the scene of now comes from it. It then shares its meshes, so it takes no more memory.
+    in_scene: bool,
 }
 
 /// The operation ids that a result took: `count` of them after `start`.
@@ -282,20 +320,28 @@ impl Memory {
         self.reading = None;
     }
 
-    /// Give up the results that were used the longest ago, until the others fit.
+    /// After a run without an error: the scene of now comes from what the run used.
+    fn mark_scene(&mut self) {
+        for kept in self.kept.values_mut().flatten() {
+            kept.in_scene = kept.last_run == self.run;
+        }
+    }
+
+    /// Give up the results that were used the longest ago, until the others fit. The ones of the scene stay.
     fn fit(&mut self) {
+        let mut others: Vec<(u64, Id, usize)> =
+            self.kept.values().flatten().filter(|kept| !kept.in_scene).map(|kept| (kept.last_run, kept.id, kept.bytes)).collect();
+        self.bytes = others.iter().map(|(_, _, bytes)| bytes).sum();
         if self.bytes <= self.budget {
             return;
         }
-        let mut ages: Vec<(u64, Id)> = self.kept.values().flatten().map(|kept| (kept.last_run, kept.id)).collect();
-        ages.sort_unstable();
-        let sizes: HashMap<Id, usize> = self.kept.values().flatten().map(|kept| (kept.id, kept.bytes)).collect();
+        others.sort_unstable();
         let mut gone = HashSet::new();
-        for (_, id) in ages {
+        for (_, id, bytes) in others {
             if self.bytes <= self.budget {
                 break;
             }
-            self.bytes -= sizes[&id];
+            self.bytes -= bytes;
             gone.insert(id);
         }
         self.kept.retain(|_, results| {
@@ -312,12 +358,11 @@ impl Memory {
     fn keep(&mut self, text: &str, mut kept: Kept) {
         kept.last_run = self.run;
         kept.bytes = text.len() + size_of::<Kept>() + kept.outcome.as_ref().map_or(0, Outcome::bytes);
-        self.bytes += kept.bytes;
         let results = self.kept.entry(text.into()).or_default();
         results.push(kept);
-        let oldest = results.iter().enumerate().min_by_key(|(_, kept)| kept.last_run);
+        let oldest = results.iter().enumerate().filter(|(_, kept)| !kept.in_scene).min_by_key(|(_, kept)| kept.last_run);
         if let Some((at, _)) = oldest.filter(|(_, old)| results.len() > RESULTS_PER_TEXT && old.last_run + 1 < self.run) {
-            self.bytes -= results.swap_remove(at).bytes;
+            results.swap_remove(at);
         }
     }
 
@@ -476,7 +521,7 @@ impl Evaluator<'_> {
     pub(crate) fn remembered(
         &mut self,
         statement: &Statement,
-        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+        calculate: &dyn Fn(&mut Self) -> Result<Outcome, String>,
     ) -> Result<(Outcome, Option<Finished>), String> {
         if self.memory.is_none() {
             return Ok((calculate(self)?, None));
@@ -484,6 +529,7 @@ impl Evaluator<'_> {
         let place = Place {
             settings: self.scene.settings(),
             depths: [self.depth, self.macro_depth, self.bool_read_depth],
+            not_is_a_name: self.script.not_is_a_name,
         };
         let mut id = None;
         if let Some(kept) = self.recall(statement, &place) {
@@ -516,7 +562,6 @@ impl Evaluator<'_> {
         })?;
         let memory = self.memory.as_deref_mut()?;
         let mut kept = memory.kept.get_mut(text)?.swap_remove(at);
-        memory.bytes -= kept.bytes;
         if sources != kept.sources {
             let before = std::mem::replace(&mut kept.sources, sources);
             if let Some(outcome) = &mut kept.outcome {
@@ -579,7 +624,7 @@ impl Evaluator<'_> {
         statement: &Statement,
         place: Place,
         id: Option<Id>,
-        calculate: impl FnOnce(&mut Self) -> Result<Outcome, String>,
+        calculate: &dyn Fn(&mut Self) -> Result<Outcome, String>,
     ) -> Result<(Outcome, Option<Finished>), String> {
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((calculate(self)?, None)) };
         let id = id.unwrap_or_else(|| memory.new_id());
@@ -638,6 +683,7 @@ impl Evaluator<'_> {
             files,
             bytes: 0,
             last_run: 0,
+            in_scene: false,
         };
         Ok((outcome, Some(Finished { kept, can_keep })))
     }
