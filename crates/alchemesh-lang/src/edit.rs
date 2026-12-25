@@ -121,8 +121,9 @@ impl Working {
         let assigned = self.tree.statements.iter().rfind(named);
         // The scene shows the name of the set, and `legs = inst(...)` has one in the text too.
         let is_part = self.scene.get_part(part).is_ok();
-        let has_name = |(set, start): &&(String, usize)| set == part || assigned.is_some_and(|statement| statement.span.start == *start);
-        let set = self.makers.sets.iter().filter(|_| !is_part).find(has_name);
+        let sets = || self.makers.sets.iter().filter(|_| !is_part);
+        let is_its_set = |(_, start): &&(String, usize)| assigned.is_some_and(|statement| statement.span.start == *start);
+        let set = sets().find(|(set, _)| set == part).or_else(|| sets().find(is_its_set));
         let found = match (set, assigned) {
             (Some((_, start)), _) => starts_at(*start),
             // A part without a name is `result`, and only a run can tell which line made a part.
@@ -130,7 +131,10 @@ impl Working {
             (None, assigned) => assigned,
         };
         let Some(statement) = found else {
-            let is_its_line = |start: usize| script[start..].strip_prefix(part).is_some_and(|rest| rest.trim_start().starts_with('='));
+            let is_its_line = |start: usize| {
+                let line = script[start..].lines().next().unwrap_or_default();
+                line.strip_prefix(part).is_some_and(|rest| rest.trim_start().starts_with('=')) || copies_in(line).any(|name| is_copy_of(part, name))
+            };
             return Err(match self.broken.iter().find(|(start, _)| is_its_line(*start)) {
                 Some((_, error)) => error.clone(),
                 None => self.origin(part),
@@ -156,11 +160,8 @@ impl Working {
                 true => format!("'{part}' is one of the copies in '{set}'{line}, which has the name of a part. Give the copies another one, such as name=\"{set}_copies\""),
             };
         }
-        // The copies of `_leg` are `leg_0` and `leg_1`, and a line that stops the script made none.
-        let is_it = |name: &str| part.strip_prefix(name.trim_start_matches('_')).is_some_and(|rest| {
-            rest.is_empty() || rest.strip_prefix('_').is_some_and(|index| !index.is_empty() && index.bytes().all(|digit| digit.is_ascii_digit()))
-        });
-        let stopped = find_call(&self.tree, COPIES).filter(|(_, call)| texts(call).iter().any(|text| is_it(text)));
+        // A line that stops the script made no copies.
+        let stopped = find_call(&self.tree, COPIES).filter(|(_, call)| texts(call).iter().any(|text| is_copy_of(part, text)));
         let error = |(statement, _): (&Statement, &Call)| self.broken.iter().find(|(start, _)| *start == statement.span.start);
         if let Some((_, error)) = stopped.filter_map(error).next() {
             return error.clone();
@@ -227,7 +228,8 @@ impl Session {
         }
         let mut also = changed_nodes(&before.scene, &after);
         let is_it = |name: &str| match set {
-            Some(set) => before.scene.copies(set).iter().any(|copy| copy.name == name),
+            // Another number can make more copies, or fewer.
+            Some(set) => [&before.scene, &after].iter().any(|scene| scene.copies(set).iter().any(|copy| copy.name == name)),
             None => name == part,
         };
         let took = match change {
@@ -318,6 +320,19 @@ fn has_colored_corners(mesh: &PolyMesh) -> bool {
 }
 
 const COPIES: &[&str] = &["inst", "instance"];
+
+/// The words of an `inst(...)` that is not finished, so that nothing can read it.
+fn copies_in(line: &str) -> impl Iterator<Item = &str> {
+    let inside = COPIES.iter().find_map(|name| line.strip_prefix(name)).filter(|rest| rest.trim_start().starts_with('('));
+    inside.unwrap_or_default().split(|letter: char| !letter.is_alphanumeric() && letter != '_').filter(|word| !word.is_empty())
+}
+
+/// The copies of `_leg` are `leg_0` and `leg_1`, and the set is `leg`.
+fn is_copy_of(name: &str, part: &str) -> bool {
+    name.strip_prefix(part.trim_start_matches('_')).is_some_and(|rest| {
+        rest.is_empty() || rest.strip_prefix('_').is_some_and(|index| !index.is_empty() && index.bytes().all(|digit| digit.is_ascii_digit()))
+    })
+}
 
 /// The statements that are one of these calls, also when the result gets a name or steps.
 fn find_call<'a>(tree: &'a Script, names: &'a [&str]) -> impl Iterator<Item = (&'a Statement, &'a Call)> {

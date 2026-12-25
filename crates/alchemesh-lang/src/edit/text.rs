@@ -1,5 +1,6 @@
 //! Changes of a text, and how a number is written.
 
+use crate::operations;
 use crate::syntax::read;
 use crate::syntax::tree::Span;
 
@@ -43,22 +44,38 @@ pub(super) fn blank(text: &mut String, span: Span) {
 pub(super) fn without_unfinished(script: &str) -> Result<(String, Vec<(usize, String)>), String> {
     let mut text = script.to_string();
     let Err(error) = read(script) else { return Ok((text, Vec::new())) };
-    let mut starts = vec![0];
-    let lines = script.match_indices('\n').map(|(end, _)| end + 1);
-    starts.extend(lines.filter(|start| starts_statement(&script[*start..])));
-    starts.push(script.len());
+    // Empty lines before a piece give its error the right line.
+    let error_in = |span: Span| read(&format!("{}{}", "\n".repeat(script[..span.start].matches('\n').count()), &script[span.start..span.end])).err();
     let mut broken = Vec::new();
-    for piece in starts.windows(2) {
-        let span = Span { start: piece[0], end: piece[1] };
-        // Empty lines before it give its error the right line.
-        let before = "\n".repeat(script[..span.start].matches('\n').count());
-        if let Err(error) = read(&format!("{before}{}", &script[span.start..span.end])) {
-            blank(&mut text, span);
-            broken.push((span.start, error));
+    for statement in pieces(script, Span { start: 0, end: script.len() }, starts_statement) {
+        if error_in(statement).is_none() {
+            continue;
+        }
+        // Only now a line such as `inst(...)` is a statement: in a good one it can be an item of a list.
+        for piece in pieces(script, statement, stands_alone) {
+            if let Some(error) = error_in(piece) {
+                blank(&mut text, piece);
+                broken.push((piece.start, error));
+            }
         }
     }
     // A name of an argument at the start of a line looks like a statement, and then nothing is sure.
     if broken.is_empty() || read(&text).is_err() { Err(error) } else { Ok((text, broken)) }
+}
+
+/// The pieces of `whole`, which start at its start and at each later line that `starts` one.
+fn pieces(script: &str, whole: Span, starts: fn(&str) -> bool) -> Vec<Span> {
+    let lines = script[whole.start..whole.end].match_indices('\n').map(|(end, _)| whole.start + end + 1);
+    let mut from = vec![whole.start];
+    from.extend(lines.filter(|start| *start < whole.end && starts(&script[*start..])));
+    let ends = from.iter().skip(1).copied().chain([whole.end]);
+    from.iter().zip(ends).map(|(start, end)| Span { start: *start, end }).collect()
+}
+
+/// `inst(...)`, `camera(...)` or a function of the script, on a line of its own
+fn stands_alone(line: &str) -> bool {
+    let word = line.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(line.len());
+    line[word..].starts_with('(') && word > 0 && operations::find(&line[..word]).is_none_or(|known| known.alone)
 }
 
 /// `name = value`, `def` or `assert`

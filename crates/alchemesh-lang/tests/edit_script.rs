@@ -830,3 +830,52 @@ fn a_change_that_makes_no_sense_is_refused() {
         assert!(edit("a = box(1, 1, 1)", "a", &change).is_err(), "{change:?}");
     }
 }
+
+/// A person writes `legs = inst(..., name="front")`, and the scene shows `front`. Another set can be `legs`.
+#[test]
+fn the_name_of_a_set_wins_from_a_variable() {
+    let script = "_leg = box(1, 2, 3)\nlegs = inst(_leg, at=[(3, 0, 0), (0, 5, 0)], name=\"front\")\ninst(_leg, at=[(0, 0, 9), (3, 3, 9)], name=\"legs\")";
+    let moved = edit(script, "legs", &by(1.0, 0.0, 0.0)).expect("a move");
+    assert_eq!(moved.script, format!("{script} | move(1, 0, 0)"));
+    let painted = edit(script, "legs", &Change::Color([1.0, 0.0, 0.0])).expect("a colour").script;
+    assert!(painted.ends_with("inst(_leg | color(1, 0, 0), at=[(0, 0, 9), (3, 3, 9)], name=\"legs\")"), "{painted}");
+    let script = "_b = box(1, 1, 1)\n_arm = box(1, 2, 3)\narm = inst(_b, at=[(3, 0, 0)])\ninst(_arm, at=[(0, 0, 9)])";
+    assert_eq!(edit(script, "arm", &by(1.0, 0.0, 0.0)).expect("a move").script, format!("{script} | move(1, 0, 0)"));
+}
+
+/// Somebody is writing another line. `leg` has no `name =`, as in one of six sets that people and models write.
+#[test]
+fn a_set_without_a_name_changes_near_a_line_that_is_not_finished() {
+    let set = "inst(_leg, at=[(3, 0, 0), (0, 5, 1)])";
+    for unfinished in ["top = box(1, ", "top = box(1, 1", "top = [box(1, 1, 1),", "top = box(1, 1, 1) |", "top = ", "top = \"wood", "inst(_leg, at=", "row(", "camera(eye=(1, 2"] {
+        for script in [format!("_leg = box(1, 1, 1)\n{unfinished}\n{set}"), format!("_leg = box(1, 1, 1)\n{set}\n{unfinished}")] {
+            let new = edit(&script, "leg", &by(1.0, 0.0, 0.0)).unwrap_or_else(|error| panic!("{error}\n{script}"));
+            assert_eq!(new.script, script.replace(set, &format!("{set} | move(1, 0, 0)")));
+        }
+    }
+    // A set that is made by a function of the script, too.
+    let script = "_leg = box(1, 1, 1)\ndef row(part) = inst(part, at=[(3, 0, 0)], name=\"legs\")\ntop = box(1, \nrow(_leg)";
+    assert_eq!(edit(script, "legs", &by(1.0, 0.0, 0.0)).expect("a move").script, format!("{script} | move(1, 0, 0)"));
+    // The line of the set itself says what is missing in it.
+    for name in ["leg", "leg_1"] {
+        let error = edit("_leg = box(1, 1, 1)\ntop = _leg | move(0, 0, 9)\ninst(_leg, at=[(3, 0, 0)", name, &by(1.0, 0.0, 0.0)).expect_err("not finished");
+        assert!(error.starts_with("line 3: "), "{error}");
+    }
+}
+
+/// Lines of one statement can start at the left, and a good statement stays whole.
+#[test]
+fn a_list_of_copies_over_many_lines_stays_one_statement() {
+    let script = "_leg = box(1, 1, 1)\nn = [\ninst(_leg, at=[(3, 0, 0)]),\n5\n]\ntop = box(1, ";
+    let new = edit(script, "leg", &by(1.0, 0.0, 0.0));
+    assert!(new.as_ref().is_err_and(|error| !error.contains("no statement makes")), "{new:?}");
+}
+
+#[test]
+fn the_new_copies_of_a_set_are_no_other_parts() {
+    let script = "n = 4\n_leg = box(1, 1, 1)\nlegs = inst(_leg, at=[(3*i, 0, 0) for i in range(n)])\ntop = box(n, 1, 1)";
+    let index = numbers(script, "leg").iter().position(|number| number.variable.as_deref() == Some("n")).expect("the number of legs");
+    for value in [6.0, 1.0] {
+        assert_eq!(edit(script, "leg", &Change::Number { index, value }).expect("a number").also, ["top"], "{value}");
+    }
+}
