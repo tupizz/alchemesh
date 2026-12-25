@@ -65,6 +65,9 @@ const select = async ({ playground, page }: Hands, part: string) => {
   await page.mouse.move(x, y);
 };
 
+/** The parts in the script, which the list has only after the engine ran it. */
+const partsIn = async (page: Page) => (await textOf(page)).match(/^\w+ = \w+\(/gm)!.length;
+
 /** What a person can do. Each one is one step to undo, except the one that is taken back. */
 const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
   keys: async (hands) => {
@@ -91,7 +94,7 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
     await hands.page.keyboard.press("Escape");
   },
   "new shape": async ({ playground, page, one }) => {
-    const before = await playground.parts.count();
+    const before = await partsIn(page);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Shift+A");
     await page.keyboard.type(one(["box", "cone", "text"]));
@@ -100,7 +103,7 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
   },
   copy: async (hands) => {
     const { playground, page, whole } = hands;
-    const before = await playground.parts.count();
+    const before = await partsIn(page);
     await select(hands, hands.one(["plate", "pin"]));
     await page.keyboard.press("Shift+D");
     await expect(page.getByRole("status").filter({ hasText: "Move" })).toBeVisible();
