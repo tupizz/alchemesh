@@ -54,10 +54,10 @@ export class Conversation {
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
-    // The API refuses a turn without content and a text without words, with every message after it.
-    const turn = content.filter((block) => block.type !== "text" || block.text);
-    if (turn.length) this.#add("assistant", turn);
-    const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    // A text without words, or a turn with neither words nor a tool, can make the API refuse every message after it.
+    const turn = content.filter((block) => block.type !== "text" || block.text.trim());
+    if (turn.some(({ type }) => type === "text" || type === "tool_use")) this.#add("assistant", turn);
+    const text = turn.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (text) this.#said = [...this.#said, { who: "model", text }];
   }
 

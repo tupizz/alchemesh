@@ -23,9 +23,9 @@ before(async () => {
 
 type Message = { role: string; content: { type: string; id?: string; tool_use_id?: string; text?: string; content?: unknown }[] };
 
-/** What the API answers with a 400: a turn or a text without content, and a call of a tool without its result in the next turn. */
+/** What the API, or a service in front of it, is reported to answer with a 400: a turn that is empty or ends with thinking, a text without words, and a call of a tool without its result in the next turn. */
 const isWrong = (messages: Message[]) =>
-  messages.some(({ content }, i) => !content.length || content.some(({ type, text, id }) => (type === "text" && !text) || (type === "tool_use" && !messages[i + 1]?.content.some(({ tool_use_id }) => tool_use_id === id))));
+  messages.some(({ content }, i) => !content.length || content.at(-1)!.type === "thinking" || content.some(({ type, text, id }) => (type === "text" && !text?.trim()) || (type === "tool_use" && !messages[i + 1]?.content.some(({ tool_use_id }) => tool_use_id === id))));
 
 // The page asks its own site.
 Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
@@ -163,12 +163,22 @@ test("an answer that stops too early is asked for once, counts once, and is not 
 });
 
 test("a model that ends its turn without a word leaves a conversation that goes on", async () => {
-  for (const nothing of [{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }]) {
+  const silent: Answer[] = [
+    ...[{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [{ text: "\n\n" }] }],
+    ...[{ blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }, { blocks: [think(10), { text: "\n\n" }] }],
+  ];
+  for (const nothing of silent) {
     const { page, ask } = visit([write(scene("stool", 2)), nothing, nothing, say("It is oak.")]);
     for (const message of ["A stool", "Is it stable?", "Which wood is it?"]) await ask(message);
     assert.deepEqual(page.statuses, [200, 200, 200, 200]);
     for (const known of ["A stool", "stool_1", "Is it stable?", "Which wood is it?"]) assert.ok(words(page.sent.at(-1)!).includes(known), known);
   }
+});
+
+test("a model that sends an empty line before it uses a tool goes on", async () => {
+  const { page, ask } = visit([{ blocks: [think(10), { text: "\n\n" }, { tool: "write_script", input: { script: scene("stool", 2) } }] }, say("A stool.")]);
+  await ask("A stool");
+  assert.deepEqual(page.statuses, [200, 200]);
 });
 
 test("a model that only looked, until the conversation started again, knows that it began, and the message counts once", async () => {
