@@ -154,6 +154,14 @@ test("Claude is overloaded only after it took the message: the page says so, and
   }
 });
 
+test("an answer that stops too early is asked for once, counts once, and is not called a change that could not be read", async () => {
+  const early: Accident = (events) => events.slice(0, 3);
+  const { page, ask } = visit([say("A stool."), say("Never asked for.")], { messagesADay: 1, accidents: [early, early, early] });
+  assert.deepEqual(await problem(ask("A stool")), { text: "The connection to Alchemesh was lost.", fix: "retry" });
+  assert.deepEqual(page.statuses, [200]);
+  await assert.rejects(ask("A stool"), { status: 429 });
+});
+
 test("a model that ends its turn without a word leaves a conversation that goes on", async () => {
   for (const nothing of [{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }]) {
     const { page, ask } = visit([write(scene("stool", 2)), nothing, nothing, say("It is oak.")]);

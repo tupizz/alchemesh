@@ -134,9 +134,9 @@ export class Agent {
         return message;
       } catch (error) {
         if (writes) this.#workspace.interrupted();
-        const { APIError, APIUserAbortError } = await import("@anthropic-ai/sdk");
-        if (signal.aborted || error instanceof APIError || error instanceof APIUserAbortError) throw error;
-        // What is left is tool input that is not JSON. The turn never entered the history, so ask again.
+        // The client reads the input of a tool, and fails when it is not JSON. The turn never entered the history, so ask again.
+        const isBrokenInput = error instanceof Error && error.cause instanceof SyntaxError;
+        if (signal.aborted || !isBrokenInput) throw error;
         if (attempt >= MAX_BROKEN_INPUTS) throw new AgentError("input");
       }
     }
