@@ -532,3 +532,28 @@ test("a slow line that a friend corrects does not keep the old scene here", asyn
   await ana.leave();
   await bo.leave();
 });
+
+test("a comment of a friend does not keep the model waiting for its slow script", async ({ browser, claude }) => {
+  claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: ENDLESS } }] }, { blocks: [{ tool: "check", input: { part: "" } }] }, { blocks: [{ text: "Checked." }] });
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("a = box(1, 1, 1)\n");
+  await expect(bo.partNames).toHaveText(["a"]);
+  await ana.page.clock.install();
+  await ana.ask("Many spheres");
+  await ana.giveKey();
+  await ana.page.clock.runFor(3000);
+  await expect(ana.stopCalculating).toBeVisible();
+
+  await bo.script.click();
+  await bo.page.keyboard.press("ControlOrMeta+Home");
+  await bo.page.keyboard.insertText("# nice\n");
+  await expect(ana.script).toContainText("# nice");
+  for (let i = 0; i < 2; i++) {
+    await ana.page.clock.runFor(1500);
+    await ana.page.clock.fastForward(20_000);
+  }
+  await ana.page.clock.runFor(1000);
+  await expect(ana.conversation).toContainText("Checked.");
+  await ana.leave();
+  await bo.leave();
+});

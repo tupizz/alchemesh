@@ -135,6 +135,10 @@ test(`${ORDERS} random orders end with the scene of the script, and with nothing
         for (const line of lines) run((script += (script ? "\n" : "") + line), { isNew: true, isPiece: true });
         run(script, { isNew: true });
       }],
+      ["types a letter and takes it back", () => {
+        run(`${script}\n# 0`, { isNew: true });
+        run(script, { isNew: true });
+      }],
       ["calculates anyway", () => run(script, { isNew: false })],
       ["stops", () => engine.stop()],
       ["stops", () => engine.stop()],
@@ -286,5 +290,89 @@ test("an engine that does not arrive is asked for again, and then the page says 
   const third = hear(engine.run("box 20", NEW));
   await later(1000);
   assert.equal(third.said?.ok, true);
+  engine.dispose();
+});
+
+test("a script that was given up and then worked is not refused any more, nor what grows from it", async () => {
+  const engine = new Engine(() => {});
+  void engine.run("a 10", NEW);
+  await later(1000);
+  const heavy = hear(engine.run("a 10\nheavy 25000", NEW));
+  await later(5000);
+  // A friend adds a comment. It has no limit, and starts from the heavy line.
+  const comment = hear(engine.run("a 10\nheavy 25000\n#nice 0", { isNew: false }));
+  await later(16_000);
+  assert.equal((heavy.said as { trouble?: string }).trouble, "slow");
+  await later(30_000);
+  assert.equal(comment.said?.ok, true);
+  for (const box of ["box 10", "box 20"]) {
+    const added = hear(engine.run(`a 10\nheavy 25000\n#nice 0\n${box}`, NEW));
+    await later(1000);
+    assert.equal(added.said?.ok, true, box);
+  }
+  engine.dispose();
+});
+
+test("a letter and its undo do not start a heavy scene again", async () => {
+  const engine = new Engine(() => {});
+  void engine.run("heavy 50000", { isNew: false });
+  await later(3000);
+  const [worker] = FakeWorker.alive;
+  void engine.run("heavy 50000\n# 0", NEW);
+  await later(400);
+  const back = hear(engine.run("heavy 50000", NEW));
+  await later(48_000);
+  assert.equal(back.said?.ok, true);
+  assert.ok(FakeWorker.alive.has(worker));
+  engine.dispose();
+});
+
+test("a new script that comes back keeps the limit that it had", async () => {
+  const engine = new Engine(() => {});
+  void engine.run(`slow ${FOREVER}`, NEW);
+  await later(3000);
+  void engine.run(`slow ${FOREVER}\n# 0`, NEW);
+  const back = hear(engine.run(`slow ${FOREVER}`, NEW));
+  await later(18_000);
+  assert.equal((back.said as { trouble?: string }).trouble, "slow");
+  engine.dispose();
+});
+
+test("what a friend changes elsewhere leaves the limit and the refusal of a slow script as they are", async () => {
+  const engine = new Engine(() => {});
+  const slow = `a 10\nslow ${FOREVER}`;
+  void engine.run("a 10", NEW);
+  await later(1000);
+  assert.equal(engine.isOnTrial(slow), false);
+  void engine.run(slow, NEW);
+  await later(1000);
+  for (const text of [`${slow}\n#nice 0`, `#nice 0\n${slow}`]) assert.equal(engine.isOnTrial(text), true, text);
+  // Without the slow line it is only what the friend made.
+  assert.equal(engine.isOnTrial("a 10\nheavy 25000"), false);
+  await later(21_000);
+  assert.equal(engine.isOnTrial(`${slow}\n#nice 0`), true);
+  void engine.run("a 10", NEW);
+  await later(1000);
+  engine.dispose();
+});
+
+test("a line that comes between two others can make a slow script quick", async () => {
+  const engine = new Engine(() => {});
+  void engine.run(`a 10\nslow ${FOREVER}`, { isNew: true, isPiece: true });
+  await later(2000);
+  engine.stop();
+  const whole = hear(engine.run(`a 10\nslow ${FOREVER}`, NEW));
+  await later(100);
+  assert.equal((whole.said as { trouble?: string }).trouble, "stopped");
+  let isAsked = false;
+  const { postMessage } = FakeWorker.prototype;
+  FakeWorker.prototype.postMessage = function (message) {
+    isAsked ||= message.request.kind === "run" && message.request.script.includes("n 10");
+    postMessage.call(this, message);
+  };
+  void engine.run(`a 10\nn 10\nslow ${FOREVER}`, NEW);
+  await later(1000);
+  FakeWorker.prototype.postMessage = postMessage;
+  assert.ok(isAsked);
   engine.dispose();
 });
