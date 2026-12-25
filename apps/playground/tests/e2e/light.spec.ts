@@ -94,8 +94,9 @@ test("a machine that is late for its frames draws less while the camera moves, a
   // Small enough to be quick without a graphics card too.
   await page.setViewportSize({ width: 900, height: 500 });
   await show(playground, BLOCK, "block");
+  await playground.fit("1");
   const still = await Picture.take(page);
-  // Each frame comes 100 ms after it was asked for. `drawn` has how many times each one drew.
+  // Each frame comes 200 ms after it was asked for, so a glide to another view takes two. `drawn` has how many times each one drew.
   await page.evaluate(() => {
     const drawn: number[] = [];
     const card = WebGL2RenderingContext.prototype;
@@ -109,24 +110,24 @@ test("a machine that is late for its frames draws less while the camera moves, a
     window.requestAnimationFrame = (then) => window.setTimeout(() => {
       drawn.push(0);
       then(performance.now());
-    }, 100);
+    }, 200);
     Object.assign(window, { drawn });
   });
-  const drawn = () => page.evaluate(() => (window as unknown as { drawn: number[] }).drawn);
-  const { x, y } = await playground.middle();
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  for (let i = 1; i <= 12; i++) {
-    await page.mouse.move(x + i * 5, y);
-    await page.waitForTimeout(110);
-  }
-  await page.mouse.move(x, y);
-  await page.mouse.up();
-  // The last frame also has what was left out, which comes without a frame of its own.
-  await expect.poll(async () => {
-    const [moving, last] = (await drawn()).slice(-2);
-    return last - 2 * moving;
-  }).toBeGreaterThan(0);
+  // The page finds out that it is late.
+  await playground.fit("7");
+  await playground.fit("3");
+  await page.evaluate(() => ((window as unknown as { drawn: number[] }).drawn.length = 0));
+  await page.keyboard.press("1");
+  // The last frame also has what the others left out, which comes without a frame of its own.
+  await expect(async () => {
+    const drawn = await page.evaluate(() => (window as unknown as { drawn: number[] }).drawn);
+    const last = drawn.at(-1)!;
+    const least = Math.min(...drawn);
+    expect(least).toBeGreaterThan(0);
+    expect(drawn.slice(0, -1)).toEqual(drawn.slice(0, -1).map(() => least));
+    expect(last).toBeGreaterThan(least * 2);
+  }).toPass();
+  await playground.fit("1");
   expect((await Picture.take(page)).difference(still)).toBeLessThan(8);
 });
 

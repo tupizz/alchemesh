@@ -611,7 +611,8 @@ export class Viewer {
   /** In a hurry it leaves out what takes long, and draws that when nothing moves any more. */
   #render(now: number, isInHurry = false): void {
     clearTimeout(this.#calm);
-    if (isInHurry) this.#calm = window.setTimeout(() => this.#render(performance.now()), CALM_MS);
+    // A frame that is still to come draws what moves, and then waits again.
+    if (isInHurry) this.#calm = window.setTimeout(() => this.#frame || this.#render(performance.now()), CALM_MS);
     const moving = this.#camera.update(now);
     const arriving = this.#arrive(now);
     const camera = this.#camera.active;
