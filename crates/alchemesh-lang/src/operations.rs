@@ -635,8 +635,15 @@ mod tests {
         }
     }
 
+    /// In alphabetical order, so that the page stays the same when an operation moves to another file.
+    fn by_name() -> Vec<&'static Operation> {
+        let mut all: Vec<_> = TABLE.iter().collect();
+        all.sort_by_key(|op| op.names[0].to_lowercase());
+        all
+    }
+
     fn section(title: &str, topic: Option<&str>) -> String {
-        let rows = TABLE.iter().filter(|op| op.topic == topic).map(|op| {
+        let rows = by_name().into_iter().filter(|op| op.topic == topic).map(|op| {
             let place = match (&op.call, &op.step) {
                 (Some(_), Some(_)) => "function or step",
                 (Some(_), None) => "function",
@@ -662,7 +669,7 @@ mod tests {
     }
 
     fn no_effect_section() -> String {
-        let rows = TABLE.iter().flat_map(|op| {
+        let rows = by_name().into_iter().flat_map(|op| {
             op.no_effect
                 .iter()
                 .map(|rule| format!("| `{}` | {} | {} |\n", op.names[0], code(rule.arguments), when(&rule.when)))
