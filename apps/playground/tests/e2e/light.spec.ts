@@ -90,6 +90,46 @@ test("the light of the room does not reach the inside of a deep hole, and stays 
   expect(Math.abs((await Picture.take(page)).light(0.5 + aside, 0.5) - wall)).toBeLessThan(6);
 });
 
+test("a machine that is late for its frames draws less while the camera moves, and everything after it", async ({ playground, page }) => {
+  // Small enough to be quick without a graphics card too.
+  await page.setViewportSize({ width: 900, height: 500 });
+  await show(playground, BLOCK, "block");
+  const still = await Picture.take(page);
+  // Each frame comes 100 ms after it was asked for. `drawn` has how many times each one drew.
+  await page.evaluate(() => {
+    const drawn: number[] = [];
+    const card = WebGL2RenderingContext.prototype;
+    for (const name of ["drawElements", "drawArrays"] as const) {
+      const draw = card[name] as (...input: unknown[]) => void;
+      Object.assign(card, { [name](this: WebGL2RenderingContext, ...input: unknown[]) {
+        drawn[drawn.length - 1]++;
+        draw.apply(this, input);
+      } });
+    }
+    window.requestAnimationFrame = (then) => window.setTimeout(() => {
+      drawn.push(0);
+      then(performance.now());
+    }, 100);
+    Object.assign(window, { drawn });
+  });
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: number[] }).drawn);
+  const { x, y } = await playground.middle();
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(x + i * 5, y);
+    await page.waitForTimeout(110);
+  }
+  await page.mouse.move(x, y);
+  await page.mouse.up();
+  // The last frame also has what was left out, which comes without a frame of its own.
+  await expect.poll(async () => {
+    const [moving, last] = (await drawn()).slice(-2);
+    return last - 2 * moving;
+  }).toBeGreaterThan(0);
+  expect((await Picture.take(page)).difference(still)).toBeLessThan(8);
+});
+
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
   await playground.work(FIELD, "block");
   await playground.fit("7");

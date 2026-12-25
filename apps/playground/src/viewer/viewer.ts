@@ -60,6 +60,10 @@ const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
 const SLOW_MS = 4000;
 const REST = 20;
+/** A card that is this late for so many frames in a row draws less while things move, and the rest when this time passes without a frame. */
+const LATE_MS = 50;
+const LATE_FRAMES = 3;
+const CALM_MS = 150;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -112,6 +116,9 @@ export class Viewer {
   #following: Following = "scene";
   #framed = new Box3();
   #frame = 0;
+  #late = 0;
+  #isSlow = false;
+  #calm = 0;
   #shadowIsOld = true;
   #container: HTMLElement;
   #events: ViewerEvents;
@@ -311,6 +318,7 @@ export class Viewer {
   dispose(): void {
     this.#stop();
     cancelAnimationFrame(this.#frame);
+    clearTimeout(this.#calm);
     clearTimeout(this.#pointing);
     this.#others.dispose();
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
@@ -590,13 +598,20 @@ export class Viewer {
 
   /** Draws in the next frame. Nothing is drawn while nothing changes. */
   #draw(): void {
-    this.#frame ||= requestAnimationFrame((now) => {
+    if (this.#frame) return;
+    const asked = performance.now();
+    this.#frame = requestAnimationFrame((now) => {
       this.#frame = 0;
-      this.#render(now);
+      this.#late = performance.now() - asked > LATE_MS ? this.#late + 1 : 0;
+      this.#isSlow ||= this.#late === LATE_FRAMES;
+      this.#render(now, this.#isSlow && this.#shading === "material");
     });
   }
 
-  #render(now: number): void {
+  /** In a hurry it leaves out what takes long, and draws that when nothing moves any more. */
+  #render(now: number, isInHurry = false): void {
+    clearTimeout(this.#calm);
+    if (isInHurry) this.#calm = window.setTimeout(() => this.#render(performance.now()), CALM_MS);
     const moving = this.#camera.update(now);
     const arriving = this.#arrive(now);
     const camera = this.#camera.active;
@@ -604,7 +619,7 @@ export class Viewer {
       this.#shadowIsOld = false;
       this.#lighting.fit(this.#filled());
     }
-    this.#lighting.draw(camera, this.#camera.distance);
+    this.#lighting.draw(camera, this.#camera.distance, isInHurry);
     for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);
     this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);

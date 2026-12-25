@@ -74,12 +74,13 @@ export class Lighting {
     shadow.needsUpdate = true;
   }
 
-  draw(camera: PerspectiveCamera | OrthographicCamera, distance: number): void {
+  /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
+  draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
     const back = camera.getWorldDirection(new Vector3()).negate();
     this.#grid.follow(camera.position.clone().addScaledVector(back, -distance), distance);
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
-    const isOccluded = this.#environment.around !== null;
+    const isOccluded = this.#environment.around !== null && !isInHurry;
     if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact]);
     this.#renderer.render(this.#scene, camera);
     if (isOccluded) this.#occlusion.finish();
