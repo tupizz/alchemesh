@@ -96,10 +96,10 @@ export class Room {
   /** `null` when there is no such room. */
   static async open(name: string, store: RoomStore, server: string): Promise<Room | null> {
     const room = new Room(name, store, server);
-    // Listening first: what happens while the room loads is heard, or is already in what loads.
-    room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void room.#catchUp().catch(report) });
     let exists = false;
     try {
+      // Listening first: what happens while the room loads is heard, or is already in what loads.
+      room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void room.#catchUp().catch(report) });
       exists = await room.#catchUp();
     } finally {
       if (!exists) await room.#leave();

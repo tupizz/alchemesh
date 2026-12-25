@@ -332,6 +332,21 @@ describe("on one server", () => {
     await ana.drop();
     assert.equal(await store.tell(await roomOf(key), new Uint8Array()), 0, "nothing stays behind that listens");
   });
+
+  test("someone who cannot get in leaves nothing running on the server", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const { hub, key, store } = await room();
+    store.listen = async () => {
+      throw new Error("out of reach");
+    };
+    const running = () => process.getActiveResourcesInfo().filter((what) => what === "Timeout").length;
+    const before = running();
+    const ana = await Visitor.enter(hub, key);
+    assert.equal(ana.closed, Closed.Lost);
+    await ana.drop();
+    ana.doc.destroy();
+    assert.ok(running() <= before);
+  });
 });
 
 /** What must hold whatever is between the servers. */
