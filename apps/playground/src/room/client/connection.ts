@@ -109,7 +109,7 @@ export class RoomConnection {
   }
 
   #open = (): void => {
-    if (this.#socket || this.#isOver || document.hidden) return;
+    if (this.#socket || this.#isOver || (document.hidden && !this.#isBusy())) return;
     this.#cancel("retry");
     const socket = (this.#socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/rooms/live`));
     socket.binaryType = "arraybuffer";

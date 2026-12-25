@@ -96,6 +96,54 @@ impl Trs {
         })
     }
 
+    /// Whether each of its numbers is one that a file can hold.
+    pub fn is_finite(&self) -> bool {
+        self.translation.iter().chain(&self.rotation).chain(&self.scale).all(|number| number.is_finite())
+    }
+
+    /// The same place, moved.
+    pub fn then_moved(&self, by: Vec3) -> Self {
+        let [x, y, z] = self.translation;
+        Self { translation: [x + by.x, y + by.y, z + by.z], ..*self }
+    }
+
+    /// The same place, turned around the origin of the world as [`PolyMesh::rotate_deg`] turns.
+    pub fn then_turned(&self, degrees: Vec3) -> Self {
+        let turn = Vec3::euler_xyz_deg_matrix(degrees.x, degrees.y, degrees.z);
+        let [x, y, z] = self.translation;
+        Self {
+            translation: Vec3::new(x, y, z).mul_mat3(&turn).to_array(),
+            rotation: mat3_to_quat(&mat3_mul(&turn, &self.rotation_mat3())),
+            scale: self.scale,
+        }
+    }
+
+    /// The same place, larger or smaller away from the origin of the world. `None` when that would lean the
+    /// copy or turn it inside out.
+    pub fn then_scaled(&self, size: Vec3) -> Option<Self> {
+        let [x, y, z] = self.translation;
+        let translation = Vec3::new(x * size.x, y * size.y, z * size.z);
+        if size.x == size.y && size.y == size.z && size.x > 0.0 {
+            return Some(Self { translation: translation.to_array(), scale: self.scale.map(|side| side * size.x), ..*self });
+        }
+        if size.x * size.y * size.z <= 0.0 {
+            return None;
+        }
+        // Each column is where a side of the copy goes. They stay square, or the copy leans.
+        let turn = self.rotation_mat3();
+        let sides = [0, 1, 2].map(|side| Vec3::new(turn[0][side] * size.x, turn[1][side] * size.y, turn[2][side] * size.z));
+        let lengths = sides.map(Vec3::len);
+        let [a, b, c] = [0, 1, 2].map(|side| sides[side] * (1.0 / lengths[side]));
+        if [a.dot(b), a.dot(c), b.dot(c)].iter().any(|lean| lean.abs() > 1e-9) {
+            return None;
+        }
+        Some(Self {
+            translation: translation.to_array(),
+            rotation: mat3_to_quat(&[[a.x, b.x, c.x], [a.y, b.y, c.y], [a.z, b.z, c.z]]),
+            scale: [0, 1, 2].map(|side| self.scale[side] * lengths[side]),
+        })
+    }
+
     #[inline]
     pub fn rotation_mat3(&self) -> [[f64; 3]; 3] {
         quat_to_mat3(self.rotation)

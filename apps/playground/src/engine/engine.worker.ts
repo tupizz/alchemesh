@@ -1,16 +1,19 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { persist } from "../arrival.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import type { Replies, Reply, Request } from "./types.ts";
 
-const session = loadAlchemesh().then((engine) => new Session(engine as never));
+const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
+session.then(
+  (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
+  () => self.postMessage({ isLoaded: false } satisfies Reply),
+);
 
 async function answer(on: Session, request: Request): Promise<Replies[keyof Replies]> {
   switch (request.kind) {
     case "run":
       return on.run(request.script);
-    case "reference":
-      return on.reference();
     case "look":
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
@@ -38,7 +41,8 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request }>
     return;
   } catch (error) {
     // After a trap the engine's memory cannot be trusted, so the page replaces this worker.
-    if (error instanceof WebAssembly.RuntimeError) throw error;
+    // It hears of an error that is reported, and not of one that a promise throws.
+    if (error instanceof WebAssembly.RuntimeError) return reportError(error);
     reply = { id: data.id, error: error instanceof Error ? error.message : String(error) };
   }
   self.postMessage(reply);

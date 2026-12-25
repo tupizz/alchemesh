@@ -4,12 +4,14 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { cost, modelOf } from "../agent/models.ts";
-import { goesOn, systemPrompt } from "../agent/prompt.ts";
+import { systemPrompt } from "../agent/prompt.ts";
 import { messageRequest } from "../agent/request.ts";
 import { readConversation } from "./conversation.ts";
-import { LIMITS } from "./limits.ts";
-import { type Limits, Meter, type Refusal } from "./meter.ts";
+import { GOES_ON, LIMITS } from "./limits.ts";
+import { type Admission, type Limits, Meter, type Refusal } from "./meter.ts";
 import { TRIAL_MODEL } from "./model.ts";
+import { report } from "./report.ts";
+import { SENTENCES, type TrialError } from "./sentences.ts";
 import { metered } from "./usage.ts";
 
 export interface TrialEnv {
@@ -61,50 +63,71 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
   if (env.NEXT_PUBLIC_FREE_TRIAL !== "on") return refuse(404, "trial_closed", "There is no free trial.");
   if (request.headers.get("sec-fetch-site") !== "same-origin") return refuse(403, "permission_error", "This only answers its own page.");
   const { KV_REST_API_URL: url, KV_REST_API_TOKEN: secret, VERCEL_ENV: environment = "local" } = env;
-  if (!token || !url || !secret) return closed();
+  if (!token || !url || !secret) {
+    const missing = Object.entries({ VERCEL_OIDC_TOKEN: token, KV_REST_API_URL: url, KV_REST_API_TOKEN: secret }).filter(([, value]) => !value);
+    console.error("free trial: closed without", missing.map(([name]) => name).join(", "));
+    return trialError(503, "trial_closed");
+  }
 
   const read = readConversation(await request.text());
   if (read === "not a conversation") return refuse(400, "invalid_request_error", "This is not a conversation.");
   if ("size" in read) {
     // Only numbers: what people write is theirs.
     console.warn("free trial: too long", JSON.stringify(read.size), "of", JSON.stringify(LIMITS));
-    return refuse(413, "trial_too_long", "This conversation is too long for the free trial.");
+    return trialError(413, "trial_too_long");
   }
 
-  try {
-    const meter = new Meter({ url, token: secret, environment }, limits(env), fetch);
-    const admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, goesOn(read.messages));
-    if (typeof admission === "string") return REFUSALS[admission]();
+  const { messages } = read;
+  const store = { url, token: secret, environment };
 
-    let answer: Response;
+  // Before anything is counted: a server that ends with the visit of a person still has to give back their lock.
+  const over = Promise.withResolvers<void>();
+  after(over.promise);
+  const outcome = await ask();
+  if (typeof outcome !== "string") return new Response(outcome, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+  over.resolve();
+  return REFUSALS[outcome]();
+
+  /** The answer of Claude as it arrives, or why there is none. */
+  async function ask(): Promise<ReadableStream<Uint8Array> | keyof typeof REFUSALS> {
+    let told: string;
+    try {
+      told = instructions(await reference());
+    } catch (error) {
+      report("reference", error, "did not load");
+      return "unavailable";
+    }
+
+    let admission: Admission | Refusal;
+    try {
+      const meter = new Meter(store, limits(env), fetch, after);
+      admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, request.headers.has(GOES_ON));
+    } catch (error) {
+      report("counter", error);
+      return "unavailable";
+    }
+    if (typeof admission === "string") return admission;
+    const { settle } = admission;
+
     try {
       const client = new Anthropic({ apiKey: null, authToken: token, baseURL: env.AI_GATEWAY_URL ?? GATEWAY, fetch, maxRetries: 0 });
-      answer = await client.messages
-        .create({ ...messageRequest(modelOf(TRIAL_MODEL).routed, instructions(await reference()), read.messages, MOST_OUTPUT), stream: true }, { signal: request.signal })
-        .asResponse();
+      const answer = await client.messages.create({ ...messageRequest(modelOf(TRIAL_MODEL).routed, told, messages, MOST_OUTPUT), stream: true }, { signal: request.signal }).asResponse();
+      return metered(answer.body!, TRIAL_MODEL, request.signal, (dollars, isAnswered) => settle(dollars ?? mostExpensive.dollars, isAnswered).then(over.resolve));
     } catch (error) {
-      // A request that was refused was not charged. One that got lost may have been.
-      await admission.settle(error instanceof Anthropic.APIError && error.status ? 0 : mostExpensive.dollars);
-      throw error;
+      const status = error instanceof Anthropic.APIError ? error.status : undefined;
+      if (!request.signal.aborted) report("gateway", error);
+      // A request that was refused was not charged. One that got lost may have been, and so may one that the gateway did not wait for.
+      const isLost = !status || status === 504;
+      // A wrong one counts, and so does one that its person stopped.
+      await settle(isLost ? mostExpensive.dollars : 0, status === 400 || request.signal.aborted);
+      if (status === 400) return "refused";
+      return OF_THE_OWNER.includes(status ?? 0) ? "closed" : "unavailable";
     }
-    const settled = Promise.withResolvers<void>();
-    after(settled.promise);
-    const stream = metered(answer.body!, TRIAL_MODEL, (dollars) => {
-      const work = admission.settle(dollars ?? mostExpensive.dollars).catch(report);
-      settled.resolve(work);
-      return work;
-    });
-    return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
-  } catch (error) {
-    report(error);
-    return closed();
   }
 }
 
-/** What went wrong with the owner's account or with the counter is not for the visitor. */
-function report(error: unknown): void {
-  console.error("free trial:", error instanceof Anthropic.APIError ? `the gateway answered ${error.status}` : (error as Error).name);
-}
+/** The account of the site has no credit, or is not set up. Trying again does not help. */
+const OF_THE_OWNER = [401, 402, 403];
 
 /** A limit that is not a number closes the trial instead of opening it. */
 const limit = (value: string | undefined, otherwise: number) => (value === undefined ? otherwise : Number(value) || 0);
@@ -118,12 +141,15 @@ const limits = (env: TrialEnv): Limits => ({
 const DAY_SECONDS = 86_400;
 const refuse = (status: number, type: string, message: string, headers: Record<string, string> = {}) =>
   Response.json({ type: "error", error: { type, message } }, { status, headers: { "x-should-retry": "false", ...headers } });
-const closed = () => refuse(503, "trial_closed", "The free trial is closed right now.");
+const trialError = (status: number, type: TrialError, headers?: Record<string, string>) => refuse(status, type, SENTENCES[type], headers);
 /** The counters start again at midnight in UTC. */
 const untilTomorrow = () => ({ "retry-after": String(Math.ceil(DAY_SECONDS - ((Date.now() / 1000) % DAY_SECONDS))) });
-const REFUSALS: Record<Refusal, () => Response> = {
-  busy: () => refuse(429, "trial_busy", "Your last message is still being answered."),
-  person: () => refuse(429, "trial_person_used_up", "You used your free messages for today.", untilTomorrow()),
-  day: () => refuse(429, "trial_day_used_up", "The free messages for everyone are used up for today.", untilTomorrow()),
-  month: () => refuse(429, "trial_month_used_up", "The free messages of this month are used up."),
+const REFUSALS: Record<Refusal | "closed" | "unavailable" | "refused", () => Response> = {
+  busy: () => trialError(429, "trial_busy"),
+  person: () => trialError(429, "trial_person_used_up", untilTomorrow()),
+  day: () => trialError(429, "trial_day_used_up", untilTomorrow()),
+  month: () => trialError(429, "trial_month_used_up"),
+  closed: () => trialError(503, "trial_closed"),
+  unavailable: () => trialError(503, "trial_unavailable"),
+  refused: () => trialError(400, "trial_refused"),
 };

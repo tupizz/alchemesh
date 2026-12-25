@@ -24,7 +24,7 @@ When the person says plain or gives exact sizes, build exactly that and add noth
 In everything else, this separates a real object from a toy:
 - It has the outline of the real one, with its taper, bend or swelling, and soft edges where a hand touches. Few things are a bare box, ball or cylinder.
 - It is assembled, and one can see how: legs, frames, rims, seams, hinges, screws, handles, feet.
-- What has many pieces in life has them here. In nature and handwork (planks, stones, leaves, bricks), rand() turns and sizes each a little. Legs, wheels, holes, buttons and all that a machine makes are equal and evenly placed.
+- What has many pieces in life has them here. In nature and handwork (planks, stones, leaves, bricks), rand(i) turns and sizes each a little. Legs, wheels, holes, buttons and all that a machine makes are equal and evenly placed.
 
 # Rules of the script
 
@@ -54,7 +54,9 @@ interface UserMessage {
   selected: string | null;
   /** What was said before, for a model that no longer has it. */
   said?: Said[];
-  /** The last report of the engine, when the work on this message already began. */
+  /** The model began to work on this message, and no longer has what it did. */
+  hasBegun?: boolean;
+  /** The last report of the engine since then. */
   report?: string | null;
 }
 
@@ -62,24 +64,18 @@ const MOST_SAID = 6_000;
 /** One line for each part, so a large scene has a long one. The model can ask for it again. */
 const MOST_REPORT = 6_000;
 
-const PROGRESS = "<progress>";
-
-/** Whether the last message only goes on with the work on an earlier one, and the person said nothing new. */
-export function goesOn(messages: Anthropic.MessageParam[]): boolean {
-  const { content } = messages.at(-1)!;
-  if (typeof content === "string") return false;
-  return content.every(({ type }) => type === "tool_result") || content.some((block) => block.type === "text" && block.text.startsWith(PROGRESS));
-}
-
 /** What a model reads for one message from the person. */
-export function userMessage({ text, script, selected, said = [], report }: UserMessage): Anthropic.TextBlockParam[] {
+export function userMessage({ text, script, selected, said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
   const write = (text: string) => ({ type: "text" as const, text });
   const blocks: Anthropic.TextBlockParam[] = [];
   if (said.length) blocks.push(write(`<earlier>\n${latest(said)}\n</earlier>`));
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
   if (selected) blocks.push(write(`<selected_part>${selected}</selected_part>`));
   blocks.push(write(text));
-  if (report) blocks.push(write(`${PROGRESS}\nYou already started on this message, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}\n</progress>`));
+  if (hasBegun) {
+    const words = report ? `, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}` : " and looked at the scene. Go on from there.";
+    blocks.push(write(`<progress>\nYou already started on this message${words}\n</progress>`));
+  }
   return blocks;
 }
 

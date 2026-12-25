@@ -61,17 +61,21 @@ export class Together {
   readonly #connection: RoomConnection;
   #binding: Binding | null = null;
   #room: RoomState;
+  /** Whoever makes the room gets its links when they are in. */
+  #isShown: boolean;
   #cursors = "";
   /** Whoever has a model building right now. */
   #builders = new Set<number>();
 
-  static async enter(key: Key, host: RoomHost): Promise<Together> {
+  /** `isMaker` says that this page just made the room with its own script. */
+  static async enter(key: Key, host: RoomHost, isMaker: boolean): Promise<Together> {
     const link = (key: Key) => `${location.origin}${location.pathname}${toHash(key)}`;
-    return new Together(key, { edit: key.access === "edit" ? link(key) : null, view: link(await toView(key)) }, host);
+    return new Together(key, { edit: key.access === "edit" ? link(key) : null, view: link(await toView(key)) }, host, isMaker);
   }
 
-  private constructor(key: Key, links: RoomState["links"], host: RoomHost) {
+  private constructor(key: Key, links: RoomState["links"], host: RoomHost, isMaker: boolean) {
     this.#host = host;
+    this.#isShown = !isMaker;
     const me = anyone([]);
     this.#room = { canEdit: key.access === "edit", isLive: false, me: toSomebody(me), people: [], following: null, links };
     this.#connection = new RoomConnection(
@@ -79,7 +83,8 @@ export class Together {
       { ...me, selected: null, cursor: null, pointer: null, pose: null, builds: false },
       {
         joined: () => {
-          this.#binding = new Binding(this.#connection.doc, host.document, host.received);
+          this.#binding = new Binding(this.#connection.doc, host.document, host.received, isMaker);
+          this.#isShown = true;
           host.joined();
         },
         people: () => this.#meet(),
@@ -91,7 +96,7 @@ export class Together {
       },
       host.isBusy,
     );
-    host.changed(this.#room);
+    this.#set({});
   }
 
   get following(): number | null {
@@ -183,7 +188,7 @@ export class Together {
 
   #set(change: Partial<RoomState>): void {
     this.#room = { ...this.#room, ...change };
-    this.#host.changed(this.#room);
+    if (this.#isShown) this.#host.changed(this.#room);
   }
 }
 

@@ -8,10 +8,11 @@ import { before, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import { trialLine } from "../../src/agent/providers.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
+import { explain } from "../../src/studio/problems.ts";
 import { replaceOnce } from "../../src/language/replace.ts";
-import { LIMITS } from "../../src/trial/limits.ts";
 import { trial } from "../../src/trial/trial.ts";
 import { FakeStore } from "../fakes/store.ts";
 
@@ -20,23 +21,38 @@ before(async () => {
   session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
 });
 
-type Message = { role: string; content: { type: string; text?: string; content?: unknown }[] };
+type Message = { role: string; content: { type: string; id?: string; tool_use_id?: string; text?: string; content?: unknown }[] };
 
-/** A person at the page. The model gives the answers in order. */
-function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100 } = {}) {
+/** What the API, or a service in front of it, is reported to answer with a 400: a turn that is empty or ends with thinking, a text without words, and a call of a tool without its result in the next turn. */
+const isWrong = (messages: Message[]) =>
+  messages.some(({ content }, i) => !content.length || content.at(-1)!.type === "thinking" || content.some(({ type, text, id }) => (type === "text" && !text?.trim()) || (type === "tool_use" && !messages[i + 1]?.content.some(({ tool_use_id }) => tool_use_id === id))));
+
+// The page asks its own site.
+Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
+
+/** What can happen to an answer on its way. */
+type Accident = (events: string[]) => string[];
+const notJson: Accident = (events) => events.map((event) => event.replace('"partial_json":"{', '"partial_json":"{{'));
+const overloaded = (after: number): Accident => (events) => [...events.slice(0, after), 'event: error\ndata: {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}\n\n'];
+
+/** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
+function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
   const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
     if (String(url).startsWith("https://store.test")) return Response.json(store.pipeline(String(init!.body)));
-    return model(url, init);
+    if (isWrong(JSON.parse(String(init!.body)).messages)) return Response.json({ type: "error", error: { type: "invalid_request_error", message: "Wrong." } }, { status: 400 });
+    const events = (await (await model(url, init)).text()).split(/(?<=\n\n)/);
+    return new Response((accidents.shift()?.(events) ?? events).join(""));
   };
   const env = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token", FREE_TRIAL_PER_PERSON: String(messagesADay) };
   const client = new Anthropic({
     apiKey: "free-trial",
     maxRetries: 0,
     fetch: async (_, init) => {
-      const request = new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: { "sec-fetch-site": "same-origin" }, body: init!.body });
+      const request = new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: new Headers(init!.headers), body: init!.body });
+      request.headers.set("sec-fetch-site", "same-origin");
       const { messages } = JSON.parse(String(init!.body));
       const refuses = JSON.stringify(messages).length > most;
       const response = refuses
@@ -70,7 +86,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
     },
     (event) => page.events.push(event),
   );
-  const ask = (text: string) => agent.send({ client, name: (id) => id, limits: LIMITS }, "claude-haiku-5-5", text, new AbortController().signal);
+  const ask = async (text: string) => agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
   return { page, ask };
 }
 
@@ -113,6 +129,69 @@ test("four messages are four messages for the free trial, also when the conversa
   assert.deepEqual([...new Set(page.statuses)], [200]);
   assert.ok(page.sent.some((messages) => messages.length === 1 && words(messages).includes("already started")), "it never started again in the middle");
   await assert.rejects(ask("And a dog"), { status: 429 });
+});
+
+test("a message counts once, also when the first answers to it cannot be read", async () => {
+  for (const broken of [1, 2]) {
+    const { page, ask } = visit([...Array.from({ length: broken + 1 }, () => write(scene("stool", 2))), say("A stool.")], { messagesADay: 1, accidents: Array.from({ length: broken }, () => notJson) });
+    await ask("A stool");
+    assert.deepEqual(page.statuses, Array.from({ length: broken + 2 }, () => 200));
+    assert.match(page.script, /stool_1/);
+    await assert.rejects(ask("And a table"), { status: 429 });
+  }
+});
+
+/** What the page says when the free trial does not finish a message. */
+const problem = (asked: Promise<void>) => asked.then(() => null, (error) => explain(error, false, { maker: "Claude", provider: null }));
+
+test("Claude is overloaded only after it took the message: the page says so, and the only message of the day is answered at the next try", async () => {
+  for (const after of [0, 1]) {
+    const { page, ask } = visit([say("Never read."), say("A stool.")], { messagesADay: 1, accidents: [overloaded(after)] });
+    assert.deepEqual(await problem(ask("A stool")), { text: "Claude cannot answer right now.", fix: "retry" });
+    await ask("A stool");
+    assert.equal(page.sent.at(-1)!.length, 1);
+    await assert.rejects(ask("And a table"), { status: 429 });
+  }
+});
+
+test("an answer that stops too early is asked for once, counts once, and is not called a change that could not be read", async () => {
+  const early: Accident = (events) => events.slice(0, 3);
+  const { page, ask } = visit([say("A stool."), say("Never asked for.")], { messagesADay: 1, accidents: [early, early, early] });
+  assert.deepEqual(await problem(ask("A stool")), { text: "The connection to Alchemesh was lost.", fix: "retry" });
+  assert.deepEqual(page.statuses, [200]);
+  await assert.rejects(ask("A stool"), { status: 429 });
+});
+
+test("a model that ends its turn without a word or a tool leaves a conversation that goes on", async () => {
+  const silent: Answer[] = [
+    ...[{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [{ text: "\n\n" }] }],
+    ...[{ blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }, { blocks: [think(10), { text: "\n\n" }] }],
+    // It stops for a tool, and names none.
+    ...[{ blocks: [think(10)], stop: "tool_use" as const }, { blocks: [{ text: "Let me look." }], stop: "tool_use" as const }],
+  ];
+  for (const nothing of silent) {
+    const { page, ask } = visit([write(scene("stool", 2)), nothing, nothing, say("It is oak.")]);
+    for (const message of ["A stool", "Is it stable?", "Which wood is it?"]) await ask(message);
+    assert.deepEqual(page.statuses, [200, 200, 200, 200]);
+    for (const known of ["A stool", "stool_1", "Is it stable?", "Which wood is it?"]) assert.ok(words(page.sent.at(-1)!).includes(known), known);
+  }
+});
+
+test("a model that sends an empty line before it uses a tool goes on", async () => {
+  const { page, ask } = visit([{ blocks: [think(10), { text: "\n\n" }, { tool: "write_script", input: { script: scene("stool", 2) } }] }, say("A stool.")]);
+  await ask("A stool");
+  assert.deepEqual(page.statuses, [200, 200]);
+});
+
+test("a model that only looked, until the conversation started again, knows that it began, and the message counts once", async () => {
+  const { page, ask } = visit([...Array.from({ length: 6 }, () => look()), say("It is a lamp.")], { messagesADay: 1, script: scene("lamp", 3) });
+  await ask("What is this?");
+  assert.deepEqual([...new Set(page.statuses)], [200]);
+  const again = page.sent.find((messages, i) => i > 0 && messages.length === 1)!;
+  assert.ok(again, "it never started again");
+  assert.match(words(again), /already started/);
+  assert.match(words(again), /"type":"image"/);
+  await assert.rejects(ask("And this?"), { status: 429 });
 });
 
 test("a conversation only grows, or starts again without the thinking of before", async () => {

@@ -5,6 +5,7 @@ import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwareness
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import { Closed, Kind, LIMITS, pack } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
+import { report } from "./report.ts";
 import type { RoomStore } from "./store.ts";
 
 /** Someone in the room who is connected to this server. */
@@ -23,11 +24,14 @@ const MEASURE_EVERY = 64_000;
 /** The pages still have what was not saved, and send it again when they come back. */
 const SAVE_MS = 3000;
 const SAVE_AGAIN_MS = 5000;
+/** How long to wait before each new try to save the last words of a room. */
+const LAST_WAITS_MS = [500, 1500];
 /** Other servers hear everything that happened in this time as one message. */
 const TELL_MS = 200;
 /** Each message to the other servers costs. A room may send this many at once, and gets one more every `SLOW_TELL_MS`. */
 const MOST_TELLS = 300;
 const SLOW_TELL_MS = 1000;
+/** How long to wait for the other servers. What they say later is heard too. */
 const ANSWER_MS = 1000;
 
 /** Between servers, besides `Kind`. */
@@ -91,10 +95,14 @@ export class Room {
   /** `null` when there is no such room. */
   static async open(name: string, store: RoomStore, server: string): Promise<Room | null> {
     const room = new Room(name, store, server);
-    // Listening first: what happens while the room loads is heard, or is already in what loads.
-    room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void room.#catchUp().catch(report) });
+    const missed = async () => {
+      // Someone deleted it while nobody could tell this server.
+      if (!(await room.#catchUp())) room.#end(Closed.Missing);
+    };
     let exists = false;
     try {
+      // Listening first: what happens while the room loads is heard, or is already in what loads.
+      room.#stopListening = await store.listen(name, { heard: (message) => room.#heard(message), missed: () => void missed().catch(report) });
       exists = await room.#catchUp();
     } finally {
       if (!exists) await room.#leave();
@@ -176,7 +184,10 @@ export class Room {
       this.#unsaved = [];
       try {
         const kept = await this.#store.append(this.name, mergeUpdates(changes));
-        if (kept !== "kept") this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
+        if (kept === "kept") return;
+        // Whoever is here is told, and keeps a copy.
+        if (kept === "full" && !this.#members.size) throw new Error("There is no space for the last changes.");
+        this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
       } catch (error) {
         this.#unsaved = [...changes, ...this.#unsaved];
         this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_AGAIN_MS);
@@ -185,11 +196,21 @@ export class Room {
     }));
   }
 
-  /** Deletes it for everyone. When that fails the room goes on. */
-  async delete(): Promise<void> {
-    await this.#store.delete(this.name);
-    this.#end(Closed.Deleted);
-    await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+  /** Deletes it for everyone, however long that takes. When it fails the room goes on. */
+  delete(): Promise<void> {
+    const deleted = this.#saving.then(async () => {
+      try {
+        await this.#store.delete(this.name);
+      } catch (error) {
+        // Maybe only the answer got lost.
+        if (await this.#store.load(this.name)) throw error;
+      }
+      this.#end(Closed.Deleted);
+      await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+    });
+    // Nothing is saved meanwhile, and a room that everyone left stays until this is done.
+    this.#saving = deleted.catch(() => {});
+    return deleted;
   }
 
   /** Everyone goes on alone, with the script that they have. */
@@ -199,15 +220,40 @@ export class Room {
     for (const member of [...this.#members]) member.end(why);
   }
 
-  /** Nobody is here any more. */
-  async close(): Promise<void> {
-    if (this.#borrowed) this.#unsaved.push(encodeStateAsUpdate(this.doc));
-    await this.save();
-    if (this.#others.size) {
-      await this.#tell();
-      await this.#hello(false);
+  /**
+   * Saves what is left when nobody is here any more. Returns false when it is lost if this room
+   * closes now. The same change can arrive twice, so a save whose answer got lost is tried again too.
+   */
+  async saveLast(): Promise<boolean> {
+    for (const wait of [...LAST_WAITS_MS, 0]) {
+      if (this.#borrowed && !this.#isOver) this.#unsaved.push(encodeStateAsUpdate(this.doc));
+      this.#borrowed = false;
+      await this.save();
+      if (!this.#unsaved.length) return true;
+      await sleep(wait);
     }
-    await this.#leave();
+    return this.#handOver().catch(() => false);
+  }
+
+  /** Gives everything to the other servers. Returns whether one of them answers that still has people, because that one saves it later. */
+  async #handOver(): Promise<boolean> {
+    this.#others.clear();
+    this.#untold.changes.push(encodeStateAsUpdate(this.doc));
+    await this.#tell();
+    await this.#hello(true);
+    await sleep(ANSWER_MS);
+    return this.people > 0;
+  }
+
+  /** Nobody is here any more. The room may open again at once, so all of this is sent before anything of the next one. */
+  async close(): Promise<void> {
+    const said = this.#others.size ? [this.#tell(), this.#hello(false)] : [];
+    const left = this.#leave();
+    try {
+      await Promise.all(said);
+    } finally {
+      await left;
+    }
   }
 
   async #leave(): Promise<void> {
@@ -240,7 +286,8 @@ export class Room {
     this.#others.clear();
     const answered = new Promise<void>((resolve) => (this.#answered = resolve));
     // One listener is this server itself.
-    if ((await this.#hello(true)) > 1) await Promise.race([answered, new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
+    const asked = this.#hello(true).then((listeners) => (listeners > 1 ? answered : undefined));
+    await Promise.race([asked, sleep(ANSWER_MS)]);
     return true;
   }
 
@@ -331,4 +378,4 @@ export class Room {
   }
 }
 
-export const report = (error: unknown) => console.error("rooms:", (error as Error).name);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

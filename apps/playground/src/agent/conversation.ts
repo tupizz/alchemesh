@@ -24,7 +24,9 @@ export class Conversation {
   #maker: string | null = null;
   /** The last picture that it saw, with what was asked and said about it. */
   #sight: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
-  /** The last words of a tool in the turn that goes on. */
+  /** The model used its tools for the last message of the person. */
+  #hasBegun = false;
+  /** The last words of a tool since then. */
   #report: string | null = null;
 
   get messages(): Anthropic.MessageParam[] {
@@ -40,6 +42,7 @@ export class Conversation {
   ask(text: string, page: Page, maker: string, limits: Size): () => void {
     const before = [this.#messages, this.#said, this.#seen, this.#maker] as const;
     this.#said = [...this.#said, { who: "person", text }];
+    this.#hasBegun = false;
     this.#report = null;
     this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected }));
     this.#seen = page.script;
@@ -51,14 +54,17 @@ export class Conversation {
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
-    this.#add("assistant", content);
-    const text = content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    // A text without words, or a turn with neither words nor a tool, can make the API refuse every message after it.
+    const turn = content.filter((block) => block.type !== "text" || block.text.trim());
+    if (turn.some(({ type }) => type === "text" || type === "tool_use")) this.#add("assistant", turn);
+    const text = turn.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (text) this.#said = [...this.#said, { who: "model", text }];
   }
 
   /** What the tools gave back. */
   report(results: Anthropic.ToolResultBlockParam[], page: Page, limits: Size): void {
     this.#add("user", results);
+    this.#hasBegun = true;
     this.#seen = page.script;
     for (const { content, tool_use_id } of results) {
       if (typeof content === "string") this.#report = content;
@@ -73,7 +79,7 @@ export class Conversation {
   startAgain({ script, selected }: Page): void {
     const asked = this.#said.findLastIndex(({ who }) => who === "person");
     const { text } = this.#said[asked];
-    const content = [...this.#sight, ...userMessage({ text, script, selected, said: this.#said.slice(0, asked), report: this.#report })];
+    const content = [...this.#sight, ...userMessage({ text, script, selected, said: this.#said.slice(0, asked), hasBegun: this.#hasBegun, report: this.#report })];
     this.#messages = [{ role: "user", content }];
     this.#seen = script;
   }

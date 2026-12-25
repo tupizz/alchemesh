@@ -57,14 +57,22 @@ On Vercel it pays through the AI Gateway with the token of the project, so there
 Elsewhere, `VERCEL_OIDC_TOKEN` can hold a key of the gateway.
 
 A message counts once, however many requests the model needs for it, and a person has one request at a time.
-The server only hears from the browser that a request goes on with a message, so after the 24 requests that the page makes for one, the next counts as another message.
+A person is an internet address, so a home or an office shares its messages.
+A message that nobody answers, because Claude is overloaded or out of reach, is not counted.
+The page says in a header that a request goes on with a message. Anyone can say that, so after the 24 requests that the page makes for one, the next counts as another message.
 A conversation has at most 55 KB of text, 5 images and 180 KB in total.
 Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
 That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one, and so may the messages of everyone, so a day cannot cost more than 1.65 dollars.
 A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
-The trial closes when it cannot count.
+An answer whose price is not known keeps them, and so does one that the person stops.
+A request that got lost, or that the gateway did not wait for (504), keeps them too, because it may have been charged.
+The message is given back, but after about 11 of those the person has spent what their day may cost.
+Whoever cannot be counted is not answered.
+
+`vercel.json` lets Vercel stop the function when a person presses "Stop" or closes the page.
+Without that, their next message waits until the answer that nobody reads is over.
 
 ## Shared scenes
 
@@ -85,8 +93,9 @@ Without either, the page has no "Invite".
 - **The text** is a [Yjs](https://github.com/yjs/yjs) document.
   The history of the editor stays in charge of undo, so each person takes back only what they did.
 - **Limits**, in `src/room/protocol.ts`: 12 people in a room, 100 KB of script, 30 messages a second from one person.
-  A room goes away 30 days after its last use, or a day if nobody changed it, and at once when someone who can edit deletes it.
+  A room goes away 30 days after its last use, and at once when someone who can edit deletes it.
 - **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
+  From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.
   Redis does not say how much the rooms take, so a ledger in it does, and a room asks there before it grows.
 - **A tab out of sight** leaves the room after 20 seconds and comes back by itself.

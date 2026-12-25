@@ -25,6 +25,11 @@ export class FakeStore {
       }
       case "EXPIRE":
         return this.values.has(key) ? 1 : 0;
+      case "EVAL": {
+        // The one script of the meter: it deletes a key that still has this value.
+        const [, name, value] = rest;
+        return this.values.get(name) === value && this.values.delete(name) ? 1 : 0;
+      }
       case "DEL":
         return this.values.delete(key) ? 1 : 0;
       default:

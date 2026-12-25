@@ -188,7 +188,7 @@ session.free();
 
 A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the solid, unless it has a point in `around`.
 
-The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. When the new script would stop, `edit()` throws with the reason and nothing changes.
+The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. For a copy that `inst(...)` made, give `edit()` the `copy_of` of its node: all the copies of the set change together. When the copied part is itself in the scene, `copy_of` is the name of that part: `edit()` then changes the part, and the copies follow in their own axes. When the new script would stop, `edit()` throws with the reason and nothing changes.
 
 ## Put a preview over another image
 

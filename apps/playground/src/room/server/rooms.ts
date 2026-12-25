@@ -6,6 +6,7 @@ import { LIMITS } from "../protocol.ts";
 import { firstState } from "../script.ts";
 import { Hub } from "./hub.ts";
 import { RedisStore } from "./redis-store.ts";
+import { report } from "./report.ts";
 import { MemoryStore, type RoomStore } from "./store.ts";
 
 export interface RoomsEnv {
@@ -59,7 +60,7 @@ export async function createRoom(request: Request, store: RoomStore | null, env 
     if (!(await store.create(await roomOf(key), firstState(body.data.script)))) return refuse(507, "There is no space for new shared scenes right now. “Copy link” still sends a copy of yours.");
     return Response.json(key, { headers: { "cache-control": "no-store" } });
   } catch (error) {
-    console.error("rooms:", (error as Error).name);
+    report(error);
     return refuse(503, "Shared scenes are out of reach right now. Try again.");
   }
 }

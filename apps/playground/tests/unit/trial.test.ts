@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { type Pace, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
+import { keepUnlessFailed } from "../../src/trial/reference.ts";
+import { GOES_ON } from "../../src/trial/limits.ts";
 import { INSTRUCTIONS, instructions, mostExpensive, trial, type TrialEnv } from "../../src/trial/trial.ts";
 import { TOOL_DEFINITIONS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
@@ -18,42 +20,77 @@ const SCENE = 0.0068;
 /** So little that only the number of requests can be the limit. */
 const CHEAP = { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 100 };
 
+/** How the network treats a request to the store: `refused` never arrives there, and `lost` does its work and loses the answer. */
+type Fate = "fine" | "refused" | "lost";
+const LOST = "no connection";
+
+/** How an answer ends: after its last event, or before it, with an event for an error, without a word, or with the connection. */
+interface Ending {
+  /** The events that arrive. The first one has no content yet. */
+  after: number;
+  by: "overloaded_error" | "api_error" | "timeout_error" | "silence" | "a cut";
+}
+const BROKEN: Ending["by"][] = ["overloaded_error", "api_error", "timeout_error", "silence", "a cut"];
+
 /** The services that the trial talks to. The gateway answers each request with the same stream. */
-function world({ storeWorks = true, gateway = 200, usage = USAGE as typeof USAGE | null, endsEarly = false } = {}) {
+function world({ storeWorks = true, gateway = 200 as number | typeof LOST, usage = USAGE as typeof USAGE | null, ends = null as Ending | null } = {}) {
   const store = new FakeStore();
   const asked: { url: string; headers: Headers; body: Record<string, unknown> }[] = [];
   const late: Promise<unknown>[] = [];
+  /** The next answers of the gateway. */
+  const next = { gateway, ends };
+  const network = { calls: 0, fate: (_call: number): Fate => (storeWorks ? "fine" : "refused") };
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith("https://store.test")) {
-      if (!storeWorks) throw new TypeError("fetch failed");
-      return Response.json(store.pipeline(String(init!.body)));
+      const fate = network.fate(++network.calls);
+      if (fate === "refused") throw new TypeError("fetch failed");
+      const answer = store.pipeline(String(init!.body));
+      if (fate === "lost") throw new TypeError("fetch failed");
+      return Response.json(answer);
     }
     asked.push({ url, headers: new Headers(init!.headers), body: JSON.parse(String(init!.body)) });
+    const { gateway, ends } = next;
+    if (gateway === LOST) throw new TypeError("fetch failed");
     if (gateway !== 200) return Response.json({ type: "error", error: { type: "quota_for_entity_exceeded", message: "Project budget exceeded. Current spend: $20.00" } }, { status: gateway });
     const events = [...toEvents({ blocks: [{ text: "Hello." }] }, "1", PACE, usage ?? undefined)].map(({ event }) => event);
-    const sent = (endsEarly ? events.slice(0, 3) : events).map((event) => (usage ? event : { ...event, usage: undefined, message: undefined }));
-    return new Response(sent.map((event) => toServerSentEvent(event as { type: string })).join(""));
+    const sent: object[] = events.slice(0, ends?.after).map((event) => (usage ? event : { ...event, usage: undefined, message: undefined }));
+    if (ends?.by.endsWith("_error")) sent.push({ type: "error", error: { type: ends.by, message: "My secret stool" } });
+    const pieces = sent.map((event) => new TextEncoder().encode(toServerSentEvent(event as { type: string }))).values();
+    return new Response(
+      new ReadableStream({
+        pull(controller) {
+          const { value, done } = pieces.next();
+          if (!done) controller.enqueue(value);
+          else if (ends?.by === "a cut") controller.error(new TypeError("terminated"));
+          else controller.close();
+        },
+      }),
+    );
   };
   const services = { fetch, token: "site-token", reference: async () => "THE REFERENCE", after: (work: Promise<unknown>) => void late.push(work) };
   const spent = () => Number([...store.values].find(([key]) => key.includes(":dollars:"))?.[1] ?? 0) / 1e6;
   const locks = () => [...store.values.keys()].filter((key) => key.includes(":busy:"));
-  return { store, asked, services, spent, locks, late };
+  /** The messages that are counted: of the one person who asked, and of everyone. */
+  const counted = () => [/-\d\d:[0-9a-f]{32}$/, /:trial:\d{4}-\d\d-\d\d$/].map((key) => Number([...store.values].find(([name]) => key.test(name))?.[1] ?? 0));
+  return { store, asked, services, spent, locks, counted, late, next, network };
 }
 
 const say = (content: unknown) => [{ role: "user", content }];
-function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: say("A stool") } as unknown } = {}) {
+function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: say("A stool") } as unknown, goesOn = false } = {}) {
   return new Request("https://alchemesh.dev/api/trial/v1/messages", {
     method: "POST",
-    headers: { "sec-fetch-site": site, "x-real-ip": person },
+    headers: { "sec-fetch-site": site, "x-real-ip": person, ...(goesOn && { [GOES_ON]: "true" }) },
     body: JSON.stringify(body),
   });
 }
 const typeOf = async (response: Response) => (await response.json()).error.type;
-/** Sends a message and reads the answer to its end, as the page does. */
-async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string, messages?: unknown) {
-  const response = await trial(ask(person, messages ? { body: { messages } } : {}), env, services);
-  await response.clone().text();
+/** What the page shows for this answer of the server. */
+const sentence = async (response: Response) => (await response.json()).error.message;
+/** Sends a message, or goes on with one, and reads the answer to its end, as the page does. */
+async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string, messages?: unknown, goesOn = messages !== undefined) {
+  const response = await trial(ask(person, messages ? { body: { messages }, goesOn } : {}), env, services);
+  await response.clone().text().catch(() => {});
   return response;
 }
 
@@ -82,7 +119,7 @@ test("it stays closed when the store answers without a number", async () => {
       const answers = store.pipeline(String(init!.body));
       return Response.json(answers.map((answer, i) => (commands[i][0] === "INCRBY" && (commands[i][1].endsWith(broken) || commands[i][1].includes(`${broken}:20`)) ? { result: null } : answer)));
     };
-    const response = await trial(ask("203.0.113.9", { body: { messages: goOn() } }), ON, { ...services, fetch });
+    const response = await trial(ask("203.0.113.9", { body: { messages: goOn() }, goesOn: true }), ON, { ...services, fetch });
     assert.equal(response.status, 503, broken);
     store.values.clear();
   }
@@ -124,7 +161,7 @@ test("a person has 10 messages a day, however many steps each one takes, and can
   assert.equal((await talk(services, ON, undefined, goOn())).status, 200);
 });
 
-test("a person who only sends the results of tools has no more than one who asks", async () => {
+test("a person who always says that they go on has no more than one who asks", async () => {
   const { services } = world({ usage: CHEAP });
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "2" };
   // The page makes at most 24 requests for a message.
@@ -135,10 +172,9 @@ test("a message that never ends becomes another message after 24 requests", asyn
   const { services } = world({ usage: CHEAP });
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "1" };
   assert.deepEqual(await until(100, (i) => talk(services, env, undefined, i ? goOn() : undefined)), [24, "trial_person_used_up"]);
-  // Words next to the results of the tools are a message.
+  // A request that does not say that it goes on is a message, whatever is in it.
   const { services: others } = world({ usage: CHEAP });
-  const mixed = goOn().with(-1, { role: "user", content: [...(goOn().at(-1)!.content as object[]), { type: "text", text: "Now a poem." }] });
-  assert.deepEqual(await until(100, () => talk(others, env, undefined, mixed)), [1, "trial_person_used_up"]);
+  assert.deepEqual(await until(100, () => talk(others, env, undefined, goOn(), false)), [1, "trial_person_used_up"]);
 });
 
 test("the messages that people go on with do not use up the day of everyone", async () => {
@@ -231,12 +267,39 @@ test("many requests at the same moment cannot pass the ceiling together", async 
 });
 
 test("an answer that does not say what it cost counts as the most expensive one", async () => {
-  for (const options of [{ usage: null }, { endsEarly: true }]) {
-    const { services, spent, locks } = world(options);
+  for (const options of [{ usage: null }, ...BROKEN.map((by) => ({ ends: { after: 3, by } }))]) {
+    const { services, spent, locks, counted } = world(options);
     await talk(services);
-    assert.ok(spent() >= 0.008, `${JSON.stringify(options)}: ${spent()}`);
+    assert.ok(spent() >= mostExpensive.dollars, `${JSON.stringify(options)}: ${spent()}`);
     assert.deepEqual(locks(), []);
+    assert.deepEqual(counted(), [1, 1]);
   }
+});
+
+test("a person who leaves while nobody reads the answer gives back the lock at once", async () => {
+  // Vercel only tells the request, and may never ask for the rest of the answer.
+  const { services, spent, locks, late } = world();
+  const leaves = new AbortController();
+  await trial(new Request(ask(), { signal: leaves.signal }), ON, services);
+  assert.equal(locks().length, 1);
+  leaves.abort();
+  await Promise.all(late);
+  assert.deepEqual(locks(), []);
+  assert.ok(spent() >= mostExpensive.dollars);
+  assert.equal((await talk(services)).status, 200);
+});
+
+test("a person who leaves in the middle is no failure of the gateway", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const { services, late } = world({ ends: { after: 3, by: "a cut" } });
+  const leaves = new AbortController();
+  const response = await trial(new Request(ask(), { signal: leaves.signal }), ON, services);
+  leaves.abort();
+  // The connection to the gateway ends with the person.
+  await response.text().catch(() => {});
+  await (await trial(ask(), ON, services)).body!.cancel();
+  await Promise.all(late);
+  assert.equal(logged.mock.callCount(), 0);
 });
 
 test("a person who leaves in the middle is counted and can come back", async () => {
@@ -248,10 +311,250 @@ test("a person who leaves in the middle is counted and can come back", async () 
   assert.deepEqual(locks(), []);
 });
 
+for (const gateway of [429, 500, 529]) {
+  test(`ten messages that nobody answers (${gateway}) leave a person their day`, async () => {
+    const { services, next, counted, locks, spent } = world({ gateway });
+    for (let i = 0; i < 10; i++) {
+      const response = await trial(ask(), ON, services);
+      assert.equal(response.status, 503);
+      assert.equal(await typeOf(response), "trial_unavailable");
+    }
+    assert.deepEqual(counted(), [0, 0]);
+    assert.deepEqual(locks(), []);
+    assert.equal(spent(), 0);
+    next.gateway = 200;
+    assert.deepEqual(await until(20, () => talk(services)), [10, "trial_person_used_up"]);
+    assert.deepEqual(counted(), [10, 10]);
+  });
+}
+
+for (const by of BROKEN) {
+  test(`an answer that ends before its content (${by}) gives the message back, and costs what it may have cost`, async () => {
+    for (const after of [0, 1]) {
+      const { services, next, counted, locks, spent } = world({ ends: { after, by } });
+      for (let i = 0; i < 10; i++) await talk(services);
+      assert.deepEqual(counted(), [0, 0]);
+      assert.deepEqual(locks(), []);
+      assert.equal(spent().toFixed(4), (by === "overloaded_error" || by === "api_error" ? 0 : 10 * mostExpensive.dollars).toFixed(4));
+      next.ends = null;
+      assert.equal((await talk(services)).status, 200);
+      assert.deepEqual(counted(), [1, 1]);
+    }
+  });
+}
+
+// The gateway stops waiting with a 504, and Claude may have answered it.
+for (const gateway of [504, LOST] as const) {
+  test(`messages that get lost (${gateway}) are given back, and one person cannot spend the month with them`, async () => {
+    const { services, next, counted, locks, spent, asked } = world({ gateway });
+    const says = [];
+    for (let i = 0; i < 50; i++) says.push(await typeOf(await trial(ask(), ON, services)));
+    assert.deepEqual([...new Set(says)], ["trial_unavailable", "trial_person_used_up"]);
+    assert.equal(asked.length, 11);
+    assert.deepEqual(counted(), [0, 0]);
+    assert.deepEqual(locks(), []);
+    assert.equal(spent().toFixed(4), (11 * mostExpensive.dollars).toFixed(4));
+    next.gateway = 200;
+    assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
+  });
+
+  test(`the lost messages (${gateway}) of everyone cost at most what a day may cost`, async () => {
+    const { services, spent } = world({ gateway });
+    const says = [];
+    for (let i = 0; i < 200; i++) says.push(await typeOf(await trial(ask(`198.51.100.${i}`), ON, services)));
+    assert.equal(says.at(-1), "trial_day_used_up");
+    assert.ok(spent() > 1.6 && spent() <= 1.65, String(spent()));
+  });
+}
+
+test("a message that the gateway calls wrong stays counted, so nobody can send wrong ones without end", async () => {
+  const { services, counted } = world({ gateway: 400 });
+  assert.deepEqual(await until(20, () => talk(services)), [0, "trial_refused"]);
+  assert.deepEqual(counted(), [1, 1]);
+});
+
+test("a step that nobody answers does not give back the message that it belongs to", async () => {
+  const { services, next, counted } = world();
+  await talk(services);
+  next.gateway = 529;
+  for (let step = 0; step < 3; step++) assert.equal(await typeOf(await talk(services, ON, undefined, goOn())), "trial_unavailable");
+  assert.deepEqual(counted(), [1, 1]);
+});
+
+test("a message that is refused because everyone used up the day or the month stays with the person", async () => {
+  for (const [name, refusal] of [["FREE_TRIAL_PER_DAY", "trial_day_used_up"], ["FREE_TRIAL_DOLLARS_PER_MONTH", "trial_month_used_up"]]) {
+    const { services, counted } = world();
+    for (let i = 0; i < 12; i++) assert.equal(await typeOf(await trial(ask(), { ...ON, [name]: "0.001" }, services)), refusal);
+    assert.deepEqual(counted(), [0, 0]);
+  }
+});
+
+test("instructions that do not load cost nobody a message", async () => {
+  const { services, store, asked } = world();
+  const broken = { ...services, reference: () => Promise.reject(new Error("no such file")) };
+  assert.equal(await typeOf(await trial(ask(), ON, broken)), "trial_unavailable");
+  assert.equal(store.commands.length + asked.length, 0);
+});
+
+test("instructions that did not load are loaded again, and the ones that did are kept", async () => {
+  let loads = 0;
+  const reference = keepUnlessFailed(async () => {
+    if (++loads === 1) throw new Error("no such file");
+    return `load ${loads}`;
+  });
+  await assert.rejects(reference());
+  assert.deepEqual(await Promise.all([reference(), reference()]), ["load 2", "load 2"]);
+  assert.equal(await reference(), "load 2");
+});
+
+/** Everything that a request can go through, by what the gateway does with it. */
+const WAYS: [string, Parameters<typeof world>[0], TrialEnv][] = [
+  ["is answered", {}, ON],
+  ["is not answered", { gateway: 529 }, ON],
+  ["gets lost", { gateway: LOST }, ON],
+  ["is over the limit of the person", {}, { ...ON, FREE_TRIAL_PER_PERSON: "0" }],
+  ["is over the limit of the day", {}, { ...ON, FREE_TRIAL_PER_DAY: "0" }],
+  ["is over the limit of the month", {}, { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: "0.001" }],
+];
+for (const [way, options, env] of WAYS) {
+  for (const fate of ["refused", "lost"] as const) {
+    test(`a message that ${way} never locks its person out, whichever call to the counter is ${fate}`, async (t) => {
+      t.mock.method(console, "error", () => {});
+      const whole = world(options);
+      await talk(whole.services, env);
+      assert.ok(whole.network.calls >= 3);
+      for (let n = 1; n <= whole.network.calls; n++) {
+        const { services, network, locks, spent, counted, asked, late } = world(options);
+        network.fate = (call) => (call === n ? fate : "fine");
+        await talk(services, env);
+        await Promise.all(late);
+        assert.deepEqual(locks(), [], `call ${n}`);
+        // What is not known counts as spent.
+        assert.ok(spent() >= (asked.length && options!.gateway !== 529 ? DOLLARS : 0), `call ${n}: ${spent()}`);
+        assert.ok(Math.min(...counted()) >= 0, `call ${n}: ${counted()}`);
+      }
+    });
+  }
+}
+
+test("a lock that is lost gives way only to its own request", async () => {
+  const { services, store, locks } = world();
+  const first = await trial(ask(), ON, services);
+  // Its time ended, and another message of the same network has the lock now.
+  const [lock] = locks();
+  store.values.set(lock, "another");
+  await first.text();
+  assert.equal(store.values.get(lock), "another");
+});
+
+test("a counter that accepts and never answers gets five seconds", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const waits: number[] = [];
+  t.mock.method(AbortSignal, "timeout", (ms: number) => (waits.push(ms), AbortSignal.abort(new DOMException("Too late.", "TimeoutError"))));
+  const { services, late, asked } = world();
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    if (!String(input).startsWith("https://store.test")) return services.fetch(input, init);
+    init!.signal!.throwIfAborted();
+    throw new Error("This request has no limit.");
+  };
+  assert.equal(await typeOf(await trial(ask(), ON, { ...services, fetch })), "trial_unavailable");
+  await Promise.all(late);
+  assert.ok(waits.length > 0 && waits.every((ms) => ms === 5_000), String(waits));
+  assert.equal(asked.length, 0);
+});
+
+test("the server stays awake for the lock from before it takes it, also when the person leaves before Claude begins", async () => {
+  const { services, locks, late, counted, spent, network } = world();
+  const leaves = new AbortController();
+  const wakes: number[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    if (String(input).startsWith("https://store.test")) return services.fetch(input, init);
+    leaves.abort();
+    init!.signal!.throwIfAborted();
+    throw new Error("The request to Claude does not end with the person.");
+  };
+  const request = new Request(ask(), { signal: leaves.signal });
+  await trial(request, ON, { ...services, fetch, after: (work) => (wakes.push(network.calls), services.after(work)) });
+  await Promise.all(late);
+  assert.equal(wakes[0], 0);
+  assert.deepEqual(locks(), []);
+  // Claude may have begun, so it counts.
+  assert.deepEqual(counted(), [1, 1]);
+  assert.ok(spent() >= mostExpensive.dollars);
+});
+
+test("a refusal is true for two people behind one address", async () => {
+  const { services } = world();
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "1" };
+  const first = await trial(ask(), env, services);
+  assert.equal(await sentence(await trial(ask(), env, services)), "Another message from this network is being answered. Try again in a moment.");
+  await first.text();
+  assert.equal(await sentence(await trial(ask(), env, services)), "The free messages of this network are used up for today.");
+});
+
+test("the log names the service that failed, and never what a person wrote", async (t) => {
+  const logged = t.mock.method(console, "error", () => {});
+  const lines = () => logged.mock.calls.map(({ arguments: words }) => words.join(" "));
+  const send = async (services: Parameters<typeof trial>[2], env = ON) => {
+    const late: Promise<unknown>[] = [];
+    const response = await trial(ask("203.0.113.1", { body: { messages: say("My secret stool") } }), env, { ...services, after: (work) => void late.push(work) });
+    await response.text().catch(() => {});
+    await Promise.all(late);
+  };
+  const cases: [RegExp, () => Promise<unknown>][] = [
+    [/^free trial: the gateway answered 529$/, () => send(world({ gateway: 529 }).services)],
+    [/^free trial: the gateway did not answer/, () => send(world({ gateway: LOST }).services)],
+    ...[0, 1, 3].flatMap((after): [RegExp, () => Promise<unknown>][] => [
+      [/^free trial: the gateway answered overloaded_error$/, () => send(world({ ends: { after, by: "overloaded_error" } }).services)],
+      [/^free trial: the gateway did not finish \(TypeError\)$/, () => send(world({ ends: { after, by: "a cut" } }).services)],
+      [/^free trial: the gateway answered without an end$/, () => send(world({ ends: { after, by: "silence" } }).services)],
+    ]),
+    [/^free trial: the counter did not answer/, () => send(world({ storeWorks: false }).services)],
+    [/^free trial: the counter answered 401$/, () => send({ ...world().services, fetch: async () => Response.json({ error: "WRONGPASS" }, { status: 401 }) })],
+    [/^free trial: the counter answered with an error$/, () => send({ ...world().services, fetch: async () => Response.json([{ error: "ERR max requests limit exceeded" }]) })],
+    [/^free trial: the counter answered without a number$/, () => send({ ...world().services, fetch: async (_, init) => Response.json(JSON.parse(String(init!.body)).map(([name]: string[]) => ({ result: name === "SET" ? "OK" : null }))) })],
+    [/^free trial: the reference did not load/, () => send({ ...world().services, reference: () => Promise.reject(new Error("My secret stool")) })],
+    [/^free trial: closed without KV_REST_API_TOKEN$/, () => send(world().services, { ...ON, KV_REST_API_TOKEN: undefined })],
+    [/^free trial: closed without VERCEL_OIDC_TOKEN$/, () => send({ ...world().services, token: null })],
+  ];
+  for (const [line, run] of cases) {
+    logged.mock.resetCalls();
+    await run();
+    const written = lines();
+    assert.match(written[0] ?? "nothing", line);
+    if (written[0].includes("gateway")) assert.equal(written.length, 1);
+    assert.doesNotMatch(written.join(), /stool|store-token|site-token|203\.0|budget/);
+  }
+});
+
+test("at the end of the year the day, the month and the person start again, and an answer from before stays there", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-31T23:59:50Z") });
+  const { services, store, locks } = world();
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "1", FREE_TRIAL_PER_DAY: "3" };
+  const late = await trial(ask("203.0.113.9"), env, services);
+  assert.equal((await talk(services, env)).status, 200);
+  const refused = await talk(services, env);
+  assert.equal(await typeOf(refused), "trial_person_used_up");
+  assert.equal(refused.headers.get("retry-after"), "10");
+  assert.equal((await talk(services, env, "203.0.113.2")).status, 200);
+  assert.equal(await typeOf(await talk(services, env, "203.0.113.3")), "trial_day_used_up");
+  const month = { ...env, FREE_TRIAL_DOLLARS_PER_MONTH: String(mostExpensive.dollars + DOLLARS + 0.00001) };
+  assert.equal(await typeOf(await talk(services, { ...month, FREE_TRIAL_PER_DAY: "80" }, "203.0.113.3")), "trial_month_used_up");
+
+  t.mock.timers.setTime(Date.parse("2027-01-01T00:00:00Z"));
+  for (const person of ["203.0.113.1", "203.0.113.2"]) assert.equal((await talk(services, month, person)).status, 200, person);
+  await late.text();
+  assert.deepEqual(locks(), []);
+  const dollars = (month: string) => Number(store.values.get(`local:trial:dollars:${month}`)) / 1e6;
+  assert.equal(dollars("2026-12").toFixed(5), (3 * DOLLARS).toFixed(5));
+  assert.equal(dollars("2027-01").toFixed(5), (2 * DOLLARS).toFixed(5));
+});
+
 test("a request that the gateway refuses costs nothing, and its reason stays private", async () => {
   const { services, spent, locks } = world({ gateway: 402 });
   const response = await trial(ask(), ON, services);
   assert.equal(response.status, 503);
+  assert.equal(await typeOf(response.clone()), "trial_closed");
   assert.doesNotMatch(await response.text(), /budget|20\.00|site-token/);
   assert.equal(spent(), 0);
   assert.deepEqual(locks(), []);
@@ -315,7 +618,7 @@ test("the most expensive request stays under the price of long prompts", async (
 test("the address of a person is never stored, and each environment counts for itself", async () => {
   const { services, store } = world();
   await talk(services, { ...ON, VERCEL_ENV: "production" });
-  const keys = store.commands.map(([, key]) => key);
+  const keys = store.commands.map(([name, ...rest]) => rest[name === "EVAL" ? 2 : 0]);
   assert.doesNotMatch(keys.join(), /203\.0\.113/);
   assert.ok(keys.length > 0 && keys.every((key) => key.startsWith("production:trial:")), keys.join());
   assert.ok(store.commands.filter(([name]) => name === "INCR" || name === "INCRBY").every(([, key]) => store.commands.some(([name, expired]) => name === "EXPIRE" && expired === key)));

@@ -24,6 +24,14 @@ test("the keys that people bring from Blender still work", () => {
   assert.equal(press("Escape", { code: "Escape" }), "deselect");
 });
 
+test("while a shared scene opens, its link stays in the address, and the person can leave", () => {
+  // Its code may not be here either.
+  const opening: State = { ...INITIAL, opening: "soon" };
+  assert.match(COMMANDS.share.blocked!(opening)!, /opening/i);
+  assert.ok(find("leave", opening).some(({ id, blocked }) => id === "leave" && !blocked));
+  assert.equal(COMMANDS.share.blocked!({ ...opening, opening: null }), null);
+});
+
 test("on a Mac the key is Command, and elsewhere Control", () => {
   assert.equal(press("z", { metaKey: true }), "undo");
   assert.equal(press("Z", { metaKey: true, shiftKey: true }), "redo");
@@ -78,7 +86,7 @@ test("without words it offers what can be done now, and with words it says why s
 test("every name is different, and every action can be found by its own name", () => {
   const all = Object.entries(COMMANDS);
   assert.equal(new Set(all.map(([, { name }]) => name)).size, all.length);
-  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, room: { canEdit: true } as State["room"] }];
+  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, room: { canEdit: true } as State["room"] }];
   for (const [id, { name }] of all) {
     // The search is where the person already is.
     if (id === "search") continue;

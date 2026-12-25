@@ -3,9 +3,10 @@ import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
+import { persist, unlessStopped } from "../arrival.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, RunResult } from "../engine/types.ts";
+import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -18,11 +19,11 @@ import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { look } from "./look.ts";
+import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
-import { explain } from "./problems.ts";
+import { explain, explainLostFile } from "./problems.ts";
 import { toLink } from "./share.ts";
-import { type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
+import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
@@ -30,6 +31,10 @@ const TYPING_MS = 90;
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
 const DELETE_MS = 5000;
+/** How long whoever makes a shared scene waits to be in it, and how long a friend waits before the page offers a way out. */
+const JOIN_MS = 10_000;
+/** Safari takes at most 100 new addresses in half a minute. */
+const SETTLE_MS = 400;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
@@ -40,7 +45,11 @@ export class Studio {
   materials = new Map<string, Material[]>();
   #state: State = INITIAL;
   #listeners = new Set<() => void>();
-  #engine = new Engine();
+  #engine = new Engine(
+    (work) => this.#set({ work }),
+    // Something else asked for it, and the scene had given up.
+    () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+  );
   #viewer: Viewer | null = null;
   #agent: Agent;
   #abort: AbortController | null = null;
@@ -59,10 +68,16 @@ export class Studio {
   #together: Together | null = null;
   /** The room to go into before there is anything to show. */
   #invited: Key | null;
+  #isInviting = false;
+  /** The room of an invitation that failed. Nobody has its link, so the next one can take it. */
+  #unused: Key | null = null;
+  #settling = 0;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
   #typing = 0;
   #lateError = 0;
+  /** The page knows what the operations do. */
+  #isTaught = false;
   #entry = 0;
   #disposed = false;
 
@@ -71,17 +86,22 @@ export class Studio {
     this.#rows = rows;
     this.#operations = describe(rows, "");
     this.document = new ScriptDocument(script, {
-      typed: (isAll) => this.#editedByHand(isAll),
-      restored: (isAll) => this.#editedByHand(isAll),
+      typed: (isAll) => this.#editedByHand(isAll, true),
+      restored: (isAll) => this.#editedByHand(isAll, false),
       cursor: (at) => this.#selectAt(at),
-      changed: (changes) => this.#together?.wrote(changes),
+      changed: (changes) => {
+        this.#together?.wrote(changes);
+        if (!this.#isInviting) return;
+        clearTimeout(this.#settling);
+        this.#settling = window.setTimeout(() => void this.#keepInAddress(), SETTLE_MS);
+      },
       focused: (range) => {
         this.#together?.focused(range);
         if (range) this.#noteOperation();
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon" });
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -121,12 +141,8 @@ export class Studio {
         else this.cancelChange();
       },
     });
-    if (this.#invited) void this.#enter(this.#invited).catch(() => this.#cannotEnter("The shared scene could not be opened. Try again."));
-    else void this.#run(this.document.text);
-    void this.#engine.reference().then((reference) => {
-      this.#operations = describe(this.#rows, reference);
-      this.select(this.#state.selected, false);
-    });
+    if (this.#invited) void this.#open(this.#invited);
+    else void this.#run(this.document.text, false);
   }
 
   dispose(): void {
@@ -221,15 +237,38 @@ export class Studio {
     return this.#state.room?.canEdit ?? true;
   }
 
-  /** Makes a room with this scene, and resolves with the link to edit it. */
+  /** Makes a room with this scene, goes into it, and resolves with the link to edit it. */
   async invite(): Promise<string> {
-    const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script: this.document.settled }) });
-    const body = await answer.json();
-    if (!answer.ok) throw new Error(body.message);
-    const key = body as Key;
-    await this.#enter(key);
-    history.replaceState(null, "", toHash(key));
-    return this.#state.room!.links.edit!;
+    this.#isInviting = true;
+    try {
+      void this.#keepInAddress();
+      // It may take long, and the script can change until it is here.
+      const { Together } = await loadRooms();
+      const isNew = !this.#unused;
+      const key = (this.#unused ??= await makeRoom(this.document.settled));
+      await this.#enter(Together, key, true);
+      await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
+      if (this.#state.room) {
+        this.#unused = null;
+        history.replaceState(null, "", toHash(key));
+        return this.#state.room.links.edit!;
+      }
+      this.#together?.leave();
+      this.#together = null;
+      if (isNew || this.#unused) throw new Error("The shared scene could not be reached.");
+    } finally {
+      this.#isInviting = false;
+    }
+    // The room of the last time is gone.
+    return this.invite();
+  }
+
+  /** Until the shared scene has the script, a reload finds it in the address. */
+  async #keepInAddress(): Promise<void> {
+    const script = this.document.settled;
+    // One that is too long for a link is too long for a room as well, and the server says so.
+    const address = await toLink(script, location.href).catch(() => null);
+    if (address && this.#isInviting && script === this.document.settled) history.replaceState(null, "", address);
   }
 
   rename(name: string): void {
@@ -241,45 +280,64 @@ export class Studio {
     this.#together?.follow(this.#together.following === person ? null : person);
   }
 
-  /** Goes on alone, with a copy of the scene. */
+  /** Goes on alone, with a copy of the scene when it is here. */
   leaveRoom(): void {
     this.#together?.leave();
-    this.#alone();
+    if (this.#state.opening) this.#startOver();
+    else this.#alone();
   }
 
   /** Deletes the shared scene for everyone. Returns false when the server does not say that it did. */
   deleteRoom(): Promise<boolean> {
     this.#together?.delete();
+    return this.#until(() => this.#state.room === null, DELETE_MS);
+  }
+
+  /** Whether it is so before that time is over. */
+  #until(isSo: () => boolean, ms: number): Promise<boolean> {
     return new Promise((resolve) => {
-      const done = (isDeleted: boolean) => {
+      const look = () => isSo() && done(true);
+      const done = (isDone: boolean) => {
         clearTimeout(timer);
         stop();
-        resolve(isDeleted);
+        resolve(isDone);
       };
-      const timer = setTimeout(() => done(false), DELETE_MS);
-      const stop = this.subscribe(() => this.#state.room || done(true));
+      const timer = setTimeout(() => done(false), ms);
+      const stop = this.subscribe(look);
+      look();
     });
   }
 
-  async #enter(key: Key): Promise<void> {
-    const { Together } = await import("./together.ts");
+  /** Goes into the room of a link. Until its script is here, there is nothing to write in. */
+  async #open(key: Key): Promise<void> {
+    this.document.lock(true);
+    setTimeout(() => this.#state.opening && this.#set({ opening: "late" }), JOIN_MS);
+    try {
+      const { Together } = await loadRooms();
+      // The person may have left in the meantime.
+      if (!this.#disposed && this.#invited) await this.#enter(Together, key, false);
+    } catch (error) {
+      if (this.#invited) this.#cannotEnter(explainLostFile(error, "Reload the page to open the shared scene.")?.text ?? "The shared scene could not be opened. Reload the page to try again.");
+    }
+  }
+
+  async #enter(rooms: typeof Together, key: Key, isMaker: boolean): Promise<void> {
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
-      isBusy: () => this.#state.busy,
+      isBusy: () => this.#state.busy || this.#isInviting,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
-        if (!this.#state.ready) void this.#run(this.document.text);
+        this.#set({ opening: null });
+        if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
       received: (at) => this.#received(at),
       changed: (room) => this.#set({ room }),
       ended: (why) => this.#ended(why),
     };
-    // Until the script of the room is here, there is nothing to write in.
-    if (this.#invited) this.document.lock(true);
-    const together = await Together.enter(key, host);
-    if (this.#disposed) return together.leave();
+    const together = await rooms.enter(key, host, isMaker);
+    if (this.#disposed || !(isMaker || this.#invited)) return together.leave();
     this.#together = together;
     together.show({ builds: this.#state.busy });
   }
@@ -289,30 +347,43 @@ export class Studio {
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
-    if (!this.#together?.someoneBuilds) return void this.#run(text);
+    // It is not new, but it can have a slow line in it that the model just wrote.
+    if (!this.#together?.someoneBuilds) return void this.#run(text, this.#engine.isOnTrial(text));
     if (this.#together.following === null) this.#viewer?.follow("changes");
     const end = text.indexOf("\n", at);
-    this.#runLive(runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1)));
+    const script = runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1));
+    this.#runLive(script, this.#engine.isOnTrial(script));
   }
 
   #ended(why: Closed): void {
-    if (this.#invited && !this.#state.ready) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
+    if (this.#isInviting) {
+      this.#together = this.#unused = null;
+      // `invite` looks again.
+      return this.#set({});
+    }
+    if (this.#state.opening) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
     this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
     this.#alone();
   }
 
   #cannotEnter(text: string): void {
-    this.#alone();
-    this.document.write(FIRST_SCRIPT, 0);
-    void this.#run(this.document.text);
+    this.#startOver();
     this.#log({ kind: "problem", text, fix: null });
   }
 
-  #alone(): void {
+  /** There is no scene here to go on with. The link stays in the address bar, so that loading the page again tries again. */
+  #startOver(): void {
+    this.#alone(location.href);
+    this.#set({ opening: null });
+    this.document.write(FIRST_SCRIPT, 0);
+    void this.#run(this.document.text, false);
+  }
+
+  #alone(address = location.pathname): void {
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", address);
     this.document.lock(this.#state.busy);
     this.select(this.#state.selected, false);
   }
@@ -338,6 +409,16 @@ export class Studio {
     return true;
   }
 
+  /** Gives up a scene that takes too long. The script stays, and so does the last scene. */
+  halt(): void {
+    this.#engine.stop();
+  }
+
+  /** Runs the script again, for as long as it takes. */
+  calculate(): void {
+    void this.#run(this.document.text, false);
+  }
+
   toggleHidden(part: string): void {
     const hidden = new Set(this.#state.hidden);
     if (!hidden.delete(part)) hidden.add(part);
@@ -358,7 +439,7 @@ export class Studio {
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
   async ask(text: string): Promise<void> {
-    if (this.#state.busy || !this.#canEdit) return;
+    if (!canAsk(this.#state)) return;
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
@@ -468,7 +549,7 @@ export class Studio {
     this.#log({ kind: "person", text, about: this.#state.selected });
     let nobody = false;
     try {
-      await agent.send(await line(), model, text, abort.signal);
+      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
     } catch (error) {
       nobody = hasNoTrial(error);
       const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
@@ -567,82 +648,100 @@ export class Studio {
       look: async (view, part) => {
         // A change by hand may still be on its way.
         await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#drawn === this.document.text };
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent };
         return look(stage, view, part);
       },
-      check: (part) => this.#engine.check(part),
+      check: async (part) => {
+        const findings = await this.#engine.check(part);
+        return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
+      },
     };
   }
 
   // The script
 
-  #editedByHand(isAll: boolean): void {
+  #editedByHand(isAll: boolean, isNew: boolean): void {
     this.#isAnother ||= isAll;
     this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
-    this.#typing = window.setTimeout(() => void this.#run(this.document.text), TYPING_MS);
+    this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);
   }
 
   /** Runs text that is still arriving. It may not make sense yet, so its errors are not shown. */
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
-  #runLive(script: string): void {
+  get #isCurrent(): boolean {
+    return this.#drawn === this.document.text;
+  }
+  #runLive(script: string, isNew = true): void {
     if (script === this.#lastLive) return;
     this.#lastLive = script;
     const start = performance.now();
-    void this.#engine.run(script).then((result) => {
-      if (!result?.ok || this.#disposed) return;
+    void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
+      if (!result || this.#disposed) return;
+      if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
       this.#show(result, script);
       performance.measure("alchemesh:line-to-scene", { start });
     });
   }
 
-  async #run(script: string): Promise<RunResult | null> {
+  async #run(script: string, isNew = true): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
-    const result = await this.#engine.run(script);
+    this.#set({ trouble: null });
+    const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;
-      this.document.markError(null);
-      this.#set({ error: null, warnings: result.warnings });
-      return result;
+      this.#set({ warnings: result.warnings });
     }
-    this.#lateError = window.setTimeout(
-      () => {
-        this.document.markError(result.line);
-        this.#set({ error: result });
-      },
-      this.#state.busy ? 0 : ERROR_MS,
-    );
-    if (!this.#state.ready) this.#set({ ready: true });
+    const trouble = result.ok ? null : (result.trouble ?? null);
+    const error = result.ok || trouble ? null : result;
+    if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
+    else this.#blame(null);
+    this.#set({ trouble });
+    if (trouble !== "missing") this.#begin();
     return result;
   }
 
+  #blame(error: ScriptError | null): void {
+    this.document.markError(error?.line ?? null);
+    this.#set({ error });
+  }
+
+  /** The first script had its turn. The page gets what it needs next. */
+  #begin(): void {
+    if (this.#isTaught) return;
+    this.#isTaught = true;
+    this.#set({ ready: true });
+    void this.#engine.reference().then((reference) => {
+      this.#operations = describe(this.#rows, reference);
+      this.select(this.#state.selected, false);
+    });
+    // Without the network it loads with the first message, which says what is wrong.
+    whenIdle(() => void loadClient().catch(() => {}));
+    whenIdle(() => void this.#askForRooms().catch(() => {}));
+  }
+
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
+    if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
-    if (!this.#state.ready) {
-      performance.mark("alchemesh:first-scene");
-      // Without the network it loads with the first message, which says what is wrong.
-      whenIdle(() => void loadClient().catch(() => {}));
-      whenIdle(() => void this.#askForRooms().catch(() => {}));
-    }
     const { selected } = this.#state;
-    this.#set({ ready: true, parts: scene.parts, unit: scene.unit });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
   }
 
   async #askForRooms(): Promise<void> {
-    const { open } = (await (await fetch("/api/rooms")).json()) as { open: boolean };
+    const { open } = (await persist(async () => (await fetch("/api/rooms")).json())) as { open: boolean };
     this.#set({ canInvite: open });
   }
 
@@ -687,6 +786,15 @@ const ENDED: Partial<Record<Closed, string>> = {
   [Closed.NoSpace]: "There is no space left for changes to shared scenes. You now work on a copy of your own.",
   [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
 };
+
+const loadRooms = () => persist(() => import("./together.ts"));
+
+async function makeRoom(script: string): Promise<Key> {
+  const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script }) });
+  const body = await answer.json();
+  if (!answer.ok) throw new Error(body.message);
+  return body;
+}
 
 /** Safari does not say when it is idle. */
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));

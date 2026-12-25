@@ -3,6 +3,9 @@
  * hash of each one in a policy inside the page, so no other inline script can run. The browser
  * enforces it together with the header from next.config.ts.
  *
+ * It also puts the script about lost files before every file. Next.js writes it after the styles,
+ * and a browser runs no script while the styles before it are on their way.
+ *
  * It is a Next.js build adapter because Vercel's own adapter moves the pages before the build
  * command ends. That one, when there is one, runs after this.
  */
@@ -32,7 +35,9 @@ async function lock(page) {
   const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)].map(([, code]) => code);
   const hashes = inline.map((code) => `'sha256-${createHash("sha256").update(code).digest("base64")}'`);
   const policy = ["script-src 'self' 'wasm-unsafe-eval'", ...new Set(hashes)].join(" ");
-  await writeFile(page, html.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${policy}"/>`));
+  const first = html.match(/<script id="first-files">[\s\S]*?<\/script>/)?.[0] ?? "";
+  const head = `<head><meta http-equiv="Content-Security-Policy" content="${policy}"/>${first}`;
+  await writeFile(page, html.replace(first, "").replace("<head>", () => head));
 }
 
 async function hostAdapter(path) {

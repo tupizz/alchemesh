@@ -5,6 +5,7 @@ import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type 
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { callAround } from "../language/change.ts";
+import { difference } from "../language/replace.ts";
 import type { Box } from "./place.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -319,14 +320,10 @@ export class ScriptDocument {
   #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): ChangeSet | null {
     const old = this.text;
     if (text === old) return null;
-    let from = 0;
-    while (from < old.length && from < text.length && old[from] === text[from]) from++;
-    let end = 0;
-    while (end < old.length - from && end < text.length - from && old[old.length - 1 - end] === text[text.length - 1 - end]) end++;
-    const insert = text.slice(from, text.length - end);
+    const piece = difference(old, text);
     // The start of the line: following its end would push the names of the parts out of sight.
-    const line = text.lastIndexOf("\n", from + insert.length - 1) + 1;
-    const changes = this.view.state.changes({ from, to: old.length - end, insert });
+    const line = text.lastIndexOf("\n", piece.from + piece.insert.length - 1) + 1;
+    const changes = this.view.state.changes(piece);
     this.view.dispatch({
       changes,
       annotations,

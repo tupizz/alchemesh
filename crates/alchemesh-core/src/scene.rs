@@ -2989,6 +2989,20 @@ impl Scene {
         Ok(count)
     }
 
+    /// The copies of a set.
+    pub fn copies(&self, set: &str) -> &[SceneInstance] {
+        self.instances.get(set).map_or(&[], Vec::as_slice)
+    }
+
+    /// Gives every copy of a set another place. When one has none, all stay where they are.
+    pub fn place_copies(&mut self, set: &str, place: impl Fn(&SceneInstance) -> Result<Trs, String>) -> Result<(), String> {
+        let copies = self.instances.get_mut(set).map_or(&mut [][..], Vec::as_mut_slice);
+        let places = copies.iter().map(place).collect::<Result<Vec<_>, _>>()?;
+        copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
+        self.revision += 1;
+        Ok(())
+    }
+
     /// Whether there is a set of instances called `name`.
     pub fn has_instances(&self, name: &str) -> bool {
         self.instances.contains_key(name)

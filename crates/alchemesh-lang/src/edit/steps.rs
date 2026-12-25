@@ -3,7 +3,7 @@
 use super::text::{comments, list, settled, written, Edit};
 use super::{number, Place};
 use crate::operations;
-use crate::syntax::tree::{Arithmetic, Call, Expr, ExprKind, Script, Span, Statement, StatementKind, Term};
+use crate::syntax::tree::{Arithmetic, Call, Expr, ExprKind, Script, Span, Term};
 use alchemesh_core::math::Vec3;
 
 const MOVE: &[&str] = &["move", "translate"];
@@ -42,17 +42,19 @@ enum Shape {
 }
 
 impl<'a> Steps<'a> {
-    pub(super) fn of(script: &'a Script, statement: &'a Statement, place: Option<Place>) -> Self {
-        let mut input = match &statement.kind {
-            StatementKind::Assign { value, .. } | StatementKind::Expression(value) => value,
-            other => unreachable!("{other:?} makes no part"),
-        };
+    pub(super) fn of(script: &'a Script, value: &'a Expr, place: Option<Place>) -> Self {
+        let mut input = value;
         let mut steps = Vec::new();
         while let ExprKind::Pipe { input: inner, operations } = &input.kind {
             steps.splice(0..0, operations);
             input = inner;
         }
         Self { source: &script.source, input, steps, place }
+    }
+
+    /// What the steps change.
+    pub(super) fn input(&self) -> &'a Expr {
+        self.input
     }
 
     fn text(&self, start: usize, end: usize) -> &'a str {

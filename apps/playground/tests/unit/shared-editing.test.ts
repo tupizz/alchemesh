@@ -5,6 +5,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ChangeSet, Text } from "@codemirror/state";
+import { Doc } from "yjs";
+import { Binding } from "../../src/room/client/binding.ts";
+import { scriptOf } from "../../src/room/script.ts";
 
 /** Numbers that repeat for the same seed. */
 function dice(seed: number) {
@@ -39,5 +42,24 @@ for (let seed = 1; seed <= 20; seed++) {
       assert.equal(back.apply(shown).toString(), settled.toString());
       assert.ok(!settled.toString().includes("G"));
     }
+  });
+}
+
+for (const [sent, now] of [
+  ["seat\nleg\n", "seat\nback\nleg\n"],
+  ["seat\n", "seat\n"],
+  ["seat\nleg\n", ""],
+  ["", "seat\n"],
+  ["aa", "aaa"],
+  ["# \u{1f600}\n", "# \u{1f601}\n"],
+  ["# \u{1f600}\n", "# \u{1fa00}\n"],
+]) {
+  test(`whoever makes a room keeps what they wrote since: ${JSON.stringify([sent, now])}`, () => {
+    const doc = new Doc();
+    scriptOf(doc).insert(0, sent);
+    let given = 0;
+    new Binding(doc, { text: now, receive: () => given++ }, () => {}, true);
+    assert.equal(scriptOf(doc).toString(), now);
+    assert.equal(given, 0);
   });
 }
