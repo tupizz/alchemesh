@@ -222,6 +222,21 @@ test("a check of an earlier scene says so", async ({ playground, page, claude })
   expect(told[1]).toContain("LINT");
 });
 
+test("the buttons of the view stay off the words on a small phone", async ({ page, claude }) => {
+  claude.willAnswer();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const playground = new Playground(page);
+  await page.route("**/*.wasm", (route) => route.abort());
+  await playground.appear("/");
+  await expect(playground.waiting).toContainText("The engine could not be downloaded");
+  const words = (await playground.waiting.boundingBox())!;
+  for (const name of ["Frame all", "Perspective"]) {
+    const button = (await page.getByRole("button", { name }).boundingBox())!;
+    const isApart = button.x >= words.x + words.width || button.y + button.height <= words.y || button.y >= words.y + words.height;
+    expect(isApart, name).toBe(true);
+  }
+});
+
 test("the model reads that its script took too long, or that the person stopped it, and goes on", async ({ playground, page, claude }) => {
   const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
   claude.willAnswer(write(ENDLESS), write(`${ENDLESS}a = box(1, 1, 1)\n`), write(ENDLESS.replace("slow", "slower")), write(SMALL), say("One box."));

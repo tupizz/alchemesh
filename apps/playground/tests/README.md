@@ -24,6 +24,7 @@ Written before the code. Each line names the test that covers it.
 | A stop while the scene of before comes back is told as a fault of the new script | It reads that it did not start, and it runs at the next try | `unit/engine` |
 | The model waits for a scene that never ends, and its Stop does nothing | The first message waits for no scene, and Stop frees the page at once | `e2e/patience` |
 | The model checks the parts of an earlier scene and does not know it | It reads that the scene is an earlier one | `e2e/patience` |
+| On a small phone the buttons of the view lie over the words and their button | The words end before them | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
 | The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |

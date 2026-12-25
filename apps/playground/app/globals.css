@@ -1970,8 +1970,13 @@ kbd {
     bottom: 10px;
   }
 
+  /* The buttons of the view reach down to it at the right. */
   .waits {
     bottom: 56px;
+    left: 8px;
+    max-width: calc(100% - 70px);
+    text-wrap: balance;
+    translate: none;
   }
 
   .segments:not(.tools) button {
