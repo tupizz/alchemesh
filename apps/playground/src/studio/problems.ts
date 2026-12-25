@@ -1,6 +1,7 @@
 import { SENTENCES, type TrialError } from "../trial/sentences.ts";
 import { AgentError } from "../agent/agent.ts";
 import { loadClient } from "../agent/providers.ts";
+import { EngineError } from "../engine/engine.ts";
 
 export interface Problem {
   text: string;
@@ -38,6 +39,15 @@ const TRIAL_FIXES: Record<TrialError, Problem["fix"]> = {
 /** By the type of its error. */
 const TRIAL: Record<string, Problem> = Object.fromEntries(Object.entries(SENTENCES).map(([type, text]) => [type, { text, fix: TRIAL_FIXES[type as TrialError] }]));
 
+const lost = (service: string): Problem => ({ text: `The connection to ${service} was lost.`, fix: "retry" });
+
+/** The words about a file of this page that the network lost, or `null` for another error. */
+export function explainLostFile(error: unknown, next = "Copy the link to your scene to keep it, then reload the page."): Problem | null {
+  if ((error as { name?: unknown } | null)?.name !== "ChunkLoadError") return null;
+  // Without a network there would be no page after that.
+  return navigator.onLine === false ? lost("Alchemesh") : { text: `Part of this page did not arrive. ${next}`, fix: "retry" };
+}
+
 const MINUTE = 60_000;
 
 /** When it works again, on the clock of whoever reads it. */
@@ -53,10 +63,19 @@ function comesBack(seconds: number, locale?: string): string {
 export async function explain(error: unknown, stopped: boolean, { maker, provider }: Asked, locale?: string): Promise<Problem | null> {
   if (stopped) return null;
   if (error instanceof AgentError) return agentProblem(error.reason, maker);
+  if (error instanceof EngineError) return { text: error.message, fix: "retry" };
+  // The client itself may be what did not arrive.
+  const missing = explainLostFile(error);
+  if (missing) return missing;
   const service = provider ?? "Alchemesh";
-  // Without a network the client itself may be what did not arrive.
-  const api = await loadClient().catch(() => null);
-  if (!api || error instanceof api.APIConnectionError || !(error instanceof api.APIError)) return { text: `The connection to ${service} was lost.`, fix: "retry" };
+  const api = await loadClient();
+  if (error instanceof api.APIConnectionError) return lost(service);
+  if (!(error instanceof api.APIError)) {
+    // The client also has its own error for an answer that ends before its time.
+    if (error instanceof api.AnthropicError) return lost(service);
+    console.error(error);
+    return { text: "Something went wrong in Alchemesh.", fix: "retry" };
+  }
   // Claude can also say it inside an answer, which has another status.
   const isOverloaded = error.type === "overloaded_error";
   const trial = TRIAL[isOverloaded ? "trial_unavailable" : (error.type ?? "")];

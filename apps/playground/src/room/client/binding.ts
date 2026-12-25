@@ -1,6 +1,7 @@
 /** Keeps the editor and the shared script the same. */
 import type { ChangeSet, ChangeSpec } from "@codemirror/state";
 import { createAbsolutePositionFromRelativePosition, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, type Doc, type YTextEvent } from "yjs";
+import { type Difference, difference } from "../../language/replace.ts";
 import type { Presence } from "../person.ts";
 import { scriptOf } from "../script.ts";
 
@@ -18,13 +19,20 @@ export class Binding {
   readonly #editor: SharedEditor;
   readonly #stop: () => void;
 
-  /** `received` gets the place in the text where the last change ended. */
-  constructor(doc: Doc, editor: SharedEditor, received: (at: number) => void) {
+  /**
+   * `received` gets the place in the text where the last change ended. Everyone starts with the text
+   * of the room, but whoever made it. They sent that text, and may have written more since then. Nobody
+   * else has the link yet, so what differs is theirs alone.
+   */
+  constructor(doc: Doc, editor: SharedEditor, received: (at: number) => void, isMaker = false) {
     this.#doc = doc;
     this.#editor = editor;
     const script = scriptOf(doc);
     const text = script.toString();
-    if (text !== editor.text) editor.receive([{ from: 0, to: editor.text.length, insert: text }]);
+    if (text !== editor.text) {
+      if (isMaker) this.#write(difference(text, editor.text));
+      else editor.receive([{ from: 0, to: editor.text.length, insert: text }]);
+    }
     const observer = ({ delta, transaction }: YTextEvent) => {
       if (transaction.origin === HERE) return;
       const changes: ChangeSpec[] = [];
@@ -55,6 +63,14 @@ export class Binding {
         if (insert.length) script.insert(from + moved, insert.toString());
         moved += insert.length - (to - from);
       });
+    }, HERE);
+  }
+
+  #write({ from, to, insert }: Difference): void {
+    const script = scriptOf(this.#doc);
+    this.#doc.transact(() => {
+      script.delete(from, to - from);
+      script.insert(from, insert);
     }, HERE);
   }
 

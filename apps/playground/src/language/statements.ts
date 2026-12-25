@@ -64,6 +64,9 @@ export function statements(script: string): Statement[] {
   return found;
 }
 
+/** A line without its comment and the spaces around it. */
+export const codeOf = (line: string): string => line.slice(0, scan(line, () => {}).lastCode).trim();
+
 /** The longest beginning of the script that ends with a finished line. */
 export function runnablePrefix(script: string): string {
   let to = 0;

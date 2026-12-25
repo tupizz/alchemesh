@@ -15,6 +15,12 @@ export class Playground {
     await this.parts.first().waitFor();
   }
 
+  /** Opens an address and waits for the 3D view, but not for a scene. Without a graphics card the first drawing takes seconds. */
+  async appear(address: string): Promise<void> {
+    await this.page.goto(address);
+    await this.page.getByRole("button", { name: "Top view" }).waitFor();
+  }
+
   get parts() {
     return this.page.getByRole("region", { name: "Parts" }).getByRole("listitem");
   }
@@ -28,6 +34,13 @@ export class Playground {
   get scriptError() {
     return this.page.getByRole("region", { name: "Script" }).getByRole("alert");
   }
+  /** What the 3D view says while a scene takes long, or when it has none. */
+  get waiting() {
+    return this.page.getByRole("region", { name: "3D view" }).getByRole("status", { name: "Scene" });
+  }
+  get stopCalculating() {
+    return this.waiting.getByRole("button", { name: "Stop the calculation" });
+  }
   get properties() {
     return this.page.getByRole("region", { name: "Properties" });
   }
@@ -38,7 +51,7 @@ export class Playground {
     return this.page.getByRole("textbox", { name: "Message" });
   }
   get stop() {
-    return this.page.getByRole("button", { name: "Stop" });
+    return this.page.getByRole("button", { name: "Stop", exact: true });
   }
   get send() {
     return this.page.getByRole("button", { name: "Send" });
@@ -101,6 +114,9 @@ export class Playground {
     await this.page.getByRole("button", { name: "Use key" }).click();
   }
 }
+
+/** Takes minutes on a fast machine, and stays under the work budget of the engine. */
+export const ENDLESS = "slow = [box(20, 20, 1) | cut(cyl(0.3 + k*0.001, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)]) | decimate(0.01) for k in range(100)]\n";
 
 /** `SLOW=6` runs the tests as on a machine with a processor six times as slow. */
 const SLOW = Number(process.env.SLOW ?? 1);

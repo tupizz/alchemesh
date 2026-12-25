@@ -119,7 +119,8 @@ const table = {
     name: "Copy link",
     words: "share send url address",
     offered: ({ room }) => !room,
-    blocked: building,
+    // Its address is the link of the shared scene, which has no script here yet.
+    blocked: (state) => (state.opening ? "The shared scene is opening" : building(state)),
     run: (studio) => studio.share(),
   },
   invite: {
@@ -130,12 +131,14 @@ const table = {
     blocked: ({ ready }) => (ready ? null : "The scene is still loading"),
     run: (studio) => studio.showInvitation(true),
   },
-  leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room }) => room !== null, run: (studio) => studio.leaveRoom() },
+  leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room, opening }) => room !== null || opening !== null, run: (studio) => studio.leaveRoom() },
   "download-glb": download("glb", "games and the web", "gltf blender unity godot three"),
   "download-3mf": download("3mf", "3D printing", "print printer slicer"),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
   connect: { name: "Connect an account", words: "sign in log login key api openrouter anthropic claude chatgpt gpt", blocked: building, run: (studio) => studio.askToConnect("ways") },
+  halt: { name: "Stop the calculation", words: "cancel abort slow long waiting", offered: ({ work }) => work === "calculating", run: (studio) => studio.halt() },
+  calculate: { name: "Calculate again", words: "run retry refresh slow anyway", offered: ({ trouble, busy }) => trouble !== null && !busy, run: (studio) => studio.calculate() },
   stop: { name: "Stop the model", words: "cancel abort claude", offered: ({ busy }) => busy, run: (studio) => studio.stop() },
   explain: {
     name: "Explain the operation at the cursor",

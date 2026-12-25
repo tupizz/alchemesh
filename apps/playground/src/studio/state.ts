@@ -2,7 +2,8 @@
 import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
-import type { Part, ScriptError } from "../engine/types.ts";
+import type { Work } from "../engine/engine.ts";
+import type { Part, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { Shading, Tool } from "../viewer/viewer.ts";
 import type { CommandId } from "./commands.ts";
@@ -32,6 +33,12 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
+  /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
+  opening: "soon" | "late" | null;
+  /** What takes long enough to say so. */
+  work: Work | null;
+  /** Why the script has no scene, when nothing in it is wrong. */
+  trouble: Trouble | null;
   selected: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
@@ -79,10 +86,13 @@ export interface Outcome {
 
 export const INITIAL: State = {
   ready: false,
+  opening: null,
   parts: [],
   unit: "m",
   warnings: [],
   error: null,
+  work: null,
+  trouble: null,
   selected: null,
   fields: null,
   hidden: new Set(),
@@ -108,3 +118,6 @@ export const INITIAL: State = {
   operation: null,
   explained: null,
 };
+
+/** A message can go to the model now. */
+export const canAsk = ({ busy, opening, room }: State): boolean => !busy && !opening && (room?.canEdit ?? true);

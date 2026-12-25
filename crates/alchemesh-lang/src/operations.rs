@@ -50,6 +50,8 @@ pub(crate) struct Operation {
     pub(crate) joins: bool,
     /// Works on a flat profile, which is a list of points and not a part.
     pub(crate) sketch: bool,
+    /// Does something to the scene, so a script writes it on a line of its own.
+    pub(crate) alone: bool,
 }
 
 /// Arguments, by the first of their names, that have no effect in a form of the operation.
@@ -147,6 +149,7 @@ const NOTHING: Operation = Operation {
     refines: false,
     joins: false,
     sketch: false,
+    alone: false,
 };
 
 pub(crate) const fn call(names: &'static [&'static str], call: Args) -> Operation {
@@ -210,6 +213,11 @@ impl Operation {
     const fn joins(mut self) -> Self {
         self.joins = true;
         self.cached()
+    }
+
+    const fn alone(mut self) -> Self {
+        self.alone = true;
+        self
     }
 
     const fn sketch(mut self) -> Self {
@@ -427,31 +435,31 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("uv").usage("slope(min_deg, max_deg)"),
 
     // Scene
-    both(&["group"], args(2, &["path name", "parts children", "pivot"]), args(1, &["path name", "pivot"]))
+    both(&["group"], args(2, &["path name", "parts children", "pivot"]), args(1, &["path name", "pivot"])).alone()
         .usage(r#"group("parent/child") or group("parent/child", ["a", "b"])"#),
-    call(&["inst", "instance"], args(4, &["part mesh proto", "at pos", "rot rotate", "scale", "group parent", "name"]))
+    call(&["inst", "instance"], args(4, &["part mesh proto", "at pos", "rot rotate", "scale", "group parent", "name"])).alone()
         .usage("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"),
     step(&["intent"], args(4, &["kind tag intent"]).moving())
         .topic("scene").usage(r#"intent("seated"|"reveal"|"display"|"sheet")"#),
-    call(&["camera"], args(4, &["eye at pos", "target look_at", "up", "fov fov_deg", "znear", "zfar", "name"]))
+    call(&["camera"], args(4, &["eye at pos", "target look_at", "up", "fov fov_deg", "znear", "zfar", "name"])).alone()
         .topic("scene").usage("camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)"),
-    call(&["light"], args(5, &["kind type", "at pos", "target look_at", "color: color", "intensity", "inner_cone", "outer_cone", "name"]).moving())
+    call(&["light"], args(5, &["kind type", "at pos", "target look_at", "color: color", "intensity", "inner_cone", "outer_cone", "name"]).moving()).alone()
         .topic("scene").usage(r#"light("point"|"spot"|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)"#)
         .ignores(&[
             no_effect(&["inner_cone", "outer_cone"], With(&["kind=point/omni", "kind=directional/sun/dir"])),
             no_effect(&["inner_cone", "outer_cone"], Without(&["kind=spot"])),
         ]),
-    call(&["sun"], args(4, &["at pos dir", "target", "color: color", "intensity", "name"]))
+    call(&["sun"], args(4, &["at pos dir", "target", "color: color", "intensity", "name"])).alone()
         .topic("scene").usage("sun(at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, name=)"),
-    call(&["units", "unit"], args(1, &["name unit"])),
-    call(&["chord_tol"], args(1, &["tol tolerance error"]))
+    call(&["units", "unit"], args(1, &["name unit"])).alone(),
+    call(&["chord_tol"], args(1, &["tol tolerance error"])).alone()
         .topic("limits").usage("chord_tol(max_deviation)"),
-    call(&["del", "remove"], args(1, &["name tag"])),
-    call(&["checkpoint"], args(1, &["name tag"]))
+    call(&["del", "remove"], args(1, &["name tag"])).alone(),
+    call(&["checkpoint"], args(1, &["name tag"])).alone()
         .topic("scene").usage(r#"checkpoint("name")"#),
-    call(&["rollback"], args(1, &["name tag"]))
+    call(&["rollback"], args(1, &["name tag"])).alone()
         .topic("scene").usage(r#"rollback("name")"#),
-    call(&["undo"], args(0, &[]))
+    call(&["undo"], args(0, &[])).alone()
         .topic("scene").usage("undo()"),
 
     // Files
@@ -459,13 +467,13 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("remesh").usage(r#"load("path.glb|obj|stl", yup=, union=false)"#),
     call(&["load_solid"], args(2, &["path", "yup"]))
         .topic("remesh").usage(r#"load_solid("path.glb", yup=)"#),
-    call(&["load_scene"], args(2, &["path", "yup", "frames"]))
+    call(&["load_scene"], args(2, &["path", "yup", "frames"])).alone()
         .topic("remesh").usage(r#"load_scene("path.glb", yup=, frames=)"#),
     call(&["load_csv"], args(3, &["path file", "header", "sep delimiter"]))
         .topic("remesh").usage(r#"load_csv("file.csv", header=false, sep=",")"#),
     call(&["load_json"], args(2, &["path file", "key"]))
         .topic("remesh").usage(r#"load_json("file.json", key="a.b")"#),
-    call(&["include"], args(1, &["path file"]))
+    call(&["include"], args(1, &["path file"])).alone()
         .topic("remesh").usage(r#"include("file.alchemesh")"#),
 
     // Measurements and contracts

@@ -16,6 +16,42 @@ Written before the code. Each line names the test that covers it.
 | The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
 | The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
+| The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
+| A bad network loses a file of the page, the engine, the client of the API or the code of the rooms | Each one is asked for again, up to three times, with longer waits. A worker without its code is replaced | `unit/engine`, `e2e/lost-files` |
+| A file of the page never comes, and the page looks ready and does nothing | It says that a part did not arrive, in sight and over no button, with a link to load it again. A message that was not sent is still there after that, also when the browser loads it again, and comes back once | `e2e/lost-files` |
+| A file gets lost late, or before the styles arrive, when the loader of Next.js or nobody hears it | It is asked for again like any other | `e2e/lost-files` |
+| The page breaks, for example without WebGL | It says so, with a button that loads it again | `e2e/lost-files` |
+| Several files of the worker get lost one after the other | Each has its own tries | `unit/engine` |
+| The engine did not come for the scene, and then comes for a message | The scene is built too | `e2e/lost-files` |
+| A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
+| Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
+| A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
+| Someone reloads while the invitation waits, and what they wrote is gone | The address keeps the script from the click on, and again after each pause | `e2e/rooms` |
+| Each new try of an invitation makes another room that nobody can delete | The next try goes into the same room. It makes another only when that one is gone | `e2e/rooms` |
+| Whoever invites looks at another tab at once, and the page waits without connecting | An invitation connects in a tab that nobody looks at too | `e2e/rooms` |
+| The connection of a friend never comes, and the page opens the shared scene for ever | After 10 seconds there is a way to leave, and the search has it from the start. The link stays in the address, and what comes late changes nothing | `e2e/rooms`, `e2e/lost-files`, `unit/commands` |
+| A button looks ready and does nothing while a shared scene opens | It is off until the scene is there | `e2e/rooms`, `unit/commands` |
+| Someone sends a message from the search, or copies the link, while a shared scene opens | Neither can be done until the scene is there | `unit/commands`, `e2e/lost-files` |
+| A shared scene is deleted while a friend has no engine | The friend keeps the copy | `e2e/lost-files` |
+| The code of the rooms does not arrive for a link to a shared scene | The page says from the start that the scene opens, takes no text that would be replaced, and a reload tries again | `e2e/lost-files` |
+| The client of the API takes 25 seconds, or never comes | The message waits and goes out by itself, and the person can stop it | `e2e/lost-files` |
+| The engine does not arrive after all tries | The page says so, and "Try again" gets it | `unit/engine`, `e2e/patience` |
+| Someone writes a message before the page is awake | The words stay and can be sent | `e2e/lost-files` |
+| An error of the page itself is told as a lost connection | It has its own words, and the console has the error | `unit/problems` |
+| A scene grew for an hour, and its link, a reload, an undo or a friend needs more than 20 seconds to make it again | Only a change has a limit. What somebody already made takes the time it needs, and the person can stop it | `e2e/patience`, `e2e/rooms` |
+| A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
+| People, friends and a model change the script in an order that nobody thought of | In 1000 random orders every request ends, a script that would work now is not called slow without a try, the page ends with the scene of its script or with words that say why, and there is never a second worker | `unit/engine` |
+| A scene without a limit never ends, and a friend, the person or the model waits behind it for good | A newer script gives it 20 more seconds | `unit/engine`, `e2e/patience`, `e2e/rooms` |
+| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, also when more lines come after the slow one, and the model reads who stopped it. Only an edit in the middle of a script runs once more when it is whole | `unit/engine`, `e2e/patience` |
+| A stop while the scene of before comes back is told as a fault of the new script | It reads that it did not start, and it runs at the next try | `unit/engine` |
+| The model waits for a scene that never ends, and its Stop does nothing | The first message waits for no scene, and Stop frees the page at once | `e2e/patience` |
+| The model checks the parts of an earlier scene and does not know it | It reads that the scene is an earlier one | `e2e/patience` |
+| The engine breaks in the middle of a scene, and the page says "Calculating" for good | It says so, and the next script gets a new engine. The real one breaks in the test | `e2e/patience` |
+| The first line of an edit is slow alone, and the next one makes it quick | The whole edit is tried once, with a limit of its own. If it is slow too, the model reads that | `unit/engine`, `e2e/patience` |
+| A model splits a scene that was too slow, as it should, and the second half is refused without running | What the engine finished since then can make it quick, so it is tried again | `unit/engine`, `e2e/patience` |
+| A script is still refused after it worked, or a letter and its undo start a heavy scene again | What worked is not refused. The scene that was running goes on | `unit/engine` |
+| A comment of a friend, above a slow line or at its end, takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while the code of a line of that script is there | `unit/engine`, `e2e/rooms` |
+| On a small phone the buttons of the view lie over the words and their button | The words end before them | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
 | The model copies an example that this engine refuses or reads in another way, or tries to open a file that the page does not have | The examples of its instructions run in the engine and give what they say, and nothing in them is about files | `unit/prompt` |

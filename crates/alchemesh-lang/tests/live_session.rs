@@ -527,6 +527,30 @@ fn a_statement_that_is_there_many_times_is_kept_every_time() {
     assert_eq!(session.work().calculated, 0);
 }
 
+/// A list is joined one piece at a time, and each join gives the faces that it makes a number of its own.
+/// A result with a number that the scene did not count cannot be renamed, so it was calculated again.
+#[test]
+fn a_joined_list_is_kept_when_an_operation_is_added_above_it() {
+    let script = |turn: &str| {
+        format!(
+            "a = box(1, 1, 1){turn}\n\
+             rows = [box(4, 1, 1) | move(i*3, 0, 0) for i in range(6)] | mat(\"red\")\n\
+             steps = box(4, 1, 1, at=[(i*3, 9, 0) for i in range(6)])\n\
+             both = rows | add(steps) | add(box(1, 12, 1, at=(1, 4, 0)))"
+        )
+    };
+    let mut session = follow(scene(false), "a joined list", &[Run(&script("")), Run(&script(" | rot(0, 0, 9)"))]);
+    assert_eq!(session.work().calculated, 1);
+    session.run(&script(" | rot(0, 0, 9) | move(1, 0, 0)")).expect("a good script");
+    assert_eq!(session.work().calculated, 1);
+
+    let given = session.scene().op_count();
+    for name in session.scene().part_names() {
+        let mesh = session.scene().get_part(&name).expect("a part with this name");
+        assert!(mesh.faces.iter().all(|face| face.op_id <= given), "{name} has a number that was not given");
+    }
+}
+
 /// After an error the evaluator tries corrections, but only when the script is quick to run. What a
 /// kept result took counts, or the session would suggest a correction that a new scene does not.
 #[test]
@@ -769,4 +793,18 @@ fn thousands_of_random_edits_give_the_answer_of_a_new_scene() {
     println!("{done} edits, {without_error} without an error, {reused} statements reused, {calculated} calculated");
     assert!(without_error * 3 > done, "most edits would compare only errors");
     assert!(reused * 2 > calculated, "the edits would say little about kept results");
+}
+
+/// `seam` is the edges between the faces of two operations. A joined list counts all of its joins, so a face
+/// that comes later never has the number of one of them.
+#[test]
+fn the_seam_after_a_joined_list_is_the_one_of_the_last_operation() {
+    let list = "a = [box(2, 2, 1, at=(1.5*i, 0.3*i, 0.1*i)) for i in range(4)]";
+    let faces = |steps: &str| {
+        let mut scene = Scene::new();
+        eval_script_typed(&mut scene, Dialect::Pipe, &format!("{list}{steps} | extrude(top, 0.5) | bevel(seam, 0.05)")).expect("a good script");
+        scene.get_part("a").expect("a part").faces.iter().map(|face| face.verts.len() - 2).sum::<usize>()
+    };
+    // Steps that change nothing only take numbers.
+    assert_eq!(faces(""), faces(&" | move(0, 0, 0)".repeat(8)));
 }

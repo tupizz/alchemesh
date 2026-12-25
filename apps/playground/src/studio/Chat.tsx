@@ -1,6 +1,7 @@
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { PROVIDERS } from "../agent/providers.ts";
+import { takeDraft } from "../arrival.ts";
 import { DEMO, DEMO_REQUEST } from "../demo/headphone-stand.ts";
 import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
@@ -13,6 +14,12 @@ import type { Studio } from "./studio.ts";
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
   const [draft, setDraft] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+
+  // The field is there before the page is awake, and somebody may have written in it.
+  useLayoutEffect(() => {
+    const kept = takeDraft();
+    setDraft((draft) => field.current?.value || kept || draft);
+  }, []);
 
   useLayoutEffect(() => {
     if (!field.current) return;
@@ -34,7 +41,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
   if (state.room && !state.room.canEdit) {
     return (
       <section className="area chat looks" aria-label="Chat">
-        <button type="button" className="way" onClick={() => studio?.leaveRoom()}>
+        <button type="button" className="way" disabled={!studio} onClick={() => studio?.leaveRoom()}>
           Edit a copy
         </button>
       </section>

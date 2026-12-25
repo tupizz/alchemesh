@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type CommandId, COMMANDS, find } from "./commands.ts";
 import { Keys } from "./Keys.tsx";
-import type { State } from "./state.ts";
+import { canAsk, type State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 interface Row {
@@ -34,7 +34,7 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
   const found = searching ? find(query, state) : [];
   const rows: Row[] = found.map(({ id, blocked }) => ({ id, name: COMMANDS[id].name, keys: COMMANDS[id].keys, note: blocked, blocked: blocked !== null }));
   const text = query.trim();
-  if (text && !rows.length && !state.busy && (state.room?.canEdit ?? true)) rows.push({ id: "ask", name: "Ask the model", note: text, blocked: false });
+  if (text && !rows.length && canAsk(state)) rows.push({ id: "ask", name: "Ask the model", note: text, blocked: false });
 
   const choose = (row: Row | undefined) => {
     if (!row || row.blocked) return;

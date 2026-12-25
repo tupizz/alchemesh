@@ -49,7 +49,7 @@ body {
   overflow: hidden;
   background: var(--gap);
   color: var(--text);
-  font: 12px / 1.5 var(--font-sans), system-ui, sans-serif;
+  font: 12px / 1.5 var(--font-sans, system-ui), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
@@ -301,6 +301,11 @@ small {
   padding: 4px;
 }
 
+#invite > .way {
+  width: 100%;
+  margin-top: 4px;
+}
+
 #invite > .leave {
   display: flex;
   align-items: center;
@@ -458,6 +463,43 @@ h2 {
 .stats span {
   margin-left: 10px;
   color: #c4c4c4;
+}
+
+.waits {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  min-height: 32px;
+  padding: 3px 12px;
+  border-radius: 8px;
+  background: rgb(29 29 29 / 0.92);
+  animation: appear 0.2s;
+}
+
+.waits i {
+  display: grid;
+}
+
+.waits button {
+  position: relative;
+  flex: none;
+  height: 26px;
+  margin-right: -9px;
+  padding: 0 10px;
+  border-radius: 5px;
+  background: var(--widget);
+}
+
+.waits button::after {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
 }
 
 .view-tools {
@@ -1206,11 +1248,21 @@ summary.line > svg:last-child {
   text-decoration: none;
 }
 
+.way:disabled {
+  color: #8a8a8a;
+}
+
 .connected {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
   height: 100%;
   font-size: 14px;
+}
+
+.connected > .way {
+  padding: 0 20px;
 }
 
 .privacy {
@@ -1573,7 +1625,7 @@ kbd {
   border-radius: 3px;
   background: rgb(255 255 255 / 0.12);
   color: var(--text);
-  font: 500 11px / 16px var(--font-sans), sans-serif;
+  font: 500 11px / 16px var(--font-sans, system-ui), sans-serif;
   text-align: center;
 }
 
@@ -1744,7 +1796,7 @@ kbd {
   border-radius: 3px 3px 3px 0;
   background: var(--person);
   color: #14161a;
-  font: 600 10px / 15px var(--font-sans), sans-serif;
+  font: 600 10px / 15px var(--font-sans, system-ui), sans-serif;
   white-space: nowrap;
   pointer-events: none;
 }
@@ -1783,7 +1835,7 @@ kbd {
 
   .round:hover,
   .problem > button:hover,
-  .way:hover {
+  .way:not(:disabled):hover {
     background: var(--widget-hover);
     color: #fff;
   }
@@ -1898,7 +1950,8 @@ kbd {
     height: 48px;
   }
 
-  .link-row .way {
+  .link-row .way,
+  #invite > .way {
     height: 40px;
   }
 
@@ -1931,6 +1984,15 @@ kbd {
   .view-tools {
     top: auto;
     bottom: 10px;
+  }
+
+  /* The buttons of the view reach down to it at the right. */
+  .waits {
+    bottom: 56px;
+    left: 8px;
+    max-width: calc(100% - 70px);
+    text-wrap: balance;
+    translate: none;
   }
 
   .segments:not(.tools) button {
