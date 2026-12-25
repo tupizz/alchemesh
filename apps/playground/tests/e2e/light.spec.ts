@@ -84,10 +84,37 @@ test("the light of the room does not reach the inside of a deep hole, and stays 
   // How dark is a matter of taste for a drawing this quick. Without the room being hidden, both are the same.
   expect(hole).toBeLessThan(wall * 0.85);
   expect(hole).toBeGreaterThan(15);
+  // The camera sees through this pane from behind, so it hides nothing.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | ${chalk}\npane = sheet([[(50, -45, 45), (50, 45, 45)], [(50, -45, -45), (50, 45, -45)]], open=true)\n`, "wall");
+  await playground.fit("3");
+  expect(Math.abs((await Picture.take(page)).light(0.5, 0.5) - hole)).toBeLessThan(6);
   // As bright as a block without a hole.
   await show(playground, `units("mm")\nwall = box(80, 100, 100) | ${chalk}\n`, "wall");
   await playground.fit("3");
   expect(Math.abs((await Picture.take(page)).light(0.5 + aside, 0.5) - wall)).toBeLessThan(6);
+});
+
+test("a thing that one can see through still has a shadow", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\nfloor = box(400, 400, 10, z0=-10) | mat("chalk", color=(0.8, 0.8, 0.8), roughness=0.9)\nveil = box(100, 100, 120, z0=0) | mat("veil", color=(0.3, 0.5, 0.8), alpha=0.6)\n', "veil");
+  await playground.fit("7");
+  const picture = await Picture.take(page);
+  // The sun is at the lower left, and these two places are as far from the thing.
+  const floor = (side: number) => picture.light(0.5 + (side * 0.12 * picture.height) / picture.width, 0.5 - side * 0.2);
+  expect(floor(1)).toBeLessThan(floor(-1) * 0.8);
+});
+
+test("glass hides nothing of the room, also when a part has something solid as well", async ({ playground, page }) => {
+  const wall = 'units("mm")\nwall = box(240, 10, 160, z0=0, at=(0, 25, 0)) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n';
+  const beside = async (script: string) => {
+    await show(playground, script, "wall");
+    await playground.fit("1");
+    const picture = await Picture.take(page);
+    // Right beside the glass, and far under its cap.
+    return picture.light(0.5 + (0.13 * picture.height) / picture.width, 0.72, 3);
+  };
+  const alone = await beside(wall);
+  const glass = `_glass = box(40, 40, 100, z0=0) | mat("glass", color=(0.8, 0.9, 0.8), transmission=0.9)\n_cap = box(20, 20, 10, z0=100) | mat("rubber", color=(0.05, 0.05, 0.05))\njar = _glass | add(_cap)\n`;
+  expect(Math.abs((await beside(wall + glass)) - alone)).toBeLessThan(6);
 });
 
 test("a machine that is late for its frames draws less while the camera moves, and everything after it", async ({ playground, page }) => {

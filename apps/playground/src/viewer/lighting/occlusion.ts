@@ -5,8 +5,8 @@
  * (https://arxiv.org/abs/2301.11376).
  */
 import {
+  type BufferGeometry,
   DepthTexture,
-  DoubleSide,
   FloatType,
   HalfFloatType,
   type Material,
@@ -146,9 +146,22 @@ export class Occlusion {
   #shapes = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthTexture: new DepthTexture(1, 1, FloatType) });
   #grainy = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false });
   #smooth = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false, wrapS: RepeatWrapping, wrapT: RepeatWrapping });
-  #normals = new MeshNormalMaterial({ side: DoubleSide, blending: NoBlending });
+  #normals = new MeshNormalMaterial({ blending: NoBlending });
   #look = pass({ uDepth: null, uNormal: null, uProjection: new Matrix4(), uInverse: new Matrix4(), uSize: new Vector2(), uReach: 0, uThickness: 0, uNear: 0, uIsFlat: false }, LOOK);
   #blur = pass({ uMap: null, uPoint: new Vector2() }, BLUR);
+
+  constructor() {
+    // A wall that the camera sees through from behind hides nothing.
+    this.#normals.onBeforeRender = (_renderer, _scene, _camera, _geometry, object, group) => {
+      const { material } = object as Mesh;
+      // The types say that this is another kind of group.
+      const { materialIndex } = group as unknown as BufferGeometry["groups"][number];
+      const { side } = Array.isArray(material) ? material[materialIndex!] : material;
+      if (this.#normals.side === side) return;
+      this.#normals.side = side;
+      this.#normals.needsUpdate = true;
+    };
+  }
 
   /** Before the picture itself. `size` is of the scene, and `hide` has what is not part of it. */
   prepare(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera, size: number, hide: Object3D[]): void {
@@ -189,10 +202,12 @@ export class Occlusion {
   }
 
   #drawShapes(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera, hide: Object3D[]): void {
-    const away = [...hide];
+    // Glass can be a part of a mesh, so what goes away is its material and not the mesh.
+    const glass = new Set<Material>();
     scene.traverse((object) => {
-      if (object instanceof Mesh && [object.material].flat().every(isGlass)) away.push(object);
+      if (object instanceof Mesh) for (const material of [object.material].flat()) if (isGlass(material)) glass.add(material);
     });
+    const away = [...hide, ...glass];
     const shown = away.map(({ visible }) => visible);
     for (const object of away) object.visible = false;
     const { background } = scene;
@@ -200,7 +215,10 @@ export class Occlusion {
     scene.overrideMaterial = this.#normals;
     renderer.setRenderTarget(this.#shapes);
     renderer.clear();
+    // The shadows of this frame are still to be made, and need everything that is away here.
+    renderer.shadowMap.autoUpdate = false;
     renderer.render(scene, camera);
+    renderer.shadowMap.autoUpdate = true;
     scene.overrideMaterial = null;
     scene.background = background;
     away.forEach((object, i) => (object.visible = shown[i]));
