@@ -31,3 +31,20 @@ test("a server that does not say when leaves the hour out", async () => {
   const error = APIError.generate(429, { type: "error", error: { type: "trial_person_used_up", message: "no" } }, "no", new Headers());
   assert.equal((await explain(error, false, TRIAL))!.text, "You used your free messages for today.");
 });
+
+test("a mistake of the page does not pass for the network, and is in the console", async (t) => {
+  const console = t.mock.method(globalThis.console, "error", () => {});
+  const mistake = new TypeError("x is not a function");
+  assert.deepEqual(await explain(mistake, false, TRIAL), { text: "Something went wrong in Alchemesh.", fix: "retry" });
+  assert.equal(console.mock.calls[0].arguments[0], mistake);
+});
+
+test("a file of the page that got lost is no lost connection, unless there is none", async (t) => {
+  const error = Object.assign(new Error("Failed to load chunk"), { name: "ChunkLoadError" });
+  const words = async () => (await explain(error, false, { maker: "Claude", provider: "Anthropic" }))!.text;
+  assert.equal(await words(), "Part of this page did not arrive. Copy the link to your scene to keep it, then reload the page.");
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => Reflect.deleteProperty(navigator, "onLine"));
+  // A page that is loaded again without a network is gone.
+  assert.equal(await words(), "The connection to Alchemesh was lost.");
+});

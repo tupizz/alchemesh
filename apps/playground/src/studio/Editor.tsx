@@ -74,7 +74,8 @@ export function Editor({ operations }: { operations: Row[] }) {
         ))}
       </nav>
       <Code studio={studio} state={state} />
-      <Chat studio={studio} state={state} />
+      {/* A message about a scene that is not here yet would be about nothing. */}
+      <Chat studio={state.opening ? null : studio} state={state} />
       <Parts studio={studio} state={state} materials={useMaterials(studio, state)} />
       {studio && <Palette studio={studio} state={state} asked={() => setTab("Chat")} />}
       {studio && <Tips studio={studio} state={state} />}

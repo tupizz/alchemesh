@@ -34,6 +34,7 @@ export default function Privacy() {
             <Out to="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">does not train its models on them</Out>.
           </li>
         </ul>
+        <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
         <h2>Your key</h2>
         <p>

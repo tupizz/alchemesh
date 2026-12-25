@@ -33,6 +33,8 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
+  /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
+  opening: "soon" | "late" | null;
   /** What takes long enough to say so. */
   work: Work | null;
   /** Why the script has no scene, when nothing in it is wrong. */
@@ -84,6 +86,7 @@ export interface Outcome {
 
 export const INITIAL: State = {
   ready: false,
+  opening: null,
   parts: [],
   unit: "m",
   warnings: [],
@@ -115,3 +118,6 @@ export const INITIAL: State = {
   operation: null,
   explained: null,
 };
+
+/** A message can go to the model now. */
+export const canAsk = ({ busy, opening, room }: State): boolean => !busy && !opening && (room?.canEdit ?? true);

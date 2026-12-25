@@ -1,3 +1,22 @@
+export interface Difference {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+/** The one piece to replace in `before` to get `after`. */
+export function difference(before: string, after: string): Difference {
+  const shorter = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < shorter && before[from] === after[from]) from++;
+  // Half of a character is none.
+  if (/[\uD800-\uDBFF]/.test(before[from - 1] ?? "")) from--;
+  let end = 0;
+  while (end < shorter - from && before.at(-1 - end) === after.at(-1 - end)) end++;
+  if (end && /[\uDC00-\uDFFF]/.test(before.at(-end)!)) end--;
+  return { from, to: before.length - end, insert: after.slice(from, after.length - end) };
+}
+
 export type Replaced = { script: string } | { error: string };
 
 /** Replaces text that must appear exactly once, so that an edit never lands in the wrong place. */

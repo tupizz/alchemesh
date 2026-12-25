@@ -65,18 +65,26 @@ const TROUBLES = {
   missing: { words: "The engine could not be downloaded", fix: "Try again" },
 };
 
+const WORK = { loading: "Loading the engine", calculating: "Calculating" };
+
 /** Says why the scene is not there yet, or not the one of the script, and what the person can do. */
 function Waiting({ studio, state }: { studio: Studio | null; state: State }) {
   const { work, busy } = state;
   const trouble = work || busy || !state.trouble ? null : TROUBLES[state.trouble];
-  if (!work && !trouble) return null;
+  const opens = state.opening && !trouble;
+  if (!work && !trouble && !opens) return null;
   return (
     <div className="waits" role="status" aria-label="Scene">
-      {work && <i className="spinner" />}
-      {trouble?.words ?? (work === "loading" ? "Loading the engine" : "Calculating")}
+      {!trouble && <i className="spinner" />}
+      {trouble?.words ?? (work ? WORK[work] : "Opening the shared scene")}
       {work === "calculating" && (
         <CommandButton id="halt" studio={studio} state={state}>
           Stop
+        </CommandButton>
+      )}
+      {opens && !work && state.opening === "late" && (
+        <CommandButton id="leave" studio={studio} state={state}>
+          Leave
         </CommandButton>
       )}
       {trouble && (

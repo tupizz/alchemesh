@@ -1,6 +1,7 @@
 /** The queue of the engine, with a simulated worker and clock. Whatever people do, and in any order, the page keeps its promises. */
 import assert from "node:assert/strict";
 import { before, test } from "node:test";
+import { WAITS_MS } from "../../src/arrival.ts";
 import { Engine } from "../../src/engine/engine.ts";
 import type { Reply, Request, RunResult } from "../../src/engine/types.ts";
 
@@ -77,10 +78,10 @@ class FakeWorker {
   static most = 0;
   static sent: string[] = [];
   static made = new Set<string>();
-  /** The next one cannot be downloaded. */
-  static isLost = false;
+  /** What each of the next workers does not get: a file of its code, as the browser says it, or the engine. */
+  static losses: (string | null)[] = [];
   onmessage: (event: { data: Reply }) => void = () => {};
-  onerror: (event: { preventDefault: () => void }) => void = () => {};
+  onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
   readonly known = new Set<string>();
   readonly #timers = new Set<number>();
@@ -88,9 +89,11 @@ class FakeWorker {
   constructor() {
     FakeWorker.alive.add(this);
     FakeWorker.most = Math.max(FakeWorker.most, FakeWorker.alive.size);
-    const isLoaded = !FakeWorker.isLost;
-    FakeWorker.isLost = false;
-    this.#later(LOADING_MS, () => this.onmessage({ data: isLoaded ? { isLoaded, reference: "the language" } : { isLoaded } }));
+    const loss = FakeWorker.losses.shift();
+    this.#later(LOADING_MS, () => {
+      if (loss) this.onerror({ message: loss, preventDefault: () => {} });
+      else this.onmessage({ data: loss === undefined ? { isLoaded: true, reference: "the language" } : { isLoaded: false } });
+    });
   }
 
   get isWorking(): boolean {
@@ -273,7 +276,7 @@ function steps(page: Page, roll: (sides: number) => number): [string, () => void
     ["looks", () => page.ask("look")],
     ["waits for its turn", () => page.wait("turn")],
     ["asks for the language", () => page.wait("reference")],
-    ["loses the network for a moment", () => void (FakeWorker.isLost = true)],
+    ["loses the network for a moment", () => void (FakeWorker.losses = one([null], Array(1 + roll(5)).fill("A file.")))],
   ];
 }
 
@@ -282,7 +285,7 @@ test(`${ORDERS} random orders keep the promises of the queue`, async () => {
     const roll = dice(seed);
     FakeWorker.made.clear();
     FakeWorker.sent.length = FakeWorker.most = 0;
-    FakeWorker.isLost = false;
+    FakeWorker.losses = [];
     const page = new Page();
     const all = steps(page, roll);
     const story: string[] = [];
@@ -415,6 +418,40 @@ test("a scene that is nearly there is not lost when somebody types", async () =>
   const typed = hear(engine.run("heavy 30000\nbox 10", NEW));
   await later(16_000);
   assert.equal(typed.said?.ok, true);
+  engine.dispose();
+});
+
+test("an engine that does not arrive is asked for again, and then the page says so", async () => {
+  const engine = new Engine(() => {});
+  FakeWorker.losses = Array(WAITS_MS.length).fill("A file.");
+  const first = hear(engine.run("box 10", NEW));
+  const language = hear(engine.reference());
+  await later(10_000);
+  assert.equal(first.said?.ok, true);
+  assert.equal(language.said, "the language");
+  engine.stop();
+
+  void engine.run(`slow ${FOREVER}`, NEW);
+  await later(1000);
+  engine.stop();
+  FakeWorker.losses = Array(WAITS_MS.length + 1).fill("A file.");
+  const second = hear(engine.run("box 20", NEW));
+  await later(5000);
+  assert.equal(second.said, undefined);
+  await later(5000);
+  assert.equal((second.said as unknown as { trouble?: string }).trouble, "missing");
+  const third = hear(engine.run("box 20", NEW));
+  await later(1000);
+  assert.equal(third.said?.ok, true);
+  engine.dispose();
+});
+
+test("each file of the worker has tries of its own", async () => {
+  const engine = new Engine(() => {});
+  FakeWorker.losses = ["first.js", "second.js", "third.js", "third.js", "third.js"].map((file) => `The script at ${file} failed to load.`);
+  const scene = hear(engine.run("box 10", NEW));
+  await later(12_000);
+  assert.equal(scene.said?.ok, true);
   engine.dispose();
 });
 
