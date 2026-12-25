@@ -108,9 +108,10 @@ function report(error: unknown): void {
 
 /** A limit that is not a number closes the trial instead of opening it. */
 const limit = (value: string | undefined, otherwise: number) => (value === undefined ? otherwise : Number(value) || 0);
+/** A new scene costs about 0.6 cents, so 80 messages a day last for a month of 18 dollars. */
 const limits = (env: TrialEnv): Limits => ({
-  perPerson: limit(env.FREE_TRIAL_PER_PERSON, 40),
-  perDay: limit(env.FREE_TRIAL_PER_DAY, 300),
+  perPerson: limit(env.FREE_TRIAL_PER_PERSON, 10),
+  perDay: limit(env.FREE_TRIAL_PER_DAY, 80),
   dollarsPerMonth: limit(env.FREE_TRIAL_DOLLARS_PER_MONTH, 18),
 });
 

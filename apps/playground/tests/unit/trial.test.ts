@@ -13,6 +13,8 @@ const PACE: Pace = { characters: 5, every: 0, pause: 0 };
 const USAGE = { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000, output_tokens: 4000 };
 /** 1000 at 0.10, 2000 at 0.125, 3000 at 0.01 and 4000 at 0.50 dollars per million tokens. */
 const DOLLARS = 0.00238;
+/** Dollars for a new scene: the higher of the two means that were measured on Haiku, over ten scenes each. */
+const SCENE = 0.0068;
 /** So little that only the number of requests can be the limit. */
 const CHEAP = { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 100 };
 
@@ -112,9 +114,9 @@ async function until(refusal: number, send: (i: number) => Promise<Response>): P
   return [refusal, "none"];
 }
 
-test("a person has 40 messages a day, however many steps each one takes, and can finish the last one", async () => {
+test("a person has 10 messages a day, however many steps each one takes, and can finish the last one", async () => {
   const { services } = world();
-  for (let message = 0; message < 40; message++) {
+  for (let message = 0; message < 10; message++) {
     assert.equal((await talk(services)).status, 200);
     for (let step = 0; step < 6; step++) assert.equal((await talk(services, ON, undefined, goOn())).status, 200, `message ${message}, step ${step}`);
   }
@@ -154,8 +156,8 @@ test("steps are not a way to spend more: a person and a day cost at most 2 cents
   // Each answer costs the most that one can.
   const { services, spent } = world({ usage: null });
   const [mine] = await until(200, (i) => talk(services, ON, undefined, i % 24 ? goOn() : undefined));
-  assert.ok(mine >= 40 && mine <= 41, String(mine));
-  assert.ok(spent() < 41.5 * mostExpensive.dollars, String(spent()));
+  assert.ok(mine >= 10 && mine <= 11, String(mine));
+  assert.ok(spent() < 11.5 * mostExpensive.dollars, String(spent()));
 
   const day = world({ usage: null });
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "100", FREE_TRIAL_PER_DAY: "12", FREE_TRIAL_DOLLARS_PER_MONTH: "1000" };
@@ -164,15 +166,15 @@ test("steps are not a way to spend more: a person and a day cost at most 2 cents
   assert.deepEqual(day.locks(), []);
 });
 
-test("a person has 40 messages a day, and another person still has theirs", async () => {
+test("a person has 10 messages a day, and another person still has theirs", async () => {
   const { services, asked } = world();
-  for (let i = 0; i < 40; i++) assert.equal((await talk(services)).status, 200);
+  for (let i = 0; i < 10; i++) assert.equal((await talk(services)).status, 200);
   const refused = await trial(ask(), ON, services);
   assert.equal(refused.status, 429);
   assert.equal(await typeOf(refused), "trial_person_used_up");
   assert.ok(Math.abs(Number(refused.headers.get("retry-after")) - secondsToday()) <= 2);
   assert.equal((await talk(services, ON, "203.0.113.2")).status, 200);
-  assert.equal(asked.length, 41);
+  assert.equal(asked.length, 11);
 });
 
 test("one home with many IPv6 addresses is one person", async () => {
@@ -195,13 +197,14 @@ test("a person has one request at a time", async () => {
   assert.equal((await talk(services)).status, 200);
 });
 
-test("the day has 300 messages for everyone together", async () => {
+test("the day has 80 messages for everyone together, so that a month of full days stays under its ceiling", async () => {
   const { services, asked } = world();
-  for (let i = 0; i < 300; i++) assert.equal((await talk(services, ON, `198.51.${i >> 8}.${i % 256}`)).status, 200);
+  for (let i = 0; i < 80; i++) assert.equal((await talk(services, ON, `198.51.100.${i}`)).status, 200);
   const refused = await trial(ask("192.0.2.1"), ON, services);
   assert.equal(await typeOf(refused), "trial_day_used_up");
   assert.ok(Math.abs(Number(refused.headers.get("retry-after")) - secondsToday()) <= 2);
-  assert.equal(asked.length, 300);
+  assert.equal(asked.length, 80);
+  assert.ok(asked.length * 31 * SCENE < 18);
 });
 
 test("the month adds what each answer really cost, and closes at its ceiling", async () => {
@@ -306,7 +309,7 @@ test("the most expensive request stays under the price of long prompts", async (
   const told = instructions(new Session(engine as never).reference()) + JSON.stringify(TOOL_DEFINITIONS);
   assert.ok(Buffer.byteLength(told) <= INSTRUCTIONS, String(Buffer.byteLength(told)));
   assert.ok(mostExpensive.tokens < 100_000, String(mostExpensive.tokens));
-  assert.ok(mostExpensive.dollars * 300 < 7, String(mostExpensive.dollars));
+  assert.equal(mostExpensive.dollars.toFixed(2), "0.02");
 });
 
 test("the address of a person is never stored, and each environment counts for itself", async () => {
