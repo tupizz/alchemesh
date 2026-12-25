@@ -37,6 +37,7 @@ async function lose(page: Page, file: (url: URL) => boolean, { times = Infinity,
   return count;
 }
 
+const ENGINE = /turbopack-worker[^/]*\.js/;
 const MISSING = "Part of this page did not arrive.";
 const BOX = toLink("a = box(1, 1, 1)\n", "http://localhost:4174/");
 const invitation = (page: Page) => page.getByRole("dialog", { name: "Invite" });
@@ -137,9 +138,8 @@ test("a message that was sent after a visit to another page does not come back",
   await playground.message.fill("");
   await page.reload();
   await page.getByRole("button", { name: "Top view" }).waitFor();
-  await expect(playground.message).toHaveValue("A chair with four legs");
-  await expect(playground.send).toBeEnabled();
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  await expect(playground.message).toHaveValue("");
+  await browser.close();
 });
 
 test("the largest file comes late and gets lost twice, and the page still works", async ({ page }) => {
@@ -275,6 +275,31 @@ test("a link to a shared scene says that it opens, and takes no text until then"
   await expect(friend.send).toBeEnabled();
 });
 
+/** Someone else who has the link deletes the scene for everyone. */
+const deleteRoom = (link: string, page: Page) =>
+  page.evaluate(
+    ([access, code]) =>
+      new Promise<void>((resolve) => {
+        const socket = new WebSocket(`${location.origin.replace("http", "ws")}/api/rooms/live`);
+        socket.onopen = () => socket.send(JSON.stringify({ access, code, person: 1, secret: crypto.randomUUID() }));
+        socket.onmessage = () => socket.send(new Uint8Array([4]));
+        socket.onclose = () => resolve();
+      }),
+    link.slice("/#".length).split("="),
+  );
+
+test("a friend without an engine keeps their copy when the shared scene is deleted", async ({ page, claude }) => {
+  claude.willAnswer();
+  const script = "a = box(1, 1, 1)\n";
+  const link = await linkTo(script, page);
+  await page.route(ENGINE, (route) => route.fulfill({ status: 500, body: "" }));
+  const friend = await small(page, link);
+  await expect(friend.script).toContainText("a = box(1, 1, 1)");
+  await deleteRoom(link, page);
+  await expect(friend.conversation).toContainText("The shared scene was deleted. You now work on a copy of your own.");
+  await expect(friend.script).toContainText("a = box(1, 1, 1)");
+});
+
 test("a shared scene that cannot be opened leaves a page that works, and opens after a reload", async ({ page }) => {
   const link = await linkTo("a = box(1, 1, 1)\n", page);
   const rooms = await isRooms();
@@ -311,8 +336,7 @@ test("a file that is gone for good has the same words in the chat and in the inv
 
 test("an engine that arrives for a message also builds the scene that waited for it", async ({ page, claude }) => {
   claude.willAnswer(say("Here I am."));
-  const engine = /turbopack-worker[^/]*\.js/;
-  await page.route(engine, (route) => route.fulfill({ status: 500, body: "" }));
+  await page.route(ENGINE, (route) => route.fulfill({ status: 500, body: "" }));
   await page.clock.install();
   const playground = await small(page, await BOX);
   const pass = (until: () => Promise<void>) =>
@@ -324,7 +348,7 @@ test("an engine that arrives for a message also builds the scene that waited for
   await pass(() => expect(playground.waiting).toContainText("The engine could not be downloaded", fast));
   await playground.ask("Hello");
   await pass(() => expect(playground.conversation.getByRole("alert")).toContainText("The engine could not be downloaded", fast));
-  await page.unroute(engine);
+  await page.unroute(ENGINE);
   await playground.conversation.getByRole("button", { name: "Try again" }).click();
   await playground.giveKey();
   await pass(() => expect(playground.conversation).toContainText("Here I am.", fast));

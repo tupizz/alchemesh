@@ -327,7 +327,7 @@ export class Studio {
   }
 
   #ended(why: Closed): void {
-    if (this.#invited && !this.#state.ready) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
+    if (this.#state.opening) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
     this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
     this.#alone();
   }
