@@ -4626,10 +4626,12 @@ impl Evaluator<'_> {
                     .transpose()?
                     .unwrap_or("mat")
                     .to_string();
-                let mut rgba = if let Some(cv) = kw.get("color").or(pos.get(1)) {
-                    cv.as_rgba(&ctx)?
-                } else {
-                    [0.78, 0.80, 0.84, 1.0]
+                let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
+                let mut rgba = match kw.get("color").or(pos.get(1)) {
+                    Some(cv) => cv.as_rgba(&ctx)?,
+                    // The color multiplies the texture, and white leaves it as it is.
+                    None if texture.is_some() => [1.0; 4],
+                    None => [0.78, 0.80, 0.84, 1.0],
                 };
                 let metallic = kw.get_any(&["metallic", "m"]).or(pos.get(2))
                     .map(|v| v.as_num(&ctx))
@@ -4696,9 +4698,7 @@ impl Evaluator<'_> {
                     Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
                     None => FaceSelector::All,
                 };
-                let base_color_tex = if let Some(tv) =
-                    kw.get_any(&["texture", "map", "base_color_texture"])
-                {
+                let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
                     Some(load_texture_asset(self.scene, tp, &ctx)?)
                 } else {
