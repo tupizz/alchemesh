@@ -25,11 +25,10 @@ mod boxes;
 use crate::sorting::SharedSort as _;
 use crate::analytic::SurfaceRef;
 use crate::bvh4::Bvh4;
-use crate::fasthash::FastMap;
+use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Face, LineageId, PolyMesh, Tag};
 use smallvec::SmallVec;
-use std::collections::HashSet;
 use std::f64::consts::PI;
 
 const PLANE_EPS: f64 = 1e-7;
@@ -2980,7 +2979,7 @@ fn split_touching_solids(mesh: &mut PolyMesh) -> bool {
 
     let mut first_root: Vec<u32> = vec![NONE; nv];
     // New vertex per extra fan, keyed by the fan's DSU root (lookup only, so order-independent).
-    let mut extra: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    let mut extra: FastMap<u32, usize> = FastMap::default();
     let mut split = false;
     for fi in 0..mesh.faces.len() {
         for k in 0..mesh.faces[fi].verts.len() {
@@ -4444,7 +4443,7 @@ fn eliminate_t_junctions(mesh: &mut PolyMesh, seg_tol: f64, fz: &Frozen) {
             let (lo, hi) = if u < v { (u, v) } else { (v, u) };
             lo < n_v && sat_hi[sat_start[lo] as usize..sat_start[lo + 1] as usize].contains(&(hi as u32))
         };
-        let mut pass_new_dir: HashSet<u64> = HashSet::new();
+        let mut pass_new_dir: FastSet<u64> = FastSet::default();
         let bvh_all = if bverts.len() > 16 {
             Some(PointBvh::build(&mesh.verts, &bverts))
         } else {
@@ -4946,7 +4945,7 @@ fn prune_folded_flaps(mesh: &mut PolyMesh, fz: &Frozen) {
             area2 / max_e < 2e-3
         };
 
-        let mut to_remove: HashSet<usize> = HashSet::new();
+        let mut to_remove: FastSet<usize> = FastSet::default();
         let mut visited = vec![false; nf];
         for seed in 0..nf {
             if visited[seed] || !is_sliver(seed) {
