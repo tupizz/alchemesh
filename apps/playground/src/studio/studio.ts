@@ -69,6 +69,8 @@ export class Studio {
   /** The room to go into before there is anything to show. */
   #invited: Key | null;
   #isInviting = false;
+  /** The room of an invitation that failed. Nobody has its link, so the next one can take it. */
+  #unused: Key | null = null;
   #settling = 0;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
@@ -242,19 +244,23 @@ export class Studio {
       void this.#keepInAddress();
       // It may take long, and the script can change until it is here.
       const { Together } = await loadRooms();
-      const key = await makeRoom(this.document.settled);
+      const isNew = !this.#unused;
+      const key = (this.#unused ??= await makeRoom(this.document.settled));
       await this.#enter(Together, key, true);
       await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
-      if (!this.#state.room) {
-        this.#together?.leave();
-        this.#together = null;
-        throw new Error("The shared scene could not be reached.");
+      if (this.#state.room) {
+        this.#unused = null;
+        history.replaceState(null, "", toHash(key));
+        return this.#state.room.links.edit!;
       }
-      history.replaceState(null, "", toHash(key));
-      return this.#state.room.links.edit!;
+      this.#together?.leave();
+      this.#together = null;
+      if (isNew || this.#unused) throw new Error("The shared scene could not be reached.");
     } finally {
       this.#isInviting = false;
     }
+    // The room of the last time is gone.
+    return this.invite();
   }
 
   /** Until the shared scene has the script, a reload finds it in the address. */
@@ -319,7 +325,7 @@ export class Studio {
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
-      isBusy: () => this.#state.busy,
+      isBusy: () => this.#state.busy || this.#isInviting,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
         this.#set({ opening: null });
@@ -350,6 +356,11 @@ export class Studio {
   }
 
   #ended(why: Closed): void {
+    if (this.#isInviting) {
+      this.#together = this.#unused = null;
+      // `invite` looks again.
+      return this.#set({});
+    }
     if (this.#state.opening) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
     this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
     this.#alone();

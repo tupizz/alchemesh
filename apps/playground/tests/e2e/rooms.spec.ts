@@ -18,6 +18,7 @@ class Guest extends Playground {
   #isCut = false;
   #silentMs = 0;
   connections = 0;
+  roomsMade = 0;
 
   static async arrive(browser: Browser, link: string, size?: { width: number; height: number }): Promise<Guest> {
     const guest = await Guest.outside(browser, size);
@@ -42,6 +43,7 @@ class Guest extends Playground {
   async #listen(): Promise<void> {
     this.page.on("request", (request) => {
       this.addresses.push(request.url(), request.headers().referer ?? "");
+      if (request.method() === "POST" && request.url().endsWith("/api/rooms")) this.roomsMade++;
     });
     await this.page.routeWebSocket(/./, (page) => {
       this.addresses.push(page.url());
@@ -230,7 +232,7 @@ test("nobody gets the link before whoever invites is in the scene, so nothing th
   await bo.leave();
 });
 
-test("an invitation that cannot connect says so, leaves the scene as it was, and works the next time", async ({ browser, claude }) => {
+test("an invitation that cannot connect says so, and the next one works in the same room, also from another tab", async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await alone(browser);
   await ana.cut();
@@ -243,12 +245,30 @@ test("an invitation that cannot connect says so, leaves the scene as it was, and
 
   ana.mend();
   const tried = ana.connections;
+  await ana.look(true);
   await ana.invitation.getByRole("button", { name: "Try again" }).click();
   await ana.invitation.getByRole("button", { name: "Copy link, can edit" }).waitFor();
-  // The room of the first time is over for this page.
-  expect(ana.connections).toBe(tried + 1);
+  // The connection of the first time is over for this page, and its room is not.
+  expect([ana.connections, ana.roomsMade]).toEqual([tried + 1, 1]);
   await ana.page.reload();
   await expect(ana.partNames).toHaveText(["a", "b"]);
+  await ana.leave();
+});
+
+test("when the room of a failed invitation is gone, the next one makes another, and nothing else changes", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  // The first answer is the key of a room that nobody has.
+  await ana.page.route("**/api/rooms", (route) => (ana.roomsMade === 1 ? route.fulfill({ json: { access: "edit", code: "A".repeat(22) } }) : route.continue()));
+  await ana.cut();
+  await ana.inviteButton.click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("The shared scene could not be reached.");
+  ana.mend();
+  await ana.invitation.getByRole("button", { name: "Try again" }).click();
+  await ana.invitation.getByRole("button", { name: "Copy link, can edit" }).waitFor();
+  expect(ana.roomsMade).toBe(2);
+  await expect(ana.conversation.getByRole("alert")).toHaveCount(0);
+  await expect(ana.partNames).toHaveText(["a"]);
   await ana.leave();
 });
 
