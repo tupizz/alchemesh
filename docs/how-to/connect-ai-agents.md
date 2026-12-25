@@ -75,7 +75,9 @@ Agents with terminal access (Claude Code, Codex, `boat.dev`, E2B, Modal, Daytona
 
 ## Option C: Air-gapped / no-network sandboxes (ChatGPT VM & Custom GPTs)
 
-In offline containers without outbound internet (such as ChatGPT Code Interpreter), upload `alchemesh-sandbox-linux-x86_64.zip` from GitHub Releases (contains static `musl` `alchemesh`, zero-dep [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py), and `SKILL.md`):
+In offline containers without outbound internet (such as ChatGPT Code Interpreter), upload `alchemesh-sandbox-linux-x86_64.zip`.
+There is no release to download it from yet, so [make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
+It has a static `alchemesh`, the zero-dependency [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py), and `SKILL.md`:
 
 ```python
 import sys, zipfile
@@ -94,7 +96,7 @@ print(alchemesh.eval_pipe(
 
 ## Option D: Constrain local LLMs with the GBNF grammar
 
-For `llama.cpp`, `vLLM`, or `XGrammar`, export the embedded `Alchemesh-Pipe` grammar directly from the [native CLI](../tutorials/first-part.md#prerequisites):
+For `llama.cpp`, `vLLM`, or `XGrammar`, export the embedded `Alchemesh-Pipe` grammar directly from the [command line](../tutorials/first-part.md#prerequisites):
 
 ```bash
 alchemesh spec --gbnf > alchemesh_pipe.gbnf

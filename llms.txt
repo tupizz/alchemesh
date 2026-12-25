@@ -84,7 +84,7 @@ cargo build --release
 - **Edge & Browsers (zero `node:*` imports):** Cloudflare Workers (zero boilerplate — `workerd` condition auto-imports `alchemesh.wasm` via `lib/workerd.mjs`), Vercel Edge / Netlify Edge / Fastly (`import wasm from "alchemesh/alchemesh.wasm"; await exportMesh(code, "glb", { wasm })`), Deno Deploy, Supabase Edge Functions, and browsers/Web Workers (`loadAlchemesh(fetch("/alchemesh.wasm"))`).
 - **Cloud & Serverless:** AWS Lambda (`x86_64` & `aarch64` via `alchemesh` Node runtime, static `musl` binary, or Lambda Layer with `sandbox/alchemesh.py`), AWS ECS/Fargate/App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure Container Apps, Railway, Render (via `FROM scratch` `Dockerfile`).
 - **Agent VMs & Notebooks:** `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces (`node bin/alchemesh.mjs` in a clone, or the native binary).
-- **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` from GitHub Releases (static `x86_64-unknown-linux-musl` `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`).
+- **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` (static `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`). No release has it yet: make it in a clone, see [docs/how-to/deploy-http-server.md](docs/how-to/deploy-http-server.md).
 
 ## MCP Tools (`alchemesh-mcp`, under 4,200 bytes in total)
 
