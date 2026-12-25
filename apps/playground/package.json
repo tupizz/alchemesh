@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'tests/unit/*.test.ts'",
     "test:e2e": "playwright test",
-    "speed": "node tests/speed.ts"
+    "speed": "node tests/speed.ts",
+    "visits": "node scripts/visits.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
