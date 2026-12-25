@@ -151,6 +151,9 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| A saved picture has another frame than the screen, or the outline and the handles of what is selected | It is the view, 3840 points on its longer side, with only the scene in it | `e2e/save` |
+| A picture without background has a halo, or its glass is a gray sheet on the next picture | The scene is drawn before black and before white, and the difference says how much each point lets through | `unit/cutout`, `e2e/save` |
+| The graphics card gives up on a picture of this size, and an empty one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 

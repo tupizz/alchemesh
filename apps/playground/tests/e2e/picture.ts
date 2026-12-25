@@ -40,6 +40,12 @@ export class Picture {
     return sum.map((value) => value / side ** 2) as Colour;
   }
 
+  /** One point, with how solid it is as the last value. */
+  point(column: number, row: number): number[] {
+    const at = (row * this.width + column) * 4;
+    return [...this.#data.subarray(at, at + 4)];
+  }
+
   light(x: number, y: number, side?: number): number {
     return this.colour(x, y, side).reduce((sum, value) => sum + value, 0) / 3;
   }

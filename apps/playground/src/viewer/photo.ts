@@ -11,13 +11,12 @@ import {
   type OrthographicCamera,
   type PerspectiveCamera,
   Scene,
-  SRGBColorSpace,
   Vector3,
   type WebGLRenderer,
-  WebGLRenderTarget,
 } from "three";
 import type { View } from "../engine/types.ts";
 import { TurntableCamera, type ViewName } from "./camera.ts";
+import { Film, toCanvas } from "./film.ts";
 import type { Backdrops } from "./lighting/backdrops.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { studio } from "./lighting/studio.ts";
@@ -62,12 +61,11 @@ export class Photographer {
   /** The one thing that the light is set for, or `null` for all of them. */
   #lit: string | null | undefined;
   #turntable = new TurntableCamera();
-  #film = new WebGLRenderTarget(SIDE, SIDE, { samples: 4, colorSpace: SRGBColorSpace, internalFormat: "RGBA8" });
+  #film: Film;
 
   constructor(renderer: WebGLRenderer, backdrops: Backdrops) {
     this.#renderer = renderer;
-    // Only for a target of this kind does three.js use the tones and the colours of the screen.
-    Object.assign(this.#film, { isXRRenderTarget: true, scissorTest: true });
+    this.#film = new Film(renderer, SIDE, SIDE);
     this.#scene.add(this.#model);
     this.#lighting = new Lighting(renderer, this.#scene, backdrops, studio);
   }
@@ -95,7 +93,7 @@ export class Photographer {
       const camera = this.#aim(subject, frame);
       this.#lighting.draw(camera, this.#turntable.distance);
     }
-    const canvas = this.#develop();
+    const canvas = toCanvas(this.#film.develop());
     if (frames.length > 1) for (const frame of frames) label(canvas.getContext("2d")!, frame);
     return { canvas, isAlone };
   }
@@ -121,9 +119,10 @@ export class Photographer {
     this.#turntable.update(0);
     const camera = this.#turntable.active;
     seeAll(camera, this.#box, this.#turntable.distance);
-    this.#film.viewport.set(x, SIDE - side - y, side, side);
-    this.#film.scissor.copy(this.#film.viewport);
-    this.#renderer.setRenderTarget(this.#film);
+    const { target } = this.#film;
+    target.viewport.set(x, SIDE - side - y, side, side);
+    target.scissor.copy(target.viewport);
+    this.#renderer.setRenderTarget(target);
     return camera;
   }
 
@@ -142,7 +141,7 @@ export class Photographer {
     const count = () => {
       const pixels = new Uint8Array(side * side * 4);
       this.#renderer.render(this.#model, camera);
-      this.#renderer.readRenderTargetPixels(this.#film, x, SIDE - side - y, side, side, pixels);
+      this.#renderer.readRenderTargetPixels(this.#film.target, x, SIDE - side - y, side, side, pixels);
       let sum = 0;
       for (let i = 0; i < pixels.length; i += 4) sum += pixels[i];
       return sum;
@@ -153,19 +152,6 @@ export class Photographer {
     for (const { mesh, ...rest } of before) Object.assign(mesh, rest);
     for (const paint of paints) paint.dispose();
     return whole ? seen / whole : 0;
-  }
-
-  #develop(): OffscreenCanvas {
-    const row = SIDE * 4;
-    const film = new Uint8Array(row * SIDE);
-    this.#renderer.readRenderTargetPixels(this.#film, 0, 0, SIDE, SIDE, film);
-    this.#renderer.setRenderTarget(null);
-    const image = new ImageData(SIDE, SIDE);
-    // The first row of the film is the lowest one.
-    for (let y = 0; y < SIDE; y++) image.data.set(film.subarray(y * row, (y + 1) * row), (SIDE - 1 - y) * row);
-    const canvas = new OffscreenCanvas(SIDE, SIDE);
-    canvas.getContext("2d")!.putImageData(image, 0, 0);
-    return canvas;
   }
 }
 

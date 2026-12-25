@@ -66,6 +66,9 @@ const SEARCHES: [string, CommandId][] = [
   ["colors", "material"],
   ["sign in", "connect"],
   ["orthographic", "perspective"],
+  ["screenshot", "download-picture"],
+  ["png", "download-picture"],
+  ["transparent", "download-cutout"],
 ];
 for (const [query, id] of SEARCHES) test(`"${query}" finds ${id} first`, () => assert.equal(find(query, { ...editing, canInvite: true })[0]?.id, id));
 

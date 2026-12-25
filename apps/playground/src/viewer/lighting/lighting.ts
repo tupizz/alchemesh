@@ -1,6 +1,7 @@
 /** Puts a scene in an environment. It knows nothing about parts, tools or panels. */
 import {
   Box3,
+  type Color,
   DirectionalLight,
   type OrthographicCamera,
   type PerspectiveCamera,
@@ -76,6 +77,20 @@ export class Lighting {
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
     this.#renderer.render(this.#scene, camera);
+  }
+
+  /** Draws only what stands in it: no background, no floor, and nothing that lies on the floor. */
+  drawAlone(camera: PerspectiveCamera | OrthographicCamera, distance: number, behind: Color): void {
+    const { background } = this.#scene;
+    const under = [this.#grid, this.#floor, this.#contact];
+    const shown = under.map(({ visible }) => visible);
+    this.#scene.background = behind;
+    for (const object of under) object.visible = false;
+    this.draw(camera, distance);
+    this.#scene.background = background;
+    under.forEach((object, i) => {
+      object.visible = shown[i];
+    });
   }
 
   dispose(): void {

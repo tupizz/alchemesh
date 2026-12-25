@@ -59,6 +59,13 @@ const download = (format: Format, purpose: string, words: string): Command => ({
   run: (studio) => studio.download(format),
 });
 
+const picture = (name: string, hasBackground: boolean, words: string): Command => ({
+  name,
+  words: `save export image photo png 4k render screenshot ${words}`,
+  blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
+  run: (studio) => studio.savePicture(hasBackground),
+});
+
 const open = (address: string) => () => void window.open(address, "_blank", "noreferrer");
 
 const table = {
@@ -136,6 +143,8 @@ const table = {
   "download-3mf": download("3mf", "3D printing", "print printer slicer"),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
+  "download-picture": picture("Download a picture", true, "wallpaper"),
+  "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
   connect: { name: "Connect an account", words: "sign in log login key api openrouter anthropic claude chatgpt gpt", blocked: building, run: (studio) => studio.askToConnect("ways") },
   halt: { name: "Stop the calculation", words: "cancel abort slow long waiting", offered: ({ work }) => work === "calculating", run: (studio) => studio.halt() },
   calculate: { name: "Calculate again", words: "run retry refresh slow anyway", offered: ({ trouble, busy }) => trouble !== null && !busy, run: (studio) => studio.calculate() },

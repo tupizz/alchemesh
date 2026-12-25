@@ -5,6 +5,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  Color,
   EdgesGeometry,
   Group,
   InstancedMesh,
@@ -24,6 +25,8 @@ import {
 } from "three";
 import type { Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
+import { cutOut } from "./cutout.ts";
+import { Film, toCanvas } from "./film.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
@@ -60,6 +63,8 @@ const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
 const SLOW_MS = 4000;
 const REST = 20;
+/** The longer side of a picture to keep. */
+const PICTURE = 3840;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -306,6 +311,34 @@ export class Viewer {
     const took = performance.now() - start;
     if (took > SLOW_MS && !isFirst) this.#restsUntil = start + took * REST;
     return photo;
+  }
+
+  /** What the person sees, large and without the handles, the outlines and the other people. `null` when the graphics card does not answer. */
+  picture(hasBackground: boolean): OffscreenCanvas | null {
+    const card = this.#renderer.getContext();
+    if (card.isContextLost()) return null;
+    const { clientWidth, clientHeight } = this.#container;
+    const scale = Math.min(PICTURE, this.#renderer.capabilities.maxTextureSize) / Math.max(clientWidth, clientHeight);
+    const film = new Film(this.#renderer, Math.round(clientWidth * scale), Math.round(clientHeight * scale));
+    try {
+      this.#place(performance.now());
+      const { active: camera, distance } = this.#camera;
+      const take = (behind: string | null) => {
+        this.#renderer.setRenderTarget(film.target);
+        if (behind) this.#lighting.drawAlone(camera, distance, new Color(behind));
+        else this.#lighting.draw(camera, distance);
+        return film.develop();
+      };
+      const image = take(hasBackground ? null : "black");
+      if (!hasBackground) cutOut(image.data, take("white").data);
+      // A picture of this size can be too much for the card, and then there is nothing in it.
+      return card.isContextLost() ? null : toCanvas(image);
+    } finally {
+      this.#renderer.setRenderTarget(null);
+      film.dispose();
+      // Glass keeps a drawing of the scene as large as the last one, and this gives it back.
+      this.#draw();
+    }
   }
 
   dispose(): void {
@@ -596,21 +629,27 @@ export class Viewer {
     });
   }
 
-  #render(now: number): void {
+  /** Puts the camera, the parts and the shadows where they are at this moment. Returns true while something moves. */
+  #place(now: number): boolean {
     const moving = this.#camera.update(now);
     const arriving = this.#arrive(now);
-    const camera = this.#camera.active;
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
       this.#lighting.fit(this.#filled());
     }
+    return moving || arriving;
+  }
+
+  #render(now: number): void {
+    const moving = this.#place(now);
+    const camera = this.#camera.active;
     this.#lighting.draw(camera, this.#camera.distance);
     for (const { selected, color } of this.#others.all) this.#drawOutline(selected, color, camera);
     this.#drawOutline(this.#selected, SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     const pointing = this.#others.draw(camera, now, this.#moves);
-    if (moving || arriving || pointing) this.#draw();
+    if (moving || pointing) this.#draw();
   }
 
   #drawOutline(part: string | null, color: string, camera: TurntableCamera["active"]): void {

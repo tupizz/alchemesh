@@ -37,7 +37,15 @@ const JOIN_MS = 10_000;
 const SETTLE_MS = 400;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
+/** The browser draws at least one frame in it. */
+const BREATH_MS = 50;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
+
+function save(file: Blob, ending: string): void {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
 
 export class Studio {
   readonly document: ScriptDocument;
@@ -400,12 +408,17 @@ export class Studio {
   }
 
   async download(format: Format): Promise<boolean> {
-    const bytes = await this.#engine.export(format);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes]));
-    link.download = `alchemesh.${format}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    save(new Blob([await this.#engine.export(format)]), format);
+    return true;
+  }
+
+  /** Saves what the person sees as a large picture. */
+  async savePicture(hasBackground: boolean): Promise<boolean> {
+    // Drawing it stops the page, so the button says first that it works.
+    await new Promise((resolve) => setTimeout(resolve, BREATH_MS));
+    const canvas = this.#viewer?.picture(hasBackground);
+    if (!canvas) return false;
+    save(await canvas.convertToBlob({ type: "image/png" }), "png");
     return true;
   }
 
