@@ -2375,6 +2375,32 @@ impl PolyMesh {
         vol6 / 6.0
     }
 
+    /// The middle of the solid. It is the same point of the part after a move, a turn or a size, which
+    /// the middle of the box around it is not. A part that is not closed has the middle of its corners.
+    pub fn middle(&self) -> Vec3 {
+        let Some(origin) = self.verts.first().copied() else { return Vec3::ZERO };
+        let (mut volume, mut surface) = (0.0, 0.0);
+        let (mut solid, mut outline) = (Vec3::ZERO, Vec3::ZERO);
+        for fi in 0..self.faces.len() {
+            for corners in self.triangulate_face(fi) {
+                let [a, b, c] = corners.map(|corner| self.verts[corner] - origin);
+                let normal = (b - a).cross(c - a);
+                // The piece between this triangle and the origin, which is its fourth corner
+                let piece = a.dot(normal);
+                solid += (a + b + c) * (piece / 4.0);
+                volume += piece;
+                surface += normal.len();
+                outline += normal;
+            }
+        }
+        // The normals of a closed part add up to nothing.
+        if outline.len() <= surface * 1e-9 && volume.abs() > surface.powf(1.5) * 1e-9 {
+            return origin + solid * (1.0 / volume);
+        }
+        let sum = self.verts.iter().fold(Vec3::ZERO, |sum, corner| sum + (*corner - origin));
+        origin + sum * (1.0 / self.verts.len() as f64)
+    }
+
     pub fn ensure_outward_winding(&mut self) -> bool {
         if self.signed_volume() < 0.0 {
             self.flip_winding();

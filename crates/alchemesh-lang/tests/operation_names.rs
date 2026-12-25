@@ -1,6 +1,6 @@
-//! The table in `src/operations.rs` says which operations exist, and the matches in
-//! `src/pipeline.rs` run them. A name on one side only is a defect: the program hides an operation,
-//! or offers one that does not run.
+//! The table says which operations exist. The ones with a file in `src/ops/` carry their own code, and
+//! the matches in `src/pipeline.rs` run the others. A name on one side only is a defect: the program
+//! hides an operation, or offers one that does not run.
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect, SPEC_PIPE_GBNF};
 use std::collections::BTreeSet;

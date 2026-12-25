@@ -59,10 +59,12 @@ It should not mean editing a `match` in every interface.
 **Example.**
 3D printing, sheet metal and stress analysis each live in an optional crate.
 None of them is linked into the main binary.
+Skinning with bones and path tracing will follow them.
+Animation, joints, physics for things at rest and baking belong in the engine, because a script needs them and their result goes in the same file.
 
 **Where it stops.**
 Open a point of extension when there are several real cases, and preferably after a change that hurt.
-Materials have none: there is one material model, and each format translates it in its own way.
+Material words are the next one: a coat or a brushed metal has to reach the language, the files and the page, and today each new word changes all of them.
 
 ## Plugins: a table the compiler checks
 
@@ -71,16 +73,17 @@ It carries its name, its data and its functions, and a Cargo feature can leave i
 Nothing is loaded while the program runs.
 This keeps the binaries inside their budgets, works the same in WebAssembly and lets the compiler check every plugin.
 
-Two subjects get a table:
+Three subjects get a table:
 
 | Subject | State |
 | --- | --- |
 | File formats | [`formats/table.rs`](../../crates/alchemesh-core/src/formats/table.rs), used by the core and by every interface. [`formats/off.rs`](../../crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
-| Language operations | [`operations.rs`](../../crates/alchemesh-lang/src/operations.rs) has one row of data per operation: names, arguments, usage line and topic. The functions are still in the matches of `pipeline.rs`, and a test fails when a match and the table disagree. |
+| Language operations | [`ops/`](../../crates/alchemesh-lang/src/ops/mod.rs) has one file per operation, with its row and its code. [How to add an operation](../how-to/add-an-operation.md) shows a complete one. Most rows are still in [`operations.rs`](../../crates/alchemesh-lang/src/operations.rs), with their code in the matches of `pipeline.rs`, and a test fails when a match and the table disagree. |
+| Material words | Planned, in `look.rs`: one row per word, with its limits and its name in each file format. |
 
 **Where it stops.**
 A trait with one implementation is a cost with no return.
-Renderers, material models and verifiers stay plain code until a second real one exists.
+Renderers and verifiers stay plain code until a second real one exists.
 Loading plugins at run time becomes worth discussing when people ask to extend Alchemesh without rebuilding it.
 
 ## Which way dependencies point

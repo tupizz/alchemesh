@@ -150,6 +150,19 @@ assert.equal(files.run('a = load("part.glb")').unit, "mm");
 assert.equal(files.run('a = load("part.glb") | move(1, 0, 0)').nodes.length, 1);
 assert.equal(files.eval('b = load("part.glb")').ok, true);
 
+// A gesture changes the script, and only the text of that part.
+const script = "# the 😀 table\na = box(2, 6, 2, at=(10, 0, 0))  # top\nb = a | move(0, 0, 5)\n";
+live.run(script);
+const { script: turned, also } = live.edit(script, "a", { rotate: [0, 0, 90] });
+assert.deepEqual(also, ["b"]);
+assert.equal(turned, script.replace("  # top", " | rot(0, 0, 90) | move(10, -10, 0)  # top"));
+assert.deepEqual(live.run(turned).parts.a.bbox_min, [7, -1, -1]);
+const [width] = live.numbers(script, "a");
+assert.deepEqual({ ...width, from: script.slice(width.from, width.to), to: 0 }, { operation: "box", argument: "sx", value: 2, variable: null, whole: false, min: null, max: null, from: "2", to: 0 });
+assert.equal(live.edit(script, "a", { number: 0, value: 3 }).script, script.replace("box(2,", "box(3,"));
+assert.throws(() => live.edit(script, "a", { number: 0, value: 0 }), /would stop with this change: line 2: box/);
+assert.throws(() => live.edit(script, "c", { move: [1, 0, 0] }), /no statement makes 'c'/);
+
 live.free();
 files.free();
 // A reset forgets the attached files, for `eval` and for `run`.

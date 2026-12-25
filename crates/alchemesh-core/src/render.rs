@@ -1,15 +1,14 @@
 //! Ultra-fast (<3 ms), zero-dependency pure-Rust headless software 3D preview renderer.
 //!
-//! Renders a 2x2 multi-view studio contact sheet (Front / Right / Top / Isometric 3/4)
-//! with Z-buffered hemisphere+key+rim shading, per-face PBR base colors, sharp feature-edge
-//! overlays, and a zero-dependency pure-Rust PNG encoder (for VLM visual inspection without
-//! needing a GPU, X11/Wayland, or Blender).
+//! Renders a 2x2 multi-view studio contact sheet (Front / Right / Top / Isometric 3/4) with the
+//! metal, gloss and images of the materials, sharp feature-edge overlays, and a zero-dependency
+//! pure-Rust PNG encoder (for VLM visual inspection without needing a GPU, X11/Wayland, or Blender).
 
 use crate::sorting::SharedSort as _;
 use crate::invariants::{length_text, precise_length_text};
 use crate::math::Vec3;
-use crate::mesh::PolyMesh;
-use alchemesh_raster::Framebuffer;
+use crate::mesh::{Material, PolyMesh};
+use alchemesh_raster::{to_linear, Framebuffer, Patch, Surface};
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -17,7 +16,11 @@ use std::path::Path;
 
 mod blend;
 mod camera;
+#[cfg(test)]
+mod look_tests;
+mod materials;
 pub use camera::Camera;
+use materials::Images;
 use camera::Frame;
 
 thread_local! {
@@ -349,7 +352,7 @@ mod look_at_camera_tests {
 /// Diagnostic render mode for headless studio PNG previews.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RenderMode {
-    /// Default studio-shaded exterior with PBR base colors, sharp feature edges, and SSAO.
+    /// Default exterior with the materials of the scene, sharp feature edges, and SSAO.
     #[default]
     Shaded,
     /// Mid-plane cutaway exposing internal walls, blind holes, and clearances with a hatched
@@ -440,23 +443,31 @@ fn render_framebuffer(
         return Err(crate::formats::table::NO_FACES.into());
     }
 
-    // Pre-extract indexed triangles with base colors (avoids re-projecting shared verts per face).
-    // Normals stay in `face_normals` / `corner_normals` and are looked up by index, so dense
-    // meshes do not hold a second full-precision copy per triangle.
+    // Triangles as indices alone. Everything else about a corner is looked up for the triangles
+    // that reach the picture, so a dense mesh does not hold a second copy of its attributes.
     struct RenderTri {
-        verts: [u32; 3],
-        blend_slot: u32,
         face: u32,
-        /// Indices into `corner_normals`, only meaningful when `is_smooth`.
+        /// Which corners of the face.
         corners: [u32; 3],
-        is_smooth: bool,
-        is_section_cap: bool,
-        /// Base colour at each corner, so vertex colours blend across the triangle.
-        base: [[f32; 3]; 3],
-        emissive: [f32; 3],
-        alpha: f32,
+        blend_slot: u32,
+        is_trans: bool,
         double_sided: bool,
     }
+
+    let wire = options.mode == RenderMode::Wire;
+    let materials: &[Material] = if wire { &[] } else { &mesh.materials };
+    let images = Images::read(materials, width.max(height));
+    // The last one is for faces without a material: clay in the wire view, or the default blue.
+    let mut surfaces: Vec<Surface<'_>> = materials.iter().map(|m| images.surface(m)).collect();
+    surfaces.push(images.surface(&Material {
+        color: if wire { [0.84, 0.85, 0.87, 1.0] } else { [0.66, 0.75, 0.86, 1.0] },
+        ..Material::default()
+    }));
+    let no_material = surfaces.len() - 1;
+    // Without a material, vertex colours are the colour itself.
+    surfaces.push(Surface { base: [1.0; 3], ..surfaces[no_material] });
+    let only_paint = surfaces.len() - 1;
+    let has_paint = |f: &crate::mesh::Face| !wire && !f.colors.is_empty() && f.colors.len() == f.verts.len();
 
     let (corner_normals, corner_offsets) = if mesh.has_any_smooth() {
         mesh.compute_corner_normals_flat()
@@ -466,55 +477,18 @@ fn render_framebuffer(
 
     let mut tris: Vec<RenderTri> = Vec::with_capacity(mesh.faces.len() * 2);
     let mut translucent_faces = Vec::new();
+    let mut opacities = Vec::new();
     let mut face_normals: Vec<Vec3> = Vec::with_capacity(mesh.faces.len());
     let mut edge_runs: Vec<(u64, u32)> = Vec::with_capacity(mesh.faces.len() * 4);
     for (fi, f) in mesh.faces.iter().enumerate() {
         let n = mesh.face_normal(fi);
         face_normals.push(n);
-        let material = mesh.materials.get(f.mat_id as usize);
-        let is_section_cap = options.mode == RenderMode::Section && f.has_tag("bisect_cap");
-        let (base_rgb, emissive_rgb, mut alpha, double_sided) =
-            if options.mode == RenderMode::Wire {
-                ([0.84, 0.85, 0.87], [0.0, 0.0, 0.0], 1.0, false)
-            } else if let Some(mat) = material {
-                let raw_a = mat.color[3].clamp(0.0, 1.0);
-                let trans = mat.transmission.clamp(0.0, 1.0);
-                // Show transmissive glass/water as translucent in the software preview too.
-                let eff_a = if trans > 1e-4 && raw_a >= 0.995 {
-                    (1.0 - 0.72 * trans).clamp(0.12, 0.95)
-                } else {
-                    raw_a
-                };
-                let em_s = mat.emissive_strength.max(0.0);
-                (
-                    [mat.color[0], mat.color[1], mat.color[2]],
-                    [mat.emissive[0] * em_s, mat.emissive[1] * em_s, mat.emissive[2] * em_s],
-                    eff_a,
-                    mat.double_sided,
-                )
-            } else {
-                ([0.66, 0.75, 0.86], [0.0, 0.0, 0.0], 1.0, false)
-            };
-        let has_mat = options.mode != RenderMode::Wire && material.is_some();
-        let has_colors =
-            options.mode != RenderMode::Wire && !f.colors.is_empty() && f.colors.len() == f.verts.len();
-        if has_colors {
-            let inv_n = 1.0 / (f.colors.len() as f32);
-            let avg_a = f.colors.iter().map(|c| c[3].clamp(0.0, 1.0) * inv_n).sum::<f32>();
-            alpha = if has_mat { (alpha * avg_a).clamp(0.0, 1.0) } else { avg_a };
+        let material = materials.get(f.mat_id as usize);
+        let mut alpha = material.map_or(1.0, |_| surfaces[f.mat_id as usize].opacity);
+        let double_sided = material.is_some_and(|m| m.double_sided);
+        if has_paint(f) {
+            alpha *= f.colors.iter().map(|c| c[3].clamp(0.0, 1.0)).sum::<f32>() / f.colors.len() as f32;
         }
-        // Vertex colours tint the material at each corner (or replace the default colour).
-        let corner_rgb = |ci: usize| {
-            if !has_colors {
-                return base_rgb;
-            }
-            let c = f.colors[ci].map(|v| v.clamp(0.0, 1.0));
-            if has_mat {
-                [base_rgb[0] * c[0], base_rgb[1] * c[1], base_rgb[2] * c[2]]
-            } else {
-                [c[0], c[1], c[2]]
-            }
-        };
         let is_trans = alpha < 0.995;
         let nv_f = f.verts.len();
         if !is_trans {
@@ -535,41 +509,15 @@ fn render_framebuffer(
             translucent_faces.push(fi);
         }
         // Keep the original corner index for each attribute, even when a vertex is reused.
-        if has_colors || !corner_offsets.is_empty() {
-            let base = corner_offsets.get(fi).copied();
-            for corners in mesh.triangulate_face_corners(fi) {
-                let [n0, n1, n2] = base.map_or([n; 3], |b| corners.map(|i| corner_normals[b + i]));
-                let is_smooth = (n0 - n1).len_sq() > 1e-6
-                    || (n0 - n2).len_sq() > 1e-6
-                    || (n0 - n).len_sq() > 1e-6;
-                tris.push(RenderTri {
-                    verts: corners.map(|i| f.verts[i] as u32),
-                    blend_slot,
-                    face: fi as u32,
-                    corners: corners.map(|i| (base.unwrap_or(0) + i) as u32),
-                    is_smooth,
-                    is_section_cap,
-                    base: corners.map(corner_rgb),
-                    emissive: emissive_rgb,
-                    alpha,
-                    double_sided,
-                });
-            }
-        } else {
-            for tri in mesh.triangulate_face(fi) {
-                tris.push(RenderTri {
-                    verts: tri.map(|v| v as u32),
-                    blend_slot,
-                    face: fi as u32,
-                    corners: [0; 3],
-                    is_smooth: false,
-                    is_section_cap,
-                    base: [base_rgb; 3],
-                    emissive: emissive_rgb,
-                    alpha,
-                    double_sided,
-                });
-            }
+        tris.extend(mesh.triangulate_face_corners(fi).into_iter().map(|corners| RenderTri {
+            face: fi as u32,
+            corners: corners.map(|i| i as u32),
+            blend_slot,
+            is_trans,
+            double_sided,
+        }));
+        if is_trans {
+            opacities.push(alpha);
         }
     }
 
@@ -640,6 +588,45 @@ fn render_framebuffer(
         }
         ei = ej;
     }
+
+    let vertices = |t: &RenderTri| t.corners.map(|c| mesh.faces[t.face as usize].verts[c as usize]);
+    let center = mesh.aabb().center();
+    let describe = |t: &RenderTri, proj_verts: &[[f32; 3]], to_eye: Vec3| {
+        let fi = t.face as usize;
+        let f = &mesh.faces[fi];
+        let vertices = vertices(t);
+        // The side that faces the eye is the one that gets the light.
+        let flip = if face_normals[fi].dot(to_eye) < -0.05 { -1.0 } else { 1.0 };
+        let normals = match corner_offsets.get(fi) {
+            Some(first) => t.corners.map(|c| corner_normals[first + c as usize]),
+            None => [face_normals[fi]; 3],
+        };
+        // Vertex colours tint the material.
+        let paint = has_paint(f).then(|| t.corners.map(|c| {
+            let [r, g, b, _] = f.colors[c as usize];
+            [r, g, b].map(|v| to_linear(v.clamp(0.0, 1.0)))
+        }));
+        let surface = match f.mat_id as usize {
+            material if material < no_material => material,
+            _ if paint.is_some() => only_paint,
+            _ => no_material,
+        };
+        let texture = materials.get(f.mat_id as usize).and_then(|m| m.base_color_tex.as_ref().or(m.emissive_tex.as_ref()));
+        let (wrap, sharp) = materials::sampler(texture);
+        let is_cap = options.mode == RenderMode::Section && f.has_tag("bisect_cap");
+        Patch {
+            surface: &surfaces[surface],
+            screen: vertices.map(|v| proj_verts[v]),
+            places: vertices.map(|v| materials::array(mesh.verts[v] - center)),
+            normals: normals.map(|n| materials::array(n * flip)),
+            paint,
+            // As in a GLB, an image needs the coordinates of the face.
+            uvs: (texture.is_some() && f.uvs.len() == f.verts.len()).then(|| t.corners.map(|c| f.uvs[c as usize])),
+            wrap,
+            sharp,
+            stripes: is_cap.then_some([[238, 146, 108], [72, 38, 30]]),
+        }
+    };
 
     // Reusable per-view projected vertex buffer (each vertex projected ONCE per view)
     let mut proj_verts: Vec<[f32; 3]> = vec![[0.0; 3]; mesh.verts.len()];
@@ -746,81 +733,28 @@ fn render_framebuffer(
                     ((cy + half_v).ceil() as i32 + 2).min(vp.3),
                 )
             };
-            let key_dir = (cam.right * 0.45 + cam.up * 0.65 - cam.fwd * 0.62).normalized();
-            let fill_dir = (-cam.right * 0.6 + cam.up * 0.3 - cam.fwd * 0.5).normalized();
-
+            let eye = frame.filter(|f| f.perspective).map(|f| f.eye);
+            let studio = materials::studio(cam, eye, center);
             let eye_depth = frame.and_then(Frame::eye_depth);
-            let paint_depth = |t: &RenderTri| {
-                eye_depth.filter(|_| t.base[0] != t.base[1] || t.base[1] != t.base[2])
-            };
+            let to_eye = |t: &RenderTri| eye.map_or(-cam.fwd, |eye| (eye - mesh.verts[vertices(t)[0]]).normalized());
             let depths = blend::depths(mesh, &blend_faces, &proj_verts);
             let mut translucent_indices = Vec::new();
             for (ti, t) in tris.iter().enumerate() {
-                // Backface cull on outward-wound solids unless double_sided (cam.fwd points into scene)
-                let view_dir = match frame {
-                    Some(f) if f.perspective => (mesh.verts[t.verts[0] as usize] - f.eye).normalized(),
-                    _ => cam.fwd,
-                };
-                let back_facing = face_normals[t.face as usize].dot(view_dir) > 0.05;
-                if back_facing && !t.double_sided {
+                // Backface cull on outward-wound solids unless double_sided.
+                if !t.double_sided && face_normals[t.face as usize].dot(to_eye(t)) < -0.05 {
                     continue;
                 }
-                if t.alpha < 0.995 {
+                if t.is_trans {
                     let group = blend_faces[t.blend_slot as usize].group;
-                    translucent_indices.push((depths[group] as f32, group, ti, back_facing));
+                    translucent_indices.push((depths[group] as f32, group, ti));
                     continue;
                 }
-                let p0 = proj_verts[t.verts[0] as usize];
-                let p1 = proj_verts[t.verts[1] as usize];
-                let p2 = proj_verts[t.verts[2] as usize];
-                let flip = if back_facing { -1.0 } else { 1.0 };
-                if t.is_section_cap {
-                    fb.raster_tri_hatched(p0, p1, p2, [238, 146, 108], [72, 38, 30], vp);
-                } else if t.is_smooth {
-                    let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
-                        let nv = nv * flip;
-                        let ndotk = nv.dot(key_dir).max(0.0);
-                        let ndotf = nv.dot(fill_dir).max(0.0);
-                        let hemi = 0.5 + 0.5 * nv.z;
-                        let lum = (0.24 + 0.16 * hemi + 0.52 * ndotk + 0.18 * ndotf) as f32;
-                        [
-                            ((base[0] * lum + t.emissive[0]) * 255.0).clamp(0.0, 255.0),
-                            ((base[1] * lum + t.emissive[1]) * 255.0).clamp(0.0, 255.0),
-                            ((base[2] * lum + t.emissive[2]) * 255.0).clamp(0.0, 255.0),
-                        ]
-                    };
-                    let n = t.corners.map(|c| corner_normals[c as usize]);
-                    fb.raster_tri_gouraud(
-                        paint_depth(t),
-                        p0,
-                        p1,
-                        p2,
-                        shade(n[0], t.base[0]),
-                        shade(n[1], t.base[1]),
-                        shade(n[2], t.base[2]),
-                        vp,
-                    );
-                } else {
-                    let n = face_normals[t.face as usize] * flip;
-                    let ndotk = n.dot(key_dir).max(0.0);
-                    let ndotf = n.dot(fill_dir).max(0.0);
-                    let hemi = 0.5 + 0.5 * n.z;
-                    let lum = (0.24 + 0.16 * hemi + 0.52 * ndotk + 0.18 * ndotf) as f32;
-                    let col = |base: [f32; 3]| {
-                        [
-                            ((base[0] * lum + t.emissive[0]) * 255.0).clamp(0.0, 255.0),
-                            ((base[1] * lum + t.emissive[1]) * 255.0).clamp(0.0, 255.0),
-                            ((base[2] * lum + t.emissive[2]) * 255.0).clamp(0.0, 255.0),
-                        ]
-                    };
-                    if t.base[0] == t.base[1] && t.base[1] == t.base[2] {
-                        fb.raster_tri(p0, p1, p2, col(t.base[0]).map(|c| c as u8), vp);
-                    } else {
-                        let [c0, c1, c2] = t.base.map(col);
-                        fb.raster_tri_gouraud(paint_depth(t), p0, p1, p2, c0, c1, c2, vp);
-                    }
-                }
+                fb.place(ti as u32, vertices(t).map(|v| proj_verts[v]), vp);
             }
+            fb.shade(vp, &studio, eye_depth, &mut |ti| {
+                let t = &tris[ti as usize];
+                describe(t, &proj_verts, to_eye(t))
+            });
 
             if options.transparent {
                 fb.mark_drawn(vp);
@@ -848,31 +782,11 @@ fn render_framebuffer(
                     // Keep each patch together even when several share a depth.
                     b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2))
                 });
-                for &(_, _, ti, back_facing) in &translucent_indices {
+                for &(_, _, ti) in &translucent_indices {
                     let t = &tris[ti];
-                    let flip = if back_facing { -1.0 } else { 1.0 };
-                    let p0 = proj_verts[t.verts[0] as usize];
-                    let p1 = proj_verts[t.verts[1] as usize];
-                    let p2 = proj_verts[t.verts[2] as usize];
-                    let shade = |nv: Vec3, base: [f32; 3]| -> [f32; 3] {
-                        let nv = nv * flip;
-                        let ndotk = nv.dot(key_dir).max(0.0);
-                        let ndotf = nv.dot(fill_dir).max(0.0);
-                        let hemi = 0.5 + 0.5 * nv.z;
-                        let lum = (0.28 + 0.16 * hemi + 0.48 * ndotk + 0.18 * ndotf) as f32;
-                        [
-                            ((base[0] * lum + t.emissive[0]) * 255.0).clamp(0.0, 255.0),
-                            ((base[1] * lum + t.emissive[1]) * 255.0).clamp(0.0, 255.0),
-                            ((base[2] * lum + t.emissive[2]) * 255.0).clamp(0.0, 255.0),
-                        ]
-                    };
-                    let n = if t.is_smooth {
-                        t.corners.map(|c| corner_normals[c as usize])
-                    } else {
-                        [face_normals[t.face as usize]; 3]
-                    };
-                    let (c0, c1, c2) = (shade(n[0], t.base[0]), shade(n[1], t.base[1]), shade(n[2], t.base[2]));
-                    fb.raster_tri_blend(paint_depth(t), p0, p1, p2, c0, c1, c2, t.alpha, vp);
+                    let patch = describe(t, &proj_verts, to_eye(t));
+                    let surface = Surface { opacity: opacities[t.blend_slot as usize], ..*patch.surface };
+                    fb.glaze(&Patch { surface: &surface, ..patch }, &studio, eye_depth, vp);
                 }
             }
 
@@ -2672,6 +2586,7 @@ mod camera_tests {
             h,
             rgb: base_rgb.clone(),
             alpha: Vec::new(),
+            owners: Vec::new(),
             zbuf: zbuf.clone(),
         };
         let mut fb_scalar = Framebuffer {
@@ -2679,6 +2594,7 @@ mod camera_tests {
             h,
             rgb: base_rgb,
             alpha: Vec::new(),
+            owners: Vec::new(),
             zbuf,
         };
         let vp = (0, 0, w as i32, h as i32);

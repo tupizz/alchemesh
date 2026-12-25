@@ -3,12 +3,14 @@
 //! What each call and each step does with its values. `syntax` reads a script into a tree, and
 //! `evaluate.rs` walks the tree and calls this file.
 
+use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
 use crate::budget::{mesh_units, TEXT};
 use crate::evaluate::{Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
 use crate::live::{Kind, Memory};
-use crate::operations::{self, Args, Operation, When};
+use crate::operations::{self, names_of, Operation, Run};
+use crate::ops::Work;
 use crate::pipe_expr;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
@@ -129,7 +131,7 @@ impl Val {
             _ => Err(format!("{ctx}: expected number")),
         }
     }
-    fn as_vec3(&self, ctx: &str) -> Result<Vec3, String> {
+    pub(crate) fn as_vec3(&self, ctx: &str) -> Result<Vec3, String> {
         match self {
             Val::List(v) if v.len() == 3 => Ok(Vec3::new(
                 v[0].as_num(ctx)?,
@@ -139,7 +141,7 @@ impl Val {
             _ => Err(format!("{ctx}: expected 3-tuple (x, y, z)")),
         }
     }
-    fn as_rgba(&self, ctx: &str) -> Result<[f32; 4], String> {
+    pub(crate) fn as_rgba(&self, ctx: &str) -> Result<[f32; 4], String> {
         match self {
             Val::List(v) if v.len() == 3 => Ok([
                 v[0].as_num(ctx)? as f32,
@@ -158,7 +160,7 @@ impl Val {
             )),
         }
     }
-    fn as_vec3_list(&self, ctx: &str) -> Result<Vec<Vec3>, String> {
+    pub(crate) fn as_vec3_list(&self, ctx: &str) -> Result<Vec<Vec3>, String> {
         match self {
             // Three elements with no tuple among them can only be one point, so a wrong
             // element is reported as such, wherever it sits.
@@ -227,11 +229,14 @@ impl Val {
             )),
         }
     }
-    fn as_mesh(&self, ctx: &str) -> Result<PolyMesh, String> {
+    pub(crate) fn as_part(&self, ctx: &str) -> Result<&Arc<PolyMesh>, String> {
         match self {
-            Val::Mesh(m) => Ok((**m).clone()),
+            Val::Mesh(m) => Ok(m),
             _ => Err(format!("{ctx}: expected mesh")),
         }
+    }
+    fn as_mesh(&self, ctx: &str) -> Result<PolyMesh, String> {
+        self.as_part(ctx).map(|part| (**part).clone())
     }
     /// How many list items a copy of it makes. A text counts for the room that it takes, and a mesh for
     /// nothing, because its copies share it.
@@ -318,29 +323,13 @@ pub(crate) fn make_icosphere(r: f64, level: f64, op_id: u32, ctx: &str) -> Resul
     Ok(alchemesh_core::primitives::make_icosphere(r, subdiv, op_id))
 }
 
-/// Orients a z-axis primitive (cyl/cone/pipe) along `axis=` x, y or z in any case (default z).
-/// Any other value is an error, never a silent z.
-fn orient_along_axis(m: &mut PolyMesh, axis: Option<&Val>, ctx: &str) -> Result<(), String> {
+/// Turns a shape that was made along z to stand along another axis.
+pub(crate) fn stand_along(mesh: &mut PolyMesh, axis: char) {
     match axis {
-        None => {}
-        Some(Val::Str(s) | Val::BareAxis(s)) => match s.to_lowercase().as_str() {
-            "x" => m.rotate_deg(0.0, 90.0, 0.0),
-            "y" => m.rotate_deg(90.0, 0.0, 0.0),
-            "z" => {}
-            _ => return Err(format!("{ctx}: invalid axis '{s}' (use x, y, z)")),
-        },
-        // A bare x, y or z that names a variable or part arrives here as that value.
-        Some(v) => {
-            let got = match v {
-                Val::Num(n) => n.to_string(),
-                Val::Bool(b) => b.to_string(),
-                Val::List(_) => "a list".into(),
-                _ => "a mesh".into(),
-            };
-            return Err(format!("{ctx}: invalid axis: got {got}, not x, y or z (quote the axis if a variable or part has that name)"));
-        }
+        'x' => mesh.rotate_deg(0.0, 90.0, 0.0),
+        'y' => mesh.rotate_deg(90.0, 0.0, 0.0),
+        _ => {}
     }
-    Ok(())
 }
 
 pub(crate) fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
@@ -362,7 +351,7 @@ fn units_in(value: &Val) -> usize {
 
 /// The axis of an operation, given by keyword or position: z when absent, else the text `x`, `y` or
 /// `z`. A longer word used to count as its first letter, so `"yellow"` meant y.
-fn axis_letter(v: Option<&Val>, ctx: &str) -> Result<char, String> {
+pub(crate) fn axis_letter(v: Option<&Val>, ctx: &str) -> Result<char, String> {
     let got = match v {
         None => return Ok('z'),
         Some(Val::Str(s) | Val::BareAxis(s)) => {
@@ -442,45 +431,7 @@ pub(crate) fn edit_distance(a: &str, b: &str) -> usize {
     prev[b.len()]
 }
 
-pub(crate) fn check_allowed_kwargs(
-    kw: &HashMap<String, Val>,
-    allowed: &[&str],
-    ctx: &str,
-) -> Result<(), String> {
-    if kw.is_empty() {
-        return Ok(());
-    }
-    let mut unknown: Vec<&str> = kw
-        .keys()
-        .map(|k| k.as_str())
-        .filter(|k| !allowed.contains(k))
-        .collect();
-    if unknown.is_empty() {
-        return Ok(());
-    }
-    unknown.sort_shared();
-    let first = unknown[0];
-    let suggestion = allowed
-        .iter()
-        .map(|&cand| (edit_distance(first, cand), cand))
-        // With every letter replaced it is another word: `d` is not a spelling of `r`.
-        .filter(|&(d, _)| d <= 2 && d < first.len())
-        .min_by_key(|&(d, _)| d)
-        .map(|(_, cand)| format!(" — did you mean '{cand}'?"))
-        .unwrap_or_default();
-    if allowed.is_empty() {
-        Err(format!(
-            "{ctx}: unknown keyword argument '{first}' (accepts positional arguments only)"
-        ))
-    } else {
-        Err(format!(
-            "{ctx}: unknown keyword argument '{first}'{suggestion} (valid: {})",
-            allowed.join(", ")
-        ))
-    }
-}
-
-fn resolve_circular_segs(
+pub(crate) fn resolve_circular_segs(
     scene: &mut Scene,
     op: &str,
     radius: f64,
@@ -605,146 +556,6 @@ fn warn_if_too_coarse(scene: &mut Scene, mesh: &PolyMesh, scale: f64, ctx: &str)
     }
 }
 
-/// Refuses what the operation would ignore: a keyword that it does not have, a positional argument
-/// too many, and an argument that is given twice.
-fn check_args(args: &Args, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    let names = args.names();
-    check_allowed_kwargs(kw, &names, ctx)?;
-    let max = args.positional;
-    if positional > max {
-        let keywords = match names.as_slice() {
-            [] => String::new(),
-            names => format!("; keywords: {}", names.join(", ")),
-        };
-        return Err(format!("{ctx}: takes at most {max} positional argument(s), got {positional}{keywords}"));
-    }
-    check_one_name(args.arguments, kw, ctx)?;
-    check_one_place(positional, args.places(), kw, ctx)
-}
-
-fn check_step(name: &str, pos: &[Val], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    let Some(op) = operations::find(name) else {
-        return Ok(());
-    };
-    let Some(args) = &op.step else {
-        return Ok(());
-    };
-    check_args(args, pos.len(), kw, ctx)?;
-    check_effects(op, args, pos, kw, ctx)
-}
-
-/// Refuses an argument that the operation would ignore because of the others, as its row in the
-/// table says.
-fn check_effects(op: &Operation, args: &Args, pos: &[Val], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    // An argument by its first name: the name that the script wrote, and the value.
-    let given = |first: &'static str| -> Option<(&str, &Val)> {
-        let place = args.arguments.iter().position(|argument| first_name(argument) == first)?;
-        let by_name = args.arguments[place].split(' ').find_map(|name| Some((name, kw.get(name)?)));
-        let found = by_name.or_else(|| {
-            let value = pos.get(place)?;
-            // Where the places move, only a mode or a kind has a fixed one, and it is a text.
-            let is_fixed = place < args.places().len() || (place == 0 && matches!(value, Val::Str(_) | Val::BareAxis(_)));
-            is_fixed.then_some((first, value))
-        });
-        found.filter(|(_, value)| !matches!(value, Val::Bool(false)))
-    };
-    let holds = |condition: &'static str| -> Option<String> {
-        let (first, wanted) = condition.split_once('=').map_or((condition, None), |(name, value)| (name, Some(value)));
-        let (name, value) = given(first)?;
-        match (wanted, value) {
-            // Zero turns some of them off, such as `internal=0`.
-            (None, Val::Num(n)) if *n == 0.0 => None,
-            (None, _) => Some(format!("'{name}'")),
-            (Some(wanted), Val::Str(text) | Val::BareAxis(text)) => wanted
-                .split('/')
-                .any(|spelling| spelling.eq_ignore_ascii_case(text.trim()))
-                .then(|| format!("{name}=\"{text}\"")),
-            (Some(_), _) => None,
-        }
-    };
-    let argument_of = |condition: &'static str| condition.split('=').next().unwrap_or(condition);
-    let quoted = |condition: &&str| match condition.split_once('=') {
-        Some((name, value)) => format!("{name}=\"{}\"", value.split('/').next().unwrap_or(value)),
-        None => format!("'{condition}'"),
-    };
-    for rule in op.no_effect {
-        let Some((name, _)) = rule.arguments.iter().find_map(|first| given(first)) else {
-            continue;
-        };
-        let why = match &rule.when {
-            When::With(any) => any.iter().find_map(|condition| holds(condition)).map(|c| format!("with {c}")),
-            When::WithAll(every) => every
-                .iter()
-                .map(|condition| holds(condition))
-                .collect::<Option<Vec<_>>>()
-                .map(|all| format!("with {}", all.join(" and "))),
-            When::Without(any) if any.iter().any(|condition| given(argument_of(condition)).is_some()) => None,
-            When::Without(any) => Some(format!("without {}", any.iter().map(quoted).collect::<Vec<_>>().join(" or "))),
-        };
-        if let Some(why) = why {
-            return Err(format!("{ctx}: '{name}' has no effect {why}"));
-        }
-    }
-    Ok(())
-}
-
-/// `arguments` has one text for each argument, with all its names: `"r radius"`.
-fn check_one_name(arguments: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    for argument in arguments {
-        let mut given = argument.split(' ').filter(|name| kw.contains_key(*name));
-        if let (Some(one), Some(other)) = (given.next(), given.next()) {
-            return Err(format!("{ctx}: '{one}' and '{other}' set the same value, give only one of them"));
-        }
-    }
-    Ok(())
-}
-
-/// `places` has the names of the argument that each positional value fills, in order.
-fn check_one_place(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    for place in places.iter().take(positional) {
-        let Some(name) = place.split(' ').find(|name| kw.contains_key(*name)) else {
-            continue;
-        };
-        let first = first_name(place);
-        let place = if first == name { String::new() } else { format!(" (as '{first}')") };
-        return Err(format!(
-            "{ctx}: parameter '{name}' passed both positionally{place} and by keyword (positional order: {})",
-            in_order(places)
-        ));
-    }
-    Ok(())
-}
-
-/// The same checks for an operation whose places depend on its arguments, so `places` comes from
-/// the code that reads them.
-fn check_places(positional: usize, places: &[&str], kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    if positional > places.len() {
-        let order = if places.is_empty() { String::new() } else { format!(" ({})", in_order(places)) };
-        return Err(format!(
-            "{ctx}: takes at most {} positional argument(s){order}, got {positional}",
-            places.len()
-        ));
-    }
-    check_one_place(positional, places, kw, ctx)
-}
-
-/// `smooth(30)` on its own line has no part before its values, so they take the places that they
-/// have in `| smooth(30)`.
-fn check_scene_default(name: &str, positional: usize, kw: &HashMap<String, Val>, ctx: &str) -> Result<(), String> {
-    match operations::find(name).and_then(|op| op.step.as_ref()) {
-        Some(args) => check_places(positional, args.places(), kw, ctx),
-        None => Ok(()),
-    }
-}
-
-fn first_name(argument: &str) -> &str {
-    argument.split(' ').next().unwrap_or(argument)
-}
-
-fn in_order(places: &[&str]) -> String {
-    places.iter().map(|place| first_name(place)).collect::<Vec<_>>().join(", ")
-}
-
 /// Render commands can look like typos for unrelated functions such as `sin`.
 pub(crate) const RENDER_SCENE_NAMES: &[&str] = &[
     "camera", "light", "lamp", "sun", "spot", "point_light", "spot_light", "sun_light", "area_light", "env", "sky", "world",
@@ -845,7 +656,7 @@ const MAX_INCLUDE_DEPTH: usize = 16;
 
 
 #[inline]
-pub(crate) fn is_boolean_op(name: &str) -> bool {
+fn is_boolean_op(name: &str) -> bool {
     matches!(name, "add" | "union" | "cut" | "sub" | "diff" | "intersect")
 }
 
@@ -1079,22 +890,6 @@ fn first_operand_label(script: &Script, call: &Call) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
-#[inline]
-pub(crate) fn is_smooth_boolean_op(name: &str) -> bool {
-    matches!(
-        name,
-        "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect"
-    )
-}
-
-#[inline]
-pub(crate) fn is_sketch_pipe_op(name: &str) -> bool {
-    matches!(
-        name,
-        "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d" | "extrude2d"
-    )
-}
-
 fn loop_2d_to_val(pts: Vec<(f64, f64)>) -> Val {
     Val::List(
         pts.into_iter()
@@ -1183,33 +978,6 @@ pub(crate) fn eval_comparison(op: Comparison, lhs: &Val, rhs: &Val, ctx: &str) -
             "{ctx}: cannot compare incompatible values with '{sym}'"
         )),
     }
-}
-
-#[inline]
-pub(crate) fn is_inplace_refinement_op(name: &str) -> bool {
-    matches!(
-        name,
-        "bevel"
-            | "shell"
-            | "extrude"
-            | "inset"
-            | "subsurf"
-            | "subdiv"
-            | "mat"
-            | "material"
-            | "color"
-            | "decimate"
-            | "lod"
-            | "smooth"
-            | "flat"
-            | "solidify"
-            | "deform"
-            | "unwrap"
-            | "uv"
-            | "remesh"
-            | "repair"
-            | "bisect"
-    )
 }
 
 impl Evaluator<'_> {
@@ -1419,7 +1187,8 @@ impl Evaluator<'_> {
             return self.eval_macro_call(name, &mdef, pos, kw, line);
         }
         let ctx = format!("line {line}: {name}()");
-        if let Some(op) = operations::find(name) {
+        let op = operations::find(name);
+        if let Some(op) = op {
             if let Some(args) = &op.call {
                 check_args(args, pos.len(), &kw, &ctx)?;
                 // The function form of a step runs the step, which checks its own values.
@@ -2441,48 +2210,12 @@ impl Evaluator<'_> {
         }
 
         let op_id = self.scene.next_op();
-        let mut mesh = match name {
-            "box" => {
-                let sx = get_num_any(0, &["sx", "x", "w", "width"], None)?;
-                let sy = get_num_any(1, &["sy", "y", "d", "depth"], Some(sx))?;
-                let sz = get_num_any(2, &["sz", "z", "h", "height"], Some(sy))?;
-                if !sx.is_finite()
-                    || !sy.is_finite()
-                    || !sz.is_finite()
-                    || sx <= 1e-9
-                    || sy <= 1e-9
-                    || sz <= 1e-9
-                {
-                    return Err(format!(
-                        "{ctx}: box requires finite dimensions > 1e-9 (sx={sx}, sy={sy}, sz={sz})"
-                    ));
-                }
-                alchemesh_core::primitives::make_box(sx, sy, sz, op_id)
-            }
-            "cyl" | "cylinder" | "prism" => {
-                let r = get_num_any(0, &["r", "radius"], None)?;
-                let h = get_num_any(1, &["h", "height", "len", "length"], None)?;
-                if !r.is_finite() || !h.is_finite() || r <= 1e-9 || h <= 1e-9 {
-                    return Err(format!(
-                        "{ctx}: cyl requires positive radius and height (r={r}, h={h})"
-                    ));
-                }
-                let segs_req = whole_count(
-                    get_num_any(2, &["segs", "segments", "sides"], Some(32.0))?,
-                    &ctx,
-                )?;
-                let segs = resolve_circular_segs(self.scene, "cyl", r, segs_req, 3, 128);
-                let max_segs = if self.scene.chord_tol().is_some() {
-                    alchemesh_core::primitives::MAX_CHORD_SEGS
-                } else {
-                    128
-                };
-                let mut m = alchemesh_core::primitives::make_cylinder_with_max_segs(
-                    r, h, segs, max_segs, op_id,
-                );
-                orient_along_axis(&mut m, kw.get("axis").or(pos.get(3)), &ctx)?;
-                m
-            }
+        if let Some(Operation { run: Run::Make(make), call: Some(args), .. }) = op {
+            let given = Given::read(args, &pos, &kw, None, &ctx)?;
+            let mesh = make(&mut Work::new(self.scene, op_id), &given).map_err(|e| format!("{ctx}: {e}"))?;
+            return self.place_shape(name, mesh, &kw, op_id, &ctx);
+        }
+        let mesh = match name {
             "cone" | "frustum" => {
                 let r0 = get_num_any(0, &["r0", "r_bot", "r_bottom"], None)?;
                 let r1 = get_num_any(1, &["r1", "r_top"], None)?;
@@ -2508,7 +2241,7 @@ impl Evaluator<'_> {
                 let mut m = alchemesh_core::primitives::make_cone_with_max_segs(
                     r0, r1, h, segs, max_segs, op_id,
                 );
-                orient_along_axis(&mut m, kw.get("axis"), &ctx)?;
+                stand_along(&mut m, axis_letter(kw.get("axis"), &ctx)?);
                 m
             }
             "sphere" => {
@@ -2704,7 +2437,7 @@ impl Evaluator<'_> {
                     r_out, r_in, h, segs, max_segs, op_id,
                 )
                 .map_err(|e| format!("{ctx}: {e}"))?;
-                orient_along_axis(&mut m, kw.get("axis").or(pos.get(4)), &ctx)?;
+                stand_along(&mut m, axis_letter(kw.get("axis").or(pos.get(4)), &ctx)?);
                 m
             }
             "loft" => {
@@ -3392,14 +3125,25 @@ impl Evaluator<'_> {
             }
         };
 
-        // Optional placement kwargs common to all primitives: rot=, at= (single OR multi-point!), z0=
+        self.place_shape(name, mesh, &kw, op_id, &ctx)
+    }
+
+    /// What every shape takes: `rot=`, `at=` with one point or many, and `z0=`.
+    fn place_shape(
+        &mut self,
+        name: &str,
+        mut mesh: PolyMesh,
+        kw: &HashMap<String, Val>,
+        op_id: u32,
+        ctx: &str,
+    ) -> Result<Val, String> {
         if let Some(rot) = kw.get_any(&["rot", "rotate"]) {
-            let rv = rot.as_vec3(&ctx)?;
+            let rv = rot.as_vec3(ctx)?;
             mesh.rotate_deg(rv.x, rv.y, rv.z);
         }
         if name != "arc_tube" {
             if let Some(at) = kw.get_any(&["at", "center"]) {
-                let pts = at.as_vec3_list(&ctx)?;
+                let pts = at.as_vec3_list(ctx)?;
                 if pts.len() > MAX_BATCH_POINTS {
                     let key = if kw.contains_key("at") { "at" } else { "center" };
                     return Err(format!(
@@ -3459,7 +3203,7 @@ impl Evaluator<'_> {
         }
         if name != "extrude2d" {
             if let Some(z0v) = kw.get("z0") {
-                let z0 = z0v.as_num(&ctx)?;
+                let z0 = z0v.as_num(ctx)?;
                 let bb = mesh.aabb();
                 if bb.is_valid() {
                     mesh.translate(Vec3::new(0.0, 0.0, z0 - bb.min.z));
@@ -3980,8 +3724,8 @@ impl Evaluator<'_> {
         ctx: &str,
         line: usize,
     ) -> Result<Val, String> {
-        let names = operations::find(name).map(Operation::value).unwrap_or_default();
-        if let Some(value) = names.split(' ').find_map(|name| kw.remove(name)) {
+        let value = operations::find(name).map(Operation::value).unwrap_or_default();
+        if let Some(value) = names_of(value).find_map(|name| kw.remove(name)) {
             pos.insert(0, value);
         }
         if pos.is_empty() {
@@ -4170,14 +3914,7 @@ impl Evaluator<'_> {
         pos: &[Val],
         kw: &HashMap<String, Val>,
     ) -> Option<OpKey> {
-        let cacheable = is_boolean_op(op_name)
-            || is_smooth_boolean_op(op_name)
-            || matches!(
-                op_name,
-                "bevel" | "shell" | "extrude" | "inset" | "subsurf" | "subdiv" | "decimate" | "lod"
-                    | "solidify" | "deform" | "unwrap" | "uv" | "repair" | "remesh" | "bisect" | "imprint"
-            );
-        if !cacheable
+        if !operations::find(op_name).is_some_and(|op| op.cached)
             || !self.scene.has_op_cache()
             || kw.contains_key("fn")
         {
@@ -4344,6 +4081,10 @@ impl Evaluator<'_> {
         let ctx = format!("line {line}: | {op_name}()");
         check_step(op_name, &pos, &kw, &ctx)?;
         let op_id = self.scene.next_op();
+        if let Some(Operation { run: Run::Change(change), step: Some(args), .. }) = operations::find(op_name) {
+            let given = Given::read(args, &pos, &kw, Some(&mesh), &ctx)?;
+            return change(&mut Work::new(self.scene, op_id), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
+        }
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
                 .map_err(|e| format!("{ctx}: {e}")),
@@ -4450,21 +4191,6 @@ impl Evaluator<'_> {
                     .ok_or(format!("{ctx}: missing dist"))?
                     .as_num(&ctx)?;
                 alchemesh_core::ops::extrude_faces(&mesh, &sel, dist, None, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
-            }
-            "inset" => {
-                let sel_s = kw.get("faces").or(pos.first())
-                    .ok_or(format!("{ctx}: missing faces selector"))?
-                    .as_str(&ctx)?;
-                let sel = faces::select(&mesh, sel_s, &ctx)?;
-                let amt = kw.get_any(&["amt", "amount"]).or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing amount"))?
-                    .as_num(&ctx)?;
-                let depth = kw.get("depth").or(pos.get(2))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                alchemesh_core::ops::inset_faces(&mesh, &sel, amt, depth, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))
             }
             "subsurf" | "subdiv" => {
@@ -4829,41 +4555,6 @@ impl Evaluator<'_> {
                 };
                 mesh.assign_material_selector(mat, &painted);
                 Ok(mesh)
-            }
-            "mirror" => {
-                let ax = pos.first().or(kw.get("axis"))
-                    .ok_or(format!("{ctx}: missing axis"))?;
-                let ax = axis_letter(Some(ax), &ctx)?;
-                let u = kw.get("union").or(pos.get(1))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
-                alchemesh_core::ops::mirror_mesh(&mesh, ax, u, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
-            }
-            "pattern_linear" | "array" => {
-                let cnt = whole_count(
-                    kw.get_any(&["count", "n"]).or(pos.first())
-                        .ok_or(format!("{ctx}: missing count"))?
-                        .as_num(&ctx)?,
-                    &ctx,
-                )?;
-                let step = kw.get("step").or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing step (dx,dy,dz)"))?
-                    .as_vec3(&ctx)?;
-                let u = kw.get("union").or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
-                alchemesh_core::ops::array_linear_bounded(
-                    &mesh,
-                    cnt,
-                    step,
-                    u,
-                    self.scene.max_faces_per_part,
-                    op_id,
-                )
-                .map_err(|e| format!("{ctx}: {e}"))
             }
             "pattern_radial" | "radial" => {
                 let cnt = whole_count(

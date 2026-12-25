@@ -1,0 +1,171 @@
+//! Images on surfaces: read from a file, made smaller for surfaces far away, and sampled.
+
+use crate::png_read::{self, Inflate};
+use crate::jpeg;
+use std::sync::OnceLock;
+
+/// Width, height and pixels.
+pub(crate) type Pixels = (usize, usize, Vec<[u8; 4]>);
+
+/// The two ways between light and the numbers of an image file (sRGB).
+pub(crate) struct Tones {
+    linear: [f32; 256],
+    /// Indexed by the square root of the light, where the curve is almost straight.
+    srgb: [u8; 1025],
+}
+
+impl Tones {
+    pub fn get() -> &'static Self {
+        static TONES: OnceLock<Tones> = OnceLock::new();
+        TONES.get_or_init(|| Self {
+            linear: std::array::from_fn(|i| to_linear(i as f32 / 255.0)),
+            srgb: std::array::from_fn(|i| {
+                let light = (i as f32 / 1024.0).powi(2);
+                let v = if light <= 0.003_130_8 { light * 12.92 } else { 1.055 * light.powf(1.0 / 2.4) - 0.055 };
+                (v * 255.0).round() as u8
+            }),
+        })
+    }
+
+    pub fn write(&self, light: [f32; 3]) -> [u8; 3] {
+        light.map(|v| self.srgb[(v.clamp(0.0, 1.0).sqrt() * 1024.0 + 0.5) as usize])
+    }
+}
+
+/// A display colour from 0 to 1 as light.
+pub fn to_linear(v: f32) -> f32 {
+    if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+}
+
+/// What happens outside of the image, in each direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrap {
+    Repeat,
+    Mirror,
+    Clamp,
+}
+
+#[derive(Clone, Debug)]
+struct Level {
+    w: usize,
+    h: usize,
+    rgba: Vec<[u8; 4]>,
+}
+
+/// An image that surfaces can show, with a copy at each half of its size.
+#[derive(Clone, Debug)]
+pub struct Image {
+    levels: Vec<Level>,
+}
+
+impl Image {
+    /// Reading a larger one would take more memory than a preview is worth.
+    const MOST_PIXELS: usize = 1 << 25;
+
+    /// Reads a PNG or JPEG file. `inflate` opens the zlib stream of a PNG. An image with more than
+    /// `side` pixels on a side is kept at half of its size, or less.
+    ///
+    /// # Errors
+    /// Says what the file is when it is damaged, too large, or of a kind that is not read.
+    pub fn read(file: &[u8], inflate: Inflate, side: usize) -> Result<Self, String> {
+        let (w, h, rgba) = if file.starts_with(&[0xFF, 0xD8]) {
+            jpeg::read(file, Self::MOST_PIXELS)?
+        } else {
+            png_read::read(file, inflate, Self::MOST_PIXELS)?
+        };
+        Ok(Self::new(w, h, rgba, side))
+    }
+
+    /// `rgba` has `w * h` pixels, first row at the top.
+    pub fn new(w: usize, h: usize, rgba: Vec<[u8; 4]>, side: usize) -> Self {
+        assert!(w > 0 && h > 0 && rgba.len() == w * h, "{w} x {h} is not {} pixels", rgba.len());
+        let mut last = Level { w, h, rgba };
+        while last.w.max(last.h) > side.max(1) {
+            last = last.half();
+        }
+        let mut levels = vec![last];
+        while let Some(last) = levels.last().filter(|l| l.w.max(l.h) > 1) {
+            let next = last.half();
+            levels.push(next);
+        }
+        Self { levels }
+    }
+
+    /// How many pixels it keeps, with its smaller copies.
+    pub fn pixels(&self) -> usize {
+        self.levels.iter().map(|l| l.rgba.len()).sum()
+    }
+
+    /// Colour (as light) and opacity at `uv`, where `(0, 0)` is the upper left corner.
+    /// `area` is how much of the image, from 0 to 1, one pixel of the picture covers.
+    pub(crate) fn sample(&self, uv: [f32; 2], area: f32, wrap: [Wrap; 2], sharp: bool) -> [f32; 4] {
+        let first = &self.levels[0];
+        let texels = area * (first.w * first.h) as f32;
+        let level = if texels > 1.0 { (0.5 * texels.log2() + 0.5) as usize } else { 0 };
+        let level = &self.levels[level.min(self.levels.len() - 1)];
+        let half = if sharp { 0.0 } else { 0.5 };
+        let [x, y] = [uv[0] * level.w as f32 - half, uv[1] * level.h as f32 - half];
+        let [x0, y0] = [x.floor(), y.floor()];
+        let at = |dx: f32, dy: f32| {
+            let column = wrap[0].place(x0 + dx, level.w);
+            let row = wrap[1].place(y0 + dy, level.h);
+            level.rgba[row * level.w + column]
+        };
+        let tones = &Tones::get().linear;
+        let read = |[r, g, b, a]: [u8; 4]| {
+            [tones[usize::from(r)], tones[usize::from(g)], tones[usize::from(b)], f32::from(a) / 255.0]
+        };
+        if sharp {
+            return read(at(0.0, 0.0));
+        }
+        let (fx, fy) = (x - x0, y - y0);
+        let [a, b, c, d] = [at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0)].map(read);
+        std::array::from_fn(|k| {
+            let above = a[k] + (b[k] - a[k]) * fx;
+            let below = c[k] + (d[k] - c[k]) * fx;
+            above + (below - above) * fy
+        })
+    }
+}
+
+impl Level {
+    /// Each pixel is the light of the four that it replaces.
+    fn half(&self) -> Self {
+        let tones = Tones::get();
+        let (w, h) = ((self.w / 2).max(1), (self.h / 2).max(1));
+        let mut rgba = Vec::with_capacity(w * h);
+        for y in 0..h {
+            for x in 0..w {
+                let (x1, y1) = ((2 * x + 1).min(self.w - 1), (2 * y + 1).min(self.h - 1));
+                let four = [(2 * y).min(y1), y1]
+                    .map(|v| [(2 * x).min(x1), x1].map(|u| self.rgba[v * self.w + u]));
+                let four = [four[0][0], four[0][1], four[1][0], four[1][1]];
+                let light = std::array::from_fn(|k| {
+                    four.iter().map(|p| tones.linear[usize::from(p[k])]).sum::<f32>() * 0.25
+                });
+                let [r, g, b] = tones.write(light);
+                let a = four.iter().map(|p| u32::from(p[3])).sum::<u32>() / 4;
+                rgba.push([r, g, b, a as u8]);
+            }
+        }
+        Self { w, h, rgba }
+    }
+}
+
+impl Wrap {
+    fn place(self, at: f32, size: usize) -> usize {
+        // A huge or undefined coordinate saturates, so the remainder is always inside.
+        let (at, size) = (at as i64, size as i64);
+        if (0..size).contains(&at) {
+            return at as usize;
+        }
+        (match self {
+            Self::Repeat => at.rem_euclid(size),
+            Self::Clamp => at.clamp(0, size - 1),
+            Self::Mirror => {
+                let turn = at.rem_euclid(2 * size);
+                turn.min(2 * size - 1 - turn)
+            }
+        }) as usize
+    }
+}

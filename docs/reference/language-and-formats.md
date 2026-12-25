@@ -231,7 +231,7 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | STEP AP214 | `.step`, `.stp` | Yes via `alchemesh-cad` (`alchemesh-cad convert` / `import`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges on tagged primitives/booleans, and falls back to watertight planar facets (`PLANE` faces) on untagged, imported, or deformed meshes; supports multi-solid `--scene` / `scene: true`. |
 | SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>` with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
 | PDF blueprint | `.pdf` | No | Yes (`--draw`, `--out`, `--scene`, `convert`) | Dimensioned in model units | The `.svg` blueprint on an A4 landscape page, as vectors. |
-| PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. |
+| PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
 
 ### What an import leaves out
@@ -261,7 +261,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Normals (`NORMAL`) & tangents (`TANGENT`) | Dropped | Recomputed on export | By default, angle-weighted normals smooth edges under 35 degrees. Use `\| smooth(angle)` or `\| flat()` on a part. A standalone `smooth(...)` or `flat()` sets the scene default. Primitives with UVs get tangents, including those with imported UVs. Use `\| unwrap(...)` or `\| tangents(...)` to generate them. |
 | Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans interpolate colors on split faces. Faces from an unpainted part keep their material color. |
 | Cameras & lights (`cameras`, `KHR_lights_punctual`) | Dropped, with a warning | Yes, those of the script | `camera(...)`, `light(...)` and `sun(...)` write them. |
-| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, animations, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender or dedicated companion tools. |
+| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, animations, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](../../ROADMAP.md#where-this-is-going) has them. |
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
@@ -275,9 +275,25 @@ The default statement limit is 4,096 (1,024 on the server). Macro calls can nest
 
 A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 512 placed tools per call. For example, split a two-tool cut into calls with at most 256 placements each.
 
+### Materials in a preview
+
+A preview lights the part like a photo studio: a bright ceiling, a dark floor and two lights that follow the camera.
+It shows what the material says, so brass, chrome, plastic and clay look different.
+
+| In the material | In the picture |
+| --- | --- |
+| `metallic`, `roughness` | A metal gives its own colour to what it reflects. A plastic reflects white. A rough surface spreads the reflection. |
+| `emissive`, `emissive_strength` | The part shows this light on its dark side too. It does not light other parts. |
+| `transmission`, `ior` | What is behind the glass stays visible, and so do the reflections on it. Light does not bend. |
+| `texture`, `emissive_texture` | The image, from a PNG or a JPEG, where the texture coordinates put it. |
+
+An image needs texture coordinates, in the preview and in the `.glb`. Call `box_uv()` or `unwrap()` before `mat(texture=...)` when the part has none.
+An image that cannot be read is magenta.
+Lights that a script adds with `light()` are in the `.glb`, and the preview does not show them.
+
 ### Blender interoperability and companion boundaries
 
 Alchemesh focuses on fast headless procedural solid/mesh modeling, strict-by-default manifold booleans, CAD/slicer exports, engineering blueprints, and lightweight studio previews:
 
 - **Use Alchemesh** to construct parametric geometry, run CSG booleans/bevels/shells, verify watertightness and clearances, and export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`, or hand-off `.blend` files.
-- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning, keyframe animation, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](../../ROADMAP.md) for the companion-app boundary and the [Goal Planner guide](../../examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).
+- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning, keyframe animation, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](../../ROADMAP.md#where-this-is-going) for what Alchemesh will do itself, and the [Goal Planner guide](../../examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).

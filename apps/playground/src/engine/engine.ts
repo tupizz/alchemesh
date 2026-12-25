@@ -1,4 +1,5 @@
 import { WAITS_MS } from "../arrival.ts";
+import { codeOf } from "../language/statements.ts";
 import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
@@ -52,8 +53,13 @@ export class Engine {
   #good: string | null = null;
   /** The person did not want to wait for that scene, so a new script goes first. */
   #isGoodSkipped = false;
-  /** The last script that took too long. A model's script runs while it arrives and again when it is whole, and one no is enough. */
+  /**
+   * The last script that took too long, until the engine answers another one. A model's script runs
+   * while it arrives and again when it is whole, and one no is enough.
+   */
   #refused: { script: string; isPiece: boolean; trouble: "slow" | "stopped" } | null = null;
+  /** The newest script, if it has a limit. */
+  #tried: string | null = null;
   #reference: string | null = null;
   #readers: { resolve: (reference: string) => void; reject: (error: Error) => void }[] = [];
   #queue: Job[] = [];
@@ -82,6 +88,7 @@ export class Engine {
    * time, and `isPiece` says that more of it comes.
    */
   run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
+    this.#tried = isNew ? script : null;
     if (!isNew) this.#refused = null;
     this.#queue = this.#queue.filter((job) => {
       if (!isRun(job)) return true;
@@ -101,12 +108,10 @@ export class Engine {
     return this.#ask({ kind: "run", script }, isNew, isPiece);
   }
 
-  /** Whether a script still has a line that is in its limit of time now, or that was refused. */
+  /** Whether a script still has a line of the newest one with a limit, and that line has not worked. A comment does not count. */
   isOnTrial(script: string): boolean {
-    const tried = [this.#active, ...this.#queue].flatMap((job) => (isRun(job) && job.isLimited ? job.request.script : []));
-    if (this.#refused) tried.push(this.#refused.script);
-    const [lines, known] = [script, this.#good ?? ""].map((text) => new Set(text.split("\n")));
-    return tried.some((text) => text.split("\n").some((line) => line.trim() && lines.has(line) && !known.has(line)));
+    const [tried, lines, known] = [this.#tried, script, this.#good].map((text) => new Set((text ?? "").split("\n").map(codeOf)));
+    return [...tried].some((line) => line && lines.has(line) && !known.has(line));
   }
 
   /** Resolves when everything that was asked for until now has its answer. */
@@ -184,9 +189,7 @@ export class Engine {
     if (!job.request) return true;
     if (!isRun(job) || !job.isLimited || !this.#refused) return null;
     const { script, isPiece, trouble } = this.#refused;
-    // The whole script is the last one that can be the same answer.
-    if (!job.isPiece) this.#refused.isPiece = false;
-    return hasAll(job.request.script, script, isPiece) ? noScene(WHY[trouble], trouble) : null;
+    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(WHY[trouble], trouble) : null;
   }
 
   /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
@@ -268,12 +271,13 @@ export class Engine {
 
   #answered(data: Exclude<Reply, { isLoaded: boolean }>): void {
     if (isRun(this.#active)) {
+      // The worker keeps the lines that it finished, so what was slow may be quick now.
+      this.#refused = null;
       const isGood = "value" in data && (data.value as RunResult).ok;
       this.#hasScene ||= isGood;
       if (isGood) {
         this.#good = this.#active.request.script;
         this.#isGoodSkipped = false;
-        if (this.#refused && hasAll(this.#good, this.#refused.script, this.#refused.isPiece)) this.#refused = null;
       } else if (this.#isRestoring) this.#good = null;
     }
     const job = this.#finish();
@@ -344,7 +348,7 @@ function fail(job: Job, result: ScriptError): void {
   else job.reject(new EngineError(result.message));
 }
 
-/** Whether a script does all that another one did: the same lines, and more after them. A piece can also grow in its middle. */
+/** Whether a script does all that another one did: the same lines, and more after them. While it arrives, it can also grow in its middle. */
 function hasAll(script: string, other: string, isPiece: boolean): boolean {
   const [lines, others] = [script, other].map((text) => text.trim().split("\n"));
   if (others.length > lines.length) return false;

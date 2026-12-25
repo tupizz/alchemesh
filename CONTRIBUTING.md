@@ -23,10 +23,11 @@ SCRIPT
 
 Open `part.png` to see the part in four views.
 
-Then read two short guides:
+Then read these short guides:
 
 - [Engineering principles](docs/explanation/engineering-principles.md): how we decide what goes in, and where.
 - [How to write tests](docs/how-to/write-tests.md): what a test here has to prove.
+- [How to add an operation](docs/how-to/add-an-operation.md): one file and one line give the language a new word.
 
 The [architecture](docs/explanation/architecture.md) page describes the crates, and the [roadmap](ROADMAP.md) lists what comes next.
 If you are using an AI agent to write code, point it at [`AGENTS.md`](AGENTS.md).

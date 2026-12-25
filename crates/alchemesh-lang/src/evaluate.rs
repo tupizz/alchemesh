@@ -3,14 +3,15 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
+use crate::arguments::check_allowed_kwargs;
 use crate::budget::{mesh_units, WorkBudget, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
+use crate::operations;
 use crate::pipe_expr;
 use crate::pipeline::{
-    apply_slice, attach_topic_usage_hint, check_allowed_kwargs, check_finite, edit_distance, eval_comparison,
-    is_bare_selector_kw, is_boolean_op, is_builtin_name, is_inplace_refinement_op, is_reserved_constant,
-    is_sketch_pipe_op, is_smooth_boolean_op, merge_of_list, val_is_truthy, ArgNames, CachedChecks, NameOnlyMaterial,
-    PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
+    apply_slice, attach_topic_usage_hint, check_finite, edit_distance, eval_comparison,
+    is_bare_selector_kw, is_builtin_name, is_reserved_constant, merge_of_list, val_is_truthy, ArgNames, CachedChecks,
+    NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
 };
 use crate::syntax::tree::{
     Arithmetic, Call, Clause, Element, ElementKind, Expr, ExprKind, Parameter, Script, Statement, StatementKind, Term,
@@ -409,9 +410,9 @@ impl<'a> Evaluator<'a> {
             current = self.step(current, step, head, index == 0)?;
         }
         if let Some(name) = head.filter(|name| self.scene.get_part(name).is_ok()) {
-            if operations.iter().any(|step| is_boolean_op(&step.name) || is_smooth_boolean_op(&step.name)) {
+            if operations.iter().any(|step| operations::joins(&step.name)) {
                 self.consumed_reads.push(name.to_string());
-            } else if operations.iter().any(|step| is_inplace_refinement_op(&step.name)) {
+            } else if operations.iter().any(|step| operations::refines(&step.name)) {
                 self.refined_reads.push(name.to_string());
             }
         }
@@ -430,7 +431,7 @@ impl<'a> Evaluator<'a> {
 
     /// The values of a call. A part that is read inside a boolean is one of its operands.
     fn call_values(&mut self, call: &Call) -> Result<CallValues, String> {
-        let is_boolean = is_boolean_op(&call.name) || is_smooth_boolean_op(&call.name);
+        let is_boolean = operations::joins(&call.name);
         self.bool_read_depth += usize::from(is_boolean);
         let values = self.arguments(call);
         self.bool_read_depth -= usize::from(is_boolean);
@@ -471,7 +472,7 @@ impl<'a> Evaluator<'a> {
             values.extend(positional);
             return plain(self.eval_macro_call(name, &definition, values, named, line)?);
         }
-        if is_sketch_pipe_op(name) {
+        if operations::is_sketch(name) {
             return plain(
                 self.apply_sketch_pipe_op(current, name, positional, named, line)
                     .map_err(|err| attach_topic_usage_hint(name, err))?,
@@ -624,7 +625,7 @@ impl<'a> Evaluator<'a> {
 
     fn call(&mut self, call: &Call) -> Result<Val, String> {
         let CallValues { positional, named, names } = self.call_values(call)?;
-        if is_inplace_refinement_op(&call.name) {
+        if operations::refines(&call.name) {
             if let Some(Some(source)) = names.pos.first() {
                 self.saw(Kind::Part, source);
                 if self.scene.get_part(source).is_ok() {

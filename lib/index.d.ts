@@ -172,6 +172,44 @@ export interface AlchemeshRun extends AlchemeshObservation {
   nodes: AlchemeshNode[];
 }
 
+/** What {@link AlchemeshSession.edit} changes in a part. Lengths are in the unit of the script. */
+export type AlchemeshChange =
+  | { move: [number, number, number] }
+  /** Degrees around X, then Y, then Z. `around` is the middle of the solid unless it is given. */
+  | { rotate: [number, number, number]; around?: [number, number, number] }
+  | { scale: [number, number, number]; around?: [number, number, number] }
+  /** sRGB from 0 to 1, as scripts write it. */
+  | { color: [number, number, number] }
+  /** The place of the number in {@link AlchemeshSession.numbers}. */
+  | { number: number; value: number };
+
+/** What {@link AlchemeshSession.edit} answers. */
+export interface AlchemeshEdit {
+  /** The new script. */
+  script: string;
+  /** The other `nodes` that change too, because the script makes them from this part or variable. */
+  also: string[];
+}
+
+/** A number that shapes a part. */
+export interface AlchemeshNumber {
+  /** The operation that takes it, such as `cyl`. */
+  operation: string;
+  /** Its argument, such as `h` or `at x`. Empty when the place alone does not say it. */
+  argument: string;
+  value: number;
+  /** The variable that has the number, when the operation takes it from one. */
+  variable: string | null;
+  /** Whether the operation refuses a fraction. */
+  whole: boolean;
+  /** The limits of the operation, or `null` when only a run can tell. A size has to be above its `min` of 0. */
+  min: number | null;
+  max: number | null;
+  /** Where it is written: `script.slice(from, to)`. */
+  from: number;
+  to: number;
+}
+
 /** Colours are linear RGB, as glTF stores them. Images are only in the exported files. */
 export interface AlchemeshMeshMaterial {
   name: string;
@@ -258,6 +296,14 @@ export class AlchemeshSession {
   run(code: string, opts?: { strict?: boolean }): AlchemeshRun;
   /** The triangles of a mesh of the last run. Z is up, and lengths are in the unit of the script. */
   mesh(name: string): AlchemeshMesh;
+  /**
+   * The script with one part changed, and every other character as it was. The same gesture again
+   * changes the same step. The new script runs first, so an answer is a script that works, and
+   * `run` with it costs nothing more. The current scene stays. An error says why it cannot change.
+   */
+  edit(code: string, part: string, change: AlchemeshChange): AlchemeshEdit;
+  /** The numbers that shape a part, in the order of the text. */
+  numbers(code: string, part: string): AlchemeshNumber[];
   /** Inspect current scene invariants without mutating state. */
   inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */
