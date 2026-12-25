@@ -14,9 +14,9 @@ export class Picture {
     this.#data = data;
   }
 
-  /** The 3D view, without the panels around it. */
+  /** What the graphics card drew, without the buttons that lie on it. */
   static async take(page: Page): Promise<Picture> {
-    return Picture.read(page, (await page.locator("canvas").screenshot()).toString("base64"));
+    return Picture.read(page, (await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" })).toString("base64"));
   }
 
   static async read(page: Page, base64: string): Promise<Picture> {
