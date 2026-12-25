@@ -138,7 +138,33 @@ Mesh origins and animation are not preserved.
 | Selector kind | Built-in selectors |
 | --- | --- |
 | Edge selectors (`bevel`) | `vertical`, `horizontal`, `top_rim`, `bottom_rim`, `outer_rim` (outer boundary rims only), `sharp`, `sharp:<deg>`, `seam`, `between(a, b)` (e.g. `between(top, sides)` to include hole rims), `on(face)`, `boundary`, `all` |
-| Face selectors (`extrude`, `inset`, `mat`) | `top`, `bottom`, `front`, `back`, `left`, `right`, `sides`, `all` |
+| Face selectors (`extrude`, `inset`, `imprint`, `grid_on`, `scatter`, `mat`, `color`, `vcolor`, `unwrap`) | `top`, `bottom`, `front`, `back`, `left`, `right`, `sides`, `all`, a tag, or a position such as `"z>0.5"` |
+
+A face selector that matches nothing is an error, with the closest name that the part has.
+`extrude` keeps the tags and the material of the faces that it moves, out or in.
+`subsurf` keeps the vertex colors, with the ones between two corners mixed.
+
+`mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.
+
+Each `inst()` places one set of copies, with the name of its part or the one in `name=`.
+A second set with the same name in the same script is an error, because it would replace the first.
+A later script in the same session can place a set again.
+
+## Warnings and the `diff:` line
+
+A script can run and still not do what it says.
+These cases leave a warning, in the `WARN:` line and in `warnings`:
+
+| Script | Warning |
+| --- | --- |
+| `cut(tool)` with a tool that does not reach the part | the part came out as it went in |
+| `subsurf(2, crease=0.5)` | `crease` is an angle in degrees, not a weight from 0 to 1 |
+| `deform("noise", ...)` with points farther apart than half a bump, `1 / scale` | how to add points first |
+
+After a change, `diff:` says what is different in each part: volume and faces, size, materials (`material red -> blue`, or `material paint: roughness 0.5 -> 0.1` when the name stays), vertex colors, UVs, tags, shading and pivot.
+A part is in the `unchanged(...)` line only when none of them is.
+
+With `--no-strict` or `strict: false`, an open surface or shells that touch are accepted: the answer starts with `OK`, `ok` is `true`, and a warning says which part is no solid.
 
 ## Progressive `spec_topic` domains
 
@@ -155,6 +181,8 @@ A topic ends with the operations of its subject that its text does not explain, 
 | `stdlib` | `stdlib`, `lib`, `library`, `hardware`, `macros`, `idioms` | Lazy catalog of 8 verified strict-watertight industrial-design `def` macros (`cbore_hole`, `heatset_boss`, `snap_hook`, `gusset`, `pip_hinge_leaf`, `living_hinge_cuts`, `d_shaft`, `oring_groove`) at zero base-schema tokens. |
 
 ## Invariant metrics (`MeshInvariants`)
+
+The requirements are for strict mode.
 
 | Field | Observation key | Strict requirement |
 | --- | --- | --- |
