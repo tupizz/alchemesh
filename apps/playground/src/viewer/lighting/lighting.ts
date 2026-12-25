@@ -63,7 +63,6 @@ export class Lighting {
     const { background, around } = this.#make(environment);
     this.#scene.background = background;
     this.#scene.environment = around?.texture ?? null;
-    this.#renderer.toneMapping = environment.tone;
     this.#sun.visible = this.#floor.visible = environment.sun !== null;
     this.#sun.intensity = environment.sun?.strength ?? 0;
     this.#grid.visible = environment.hasGrid;
@@ -94,6 +93,7 @@ export class Lighting {
     const back = camera.getWorldDirection(new Vector3()).negate();
     this.#grid.follow(camera.position.clone().addScaledVector(back, -distance), distance);
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
+    this.#renderer.toneMapping = this.#environment.tone;
     this.#renderer.render(this.#scene, camera);
   }
 

@@ -80,6 +80,11 @@ Written before the code. Each line names the test that covers it.
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |
+| A thing is small in a view along an axis, because the camera allows for a depth that this view does not have | It fills the view | `e2e/light` |
+| The model judges a picture that the person never sees: other colours, an outline, a part that is hidden | It gets the scene in the light of the page, whole, and the view of the person stays as it is | `e2e/look` |
+| The model asks for a part and gets a picture of the wall in front of it | What hides the part is cut away, and the answer says so | `e2e/look` |
+| The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.

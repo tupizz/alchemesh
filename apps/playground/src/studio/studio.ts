@@ -18,6 +18,7 @@ import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain } from "./problems.ts";
 import { toLink } from "./share.ts";
@@ -563,7 +564,7 @@ export class Studio {
       interrupted: () => {
         if (this.#arriving) void settle(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
       },
-      look: (view) => this.#engine.look(view),
+      look: (view, part) => look(this.#viewer, this.#engine, view, part),
       check: (part) => this.#engine.check(part),
     };
   }

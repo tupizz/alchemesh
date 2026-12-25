@@ -79,8 +79,8 @@ export class Session {
     return [this.#engine.spec(), ...TOPICS.map((topic) => this.#engine.specTopic(topic))].join("\n\n");
   }
 
-  look(view: View, size: number): Uint8Array<ArrayBuffer> {
-    return new Uint8Array(this.#current().exportViewPngBytes({ scene: true, view, size }));
+  look(view: View, part: string, size: number): Uint8Array<ArrayBuffer> {
+    return new Uint8Array(this.#current().exportViewPngBytes({ ...(part ? { part } : { scene: true }), view, size }));
   }
 
   check(part: string): string {

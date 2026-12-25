@@ -34,8 +34,9 @@ export class Engine {
     return this.#ask({ kind: "reference" });
   }
 
-  look(view: View, size = 640): Promise<Picture> {
-    return this.#ask({ kind: "look", view, size });
+  /** An empty name stands for the whole scene. */
+  look(view: View, part = "", size = 640): Promise<Picture> {
+    return this.#ask({ kind: "look", view, part, size });
   }
 
   check(part = ""): Promise<string> {

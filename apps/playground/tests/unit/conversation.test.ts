@@ -65,7 +65,7 @@ function visit(answers: Answer[], { most = 1e9, script = "" } = {}) {
         const edited = replaceOnce(page.script, from, to);
         return "error" in edited ? { ok: false, report: edited.error } : run(edited.script);
       },
-      look: async () => ({ type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }),
+      look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }, words: "" }),
       check: async (part) => session.check(part),
     },
     (event) => page.events.push(event),
