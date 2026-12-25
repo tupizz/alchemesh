@@ -13,7 +13,8 @@ const camera = host<undefined, Action, boolean>({
     for (const y of [230, 240, 250]) {
       const rgb = at(360 + 240 / middle, y);
       const r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
-      if (r + b <= 30 || g > 2 || Math.abs(r - b) > 2) return false;
+      // The gloss of the wall reflects a little white, which adds the same to the three channels.
+      if (r + b <= 30 || g >= Math.min(r, b) || Math.abs(r - b) > 2) return false;
     }
     return true;
   },

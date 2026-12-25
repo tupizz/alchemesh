@@ -3,6 +3,7 @@
 /// An image being drawn, `w` by `h` pixels, first row at the top.
 ///
 /// `alpha` is empty while the image is opaque. A pixel nothing was drawn on has depth 2.
+/// `owners` says which triangle a drawn pixel belongs to.
 #[derive(Clone, Debug)]
 pub struct Framebuffer {
     pub w: usize,
@@ -10,6 +11,7 @@ pub struct Framebuffer {
     pub rgb: Vec<u8>,
     pub alpha: Vec<u8>,
     pub zbuf: Vec<f32>,
+    pub owners: Vec<u32>,
 }
 
 impl Framebuffer {
@@ -21,6 +23,7 @@ impl Framebuffer {
             rgb: Vec::new(),
             alpha: Vec::new(),
             zbuf: Vec::new(),
+            owners: Vec::new(),
         }
     }
 
@@ -55,6 +58,7 @@ impl Framebuffer {
         let z_len = w * h;
         if self.zbuf.len() != z_len {
             self.zbuf.resize(z_len, 2.0);
+            self.owners.resize(z_len, 0);
         }
         // Depth spans [-1, 0] in perspective and [0, 1] otherwise. Keep 2 as the SSAO sentinel.
         self.zbuf.fill(2.0);
