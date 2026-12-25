@@ -11,7 +11,7 @@ export const LIMITS = {
   /** Bytes of one message. */
   message: 512_000,
   daysUnused: 30,
-  /** For a room that nobody changed since it was made. */
+  /** For a room that nobody changed since it was made, while the space for rooms is scarce. */
   daysUnchanged: 1,
 };
 
