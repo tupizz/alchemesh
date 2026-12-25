@@ -3212,6 +3212,7 @@ impl Evaluator<'_> {
                 }
             }
         }
+        self.scene.count_ops_of(&mesh);
         Ok(Val::Mesh(Arc::new(mesh)))
     }
 
@@ -3708,9 +3709,10 @@ impl Evaluator<'_> {
                     return Ok(Arc::new(first));
                 }
                 let op_id = self.scene.next_op();
-                alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
-                    .map(Arc::new)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
+                    .map_err(|e| format!("{ctx}: {e}"))?;
+                self.scene.count_ops_of(&joined);
+                Ok(Arc::new(joined))
             }
             Val::Mesh(m) => Ok(m),
             other => other.as_mesh(ctx).map(Arc::new),
@@ -3833,6 +3835,7 @@ impl Evaluator<'_> {
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
+        self.scene.count_ops_of(&res.0);
         if let Some((advice, _)) = if_unchanged.filter(|(_, before)| before.is_same(&ShapePrint::of(&res.0))) {
             self.scene.push_warning(format!("line {line}: | {op_name}() {advice}"));
         }

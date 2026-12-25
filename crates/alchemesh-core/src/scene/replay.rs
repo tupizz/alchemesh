@@ -187,6 +187,12 @@ impl Scene {
         self.op_counter
     }
 
+    /// Count the ids that an operation gave to the faces of `mesh` besides its own. A Boolean of many
+    /// pieces gives one to each join, and the next operation must not give the same again.
+    pub fn count_ops_of(&mut self, mesh: &PolyMesh) {
+        self.op_counter = mesh.faces.iter().map(|face| face.op_id).fold(self.op_counter, u32::max);
+    }
+
     pub fn placed_part(&self, name: &str) -> Option<PlacedPart> {
         self.parts.get(name).map(|part| PlacedPart(Arc::clone(part)))
     }
