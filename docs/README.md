@@ -52,6 +52,7 @@ flowchart LR
 | Understand why Alchemesh uses polyhedral invariants and strict budgets | [Explanation: Why Alchemesh exists](explanation/why-alchemesh.md) |
 | Understand the workspace and transactional kernel | [Explanation: Architecture](explanation/architecture.md) |
 | Decide where a change belongs before you write it | [Explanation: Engineering principles](explanation/engineering-principles.md) |
+| Add a word to the language | [How to add an operation](how-to/add-an-operation.md) |
 | Write a test that a reviewer will accept | [How to write tests](how-to/write-tests.md) |
 
 ## Agent entry points
