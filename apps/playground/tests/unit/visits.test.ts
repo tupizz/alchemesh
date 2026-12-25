@@ -17,7 +17,12 @@ function site(t: TestContext, env: VisitsEnv = ENV) {
   const state = { isLost: false, isSilent: false };
   const visits = new Visits(env, async (url, init) => {
     if (state.isLost) throw new TypeError("fetch failed");
-    if (state.isSilent) await new Promise((_, reject) => init!.signal?.addEventListener("abort", () => reject(init!.signal!.reason)));
+    if (state.isSilent) {
+      // An open connection keeps the process alive. The time limit alone does not.
+      const connection = setInterval(() => {}, 1000);
+      t.after(() => clearInterval(connection));
+      await new Promise((_, reject) => init!.signal?.addEventListener("abort", () => reject(init!.signal!.reason)));
+    }
     assert.equal(String(url), "https://store.test/pipeline");
     assert.equal(new Headers(init!.headers).get("authorization"), "Bearer store-token");
     return Response.json(store.pipeline(String(init!.body)));
