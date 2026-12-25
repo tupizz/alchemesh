@@ -28,6 +28,7 @@ Then read these short guides:
 - [Engineering principles](docs/explanation/engineering-principles.md): how we decide what goes in, and where.
 - [How to write tests](docs/how-to/write-tests.md): what a test here has to prove.
 - [How to add an operation](docs/how-to/add-an-operation.md): one file and one line give the language a new word.
+- [How to review a change](docs/how-to/review-a-change.md): the questions we ask of every diff, ours included.
 
 The [architecture](docs/explanation/architecture.md) page describes the crates, and the [roadmap](ROADMAP.md) lists what comes next.
 If you are using an AI agent to write code, point it at [`AGENTS.md`](AGENTS.md).
@@ -51,7 +52,8 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the nine default crates.
    Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
    `npm run build:wasm` rewrites `wasm/alchemesh.wasm`. Commit it only if you changed a crate that it contains.
-5. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
+5. Answer the questions in [How to review a change](docs/how-to/review-a-change.md) that match your diff.
+6. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
 
 ## Budgets
 

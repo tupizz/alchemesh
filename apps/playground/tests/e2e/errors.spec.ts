@@ -22,6 +22,19 @@ for (const { name, call, reason } of [
   });
 }
 
+test("the text of an edit that the engine refuses stays in the script, so Claude only corrects it", async ({ playground, claude }) => {
+  const edit = (old_text: string, new_text: string) => ({ blocks: [{ tool: "edit_script", input: { old_text, new_text } }] });
+  claude.willAnswer(edit("foot = cyl(70", "foot = cylinder_of(75"), edit("cylinder_of(75", "cyl(75"), say("The foot is wider."));
+  await playground.ask("Make the foot wider");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("The foot is wider.");
+
+  const [refused, corrected] = claude.received.slice(1).map(({ body }) => body.messages.at(-1)!.content[0]);
+  expect([refused.is_error, corrected.is_error]).toEqual([true, false]);
+  await expect(playground.script).toContainText("foot = cyl(75");
+  await expect(playground.scriptError).toBeHidden();
+});
+
 test("Claude is asked again when its tool call is not JSON", async ({ playground, claude }) => {
   claude.willAnswer({ blocks: [{ tool: "write_script", input: { raw: '{"script": "a = box(1, 1, 1)\\n" oops' } }] }, { blocks: [{ tool: "write_script", input: { script: BOX } }] }, say("Three boxes."));
   await playground.ask("Three boxes");

@@ -51,7 +51,7 @@ export default function Privacy() {
 
         <h2>What is counted</h2>
         <p>
-          Free messages and new shared scenes have limits, so the server counts them for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
+          Free messages and new shared scenes have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
         </p>
         <p>The counters and the shared scenes are in a database at Upstash.</p>
 

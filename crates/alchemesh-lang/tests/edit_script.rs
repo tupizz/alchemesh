@@ -634,31 +634,136 @@ fn an_error_says_where_the_part_comes_from() {
     let error = |script: &str, part: &str, change: Change| edit(script, part, &change).expect_err(script);
     let missing = error("a = box(1, 1, 1)", "b", by(1.0, 0.0, 0.0));
     assert!(missing.contains("no statement makes 'b'"), "{missing}");
-    let copies = error("peg = box(1, 1, 1)\ninst(peg, at=[(1, 0, 0)], name=\"pegs\")", "pegs", by(1.0, 0.0, 0.0));
-    assert!(copies.contains("line 2") && copies.contains("inst"), "{copies}");
     let included = error("include(\"feet.alchemesh\")", "foot", by(1.0, 0.0, 0.0));
     assert!(included.contains("feet.alchemesh"), "{included}");
     let unread = error("a = box(1, 1, 1", "a", by(1.0, 0.0, 0.0));
     assert!(unread.starts_with("line 1: "), "{unread}");
 }
 
+// -------------------------------------------------------------------------------------------
+// Sets of copies
+// -------------------------------------------------------------------------------------------
+
+/// The corners of every copy, one after the other.
+fn copies(script: &str, set: &str) -> Vec<Vec3> {
+    let scene = run(script);
+    let placed = |copy: &alchemesh_core::scene::SceneInstance| copy.mesh.verts.iter().map(|corner| copy.trs.apply_point(*corner)).collect::<Vec<_>>();
+    scene.copies(set).iter().flat_map(placed).collect()
+}
+
+const FOUR: &str = "at=[(3, 0, 0), (6, 0, 0), (6, 4, 0), (3, 4, 0)]";
+
 #[test]
-fn a_copy_says_which_line_makes_it() {
+fn a_set_of_copies_changes_like_a_part() {
     let quarter = Change::Rotate { degrees: [0.0, 0.0, 90.0], around: None };
-    for (copies, names) in [
-        ("inst(_leg, at=[(3, 0, 0), (6, 0, 0)])", ["leg", "leg_0", "leg_1"]),
-        ("inst(_leg, at=[(3, 0, 0), (6, 0, 0)], name=\"legs\")", ["legs", "legs_0", "legs_1"]),
-        ("legs = inst(_leg, at=[(3, 0, 0), (6, 0, 0)], name=\"legs\")", ["legs", "legs_0", "legs_1"]),
-        ("legs = inst(box(1, 1, 1) | color(1, 0, 0), at=[(3, 0, 0), (6, 0, 0)], name=\"legs\")", ["legs", "legs_0", "legs_1"]),
+    for (line, set) in [
+        (format!("inst(_leg, {FOUR})"), "leg"),
+        (format!("inst(_leg, {FOUR}, name=\"legs\")"), "legs"),
+        (format!("n = inst(_leg, {FOUR}, name=\"legs\")"), "legs"),
+        (format!("n = inst(_leg, {FOUR}, name=\"legs\")"), "n"),
+        (format!("inst(box(1, 1, 1), {FOUR})"), "inst"),
+        ("def row(part) = inst(part, at=[(3, 0, 0), (6, 0, 0), (6, 4, 0), (3, 4, 0)], name=\"legs\")\nrow(_leg)".to_string(), "legs"),
     ] {
-        let script = format!("_leg = box(1, 1, 1)\n{copies}");
-        for name in names {
-            for change in [by(1.0, 2.0, 3.0), quarter.clone(), grow([2.0; 3], [0.0; 3]), Change::Color([1.0, 0.0, 0.0])] {
-                let error = edit(&script, name, &change).expect_err("copies");
-                assert!(error.contains("line 2") && error.contains("the copies of the `inst(...)`"), "{name} of {script}: {error}");
+        let script = format!("_leg = box(1, 1, 1)\n{line}\ntop = _leg | move(0, 0, 9)\n");
+        let shown = if set == "n" { "legs" } else { set };
+        let old = copies(&script, shown);
+        // The middle of the four legs is (4.5, 2, 0).
+        type Goes<'a> = &'a dyn Fn(Vec3) -> Vec3;
+        let cases: [(Change, &str, Goes); 3] = [
+            (by(1.0, 2.0, 3.0), " | move(1, 2, 3)", &|p| p + Vec3::new(1.0, 2.0, 3.0)),
+            (quarter.clone(), " | rot(0, 0, 90) | move(6.5, -2.5, 0)", &|p| Vec3::new(4.5 - (p.y - 2.0), 2.0 + (p.x - 4.5), p.z)),
+            (grow([2.0; 3], [0.0; 3]), " | scale(2)", &|p| p * 2.0),
+        ];
+        for (change, step, place) in cases {
+            let new = edit(&script, set, &change).unwrap_or_else(|error| panic!("{error}\n{script}"));
+            assert_eq!(new.script, script.replace("\ntop", &format!("{step}\ntop")), "{set}");
+            assert_eq!(new.also, Vec::<String>::new());
+            for (made, wanted) in copies(&new.script, shown).iter().zip(&old) {
+                assert!((*made - place(*wanted)).len() < 1e-6, "{made:?} is not {:?}\n{}", place(*wanted), new.script);
             }
         }
     }
+}
+
+/// Every gesture lands in the steps that are there, also when the copies have turns and sizes of their own.
+#[test]
+fn many_changes_of_a_set_are_a_few_steps() {
+    let script = "_leg = box(1, 2, 3)\ninst(_leg, at=[(3, 0, 0), (6, 0, 5)], rot=[(0, 0, 30), (40, 0, 0)], scale=[(1, 2, 3), (2, 2, 2)], name=\"legs\")";
+    let mut gestures = Vec::new();
+    for step in 0..12 {
+        let angle = f64::from(step) * 7.0;
+        gestures.extend([by(1.0, angle, -2.0), turn([angle, 0.0, 15.0], [1.0, 2.0, 3.0]), grow([1.1; 3], [3.0, 0.0, 1.0])]);
+    }
+    let new = changed(script, "legs", &gestures);
+    assert_eq!(new.matches('|').count(), 3, "{new}");
+    let volume = |script: &str| run(script).copies("legs").iter().map(|copy| copy.trs.scale.iter().product::<f64>()).sum::<f64>();
+    assert!((volume(&new) / volume(script) - 1.1_f64.powi(36)).abs() < 1e-3, "{new}");
+}
+
+#[test]
+fn a_size_that_would_lean_the_copies_is_refused() {
+    let script = "_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 0), (6, 0, 0)], rot=[(0, 0, 30)])";
+    let error = edit(script, "leg", &grow([2.0, 1.0, 1.0], [0.0; 3])).expect_err("a copy leans");
+    assert!(error.contains("line 2") && error.contains("same size in every axis"), "{error}");
+}
+
+/// The others that are made of `_leg` keep their colour, and the set keeps its name.
+#[test]
+fn the_colour_of_a_set_goes_into_what_it_copies() {
+    let red = Change::Color([1.0, 0.0, 0.0]);
+    let leg = "_leg = box(1, 1, 1) | color(0, 1, 0)";
+    for (line, set, after) in [
+        ("inst(_leg, at=[(3, 0, 0), (6, 0, 0)])", "leg", "inst(_leg | color(1, 0, 0), at=[(3, 0, 0), (6, 0, 0)], name=\"leg\")"),
+        ("inst(_leg, at=[(3, 0, 0)], name=\"legs\") | move(1, 0, 0)", "legs", "inst(_leg | color(1, 0, 0), at=[(3, 0, 0)], name=\"legs\") | move(1, 0, 0)"),
+        ("inst(at=[(3, 0, 0), (6, 0, 0)], part=_leg)", "leg", "inst(at=[(3, 0, 0), (6, 0, 0)], part=_leg | color(1, 0, 0), name=\"leg\")"),
+        ("inst(_leg | color(0, 0, 1), at=[(3, 0, 0)])", "inst", "inst(_leg | color(1, 0, 0), at=[(3, 0, 0)])"),
+        ("inst(_leg | vcolor((0.5, 1, 1)), at=[(3, 0, 0)])", "inst", "inst(_leg | color(1, 0, 0), at=[(3, 0, 0)])"),
+    ] {
+        let [script, wanted] = [line, after].map(|line| format!("{leg}\n{line}\ntop = _leg | move(0, 0, 9)"));
+        let new = edit(&script, set, &red).unwrap_or_else(|error| panic!("{error}\n{script}"));
+        assert_eq!((new.script.as_str(), new.also), (wanted.as_str(), Vec::new()));
+        let scene = run(&new.script);
+        let copy = &scene.copies(set)[0].mesh;
+        assert!(copy.faces.iter().all(|face| copy.materials[usize::from(face.mat_id)].color[..3] == [1.0, 0.0, 0.0]));
+    }
+    let hidden = format!("{leg}\ndef row(part) = inst(part, at=[(3, 0, 0), (6, 0, 0)], name=\"legs\")\nrow(_leg)");
+    let error = edit(&hidden, "legs", &red).expect_err("the call is in the function");
+    assert!(error.contains("which part 'legs' copies"), "{error}");
+}
+
+#[test]
+fn a_set_has_the_numbers_of_its_line() {
+    let script = "_leg = cyl(0.1, 2)\ninst(_leg, at=[(3, 0, 0), (6, 0, 0)], rot=[(0, 0, 30)]) | move(1, 2, 3)";
+    let known = numbers(script, "leg");
+    assert_eq!(known.iter().map(|number| number.value).collect::<Vec<_>>(), [3.0, 0.0, 0.0, 6.0, 0.0, 0.0, 0.0, 0.0, 30.0, 1.0, 2.0, 3.0]);
+    let new = edit(script, "leg", &Change::Number { index: 3, value: 8.0 }).expect("a place");
+    assert_eq!(new.script, script.replace("(6, 0, 0)", "(8, 0, 0)"));
+    let broken = script.replace("rot=", "rat=");
+    let error = edit(&broken, "leg", &by(1.0, 0.0, 0.0)).expect_err("a line that stops");
+    assert!(error.contains("line 2") && error.contains("rat"), "{error}");
+}
+
+#[test]
+fn what_is_not_a_whole_set_says_so() {
+    let error = |script: &str, part: &str| edit(script, part, &by(1.0, 0.0, 0.0)).expect_err("not one set");
+    let one = error("_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 0), (6, 0, 0)])", "leg_1");
+    assert_eq!(one, "'leg_1' is one of the copies in 'leg' of line 2, and they change together. Change 'leg'");
+    let rows = error("_leg = box(1, 1, 1)\nrows = [inst(_leg, at=[(3, y, 0), (6, y, 0)], name=\"row_\" + y) for y in range(2)]", "row_1");
+    assert!(rows.contains("line 2 makes 2 sets of copies"), "{rows}");
+    // The line that includes a file makes none of the copies in it.
+    let mut session = Session::new(Scene::new(), DEFAULT_MEMORY);
+    session.insert_asset("feet.alchemesh", b"_foot = box(1, 1, 1)\ninst(_foot, at=[(3, 0, 0), (6, 0, 0)])".to_vec());
+    let script = "include(\"feet.alchemesh\")\n_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 3), (6, 0, 3)])";
+    session.run(script).expect("a script");
+    let foot = session.edit(script, "foot", &by(1.0, 0.0, 0.0)).expect_err("another file");
+    assert!(foot.contains("feet.alchemesh"), "{foot}");
+    let leg = session.edit(script, "leg", &by(1.0, 0.0, 0.0)).expect("a set");
+    assert_eq!(leg.script, format!("{script} | move(1, 0, 0)"));
+    // The part that is copied has the name first, and its copies change with it.
+    let both = "leg = box(1, 1, 1)\ninst(leg, at=[(3, 0, 0), (6, 0, 0)])";
+    let new = edit(both, "leg", &by(1.0, 0.0, 0.0)).expect("a part");
+    assert_eq!((new.script.lines().next(), new.also), (Some("leg = box(1, 1, 1) | move(1, 0, 0)"), vec!["leg_0".to_string(), "leg_1".to_string()]));
+    assert!(error(both, "leg_0").contains("name=\"leg_copies\""));
 }
 
 /// Someone else is still writing a line, or the chat is.

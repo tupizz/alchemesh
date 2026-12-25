@@ -527,6 +527,30 @@ fn a_statement_that_is_there_many_times_is_kept_every_time() {
     assert_eq!(session.work().calculated, 0);
 }
 
+/// A list is joined one piece at a time, and each join gives the faces that it makes a number of its own.
+/// A result with a number that the scene did not count cannot be renamed, so it was calculated again.
+#[test]
+fn a_joined_list_is_kept_when_an_operation_is_added_above_it() {
+    let script = |turn: &str| {
+        format!(
+            "a = box(1, 1, 1){turn}\n\
+             rows = [box(4, 1, 1) | move(i*3, 0, 0) for i in range(6)] | mat(\"red\")\n\
+             steps = box(4, 1, 1, at=[(i*3, 9, 0) for i in range(6)])\n\
+             both = rows | add(steps) | add(box(1, 12, 1, at=(1, 4, 0)))"
+        )
+    };
+    let mut session = follow(scene(false), "a joined list", &[Run(&script("")), Run(&script(" | rot(0, 0, 9)"))]);
+    assert_eq!(session.work().calculated, 1);
+    session.run(&script(" | rot(0, 0, 9) | move(1, 0, 0)")).expect("a good script");
+    assert_eq!(session.work().calculated, 1);
+
+    let given = session.scene().op_count();
+    for name in session.scene().part_names() {
+        let mesh = session.scene().get_part(&name).expect("a part with this name");
+        assert!(mesh.faces.iter().all(|face| face.op_id <= given), "{name} has a number that was not given");
+    }
+}
+
 /// After an error the evaluator tries corrections, but only when the script is quick to run. What a
 /// kept result took counts, or the session would suggest a correction that a new scene does not.
 #[test]

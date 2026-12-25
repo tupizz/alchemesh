@@ -40,8 +40,16 @@ pub struct Session {
 
 struct Shown {
     script: Box<str>,
-    /// Where the statement starts that made `result`, the part without a name
-    result: Option<usize>,
+    makers: Makers,
+}
+
+/// Where the statements start that made what the text does not name.
+#[derive(Clone, Default)]
+pub(crate) struct Makers {
+    /// The part without a name, `result`
+    pub(crate) result: Option<usize>,
+    /// Each set of copies, by the name that the scene shows
+    pub(crate) sets: Vec<(String, usize)>,
 }
 
 impl Session {
@@ -64,23 +72,23 @@ impl Session {
         let (scene, result) = self.evaluate(|scene, memory| evaluate_script(scene, Dialect::Pipe, src, None, Some(memory)));
         if result.is_ok() {
             self.scene = scene;
-            self.shown = Some(Shown { script: src.into(), result: self.memory.result });
+            self.shown = Some(Shown { script: src.into(), makers: self.memory.makers.clone() });
             self.memory.mark_scene();
         }
         self.memory.fit();
         result
     }
 
-    /// The scene that a script makes, and where the statement starts that makes the part without a name,
-    /// `result`. The scene of now stays, and the results are kept for the next run.
-    pub(crate) fn scene_of(&mut self, src: &str) -> Result<(Scene, Option<usize>), String> {
+    /// The scene that a script makes, and which statements made it. The scene of now stays, and the
+    /// results are kept for the next run.
+    pub(crate) fn scene_of(&mut self, src: &str) -> Result<(Scene, Makers), String> {
         if let Some(shown) = self.shown.as_ref().filter(|shown| *shown.script == *src) {
-            return Ok((self.scene.clone(), shown.result));
+            return Ok((self.scene.clone(), shown.makers.clone()));
         }
         // The hints of [`evaluate_script`] cost more runs, and they are for the person who wrote the script.
         let (scene, result) = self.evaluate(|scene, memory| eval_script_core(scene, Dialect::Pipe, src, None, &mut 0, Some(memory)));
         self.memory.fit();
-        result.map(|_| (scene, self.memory.result)).map_err(|error| error.to_string())
+        result.map(|_| (scene, std::mem::take(&mut self.memory.makers))).map_err(|error| error.to_string())
     }
 
     /// A new scene, with the attached files while `script` runs in it.
@@ -285,8 +293,7 @@ pub(crate) struct Memory {
     names: HashMap<String, (Id, Vec<usize>)>,
     macros: HashMap<String, (Id, usize)>,
     parts: HashMap<String, (Id, PlacedPart)>,
-    /// Where the statement starts that made the part without a name
-    result: Option<usize>,
+    makers: Makers,
     /// The operation ids that each result can hold, its own included
     sources: HashMap<Id, Sources>,
     /// Meshes that got other operation ids in this run, with the mesh that each came from. Two
@@ -334,7 +341,7 @@ impl Memory {
             names: HashMap::new(),
             macros: HashMap::new(),
             parts: HashMap::new(),
-            result: None,
+            makers: Makers::default(),
             sources: HashMap::new(),
             renamed: HashMap::new(),
             local: Vec::new(),
@@ -349,7 +356,7 @@ impl Memory {
         self.names.clear();
         self.macros.clear();
         self.parts.clear();
-        self.result = None;
+        self.makers = Makers::default();
         self.sources.clear();
         self.renamed.clear();
         self.local.clear();
@@ -678,6 +685,9 @@ impl Evaluator<'_> {
         }
         let traces = self.scene.traces_since(&mark);
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((outcome, None)) };
+        let sets = self.new_sets.drain(..).map(|(set, _)| (set, statement.span.start));
+        // A set of an included script comes from no statement of this one.
+        memory.makers.sets.extend(sets.filter(|_| outer.is_none()));
         let Some(reading) = std::mem::replace(&mut memory.reading, outer) else { return Ok((outcome, None)) };
         let can_keep = traces.is_some() && !reading.is_open;
         let traces = traces.unwrap_or_default();
@@ -734,7 +744,7 @@ impl Evaluator<'_> {
             Target::Variable(name) | Target::Part(name) => {
                 // A line of an included script is read while the `include` is.
                 if matches!(target, Target::Part(_)) && memory.reading.is_none() {
-                    memory.result = Some(statement.span.start);
+                    memory.makers.result = Some(statement.span.start);
                 }
                 if let Some(part) = &outcome.part {
                     memory.parts.insert(name.to_string(), (kept.id, part.clone()));

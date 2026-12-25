@@ -6,7 +6,7 @@ import { cost, type ModelId, modelOf } from "./models.ts";
 import { Conversation } from "./conversation.ts";
 import { systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
-import { messageRequest } from "./request.ts";
+import { MAX_REQUESTS, messageRequest } from "./request.ts";
 import { unlessStopped } from "./stopped.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
@@ -43,8 +43,6 @@ export class AgentError extends Error {
   }
 }
 
-/** Requests that one message may cause. It stops a loop that would spend without end. */
-const MAX_REQUESTS = 24;
 const MAX_BROKEN_INPUTS = 2;
 
 export class Agent {

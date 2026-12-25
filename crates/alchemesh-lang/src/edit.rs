@@ -2,6 +2,7 @@
 //!
 //! The tree says where each value is, so nothing here searches the text. A gesture goes into the step
 //! that already does the same thing, as a person would write it: ten moves are one `| move(...)`.
+//! A set of copies changes like a part, with the steps after its `inst(...)`.
 //!
 //! The new script runs before anyone gets it. That is how the answer knows that it still works, that
 //! the part did change, and which other parts changed with it. The session keeps those results, so the
@@ -11,9 +12,11 @@ mod numbers;
 mod steps;
 mod text;
 
-use crate::live::Session;
+use crate::live::{Makers, Session};
 use crate::syntax::read;
 use crate::syntax::tree::{Argument, Call, Expr, ExprKind, Script, Span, Statement, StatementKind};
+use alchemesh_core::math::Vec3;
+use alchemesh_core::scene::SceneInstance;
 use alchemesh_core::{changed_nodes, Pivot, PolyMesh, Scene};
 use numbers::numbers_of;
 use steps::Steps;
@@ -78,6 +81,14 @@ impl Place {
         };
         Self { middle: mesh.middle().to_array(), pivot }
     }
+
+    /// The middle of all the copies, in which a large one counts for more.
+    fn of_copies(copies: &[SceneInstance]) -> Option<Self> {
+        let middle = copies.first()?.mesh.middle();
+        let sizes = copies.iter().map(|copy| copy.trs.scale.iter().product::<f64>());
+        let sum = copies.iter().zip(sizes.clone()).fold(Vec3::ZERO, |sum, (copy, size)| sum + copy.trs.apply_point(middle) * size);
+        Some(Self { middle: (sum * (1.0 / sizes.sum::<f64>())).to_array(), pivot: None })
+    }
 }
 
 /// How many statements can stop before nothing is known about the others.
@@ -88,54 +99,108 @@ struct Working {
     /// The script, with blanks where a line is not finished
     tree: Script,
     scene: Scene,
-    /// Where the statement starts that made `result`, the part without a name
-    result: Option<usize>,
+    makers: Makers,
     /// Where each statement starts that stops the script, and why it does
     broken: Vec<(usize, String)>,
 }
 
+/// The text to change.
+struct Target<'a> {
+    statement: &'a Statement,
+    value: &'a Expr,
+    /// The set of copies that the statement makes, when that is what changes
+    set: Option<&'a str>,
+}
+
 impl Working {
-    /// The last statement that makes the part. `script` has the lines that are not finished too.
-    fn statement_of(&self, script: &str, part: &str) -> Result<&Statement, String> {
-        let mut statements = self.tree.statements.iter();
+    /// The last statement that makes a part or a set of copies. `script` has the lines that are not
+    /// finished too.
+    fn target_of(&self, script: &str, part: &str) -> Result<Target<'_>, String> {
+        let starts_at = |start: usize| self.tree.statements.iter().find(|statement| statement.span.start == start);
         let named = |statement: &&Statement| matches!(&statement.kind, StatementKind::Assign { name, .. } if name == part);
-        let found = match statements.clone().rfind(named) {
+        let assigned = self.tree.statements.iter().rfind(named);
+        // The scene shows the name of the set, and `legs = inst(...)` has one in the text too.
+        let is_part = self.scene.get_part(part).is_ok();
+        let has_name = |(set, start): &&(String, usize)| set == part || assigned.is_some_and(|statement| statement.span.start == *start);
+        let set = self.makers.sets.iter().filter(|_| !is_part).find(has_name);
+        let found = match (set, assigned) {
+            (Some((_, start)), _) => starts_at(*start),
             // A part without a name is `result`, and only a run can tell which line made a part.
-            None if part == "result" => statements.find(|statement| Some(statement.span.start) == self.result),
-            found => found,
+            (None, None) if part == "result" => self.makers.result.and_then(starts_at),
+            (None, assigned) => assigned,
         };
-        // `legs = inst(...)` gives the number of copies.
-        let is_copies = |statement: &&Statement| find_call(&self.tree, COPIES).any(|(known, _)| known == *statement);
-        found.filter(|statement| !is_copies(statement)).ok_or_else(|| {
+        let Some(statement) = found else {
             let is_its_line = |start: usize| script[start..].strip_prefix(part).is_some_and(|rest| rest.trim_start().starts_with('='));
-            match self.broken.iter().find(|(start, _)| is_its_line(*start)) {
+            return Err(match self.broken.iter().find(|(start, _)| is_its_line(*start)) {
                 Some((_, error)) => error.clone(),
-                None => origin(&self.tree, part, self.scene.set_of_copy(part)),
+                None => self.origin(part),
+            });
+        };
+        let (StatementKind::Assign { value, .. } | StatementKind::Expression(value)) = &statement.kind else { return Err(self.origin(part)) };
+        let sets = self.makers.sets.iter().filter(|(_, start)| *start == statement.span.start).count();
+        match set {
+            Some((set, _)) if sets > 1 => {
+                Err(format!("line {} makes {sets} sets of copies, so '{set}' has no text of its own. Give each set its own `inst(...)` line", statement.line))
             }
-        })
+            _ => Ok(Target { statement, value, set: set.map(|(set, _)| set.as_str()) }),
+        }
+    }
+
+    /// Why no statement makes the part, for a person who sees it on the screen.
+    fn origin(&self, part: &str) -> String {
+        if let Some(set) = self.scene.set_of_copy(part).filter(|set| *set != part) {
+            let line = self.makers.sets.iter().find(|(name, _)| name == set).and_then(|(_, start)| self.tree.statements.iter().find(|statement| statement.span.start == *start));
+            let line = line.map_or(String::new(), |statement| format!(" of line {}", statement.line));
+            return match self.scene.get_part(set).is_ok() {
+                false => format!("'{part}' is one of the copies in '{set}'{line}, and they change together. Change '{set}'"),
+                true => format!("'{part}' is one of the copies in '{set}'{line}, which has the name of a part. Give the copies another one, such as name=\"{set}_copies\""),
+            };
+        }
+        // The copies of `_leg` are `leg_0` and `leg_1`, and a line that stops the script made none.
+        let is_it = |name: &str| part.strip_prefix(name.trim_start_matches('_')).is_some_and(|rest| {
+            rest.is_empty() || rest.strip_prefix('_').is_some_and(|index| !index.is_empty() && index.bytes().all(|digit| digit.is_ascii_digit()))
+        });
+        let stopped = find_call(&self.tree, COPIES).filter(|(_, call)| texts(call).iter().any(|text| is_it(text)));
+        let error = |(statement, _): (&Statement, &Call)| self.broken.iter().find(|(start, _)| *start == statement.span.start);
+        if let Some((_, error)) = stopped.filter_map(error).next() {
+            return error.clone();
+        }
+        let files: Vec<String> = find_call(&self.tree, &["include", "load_scene"]).flat_map(|(_, call)| texts(call)).collect();
+        match files.is_empty() {
+            true => format!("no statement makes '{part}'"),
+            false => format!("no statement makes '{part}' in this script. Look for it in {}", files.join(", ")),
+        }
     }
 }
 
 impl Session {
-    /// The script with one part changed. The error says why this script cannot make the change.
+    /// The script with one part changed, or one set of copies: `part` is the name of either. The error says why this script cannot make the change.
     /// The scene of now stays as it is.
     ///
     /// A line that does not work yet, because someone is writing it, stops only the parts that need it.
     pub fn edit(&mut self, script: &str, part: &str, change: &Change) -> Result<Edited, String> {
         check(change)?;
         let before = self.run_what_works(script)?;
-        let statement = before.statement_of(script, part)?;
+        let Target { statement, value, set } = before.target_of(script, part)?;
         let own_error = before.broken.iter().find(|(start, _)| *start == statement.span.start);
         if let (Some((_, error)), false) = (own_error, matches!(change, Change::Number { .. })) {
             return Err(error.clone());
         }
         let mesh = before.scene.get_part(part).ok();
-        let steps = Steps::of(&before.tree, statement, mesh.map(|mesh| Place::of(mesh)));
+        let place = match set {
+            Some(set) => Place::of_copies(before.scene.copies(set)),
+            None => mesh.map(|mesh| Place::of(mesh)),
+        };
+        let steps = Steps::of(&before.tree, value, place);
+        let paint = |color: [f64; 3], over_corners: bool| match set {
+            Some(set) => painted_copies(&before.tree, steps.input(), set, color, over_corners),
+            None => Ok(steps.painted(color, over_corners)),
+        };
         let edits = match change {
             Change::Move(by) => steps.moved(*by),
             Change::Rotate { degrees, around } => steps.turned(*degrees, *around)?,
             Change::Scale { factors, around } => steps.scaled(*factors, *around)?,
-            Change::Color(color) => steps.painted(*color, false),
+            Change::Color(color) => paint(*color, false)?,
             Change::Number { index, value } => {
                 let mut found = numbers_of(&before.tree, statement);
                 if *index >= found.len() {
@@ -155,28 +220,32 @@ impl Session {
         let mut after = self.run_changed(&changed, &before, statement, part)?;
         if let Change::Color(color) = change {
             // A part that it is made of, or a `def`, can bring colours for the corners.
-            if after.get_part(part).is_ok_and(|mesh| has_colored_corners(mesh)) {
-                changed = apply(script, steps.painted(*color, true))?;
+            if shown(&after, part, set).is_some_and(has_colored_corners) {
+                changed = apply(script, paint(*color, true)?)?;
                 after = self.run_changed(&changed, &before, statement, part)?;
             }
         }
         let mut also = changed_nodes(&before.scene, &after);
+        let is_it = |name: &str| match set {
+            Some(set) => before.scene.copies(set).iter().any(|copy| copy.name == name),
+            None => name == part,
+        };
         let took = match change {
-            Change::Color(color) => after.get_part(part).map_or(true, |mesh| is_painted(mesh, *color)),
+            Change::Color(color) => shown(&after, part, set).is_none_or(|mesh| is_painted(mesh, *color)),
             Change::Number { .. } => true,
-            _ => mesh.is_none() || also.iter().any(|name| name == part),
+            _ => (mesh.is_none() && set.is_none()) || also.iter().any(|name| is_it(name)),
         };
         if !took {
             return Err(remade(&before.tree, statement, part));
         }
-        also.retain(|name| name != part);
+        also.retain(|name| !is_it(name));
         Ok(Edited { script: changed, also })
     }
 
-    /// The numbers that shape a part, in the order of the text.
+    /// The numbers that shape a part or a set of copies, in the order of the text.
     pub fn numbers(&mut self, script: &str, part: &str) -> Result<Vec<Number>, String> {
         let known = self.run_what_works(script)?;
-        Ok(numbers_of(&known.tree, known.statement_of(script, part)?))
+        Ok(numbers_of(&known.tree, known.target_of(script, part)?.statement))
     }
 
     /// Runs a script without the statements that stop it. Everything else keeps its place in the text.
@@ -185,7 +254,7 @@ impl Session {
         let tree = read(&text)?;
         loop {
             let error = match self.scene_of(&text) {
-                Ok((scene, result)) => return Ok(Working { tree, scene, result, broken }),
+                Ok((scene, makers)) => return Ok(Working { tree, scene, makers, broken }),
                 Err(error) => error,
             };
             let line = line_of(&error).filter(|_| broken.len() < MAX_BROKEN).ok_or(&error)?;
@@ -210,7 +279,7 @@ impl Session {
         };
         match after.broken.into_iter().find(|(start, _)| !is_known(*start)) {
             None => Ok(after.scene),
-            Some((_, error)) if before.scene.get_part(part).is_ok() => Err(format!("the script would stop with this change: {error}")),
+            Some((_, error)) if before.scene.get_part(part).is_ok() || before.makers.sets.iter().any(|(_, start)| *start == statement.span.start) => Err(format!("the script would stop with this change: {error}")),
             Some((_, error)) => Err(format!("'{part}' is not a part of the scene: {error}")),
         }
     }
@@ -250,11 +319,11 @@ fn has_colored_corners(mesh: &PolyMesh) -> bool {
 
 const COPIES: &[&str] = &["inst", "instance"];
 
-/// The statements that are one of these calls, also when the result gets a name.
+/// The statements that are one of these calls, also when the result gets a name or steps.
 fn find_call<'a>(tree: &'a Script, names: &'a [&str]) -> impl Iterator<Item = (&'a Statement, &'a Call)> {
     tree.statements.iter().filter_map(move |statement| {
         let (StatementKind::Expression(value) | StatementKind::Assign { value, .. }) = &statement.kind else { return None };
-        match &value.kind {
+        match &Steps::of(tree, value, None).input().kind {
             ExprKind::Call(call) if names.contains(&call.name.as_str()) => Some((statement, call)),
             _ => None,
         }
@@ -270,29 +339,41 @@ fn remade(tree: &Script, statement: &Statement, part: &str) -> String {
     }
 }
 
-/// Why no statement makes the part, for a person who sees it on the screen. `set` is the name of the
-/// copies that it is one of.
-fn origin(tree: &Script, part: &str, set: Option<&str>) -> String {
-    let texts = |call: &Call| -> Vec<String> {
-        let text = |argument: &Argument| match &argument.value.kind {
-            ExprKind::Text(text) | ExprKind::Name(text) => Some(text.clone()),
-            _ => None,
-        };
-        call.arguments.iter().filter_map(text).collect()
+/// The texts and names that a call gets.
+fn texts(call: &Call) -> Vec<String> {
+    let text = |argument: &Argument| match &argument.value.kind {
+        ExprKind::Text(text) | ExprKind::Name(text) => Some(text.clone()),
+        _ => None,
     };
-    // The copies of `_leg` are `leg_0` and `leg_1`.
-    let is_it = |name: &str| name.trim_start_matches('_') == set.unwrap_or(part);
-    let copies = find_call(tree, COPIES).find(|(statement, call)| {
-        matches!(&statement.kind, StatementKind::Assign { name, .. } if is_it(name)) || texts(call).iter().any(|text| is_it(text))
-    });
-    if let Some((_, call)) = copies {
-        return format!("no statement makes '{part}': it has the copies of the `inst(...)` of line {}. Change that call, or the part that it copies", call.line);
+    call.arguments.iter().filter_map(text).collect()
+}
+
+/// What a person sees of the part, or of each copy in the set.
+fn shown<'a>(scene: &'a Scene, part: &str, set: Option<&str>) -> Option<&'a PolyMesh> {
+    match set {
+        Some(set) => scene.copies(set).first().map(|copy| &*copy.mesh),
+        None => scene.get_part(part).ok().map(|mesh| &**mesh),
     }
-    let files: Vec<String> = find_call(tree, &["include", "load_scene"]).flat_map(|(_, call)| texts(call)).collect();
-    match files.is_empty() {
-        true => format!("no statement makes '{part}'"),
-        false => format!("no statement makes '{part}' in this script. Look for it in {}", files.join(", ")),
+}
+
+/// A set has the colour of the part that it copies. Only this set gets the new one, so it goes into the
+/// call: `inst(_leg | color(...), at=...)`.
+fn painted_copies(tree: &Script, value: &Expr, set: &str, color: [f64; 3], over_corners: bool) -> Result<Vec<Edit>, String> {
+    let copies = match &value.kind {
+        ExprKind::Call(call) if COPIES.contains(&call.name.as_str()) => Some(call),
+        _ => None,
+    };
+    let is_part = |argument: &&Argument| argument.name.as_deref().is_none_or(|name| matches!(name, "part" | "mesh" | "proto"));
+    let Some((call, part)) = copies.and_then(|call| Some((call, call.arguments.iter().find(is_part)?))) else {
+        return Err(format!("the text here does not say which part '{set}' copies. Change the colour of that part"));
+    };
+    let mut edits = Steps::of(tree, &part.value, None).painted(color, over_corners);
+    // Without `name=` the set has the name that is written there, and that is no longer alone.
+    let has_name = call.arguments.iter().any(|argument| argument.name.as_deref() == Some("name"));
+    if let (ExprKind::Name(_), false, Some(last)) = (&part.value.kind, has_name, call.arguments.last()) {
+        edits.push(Edit::insert(last.span.end, format!(", name=\"{set}\"")));
     }
+    Ok(edits)
 }
 
 /// A number that is written as one, with its sign.

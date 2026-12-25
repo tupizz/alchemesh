@@ -7,7 +7,7 @@ const SERVICES_PORT = 4176;
 
 const TRIAL = {
   NEXT_PUBLIC_FREE_TRIAL: "on",
-  FREE_TRIAL_PER_PERSON: "3",
+  FREE_TRIAL_PER_PERSON: "1",
   VERCEL_OIDC_TOKEN: "site-token",
   KV_REST_API_URL: `http://127.0.0.1:${SERVICES_PORT}/store`,
   KV_REST_API_TOKEN: "store-token",
