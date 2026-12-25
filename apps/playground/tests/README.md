@@ -11,6 +11,7 @@ Written before the code. Each line names the test that covers it.
 | The network falls before the page has the client of the API | The page says that the connection was lost, and "Try again" works when the network is back, for a message and for the demo | `e2e/errors` |
 | The script has an error | The line is marked, the message is shown, the last good scene stays | `e2e/editor` |
 | The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
+| The engine refuses the script after an edit, and Claude sends the same text again on top of it | The text stays in the script, Claude knows it, and corrects only what is wrong | `e2e/errors` |
 | The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
 | The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
 | The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |

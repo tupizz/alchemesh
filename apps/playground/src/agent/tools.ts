@@ -12,7 +12,7 @@ export const TOOLS = {
   },
   edit_script: {
     description:
-      "Replace one piece of the script and keep the rest, comments included. Prefer it for changes. Returns the same report as write_script.",
+      "Replace one piece of the script and keep the rest, comments included. Returns the same report as write_script. If the engine refuses the result, your text is in the script all the same: correct that text, do not send it again.",
     input: z.object({
       old_text: z.string().describe("Text to replace, copied exactly. It must appear once in the script."),
       new_text: z.string().describe("The text that takes its place."),
