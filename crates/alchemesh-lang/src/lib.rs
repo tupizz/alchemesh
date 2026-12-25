@@ -18,6 +18,7 @@ mod arguments;
 mod bare_expr;
 mod budget;
 pub mod compact;
+pub mod edit;
 mod evaluate;
 mod faces;
 mod lexer;
