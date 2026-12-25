@@ -39,7 +39,12 @@ test("a mistake of the page does not pass for the network, and is in the console
   assert.equal(console.mock.calls[0].arguments[0], mistake);
 });
 
-test("a file of the page that got lost is the connection to this site, whoever answers", async () => {
+test("a file of the page that got lost is no lost connection, unless there is none", async (t) => {
   const error = Object.assign(new Error("Failed to load chunk"), { name: "ChunkLoadError" });
-  assert.equal((await explain(error, false, { maker: "Claude", provider: "Anthropic" }))!.text, "The connection to Alchemesh was lost.");
+  const words = async () => (await explain(error, false, { maker: "Claude", provider: "Anthropic" }))!.text;
+  assert.equal(await words(), "Part of this page did not arrive. Copy the link to your scene to keep it, then reload the page.");
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => Reflect.deleteProperty(navigator, "onLine"));
+  // A page that is loaded again without a network is gone.
+  assert.equal(await words(), "The connection to Alchemesh was lost.");
 });

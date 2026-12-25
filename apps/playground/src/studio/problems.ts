@@ -35,6 +35,13 @@ const TRIAL: Record<string, Problem> = {
 
 const lost = (service: string): Problem => ({ text: `The connection to ${service} was lost.`, fix: "retry" });
 
+/** The words about a file of this page that the network lost, or `null` for another error. */
+export function explainLostFile(error: unknown, next = "Copy the link to your scene to keep it, then reload the page."): Problem | null {
+  if ((error as { name?: unknown } | null)?.name !== "ChunkLoadError") return null;
+  // Without a network there would be no page after that.
+  return navigator.onLine === false ? lost("Alchemesh") : { text: `Part of this page did not arrive. ${next}`, fix: "retry" };
+}
+
 const MINUTE = 60_000;
 
 /** When it works again, on the clock of whoever reads it. */
@@ -51,8 +58,9 @@ export async function explain(error: unknown, stopped: boolean, { maker, provide
   if (stopped) return null;
   if (error instanceof AgentError) return agentProblem(error.reason, maker);
   if (error instanceof EngineError) return { text: error.message, fix: "retry" };
-  // Without a network the client itself may be what did not arrive. It comes from this site.
-  if ((error as { name?: unknown } | null)?.name === "ChunkLoadError") return lost("Alchemesh");
+  // The client itself may be what did not arrive.
+  const missing = explainLostFile(error);
+  if (missing) return missing;
   const service = provider ?? "Alchemesh";
   const api = await loadClient();
   if (error instanceof api.APIConnectionError) return lost(service);

@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { copy } from "./clipboard.ts";
 import { Check, Invite, Link } from "./icons.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
+import { explainLostFile } from "./problems.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 import type { RoomState, Somebody } from "./together.ts";
@@ -36,7 +37,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     try {
       await copyLink("edit", studio!.invite());
     } catch (error) {
-      setProblem((error as Error).message);
+      setProblem(explainLostFile(error)?.text ?? (error as Error).message);
     }
     setWaits(false);
     menu.current?.showPopover();
