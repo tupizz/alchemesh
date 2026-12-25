@@ -50,13 +50,12 @@ fn whole_int(v: f64, ctx: &str) -> Result<i64, String> {
     }
 }
 
-/// Parses and expands `range(stop)` / `range(start, stop[, step])` for list comprehensions.
-pub(crate) fn expand_range(
+/// The numbers of `range(stop)` / `range(start, stop[, step])`. Nothing is made until they are read.
+pub(crate) fn range_items(
     pos: Vec<Val>,
     kw: HashMap<String, Val>,
-    max_iters: usize,
     ctx: &str,
-) -> Result<Vec<Val>, String> {
+) -> Result<impl ExactSizeIterator<Item = Val>, String> {
     if !kw.is_empty() {
         return Err(format!("{ctx}: range() accepts positional arguments only"));
     }
@@ -77,7 +76,7 @@ pub(crate) fn expand_range(
     if step == 0 {
         return Err(format!("{ctx}: range() step must not be 0"));
     }
-    let count_i64: i64 = if step > 0 {
+    let count: i64 = if step > 0 {
         if stop <= start {
             0
         } else {
@@ -88,18 +87,7 @@ pub(crate) fn expand_range(
     } else {
         (start - stop + (-step) - 1) / (-step)
     };
-    if count_i64 as usize > max_iters {
-        return Err(format!(
-            "{ctx}: range count ({count_i64}) exceeds limit ({max_iters}). \
-             Split into ranges of {max_iters} or fewer, one call each"
-        ));
-    }
-    let count = count_i64 as usize;
-    let mut out = Vec::with_capacity(count);
-    for idx in 0..count {
-        out.push(Val::Num((start + (idx as i64) * step) as f64));
-    }
-    Ok(out)
+    Ok((0..count as usize).map(move |index| Val::Num((start + index as i64 * step) as f64)))
 }
 
 /// What a value is, in the words of an error.
@@ -114,19 +102,12 @@ fn kind_of(value: &Val) -> String {
     }
 }
 
-/// Extracts a list iterable for `[expr for x in list]`, enforcing `max_iters`.
-pub(crate) fn expect_comp_list(value: Val, max_iters: usize, ctx: &str) -> Result<Vec<Val>, String> {
-    let items = match value {
-        Val::List(items) => items,
-        other => return Err(format!("{ctx}: expected 'range(...)' or list after 'in', got {}", kind_of(&other))),
-    };
-    if items.len() > max_iters {
-        return Err(format!(
-            "{ctx}: list length ({}) exceeds limit ({max_iters}). Split the list into chunks of {max_iters} or fewer",
-            items.len()
-        ));
+/// Extracts a list iterable for `[expr for x in list]`.
+pub(crate) fn expect_comp_list(value: Val, ctx: &str) -> Result<Vec<Val>, String> {
+    match value {
+        Val::List(items) => Ok(items),
+        other => Err(format!("{ctx}: expected 'range(...)' or list after 'in', got {}", kind_of(&other))),
     }
-    Ok(items)
 }
 
 /// Splits one comprehension element into `want` values for `for (a, b, ...) in xs`.
@@ -147,23 +128,6 @@ pub(crate) fn unpack_comp_item(
             Err(format!("{at} is {}, expected {want} {unit}", kind_of(&other)))
         }
     }
-}
-
-/// Concatenates two lists (`[..] + [..]`), enforcing `max_len`.
-pub(crate) fn concat_lists(
-    mut lhs: Vec<Val>,
-    rhs: Vec<Val>,
-    max_len: usize,
-    ctx: &str,
-) -> Result<Vec<Val>, String> {
-    let total = lhs.len().saturating_add(rhs.len());
-    if total > max_len {
-        return Err(format!(
-            "{ctx}: concatenated list length ({total}) exceeds limit ({max_len}). Keep combined lists at {max_len} items or fewer, or split into separate statements"
-        ));
-    }
-    lhs.extend(rhs);
-    Ok(lhs)
 }
 
 /// Actionable error for statement-level `for x in ...` pointing to list comprehensions.

@@ -3,14 +3,14 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
+use crate::budget::{mesh_units, WorkBudget, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::pipe_expr;
 use crate::pipeline::{
     apply_slice, attach_topic_usage_hint, check_allowed_kwargs, check_finite, edit_distance, eval_comparison,
     is_bare_selector_kw, is_boolean_op, is_builtin_name, is_inplace_refinement_op, is_reserved_constant,
     is_sketch_pipe_op, is_smooth_boolean_op, merge_of_list, val_is_truthy, ArgNames, CachedChecks, NameOnlyMaterial,
-    PipeVal, Val, MAX_BATCH_POINTS, MAX_COMP_ITERS, MAX_JOIN_BYTES, MAX_MACRO_CALLS, MAX_MACRO_DEPTH,
-    MAX_TOTAL_COMP_STEPS,
+    PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
 };
 use crate::syntax::tree::{
     Arithmetic, Call, Clause, Element, ElementKind, Expr, ExprKind, Parameter, Script, Statement, StatementKind, Term,
@@ -33,11 +33,9 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) memory: Option<&'a mut Memory>,
     pub(crate) depth: usize,
     stmts: usize,
-    pub(crate) comp_steps: usize,
-    pub(crate) work: usize,
+    pub(crate) budget: WorkBudget,
     pub(crate) join_bytes_left: usize,
     pub(crate) macro_depth: usize,
-    pub(crate) macro_calls: usize,
     pub(crate) current_dir: Option<PathBuf>,
     pub(crate) include_stack: Vec<String>,
     pub(crate) last_stmt_bare_selector: Option<(usize, String, String)>,
@@ -136,11 +134,9 @@ impl<'a> Evaluator<'a> {
             macros: HashMap::new(),
             depth: 0,
             stmts: 0,
-            comp_steps: 0,
-            work: 0,
+            budget: WorkBudget::default(),
             join_bytes_left: MAX_JOIN_BYTES,
             macro_depth: 0,
-            macro_calls: 0,
             current_dir: scene.script_dir().map(PathBuf::from),
             include_stack: Vec::new(),
             last_stmt_bare_selector: None,
@@ -503,7 +499,7 @@ impl<'a> Evaluator<'a> {
         };
         let (mesh, certs, checks) =
             self.apply_pipe_op_certified(base, certs, checks, name, positional, named, line, head, Some(step))?;
-        self.work += mesh.faces.len();
+        self.budget.spend(mesh_units(&mesh), line)?;
         Ok((Val::Mesh(Arc::new(mesh)), certs, checks))
     }
 
@@ -550,8 +546,10 @@ impl<'a> Evaluator<'a> {
                 return Ok(Val::Str(text));
             }
             match (left, right) {
-                (Val::List(xs), Val::List(ys)) => {
-                    return Ok(Val::List(pipe_expr::concat_lists(xs, ys, MAX_BATCH_POINTS, &ctx)?));
+                (Val::List(mut items), Val::List(more)) => {
+                    self.budget.spend(more.len(), term.line)?;
+                    items.extend(more);
+                    return Ok(Val::List(items));
                 }
                 (Val::List(_), _) | (_, Val::List(_)) => {
                     return Err(format!("{ctx}: '+' requires two numbers or two lists"));
@@ -567,12 +565,21 @@ impl<'a> Evaluator<'a> {
     /// A value with nothing before or after it. What needs brackets to be here starts again from the
     /// first level.
     fn operand(&mut self, expr: &Expr) -> Result<Val, String> {
+        self.budget.spend(1, expr.line)?;
         self.nested(expr.line, |this| match &expr.kind {
             ExprKind::Number(number) => Ok(Val::Num(*number)),
-            ExprKind::Text(text) => Ok(Val::Str(text.clone())),
+            ExprKind::Text(text) => {
+                this.budget.spend(text.len() / TEXT, expr.line)?;
+                Ok(Val::Str(text.clone()))
+            }
             ExprKind::Name(name) => this.name(expr.line, name),
             ExprKind::List(items) => {
-                items.iter().map(|item| this.value(item)).collect::<Result<_, _>>().map(Val::List)
+                // Collecting results would keep room for four items in each list of one.
+                let mut values = Vec::with_capacity(items.len());
+                for item in items {
+                    values.push(this.value(item)?);
+                }
+                Ok(Val::List(values))
             }
             ExprKind::Comprehension { item, clauses } => {
                 let ctx = format!("line {}: list comprehension", expr.line);
@@ -639,6 +646,7 @@ impl<'a> Evaluator<'a> {
         let part = self.scene.get_part(name).ok();
         let found = self.vars.get(name).cloned().or_else(|| part.map(|mesh| Val::Mesh(Arc::clone(mesh))));
         if let Some(value) = found {
+            self.budget.spend(value.copied_items(), line)?;
             return Ok(value);
         }
         self.saw(Kind::Macro, name);
@@ -693,6 +701,7 @@ impl<'a> Evaluator<'a> {
         }
         let item = self.vars.get(name).and_then(|list| item_at(list, &path)).cloned();
         let item = item.ok_or_else(|| self.unknown_name(line, name))?;
+        self.budget.spend(1 + item.copied_items(), line)?;
         Ok((item, path.len()))
     }
 
@@ -752,22 +761,17 @@ impl<'a> Evaluator<'a> {
 
     fn comprehension(&mut self, clauses: &[Clause], item: &Expr, ctx: &str, out: &mut Vec<Val>) -> Result<(), String> {
         let Some((clause, inner)) = clauses.split_first() else {
-            self.comp_steps += 1;
-            if self.comp_steps > MAX_TOTAL_COMP_STEPS {
-                return Err(format!(
-                    "{ctx}: total list comprehension iterations exceed limit ({MAX_TOTAL_COMP_STEPS}). \
-                     Reduce nested comprehension size, use array()/radial()/inst(), or split across eval calls"
-                ));
-            }
             out.push(self.value(item)?);
             return Ok(());
         };
         let values = match &clause.values.kind {
             ExprKind::Call(call) if call.name == "range" => {
                 let CallValues { positional, named, .. } = self.arguments(call)?;
-                pipe_expr::expand_range(positional, named, MAX_COMP_ITERS, ctx)?
+                let items = self.range(positional, named, ctx, call.line)?;
+                self.budget.spend(items.len(), call.line)?;
+                items
             }
-            _ => pipe_expr::expect_comp_list(self.value(&clause.values)?, MAX_COMP_ITERS, ctx)?,
+            _ => pipe_expr::expect_comp_list(self.value(&clause.values)?, ctx)?,
         };
         let names = &clause.names;
         let shadowed = names.iter().map(|name| (name.clone(), self.vars.get(name).cloned())).collect();
@@ -786,6 +790,19 @@ impl<'a> Evaluator<'a> {
         result
     }
 
+    /// The numbers of a `range(...)`.
+    pub(crate) fn range(
+        &self,
+        pos: Vec<Val>,
+        kw: HashMap<String, Val>,
+        ctx: &str,
+        line: usize,
+    ) -> Result<Vec<Val>, String> {
+        let items = pipe_expr::range_items(pos, kw, ctx)?;
+        self.budget.check(items.len(), line)?;
+        Ok(items.collect())
+    }
+
     pub(crate) fn eval_macro_call(
         &mut self,
         name: &str,
@@ -799,13 +816,6 @@ impl<'a> Evaluator<'a> {
             return Err(format!(
                 "{ctx}: macro call depth exceeds limit ({MAX_MACRO_DEPTH}). \
                  Check for recursion or flatten nested def calls"
-            ));
-        }
-        self.macro_calls += 1;
-        if self.macro_calls > MAX_MACRO_CALLS {
-            return Err(format!(
-                "{ctx}: total macro calls exceed limit ({MAX_MACRO_CALLS}). \
-                 Reuse one _proto mesh with at=[...] or inst() instead of calling a macro per copy"
             ));
         }
         let (parameters, body) = macro_parts(&definition.script, definition.statement);

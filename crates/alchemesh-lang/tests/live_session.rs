@@ -492,19 +492,16 @@ fn a_change_of_the_session_reaches_every_statement() {
 /// The limits count what the whole script does, also in the statements that were not calculated again.
 #[test]
 fn a_kept_result_still_counts_for_the_limits() {
-    let loops = |first: usize| format!("n = {first}\na = sum([1 for i in range(n) for j in range(1000)])\nb = sum([1 for i in range(2) for j in range(1500)])");
-    let calls = |first: usize| format!("def one(x) = 1\nn = {first}\na = sum([one(i) for i in range(n) for j in range(1000)])\nb = sum([one(i) for i in range(2) for j in range(1000)])");
+    let lists = |first: usize| format!("n = {first}\na = sum([len(range(100000)) for i in range(n)])\nb = sum([len(range(100000)) for i in range(300)])");
+    let calls = |first: usize| format!("def one(x) = len(range(100000))\nn = {first}\na = sum([one(i) for i in range(n)])\nb = sum([one(i) for i in range(300)])");
     let joins = |first: usize| format!("t = \"{}\"\nn = {first}\na = [t + t for i in range(n)]\nb = [t + t for i in range(500)]", "x".repeat(10_000));
-    for (what, script) in [("loops", &loops as &dyn Fn(usize) -> String), ("macro calls", &calls), ("joined texts", &joins)] {
-        let (few, many) = match what {
-            "loops" => (3, 31),
-            "macro calls" => (2, 7),
-            _ => (10, 400),
-        };
+    for (what, script, many, limit) in
+        [("lists", &lists as &dyn Fn(usize) -> String, 600, "work budget"), ("macro calls", &calls, 600, "work budget"), ("joined texts", &joins, 400, "exceed")]
+    {
         let mut fresh = scene(false);
         let error = eval_script_typed(&mut fresh, Dialect::Pipe, &script(many)).expect_err("over the limit").to_string();
-        assert!(error.contains("exceed"), "{error}");
-        run_all(scene(false), what, &[&script(few), &script(many), &script(few)]);
+        assert!(error.contains(limit), "{error}");
+        run_all(scene(false), what, &[&script(10), &script(many), &script(10)]);
     }
 }
 

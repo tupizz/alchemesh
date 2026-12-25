@@ -3,6 +3,7 @@
 //! What each call and each step does with its values. `syntax` reads a script into a tree, and
 //! `evaluate.rs` walks the tree and calls this file.
 
+use crate::budget::{mesh_units, TEXT};
 use crate::evaluate::{Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
@@ -232,6 +233,15 @@ impl Val {
             _ => Err(format!("{ctx}: expected mesh")),
         }
     }
+    /// How many list items a copy of it makes. A text counts for the room that it takes, and a mesh for
+    /// nothing, because its copies share it.
+    pub(crate) fn copied_items(&self) -> usize {
+        match self {
+            Val::List(items) => items.len() + items.iter().map(Self::copied_items).sum::<usize>(),
+            Val::Str(text) => text.len() / TEXT,
+            _ => 0,
+        }
+    }
     pub(crate) fn contains_mesh(&self) -> bool {
         match self {
             Val::Mesh(_) => true,
@@ -268,10 +278,7 @@ fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
 type StoreCorners<'a> = dyn FnMut(&mut Face, Vec<Val>) -> Result<(), String> + 'a;
 // Keep repeated string joins bounded across loops and macro calls in one evaluation.
 pub(crate) const MAX_JOIN_BYTES: usize = 16 * 1024 * 1024;
-pub(crate) const MAX_COMP_ITERS: usize = limit!(range);
-pub(crate) const MAX_TOTAL_COMP_STEPS: usize = limit!(comp_steps);
 pub(crate) const MAX_MACRO_DEPTH: usize = limit!(macro_depth);
-pub(crate) const MAX_MACRO_CALLS: usize = limit!(macro_calls);
 /// The limits text states these as plain words. Change the text in `lib.rs` when this stops compiling.
 const _: () = {
     assert!(MAX_PARSE_DEPTH / 2 - 1 == 63);
@@ -280,8 +287,6 @@ const _: () = {
     assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_BYTES == 32 * 1024 * 1024);
     assert!(alchemesh_core::primitives::MAX_ICOSPHERE_SUBDIV == 5);
 };
-const MAX_LAMBDA_EVALS: usize = 262_144;
-
 /// Count-like arguments must be whole non-negative integers.
 pub(crate) fn whole_count_named(v: f64, param: &str, ctx: &str) -> Result<usize, String> {
     if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= 1.0e9 {
@@ -346,11 +351,11 @@ pub(crate) fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
     }
 }
 
-/// The faces of the meshes in a value.
-fn faces_in(value: &Val) -> usize {
+/// What the meshes in a value take of the work budget.
+fn units_in(value: &Val) -> usize {
     match value {
-        Val::Mesh(mesh) => mesh.faces.len(),
-        Val::List(items) => items.iter().map(faces_in).sum(),
+        Val::Mesh(mesh) => mesh_units(mesh),
+        Val::List(items) => items.iter().map(units_in).sum(),
         _ => 0,
     }
 }
@@ -1370,15 +1375,10 @@ impl Evaluator<'_> {
         }
         let point = |v: Vec3| Val::List(vec![Val::Num(v.x), Val::Num(v.y), Val::Num(v.z)]);
         let (normals, starts) = mesh.compute_corner_normals_flat();
-        let mut evaluated = 0;
         for index in (0..mesh.faces.len()).filter(|index| selected[*index]) {
             let flat = mesh.face_normal(index);
             let mut results = Vec::with_capacity(mesh.faces[index].verts.len());
             for (corner, vertex) in mesh.faces[index].verts.iter().enumerate() {
-                evaluated += 1;
-                if evaluated > MAX_LAMBDA_EVALS {
-                    return Err(format!("{ctx}: fn= corner evaluation count exceeds limit ({MAX_LAMBDA_EVALS})"));
-                }
                 let normal = normals.get(starts[index] + corner).copied().unwrap_or(flat);
                 results.push(self.eval_lambda(&function, &[point(mesh.verts[*vertex]), point(normal)], line)?);
             }
@@ -1395,11 +1395,14 @@ impl Evaluator<'_> {
         arg_names: &ArgNames,
         line: usize,
     ) -> Result<Val, String> {
-        self.work += 1 + pos.iter().chain(kw.values()).map(faces_in).sum::<usize>();
+        self.budget.spend(pos.iter().chain(kw.values()).map(units_in).sum(), line)?;
+        let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
             .map_err(|err| attach_topic_usage_hint(name, err))?;
-        self.work += faces_in(&value);
+        self.budget.spend(units_in(&value) + value.copied_items(), line)?;
+        let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
+        self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
         Ok(value)
     }
 
@@ -1559,9 +1562,10 @@ impl Evaluator<'_> {
                 let start = get_num_any(0, &["start", "a"], None)?;
                 let stop = get_num_any(1, &["stop", "b"], None)?;
                 let n = whole_count(get_num_any(2, &["n", "count"], None)?, &ctx)?;
-                if n == 0 || n > MAX_BATCH_POINTS {
-                    return Err(format!("{ctx}: count must be in 1..={MAX_BATCH_POINTS} (got {n})"));
+                if n == 0 {
+                    return Err(format!("{ctx}: count must be at least 1"));
                 }
+                self.budget.check(n, line)?;
                 let items = if n == 1 {
                     vec![Val::Num(check_finite(start, &ctx)?)]
                 } else {
@@ -1589,18 +1593,12 @@ impl Evaluator<'_> {
             }
             "concat" => {
                 let mut out = Vec::new();
-                for arg in &pos {
-                    match arg {
-                        Val::List(items) => {
-                            if out.len().saturating_add(items.len()) > MAX_BATCH_POINTS {
-                                return Err(format!(
-                                    "{ctx}: concatenated list exceeds limit ({MAX_BATCH_POINTS})"
-                                ));
-                            }
-                            out.extend(items.iter().cloned());
-                        }
-                        _ => return Err(format!("{ctx}: concat() expects list arguments")),
-                    }
+                for arg in pos {
+                    let Val::List(items) = arg else {
+                        return Err(format!("{ctx}: concat() expects list arguments"));
+                    };
+                    self.budget.check(out.len() + items.len(), line)?;
+                    out.extend(items);
                 }
                 return Ok(Val::List(out));
             }
@@ -1640,11 +1638,8 @@ impl Evaluator<'_> {
                         .as_num(&ctx)?,
                     &ctx,
                 )?;
-                if count > MAX_BATCH_POINTS {
-                    return Err(format!(
-                        "{ctx}: scatter count {count} exceeds limit ({MAX_BATCH_POINTS})"
-                    ));
-                }
+                // Each point is a list of three numbers.
+                self.budget.check(count.saturating_mul(4), line)?;
                 let seed = rand_arg(get_num(2, "seed", Some(0.0))?, "seed", &ctx)?;
                 let sel = if let Some(fv) = kw.get("faces").or_else(|| kw.get("tag")).or_else(|| pos.get(3)) {
                     Some(faces::select(&target_mesh, fv.as_str(&ctx)?, &ctx)?)
@@ -1791,7 +1786,7 @@ impl Evaluator<'_> {
             }
             "swing_clear" | "slide_clear" | "grounded" | "connected" | "section_loops"
             | "section_area" | "volume" | "size_x" | "size_y" | "size_z" => {
-                return self.eval_spatial_query_call(name, &pos, &kw, arg_names, &ctx);
+                return self.eval_spatial_query_call(name, &pos, &kw, arg_names, &ctx, line);
             }
             "rect2d" | "rrect" | "circle2d" | "ellipse2d" | "ellipse" | "slot2d" | "regpoly2d"
             | "superellipse" | "lens" => {
@@ -1829,12 +1824,7 @@ impl Evaluator<'_> {
                 };
                 match kw.get("z").or(pos.get(1)) {
                     Some(Val::List(items)) => {
-                        if items.len() > MAX_COMP_ITERS {
-                            return Err(format!(
-                                "{ctx}: height list length ({}) exceeds limit ({MAX_COMP_ITERS})",
-                                items.len()
-                            ));
-                        }
+                        self.budget.spend(items.len().saturating_mul(mesh_units(&m)), line)?;
                         let mut areas = Vec::with_capacity(items.len());
                         for item in items {
                             let z = item.as_num(&ctx)?;
@@ -1854,12 +1844,7 @@ impl Evaluator<'_> {
                 }
             }
             "range" => {
-                return Ok(Val::List(pipe_expr::expand_range(
-                    pos,
-                    kw,
-                    MAX_COMP_ITERS,
-                    &ctx,
-                )?));
+                return self.range(pos, kw, &ctx, line).map(Val::List);
             }
             "features" | "facts" => {
                 let (val, part_name) = if let Some(v) = pos.first() {
@@ -3492,6 +3477,7 @@ impl Evaluator<'_> {
         kw: &HashMap<String, Val>,
         arg_names: &ArgNames,
         ctx: &str,
+        line: usize,
     ) -> Result<Val, String> {
         let get_num = |idx: usize, key: &str, def: Option<f64>| -> Result<f64, String> {
             if let Some(v) = kw.get(key) {
@@ -3663,12 +3649,7 @@ impl Evaluator<'_> {
                 };
                 match kw.get("z").or(pos.get(1)) {
                     Some(Val::List(items)) => {
-                        if items.len() > MAX_COMP_ITERS {
-                            return Err(format!(
-                                "{ctx}: height list length ({}) exceeds limit ({MAX_COMP_ITERS})",
-                                items.len()
-                            ));
-                        }
+                        self.budget.spend(items.len().saturating_mul(mesh_units(&m)), line)?;
                         let mut vals = Vec::with_capacity(items.len());
                         for item in items {
                             let z = item.as_num(ctx)?;
@@ -4060,7 +4041,8 @@ impl Evaluator<'_> {
         lhs_ident: Option<&str>,
         step: Option<&Call>,
     ) -> Result<CertifiedMesh, String> {
-        self.work += 1 + mesh.faces.len() + pos.iter().chain(kw.values()).map(faces_in).sum::<usize>();
+        let units = mesh_units(&mesh) + pos.iter().chain(kw.values()).map(units_in).sum::<usize>();
+        self.budget.spend(units, line)?;
         let key = self.op_key(&mesh, known_certs, known_checks, op_name, &pos, &kw);
         if let Some(hit) = key.as_ref().and_then(|k| self.scene.cached_op(k)) {
             return Ok(hit);
@@ -5795,9 +5777,7 @@ pub fn eval_pipe_typed(scene: &mut Scene, src: &str) -> Result<(), crate::LangEr
     crate::eval_script_typed(scene, crate::Dialect::Pipe, src).map(|_| ())
 }
 
-/// Runs a script. `work` grows by the work done, also when the script fails: one for each
-/// comprehension item, call and step, plus the faces of the meshes that go in and come out.
-/// The same script on the same scene always gives the same number.
+/// Runs a script. `work` grows by what it spent of its budget, also when it fails.
 pub(crate) fn eval_pipe_inner(
     scene: &mut Scene,
     src: &str,
@@ -5807,6 +5787,6 @@ pub(crate) fn eval_pipe_inner(
     let mut evaluator = Evaluator::new(scene, memory);
     evaluator.script = Arc::new(read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?);
     let result = evaluator.run();
-    *work += evaluator.work + evaluator.comp_steps;
+    *work += evaluator.budget.spent();
     result.map_err(|message| evaluator.invariant_err.take().unwrap_or(crate::LangError::Message(message)))
 }

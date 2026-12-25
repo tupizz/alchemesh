@@ -159,6 +159,14 @@ const REQUESTS = {
     },
     expect: { volumes: { p: 3.432 }, inFile: ["p"], paint: ["glass"] },
   },
+  "a long loop is fine": {
+    request: { code: "_xs = [i for i in range(40000)]\np = box(len(_xs) / 40000, 2, 3)" },
+    expect: { volumes: { p: 6 } },
+  },
+  "a loop without an end is refused by the work budget": {
+    request: { code: "p = box(1, 1, 1)\nx = [i for i in range(100000000)]", out: "a.glb" },
+    expect: { refusal: "line 2: the script needs more than its work budget of 80000000 units" },
+  },
   "an unknown format is refused with the list": {
     request: { code: "p = box(1, 1, 1)", out: "a.xyz" },
     expect: { refusal: "supported: .glb" },

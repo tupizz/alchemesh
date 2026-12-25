@@ -134,6 +134,7 @@ def classify_error(tool: str, text: str) -> str:
             "exceeding max_faces_per_part",
             "exceeds max subdiv",
             "statement limit",
+            "work budget",
         )
     ):
         return "limit_hit"

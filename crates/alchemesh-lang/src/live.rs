@@ -10,7 +10,7 @@
 //! operation ids and leaves its warnings.
 
 use crate::evaluate::Evaluator;
-use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val, MAX_MACRO_CALLS, MAX_TOTAL_COMP_STEPS};
+use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val};
 use crate::{evaluate_script, Dialect, LangError};
 use crate::syntax::tree::Statement;
 use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
@@ -186,10 +186,8 @@ pub(crate) struct Outcome {
 /// What a statement counts for the limits of a script.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Counts {
-    pub(crate) comp_steps: usize,
-    pub(crate) macro_calls: usize,
-    pub(crate) join_bytes: usize,
     pub(crate) work: usize,
+    pub(crate) join_bytes: usize,
 }
 
 /// What a statement leaves for the assignment that follows it.
@@ -578,9 +576,7 @@ impl Evaluator<'_> {
 
     /// Whether the statement can count this much more without passing a limit.
     fn counts_fit(&self, counts: &Counts) -> bool {
-        self.comp_steps + counts.comp_steps <= MAX_TOTAL_COMP_STEPS
-            && self.macro_calls + counts.macro_calls <= MAX_MACRO_CALLS
-            && counts.join_bytes <= self.join_bytes_left
+        self.budget.fits(counts.work) && counts.join_bytes <= self.join_bytes_left
     }
 
     /// The operation ids of a result in this run. `None` when its sources changed places, because an
@@ -609,10 +605,8 @@ impl Evaluator<'_> {
         for (name, material) in &kept.materials {
             self.name_only_mats.entry(name.clone()).or_insert_with(|| material.clone());
         }
-        self.comp_steps += kept.counts.comp_steps;
-        self.macro_calls += kept.counts.macro_calls;
+        self.budget.replay(kept.counts.work);
         self.join_bytes_left -= kept.counts.join_bytes;
-        self.work += kept.counts.work;
         self.consumed_reads.clone_from(&kept.operands.consumed);
         self.refined_reads.clone_from(&kept.operands.refined);
         self.pending_group.clone_from(&kept.operands.group);
@@ -635,7 +629,7 @@ impl Evaluator<'_> {
         let outer = memory.reading.replace(reading);
         let mark = self.scene.mark();
         let materials = std::mem::take(&mut self.name_only_mats);
-        let before = (self.comp_steps, self.macro_calls, self.join_bytes_left, self.work);
+        let before = (self.budget.spent(), self.join_bytes_left);
 
         let (outcome, nudges) = with_tool_nudge_report(|| calculate(self))?;
 
@@ -669,10 +663,8 @@ impl Evaluator<'_> {
             nudges,
             materials,
             counts: Counts {
-                comp_steps: self.comp_steps - before.0,
-                macro_calls: self.macro_calls - before.1,
-                join_bytes: before.2 - self.join_bytes_left,
-                work: self.work - before.3,
+                work: self.budget.spent() - before.0,
+                join_bytes: before.1 - self.join_bytes_left,
             },
             operands: Operands {
                 consumed: self.consumed_reads.clone(),

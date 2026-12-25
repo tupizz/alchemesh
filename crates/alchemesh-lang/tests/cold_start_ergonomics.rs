@@ -89,7 +89,7 @@ fn list_concatenation_works_for_numbers_and_meshes() {
     let inv_fn = MeshInvariants::compute(s_fn.get_part("u").expect("u part"));
     assert!(inv_fn.watertight && inv_fn.components == 2);
 
-    // Mismatched types and exceeding MAX_BATCH_POINTS error cleanly.
+    // Mismatched types error cleanly.
     assert_eq!(
         err("v = [1] + 2"),
         "line 1: arithmetic: '+' requires two numbers or two lists"
@@ -99,11 +99,6 @@ fn list_concatenation_works_for_numbers_and_meshes() {
         "line 1: arithmetic: '+' requires two numbers or two lists"
     );
     assert_eq!(err("v = [1] - [2]"), "line 1: arithmetic: expected number");
-
-    let e_cap = err("a = [i for i in range(300)]\nb = [i for i in range(300)]\nc = a + b");
-    assert!(e_cap.contains("exceeds limit (512)"), "e_cap={e_cap}");
-    let e_cap2 = err("c = [i for i in range(512)] + [1]");
-    assert!(e_cap2.contains("exceeds limit (512)"), "e_cap2={e_cap2}");
 }
 
 #[test]
@@ -142,17 +137,12 @@ fn list_comprehension_iterates_arbitrary_lists() {
         2
     );
 
-    // Non-list iterable and > MAX_COMP_ITERS error cleanly.
+    // A non-list iterable errors cleanly.
     let e_num = err("xs = [x for x in 123]");
     assert!(
         e_num.contains("expected 'range(...)' or list after 'in'") && e_num.contains("123"),
         "e_num={e_num}"
     );
-
-    let list_of = |n: usize| format!("v = len([x for x in [{}]])", vec!["0"; n].join(", "));
-    assert_eq!(run(&list_of(2048)).expect("2,048 items are allowed").get_scalar("v"), Some(2048.0));
-    let e_len = err(&list_of(2049));
-    assert!(e_len.contains("exceeds limit (2048)"), "e_len={e_len}");
 }
 
 #[test]
