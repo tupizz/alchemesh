@@ -41,6 +41,9 @@ pub struct Studio {
     pub fill: [f32; 3],
 }
 
+/// How much of the room a surface that is not metal or glass mirrors when it is seen straight on.
+const ROOM_ON_PAINT: f32 = 0.2;
+
 /// The light that leaves a point: what the material gives, and what its gloss reflects.
 pub(crate) struct Light {
     pub body: Rgb,
@@ -53,8 +56,9 @@ impl Studio {
         matches!(self.eye, Eye::Far(_))
     }
 
-    /// How bright the studio is in the direction `d`, blurred as `roughness` blurs a reflection.
-    fn mirrored(&self, d: [f32; 3], roughness: f32) -> f32 {
+    /// How bright the room and the two lights are in the direction `d`, blurred as `roughness` blurs a
+    /// reflection.
+    fn mirrored(&self, d: [f32; 3], roughness: f32) -> (f32, f32) {
         let spread = roughness * roughness;
         // The ceiling is brightest at the horizon, and the floor is darkest there.
         let height = dot(d, self.up);
@@ -67,7 +71,7 @@ impl Studio {
             let size = 1.0 - edge;
             light * smooth(0.5 + (dot(d, to) - edge) / (2.0 * soft)) * size / (size + 2.0 * spread * spread)
         };
-        around + disc(self.key, 0.975, 14.0) + disc(self.fill, 0.985, 5.0)
+        (around, disc(self.key, 0.975, 14.0) + disc(self.fill, 0.985, 5.0))
     }
 
     /// `n` is the normal of the surface, `place` where the point is.
@@ -81,8 +85,12 @@ impl Studio {
         // Fresnel, as Schlick: everything reflects at a flat angle, less when it is rough.
         let rim = fifth(1.0 - facing);
         let gloss: Rgb = straight.map(|f| f + ((1.0 - s.roughness).max(f) - f) * rim);
-        let around = self.mirrored(sub(scale(n, 2.0 * dot(n, view)), view), s.roughness);
-        let shine: Rgb = gloss.map(|g| g * around);
+        let (room, lights) = self.mirrored(sub(scale(n, 2.0 * dot(n, view)), view), s.roughness);
+        // The room is as bright as metal and glass need, which have little else to show, and much brighter
+        // than the light that a matte surface gets from it. Black paint that mirrored all of it would be grey.
+        let paint = (1.0 - s.metallic) * (1.0 - s.glass);
+        let seen = 1.0 - paint * (1.0 - ROOM_ON_PAINT) * (1.0 - rim);
+        let shine: Rgb = gloss.map(|g| g * (room * seen + lights));
 
         // A metal has no colour of its own under its reflections.
         let matte = base.map(|b| b * (1.0 - s.metallic));

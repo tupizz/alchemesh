@@ -120,6 +120,30 @@ fn gloss_gathers_the_light_and_roughness_spreads_it() {
     }
 }
 
+#[test]
+fn a_part_that_faces_the_camera_has_the_colour_it_has_in_the_browser() {
+    // A box in the view of the playground, which three.js draws, as the mean of the top, the front and the
+    // right. `colour.spec.ts` compares the same two, and lets the preview be up to 12 levels brighter.
+    for (name, color, roughness, browser) in [
+        ("black", [0.0, 0.0, 0.0, 1.0], 0.5, [14.0, 14.0, 14.0]),
+        ("navy", [0.05, 0.1, 0.3, 1.0], 0.5, [18.0, 26.0, 69.0]),
+        ("red", [0.8, 0.05, 0.05, 1.0], 0.5, [182.0, 18.0, 18.0]),
+        ("walnut", [0.4, 0.25, 0.15, 1.0], 0.55, [90.0, 56.0, 33.0]),
+        ("enamel", [0.76, 0.2, 0.12, 1.0], 0.35, [171.0, 41.0, 19.0]),
+        ("cork", [0.76, 0.57, 0.39, 1.0], 0.95, [171.0, 126.0, 83.0]),
+    ] {
+        let part = painted(make_box(1.0, 1.0, 1.0, 0), matter(color, 0.0, roughness));
+        let faces = ["top", "front", "right"].map(|view| {
+            render_view_png_bytes(&part, SIZE, view).expect("a preview");
+            Picture::last().at(SIZE / 2, SIZE / 2)
+        });
+        for channel in 0..3 {
+            let brighter = mean(&faces.map(|face| face[channel])) - browser[channel];
+            assert!((-20.0..11.0).contains(&brighter), "{name}, channel {channel}: {brighter:.1} levels brighter");
+        }
+    }
+}
+
 /// An image of 2 by 2 squares: red and green above, blue and yellow below.
 fn four_squares() -> Texture {
     let mut fb = Framebuffer::new();
@@ -225,8 +249,8 @@ fn glass_keeps_its_highlight_and_shows_what_is_behind() {
     let red = picture.at(SIZE / 2, SIZE / 2);
     assert!(red[0] > red[2] + 40.0, "the red box is hidden: {red:?}");
     // Nothing else in this picture is bright: the wall behind the glass is almost black.
-    let brightest = picture.brightness().pop().expect("a surface");
-    assert!(brightest > 200.0, "no highlight: {brightest:.0}");
+    let (wall, brightest) = (bright(picture.at(50, 50)), picture.brightness().pop().expect("a surface"));
+    assert!(brightest > wall + 160.0, "no highlight: {brightest:.0} before a wall of {wall:.0}");
 }
 
 /// The picture of `tests/fixtures/images`, whose files other programs wrote.
