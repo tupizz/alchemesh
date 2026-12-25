@@ -10,6 +10,7 @@ Written before the code. Each line names the test that covers it.
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
+| The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
 | Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
 | The disk is full, the browser keeps nothing or never answers, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
 | Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |

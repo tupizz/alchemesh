@@ -18,7 +18,8 @@ const LONGEST_NAME = 80;
 /** Everything that this browser keeps. */
 export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shelf; state: State }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [cards, setCards] = useState<Card[]>([]);
+  /** `null` until they are read. */
+  const [cards, setCards] = useState<Card[] | null>(null);
   /** It stays in its place until the list closes, so that it can come back. */
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
@@ -26,6 +27,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
 
   const read = async () => {
     const next = await toCards(shelf, state.project?.id);
+    if (!dialog.current?.open) return forget(next);
     setCards((before) => {
       forget(before);
       return next;
@@ -35,12 +37,14 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     if (!listing) return;
     // A browser that runs out of space deletes what nobody asked it to keep.
     void navigator.storage?.persist?.().catch(() => {});
-    void read().then(() => dialog.current?.showModal());
+    // At once, so that Escape has something to close. What it shows comes after it.
+    dialog.current?.showModal();
+    void studio.paint().catch(() => {}).then(read);
     return () => {
       dialog.current?.close();
       setCards((before) => {
         forget(before);
-        return [];
+        return null;
       });
       setDeleted(new Set());
       setProblem(null);
@@ -60,7 +64,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
   const isOpen = ({ id }: Project) => id === state.project?.id;
   const rename = async (project: Project, name: string) => {
     const change = { name, isNamed: true };
-    setCards((before) => before.map((card) => (card.project.id === project.id ? { ...card, project: { ...project, ...change } } : card)));
+    setCards((before) => before?.map((card) => (card.project.id === project.id ? { ...card, project: { ...project, ...change } } : card)) ?? null);
     if (isOpen(project)) studio.project!.keep(change);
     else await attempt(shelf.write({ ...project, ...change }));
   };
@@ -82,60 +86,62 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
   const leave = () => studio.list(false);
 
   return (
-    <dialog ref={dialog} className="connect projects" aria-labelledby="projects-title" onCancel={leave} onClick={(event) => event.target === event.currentTarget && leave()}>
-      <div className="sheet">
-        <div className="title">
-          <h2 id="projects-title">Projects</h2>
-          <button type="button" className="icon" aria-label="Close" onClick={leave}>
-            <Cross />
-          </button>
-        </div>
-        {problem && <p role="alert">{problem}</p>}
-        <div className="shelf">
-          <button
-            type="button"
-            className="new"
-            onClick={() => {
-              leave();
-              studio.perform("new-project");
-            }}
-          >
-            <Plus />
-            New project
-          </button>
-          <ul>
-            {cards.map((card) => {
-              const { project, address, isElsewhere } = card;
-              if (deleted.has(project.id))
+    <dialog ref={dialog} className="connect projects" aria-label="Projects" onCancel={leave} onClick={(event) => event.target === event.currentTarget && leave()}>
+      {cards && (
+        <div className="sheet">
+          <div className="title">
+            <h2>Projects</h2>
+            <button type="button" className="icon" aria-label="Close" onClick={leave}>
+              <Cross />
+            </button>
+          </div>
+          {problem && <p role="alert">{problem}</p>}
+          <div className="shelf">
+            <button
+              type="button"
+              className="new"
+              onClick={() => {
+                leave();
+                studio.perform("new-project");
+              }}
+            >
+              <Plus />
+              New project
+            </button>
+            <ul>
+              {cards.map((card) => {
+                const { project, address, isElsewhere } = card;
+                if (deleted.has(project.id))
+                  return (
+                    <li key={project.id} className="gone">
+                      <span>{project.name}</span>
+                      <button type="button" className="way" onClick={() => void bringBack(card)}>
+                        Undo
+                      </button>
+                    </li>
+                  );
                 return (
-                  <li key={project.id} className="gone">
-                    <span>{project.name}</span>
-                    <button type="button" className="way" onClick={() => void bringBack(card)}>
-                      Undo
+                  <li key={project.id} aria-label={project.name} aria-current={isOpen(project) || undefined}>
+                    <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} disabled={isElsewhere} onClick={() => open(project)}>
+                      {address && <img src={address} alt="" />}
+                      {isElsewhere && <span>In another tab</span>}
                     </button>
+                    <div className="naming">
+                      <NameField key={project.name} name={project.name} isFixed={isElsewhere} rename={(name) => void rename(project, name)} />
+                      <button type="button" className="icon" aria-label="Duplicate" data-tip onClick={() => void duplicate(project)}>
+                        <Duplicate />
+                      </button>
+                      <button type="button" className="icon" aria-label="Delete" data-tip disabled={isElsewhere} onClick={() => void remove(project)}>
+                        <Trash />
+                      </button>
+                    </div>
                   </li>
                 );
-              return (
-                <li key={project.id} aria-label={project.name} aria-current={isOpen(project) || undefined}>
-                  <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} disabled={isElsewhere} onClick={() => open(project)}>
-                    {address && <img src={address} alt="" />}
-                    {isElsewhere && <span>In another tab</span>}
-                  </button>
-                  <div className="naming">
-                    <NameField key={project.name} name={project.name} isFixed={isElsewhere} rename={(name) => void rename(project, name)} />
-                    <button type="button" className="icon" aria-label="Duplicate" data-tip onClick={() => void duplicate(project)}>
-                      <Duplicate />
-                    </button>
-                    <button type="button" className="icon" aria-label="Delete" data-tip disabled={isElsewhere} onClick={() => void remove(project)}>
-                      <Trash />
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+              })}
+            </ul>
+          </div>
         </div>
-      </div>
+      )}
     </dialog>
   );
 }
@@ -177,6 +183,6 @@ async function toCards(shelf: Shelf, open: string | undefined): Promise<Card[]> 
   );
 }
 
-const forget = (cards: Card[]) => {
-  for (const { address } of cards) if (address) URL.revokeObjectURL(address);
+const forget = (cards: Card[] | null) => {
+  for (const { address } of cards ?? []) if (address) URL.revokeObjectURL(address);
 };

@@ -209,17 +209,16 @@ export class Studio {
 
   // Projects
 
-  /** Shows the projects, with a picture of this one as it is now. */
+  /** Shows the projects. */
   list(isOpen: boolean): void {
-    if (isOpen) return void this.#paint().finally(() => this.#set({ listing: true }));
-    this.#set({ listing: false });
+    this.#set({ listing: isOpen });
     // The one that was open here is deleted.
-    if (this.#project?.isDropped) this.go(null);
+    if (!isOpen && this.#project?.isDropped) this.go(null);
   }
 
   /** Opens another project in this tab. `null` is the last one that changed. */
   go(wanted: Wanted): void {
-    void this.#paint().then(() => this.#go(wanted));
+    void this.paint().then(() => this.#go(wanted));
   }
 
   /** What the list may change of the project that is open. */
@@ -241,7 +240,8 @@ export class Studio {
     if (isLink(location.hash)) history.replaceState(null, "", addressOf(null));
   }
 
-  async #paint(): Promise<void> {
+  /** Gives the list a picture of this project as it is now. */
+  async paint(): Promise<void> {
     clearTimeout(this.#latePicture);
     if (!this.#project?.needsPicture || !this.#isCurrent) return;
     const script = this.document.settled;
@@ -830,7 +830,7 @@ export class Studio {
     const { selected } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
     clearTimeout(this.#latePicture);
-    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.#paint()), PICTURE_MS);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
   }
 
