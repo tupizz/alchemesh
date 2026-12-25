@@ -6,6 +6,29 @@
 
 **Headless 3D modeling in pure Rust for AI agents, and checked edits to GLB files you already have. CLI, WASM and MCP server.**
 
+## One sentence, one scene
+
+![Three sentences, each turned into a scene by Haiku 5.5, GPT-6.1 Terra, Mistral 5 Flash and Sonnet 5.6: a bakery with two bicycles, an island with a hut and a treasure chest, and a table with four chairs](docs/assets/one-sentence-one-scene.jpg)
+
+Each model got the same instructions and one sentence, and wrote a script in the language of Alchemesh.
+The engine turned that script into named parts, which you can move, measure, change and export.
+
+| Model | Score, out of 10 | Price of a scene | Time to write it |
+|---|---:|---:|---:|
+| Sonnet 5.6 | 8.7 | 18 cents | about 1 minute |
+| Mistral 5 Flash (preview) | 7.2 | 1.9 cents | about 2 minutes |
+| GPT-6.1 Terra | 6.0 | 2.8 cents | about 40 seconds |
+| Haiku 5.5 | 3.3 | 0.5 cents | about 30 seconds |
+
+Measured on 25 December 2026 with five sentences and one or two tries for each.
+The score is the mean of two AI judges, who saw only the pictures and did not know the model.
+Prices are in US cents, at list price.
+The pictures show the first try of each model, and the sentence about the bakery was in Portuguese.
+
+Try your own sentence at [alchemesh.dev](https://alchemesh.dev).
+
+---
+
 **Coming from Sculta?** The programs, crates, npm package and language are now named `alchemesh*`. `.sculta` scripts, `SCULTA_*` settings and files exported by Sculta still work ([what still works](docs/reference/cli.md#names-from-sculta)).
 
 **Build from source for now.** Alchemesh has no packaged release yet. The `sculta-3d` npm package, `npx` commands, install scripts and GitHub Releases mentioned below are Sculta's own and do not include the changes listed here. To get those, [build this repository](#option-2--build-from-this-repository).

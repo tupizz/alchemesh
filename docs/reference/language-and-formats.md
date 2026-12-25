@@ -149,6 +149,9 @@ A face selector that matches nothing is an error, with the closest name that the
 Each `inst()` places one set of copies, with the name of its part or the one in `name=`.
 A second set with the same name in the same script is an error, because it would replace the first.
 A later script in the same session can place a set again.
+`inst(...) | move(...)`, `| rot(...)` and `| scale(...)` change the whole set, and the value stays the number of copies.
+A size that is not the same in every axis is an error when it would lean a copy that is turned: a copy has a place, a turn and a size, and none of them can lean it.
+To paint one set, paint the part that it copies: `inst(_leg | color(0.1, 0.1, 0.1), at=...)`.
 
 ## Warnings and the `diff:` line
 
