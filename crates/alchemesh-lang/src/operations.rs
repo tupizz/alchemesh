@@ -108,13 +108,16 @@ impl Args {
         }
     }
 
-    /// The same, also when the places depend on the arguments. Those operations start with a selector
-    /// or a part that can be left out, and then the first value is a number and nothing is known.
+    /// The same, also when the places depend on the arguments. Most of those operations start with a
+    /// selector or a part that can be left out. When the first value is a number, only an operation
+    /// whose row starts with a number says what it is.
     pub(crate) fn usual_places(&self, starts_with_number: bool) -> &'static [&'static str] {
-        match self.moving && !starts_with_number {
-            true => &self.arguments[..self.positional.min(self.arguments.len())],
-            false => self.places(),
-        }
+        let known = match (self.moving, starts_with_number) {
+            (false, _) => return self.places(),
+            (true, false) => self.positional,
+            (true, true) => self.arguments.first().map_or(0, |first| usize::from(first.contains(':'))),
+        };
+        &self.arguments[..known.min(self.arguments.len())]
     }
 }
 
@@ -225,36 +228,36 @@ impl Operation {
 /// The operations whose code is in `pipeline.rs`.
 const IN_PIPELINE: &[Operation] = &[
     // Solids
-    call(&["cone", "frustum"], args(4, &["r0 r_bot r_bottom", "r1 r_top", "h height", "segs segments", "axis", "rot rotate", "at center", "z0"])),
-    call(&["pipe", "hollow_cyl"], args(5, &["r_out ro outer r", "r_in ri inner", "h height len length", "segs segments", "axis", "rot rotate", "at center", "z0"])),
-    call(&["sphere"], args(2, &["r radius", "segs segments", "rings", "rot rotate", "at center", "z0"])),
-    call(&["icosphere"], args(2, &["r radius", "subdiv subdivisions level levels", "rot rotate", "at center", "z0"])),
-    call(&["ellipsoid"], args(5, &["rx", "ry", "rz", "segs segments", "rings", "rot rotate", "at center", "z0"]))
+    call(&["cone", "frustum"], args(4, &["r0 r_bot r_bottom", "r1 r_top", "h height", "segs segments: whole", "axis", "rot rotate", "at center", "z0"])),
+    call(&["pipe", "hollow_cyl"], args(5, &["r_out ro outer r", "r_in ri inner", "h height len length", "segs segments: whole", "axis", "rot rotate", "at center", "z0"])),
+    call(&["sphere"], args(2, &["r radius", "segs segments: whole", "rings: whole", "rot rotate", "at center", "z0"])),
+    call(&["icosphere"], args(2, &["r radius", "subdiv subdivisions level levels: whole", "rot rotate", "at center", "z0"])),
+    call(&["ellipsoid"], args(5, &["rx", "ry", "rz", "segs segments: whole", "rings: whole", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("ellipsoid(rx, ry=rx, rz=ry, segs=32)"),
-    call(&["capsule"], args(4, &["r radius", "h height len length", "segs segments", "axis", "rot rotate", "at center", "z0"]))
+    call(&["capsule"], args(4, &["r radius", "h height len length", "segs segments: whole", "axis", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("capsule(r, h=1, segs=32, axis=z)"),
-    call(&["torus"], args(3, &["R major", "r minor", "segs segments", "rings", "rot rotate", "at center", "z0"])),
-    call(&["revolve"], args(2, &["profile points pts", "segs segments", "rot rotate", "at center", "z0"])),
-    call(&["arc_tube"], args(7, &["center at", "rx r_x", "rz r_z", "start start_deg a0", "end end_deg a1", "r tube_r radius", "segs segments arc_segs", "rot rotate", "z0"])),
-    call(&["tube"], args(3, &["points pts", "r radius", "segs segments", "closed", "scale_end taper", "scales", "cap", "rot rotate", "at center", "z0"]))
+    call(&["torus"], args(3, &["R major", "r minor", "segs segments: whole", "rings: whole", "rot rotate", "at center", "z0"])),
+    call(&["revolve"], args(2, &["profile points pts", "segs segments: whole", "rot rotate", "at center", "z0"])),
+    call(&["arc_tube"], args(7, &["center at", "rx r_x", "rz r_z", "start start_deg a0", "end end_deg a1", "r tube_r radius", "segs segments arc_segs: whole", "rot rotate", "z0"])),
+    call(&["tube"], args(3, &["points pts", "r radius", "segs segments: whole", "closed", "scale_end taper", "scales", "cap", "rot rotate", "at center", "z0"]))
         .ignores(&[
             no_effect(&["cap"], With(&["closed"])),
             no_effect(&["scale_end"], With(&["scales"])),
         ]),
     both(&["extrude2d"], args(3, &["points pts", "z0", "z1", "holes", "rot rotate", "at center"]), args(2, &["z0", "z1", "holes", "rot rotate", "at center"])).sketch(),
-    call(&["loft"], args(3, &["sections profiles", "segs segments", "thickness t wall", "align", "exact", "interp interpolation", "steps subdivs", "rot rotate", "at center", "z0"]))
+    call(&["loft"], args(3, &["sections profiles", "segs segments: whole", "thickness t wall", "align", "exact", "interp interpolation", "steps subdivs: whole", "rot rotate", "at center", "z0"]))
         .ignores(&[
             no_effect(&["segs", "align"], With(&["exact"])),
             no_effect(&["steps"], Without(&["interp"])),
             no_effect(&["steps"], With(&["interp=linear/none"])),
         ]),
     call(&["sheet"], args(3, &["rows grid points pts", "thickness t wall", "wrap_u closed", "open", "rot rotate", "at center", "z0"])),
-    call(&["nurbs_surface"], args(6, &["grid points pts ctrl", "degree_u deg_u", "degree_v deg_v", "tol tolerance", "thickness t wall", "wrap_u closed", "weights", "rot rotate", "at center", "z0"]))
+    call(&["nurbs_surface"], args(6, &["grid points pts ctrl", "degree_u deg_u: whole", "degree_v deg_v: whole", "tol tolerance", "thickness t wall", "wrap_u closed", "weights", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("nurbs_surface([[(x,y,z),...],...], degree_u=2, degree_v=2, thickness=0.05, wrap_u=false)"),
     call(&["facets"], args(3, &["points pts verts", "faces", "thickness t wall", "offset", "tags", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("facets([(x,y,z),...], [[i,j,k,...],...], thickness=)")
         .ignores(&[no_effect(&["offset"], Without(&["thickness"]))]),
-    call(&["thread", "helix"], args(5, &["r_minor r_min r_in r0 r minor", "r_major r_maj r_out r1 major", "pitch p", "turns n length h height", "segs segments", "rot rotate", "at center", "z0"])),
+    call(&["thread", "helix"], args(5, &["r_minor r_min r_in r0 r minor", "r_major r_maj r_out r1 major", "pitch p", "turns n length h height", "segs segments: whole", "rot rotate", "at center", "z0"])),
     call(&["sweep"], args(2, &["profile", "path", "closed", "scale_end taper", "scales", "cap", "twist twist_deg", "up", "rot rotate", "at center", "z0"]))
         .topic("curves")
         .usage(r#"sweep(profile2d, path3d, scale_end=1.0, scales=, cap="flat"|"round"|"round_tip", twist=0.0, closed=false, up=)"#)
@@ -263,15 +266,15 @@ const IN_PIPELINE: &[Operation] = &[
             no_effect(&["scale_end"], With(&["scales"])),
         ]),
     call(&["text3d", "text"], args(4, &["text", "size h height", "depth d t", "font fontfile", "rot rotate", "at center", "z0"])),
-    call(&["gear"], args(7, &["teeth z n", "module m", "h height", "pressure_angle pa", "bore bore_r", "helix helix_angle", "helix_steps steps", "internal", "rim rim_thickness", "rot rotate", "at center", "z0"]))
+    call(&["gear"], args(7, &["teeth z n: whole", "module m", "h height", "pressure_angle pa", "bore bore_r", "helix helix_angle", "helix_steps steps: whole", "internal", "rim rim_thickness", "rot rotate", "at center", "z0"]))
         .ignores(&[
             no_effect(&["bore", "helix", "helix_steps"], With(&["internal"])),
             no_effect(&["rim"], Without(&["internal"])),
             no_effect(&["helix_steps"], Without(&["helix"])),
         ]),
-    call(&["bevel_gear"], args(6, &["teeth z n", "module m", "cone cone_angle", "face_width fw w", "pressure_angle pa", "bore bore_r", "rot rotate", "at center", "z0"]))
+    call(&["bevel_gear"], args(6, &["teeth z n: whole", "module m", "cone cone_angle", "face_width fw w", "pressure_angle pa", "bore bore_r", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("bevel_gear(teeth, m=1, cone=45, face_width=, bore=0)"),
-    call(&["worm"], args(4, &["module m", "starts", "length len l h", "pitch_radius rp r", "rot rotate", "at center", "z0"]))
+    call(&["worm"], args(4, &["module m", "starts: whole", "length len l h", "pitch_radius rp r", "rot rotate", "at center", "z0"]))
         .topic("curves").usage("worm(m=1, starts=1, length=20*m, pitch_radius=)"),
     call(&["heightfield"], args(4, &["source path file grid heights", "cell", "base base_z", "z_scale scale_z", "cell_x", "cell_y", "rot rotate", "at center", "z0"]))
         .topic("curves").usage(r#"heightfield([[z,...],...] or "file.asc", cell=1, base=0, z_scale=1)"#)
@@ -280,26 +283,26 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("curves").usage("conform([(x,y),...], onto, t=0.05, dir=(0,0,-1), offset=0)"),
 
     // Profiles
-    call(&["rect2d", "rrect"], args(4, &["w width", "h height", "r radius", "segs segments", "at center"]))
+    call(&["rect2d", "rrect"], args(4, &["w width", "h height", "r radius", "segs segments: whole", "at center"]))
         .topic("curves").usage("rect2d(w, h, at=(0,0), r=0, segs=8)")
         .ignores(&[no_effect(&["segs"], Without(&["r"]))]),
-    call(&["circle2d"], args(2, &["r radius", "segs segments", "at center"]))
+    call(&["circle2d"], args(2, &["r radius", "segs segments: whole", "at center"]))
         .topic("curves").usage("circle2d(r, at=(0,0), segs=32)"),
-    call(&["ellipse2d", "ellipse"], args(3, &["rx", "ry", "segs segments", "at center"]))
+    call(&["ellipse2d", "ellipse"], args(3, &["rx", "ry", "segs segments: whole", "at center"]))
         .topic("curves").usage("ellipse2d(rx, ry, at=(0,0), segs=32)"),
-    call(&["superellipse"], args(4, &["a rx", "b ry", "n exp", "segs segments", "at center"]))
+    call(&["superellipse"], args(4, &["a rx", "b ry", "n exp", "segs segments: whole", "at center"]))
         .topic("curves").usage("superellipse(a, b=a, n=2.5, segs=48)"),
-    call(&["lens"], args(3, &["a length l", "b width w", "segs segments", "at center"]))
+    call(&["lens"], args(3, &["a length l", "b width w", "segs segments: whole", "at center"]))
         .topic("curves").usage("lens(length, width, segs=32)"),
-    call(&["slot2d"], args(3, &["length len l", "width w", "segs segments", "at center"]))
+    call(&["slot2d"], args(3, &["length len l", "width w", "segs segments: whole", "at center"]))
         .topic("curves").usage("slot2d(length, width, at=(0,0), segs=16)"),
-    call(&["regpoly2d"], args(3, &["n sides", "r radius", "rot rotate", "at center"]))
+    call(&["regpoly2d"], args(3, &["n sides: whole", "r radius", "rot rotate", "at center"]))
         .topic("curves").usage("regpoly2d(n, r, at=(0,0), rot=0)"),
-    both(&["fillet2d"], args(3, &["points pts profile", "r radius", "segs segments"]), args(2, &["r radius", "segs segments"])).sketch()
+    both(&["fillet2d"], args(3, &["points pts profile", "r radius", "segs segments: whole"]), args(2, &["r radius", "segs segments: whole"])).sketch()
         .topic("curves").usage("fillet2d(r, segs=6)"),
     both(&["chamfer2d"], args(2, &["points pts profile", "d dist distance"]), args(1, &["d dist distance"])).sketch()
         .topic("curves").usage("chamfer2d(d)"),
-    both(&["offset2d"], args(4, &["points pts profile", "d delta dist", "join", "segs segments"]), args(3, &["d delta dist", "join", "segs segments"])).sketch()
+    both(&["offset2d"], args(4, &["points pts profile", "d delta dist", "join", "segs segments: whole"]), args(3, &["d delta dist", "join", "segs segments: whole"])).sketch()
         .topic("curves").usage(r#"offset2d(d, join="miter"|"round", segs=6)"#)
         .ignores(&[
             no_effect(&["segs"], With(&["join=miter/sharp"])),
@@ -313,11 +316,11 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("curves").usage("intersect2d(other_2d_profile)"),
 
     // Curves
-    call(&["bezier"], args(2, &["points pts", "segs segments"]))
+    call(&["bezier"], args(2, &["points pts", "segs segments: whole"]))
         .topic("curves").usage("bezier([(x,y,z),...], segs=24)"),
-    call(&["nurbs", "bspline"], args(3, &["points pts", "degree deg", "segs segments", "weights"]))
+    call(&["nurbs", "bspline"], args(3, &["points pts", "degree deg: whole", "segs segments: whole", "weights"]))
         .topic("curves").usage("nurbs([(x,y,z),...], degree=3, segs=32, weights=)"),
-    call(&["spline", "curve"], args(3, &["points pts", "segs segments n", "closed"]))
+    call(&["spline", "curve"], args(3, &["points pts", "segs segments n: whole", "closed"]))
         .topic("curves").usage("spline([(x,y,z),...], segs=12, closed=false)"),
 
     // Combining parts
@@ -336,15 +339,15 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("remesh").usage("merge(a, b, ...)"),
 
     // Shape
-    step(&["bevel"], args(4, &["edges select", "w width r radius", "segs segments", "shape"]).moving()).cached().refines(),
+    step(&["bevel"], args(4, &["edges select", "w width r radius", "segs segments: whole", "shape"]).moving()).cached().refines(),
     step(&["shell"], args(2, &["t thickness wall", "open_top"])).cached().refines(),
     both(&["offset"], args(2, &["mesh part", "d dist distance offset"]), args(1, &["d dist distance offset"]))
         .topic("deform").usage("offset(d)"),
     step(&["extrude"], args(2, &["faces", "dist d"])).cached().refines(),
-    step(&["subsurf", "subdiv"], args(2, &["levels level n", "crease"])).cached().refines(),
+    step(&["subsurf", "subdiv"], args(2, &["levels level n: whole", "crease"])).cached().refines(),
     step(&["solidify"], args(3, &["t thickness", "offset", "open_top"])).cached().refines()
         .topic("deform").usage("solidify(t, offset=-1.0, open_top=false)"),
-    step(&["deform"], args(5, &["mode", "axis", "path", "corners", "angle", "factor", "subdivs", "amount amp", "scale", "octaves", "seed"]).moving()).cached().refines()
+    step(&["deform"], args(5, &["mode", "axis", "path", "corners", "angle", "factor", "subdivs: whole", "amount amp", "scale", "octaves: whole", "seed"]).moving()).cached().refines()
         .topic("deform")
         .usage(r#"deform("bend"|"twist"|"taper", axis=x|y|z, angle=45, factor=0.5, subdivs=0) | deform("curve", path=[(x,y,z),...], axis=x|y|z) | deform("lattice", corners=[8 pts]) | deform("noise", amount=0.2, scale=1.0, octaves=4, seed=0)"#)
         .ignores(&[
@@ -355,7 +358,7 @@ const IN_PIPELINE: &[Operation] = &[
             no_effect(&["corners"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=noise"])),
             no_effect(&["amount", "scale", "octaves", "seed"], With(&["mode=bend", "mode=twist", "mode=taper", "mode=curve", "mode=lattice"])),
         ]),
-    step(&["radial", "pattern_radial"], args(3, &["count n", "r radius", "axis", "union"]).moving()),
+    step(&["radial", "pattern_radial"], args(3, &["count n: whole", "r radius", "axis", "union"]).moving()),
     step(&["imprint"], args(2, &["curves curve profile text", "faces", "tag", "closed"])).cached()
         .topic("deform").usage(r#"imprint([(x,y),...], faces=top, tag="name", closed=)"#),
     step(&["grid_on"], args(5, &["faces face sel tag", "du u", "dv v", "w width", "d depth t thickness", "origin at", "offset"]))
@@ -383,10 +386,10 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene"),
 
     // Appearance
-    step(&["mat", "material"], args(5, &["name", "color", "metallic m", "roughness r", "alpha opacity a", "emissive", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"])).refines()
+    step(&["mat", "material"], args(5, &["name", "color: color", "metallic m", "roughness r", "alpha opacity a", "emissive: color", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"])).refines()
         .ignores(&[no_effect(&["emissive_strength", "emissive_texture"], Without(&["emissive"]))]),
     step(&["color"], args(4, &["alpha opacity a", "faces tag"]).moving()).refines(),
-    step(&["vcolor", "bake_color"], args(1, &["color", "low", "high", "ramp", "axis", "sun", "shadow", "ambient", "steps", "ao", "faces tag", "multiply", "fn"]))
+    step(&["vcolor", "bake_color"], args(1, &["color: color", "low: color", "high: color", "ramp", "axis", "sun", "shadow: color", "ambient", "steps: whole", "ao", "faces tag", "multiply", "fn"]))
         .topic("uv")
         .usage("vcolor(color=(r,g,b), low=, high=, ramp=[(pos,(r,g,b)),...], axis=z, sun=(x,y,z), shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)")
         .ignores(&[
@@ -432,13 +435,13 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene").usage(r#"intent("seated"|"reveal"|"display"|"sheet")"#),
     call(&["camera"], args(4, &["eye at pos", "target look_at", "up", "fov fov_deg", "znear", "zfar", "name"]))
         .topic("scene").usage("camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)"),
-    call(&["light"], args(5, &["kind type", "at pos", "target look_at", "color", "intensity", "inner_cone", "outer_cone", "name"]).moving())
+    call(&["light"], args(5, &["kind type", "at pos", "target look_at", "color: color", "intensity", "inner_cone", "outer_cone", "name"]).moving())
         .topic("scene").usage(r#"light("point"|"spot"|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)"#)
         .ignores(&[
             no_effect(&["inner_cone", "outer_cone"], With(&["kind=point/omni", "kind=directional/sun/dir"])),
             no_effect(&["inner_cone", "outer_cone"], Without(&["kind=spot"])),
         ]),
-    call(&["sun"], args(4, &["at pos dir", "target", "color", "intensity", "name"]))
+    call(&["sun"], args(4, &["at pos dir", "target", "color: color", "intensity", "name"]))
         .topic("scene").usage("sun(at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, name=)"),
     call(&["units", "unit"], args(1, &["name unit"])),
     call(&["chord_tol"], args(1, &["tol tolerance error"]))
@@ -481,10 +484,10 @@ const IN_PIPELINE: &[Operation] = &[
     call(&["size_z"], args(1, &["part p"]))
         .topic("scene"),
     call(&["clearance"], args(2, &["a", "b", "analytic"])),
-    call(&["swing_clear"], args(7, &["moving part a", "obstacle other b", "origin pivot at", "axis", "deg angle max_deg", "steps", "tol"]))
+    call(&["swing_clear"], args(7, &["moving part a", "obstacle other b", "origin pivot at", "axis", "deg angle max_deg", "steps: whole", "tol"]))
         .topic("scene")
         .usage("swing_clear(moving, obstacle, origin=(0,0,0), axis=z, deg=90, steps=24, tol=0)"),
-    call(&["slide_clear"], args(6, &["moving part a", "obstacle other b", "dir axis", "dist distance", "steps", "tol"]))
+    call(&["slide_clear"], args(6, &["moving part a", "obstacle other b", "dir axis", "dist distance", "steps: whole", "tol"]))
         .topic("scene").usage("slide_clear(moving, obstacle, dir=x, dist=1.0, steps=24, tol=0)"),
     call(&["grounded"], args(3, &["part p", "z", "tol"]))
         .topic("scene").usage("grounded(part, z=0, tol=1e-4)"),
@@ -520,12 +523,12 @@ const IN_PIPELINE: &[Operation] = &[
     call(&["noise"], args(4, &["x", "y", "z", "seed"]))
         .topic("deform").usage("noise(x, y=0, z=0, seed=0)"),
     call(&["range"], args(3, &[])),
-    call(&["linspace"], args(3, &["start a", "stop b", "n count"])).math("linspace(start, stop, n)"),
+    call(&["linspace"], args(3, &["start a", "stop b", "n count: whole"])).math("linspace(start, stop, n)"),
     call(&["len"], args(1, &["xs list"])).math("len(list)"),
     call(&["sum"], args(1, &["xs list"])).math("sum(list)"),
     call(&["rev"], args(1, &["xs list"])).math("rev(list)"),
     call(&["concat"], args(ANY, &[])).math("concat(list, list, ...)"),
-    call(&["scatter"], args(4, &["part mesh p", "count n", "seed", "faces tag"]))
+    call(&["scatter"], args(4, &["part mesh p", "count n: whole", "seed", "faces tag"]))
         .topic("deform").usage("scatter(part, count, seed=0, faces=)"),
 ];
 

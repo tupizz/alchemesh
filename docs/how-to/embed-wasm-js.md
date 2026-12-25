@@ -176,17 +176,19 @@ const session = (await loadAlchemesh()).createSession();
 let script = "peg = cyl(0.5, 2)  # oak";
 session.run(script);
 
-script = session.edit(script, "peg", { move: [1, 0, 0] });
-script = session.edit(script, "peg", { move: [0.5, 0, 0] });
+script = session.edit(script, "peg", { move: [1, 0, 0] }).script;
+script = session.edit(script, "peg", { move: [0.5, 0, 0] }).script;
 console.log(script); // peg = cyl(0.5, 2) | move(1.5, 0, 0)  # oak
 
 const [radius] = session.numbers(script, "peg");
-script = session.edit(script, "peg", { number: 0, value: radius.value * 2 });
+script = session.edit(script, "peg", { number: 0, value: radius.value * 2 }).script;
 console.log(script); // peg = cyl(1, 2) | move(1.5, 0, 0)  # oak
 session.free();
 ```
 
-A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the part, unless it has a point in `around`.
+A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the solid, unless it has a point in `around`.
+
+The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. When the new script would stop, `edit()` throws with the reason and nothing changes.
 
 ## Query the compiled spec and GBNF grammar at runtime
 

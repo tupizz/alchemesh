@@ -448,8 +448,9 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
     })
 }
 
-/// The script with one part changed, and every other character as it was. `change_ptr` is the change
-/// in JSON, or nothing: then the result is the list of the numbers that shape the part.
+/// The script with one part changed, and the names of the other parts that change with it.
+/// `change_ptr` is the change in JSON, or nothing: then the result is the list of the numbers that
+/// shape the part.
 ///
 /// # Safety
 ///
@@ -477,17 +478,17 @@ pub unsafe extern "C" fn alchemesh_session_edit(
         let [Ok(code), Ok(part), Ok(change)] = texts else {
             return s.set_err("the script, the part and the change are UTF-8 texts");
         };
-        let Some(scene) = s.scene(id) else {
+        let Some(WasmSession { live, .. }) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         let answer = match change.is_empty() {
-            true => numbers(&code, &part).map(|found| found.to_string()),
+            true => numbers(live, &code, &part),
             false => serde_json::from_str(&change)
                 .map_err(|e| format!("the change is not JSON: {e}"))
-                .and_then(|change| edit_script(scene, &code, &part, &change)),
+                .and_then(|change| edit_script(live, &code, &part, &change)),
         };
         match answer {
-            Ok(text) => s.set_ok_str(text),
+            Ok(answer) => s.set_ok_str(answer.to_string()),
             Err(e) => s.set_err(e),
         }
     })

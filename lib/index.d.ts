@@ -175,13 +175,21 @@ export interface AlchemeshRun extends AlchemeshObservation {
 /** What {@link AlchemeshSession.edit} changes in a part. Lengths are in the unit of the script. */
 export type AlchemeshChange =
   | { move: [number, number, number] }
-  /** Degrees around X, then Y, then Z. `around` is the middle of the part unless it is given. */
+  /** Degrees around X, then Y, then Z. `around` is the middle of the solid unless it is given. */
   | { rotate: [number, number, number]; around?: [number, number, number] }
   | { scale: [number, number, number]; around?: [number, number, number] }
   /** sRGB from 0 to 1, as scripts write it. */
   | { color: [number, number, number] }
   /** The place of the number in {@link AlchemeshSession.numbers}. */
   | { number: number; value: number };
+
+/** What {@link AlchemeshSession.edit} answers. */
+export interface AlchemeshEdit {
+  /** The new script. */
+  script: string;
+  /** The other `nodes` that change too, because the script makes them from this part or variable. */
+  also: string[];
+}
 
 /** A number that shapes a part. */
 export interface AlchemeshNumber {
@@ -192,6 +200,11 @@ export interface AlchemeshNumber {
   value: number;
   /** The variable that has the number, when the operation takes it from one. */
   variable: string | null;
+  /** Whether the operation refuses a fraction. */
+  whole: boolean;
+  /** The limits of the operation, or `null` when only a run can tell. A size has to be above its `min` of 0. */
+  min: number | null;
+  max: number | null;
   /** Where it is written: `script.slice(from, to)`. */
   from: number;
   to: number;
@@ -285,9 +298,10 @@ export class AlchemeshSession {
   mesh(name: string): AlchemeshMesh;
   /**
    * The script with one part changed, and every other character as it was. The same gesture again
-   * changes the same step. A turn or a size without `around` needs the part in the current scene.
+   * changes the same step. The new script runs first, so an answer is a script that works, and
+   * `run` with it costs nothing more. The current scene stays. An error says why it cannot change.
    */
-  edit(code: string, part: string, change: AlchemeshChange): string;
+  edit(code: string, part: string, change: AlchemeshChange): AlchemeshEdit;
   /** The numbers that shape a part, in the order of the text. */
   numbers(code: string, part: string): AlchemeshNumber[];
   /** Inspect current scene invariants without mutating state. */

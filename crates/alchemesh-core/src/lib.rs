@@ -44,6 +44,7 @@ pub use alchemesh_modeling::{
 pub use alchemesh_surface::{remesh, sdf_blend, uv, uv_policy};
 
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
+pub use change::changed_nodes;
 pub use codecs::base64_encode;
 pub use convert::{
     convert_bytes, convert_file, ConvertError, ConvertOptions, ConvertReport, Encoding, Format,

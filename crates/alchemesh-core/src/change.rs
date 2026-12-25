@@ -6,11 +6,12 @@
 use crate::invariants::{point_text, DisplayVolume};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
-use crate::scene::CachedPart;
+use crate::scene::{CachedPart, Scene};
+use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::slice::from_ref;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 /// What a solid looks like, however its flat sides are divided into faces.
 #[derive(Debug, Clone, Copy)]
@@ -73,6 +74,39 @@ impl Changes {
         }
         let _ = self.0.write_fmt(change);
     }
+}
+
+/// The parts and copies that look different or are in another place in the second scene, or that only
+/// one of the two has.
+pub fn changed_nodes(old: &Scene, new: &Scene) -> Vec<String> {
+    let [before, after] = [old, new].map(|scene| {
+        let parts = scene.shown_parts().map(|(name, _, mesh)| (name, (None, mesh)));
+        let copies = scene.shown_copies().flat_map(|(_, copies)| copies);
+        parts.chain(copies.map(|copy| (copy.name.as_str(), (Some(copy.trs), &copy.mesh)))).collect::<Vec<_>>()
+    });
+    let mut gone: BTreeMap<_, _> = before.into_iter().collect();
+    let mut changed: Vec<String> = after
+        .into_iter()
+        .filter(|(name, (place, mesh))| {
+            let known = gone.remove(name);
+            !known.is_some_and(|(old_place, old_mesh)| old_place == *place && is_same_picture(old_mesh, mesh))
+        })
+        .map(|(name, _)| name.to_string())
+        .collect();
+    changed.extend(gone.into_keys().map(str::to_string));
+    changed
+}
+
+/// Whether two meshes are the same for a person who looks at them. The operation that made a face and
+/// its tags are not in the picture.
+fn is_same_picture(a: &Arc<PolyMesh>, b: &Arc<PolyMesh>) -> bool {
+    Arc::ptr_eq(a, b)
+        || (a.verts == b.verts
+            && a.faces.len() == b.faces.len()
+            && (a.smooth_angle_deg, a.weighted_normals, a.pivot) == (b.smooth_angle_deg, b.weighted_normals, b.pivot)
+            && a.faces.iter().zip(&b.faces).all(|(fa, fb)| {
+                fa.verts == fb.verts && fa.colors == fb.colors && fa.uvs == fb.uvs && material(a, fa.mat_id) == material(b, fb.mat_id)
+            }))
 }
 
 /// What changed in a part, for the `diff:` line. Empty when nothing did.
