@@ -51,7 +51,7 @@ The GLB lists `KHR_materials_transmission` in `extensionsUsed`. For the right sp
 
 ## Compare the previews
 
-Open `transparency-front.png` to see Alchemesh's software preview. The marker colors and the horizontal gap are visible through both spheres. Alchemesh previews transmission-only materials using an alpha-blend approximation.
+Open `transparency-front.png` to see Alchemesh's software preview. The marker colors and the horizontal gap are visible through both spheres. Alchemesh previews transmission-only materials using an alpha-blend approximation, and keeps the reflections of the glass at full strength.
 
 Open the same `transparency.glb` in the [Khronos glTF Sample Viewer](https://github.khronos.org/glTF-Sample-Viewer-Release/) using a WebGL 2 browser. Face the marker bars with the teal bar above the orange bar and the spheres in front.
 

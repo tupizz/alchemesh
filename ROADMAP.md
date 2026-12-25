@@ -27,13 +27,27 @@ Each step leaves the program working.
 
 1. **A trustworthy CI.** Fix the tests that went stale, and test every crate.
 2. **One table of file formats.** Adding a format becomes one new file and one line. Output stays byte for byte the same. The core has the table, and the command line, MCP, HTTP and npm interfaces come next.
-3. **One table of language operations.** Names, arguments, suggestions, topics and the [reference page](docs/reference/operations.md) come from it, and a test compares the GBNF grammar with it. The functions still live in two large matches, which come next.
+3. **One table of language operations.** Names, arguments, suggestions, topics and the [reference page](docs/reference/operations.md) come from it, and a test compares the GBNF grammar with it. A [new operation](docs/how-to/add-an-operation.md) is one file and one line. Five operations have moved to their files, and the others leave the two large matches of `pipeline.rs` next.
 4. **One path for every interface.** CLI, MCP, HTTP and WebAssembly call the same evaluate and export code.
 5. **Smaller modules inside the core.** File input and output leave the scene module.
+6. **One table of material words.** Colour, roughness, coat and the others become rows that the language, the files and the page read. It comes right after the table of operations.
 
-## Separate Companion Apps (Out of Core Scope)
+## Where This Is Going
 
-To keep Alchemesh's modeling kernel fast and tiny, these are planned as separate companion apps/addons that consume Alchemesh's `.glb` output rather than living in core:
+Alchemesh is growing until a script can make what people make today with Blender and three.js.
+The order is by waves, and each wave gives a person something new to do:
 
-- **Headless PBR / EEVEE-style renderer** (a dedicated headless rendering app inspired by Blender's renderer and EEVEE).
-- **Character rigging, skinning, shape keys, animation retargeting, and map baking.**
+1. What you write is what you see: a file for each operation, material words, lights and cameras of the script on the page, and projects that stay in the browser.
+2. Point at anything and change it: names for faces that survive a change, one selection for faces, edges and corners, and the steps of a part.
+3. Real surfaces and rich scenes: patterns such as wood and brick, images in real size, thousands of copies, and labels on curved surfaces.
+4. Shapes without corners, and a library of pieces.
+5. Things that rest, hang and open: physics for what falls and folds, and joints with limits.
+6. Things that move: animation by a formula or by keys, in the GLB and on the page.
+7. The final picture, with traced light.
+8. People and brushes: bodies, skin on bones, hair, sculpting and painting.
+9. Open to others: pieces and operations from other people, and a viewer for other sites.
+
+### What goes in the engine, and what gets a crate of its own
+
+- **In the engine:** animation, joints, physics for things at rest, and baking a pattern into an image. A script needs all of them, and the result goes in the same GLB.
+- **In crates of their own:** skinning and bones, and path tracing without a window. They are large, and most scripts do not use them, so they stay out of the [budgets](CONTRIBUTING.md#budgets) of the main program.

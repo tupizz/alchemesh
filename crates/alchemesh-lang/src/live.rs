@@ -11,7 +11,7 @@
 
 use crate::evaluate::Evaluator;
 use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val};
-use crate::{evaluate_script, Dialect, LangError};
+use crate::{eval_script_core, evaluate_script, Dialect, LangError};
 use crate::syntax::tree::Statement;
 use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
 use alchemesh_core::sorting::SharedSort as _;
@@ -33,7 +33,15 @@ pub struct Session {
     start: Scene,
     /// The scene of now, without the attached files
     scene: Scene,
+    /// The script that the scene of now comes from, unless something changed one of them since
+    shown: Option<Shown>,
     memory: Memory,
+}
+
+struct Shown {
+    script: Box<str>,
+    /// Where the statement starts that made `result`, the part without a name
+    result: Option<usize>,
 }
 
 impl Session {
@@ -44,25 +52,46 @@ impl Session {
         start.assets = assets;
         start.count_file_reads();
         // Half for the statements, and half for the expensive operations inside the ones that change.
-        start.enable_op_cache(bytes / 2);
-        Self { scene, start, memory: Memory::new(bytes / 2) }
+        if !start.has_op_cache() {
+            start.enable_op_cache(bytes / 2);
+        }
+        Self { scene, start, shown: None, memory: Memory::new(bytes / 2) }
     }
 
     /// Run the whole script. The scene, the observation and the error are the ones of a new scene.
     /// After an error the scene stays as the last script without one left it.
     pub fn run(&mut self, src: &str) -> Result<Observation, LangError> {
-        // The attached files can be large, and a run does not change them.
-        let assets = std::mem::take(&mut self.start.assets);
-        let mut scene = self.start.clone();
-        scene.assets = assets;
-        let result = evaluate_script(&mut scene, Dialect::Pipe, src, None, Some(&mut self.memory));
-        self.start.assets = std::mem::take(&mut scene.assets);
+        let (scene, result) = self.evaluate(|scene, memory| evaluate_script(scene, Dialect::Pipe, src, None, Some(memory)));
         if result.is_ok() {
             self.scene = scene;
+            self.shown = Some(Shown { script: src.into(), result: self.memory.result });
             self.memory.mark_scene();
         }
         self.memory.fit();
         result
+    }
+
+    /// The scene that a script makes, and where the statement starts that makes the part without a name,
+    /// `result`. The scene of now stays, and the results are kept for the next run.
+    pub(crate) fn scene_of(&mut self, src: &str) -> Result<(Scene, Option<usize>), String> {
+        if let Some(shown) = self.shown.as_ref().filter(|shown| *shown.script == *src) {
+            return Ok((self.scene.clone(), shown.result));
+        }
+        // The hints of [`evaluate_script`] cost more runs, and they are for the person who wrote the script.
+        let (scene, result) = self.evaluate(|scene, memory| eval_script_core(scene, Dialect::Pipe, src, None, &mut 0, Some(memory)));
+        self.memory.fit();
+        result.map(|_| (scene, self.memory.result)).map_err(|error| error.to_string())
+    }
+
+    /// A new scene, with the attached files while `script` runs in it.
+    fn evaluate<T>(&mut self, script: impl FnOnce(&mut Scene, &mut Memory) -> T) -> (Scene, T) {
+        // The attached files can be large, and a run does not change them.
+        let assets = std::mem::take(&mut self.start.assets);
+        let mut scene = self.start.clone();
+        scene.assets = assets;
+        let result = script(&mut scene, &mut self.memory);
+        self.start.assets = std::mem::take(&mut scene.assets);
+        (scene, result)
     }
 
     /// The scene of the last script without an error.
@@ -72,11 +101,13 @@ impl Session {
 
     /// The scene of now, to change by hand. The next [`Session::run`] starts again without the change.
     pub fn scene_mut(&mut self) -> &mut Scene {
+        self.shown = None;
         &mut self.scene
     }
 
     /// The same, with the attached files in it: `load("name")` finds them.
     pub fn with_files<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
+        self.shown = None;
         std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
         let result = change(&mut self.scene);
         std::mem::swap(&mut self.scene.assets, &mut self.start.assets);
@@ -87,25 +118,28 @@ impl Session {
     /// results of earlier runs are gone.
     pub fn restart<T>(&mut self, change: impl FnOnce(&mut Scene) -> T) -> T {
         let result = change(&mut self.scene);
-        self.start = self.scene.clone();
-        self.start.count_file_reads();
-        self.memory = Memory::new(self.memory.budget);
+        *self = Self::new(std::mem::take(&mut self.scene), 2 * self.memory.budget);
         result
     }
 
     /// Whether a run refuses a part that is not closed.
     pub fn set_strict(&mut self, strict: bool) {
+        if self.start.strict_manifold != strict {
+            self.shown = None;
+        }
         self.start.strict_manifold = strict;
     }
 
     /// Attach a file for `load("name")`.
     pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
+        self.shown = None;
         self.start.insert_asset(name, bytes);
         self.memory.files += 1;
     }
 
     /// Change the scene that every run starts from.
     pub fn configure(&mut self, change: impl FnOnce(&mut Scene)) {
+        self.shown = None;
         change(&mut self.start);
         self.memory.files += 1;
     }
@@ -251,6 +285,8 @@ pub(crate) struct Memory {
     names: HashMap<String, (Id, Vec<usize>)>,
     macros: HashMap<String, (Id, usize)>,
     parts: HashMap<String, (Id, PlacedPart)>,
+    /// Where the statement starts that made the part without a name
+    result: Option<usize>,
     /// The operation ids that each result can hold, its own included
     sources: HashMap<Id, Sources>,
     /// Meshes that got other operation ids in this run, with the mesh that each came from. Two
@@ -298,6 +334,7 @@ impl Memory {
             names: HashMap::new(),
             macros: HashMap::new(),
             parts: HashMap::new(),
+            result: None,
             sources: HashMap::new(),
             renamed: HashMap::new(),
             local: Vec::new(),
@@ -312,6 +349,7 @@ impl Memory {
         self.names.clear();
         self.macros.clear();
         self.parts.clear();
+        self.result = None;
         self.sources.clear();
         self.renamed.clear();
         self.local.clear();
@@ -694,6 +732,10 @@ impl Evaluator<'_> {
                 memory.macros.insert(name.to_string(), (kept.id, statement.line));
             }
             Target::Variable(name) | Target::Part(name) => {
+                // A line of an included script is read while the `include` is.
+                if matches!(target, Target::Part(_)) && memory.reading.is_none() {
+                    memory.result = Some(statement.span.start);
+                }
                 if let Some(part) = &outcome.part {
                     memory.parts.insert(name.to_string(), (kept.id, part.clone()));
                 }

@@ -1,17 +1,27 @@
 //! alchemesh-raster: the pixels of a preview picture.
 //!
 //! Draws triangles, lines and labels into an image with a depth buffer, darkens creases and
-//! outlines, and writes the result as PNG. It knows no mesh, camera or scene: `alchemesh-core`
-//! projects the part and picks its colours.
+//! outlines, and writes the result as PNG. A triangle first takes the pixels where it is the
+//! nearest one. Then each pixel gets its colour once, from the material, its image and the light.
+//! The crate knows no mesh, camera or scene: `alchemesh-core` projects the part and describes them.
 //!
 //! This crate is compiled for speed, because its running time grows with the number of pixels.
 //! Its items are for the crates above and can change in any version.
 
 mod framebuffer;
+mod image;
+mod jpeg;
+mod look;
+mod patch;
 mod png;
+mod png_read;
 mod shading;
 mod triangle;
 
 pub use framebuffer::Framebuffer;
+pub use image::{to_linear, Image, Wrap};
+pub use look::{Eye, Studio, Surface};
+pub use patch::Patch;
 pub use png::crc32;
+pub use png_read::Inflate;
 pub use triangle::EyeDepth;
