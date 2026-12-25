@@ -1,6 +1,8 @@
 # Alchemesh Documentation
 
-Alchemesh (`v0.4.7`) is a headless, pure-Rust 3D polyhedral modeling engine built for AI agents, edge runtimes, CI pipelines, and developers. It runs through a native CLI (`alchemesh`), a zero-dependency universal WASM package (`alchemesh`, [installed from a clone](how-to/embed-wasm-js.md#install-the-package), for Node.js, Cloudflare Workers, Edge, and browsers), an MCP stdio server (`alchemesh-mcp`), an opt-in HTTP microservice (`alchemesh-server`), and an offline Python sandbox kit (`sandbox/alchemesh.py`).
+Alchemesh is a 3D modelling program in Rust that makes models from short scripts.
+You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the package of a clone](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](../sandbox/alchemesh.py), and in the browser at [alchemesh.dev](https://alchemesh.dev).
+The [README](../README.md) has the first part, in one minute.
 
 ```mermaid
 flowchart LR
