@@ -2973,6 +2973,11 @@ impl Scene {
     }
 
     /// Total number of lightweight scene instances currently registered across all instance sets.
+    /// Whether there is a set of instances called `name`.
+    pub fn has_instances(&self, name: &str) -> bool {
+        self.instances.contains_key(name)
+    }
+
     pub fn total_instance_count(&self) -> usize {
         self.instances.values().map(Vec::len).sum()
     }

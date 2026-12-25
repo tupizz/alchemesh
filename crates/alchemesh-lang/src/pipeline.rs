@@ -2212,6 +2212,13 @@ impl Evaluator<'_> {
                     .transpose()?
                     .unwrap_or(default_name)
                     .to_string();
+                // A later script can place a set again. In the same one, the first set would be lost.
+                if !self.placed_sets.insert(inst_name.clone()) && self.scene.has_instances(&inst_name) {
+                    return Err(format!(
+                        "{ctx}: this script already placed copies called '{inst_name}', and these would replace them. \
+                         Give this set its own name, such as name=\"{inst_name}_b\", or put every place in one at=[...]"
+                    ));
+                }
                 let transforms: Vec<alchemesh_core::instancing::Trs> = (0..n)
                     .map(|i| {
                         alchemesh_core::instancing::Trs::from_translation_rot_deg_scale(
