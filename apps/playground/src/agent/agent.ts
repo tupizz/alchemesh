@@ -84,6 +84,8 @@ export class Agent {
 
       const results: Anthropic.ToolResultBlockParam[] = [];
       for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block));
+      // Claude can stop for a tool and name none. A message without content is refused, with every one after it.
+      if (!results.length) return;
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
       signal.throwIfAborted();

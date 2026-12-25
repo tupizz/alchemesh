@@ -162,10 +162,12 @@ test("an answer that stops too early is asked for once, counts once, and is not 
   await assert.rejects(ask("A stool"), { status: 429 });
 });
 
-test("a model that ends its turn without a word leaves a conversation that goes on", async () => {
+test("a model that ends its turn without a word or a tool leaves a conversation that goes on", async () => {
   const silent: Answer[] = [
     ...[{ blocks: [] }, { blocks: [{ text: "" }] }, { blocks: [{ text: "\n\n" }] }],
     ...[{ blocks: [think(10)] }, { blocks: [think(10), { text: "" }] }, { blocks: [think(10), { text: "\n\n" }] }],
+    // It stops for a tool, and names none.
+    ...[{ blocks: [think(10)], stop: "tool_use" as const }, { blocks: [{ text: "Let me look." }], stop: "tool_use" as const }],
   ];
   for (const nothing of silent) {
     const { page, ask } = visit([write(scene("stool", 2)), nothing, nothing, say("It is oak.")]);
