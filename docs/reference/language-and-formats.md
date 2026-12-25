@@ -265,7 +265,13 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
-Alchemesh-Pipe allows 2,048 items per `range()` or list in a comprehension, 32,768 comprehension steps and 8,192 macro calls per evaluation. The default statement limit is 4,096 (1,024 on the server). Macro calls can nest 16 deep. The parser allows 128 levels, or about 63 nested brackets or calls.
+Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
+A value that is calculated costs 1, and so does each list item that is made or copied.
+A mesh that goes in or out of an operation costs 3 for each face, 4 for each vertex and 40 for itself, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
+Loops, macro calls, joined lists, `scatter()` and `fn=` formulas share this budget and have no limit of their own: 20,000 grass blades that each have their own turn and size need about 1,000,000 units.
+The count does not depend on the computer, so a script that fits runs everywhere.
+
+The default statement limit is 4,096 (1,024 on the server). Macro calls can nest 16 deep. The parser allows 128 levels, or about 63 nested brackets or calls.
 
 A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 512 placed tools per call. For example, split a two-tool cut into calls with at most 256 placements each.
 

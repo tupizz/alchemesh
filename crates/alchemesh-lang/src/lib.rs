@@ -8,15 +8,14 @@
 /// Limits of the Pipe evaluator, each written once: the evaluator applies them and the help text
 /// below prints them. They are literals because `concat!` accepts nothing else.
 macro_rules! limit {
-    (range) => { 2048 };
+    (work) => { 80000000 };
     (batch) => { 512 };
-    (comp_steps) => { 32768 };
     (macro_depth) => { 16 };
-    (macro_calls) => { 8192 };
     (parse_depth) => { 128 };
 }
 
 mod bare_expr;
+mod budget;
 pub mod compact;
 mod evaluate;
 mod faces;
@@ -175,9 +174,9 @@ fn evaluate_script(
     }
 }
 
-/// Once verification has done this much work for one failed eval, it tries no other fix. The unit is
-/// the one of `pipeline::eval_pipe_inner`, not time, so a busy machine shows the same fixes.
-const MAX_REPAIR_WORK: usize = 100_000;
+/// Once verification has spent this much for one failed eval, it tries no other fix. The units are
+/// the ones of the work budget, not time, so a busy machine shows the same fixes.
+const MAX_REPAIR_WORK: usize = 400_000;
 
 fn eval_script_core(
     scene: &mut Scene,
@@ -249,8 +248,8 @@ add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=
 bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
 move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
 mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
-Limits: 4096 stmts, 200k faces/part, "#, limit!(range), " range, ", limit!(batch), " at/batch, ", limit!(comp_steps), " comp, ",
-    limit!(macro_depth), "/", limit!(macro_calls), r#" macro, 256 array (64 overlap); inst() for copies.
+Limits: 4096 stmts, 200k faces/part, "#, limit!(work), " work units, ", limit!(batch), " at/batch, ",
+    limit!(macro_depth), r#" macro depth, 256 array (64 overlap); inst() for copies.
 Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) limits"#);
 
 /// Compact 1-line usage signature for progressive-topic ops, attached inline on errors to save an `inspect(topic=...)` turn.
@@ -331,10 +330,10 @@ const TOPICS: [(&str, &str); 7] = [
             "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
              - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
              - Faces per part / prototype: 200,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
-             - `range()` and lists in comprehensions: ", limit!(range), " items max per call; ", limit!(comp_steps), " total comprehension steps/eval\n\
-             - `at=[...]`, joined lists and boolean batches: ", limit!(batch), " items max per call (multi-tool boolean: `tools * placements <= ", limit!(batch), "`)\n\
+             - Work budget: ", limit!(work), " units per eval, 1 for each value calculated and each list item made or copied, about 5 for each face that goes in or out of an operation. Loops, macro calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own\n\
+             - `at=[...]` and boolean batches: ", limit!(batch), " items max per call (multi-tool boolean: `tools * placements <= ", limit!(batch), "`)\n\
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\
-             - Macros & nesting: ", limit!(macro_depth), " call depth, ", limit!(macro_calls), " macro calls/eval, ", limit!(parse_depth), " parser levels (~63 nested parens/brackets), 16 MiB string joins/eval\n\
+             - Macros & nesting: ", limit!(macro_depth), " call depth, ", limit!(parse_depth), " parser levels (~63 nested parens/brackets), 16 MiB string joins/eval\n\
              - Segment ranges: `bevel` segs 1..8 (1..32 on vertical and rim edges); `revolve`/`pipe` segs 3..128; `loft` segs 8..128; `torus` segs 3..96, rings 3..48; `sphere` rings 3..48\n\
              - Imports (`load`/`load_scene`): 32 MB file size, 200,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
         )),
