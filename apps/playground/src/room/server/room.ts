@@ -6,7 +6,6 @@ import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates 
 import { Closed, Kind, LIMITS, pack } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
 import type { RoomStore } from "./store.ts";
-import { within } from "./within.ts";
 
 /** Someone in the room who is connected to this server. */
 export interface Member {
@@ -26,8 +25,6 @@ const SAVE_MS = 3000;
 const SAVE_AGAIN_MS = 5000;
 /** How long to wait before each new try to save the last words of a room. */
 const LAST_WAITS_MS = [500, 1500];
-/** Whoever comes next waits for that, and their page gives up after 8 seconds. */
-const LAST_MS = 6000;
 /** Other servers hear everything that happened in this time as one message. */
 const TELL_MS = 200;
 /** Each message to the other servers costs. A room may send this many at once, and gets one more every `SLOW_TELL_MS`. */
@@ -182,7 +179,10 @@ export class Room {
       this.#unsaved = [];
       try {
         const kept = await this.#store.append(this.name, mergeUpdates(changes));
-        if (kept !== "kept") this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
+        if (kept === "kept") return;
+        // Whoever is here is told, and keeps a copy.
+        if (kept === "full" && !this.#members.size) throw new Error("There is no space for the last changes.");
+        this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
       } catch (error) {
         this.#unsaved = [...changes, ...this.#unsaved];
         this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_AGAIN_MS);
@@ -205,36 +205,40 @@ export class Room {
     for (const member of [...this.#members]) member.end(why);
   }
 
-  /** Nobody is here any more. */
-  async close(): Promise<void> {
-    if (this.#borrowed) this.#unsaved.push(encodeStateAsUpdate(this.doc));
-    await this.#saveLast();
-    try {
-      if (this.#others.size) {
-        await this.#tell();
-        await this.#hello(false);
-      }
-    } finally {
-      await this.#leave();
+  /**
+   * Saves what is left when nobody is here any more. Returns false when it is lost if this room
+   * closes now. The same change can arrive twice, so a save whose answer got lost is tried again too.
+   */
+  async saveLast(): Promise<boolean> {
+    for (const wait of [...LAST_WAITS_MS, 0]) {
+      if (this.#borrowed && !this.#isOver) this.#unsaved.push(encodeStateAsUpdate(this.doc));
+      this.#borrowed = false;
+      await this.save();
+      if (!this.#unsaved.length) return true;
+      await sleep(wait);
     }
+    return this.#handOver().catch(() => false);
   }
 
-  /** The same change can arrive twice, so a save whose answer got lost is tried again too. */
-  async #saveLast(): Promise<void> {
-    let isSaved = false;
-    let isOver = false;
-    const tries = async () => {
-      for (const wait of [...LAST_WAITS_MS, 0]) {
-        await this.save();
-        isSaved = !this.#unsaved.length;
-        if (isSaved || isOver) return;
-        await new Promise((resolve) => setTimeout(resolve, wait));
-      }
-    };
-    await within(tries(), LAST_MS).catch(() => {});
-    isOver = true;
-    // The other servers of this room have it too, and save it when they close.
-    if (!isSaved && !this.#others.size) console.error("rooms: the last changes of a room were lost, because the store did not take them");
+  /** Gives everything to the other servers. Returns whether one of them answers that still has people, because that one saves it later. */
+  async #handOver(): Promise<boolean> {
+    this.#others.clear();
+    this.#untold.changes.push(encodeStateAsUpdate(this.doc));
+    await this.#tell();
+    await this.#hello(true);
+    await sleep(ANSWER_MS);
+    return this.people > 0;
+  }
+
+  /** Nobody is here any more. The room may open again at once, so all of this is sent before anything of the next one. */
+  async close(): Promise<void> {
+    const said = this.#others.size ? [this.#tell(), this.#hello(false)] : [];
+    const left = this.#leave();
+    try {
+      await Promise.all(said);
+    } finally {
+      await left;
+    }
   }
 
   async #leave(): Promise<void> {
@@ -268,7 +272,7 @@ export class Room {
     const answered = new Promise<void>((resolve) => (this.#answered = resolve));
     // One listener is this server itself.
     const asked = this.#hello(true).then((listeners) => (listeners > 1 ? answered : undefined));
-    await Promise.race([asked, new Promise((resolve) => setTimeout(resolve, ANSWER_MS))]);
+    await Promise.race([asked, sleep(ANSWER_MS)]);
     return true;
   }
 
@@ -358,5 +362,7 @@ export class Room {
       .catch(report);
   }
 }
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export const report = (error: unknown) => console.error("rooms:", (error as Error).name);

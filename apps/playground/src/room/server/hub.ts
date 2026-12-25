@@ -5,8 +5,7 @@ import type { RoomStore } from "./store.ts";
 export class Hub {
   readonly store: RoomStore;
   #server = crypto.randomUUID();
-  #open = new Map<string, { room: Promise<Room | null>; holders: number }>();
-  #closing = new Map<string, Promise<void>>();
+  #open = new Map<string, { room: Promise<Room | null>; holders: number; visits: number }>();
 
   constructor(store: RoomStore) {
     this.store = store;
@@ -14,11 +13,10 @@ export class Hub {
 
   /** `null` when there is no such room. Whoever gets one calls `release` once, when they are done with it. */
   async open(name: string): Promise<Room | null> {
-    // The last changes of someone who just left must be there for whoever comes now.
-    while (this.#closing.has(name)) await this.#closing.get(name);
-    const open = this.#open.get(name) ?? { room: Room.open(name, this.store, this.#server), holders: 0 };
+    const open = this.#open.get(name) ?? { room: Room.open(name, this.store, this.#server), holders: 0, visits: 0 };
     this.#open.set(name, open);
     open.holders++;
+    open.visits++;
     try {
       const room = await open.room;
       if (!room) this.#open.delete(name);
@@ -29,12 +27,16 @@ export class Hub {
     }
   }
 
+  /** Resolves when what people wrote is safe. Whoever comes before that gets the same room, with all of it. */
   async release(room: Room): Promise<void> {
     const open = this.#open.get(room.name);
     if (!open || --open.holders) return;
+    const { visits } = open;
+    const isSafe = await room.saveLast();
+    // Someone came meanwhile, and the last one of them closes it.
+    if (open.visits !== visits) return;
     this.#open.delete(room.name);
-    const closing = room.close().finally(() => this.#closing.delete(room.name));
-    this.#closing.set(room.name, closing);
-    await closing;
+    if (!isSafe) console.error("rooms: the last changes of a room were lost, because the store did not take them");
+    await room.close();
   }
 }

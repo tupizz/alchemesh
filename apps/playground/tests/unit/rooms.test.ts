@@ -13,6 +13,16 @@ import { closeAll, makeRoom, presenceOf, until, Visitor } from "../fakes/people.
 import { type LocalRedis, startLine, startRedis } from "../fakes/redis.ts";
 
 const settle = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+const LOST = "rooms: the last changes of a room were lost, because the store did not take them";
+
+/** What the store does from now on waits until the function that this returns is called. */
+function holdBack(t: TestContext, store: RoomStore, what: "append" | "delete"): () => void {
+  const silence = Promise.withResolvers<void>();
+  const work = store[what].bind(store) as (...args: unknown[]) => Promise<unknown>;
+  Object.assign(store, { [what]: (...args: unknown[]) => silence.promise.then(() => work(...args)) });
+  t.after(() => silence.resolve());
+  return silence.resolve;
+}
 
 describe("the link", () => {
   test("a link to look does not tell how to edit, and both lead to the same room", async () => {
@@ -278,21 +288,49 @@ describe("on one server", () => {
     ana.write(0, "my secret ");
     await ana.drop(LEFT);
     assert.equal(tries(), 3);
-    assert.equal(log().filter((line) => line === "rooms: the last changes of a room were lost, because the store did not take them").length, 1);
+    assert.equal(log().filter((line) => line === LOST).length, 1);
     assert.doesNotMatch(log().join(), /secret|seat/);
     assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
   });
 
-  test("a store that never answers holds up whoever comes next for less than the page waits", async (t) => {
-    const { hub, key, log } = await failing(t, () => new Promise(() => {}));
+  test("whoever comes while the last words are still on their way finds them, and does not wait", async (t) => {
+    const { hub, key, store } = await room();
+    holdBack(t, store, "append");
     const ana = await Visitor.enter(hub, key);
     ana.write(0, "a ");
-    const start = performance.now();
     void ana.drop(LEFT);
+    const start = performance.now();
+    assert.equal((await Visitor.enter(hub, key)).text, "a seat\n");
+    // Their page waits for 8 seconds, `OPEN_MS` in src/room/client/connection.ts.
+    assert.ok(performance.now() - start < 4_000);
+  });
+
+  test("the server stays awake until the last words are safe, however long the store takes", async (t) => {
+    const { hub, key, store } = await room();
+    const speak = holdBack(t, store, "append");
+    const ana = await Visitor.enter(hub, key);
+    ana.write(0, "a ");
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let maySleep = false;
+    const gone = ana.drop(LEFT).then(() => (maySleep = true));
+    for (let i = 0; i < 60; i++) (t.mock.timers.tick(1000), await new Promise((resolve) => setImmediate(resolve)));
+    assert.equal(maySleep, false);
+    speak();
+    await gone;
+    assert.equal((await Visitor.enter(new Hub(store), key)).text, "a seat\n");
+  });
+
+  test("words that do not fit when nobody is there to hear it are lost, and the log says so", async (t) => {
+    const store = new MemoryStore({ space: { roomy: 0, toMake: 1_000, toWrite: 2_000 } });
+    const hub = new Hub(store);
+    const key = newKey();
+    await makeRoom(hub, key, "seat\n");
+    const [ana, eva] = [await Visitor.enter(hub, key), await Visitor.enter(hub, await toView(key))];
+    ana.write(0, "x".repeat(3000));
+    const logged = t.mock.method(console, "error", () => {});
+    await Promise.all([ana.drop(LEFT), eva.drop(LEFT)]);
+    assert.equal(logged.mock.calls.filter(({ arguments: [line] }) => line === LOST).length, 1);
     assert.equal((await Visitor.enter(hub, key)).text, "seat\n");
-    // `OPEN_MS` in src/room/client/connection.ts.
-    assert.ok(performance.now() - start < 8_000);
-    assert.equal(log().length, 1);
   });
 
   test("a room that cannot be deleted stays, and nobody is told that it went", async () => {
@@ -432,6 +470,63 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       assert.equal((await Visitor.enter(two, key)).closed, Closed.Missing);
     });
 
+    test("a room that someone deletes while the last words of another are on their way stays gone", async (t) => {
+      const { one, two, key, pair } = (await world(t)) ?? {};
+      if (!one || !two || !key || !pair) return;
+      const logged = t.mock.method(console, "error", () => {});
+      const speak = holdBack(t, pair.one, "append");
+      const [ana, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+      ana.write(0, "a ");
+      const gone = ana.drop(LEFT);
+      eva.delete();
+      await until(() => eva.closed !== null, "the delete");
+      speak();
+      await gone;
+      assert.equal(await pair.two.load(await roomOf(key)), null);
+      assert.ok(logged.mock.calls.every(({ arguments: [line] }) => line !== LOST));
+      await leave(eva);
+    });
+
+    test("someone who comes back while the last words are on their way hears the other server as before", async (t) => {
+      const { one, two, key, pair } = (await world(t)) ?? {};
+      if (!one || !two || !key || !pair) return;
+      const speak = holdBack(t, pair.one, "append");
+      const [ana, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+      ana.write(0, "a ");
+      const gone = ana.drop(LEFT);
+      await settle(100);
+      eva.write(eva.text.length, "while away\n");
+      const back = await Visitor.enter(one, key);
+      await until(() => back.text === "a seat\nwhile away\n" && eva.text === back.text, "what each one missed");
+      speak();
+      await gone;
+      eva.write(0, "still ");
+      back.write(back.text.length, "here\n");
+      await until(() => back.text === "still a seat\nwhile away\nhere\n" && eva.text === back.text, "each other, after the save");
+      await leave(back, eva);
+      assert.equal((await Visitor.enter(two, key)).text, "still a seat\nwhile away\nhere\n");
+    });
+
+    for (const [hears, what] of [[true, "are with another server that heard them, and the log is silent"], [false, "are lost when the other server did not hear them, and the log says so"]] as const) {
+      test(`last words that the store refuses ${what}`, async (t) => {
+        const { one, two, key, pair } = (await world(t)) ?? {};
+        if (!one || !two || !key || !pair) return;
+        const logged = t.mock.method(console, "error", () => {});
+        const [ana, eva] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+        const refuses = async () => {
+          throw new Error("out of reach");
+        };
+        pair.one.append = refuses;
+        if (!hears) pair.one.tell = refuses;
+        ana.write(0, "a ");
+        await ana.drop(LEFT);
+        assert.equal(logged.mock.calls.filter(({ arguments: [line] }) => line === LOST).length, hears ? 0 : 1);
+        assert.equal(eva.text, hears ? "a seat\n" : "seat\n");
+        await leave(eva);
+        assert.equal((await Visitor.enter(new Hub(pair.two), key)).text, hears ? "a seat\n" : "seat\n");
+      });
+    }
+
     test("a person who is alone costs nothing while they look around", async (t) => {
       const { one, key, pair } = (await world(t)) ?? {};
       if (!one || !key || !pair) return;
@@ -518,8 +613,21 @@ describe("when the way of a server to Redis fails", { concurrency: true }, () =>
     const [one, two] = [new Hub(near), new Hub(far)];
     const key = newKey();
     await makeRoom(two, key, "seat\n");
-    return { line, one, two, key };
+    return { line, one, two, key, near };
   };
+
+  test("the last words of a person arrive after seven seconds of silence, and the server may sleep right after", async (t) => {
+    const { line, one, two, key, near } = (await world(t)) ?? {};
+    if (!line || !one || !two || !key || !near) return;
+    const ana = await Visitor.enter(one, key);
+    line.hush();
+    ana.write(0, "last ");
+    const asleep = ana.drop(LEFT).then(() => near.close());
+    await settle(7_000);
+    line.speak();
+    await asleep;
+    assert.equal((await Visitor.enter(two, key)).text, "last seat\n");
+  });
 
   test("whoever knocks at a server whose connections died without a word gets in", async (t) => {
     const { line, one, key } = (await world(t)) ?? {};
