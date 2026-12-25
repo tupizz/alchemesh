@@ -49,7 +49,7 @@ body {
   overflow: hidden;
   background: var(--gap);
   color: var(--text);
-  font: 12px / 1.5 var(--font-sans), system-ui, sans-serif;
+  font: 12px / 1.5 var(--font-sans, system-ui), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-text-size-adjust: 100%;
 }
@@ -1245,9 +1245,15 @@ summary.line > svg:last-child {
 
 .connected {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
   height: 100%;
   font-size: 14px;
+}
+
+.connected > .way {
+  padding: 0 20px;
 }
 
 .privacy {
@@ -1610,7 +1616,7 @@ kbd {
   border-radius: 3px;
   background: rgb(255 255 255 / 0.12);
   color: var(--text);
-  font: 500 11px / 16px var(--font-sans), sans-serif;
+  font: 500 11px / 16px var(--font-sans, system-ui), sans-serif;
   text-align: center;
 }
 
@@ -1781,7 +1787,7 @@ kbd {
   border-radius: 3px 3px 3px 0;
   background: var(--person);
   color: #14161a;
-  font: 600 10px / 15px var(--font-sans), sans-serif;
+  font: 600 10px / 15px var(--font-sans, system-ui), sans-serif;
   white-space: nowrap;
   pointer-events: none;
 }

@@ -139,6 +139,19 @@ test("the words about lost styles are in sight without the styles", async ({ pag
   await expect(page.getByRole("alert").filter({ hasText: MISSING })).toBeInViewport({ ratio: 1 });
 });
 
+test("a page that breaks says so, and its button loads it again", async ({ page }) => {
+  // A browser without WebGL, the first time.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("test.visited")) return;
+    sessionStorage.setItem("test.visited", "yes");
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toHaveText("Something went wrong in Alchemesh.");
+  await page.getByRole("button", { name: "Reload" }).click();
+  await new Playground(page).parts.first().waitFor();
+});
+
 test("what a person writes before the page is awake stays, and can be sent", async ({ page, claude }) => {
   claude.willAnswer(say("Here I am."));
   let wake = () => {};
