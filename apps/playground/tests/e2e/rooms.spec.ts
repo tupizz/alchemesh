@@ -26,7 +26,9 @@ class Guest extends Playground {
   }
 
   static async outside(browser: Browser, size = { width: 1280, height: 800 }): Promise<Guest> {
-    const context = await browser.newContext({ viewport: size, permissions: ["clipboard-read", "clipboard-write"] });
+    // Each one is another person for the server, which limits how many scenes one may share in an hour.
+    const extraHTTPHeaders = { "x-real-ip": crypto.randomUUID() };
+    const context = await browser.newContext({ viewport: size, permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders });
     const guest = new Guest(await context.newPage(), context);
     await guest.#listen();
     return guest;
@@ -38,7 +40,9 @@ class Guest extends Playground {
   }
 
   async #listen(): Promise<void> {
-    this.page.on("request", (request) => this.addresses.push(request.url(), request.headers().referer ?? ""));
+    this.page.on("request", (request) => {
+      this.addresses.push(request.url(), request.headers().referer ?? "");
+    });
     await this.page.routeWebSocket(/./, (page) => {
       this.addresses.push(page.url());
       this.connections++;
@@ -64,6 +68,14 @@ class Guest extends Playground {
 
   mend(): void {
     this.#isCut = false;
+  }
+
+  /** The person looks at another tab, or comes back. */
+  look(isAway: boolean): Promise<void> {
+    return this.page.evaluate((isAway) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: isAway });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, isAway);
   }
 
   /** The connection looks open, and nothing goes through it any more. */
@@ -240,6 +252,26 @@ test("an invitation that cannot connect says so, leaves the scene as it was, and
   await ana.page.reload();
   await expect(ana.partNames).toHaveText(["a", "b"]);
   await ana.leave();
+});
+
+for (const access of ["edit", "view"] as const) test(`whoever waits too long for a shared scene, with the link to ${access}, can leave it, and still has its link`, async ({ browser, claude }) => {
+  claude.willAnswer();
+  const bo = await Guest.outside(browser);
+  await bo.cut();
+  const hash = `#${access}=${"A".repeat(22)}`;
+  await bo.page.goto(`/${hash}`);
+  await expect(bo.waiting).toContainText("Opening the shared scene");
+  // Nothing that looks ready does nothing.
+  if (access === "view") await expect(bo.page.getByRole("button", { name: "Edit a copy" })).toBeDisabled();
+  await bo.waiting.getByRole("button", { name: "Leave the shared scene" }).click();
+  await expect(bo.parts).toHaveCount(5);
+  await expect(bo.waiting).toBeHidden();
+  const tried = bo.connections;
+  await bo.replaceScript(TABLE);
+  await expect(bo.partNames).toHaveText(["leg", "top"]);
+  await expect(bo.message).toBeVisible();
+  expect([new URL(bo.page.url()).hash, bo.connections]).toEqual([hash, tried]);
+  await bo.leave();
 });
 
 test("both write at the same moment, and each undo takes back only their own", async ({ browser, claude }) => {
@@ -501,19 +533,14 @@ test("a tab that nobody looks at leaves the scene, and has everything when the p
   claude.willAnswer();
   const { ana, bo } = await together(browser);
   await bo.page.clock.install();
-  const look = (isHidden: boolean) =>
-    bo.page.evaluate((isHidden) => {
-      Object.defineProperty(document, "hidden", { configurable: true, value: isHidden });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, isHidden);
-  await look(true);
+  await bo.look(true);
   await bo.page.clock.fastForward(19_000);
   await expect(ana.faces).toHaveCount(1);
   await bo.page.clock.fastForward(2_000);
   await expect(ana.faces).toHaveCount(0);
   await ana.writeAtEndOf("leg = cyl", " | move(9, 9, 9)");
   await expect(bo.script).not.toContainText("move(9, 9, 9)");
-  await look(false);
+  await bo.look(false);
   await expect(bo.script).toContainText("move(9, 9, 9)");
   await expect(ana.faces).toHaveCount(1);
   await ana.leave();

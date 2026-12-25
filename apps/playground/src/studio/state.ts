@@ -33,8 +33,8 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
-  /** The page came with a link to a shared scene, which is not here yet. */
-  opening: boolean;
+  /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
+  opening: "soon" | "late" | null;
   /** What takes long enough to say so. */
   work: Work | null;
   /** Why the script has no scene, when nothing in it is wrong. */
@@ -86,7 +86,7 @@ export interface Outcome {
 
 export const INITIAL: State = {
   ready: false,
-  opening: false,
+  opening: null,
   parts: [],
   unit: "m",
   warnings: [],

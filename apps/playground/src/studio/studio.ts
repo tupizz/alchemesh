@@ -31,7 +31,7 @@ const TYPING_MS = 90;
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
 const DELETE_MS = 5000;
-/** How long whoever makes a shared scene waits to be in it. */
+/** How long whoever makes a shared scene waits to be in it, and how long a friend waits before the page offers a way out. */
 const JOIN_MS = 10_000;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
@@ -90,7 +90,7 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null, opening: invited !== null });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon" });
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -230,10 +230,7 @@ export class Studio {
   async invite(): Promise<string> {
     // It may take long, and the script can change until it is here.
     const { Together } = await loadRooms();
-    const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script: this.document.settled }) });
-    const body = await answer.json();
-    if (!answer.ok) throw new Error(body.message);
-    const key = body as Key;
+    const key = await makeRoom(this.document.settled);
     await this.#enter(Together, key, true);
     await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
     if (!this.#state.room) {
@@ -254,10 +251,11 @@ export class Studio {
     this.#together?.follow(this.#together.following === person ? null : person);
   }
 
-  /** Goes on alone, with a copy of the scene. */
+  /** Goes on alone, with a copy of the scene when it is here. */
   leaveRoom(): void {
     this.#together?.leave();
-    this.#alone();
+    if (this.#state.opening) this.#startOver();
+    else this.#alone();
   }
 
   /** Deletes the shared scene for everyone. Returns false when the server does not say that it did. */
@@ -284,11 +282,13 @@ export class Studio {
   /** Goes into the room of a link. Until its script is here, there is nothing to write in. */
   async #open(key: Key): Promise<void> {
     this.document.lock(true);
+    setTimeout(() => this.#state.opening && this.#set({ opening: "late" }), JOIN_MS);
     try {
       const { Together } = await loadRooms();
-      if (!this.#disposed) await this.#enter(Together, key, false);
+      // The person may have left in the meantime.
+      if (!this.#disposed && this.#invited) await this.#enter(Together, key, false);
     } catch (error) {
-      this.#cannotEnter(explainLostFile(error, "Reload the page to open the shared scene.")?.text ?? "The shared scene could not be opened. Reload the page to try again.");
+      if (this.#invited) this.#cannotEnter(explainLostFile(error, "Reload the page to open the shared scene.")?.text ?? "The shared scene could not be opened. Reload the page to try again.");
     }
   }
 
@@ -299,7 +299,7 @@ export class Studio {
       isBusy: () => this.#state.busy,
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
-        this.#set({ opening: false });
+        this.#set({ opening: null });
         if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
@@ -308,7 +308,7 @@ export class Studio {
       ended: (why) => this.#ended(why),
     };
     const together = await rooms.enter(key, host, isMaker);
-    if (this.#disposed) return together.leave();
+    if (this.#disposed || !(isMaker || this.#invited)) return together.leave();
     this.#together = together;
     together.show({ builds: this.#state.busy });
   }
@@ -332,13 +332,17 @@ export class Studio {
     this.#alone();
   }
 
-  /** The link stays in the address bar, so that loading the page again tries again. */
   #cannotEnter(text: string): void {
+    this.#startOver();
+    this.#log({ kind: "problem", text, fix: null });
+  }
+
+  /** There is no scene here to go on with. The link stays in the address bar, so that loading the page again tries again. */
+  #startOver(): void {
     this.#alone(location.href);
-    this.#set({ opening: false });
+    this.#set({ opening: null });
     this.document.write(FIRST_SCRIPT, 0);
     void this.#run(this.document.text, false);
-    this.#log({ kind: "problem", text, fix: null });
   }
 
   #alone(address = location.pathname): void {
@@ -750,6 +754,13 @@ const ENDED: Partial<Record<Closed, string>> = {
 };
 
 const loadRooms = () => persist(() => import("./together.ts"));
+
+async function makeRoom(script: string): Promise<Key> {
+  const answer = await fetch("/api/rooms", { method: "POST", body: JSON.stringify({ script }) });
+  const body = await answer.json();
+  if (!answer.ok) throw new Error(body.message);
+  return body;
+}
 
 /** Safari does not say when it is idle. */
 const whenIdle = (work: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(work, { timeout: 3000 }) : setTimeout(work, 1000));

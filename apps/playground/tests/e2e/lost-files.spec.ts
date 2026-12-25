@@ -324,6 +324,27 @@ test("a shared scene that cannot be opened leaves a page that works, and opens a
   await expect(friend.partNames).toHaveText(["a"]);
 });
 
+for (const how of ["comes", "is lost"]) test(`whoever left before the code of the shared scenes ${how} keeps what they write`, async ({ page }) => {
+  let ends = () => {};
+  const end = new Promise<void>((resolve) => (ends = resolve));
+  let connections = 0;
+  page.on("websocket", () => connections++);
+  await page.route(await isRooms(), async (route) => {
+    await end;
+    await (how === "comes" ? route.continue() : route.fulfill({ status: 500, body: "" }));
+  });
+  const friend = await small(page, `/#edit=${"A".repeat(22)}`);
+  await friend.waiting.getByRole("button", { name: "Leave the shared scene" }).click();
+  await friend.replaceScript("mine = box(9, 9, 9)");
+  await expect(friend.partNames).toHaveText(["mine"]);
+  ends();
+  // Longer than all the tries for a file.
+  await page.waitForTimeout(how === "comes" ? 2000 : 10_000);
+  await expect(friend.script).toContainText("mine = box(9, 9, 9)");
+  await expect(friend.conversation.getByRole("alert")).toHaveCount(0);
+  expect([connections, new URL(page.url()).hash]).toEqual([0, `#edit=${"A".repeat(22)}`]);
+});
+
 test("a file that is gone for good has the same words in the chat and in the invitation, and makes no room", async ({ page, claude }) => {
   claude.willAnswer();
   const [client, rooms] = [await isClient(), await isRooms()];

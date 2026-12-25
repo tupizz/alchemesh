@@ -1248,6 +1248,10 @@ summary.line > svg:last-child {
   text-decoration: none;
 }
 
+.way:disabled {
+  color: #8a8a8a;
+}
+
 .connected {
   display: grid;
   place-content: center;
@@ -1831,7 +1835,7 @@ kbd {
 
   .round:hover,
   .problem > button:hover,
-  .way:hover {
+  .way:not(:disabled):hover {
     background: var(--widget-hover);
     color: #fff;
   }

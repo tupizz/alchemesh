@@ -41,7 +41,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
   if (state.room && !state.room.canEdit) {
     return (
       <section className="area chat looks" aria-label="Chat">
-        <button type="button" className="way" onClick={() => studio?.leaveRoom()}>
+        <button type="button" className="way" disabled={!studio} onClick={() => studio?.leaveRoom()}>
           Edit a copy
         </button>
       </section>

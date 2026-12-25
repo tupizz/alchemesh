@@ -82,6 +82,11 @@ function Waiting({ studio, state }: { studio: Studio | null; state: State }) {
           Stop
         </CommandButton>
       )}
+      {opens && !work && state.opening === "late" && (
+        <CommandButton id="leave" studio={studio} state={state}>
+          Leave
+        </CommandButton>
+      )}
       {trouble && (
         <CommandButton id="calculate" studio={studio} state={state} label={trouble.fix}>
           {trouble.fix}
