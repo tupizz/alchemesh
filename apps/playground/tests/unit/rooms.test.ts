@@ -1,6 +1,6 @@
 /** Several people, on one server and on two that only share a store. */
 import assert from "node:assert/strict";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, test, type TestContext } from "node:test";
 import { encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { fromHash, type Key, newKey, roomOf, toHash, toView } from "../../src/room/key.ts";
 import { Closed, Kind, LEFT, LIMITS } from "../../src/room/protocol.ts";
@@ -490,7 +490,11 @@ describe("making a room", () => {
     assert.equal((await createRoom(ask("nothing"), store)).status, 413);
   });
 
-  test("one address cannot fill the store", async () => {
+  // The limits start again at each full hour, and the test may run at that moment.
+  const stopTime = (t: TestContext) => t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1, 12, 30) });
+
+  test("one address cannot fill the store", async (t) => {
+    stopTime(t);
     const store = new MemoryStore();
     const statuses = [];
     for (let i = 0; i < 31; i++) statuses.push((await createRoom(ask({ script: "" }), store)).status);
@@ -498,7 +502,8 @@ describe("making a room", () => {
     assert.equal((await createRoom(ask({ script: "" }, { "sec-fetch-site": "same-origin", "x-real-ip": "5.6.7.8" }), store)).status, 200);
   });
 
-  test("many addresses together cannot fill it either", async () => {
+  test("many addresses together cannot fill it either", async (t) => {
+    stopTime(t);
     const store = new MemoryStore();
     const from = (i: number) => ask({ script: "" }, { "sec-fetch-site": "same-origin", "x-real-ip": `10.0.${i >> 8}.${i & 255}` });
     const made = await Promise.all(Array.from({ length: 600 }, (_, i) => createRoom(from(i), store)));
