@@ -34,6 +34,7 @@ export class FakeStore {
       case "HGETALL":
         return Object.entries(this.#fields(key)).flatMap(([name, value]) => [name, String(value)]);
       case "EXPIRE":
+      case "EXPIREAT":
         return this.values.has(key) ? 1 : 0;
       case "EVAL": {
         // The one script of the meter: it deletes a key that still has this value.

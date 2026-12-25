@@ -445,8 +445,8 @@ export class Studio {
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
   async ask(text: string): Promise<void> {
     if (!canAsk(this.#state)) return;
-    count("asked");
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
+    count("asked");
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;

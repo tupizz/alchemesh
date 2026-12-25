@@ -10,7 +10,7 @@ const LONGEST_MS = 2000;
 /** Days are the ones of UTC. */
 export const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
-/** One number for each name, and `all` for their sum. */
+/** One number for each name. */
 export const keyOf = (environment: string, day: string): string => `${environment}:visits:${day}`;
 
 /** Runs commands on an Upstash Redis in one request. */

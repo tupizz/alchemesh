@@ -13,6 +13,10 @@ if (!url || !token) {
   console.error("This needs KV_REST_API_URL and KV_REST_API_TOKEN in the environment.");
   process.exit(1);
 }
+if (!(Number.isInteger(Number(DAYS)) && Number(DAYS) > 0)) {
+  console.error(`DAYS is "${DAYS}", and has to be a whole number of days, such as 30.`);
+  process.exit(1);
+}
 const days = Array.from({ length: Number(DAYS) }, (_, i) => dayOf(Date.now() - i * 86_400_000));
 try {
   const answers = (await run({ url, token }, days.map((day) => ["HGETALL", keyOf("production", day)]))) as string[][];
