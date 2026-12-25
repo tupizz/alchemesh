@@ -565,6 +565,10 @@ const RENDER_SCENE_HINT: &str = " (put light(\"point\", at=(x,y,z)), sun(at=(x,y
      the .glb of the scene carries them. To frame a preview, use `alchemesh render --camera frame.json --out preview.png scene.alchemesh`)";
 
 /// " (did you mean 'x'?)" for the closest known name, plus the accepted names.
+pub(crate) fn unknown_step(name: &str, ctx: &str) -> String {
+    format!("{ctx}: unknown pipeline op '{name}'{}", unknown_name_hint(name, &operations::step_names()))
+}
+
 fn unknown_name_hint(name: &str, known: &[&str]) -> String {
     use crate::repair::{misspelled, synonym, Synonym};
     let accepted = known.join(", ");
@@ -2028,7 +2032,8 @@ impl Evaluator<'_> {
                     .scene
                     .add_instances(inst_name.clone(), proto, transforms, grp)
                     .map_err(|e| self.map_scene_err(&ctx, e))?;
-                self.new_sets.push((inst_name, added));
+                self.copies = Some(inst_name.clone());
+                self.new_sets.push(inst_name);
                 return Ok(Val::Num(added as f64));
             }
             "between" => {
@@ -2080,7 +2085,11 @@ impl Evaluator<'_> {
                 self.include_stack.push(canon_key);
                 let caller = std::mem::replace(&mut self.script, Arc::new(included));
                 let saved_dir = std::mem::replace(&mut self.current_dir, next_dir);
+                // The statement with the `include(...)` keeps the sets that it made before.
+                let made = std::mem::take(&mut self.new_sets);
                 let run_res = self.statements();
+                self.new_sets = made;
+                self.copies = None;
                 self.script = caller;
                 self.current_dir = saved_dir;
                 self.include_stack.pop();
@@ -3715,6 +3724,10 @@ impl Evaluator<'_> {
                 Ok(Arc::new(joined))
             }
             Val::Mesh(m) => Ok(m),
+            // The likely one is the variable of a set of copies.
+            Val::Num(_) => Err(format!(
+                "{ctx}: expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)"
+            )),
             other => other.as_mesh(ctx).map(Arc::new),
         }
     }
@@ -5072,10 +5085,7 @@ impl Evaluator<'_> {
                 self.pending_group = Some((path.to_string(), pivot));
                 Ok(mesh)
             }
-            _ => Err(format!(
-                "{ctx}: unknown pipeline op '{op_name}'{}",
-                unknown_name_hint(op_name, &operations::step_names())
-            )),
+            _ => Err(unknown_step(op_name, &ctx)),
         }
     }
 }

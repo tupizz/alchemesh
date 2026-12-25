@@ -47,14 +47,18 @@ impl Placement {
         }
     }
 
-    /// The new place of a copy. `None` when the copy would lean or turn inside out, which the place of a
-    /// copy cannot say.
-    pub(crate) fn of_copy(self, copy: &Trs) -> Option<Trs> {
-        match self {
-            Self::Move(by) => Some(copy.then_moved(by)),
-            Self::Turn(degrees) => Some(copy.then_turned(degrees)),
-            Self::Size(size) => copy.then_scaled(size),
-        }
+    /// The new place of a copy. The place of a copy cannot say that it leans or is inside out, so a size
+    /// that would do that is refused. The error goes on after the name of the copy.
+    pub(crate) fn of_copy(self, copy: &Trs) -> Result<Trs, &'static str> {
+        let placed = match self {
+            Self::Move(by) => copy.then_moved(by),
+            Self::Turn(degrees) => copy.then_turned(degrees),
+            Self::Size(size) => copy.then_scaled(size).ok_or(match size.x * size.y * size.z < 0.0 {
+                true => "would be a mirror of its part. Give positive sizes",
+                false => "is turned, and this size would lean it. Give the same size in every axis",
+            })?,
+        };
+        Some(placed).filter(Trs::is_finite).ok_or("would be at a place that is not a finite number. Give smaller numbers")
     }
 
     /// Whether a part that is free of overlaps stays so. A place that is far away for the size of the part

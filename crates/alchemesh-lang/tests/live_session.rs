@@ -794,3 +794,17 @@ fn thousands_of_random_edits_give_the_answer_of_a_new_scene() {
     assert!(without_error * 3 > done, "most edits would compare only errors");
     assert!(reused * 2 > calculated, "the edits would say little about kept results");
 }
+
+/// `seam` is the edges between the faces of two operations. A joined list counts all of its joins, so a face
+/// that comes later never has the number of one of them.
+#[test]
+fn the_seam_after_a_joined_list_is_the_one_of_the_last_operation() {
+    let list = "a = [box(2, 2, 1, at=(1.5*i, 0.3*i, 0.1*i)) for i in range(4)]";
+    let faces = |steps: &str| {
+        let mut scene = Scene::new();
+        eval_script_typed(&mut scene, Dialect::Pipe, &format!("{list}{steps} | extrude(top, 0.5) | bevel(seam, 0.05)")).expect("a good script");
+        scene.get_part("a").expect("a part").faces.iter().map(|face| face.verts.len() - 2).sum::<usize>()
+    };
+    // Steps that change nothing only take numbers.
+    assert_eq!(faces(""), faces(&" | move(0, 0, 0)".repeat(8)));
+}

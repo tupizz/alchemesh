@@ -4,14 +4,14 @@
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
 use crate::arguments::{check_allowed_kwargs, check_step};
-use crate::budget::{mesh_units, WorkBudget, TEXT};
+use crate::budget::{mesh_units, WorkBudget, COPY, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::operations;
 use crate::pipe_expr;
 use crate::pipeline::{
     apply_slice, attach_topic_usage_hint, check_finite, edit_distance, eval_comparison,
-    is_bare_selector_kw, is_builtin_name, is_reserved_constant, merge_of_list, val_is_truthy, ArgNames, CachedChecks,
-    NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
+    is_bare_selector_kw, is_builtin_name, is_reserved_constant, merge_of_list, unknown_step, val_is_truthy, ArgNames,
+    CachedChecks, NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
 };
 use crate::placement::Placement;
 use crate::syntax::tree::{
@@ -54,8 +54,11 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) name_only_mats: HashMap<String, NameOnlyMaterial>,
     /// The names of the sets of copies that this script placed with `inst()`.
     pub(crate) placed_sets: HashSet<String>,
-    /// The sets that the current statement placed, and how many copies each has.
-    pub(crate) new_sets: Vec<(String, usize)>,
+    /// The sets that the current statement placed.
+    pub(crate) new_sets: Vec<String>,
+    /// The set that the last value stands for, when that is the value of an `inst(...)` and not a number
+    /// that was calculated with it.
+    pub(crate) copies: Option<String>,
 }
 
 /// A `def` of a script.
@@ -153,6 +156,7 @@ impl<'a> Evaluator<'a> {
             name_only_mats: HashMap::new(),
             placed_sets: HashSet::new(),
             new_sets: Vec::new(),
+            copies: None,
             scene,
         }
     }
@@ -401,21 +405,7 @@ impl<'a> Evaluator<'a> {
             ExprKind::Pipe { input, operations } => (&**input, operations.as_slice()),
             _ => (expr, [].as_slice()),
         };
-        let sets = self.new_sets.len();
         let value = self.sum(input)?;
-        let made = &self.new_sets[sets..];
-        if let (Some((set, count)), Val::Num(number), [step, ..]) = (made.last(), &value, operations) {
-            // The number of copies stands for the set that was made just now.
-            if *number == *count as f64 {
-                if made.len() > 1 {
-                    let (line, name) = (step.line, &step.name);
-                    return Err(format!("line {line}: | {name}(): this makes {} sets of copies. Put the step after each `inst(...)`", made.len()));
-                }
-                let set = set.clone();
-                operations.iter().try_for_each(|step| self.place_copies(&set, step))?;
-                return Ok((value, None, NOTHING_KNOWN));
-            }
-        }
         let head = input.as_name();
         let checks = match (head, &value) {
             (Some(name), Val::Mesh(mesh)) => self.part_checks(name, mesh),
@@ -426,7 +416,13 @@ impl<'a> Evaluator<'a> {
         }
         let mut current = (value, None, checks);
         for (index, step) in operations.iter().enumerate() {
-            current = self.step(current, step, head, index == 0)?;
+            match self.copies.take().filter(|_| matches!(current.0, Val::Num(_))) {
+                Some(set) if !self.macros.contains_key(&step.name) => {
+                    self.place_copies(&set, step)?;
+                    self.copies = Some(set);
+                }
+                _ => current = self.step(current, step, head, index == 0)?,
+            }
         }
         if let Some(name) = head.filter(|name| self.scene.get_part(name).is_ok()) {
             if operations.iter().any(|step| operations::joins(&step.name)) {
@@ -483,19 +479,34 @@ impl<'a> Evaluator<'a> {
         let CallValues { positional, named, .. } = self.call_values(step)?;
         let (line, name) = (step.line, step.name.as_str());
         let ctx = format!("line {line}: | {name}()");
-        if !Placement::is_one(name) || self.macros.contains_key(name) {
-            return Err(format!("{ctx}: a set of copies takes only `move`, `rot` and `scale`. Change the part that it copies: inst(part | {name}(...), at=...)"));
+        if !Placement::is_one(name) {
+            let step = operations::find(name).filter(|known| known.step.is_some()).ok_or_else(|| unknown_step(name, &ctx))?;
+            let advice = match step.names[0] {
+                "group" => {
+                    let group = positional.first().or_else(|| named.get("path")).or_else(|| named.get("name"));
+                    let group = group.and_then(|group| group.as_str(&ctx).ok()).unwrap_or("...");
+                    format!("Give the group in the call: inst(part, at=..., group=\"{group}\")")
+                }
+                _ => format!("Change the part that it copies: inst(part | {name}(...), at=..., name=\"{set}\")"),
+            };
+            return Err(format!("{ctx}: a set of copies takes only `move`, `rot` and `scale`. {advice}"));
         }
         check_step(name, &positional, &named, &ctx)?;
         let placement = Placement::read(name, &positional, &ctx)?;
-        self.scene.place_copies(set, |copy| placement.of_copy(copy)).map_err(|copy| {
-            format!("{ctx}: '{copy}' is turned, and this size would lean it or turn it inside out. Give the same size in every axis, or change the part that it copies: inst(part | scale(...), at=...)")
+        self.budget.spend(self.scene.copies(set).len().saturating_mul(COPY), line)?;
+        let instead = match name {
+            "scale" => format!(", or change the part that it copies: inst(part | scale(...), at=..., name=\"{set}\")"),
+            _ => String::new(),
+        };
+        self.scene.place_copies(set, |copy| {
+            placement.of_copy(&copy.trs).map_err(|why| format!("{ctx}: '{}' {why}{instead}", copy.name))
         })
     }
 
     /// One `| op(...)`. `head` is the name before the first `|`, when there is only a name there.
     fn step(&mut self, input: PipeVal, step: &Call, head: Option<&str>, is_first: bool) -> Result<PipeVal, String> {
         let CallValues { positional, named, .. } = self.call_values(step)?;
+        self.copies = None;
         let (current, certs, checks) = input;
         let (line, name) = (step.line, step.name.as_str());
         let plain = |value: Val| Ok((value, None, NOTHING_KNOWN));
@@ -547,6 +558,7 @@ impl<'a> Evaluator<'a> {
             let right = self.operand_of(rest, &term.value)?;
             left = self.arithmetic(term, left, right)?;
         }
+        self.copies = None;
         Ok(left)
     }
 
@@ -601,7 +613,7 @@ impl<'a> Evaluator<'a> {
     /// first level.
     fn operand(&mut self, expr: &Expr) -> Result<Val, String> {
         self.budget.spend(1, expr.line)?;
-        self.nested(expr.line, |this| match &expr.kind {
+        let value = self.nested(expr.line, |this| match &expr.kind {
             ExprKind::Number(number) => Ok(Val::Num(*number)),
             ExprKind::Text(text) => {
                 this.budget.spend(text.len() / TEXT, expr.line)?;
@@ -654,7 +666,12 @@ impl<'a> Evaluator<'a> {
             | ExprKind::And(_)
             | ExprKind::Or(_)
             | ExprKind::Conditional { .. } => this.value(expr),
-        })
+        })?;
+        // These can have the value of the call that they end with. A set in the others is only a part of it.
+        if !matches!(expr.kind, ExprKind::Call(_) | ExprKind::Pipe { .. } | ExprKind::Conditional { .. }) {
+            self.copies = None;
+        }
+        Ok(value)
     }
 
     fn call(&mut self, call: &Call) -> Result<Val, String> {
@@ -667,6 +684,7 @@ impl<'a> Evaluator<'a> {
                 }
             }
         }
+        self.copies = None;
         self.eval_call(&call.name, positional, named, &names, call.line)
     }
 
