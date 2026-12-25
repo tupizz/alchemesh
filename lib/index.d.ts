@@ -143,6 +143,7 @@ export interface AlchemeshFeaturesResult {
 }
 
 export interface AlchemeshObservation {
+  /** Whether the scene is accepted. Always true with `strict: false`, and `warnings` says what is no solid. */
   ok: boolean;
   /** A shifted Boolean was accepted in the current scene history. Undo and rollback restore this flag. */
   boolean_approximate: boolean;

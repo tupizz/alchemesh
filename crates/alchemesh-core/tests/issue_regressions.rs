@@ -2170,7 +2170,7 @@ fn issue_829_pinched_vertex_skips_bad_edge_diagnosis_with_identical_message() {
     loose.strict_manifold = false;
     loose.set_part("p", pinched).unwrap();
     let obs = loose.observe(0.0, None);
-    assert!(!obs.ok);
+    assert!(obs.ok, "a warning without strict: {}", obs.text);
     let w = obs.warnings.join(" | ");
     assert!(w.contains("invalid solid") && !w.contains("bad edge"), "{w}");
 }

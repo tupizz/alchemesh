@@ -293,6 +293,7 @@ pub struct PartStates(BTreeMap<String, Arc<CachedPart>>);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Observation {
+    /// Whether the scene is accepted. Without strict it always is, and `warnings` says what is no solid.
     pub ok: bool,
     /// True if this session has accepted a known perturbed Boolean. False is not an exactness proof.
     #[serde(default)]
@@ -2972,12 +2973,12 @@ impl Scene {
         Ok(count)
     }
 
-    /// Total number of lightweight scene instances currently registered across all instance sets.
     /// Whether there is a set of instances called `name`.
     pub fn has_instances(&self, name: &str) -> bool {
         self.instances.contains_key(name)
     }
 
+    /// Total number of lightweight scene instances currently registered across all instance sets.
     pub fn total_instance_count(&self) -> usize {
         self.instances.values().map(Vec::len).sum()
     }
@@ -3656,7 +3657,20 @@ impl Scene {
             ));
         }
 
-        let status = if all_manifold { "OK" } else { "ERR" };
+        let chord_features = self.compute_chord_feature_reports();
+        let mut chord_ok = !self.meta.chord_cap_exceeded;
+        for cf in &chord_features {
+            if !cf.met {
+                chord_ok = false;
+                warnings.push(format!(
+                    "chord_tol: {} {} (r={:.4}) achieved radial deviation {:.6} > target {:.6}",
+                    cf.part, cf.kind, cf.radius, cf.achieved_dev, cf.target_tol
+                ));
+            }
+        }
+        // Without strict, a part that is not a solid is accepted. The warnings still say so.
+        let ok = !self.strict_manifold || (all_manifold && chord_ok);
+        let status = if ok { "OK" } else { "ERR" };
         let inst_suffix = if self.instances.is_empty() {
             String::new()
         } else {
@@ -3681,17 +3695,6 @@ impl Scene {
         if !diff.is_empty() {
             lines.push(format!("diff: {diff}"));
         }
-        let chord_features = self.compute_chord_feature_reports();
-        let mut chord_ok = !self.meta.chord_cap_exceeded;
-        for cf in &chord_features {
-            if !cf.met {
-                chord_ok = false;
-                warnings.push(format!(
-                    "chord_tol: {} {} (r={:.4}) achieved radial deviation {:.6} > target {:.6}",
-                    cf.part, cf.kind, cf.radius, cf.achieved_dev, cf.target_tol
-                ));
-            }
-        }
         if !warnings.is_empty() {
             lines.push(format!("WARN: {}", warnings.join(" | ")));
         }
@@ -3703,7 +3706,7 @@ impl Scene {
         }
 
         Observation {
-            ok: all_manifold && (!self.strict_manifold || chord_ok),
+            ok,
             boolean_approximate: self.boolean_approximate,
             elapsed_ms,
             parts: invs,
@@ -4118,6 +4121,7 @@ mod tests {
             None,
         ));
         let mut s2 = Scene::new();
+        s2.strict_manifold = true;
         s2.parts.insert("bad".into(), entry);
         let obs = s2.observe(1.0, None);
         assert!(
