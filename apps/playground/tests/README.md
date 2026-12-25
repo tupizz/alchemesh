@@ -22,7 +22,7 @@ Written before the code. Each line names the test that covers it.
 | A change that was stopped takes the last good scene with it | The scene, its script and its downloads stay | `e2e/patience` |
 | People, friends and a model change the script in an order that nobody thought of | In 1000 random orders every request ends, a script that would work now is not called slow without a try, the page ends with the scene of its script or with words that say why, and there is never a second worker | `unit/engine` |
 | A scene without a limit never ends, and a friend, the person or the model waits behind it for good | A newer script gives it 20 more seconds | `unit/engine`, `e2e/patience`, `e2e/rooms` |
-| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, also when more lines come after the slow one, and the model reads who stopped it | `unit/engine`, `e2e/patience` |
+| The person stops a script of the model, and it starts again because the model finished writing it | One stop is enough, also when more lines come after the slow one, and the model reads who stopped it. Only an edit in the middle of a script runs once more when it is whole | `unit/engine`, `e2e/patience` |
 | A stop while the scene of before comes back is told as a fault of the new script | It reads that it did not start, and it runs at the next try | `unit/engine` |
 | The model waits for a scene that never ends, and its Stop does nothing | The first message waits for no scene, and Stop frees the page at once | `e2e/patience` |
 | The model checks the parts of an earlier scene and does not know it | It reads that the scene is an earlier one | `e2e/patience` |
