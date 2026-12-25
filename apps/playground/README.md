@@ -69,6 +69,9 @@ Each request reserves those 2 cents before it starts, and gives back what it did
 An answer whose price is not known keeps them, and so does one that the person stops.
 Whoever cannot be counted is not answered.
 
+`vercel.json` lets Vercel stop the function when a person presses "Stop" or closes the page.
+Without that, their next message waits until the answer that nobody reads is over.
+
 ## Shared scenes
 
 "Invite" puts the scene in a room and copies its link.
