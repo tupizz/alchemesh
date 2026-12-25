@@ -7,7 +7,7 @@ const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
 export const TOOLS = {
   write_script: {
     description:
-      "Replace the whole script. Use it for a new model, or when most of the script changes. The person watches the text arrive, and each part appears when its line ends. Returns the size, volume and state of every part, or the error with its line.",
+      "Replace the whole script. Use it for a new model, or when most of the script changes. Returns the size, volume and state of every part, or the error with its line.",
     input: z.object({ script: z.string().describe("The complete Alchemesh-Pipe script.") }),
   },
   edit_script: {
