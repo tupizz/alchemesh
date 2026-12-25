@@ -62,6 +62,15 @@ const MOST_SAID = 6_000;
 /** One line for each part, so a large scene has a long one. The model can ask for it again. */
 const MOST_REPORT = 6_000;
 
+const PROGRESS = "<progress>";
+
+/** Whether the last message only goes on with the work on an earlier one, and the person said nothing new. */
+export function goesOn(messages: Anthropic.MessageParam[]): boolean {
+  const { content } = messages.at(-1)!;
+  if (typeof content === "string") return false;
+  return content.every(({ type }) => type === "tool_result") || content.some((block) => block.type === "text" && block.text.startsWith(PROGRESS));
+}
+
 /** What a model reads for one message from the person. */
 export function userMessage({ text, script, selected, said = [], report }: UserMessage): Anthropic.TextBlockParam[] {
   const write = (text: string) => ({ type: "text" as const, text });
@@ -70,7 +79,7 @@ export function userMessage({ text, script, selected, said = [], report }: UserM
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
   if (selected) blocks.push(write(`<selected_part>${selected}</selected_part>`));
   blocks.push(write(text));
-  if (report) blocks.push(write(`<progress>\nYou already started on this message, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}\n</progress>`));
+  if (report) blocks.push(write(`${PROGRESS}\nYou already started on this message, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}\n</progress>`));
   return blocks;
 }
 

@@ -13,6 +13,8 @@ const PACE: Pace = { characters: 5, every: 0, pause: 0 };
 const USAGE = { input_tokens: 1000, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000, output_tokens: 4000 };
 /** 1000 at 0.10, 2000 at 0.125, 3000 at 0.01 and 4000 at 0.50 dollars per million tokens. */
 const DOLLARS = 0.00238;
+/** So little that only the number of requests can be the limit. */
+const CHEAP = { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 100 };
 
 /** The services that the trial talks to. The gateway answers each request with the same stream. */
 function world({ storeWorks = true, gateway = 200, usage = USAGE as typeof USAGE | null, endsEarly = false } = {}) {
@@ -47,8 +49,8 @@ function ask(person = "203.0.113.1", { site = "same-origin", body = { messages: 
 }
 const typeOf = async (response: Response) => (await response.json()).error.type;
 /** Sends a message and reads the answer to its end, as the page does. */
-async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string) {
-  const response = await trial(ask(person), env, services);
+async function talk(services: Parameters<typeof trial>[2], env = ON, person?: string, messages?: unknown) {
+  const response = await trial(ask(person, messages ? { body: { messages } } : {}), env, services);
   await response.clone().text();
   return response;
 }
@@ -69,6 +71,22 @@ test("it stays closed when it cannot pay or cannot count", async () => {
   assert.equal(broken.asked.length, 0);
 });
 
+test("it stays closed when the store answers without a number", async () => {
+  const { services, asked, store } = world();
+  for (const broken of [":dollars", ":left", `:${new Date().toISOString().slice(0, 10)}`]) {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      if (!String(input).startsWith("https://store.test")) return services.fetch(input, init);
+      const commands = JSON.parse(String(init!.body)) as [string, string][];
+      const answers = store.pipeline(String(init!.body));
+      return Response.json(answers.map((answer, i) => (commands[i][0] === "INCRBY" && (commands[i][1].endsWith(broken) || commands[i][1].includes(`${broken}:20`)) ? { result: null } : answer)));
+    };
+    const response = await trial(ask("203.0.113.9", { body: { messages: goOn() } }), ON, { ...services, fetch });
+    assert.equal(response.status, 503, broken);
+    store.values.clear();
+  }
+  assert.equal(asked.length, 0);
+});
+
 test("other sites are refused before anything is counted", async () => {
   const { services, asked, store } = world();
   for (const site of ["cross-site", "same-site", "none"]) assert.equal((await trial(ask("203.0.113.1", { site }), ON, services)).status, 403);
@@ -79,7 +97,74 @@ test("other sites are refused before anything is counted", async () => {
 /** The counters start again at midnight in UTC. */
 const secondsToday = () => 86_400 - (Date.now() / 1000) % 86_400;
 
-test("a person has 40 requests a day, and another person still has theirs", async () => {
+/** What the page sends after a tool did its work. Whoever sends it can make up the rest. */
+const goOn = (text = "A stool") => [
+  ...say(text),
+  { role: "assistant", content: [{ type: "tool_use", id: "t", name: "check", input: { part: "" } }] },
+  { role: "user", content: [{ type: "tool_result", tool_use_id: "t", content: "Nothing floats." }] },
+];
+/** How many requests in a row are answered, and what the first one that is not says. */
+async function until(refusal: number, send: (i: number) => Promise<Response>): Promise<[number, string]> {
+  for (let i = 0; i < refusal; i++) {
+    const response = await send(i);
+    if (response.status !== 200) return [i, await typeOf(response)];
+  }
+  return [refusal, "none"];
+}
+
+test("a person has 40 messages a day, however many steps each one takes, and can finish the last one", async () => {
+  const { services } = world();
+  for (let message = 0; message < 40; message++) {
+    assert.equal((await talk(services)).status, 200);
+    for (let step = 0; step < 6; step++) assert.equal((await talk(services, ON, undefined, goOn())).status, 200, `message ${message}, step ${step}`);
+  }
+  assert.equal(await typeOf(await talk(services)), "trial_person_used_up");
+  assert.equal((await talk(services, ON, undefined, goOn())).status, 200);
+});
+
+test("a person who only sends the results of tools has no more than one who asks", async () => {
+  const { services } = world({ usage: CHEAP });
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "2" };
+  // The page makes at most 24 requests for a message.
+  assert.deepEqual(await until(100, () => talk(services, env, undefined, goOn())), [48, "trial_person_used_up"]);
+});
+
+test("a message that never ends becomes another message after 24 requests", async () => {
+  const { services } = world({ usage: CHEAP });
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "1" };
+  assert.deepEqual(await until(100, (i) => talk(services, env, undefined, i ? goOn() : undefined)), [24, "trial_person_used_up"]);
+  // Words next to the results of the tools are a message.
+  const { services: others } = world({ usage: CHEAP });
+  const mixed = goOn().with(-1, { role: "user", content: [...(goOn().at(-1)!.content as object[]), { type: "text", text: "Now a poem." }] });
+  assert.deepEqual(await until(100, () => talk(others, env, undefined, mixed)), [1, "trial_person_used_up"]);
+});
+
+test("the messages that people go on with do not use up the day of everyone", async () => {
+  const { services } = world();
+  const env = { ...ON, FREE_TRIAL_PER_DAY: "2" };
+  for (const person of ["203.0.113.1", "203.0.113.2"]) {
+    assert.equal((await talk(services, env, person)).status, 200);
+    for (let step = 0; step < 5; step++) assert.equal((await talk(services, env, person, goOn())).status, 200);
+  }
+  assert.equal(await typeOf(await talk(services, env, "203.0.113.3")), "trial_day_used_up");
+  assert.equal(await typeOf(await talk(services, env, "203.0.113.4", goOn())), "trial_day_used_up");
+});
+
+test("steps are not a way to spend more: a person and a day cost at most 2 cents for each of their messages", async () => {
+  // Each answer costs the most that one can.
+  const { services, spent } = world({ usage: null });
+  const [mine] = await until(200, (i) => talk(services, ON, undefined, i % 24 ? goOn() : undefined));
+  assert.ok(mine >= 40 && mine <= 41, String(mine));
+  assert.ok(spent() < 41.5 * mostExpensive.dollars, String(spent()));
+
+  const day = world({ usage: null });
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "100", FREE_TRIAL_PER_DAY: "12", FREE_TRIAL_DOLLARS_PER_MONTH: "1000" };
+  const answered = await until(200, (i) => talk(day.services, env, `198.51.100.${i % 5}`, i < 5 ? undefined : goOn()));
+  assert.deepEqual(answered, [13, "trial_day_used_up"]);
+  assert.deepEqual(day.locks(), []);
+});
+
+test("a person has 40 messages a day, and another person still has theirs", async () => {
   const { services, asked } = world();
   for (let i = 0; i < 40; i++) assert.equal((await talk(services)).status, 200);
   const refused = await trial(ask(), ON, services);
@@ -110,7 +195,7 @@ test("a person has one request at a time", async () => {
   assert.equal((await talk(services)).status, 200);
 });
 
-test("the day has 300 requests for everyone together", async () => {
+test("the day has 300 messages for everyone together", async () => {
   const { services, asked } = world();
   for (let i = 0; i < 300; i++) assert.equal((await talk(services, ON, `198.51.${i >> 8}.${i % 256}`)).status, 200);
   const refused = await trial(ask("192.0.2.1"), ON, services);

@@ -49,17 +49,19 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Requests a day from one address, 40 if not set |
-| `FREE_TRIAL_PER_DAY` | Requests a day from everyone, 300 if not set |
+| `FREE_TRIAL_PER_PERSON` | Messages a day from one address, 40 if not set |
+| `FREE_TRIAL_PER_DAY` | Messages a day from everyone, 300 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
 On Vercel it pays through the AI Gateway with the token of the project, so there is no key to keep.
 Elsewhere, `VERCEL_OIDC_TOKEN` can hold a key of the gateway.
 
-One message takes about four requests, and a person has one request at a time.
+A message counts once, however many requests the model needs for it, and a person has one request at a time.
+The server only hears from the browser that a request goes on with a message, so after the 24 requests that the page makes for one, the next counts as another message.
 A conversation has at most 55 KB of text, 5 images and 180 KB in total.
 Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
-That keeps the most expensive request at 2 cents, so a day cannot cost more than 6.11 dollars.
+That keeps the most expensive request at 2 cents.
+The messages of a person in a day may cost as much as that for each one, and so may the messages of everyone, so a day cannot cost more than 6.13 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 The trial closes when it cannot count.
 

@@ -38,6 +38,8 @@ Written before the code. Each line names the test that covers it.
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
+| A scene that takes many steps uses up the messages of a person | Only what the person sends counts, also when the conversation starts again in the middle | `unit/trial`, `unit/conversation` |
+| Someone sends only results of tools, never ends a message, or asks for the most expensive answer at every step | After 24 requests it is another message. A person and a day cannot cost more than 2 cents for each of their messages, and 2 cents on top | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
 | The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |

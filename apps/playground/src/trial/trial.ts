@@ -4,7 +4,7 @@
  */
 import Anthropic from "@anthropic-ai/sdk";
 import { cost, modelOf } from "../agent/models.ts";
-import { systemPrompt } from "../agent/prompt.ts";
+import { goesOn, systemPrompt } from "../agent/prompt.ts";
 import { messageRequest } from "../agent/request.ts";
 import { readConversation } from "./conversation.ts";
 import { LIMITS } from "./limits.ts";
@@ -19,7 +19,7 @@ export interface TrialEnv {
   KV_REST_API_TOKEN?: string;
   /** Production and previews share the store, and count apart. */
   VERCEL_ENV?: string;
-  /** Requests to Claude, not messages: one message of a person takes about four. */
+  /** Messages of a person. The requests that the model needs for one of them do not count. */
   FREE_TRIAL_PER_PERSON?: string;
   FREE_TRIAL_PER_DAY?: string;
   FREE_TRIAL_DOLLARS_PER_MONTH?: string;
@@ -73,7 +73,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
 
   try {
     const meter = new Meter({ url, token: secret, environment }, limits(env), fetch);
-    const admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars);
+    const admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, goesOn(read.messages));
     if (typeof admission === "string") return REFUSALS[admission]();
 
     let answer: Response;
