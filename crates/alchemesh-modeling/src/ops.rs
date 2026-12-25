@@ -141,7 +141,8 @@ pub fn extrude_faces(
     Ok(out)
 }
 
-/// Inward `extrude`: removes the prism swept by the selected faces along `offset`.
+/// Inward `extrude`: removes the prism swept by the selected faces along `offset`. The bottom of
+/// the pocket keeps their tags, materials and colors.
 fn extrude_inward_pocket(
     mesh: &PolyMesh,
     selected: &FastSet<usize>,
@@ -152,6 +153,7 @@ fn extrude_inward_pocket(
     let mut sel_sorted: Vec<usize> = selected.iter().copied().collect();
     sel_sorted.sort_unstable();
     let mut tool = PolyMesh::new();
+    tool.materials = mesh.materials.clone();
     let mut top: FastMap<usize, usize> = FastMap::default();
     let mut bot: FastMap<usize, usize> = FastMap::default();
     let mut dir_edges: FastSet<(usize, usize)> = FastSet::default();
@@ -174,7 +176,12 @@ fn extrude_inward_pocket(
         let up: SmallVec<[usize; 4]> = fv.iter().map(|v| top[v]).collect();
         let down: SmallVec<[usize; 4]> = fv.iter().rev().map(|v| bot[v]).collect();
         tool.add_face(up, op_id, None);
-        tool.add_face(down, op_id, None);
+        // The bottom of the pocket is the selected face in its new place.
+        let floor = tool.add_face(down, op_id, None);
+        let (floor, source) = (&mut tool.faces[floor], &mesh.faces[fi]);
+        floor.tags = source.tags.clone();
+        floor.mat_id = source.mat_id;
+        floor.colors = source.colors.iter().rev().copied().collect();
     }
     let mut walls: Vec<(usize, usize)> = dir_edges
         .iter()
