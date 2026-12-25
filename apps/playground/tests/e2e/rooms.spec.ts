@@ -271,6 +271,22 @@ test("when the room of a failed invitation is gone, the next one makes another, 
   await ana.leave();
 });
 
+test("a script that grew too long after a failed invitation is refused, and no link leads to the old one", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  await ana.cut();
+  await ana.inviteButton.click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("The shared scene could not be reached.");
+  ana.mend();
+  await ana.script.press("ControlOrMeta+End");
+  await ana.page.keyboard.insertText(`# ${"long ".repeat(20_000)}\n`);
+  await ana.invitation.getByRole("button", { name: "Try again" }).click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("A shared scene has at most 100 KB of script.");
+  await expect(ana.invitation.getByRole("button", { name: "Copy link, can edit" })).toBeHidden();
+  await expect(ana.partNames).toHaveText(["a"]);
+  await ana.leave();
+});
+
 test("a reload while the invitation waits keeps what was written before it and since", async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await alone(browser);
@@ -609,6 +625,22 @@ test("a tab that nobody looks at leaves the scene, and has everything when the p
   await bo.look(false);
   await expect(bo.script).toContainText("move(9, 9, 9)");
   await expect(ana.faces).toHaveCount(1);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("whoever invites and looks at another tab at once leaves the scene too", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  await ana.page.clock.install();
+  await ana.look(true);
+  await ana.inviteButton.click();
+  const bo = await Guest.arrive(browser, await ana.copy("edit"));
+  await expect(bo.faces).toHaveCount(1);
+  await ana.page.clock.fastForward(21_000);
+  await expect(bo.faces).toHaveCount(0);
+  await ana.look(false);
+  await expect(bo.faces).toHaveCount(1);
   await ana.leave();
   await bo.leave();
 });

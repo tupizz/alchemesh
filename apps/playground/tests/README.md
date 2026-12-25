@@ -141,6 +141,9 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
+| Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
+| An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
 | In a narrow window the shadings lie on the count of triangles | They go to the lower edge of the view, and the count gets shorter | `e2e/editor` |
 | On a phone the bar pushes its last buttons out of the screen, because friends are there or the connection is lost | Every button is within reach | `e2e/rooms` |
 

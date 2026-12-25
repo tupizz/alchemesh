@@ -16,7 +16,7 @@ import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
 import type { Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
-import { Closed } from "../room/protocol.ts";
+import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
@@ -306,6 +306,8 @@ export class Studio {
       void this.#keepInAddress();
       // It may take long, and the script can change until it is here.
       const { Together } = await loadRooms();
+      // The server looks at the size when it makes a room, and says what is wrong with it.
+      if (this.document.settled.length > LIMITS.script) this.#unused = null;
       const isNew = !this.#unused;
       const key = (this.#unused ??= await makeRoom(this.document.settled));
       await this.#enter(Together, key, true);
@@ -403,7 +405,10 @@ export class Studio {
       ended: (why) => this.#ended(why),
     };
     const together = await rooms.enter(key, host, isMaker);
-    if (this.#disposed || !(isMaker || this.#invited)) return together.leave();
+    if (this.#disposed || !(isMaker || this.#invited)) {
+      together.leave();
+      return this.#set({ room: null });
+    }
     this.#together = together;
     together.show({ builds: this.#state.busy });
   }
