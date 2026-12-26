@@ -99,10 +99,10 @@ try {
   const setup = readFileSync(join(pkgDir, "docs", "agent-setup.md"), "utf8");
   const check = fencedBlocks(setup, "sh").find((block) => block.includes("tools/list"));
   const parts = check?.replaceAll("\\\n", " ").trim().match(
-    /^printf '%s\\n%s\\n'\s+'([^']+)'\s+'([^']+)'\s+\| (?:env -u (\w+) )?node ~\/(\S+\/alchemesh-mcp\.mjs)(?: --root (\S+))?$/
+    /^printf '%s\\n%s\\n'\s+'([^']+)'\s+'([^']+)'\s+\| (?:env -i ((?:\w+="\$\w+" )+))?node ~\/(\S+\/alchemesh-mcp\.mjs)(?: --root (\S+))?$/
   );
   assert.ok(parts, `docs/agent-setup.md: the check has another form, so change this test with it:\n${check}`);
-  const [, initialize, listTools, leftOut, server, root] = parts;
+  const [, initialize, listTools, kept, server, root] = parts;
   assert.match(root ?? "(none)", /^~\/\w/, "docs/agent-setup.md: --root of the check names a folder of its own");
 
   // A person with a space in the path, and the clone where the guide puts it.
@@ -113,7 +113,7 @@ try {
   cpSync(pkgDir, clone, { recursive: true });
   const homeBefore = readdirSync(home);
   // The server adds the folders of ALCHEMESH_MCP_ROOT to --root, and an empty one stops it. A terminal that
-  // has the variable gets the same answers, because the command of the page leaves it out.
+  // has the variable gets the same answers, because the command of the page passes on only what it names.
   const other = join(tmp, "other");
   mkdirSync(other);
   const starts = [
@@ -125,10 +125,11 @@ try {
   ];
   for (const { cwd, variable } of starts) {
     const where = `started in ${cwd}, with ALCHEMESH_MCP_ROOT=${variable ?? "(not set)"}`;
-    // Only what the server needs, so nothing from the terminal that runs this test gets in.
-    const env = { HOME: home, USERPROFILE: home };
-    if (variable !== undefined) env.ALCHEMESH_MCP_ROOT = variable;
-    delete env[leftOut];
+    // The terminal of the person: made here, so nothing from the one that runs this test gets in.
+    const terminal = { HOME: home, USERPROFILE: home };
+    if (variable !== undefined) terminal.ALCHEMESH_MCP_ROOT = variable;
+    const names = kept?.match(/\w+(?==)/g) ?? Object.keys(terminal);
+    const env = Object.fromEntries(names.filter((name) => name in terminal).map((name) => [name, terminal[name]]));
     const ask = (...requests) => {
       const args = [join(home, server), "--root", join(home, root.slice(2))];
       const r = spawnSync(process.execPath, args, { cwd, env, input: `${requests.join("\n")}\n`, encoding: "utf8" });
