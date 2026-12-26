@@ -111,18 +111,26 @@ fn is_same_picture(a: &Arc<PolyMesh>, b: &Arc<PolyMesh>) -> bool {
 }
 
 /// What changed in a part, for the `diff:` line. Empty when nothing did.
-pub(crate) fn part_changes(old: &CachedPart, new: &CachedPart) -> String {
+pub(crate) fn part_changes(old: &CachedPart, new: &CachedPart, moved: bool) -> String {
+    let mut changes = mesh_changes(old, new);
+    if moved {
+        changes.add(" | ", format_args!("pose changed"));
+    }
+    changes.0
+}
+
+fn mesh_changes(old: &CachedPart, new: &CachedPart) -> Changes {
     let mut changes = Changes::default();
     let (a, b) = (&*old.mesh, &*new.mesh);
     if std::ptr::eq(a, b) {
-        return changes.0;
+        return changes;
     }
     shape_change(old, new, &mut changes);
     let same_shape = changes.0.is_empty();
     material_changes(a, b, &mut changes);
     // The faces of another shape have no one to be compared with.
     if !same_shape {
-        return changes.0;
+        return changes;
     }
     let same_materials = changes.0.is_empty();
     let (mut painted, mut colored, mut mapped) = (false, false, false);
@@ -144,7 +152,7 @@ pub(crate) fn part_changes(old: &CachedPart, new: &CachedPart) -> String {
             changes.add(" | ", format_args!("{what} changed"));
         }
     }
-    changes.0
+    changes
 }
 
 fn shape_change(old: &CachedPart, new: &CachedPart, changes: &mut Changes) {

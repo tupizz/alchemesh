@@ -23,6 +23,27 @@ const near = (found, expected, tolerance, what) =>
 const matrixOf = (rig, name) => [...rig.matrices.subarray(16 * rig.nodes.indexOf(name), 16 * rig.nodes.indexOf(name) + 16)];
 const at = (m, [x, y, z]) => [0, 1, 2].map((k) => m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]);
 
+// The lamp turns without changing either mesh. The summary must follow the joint in both directions.
+{
+  const editor = engine.createSession();
+  const down = 'aim("head", (0, 0, 0), along=(0, 0, -1))';
+  const start = editor.eval(lamp());
+  const moved = editor.eval(down);
+  const undo = editor.tx("undo");
+  const repeated = editor.eval('aim("head", (300, 0, 0), along=(0, 0, -1))');
+  editor.free();
+
+  const checkTurn = (text) => {
+    assert.match(text, /unchanged\(2\): foot, stem /);
+    assert.match(text, /diff: bulb: pose changed; shade: pose changed/);
+  };
+  checkTurn(moved.text);
+  checkTurn(undo);
+  assert.deepEqual(moved.parts.bulb, start.parts.bulb, "measurements stay in the rest frame");
+  assert.equal(repeated.diff, "");
+  assert.match(repeated.text, /unchanged\(4\): bulb, foot, shade, stem /);
+}
+
 // The page and the engine show the same lamp, in any unit, before and after a drag and an edit.
 for (const { unit, scale } of [{ unit: "mm", scale: 1 }, { unit: "m", scale: 0.001 }, { unit: "in", scale: 1 / 25.4 }]) {
   for (const tall of [300, 400]) {
