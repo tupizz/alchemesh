@@ -443,3 +443,15 @@ fn a_hole_has_the_number_of_its_row_in_the_table() {
         assert!((numbers(size)[0] - (2.0 + 0.05 * i as f64)).abs() < 1e-6, "hole {i} has the number {number}, {size}");
     }
 }
+
+#[test]
+fn a_drawing_has_the_part_where_its_joint_takes_it() {
+    let hanging = "bar = box(10, 20, 100, at=(0, 0, -50))\njoint(\"hinge\", \"bar\", at=(0, 0, 0))\naim(\"hinge\", (300, 0, 0), along=(0, 0, -1))\n";
+    let lying = "bar = box(100, 20, 10, at=(50, 0, 0))\n";
+
+    for options in [&[][..], &["--scene"]] {
+        let [turned, built] = [hanging, lying].map(|script| draw_svg(script, options).expect("a drawing"));
+
+        assert_eq!(texts(&turned), texts(&built), "{options:?}");
+    }
+}

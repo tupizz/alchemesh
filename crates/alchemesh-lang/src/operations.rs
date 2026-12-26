@@ -52,6 +52,8 @@ pub(crate) struct Operation {
     pub(crate) sketch: bool,
     /// Does something to the scene, so a script writes it on a line of its own.
     pub(crate) alone: bool,
+    /// Younger than the scripts that have a `def` of the same name, and in those the `def` counts.
+    pub(crate) yields: bool,
 }
 
 /// Arguments, by the first of their names, that have no effect in a form of the operation.
@@ -150,6 +152,7 @@ const NOTHING: Operation = Operation {
     joins: false,
     sketch: false,
     alone: false,
+    yields: false,
 };
 
 pub(crate) const fn call(names: &'static [&'static str], call: Args) -> Operation {
@@ -217,6 +220,11 @@ impl Operation {
 
     const fn alone(mut self) -> Self {
         self.alone = true;
+        self
+    }
+
+    const fn yields(mut self) -> Self {
+        self.yields = true;
         self
     }
 
@@ -451,6 +459,10 @@ const IN_PIPELINE: &[Operation] = &[
         ]),
     call(&["sun"], args(4, &["at pos dir", "target", "color: color", "intensity", "name"])).alone()
         .topic("scene").usage("sun(at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, name=)"),
+    call(&["joint"], args(2, &["name", "parts", "at", "limit"])).alone().yields()
+        .topic("scene").usage(r#"joint("name", ["part", ...], at=(x,y,z), limit=180)"#),
+    call(&["aim"], args(2, &["joint", "target", "along", "lock"])).alone().yields()
+        .topic("scene").usage(r#"aim("joint", (x,y,z), along=(0,0,-1), lock=false)"#),
     call(&["units", "unit"], args(1, &["name unit"])).alone(),
     call(&["chord_tol"], args(1, &["tol tolerance error"])).alone()
         .topic("limits").usage("chord_tol(max_deviation)"),
@@ -762,7 +774,7 @@ This page is written from the table in `crates/alchemesh-lang/src/operations.rs`
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
 The first name of a row is the one we teach. The others do the same.
-None of these names can be used for a `def`.
+None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: YIELDS.
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
@@ -772,7 +784,8 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 ";
 
     fn page() -> String {
-        let mut page = INTRO.to_string();
+        let younger: Vec<_> = by_name().into_iter().filter(|op| op.yields).flat_map(|op| op.names).copied().collect();
+        let mut page = INTRO.replace("YIELDS", &code(&younger));
         page += &section("Core operations, shown by `alchemesh spec`", None);
         for (topic, _) in TOPICS {
             page += &section(&format!("`alchemesh spec --topic {topic}`"), Some(topic));

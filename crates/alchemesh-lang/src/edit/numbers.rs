@@ -4,7 +4,7 @@ use super::steps::is_by_axis;
 use super::{number, Number};
 use crate::arguments::{limits_of, Limits};
 use crate::operations::{self, names_of};
-use crate::syntax::tree::{Call, Expr, ExprKind, Script, Span, Statement, StatementKind};
+use crate::syntax::tree::{Call, Expr, ExprKind, Parameter, Script, Span, Statement, StatementKind};
 
 pub(super) fn numbers_of(script: &Script, statement: &Statement) -> Vec<Number> {
     let mut finder = Finder { script, before: statement.span.start, local: Vec::new(), found: Vec::new() };
@@ -84,7 +84,9 @@ impl<'a> Finder<'a> {
     fn call(&mut self, call: &'a Call, is_step: bool) {
         let first = call.arguments.iter().find(|argument| argument.name.is_none());
         let starts_with_number = first.is_some_and(|argument| number(&argument.value).is_some());
-        let operation = operations::find(&call.name);
+        // The `def` of a script counts, also when an operation has its name.
+        let definition = self.definition(&call.name);
+        let operation = operations::find(&call.name).filter(|_| definition.is_none());
         let row = operation.and_then(|operation| if is_step { operation.step.as_ref() } else { operation.call.as_ref() });
         let mut places = match row {
             _ if is_step && is_by_axis(&call.name) => AXES.to_vec(),
@@ -96,7 +98,7 @@ impl<'a> Finder<'a> {
             _ if call.name == "range" => vec![": whole"; 3],
             Some(row) => row.usual_places(starts_with_number).to_vec(),
             None if operation.is_some() => Vec::new(),
-            None => self.parameters(call, is_step),
+            None => definition.into_iter().flatten().skip(usize::from(is_step)).map(|parameter| parameter.name.as_str()).collect(),
         }
         .into_iter();
         for argument in &call.arguments {
@@ -114,13 +116,12 @@ impl<'a> Finder<'a> {
         }
     }
 
-    /// The names of the values that a `def` of the script takes. A step gives it the first one.
-    fn parameters(&self, call: &Call, is_step: bool) -> Vec<&'a str> {
-        let definition = self.script.statements.iter().rev().find_map(|statement| match &statement.kind {
-            StatementKind::Macro { name, parameters, .. } if *name == call.name => Some(parameters),
+    /// The values that a `def` of the script takes. A step gives it the first one.
+    fn definition(&self, called: &str) -> Option<&'a [Parameter]> {
+        self.script.statements.iter().rev().find_map(|statement| match &statement.kind {
+            StatementKind::Macro { name, parameters, .. } if name == called => Some(parameters.as_slice()),
             _ => None,
-        });
-        definition.into_iter().flatten().skip(usize::from(is_step)).map(|parameter| parameter.name.as_str()).collect()
+        })
     }
 
     /// Where the script writes the number of a variable that the statement reads.

@@ -109,11 +109,14 @@ impl Trs {
 
     /// The same place, turned around the origin of the world as [`PolyMesh::rotate_deg`] turns.
     pub fn then_turned(&self, degrees: Vec3) -> Self {
-        let turn = Vec3::euler_xyz_deg_matrix(degrees.x, degrees.y, degrees.z);
-        let [x, y, z] = self.translation;
+        self.then_turned_by(&Vec3::euler_xyz_deg_matrix(degrees.x, degrees.y, degrees.z))
+    }
+
+    /// The same, with the rows of a rotation.
+    pub fn then_turned_by(&self, turn: &[[f64; 3]; 3]) -> Self {
         Self {
-            translation: Vec3::new(x, y, z).mul_mat3(&turn).to_array(),
-            rotation: mat3_to_quat(&mat3_mul(&turn, &self.rotation_mat3())),
+            translation: Vec3::from_array(self.translation).mul_mat3(turn).to_array(),
+            rotation: mat3_to_quat(&mat3_mul(turn, &self.rotation_mat3())),
             scale: self.scale,
         }
     }

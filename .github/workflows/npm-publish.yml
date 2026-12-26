@@ -21,8 +21,8 @@ jobs:
         run: rustup toolchain install --no-self-update
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update && sudo apt-get install -y binaryen
-      - name: Build and optimize wasm/alchemesh.wasm from source
-        run: npm run build:wasm && ls -lh wasm/alchemesh.wasm
+      - name: Build and optimize the WebAssembly modules from source
+        run: npm run build:wasm && npm run build:rig && ls -lh wasm/
       - name: Require an unpublished stable version and matching Git tag
         run: |
           v=$(node -p "require('./package.json').version")
