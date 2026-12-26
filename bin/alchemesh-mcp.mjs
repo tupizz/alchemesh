@@ -679,17 +679,20 @@ async function handleToolCall(engine, session, name, args) {
   }
 }
 
-async function appendJournal(logPath, recSeq, tool, args, session, isError, text, pngs, ms, isRetry = false) {
+function journalSync(session) {
+  try {
+    return session.syncStatus();
+  } catch {
+    // Keep the standalone journal's fallback if the session trapped.
+    return { rev: 0, stale_render: false, stale_export: false };
+  }
+}
+
+async function appendJournal(logPath, recSeq, tool, args, sync, isError, text, pngs, ms, isRetry = false) {
   try {
     const parent = dirname(logPath);
     if (parent && parent !== ".") {
       await mkdir(parent, { recursive: true });
-    }
-    let sync = { rev: 0, stale_render: false, stale_export: false };
-    try {
-      sync = session.syncStatus();
-    } catch {
-      // Ignore if session trapped
     }
     const argsBytes = Buffer.byteLength(JSON.stringify(args ?? {}), "utf-8");
     const codeBytes = typeof args?.code === "string" ? Buffer.byteLength(args.code, "utf-8") : 0;
@@ -842,7 +845,7 @@ async function runServer() {
       recSeq += 1;
       const t0 = performance.now();
       const argError = unknownArgumentError(tools, name, args);
-      const [isError, text, pngs] = argError
+      const [isError, text, pngs, editorVersion = null] = argError
         ? [true, argError, []]
         : editor
           ? await editor.call(name, args, path => assertInsideRoots(path, "output path")).catch(error => [true, "ERR: " + error.message, []])
@@ -860,7 +863,8 @@ async function runServer() {
           recSeq,
           name,
           args,
-          session,
+          // Only the tab knows its revision. No paired reply reports render or export freshness.
+          editor ? { rev: editorVersion, stale_render: null, stale_export: null } : journalSync(session),
           isError,
           text,
           pngs,

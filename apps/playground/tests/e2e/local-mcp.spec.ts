@@ -7,9 +7,9 @@ import { expect, test } from "@playwright/test";
 import { MUG as mug } from "./mug.ts";
 import { Playground } from "./playground.ts";
 
-function client(root: string, port?: string) {
+function client(root: string, port?: string, log?: string) {
   mkdirSync(root, { recursive: true });
-  const child = spawn(process.execPath, [resolve("../../bin/alchemesh-mcp.mjs"), "--root", root, ...(port ? ["--editor=" + port] : [])], {
+  const child = spawn(process.execPath, [resolve("../../bin/alchemesh-mcp.mjs"), "--root", root, ...(log ? ["--log", log] : []), ...(port ? ["--editor=" + port] : [])], {
     cwd: root, env: { PATH: process.env.PATH, NODE_ENV: "test" }, stdio: ["pipe", "pipe", "inherit"],
   });
   const ended = once(child, "close");
@@ -46,6 +46,49 @@ function client(root: string, port?: string) {
     },
   };
 }
+
+test("the paired journal records observed editor versions without guessing sync state", async ({ page, baseURL }, info) => {
+  const root = info.outputPath("journal");
+  const log = join(root, "session.jsonl");
+  const mcp = client(root, new URL(baseURL!).port, log);
+  const playground = new Playground(page);
+  try {
+    await mcp.start();
+    await mcp.call("inspect", {}, true);
+    await playground.open();
+    await playground.work(mug, "handle");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    const file = join(root, readdirSync(root).find(name => name.endsWith(".alchemesh-link"))!);
+    const ticket = readFileSync(file, "utf8").split(":")[1];
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      page.getByRole("button", { name: "Connect project to MCP" }).click(),
+    ]);
+    await chooser.setFiles(file);
+    await page.getByRole("button", { name: "Disconnect MCP" }).waitFor();
+    const radius = playground.properties.getByRole("textbox", { name: "torus major" });
+    await radius.fill("29");
+    await radius.press("Enter");
+    await expect(playground.properties).toContainText("68 × 10 × 68 mm");
+    const first = JSON.parse(await mcp.call("inspect"));
+    const edit = { field: "torus major", value: 31.5, revision: first.revision };
+    const second = JSON.parse(await mcp.call("eval", edit));
+    await expect(playground.properties).toContainText("73 × 10 × 73 mm");
+    await mcp.call("eval", edit, true);
+    await mcp.call("export", { paths: ["mug.glb"] });
+    const last = JSON.parse(await mcp.call("tx", { action: "undo", revision: second.revision }));
+    await expect(playground.properties).toContainText("68 × 10 × 68 mm");
+    expect([first.version, second.version, last.version]).toEqual([2, 3, 4]);
+    const journal = readFileSync(log, "utf8");
+    expect(journal.includes(ticket)).toBe(false);
+    const rows = journal.trim().split("\n").map(line => JSON.parse(line));
+    // Errors and the GLB response carry no version. Never reuse a previous call's version.
+    expect(rows.map(row => row.rev)).toEqual([null, 2, 3, null, null, 4]);
+    for (const row of rows) expect(row).toMatchObject({ stale_render: null, stale_export: null });
+  } finally {
+    await mcp.close();
+  }
+});
 
 for (const first of ["editor", "MCP"]) {
   test(first + " starts a change, the other finishes it and the first undoes only the last step", async ({ page, baseURL }, info) => {

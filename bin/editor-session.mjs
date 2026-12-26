@@ -83,7 +83,7 @@ export async function connectEditor(port, root) {
         writeFileSync(path, bytes, { flag: "wx" });
         return [false, "Saved " + bytes.length + " bytes", []];
       }
-      return [false, JSON.stringify(reply), []];
+      return [false, JSON.stringify(reply), [], reply.version];
     },
   };
 }
