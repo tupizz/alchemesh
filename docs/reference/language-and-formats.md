@@ -162,7 +162,7 @@ These cases leave a warning, in the `WARN:` line and in `warnings`:
 
 | Script | Warning |
 | --- | --- |
-| `cut(tool)` with a tool that does not reach the part | the part came out as it went in |
+| `cut(tool)` with a tool that does not reach the part | the part came out as it went in. A round part has flat sides inside its radius, so a shallow cut can need more `segs=` |
 | `subsurf(2, crease=0.5)` | `crease` is an angle in degrees, not a weight from 0 to 1 |
 | `deform("noise", ...)` with points farther apart than half a bump, `1 / scale` | how to add points first |
 
