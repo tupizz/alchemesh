@@ -1096,6 +1096,7 @@ fn main() {
                     fail_output(format!("{step} failed: {e}"));
                 }
             }
+            let posed = scene.posed();
             for draw_path in &draw_paths {
                 let ext = draw_path
                     .extension()
@@ -1105,23 +1106,23 @@ fn main() {
                 let res = match ext.as_str() {
                     "pdf" => {
                         if export_scene {
-                            scene.export_blueprint_pdf_scene_with_options(draw_path, &blueprint_opts)
+                            posed.export_blueprint_pdf_scene_with_options(draw_path, &blueprint_opts)
                         } else {
-                            scene.export_blueprint_pdf_with_options(draw_path, None, &blueprint_opts)
+                            posed.export_blueprint_pdf_with_options(draw_path, None, &blueprint_opts)
                         }
                     }
                     "dxf" => {
                         if export_scene {
-                            scene.export_scene_path(draw_path).map(|_| ())
+                            posed.export_scene_path(draw_path).map(|_| ())
                         } else {
-                            scene.export(draw_path, None).map(|_| ())
+                            posed.export(draw_path, None).map(|_| ())
                         }
                     }
                     _ => {
                         if export_scene {
-                            scene.export_blueprint_svg_scene_with_options(draw_path, &blueprint_opts)
+                            posed.export_blueprint_svg_scene_with_options(draw_path, &blueprint_opts)
                         } else {
-                            scene.export_blueprint_svg_with_options(draw_path, None, &blueprint_opts)
+                            posed.export_blueprint_svg_with_options(draw_path, None, &blueprint_opts)
                         }
                     }
                 };

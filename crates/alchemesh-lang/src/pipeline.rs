@@ -5,7 +5,7 @@
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
 use crate::budget::{mesh_units, TEXT};
-use crate::evaluate::{Evaluator, LambdaDef};
+use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
 use crate::live::{Kind, Memory};
@@ -644,7 +644,7 @@ pub(crate) fn is_bare_selector_kw(id: &str) -> bool {
 }
 
 pub(crate) fn is_builtin_name(name: &str) -> bool {
-    operations::find(name).is_some()
+    operations::find(name).is_some_and(|op| !op.yields)
         || matches!(name, "def" | "assert" | "for" | "in")
         || is_reserved_constant(name)
 }
@@ -1059,7 +1059,7 @@ impl Evaluator<'_> {
         }
     }
 
-    fn map_scene_err(&mut self, ctx: &str, err: alchemesh_core::SceneError) -> String {
+    pub(crate) fn map_scene_err(&mut self, ctx: &str, err: alchemesh_core::SceneError) -> String {
         let typed = crate::LangError::from_scene(ctx, err);
         let msg = typed.to_string();
         if typed.is_invariant_violation() {
@@ -1172,7 +1172,7 @@ impl Evaluator<'_> {
         let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
-            .map_err(|err| attach_topic_usage_hint(name, err))?;
+            .map_err(|err| if self.macros.contains_key(name) { err } else { attach_topic_usage_hint(name, err) })?;
         self.budget.spend(units_in(&value) + value.copied_items(), line)?;
         let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
@@ -1791,6 +1791,10 @@ impl Evaluator<'_> {
                     outer_cone_deg,
                 });
                 return Ok(Val::Bool(true));
+            }
+            "joint" | "aim" => {
+                let given = CallValues { positional: pos, named: kw, ..CallValues::default() };
+                return if name == "aim" { self.aim(&given, &ctx, line) } else { self.joint(&given, &ctx, line) };
             }
             "units" | "unit" => {
                 let name = pos.first().or(kw.get_any(&["unit", "name"]))

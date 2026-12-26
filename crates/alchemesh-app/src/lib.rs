@@ -28,7 +28,9 @@ pub enum Selection<'a> {
 }
 
 impl Selection<'_> {
+    /// Its triangles, where the joints of the scene take them.
     pub fn mesh(self, scene: &Scene) -> Result<PolyMesh, SceneError> {
+        let scene = scene.posed();
         match self {
             Self::Part(name) => scene.merged_mesh(name),
             Self::Scene => scene.merged_scene_mesh(),
@@ -65,8 +67,8 @@ pub fn export_bytes(
         return Ok(bytes);
     }
     let bytes = match what {
-        Selection::Scene => scene.export_scene_bytes(extension),
-        Selection::Part(name) => scene.export_part_bytes(extension, name),
+        Selection::Scene => scene.posed().export_scene_bytes(extension),
+        Selection::Part(name) => scene.posed().export_part_bytes(extension, name),
     }
     .map_err(|e| e.to_string())?;
     scene.mark_exported();
@@ -98,8 +100,8 @@ pub fn export_file(
         return Ok(Written::Preview(bytes));
     }
     let written = match what {
-        Selection::Part(name) => Written::Part(scene.export(path, name)?),
-        Selection::Scene => Written::Scene(scene.export_scene_path(path)?),
+        Selection::Part(name) => Written::Part(scene.posed().export(path, name)?),
+        Selection::Scene => Written::Scene(scene.posed().export_scene_path(path)?),
     };
     scene.mark_exported();
     Ok(if has_extension(path, "svg") { Written::Drawing } else { written })

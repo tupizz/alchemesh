@@ -326,6 +326,7 @@ pub fn convert_cad_file(
 /// Export a [`Scene`] to any supported mesh, CAD, blueprint, or preview format.
 /// Returns the number of bytes written.
 pub fn export_scene_to_path(scene: &Scene, out: &Path, view: &str, size: usize) -> Result<usize> {
+    let scene = scene.posed();
     if Format::from_path(out).is_ok_and(|format| format == Format::Png) {
         scene.render_preview_scene_view(out, size, view)?;
         return Ok(std::fs::metadata(out)?.len() as usize);
