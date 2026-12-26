@@ -64,7 +64,7 @@ test("when OpenRouter gives no key, the person can try again", async ({ playgrou
   await expect(playground.conversation).toContainText("Here I am.");
 });
 
-test("GPT answers in the same conversation, without the thinking of Claude", async ({ playground, page, claude }) => {
+test("GPT goes on with the conversation of Claude when the person says so, without the thinking", async ({ playground, page, claude }) => {
   claude.willAnswer(thought("I am Claude."), thought("I am GPT."), thought("Claude again."));
   await playground.ask("Who are you?");
   await allow(page);
@@ -72,16 +72,19 @@ test("GPT answers in the same conversation, without the thinking of Claude", asy
   await expect(playground.send).toBeVisible();
 
   await page.getByLabel("Model").selectOption("GPT-6.2 Sol");
+  await page.getByRole("checkbox", { name: "Also send the earlier messages to GPT at OpenRouter" }).check();
   await playground.ask("And you?");
   await expect(playground.conversation).toContainText("I am GPT.");
   await expect(playground.send).toBeVisible();
   await page.getByLabel("Model").selectOption("Sonnet 5.6");
+  await page.getByRole("checkbox", { name: "Also send the earlier messages to Claude at OpenRouter" }).check();
   await playground.ask("And now?");
   await expect(playground.conversation).toContainText("Claude again.");
 
   const [, second, third] = claude.received.map(({ body }) => body);
   expect(second.model).toBe("openai/gpt-6.2-sol");
   expect(JSON.stringify(second.messages)).toContain("I am Claude.");
+  expect(JSON.stringify(third.messages)).toContain("I am GPT.");
   expect(JSON.stringify([second.messages, third.messages])).not.toContain('"thinking"');
   expect(third.model).toBe("anthropic/claude-sonnet-5.6");
 });
