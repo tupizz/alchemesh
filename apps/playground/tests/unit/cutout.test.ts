@@ -8,9 +8,13 @@ type Colour = [number, number, number];
 const drawn = (colour: Colour, hides: number, background: number) => [...colour.map((value) => value * hides + background * (1 - hides)), 255];
 
 function cut(colour: Colour, hides: number): Uint8ClampedArray {
-  const black = Uint8ClampedArray.from(drawn(colour, hides, 0));
-  cutOut(black, Uint8ClampedArray.from(drawn(colour, hides, 255)));
-  return black;
+  return cutPicture(drawn(colour, hides, 0), drawn(colour, hides, 255));
+}
+
+function cutPicture(onBlack: number[], onWhite: number[]): Uint8ClampedArray {
+  const picture = Uint8ClampedArray.of(...onBlack.slice(0, 3), 255);
+  cutOut(picture, Uint8ClampedArray.of(...onWhite.slice(0, 3), 255));
+  return picture;
 }
 
 test("what is solid stays as it is, and where nothing is there is nothing", () => {
@@ -31,5 +35,17 @@ test("an edge and a glass have no halo on any background", () => {
         });
       }
     }
+  }
+});
+
+test("on white, coloured glass has the colour that the renderer gives it there", () => {
+  // Nothing of it is seen before black. Its colour is only in the light that comes through.
+  const panes: Colour[] = [[236, 163, 55], [54, 82, 226], [236, 55, 55], [82, 191, 118], [224, 236, 224]];
+  for (const onWhite of panes) {
+    const [r, g, b, a] = cutPicture([4, 4, 4], onWhite);
+    [r, g, b].forEach((value, i) => {
+      const got = (value * a) / 255 + 255 - a;
+      assert.ok(Math.abs(got - onWhite[i]) <= 2, `${onWhite}: ${got} and not ${onWhite[i]}`);
+    });
   }
 });

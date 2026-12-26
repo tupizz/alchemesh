@@ -62,7 +62,7 @@ const download = (format: Format, purpose: string, words: string): Command => ({
 const picture = (name: string, hasBackground: boolean, words: string): Command => ({
   name,
   words: `save export image photo png 4k render screenshot ${words}`,
-  blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
+  blocked: ({ parts, hidden }) => (!parts.length ? "The scene is empty" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
   run: (studio) => studio.savePicture(hasBackground),
 });
 

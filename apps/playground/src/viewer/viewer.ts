@@ -23,6 +23,9 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
@@ -58,6 +61,12 @@ export interface ViewerEvents {
 }
 
 const ARRIVAL_MS = 280;
+/**
+ * What is seen through glass in a saved picture, as a part of its size. Without a graphics card it takes
+ * most of the time, and at half the size it has the points of a good screen. Rough glass blurs by the
+ * points that it has, so at the whole size it would be clearer than on the screen.
+ */
+const THROUGH_GLASS = 0.5;
 const SELECTION = "#ffaf29";
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
@@ -338,10 +347,17 @@ export class Viewer {
   picture(hasBackground: boolean): OffscreenCanvas | null {
     const card = this.#renderer.getContext();
     if (card.isContextLost()) return null;
+    // What went wrong before says nothing about this picture.
+    hasRefused(card);
     const { clientWidth, clientHeight } = this.#container;
     const scale = Math.min(PICTURE, this.#renderer.capabilities.maxTextureSize) / Math.max(clientWidth, clientHeight);
     const film = new Film(this.#renderer, Math.round(clientWidth * scale), Math.round(clientHeight * scale));
+    const thin = this.#thicken();
+    this.#lighting.line = scale / this.#renderer.getPixelRatio();
+    this.#renderer.transmissionResolutionScale = THROUGH_GLASS;
     try {
+      // Nobody keeps a picture of a part that still grows.
+      this.#arrive(Infinity);
       this.#place(performance.now());
       const { active: camera, distance } = this.#camera;
       const images: ImageData[] = [];
@@ -356,9 +372,12 @@ export class Viewer {
       const [image, other] = hasBackground ? [film.develop()] : images;
       if (other) cutOut(image.data, other.data);
       // A picture of this size can be too much for the card, and then there is nothing in it.
-      return card.isContextLost() ? null : toCanvas(image);
+      return card.isContextLost() || hasRefused(card) ? null : toCanvas(image);
     } finally {
       this.#renderer.setRenderTarget(null);
+      this.#renderer.transmissionResolutionScale = 1;
+      this.#lighting.line = 1;
+      thin();
       film.dispose();
       // Glass keeps a drawing of the scene as large as the last one, and this gives it back.
       this.#draw();
@@ -526,6 +545,30 @@ export class Viewer {
     const box = new Box3();
     for (const place of places) box.union(shape.mesh.boundingBox!.clone().applyMatrix4(place));
     return { part, group, box, arrived };
+  }
+
+  /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
+  #thicken(): () => void {
+    if (this.#shading !== "wire") return () => {};
+    // The width is in points of the page, and holds for a film of any size.
+    const material = new LineMaterial({ color: this.#wire.color, toneMapped: false, linewidth: 1 / this.#renderer.getPixelRatio() });
+    const shapes = new Map<BufferGeometry, LineSegmentsGeometry>();
+    const lines = [...this.#shown.values()].flatMap(({ group }) => group.children.filter((child) => child instanceof LineSegments));
+    const thick = lines.map((line) => {
+      const shape = shapes.get(line.geometry) ?? new LineSegmentsGeometry().fromLineSegments(line);
+      shapes.set(line.geometry, shape);
+      const copy = new LineSegments2(shape, material);
+      copy.applyMatrix4(line.matrix);
+      line.parent!.add(copy);
+      line.visible = false;
+      return copy;
+    });
+    return () => {
+      for (const line of lines) line.visible = true;
+      for (const copy of thick) copy.removeFromParent();
+      for (const shape of shapes.values()) shape.dispose();
+      material.dispose();
+    };
   }
 
   #remove({ group }: Shown): void {
@@ -740,6 +783,15 @@ export class Viewer {
     }
     return arriving;
   }
+}
+
+/** Without room for a drawing, a card leaves it empty and goes on. This also forgets the errors that it finds. */
+function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  let isRefused = false;
+  for (let error = card.getError(); error !== card.NO_ERROR; error = card.getError()) {
+    isRefused ||= error === card.OUT_OF_MEMORY || error === card.INVALID_FRAMEBUFFER_OPERATION;
+  }
+  return isRefused;
 }
 
 /** One mesh for all the copies of a part. */

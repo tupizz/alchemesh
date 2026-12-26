@@ -87,6 +87,76 @@ test("glass in a picture without background lets what is behind it through", asy
   expect(glass[3]).toBeLessThan(160);
 });
 
+test("coloured glass keeps its colour in a picture without background", async ({ playground, page }) => {
+  const pane = (name: string, color: string, x: number) => `${name} = box(40, 4, 60, z0=0) | mat("${name}", color=${color}, roughness=0.05, transmission=1) | move(${x}, 0, 0)\n`;
+  await playground.work(`units("mm")\n${pane("amber", "(0.9, 0.4, 0.05)", -50)}${pane("blue", "(0.05, 0.1, 0.8)", 0)}${pane("clear", "(1, 1, 1)", 50)}`, "blue");
+  await playground.fit("1");
+  const picture = await save(page, "Download a picture without background");
+  const [first, last] = edges(picture, ([, , , alpha]) => alpha > 0);
+  // The panes are 40 wide with 10 between them.
+  const [amber, blue, clear] = [20, 70, 120].map((at) => {
+    const [red, green, blue, alpha] = picture.point(Math.round((first + ((last - first) * at) / 140) * picture.width), picture.height >> 1);
+    return [red, green, blue].map((value) => (value * alpha) / 255 + 255 - alpha);
+  });
+  expect(amber[0] - amber[2]).toBeGreaterThan(100);
+  expect(amber[0]).toBeGreaterThan(amber[1]);
+  expect(amber[1]).toBeGreaterThan(amber[2]);
+  expect(blue[2] - blue[0]).toBeGreaterThan(100);
+  expect(Math.max(...clear) - Math.min(...clear)).toBeLessThan(12);
+});
+
+for (const [name, view, isLine] of [
+  ["the edges of a wireframe", "1", ([red, green, blue]: number[]) => red + green + blue],
+  ["the lines of the floor", "7", ([red, green, blue]: number[]) => red + green + blue],
+] as const) {
+  test(`${name} are as thick in the picture as on the screen`, async ({ playground, page }) => {
+    await playground.work(TWO, "block");
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Wireframe" }).click();
+    await playground.fit(view);
+    // How much of a row is a line, as a part of its width.
+    const share = (picture: Picture) => {
+      const row = Array.from({ length: picture.width }, (_, column) => isLine(picture.point(column, Math.round(picture.height * 0.52))));
+      const ground = [...row].sort((a, b) => a - b)[row.length >> 1];
+      return row.reduce((sum, light) => sum + Math.max(0, light - ground), 0) / picture.width;
+    };
+    const onScreen = share(await Picture.take(page));
+    expect(onScreen).toBeGreaterThan(0.3);
+    const saved = share(await save(page, "Download a picture"));
+    expect(saved / onScreen).toBeGreaterThan(0.75);
+    expect(saved / onScreen).toBeLessThan(1.35);
+  });
+}
+
+test("a part that still grows into its place has its full size in the picture", async ({ playground, page }) => {
+  const block = (name: string) => `units("mm")\n${name} = box(60, 60, 60, z0=0) | mat("paint", color=(0.7, 0.02, 0.02), roughness=0.9)\n`;
+  await playground.work(block("first"), "first");
+  await playground.fit("1");
+  const full = width(await save(page, "Download a picture without background"));
+  // From here on it is always the moment in which a new part arrives.
+  await page.evaluate(() => {
+    const moment = performance.now() + 1e6;
+    performance.now = () => moment;
+  });
+  await playground.replaceScript(block("second"));
+  await playground.parts.getByRole("button", { name: "second", exact: true }).waitFor();
+  expect(Math.abs(width(await save(page, "Download a picture without background")) / full - 1)).toBeLessThan(0.005);
+});
+
+for (const name of ["Download a picture", "Download a picture without background"] as const) {
+  test(`${name}: a graphics card without room for it saves nothing, and the page says so`, async ({ playground, page }) => {
+    await playground.work(TWO, "block");
+    await page.evaluate(() => {
+      const card = WebGL2RenderingContext.prototype;
+      const make = card.renderbufferStorageMultisample;
+      card.renderbufferStorageMultisample = function (...asked) {
+        if (Math.max(asked[3], asked[4]) < 3000) make.apply(this, asked);
+      };
+    });
+    await fails(page, name);
+  });
+}
+
 test("a graphics card that gives up in the middle saves no empty picture, and the page says so", async ({ playground, page }) => {
   await playground.work(TWO, "block");
   await page.evaluate(() => {
@@ -95,14 +165,23 @@ test("a graphics card that gives up in the middle saves no empty picture, and th
       this.getExtension("WEBGL_lose_context")?.loseContext();
     };
   });
+  await fails(page, "Download a picture");
+});
+
+async function fails(page: Page, name: string): Promise<void> {
   let isSaved = false;
   page.on("download", () => (isSaved = true));
   await page.keyboard.press("ControlOrMeta+K");
-  await page.keyboard.type("Download a picture");
-  await page.getByRole("option", { name: "Download a picture", exact: true }).click();
+  await page.keyboard.type(name);
+  await page.getByRole("option", { name, exact: true }).click();
   await expect(page.getByRole("button", { name: "Failed", exact: true })).toBeVisible();
   expect(isSaved).toBe(false);
-});
+}
+
+/** How many points of the middle row have something in them. */
+function width(picture: Picture): number {
+  return Array.from({ length: picture.width }, (_, column) => picture.point(column, picture.height >> 1)[3]).filter((alpha) => alpha > 127).length;
+}
 
 /** The first and the last place of the middle row where the colour is as asked, as parts of the width. */
 function edges(picture: Picture, is: (colour: number[]) => boolean): number[] {

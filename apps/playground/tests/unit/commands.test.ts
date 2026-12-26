@@ -96,3 +96,13 @@ test("every name is different, and every action can be found by its own name", (
     assert.ok(states.some((state) => find(name, state).slice(0, 2).some((found) => found.id === id)), name);
   }
 });
+
+test("there is no picture of a scene that nobody sees", () => {
+  const stool = { name: "stool" } as State["parts"][number];
+  const scene = { ...editing, parts: [LAMP, stool] };
+  for (const id of ["download-picture", "download-cutout"] as const) {
+    assert.equal(COMMANDS[id].blocked!({ ...scene, hidden: new Set(["lamp"]) }), null);
+    assert.match(COMMANDS[id].blocked!({ ...scene, hidden: new Set(["lamp", "stool"]) })!, /hidden/);
+    assert.match(COMMANDS[id].blocked!({ ...scene, parts: [] })!, /empty/);
+  }
+});

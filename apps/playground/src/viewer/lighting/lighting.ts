@@ -75,6 +75,11 @@ export class Lighting {
     shadow.needsUpdate = true;
   }
 
+  /** How many points wide the lines of the floor are. */
+  set line(points: number) {
+    this.#grid.line = points;
+  }
+
   /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
   draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
     this.#light(camera, distance, isInHurry, () => this.#renderer.render(this.#scene, camera));
@@ -86,17 +91,20 @@ export class Lighting {
     const under = [this.#grid, this.#floor, this.#contact];
     const shown = under.map(({ visible }) => visible);
     for (const object of under) object.visible = false;
-    this.#light(camera, distance, false, () => {
-      for (const color of colors) {
-        this.#scene.background = color;
-        this.#renderer.render(this.#scene, camera);
-        drawn();
-      }
-    });
-    this.#scene.background = background;
-    under.forEach((object, i) => {
-      object.visible = shown[i];
-    });
+    try {
+      this.#light(camera, distance, false, () => {
+        for (const color of colors) {
+          this.#scene.background = color;
+          this.#renderer.render(this.#scene, camera);
+          drawn();
+        }
+      });
+    } finally {
+      this.#scene.background = background;
+      under.forEach((object, i) => {
+        object.visible = shown[i];
+      });
+    }
   }
 
   /** Everything that `draw` draws has the light of this camera. */
@@ -107,8 +115,11 @@ export class Lighting {
     this.#renderer.toneMapping = this.#environment.tone;
     const isOccluded = this.#environment.around !== null && !isInHurry;
     if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact]);
-    draw();
-    if (isOccluded) this.#occlusion.finish();
+    try {
+      draw();
+    } finally {
+      if (isOccluded) this.#occlusion.finish();
+    }
   }
 
   dispose(): void {
