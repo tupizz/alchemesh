@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
 import { drop, LOGO } from "./dropping.ts";
+import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -465,6 +466,73 @@ test("what a friend changes between two parts stays while both are in the hand",
   for (const person of [ana, bea]) await expect.poll(() => person.text).toBe('units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60)) | move(255, 0, 0)\nleg = cyl(5, 57) | move(255, 0, 0)\n');
 });
 
+for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_2"]]) {
+  test(`a ${what} in the hand is drawn where the hand has it, whatever a friend writes`, async ({ browser, claude }) => {
+    const paint = (name: string, color: string) => ` | mat("${name}", color=(${color}), roughness=0.9)`;
+    const scene = `units("mm")\nred = box(2, 2, 2)${paint("r", "0.8, 0, 0")}\nfar = box(2, 2, 2) | move(30, 0, 0)\n`;
+    const ana = await Guest.outside(browser);
+    await ana.page.goto("/");
+    await ana.work(scene, "red");
+    await ana.fit("1");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y + 200));
+    const take = async () => {
+      await ana.page.keyboard.press(key);
+      if (what === "copy") await expect(bea.script).toContainText(name);
+      for (const key of ["x", "1", "0"]) await ana.page.keyboard.press(key);
+      await ana.cameraStops();
+      return Picture.take(ana.page);
+    };
+    await ana.cameraStops();
+    const still = await Picture.take(ana.page);
+    const inHand = await take();
+    expect(inHand.difference(still)).toBeGreaterThan(50);
+
+    // A line that shows nothing: not one point of the picture may change, with the outline and the handles in it.
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("wide = 5\n");
+    await expect(ana.script).toContainText("wide = 5");
+    await ana.cameraStops();
+    expect((await Picture.take(ana.page)).difference(inHand)).toBeLessThan(8);
+    await ana.page.keyboard.press("Escape");
+    await ana.cameraStops();
+    expect((await Picture.take(ana.page)).difference(still)).toBeLessThan(8);
+    expect((await take()).difference(inHand)).toBeLessThan(8);
+
+    // A part with the name that the copy had, in another color.
+    await bea.page.keyboard.type(`red_2 = box(2, 2, 2)${paint("g", "0, 0.6, 0")} | move(20, 0, 0)\n`);
+    await expect(ana.partNames).toContainText(["red_2"]);
+    await ana.cameraStops();
+    const places = async () => {
+      const picture = await Picture.take(ana.page);
+      const at = (channel: number) => Array.from({ length: picture.width }, (_, column) => column).filter((column) => {
+        const colour = picture.colour(column / picture.width, 0.52, 1);
+        return [0, 1, 2].every((other) => other === channel || colour[channel] > colour[other] * 2 + 20);
+      });
+      return { red: at(0), green: at(1) };
+    };
+    const before = await places();
+    await ana.page.keyboard.press("Enter");
+    await expect(ana.script).toContainText("move(10, 0, 0)");
+    await ana.cameraStops();
+    const after = await places();
+    expect(before.green.length).toBeGreaterThan(5);
+    expect(before.red.length).toBeGreaterThan(5);
+    expect(before).toEqual(after);
+    await ana.undo.click();
+    await expect(ana.script).not.toContainText("move(10, 0, 0)");
+    await ana.cameraStops();
+    const undone = await places();
+    expect(undone.green).toEqual(before.green);
+    // Only the first one is red again, at the place where it began.
+    expect(undone.red.length).toBeLessThan(50);
+    expect(undone.red[0]).toBeLessThan(80);
+  });
+}
+
 test("a number in the hand stays with its part when a friend adds a line above it", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);
   await ana.page.goto("/");
@@ -488,11 +556,11 @@ test("a number in the hand stays with its part when a friend adds a line above i
   for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(5));
 });
 
-for (const [what, change] of [
-  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
-  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+for (const [what, change, made] of [
+  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12"), "leg_3 = cyl(12, 57) | move(-40, 0, 0)"],
+  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000"), "leg_3 = cyl(5, 57) | move(-40, 0, 0) | color(1, 0, 0)"],
 ] as const) {
-  test(`a ${what} that is changed while a copy is in the hand never goes to the part of a friend`, async ({ browser, claude }) => {
+  test(`a ${what} that is changed while a copy is in the hand goes to the copy, and never to the part of a friend`, async ({ browser, claude }) => {
     const ana = await Guest.outside(browser);
     await ana.page.goto("/");
     await ana.work(TABLE, "leg");
@@ -506,11 +574,112 @@ for (const [what, change] of [
     await bea.script.click();
     await bea.page.keyboard.press("ControlOrMeta+End");
     await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
-    await expect(ana.properties).toContainText("sphere");
+    // The panel follows the copy, which has the next name now.
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_3");
     await change(ana);
     await ana.page.keyboard.press("Enter");
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}${made}\nleg_2 = sphere(8, at=(0, 0, 100))\n`);
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_3");
+  });
+}
+
+/** From `holdScenes` on the scenes of the engine wait, as from a slow computer, until `letScenesCome`. */
+async function withSlowEngine(guest: Guest): Promise<void> {
+  await guest.page.addInitScript(() => {
+    const { set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+    let late: (() => void)[] | null = null;
+    Object.defineProperty(Worker.prototype, "onmessage", {
+      set(this: Worker, hear: (event: MessageEvent) => void) {
+        set!.call(this, (event: MessageEvent) => (late ? late.push(() => hear.call(this, event)) : hear.call(this, event)));
+      },
+    });
+    Object.assign(window, {
+      holdScenes: () => (late = []),
+      letScenesCome: () => {
+        const all = late ?? [];
+        late = null;
+        for (const come of all) come();
+      },
+    });
+  });
+}
+const holdScenes = ({ page }: Guest) => page.evaluate(() => (window as never as { holdScenes: () => void }).holdScenes());
+const letScenesCome = ({ page }: Guest) => page.evaluate(() => (window as never as { letScenesCome: () => void }).letScenesCome());
+
+for (const [what, change] of [
+  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
+  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+] as const) {
+  test(`a ${what} that is changed before the scene with the part of a friend comes never goes to that part`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await withSlowEngine(ana);
+    await ana.page.goto("/");
+    await ana.work(TABLE, "leg");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    await ana.page.keyboard.press("Shift+D");
+    await expect(bea.script).toContainText("leg_2");
+    for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+    await expect(bea.script).toContainText("move(-40, 0, 0)");
+    await holdScenes(ana);
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
+    await expect(ana.script).toContainText("leg_2 = sphere(8, at=(0, 0, 100))");
+    // The panel still shows the copy under the name that the friend has now.
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_2");
+    await expect(ana.properties).toContainText("cyl");
+    await change(ana);
+    await ana.page.keyboard.press("Enter");
+    await letScenesCome(ana);
     for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
+    await expect(ana.partNames).toHaveText(["leg", "leg_2", "top"]);
     await expect(ana.properties.getByRole("heading")).toHaveText("leg");
+  });
+}
+
+for (const [what, key] of [["part", "g"], ["copy", "Shift+D"]] as const) {
+  test(`a scene that was asked for with a ${what} in the hand leaves alone what is in the hand when it comes`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await withSlowEngine(ana);
+    await ana.page.goto("/");
+    await ana.work(TABLE, "leg");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    await ana.page.keyboard.press(key);
+    if (what === "copy") await expect(bea.script).toContainText("leg_2");
+    for (const key of ["x", "1", "0"]) await ana.page.keyboard.press(key);
+    await expect(bea.script).toContainText("move(10, 0, 0)");
+    await holdScenes(ana);
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("wide = 5\n");
+    await expect(ana.script).toContainText("wide = 5");
+    await ana.page.keyboard.press("Escape");
+    await expect(ana.script).not.toContainText("move(10, 0, 0)");
+
+    // Another part goes into the hand before that scene comes.
+    await ana.parts.getByRole("button", { name: "top", exact: true }).click();
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    for (const key of ["g", "x", "2", "0"]) await ana.page.keyboard.press(key);
+    const moved = `${TABLE.replace("at=(0, 0, 60))", "at=(0, 0, 60)) | move(20, 0, 0)")}wide = 5\n`;
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(moved);
+    await letScenesCome(ana);
+    await expect(ana.partNames).toHaveText(["leg", "top"]);
+    await ana.cameraStops();
+    await expect(ana.properties.getByRole("heading")).toHaveText("top");
+    await ana.page.keyboard.press("5");
+    const further = moved.replace("move(20, 0, 0)", "move(205, 0, 0)");
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(further);
+    await ana.page.keyboard.press("Enter");
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(further);
+    await expect(ana.properties.getByRole("heading")).toHaveText("top");
+    await ana.undo.click();
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}wide = 5\n`);
   });
 }
 
