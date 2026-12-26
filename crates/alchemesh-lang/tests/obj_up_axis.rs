@@ -39,9 +39,7 @@ fn issue_801_obj_load_yup_and_header_detection() {
 
     // 2. Alchemesh-Pipe load("tall_yup.obj", yup=true|false) via uploaded asset.
     let mut scene = Scene::new();
-    scene
-        .assets
-        .insert("tall_yup.obj".into(), TALL_YUP_OBJ.as_bytes().to_vec());
+    scene.insert_asset("tall_yup.obj", TALL_YUP_OBJ.as_bytes().to_vec());
     eval_script(
         &mut scene,
         Dialect::Pipe,

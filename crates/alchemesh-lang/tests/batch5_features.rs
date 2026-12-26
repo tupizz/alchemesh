@@ -67,8 +67,8 @@ pin = peg(h=12) | mat("red", color=accent)
     // Sandboxed asset include (no filesystem access).
     let mut s_mem = Scene::new();
     s_mem.allow_fs_import = false;
-    s_mem.assets.insert(
-        "mem_lib.alchemesh".to_string(),
+    s_mem.insert_asset(
+        "mem_lib.alchemesh",
         b"w = 8\ndef cube(n) = box(n, n, n)\n".to_vec(),
     );
     eval_script(
