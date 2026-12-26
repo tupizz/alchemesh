@@ -5,14 +5,26 @@ root       ::= ws-nl (stmt (nl stmt)*)? ws-nl ("#" [^\n]*)?
 stmt       ::= def-stmt | ident ws "=" ws expr | expr
 def-stmt   ::= "def" [ \t]+ ident ws "(" ws-nl param-list? ws-nl ")" ws "=" ws expr
 param-list ::= param (ws-nl "," ws-nl param)* (ws-nl ",")?
-param      ::= ident (ws "=" ws expr)?
+param      ::= ident (ws-nl "=" ws-nl open-expr)?
+
+# An expression ends with its line, except before a "|".
 expr       ::= add-expr (ws-nl "|" ws pipe-call)*
 pipe-call  ::= pipe-op "(" ws-nl arg-list? ws-nl ")"
 
 add-expr   ::= mul-expr (ws ("+" | "-") ws mul-expr)*
 mul-expr   ::= unary-expr (ws ("*" | "//" | "/" | "%") ws unary-expr)*
-unary-expr   ::= ("+" | "-") ws unary-expr | postfix-expr
-postfix-expr ::= atom (ws "[" ws-nl expr ws-nl "]")*
+unary-expr   ::= ("+" | "-") ws unary-expr | power-expr
+power-expr   ::= postfix-expr (ws "**" ws unary-expr)?
+postfix-expr ::= atom (ws index)*
+index        ::= "[" ws-nl open-expr ws-nl "]"
+
+# Between brackets it goes on over as many lines as it needs.
+open-expr    ::= open-add (ws-nl "|" ws-nl pipe-call)*
+open-add     ::= open-mul (ws-nl ("+" | "-") ws-nl open-mul)*
+open-mul     ::= open-unary (ws-nl ("*" | "//" | "/" | "%") ws-nl open-unary)*
+open-unary   ::= ("+" | "-") ws-nl open-unary | open-power
+open-power   ::= open-postfix (ws-nl "**" ws-nl open-unary)?
+open-postfix ::= atom (ws-nl index)*
 
 atom       ::= call
              | tuple-or-paren
@@ -23,14 +35,14 @@ atom       ::= call
 
 call       ::= ident "(" ws-nl arg-list? ws-nl ")"
 arg-list   ::= arg (ws-nl "," ws-nl arg)* (ws-nl ",")?
-arg        ::= (ident ws "=" ws)? expr
+arg        ::= (ident ws-nl "=" ws-nl)? open-expr
 
-tuple-or-paren ::= "(" ws-nl (expr (ws-nl "," ws-nl expr)* (ws-nl ",")?)? ws-nl ")"
-list-lit       ::= "[" ws-nl (list-comp | expr (ws-nl "," ws-nl expr)* (ws-nl ",")?)? ws-nl "]"
-list-comp      ::= expr (comp-for)+
-comp-for       ::= [ \t\r\n]+ "for" [ \t\r\n]+ comp-targets [ \t\r\n]+ "in" [ \t\r\n]+ ("range" "(" ws-nl range-args ws-nl ")" | expr)
-comp-targets   ::= ident (ws "," ws ident)* | "(" ws-nl ident (ws-nl "," ws-nl ident)* (ws-nl ",")? ws-nl ")"
-range-args     ::= expr (ws-nl "," ws-nl expr (ws-nl "," ws-nl expr)?)?
+tuple-or-paren ::= "(" ws-nl (open-expr (ws-nl "," ws-nl open-expr)* (ws-nl ",")?)? ws-nl ")"
+list-lit       ::= "[" ws-nl (list-comp | open-expr (ws-nl "," ws-nl open-expr)* (ws-nl ",")?)? ws-nl "]"
+list-comp      ::= open-expr (comp-for)+
+comp-for       ::= [ \t\r\n]+ "for" [ \t\r\n]+ comp-targets [ \t\r\n]+ "in" [ \t\r\n]+ ("range" "(" ws-nl range-args ws-nl ")" | open-expr)
+comp-targets   ::= ident (ws-nl "," ws-nl ident)* | "(" ws-nl ident (ws-nl "," ws-nl ident)* (ws-nl ",")? ws-nl ")"
+range-args     ::= open-expr (ws-nl "," ws-nl open-expr (ws-nl "," ws-nl open-expr)?)?
 
 pipe-op    ::= "add" | "union" | "cut" | "sub" | "diff" | "intersect"
              | "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" | "hull" | "merge"

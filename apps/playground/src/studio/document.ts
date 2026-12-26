@@ -39,7 +39,11 @@ const colors = HighlightStyle.define([
   { tag: tags.operator, color: "var(--code-operator)" },
 ]);
 
-const setMarks = StateEffect.define<{ error?: number | null; part?: { from: number; to: number } | null }>();
+interface Range {
+  from: number;
+  to: number;
+}
+const setMarks = StateEffect.define<{ error?: number | null; parts?: Range[] }>();
 const errorLine = Decoration.line({ class: "code-error" });
 const partLine = Decoration.line({ class: "code-part" });
 
@@ -56,10 +60,10 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
       if (!effect.is(setMarks)) continue;
       const { value: next } = effect;
       if (next.error !== undefined) error = next.error && next.error <= doc.lines ? Decoration.set(errorLine.range(doc.line(next.error).from)) : Decoration.none;
-      if (next.part !== undefined) {
-        const lines = [];
-        if (next.part) for (let n = doc.lineAt(next.part.from).number; n <= doc.lineAt(next.part.to).number; n++) lines.push(partLine.range(doc.line(n).from));
-        part = Decoration.set(lines);
+      if (next.parts) {
+        const lines = new Set<number>();
+        for (const { from, to } of next.parts) for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) lines.add(doc.line(n).from);
+        part = Decoration.set([...lines].map((from) => partLine.range(from)), true);
       }
     }
     return { error, part };
@@ -341,9 +345,11 @@ export class ScriptDocument {
     this.view.dispatch({ effects: setMarks.of({ error: line }) });
   }
 
-  markPart(range: { from: number; to: number } | null, reveal: boolean): void {
-    const effects: StateEffect<unknown>[] = [setMarks.of({ part: range })];
-    if (range && reveal) effects.push(EditorView.scrollIntoView(range.from, { y: "nearest", yMargin: 64, xMargin: 16 }));
+  /** Marks the lines of the selected parts, and can bring the last of them into sight. */
+  markParts(parts: Range[], reveal: boolean): void {
+    const effects: StateEffect<unknown>[] = [setMarks.of({ parts })];
+    const last = parts.at(-1);
+    if (last && reveal) effects.push(EditorView.scrollIntoView(last.from, { y: "nearest", yMargin: 64, xMargin: 16 }));
     this.view.dispatch({ effects });
   }
 

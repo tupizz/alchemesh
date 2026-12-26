@@ -41,7 +41,12 @@ export interface State {
   work: Work | null;
   /** Why the script has no scene, when nothing in it is wrong. */
   trouble: Trouble | null;
+  /** The parts that the actions are about. */
+  selection: readonly string[];
+  /** The last of them, which the panels are about. */
   selected: string | null;
+  /** One of them that no statement makes alone, so none of them can be changed by hand. */
+  shared: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
   /** For a part from a file that does not say which way is up. */
@@ -71,8 +76,10 @@ export interface State {
   canInvite: boolean;
   /** The scene is shared with other people. */
   room: RoomState | null;
-  /** The search for actions is open. */
-  searching: boolean;
+  /** What the search for actions starts with. `null` when it is closed. */
+  searching: string | null;
+  /** The part that is getting another name. */
+  renaming: string | null;
   /** How the last action went that takes a moment. Its button says so for a while. */
   outcome: Outcome | null;
   /** The person asked for the invitation. */
@@ -103,7 +110,9 @@ export const INITIAL: State = {
   error: null,
   work: null,
   trouble: null,
+  selection: [],
   selected: null,
+  shared: null,
   fields: null,
   isYUp: null,
   hidden: new Set(),
@@ -123,7 +132,8 @@ export const INITIAL: State = {
   openRouter: null,
   canInvite: false,
   room: null,
-  searching: false,
+  searching: null,
+  renaming: null,
   outcome: null,
   inviting: false,
   project: null,

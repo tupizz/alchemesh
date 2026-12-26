@@ -65,6 +65,9 @@ const select = async ({ playground, page }: Hands, part: string) => {
   await page.mouse.move(x, y);
 };
 
+/** The parts in the script, which the list has only after the engine ran it. */
+const partsIn = async (page: Page) => (await textOf(page)).match(/^\w+ = \w+\(/gm)!.length;
+
 /** What a person can do. Each one is one step to undo, except the one that is taken back. */
 const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
   keys: async (hands) => {
@@ -89,6 +92,28 @@ const DEEDS: Record<string, (hands: Hands) => Promise<void>> = {
     await hands.page.keyboard.press("g");
     await hands.page.mouse.move(x + hands.whole(20, 120), y + 30, { steps: 5 });
     await hands.page.keyboard.press("Escape");
+  },
+  "new shape": async ({ playground, page, one }) => {
+    const before = await partsIn(page);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Shift+A");
+    await page.keyboard.type(one(["box", "cone", "text"]));
+    await page.keyboard.press("Enter");
+    await expect(playground.parts).toHaveCount(before + 1);
+  },
+  copy: async (hands) => {
+    const { playground, page, whole } = hands;
+    const before = await partsIn(page);
+    await select(hands, hands.one(["plate", "pin"]));
+    await page.keyboard.press("Shift+D");
+    await expect(page.getByRole("status").filter({ hasText: "Move" })).toBeVisible();
+    for (const key of ["x", ...String(whole(30, 90)), "Enter"]) await page.keyboard.press(key);
+    await expect(playground.parts).toHaveCount(before + 1);
+  },
+  "all together": async (hands) => {
+    await select(hands, "plate");
+    await hands.page.keyboard.press("a");
+    for (const key of ["g", "y", ...String(hands.whole(1, 60)), "Enter"]) await hands.page.keyboard.press(key);
   },
   "panel, dragged": async (hands) => {
     await select(hands, "pin");

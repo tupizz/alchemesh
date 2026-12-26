@@ -134,6 +134,256 @@ test("two tabs work on two scenes, and neither takes the place of the other", as
   await expect(projects.list.getByRole("button", { name: "In another tab" })).toBeDisabled();
 });
 
+/** What the browser has on its disk, whatever a page shows. */
+const kept = (page: Page): Promise<{ name: string; script: string }[]> =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        indexedDB.open("alchemesh").onsuccess = ({ target }) => {
+          const { result } = target as IDBOpenDBRequest;
+          result.transaction("projects").objectStore("projects").getAll().onsuccess = ({ target }) => {
+            result.close();
+            resolve((target as IDBRequest).result);
+          };
+        };
+      }),
+  );
+
+const CHAIR = "chair = box(10, 10, 10)\n";
+const WORK = `${CHAIR}hour = box(1, 1, 1, at=(20, 0, 0))\n`;
+
+test.describe("two tabs and one project", () => {
+  /** The first tab works on something else, with its list open. The second one opened "Chair" since, and wrote in it. */
+  async function elsewhere(playground: Playground, page: Page, context: BrowserContext) {
+    const projects = new Projects(page);
+    await make(playground, CHAIR, "chair");
+    await projects.open();
+    await projects.names.first().fill("Chair");
+    await projects.names.first().press("Enter");
+    await projects.list.getByRole("button", { name: "New project" }).click();
+    await make(playground, STOOL, "stool");
+    await projects.open();
+    const other = await tab(context);
+    await other.projects.open();
+    await other.projects.card("Chair").getByRole("button", { name: "Open" }).click();
+    await expect(other.playground.partNames).toHaveText(["chair"]);
+    await make(other.playground, WORK, "chair", "hour");
+    await expect.poll(async () => (await kept(other.page)).map(({ script }) => script)).toContain(WORK);
+    return { projects, other };
+  }
+
+  test("a new name from a list that was open for a while is only a new name", async ({ playground, page, context }) => {
+    const { projects, other } = await elsewhere(playground, page, context);
+    await other.page.close();
+    await projects.card("Chair").getByRole("textbox", { name: "Name" }).fill("Garden chair");
+    await projects.card("Chair").getByRole("textbox", { name: "Name" }).press("Enter");
+    await expect.poll(async () => (await kept(page)).find(({ name }) => name === "Garden chair")?.script).toBe(WORK);
+  });
+
+  test("a delete from such a list brings back all of it with Undo", async ({ playground, page, context }) => {
+    const { projects, other } = await elsewhere(playground, page, context);
+    await other.page.close();
+    await projects.card("Chair").getByRole("button", { name: "Delete" }).click();
+    await expect.poll(async () => (await kept(page)).length).toBe(1);
+    await projects.list.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(async () => (await kept(page)).find(({ name }) => name === "Chair")?.script).toBe(WORK);
+  });
+
+  test("a project that another tab works on is not deleted from such a list", async ({ playground, page, context }) => {
+    const { projects } = await elsewhere(playground, page, context);
+    await projects.card("Chair").getByRole("button", { name: "Delete" }).click();
+    await expect(projects.card("Chair").getByRole("button", { name: "In another tab" })).toBeDisabled();
+    expect((await kept(page)).map(({ name }) => name).toSorted()).toEqual(["Chair", "Untitled"]);
+  });
+
+  /** Both have the same scene open. WebKit takes the lock from a page that it keeps for the back button, and stealing it does the same here. */
+  async function together(playground: Playground, page: Page, context: BrowserContext) {
+    await make(playground, CHAIR, "chair");
+    await expect.poll(async () => (await kept(page)).length).toBe(1);
+    const other = await tab(context);
+    await other.page.evaluate(async () => {
+      const { held } = await navigator.locks.query();
+      await navigator.locks.request(held!.find(({ name }) => name!.startsWith("alchemesh.project."))!.name!, { steal: true }, () => {});
+    });
+    await other.projects.open();
+    await other.projects.list.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(other.playground.partNames).toHaveText(["chair"]);
+    return other;
+  }
+
+  /** And the other one has worked in it since. */
+  async function withoutLock(playground: Playground, page: Page, context: BrowserContext) {
+    const other = await together(playground, page, context);
+    await make(other.playground, WORK, "chair", "hour");
+    await expect.poll(async () => (await kept(page)).map(({ script }) => script)).toEqual([WORK]);
+    return other;
+  }
+
+  test("a page that comes back shows what was done in the meantime", async ({ playground, page, context }) => {
+    const other = await withoutLock(playground, page, context);
+    await other.page.close();
+    await page.evaluate(() => dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await expect(playground.partNames).toHaveText(["chair", "hour"]);
+    await make(playground, `${WORK}leg = cyl(2, 5, at=(40, 0, 0))\n`, "chair", "hour", "leg");
+    await expect.poll(async () => (await kept(page)).length).toBe(1);
+  });
+
+  test("a page that did not hear of it keeps its own work beside it, and says so", async ({ playground, page, context }) => {
+    const other = await withoutLock(playground, page, context);
+    const mine = `${CHAIR}leg = cyl(2, 5, at=(40, 0, 0))\n`;
+    await make(playground, mine, "chair", "leg");
+    await expect(playground.conversation).toContainText("Another tab changed this project. What you have here is now “Desk lamp copy”.");
+    await expect.poll(async () => (await kept(page)).map(({ script }) => script).toSorted()).toEqual([WORK, mine].toSorted());
+    await page.reload();
+    await expect(playground.partNames).toHaveText(["chair", "leg"]);
+    await other.page.reload();
+    await expect(other.playground.partNames).toHaveText(["chair", "hour"]);
+  });
+
+  test("such a page only gives a new name first, and the other work still stays", async ({ playground, page, context }) => {
+    const other = await withoutLock(playground, page, context);
+    const projects = new Projects(page);
+    await projects.open();
+    await projects.names.first().fill("Garden");
+    await projects.names.first().press("Enter");
+    await expect.poll(() => kept(page)).toEqual([expect.objectContaining({ name: "Garden", script: WORK })]);
+    await page.keyboard.press("Escape");
+    const mine = `${CHAIR}leg = cyl(2, 5, at=(40, 0, 0))\n`;
+    await make(playground, mine, "chair", "leg");
+    await expect.poll(async () => (await kept(page)).map(({ script }) => script).toSorted()).toEqual([WORK, mine].toSorted());
+    await Promise.all([page.reload(), other.page.reload()]);
+    await expect(playground.partNames).toHaveText(["chair", "leg"]);
+    await expect(other.playground.partNames).toHaveText(["chair", "hour"]);
+  });
+
+  const MINE = `${CHAIR}leg = cyl(2, 5, at=(40, 0, 0))\n`;
+  const LATER = `${WORK}hand = box(1, 1, 1, at=(60, 0, 0))\n`;
+  /** The disk takes nothing from this page from now on. */
+  const refuse = (page: Page) =>
+    page.evaluate(() => {
+      IDBObjectStore.prototype.put = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+  /** The page goes away with something that the disk refused. */
+  async function goAwayWith(script: string, { page, playground }: { page: Page; playground: Playground }, ...parts: string[]) {
+    await refuse(page);
+    await make(playground, script, ...parts);
+    await expect(page.getByRole("status", { name: "Project" })).toHaveText("Not saved: no space left");
+    await page.goto("about:blank");
+  }
+
+  test("what one tab could not save is there later, also when the other one saves after it", async ({ playground, page, context }) => {
+    const other = await together(playground, page, context);
+    await goAwayWith(MINE, { page, playground }, "chair", "leg");
+    await make(other.playground, LATER, "chair", "hand", "hour");
+    await expect.poll(async () => (await kept(other.page)).map(({ script }) => script)).toEqual([LATER]);
+    await other.page.close();
+    const next = await tab(context);
+    await expect.poll(async () => (await kept(next.page)).map(({ script }) => script).toSorted()).toEqual([LATER, MINE].toSorted());
+    await next.page.reload();
+    await next.playground.parts.first().waitFor();
+    expect(await kept(next.page)).toHaveLength(2);
+  });
+
+  test("two tabs that could save nothing both have their work later", async ({ playground, page, context }) => {
+    const other = await together(playground, page, context);
+    await goAwayWith(MINE, { page, playground }, "chair", "leg");
+    await goAwayWith(LATER, other, "chair", "hand", "hour");
+    const next = await tab(context);
+    await expect.poll(async () => (await kept(next.page)).map(({ script }) => script).toSorted()).toEqual([LATER, MINE].toSorted());
+  });
+
+  test("a delete after that is a delete", async ({ playground, page, context }) => {
+    const other = await together(playground, page, context);
+    await goAwayWith(MINE, { page, playground }, "chair", "leg");
+    await other.projects.open();
+    await other.projects.list.getByRole("button", { name: "Delete" }).click();
+    await expect.poll(async () => (await kept(other.page)).length).toBe(0);
+    await other.page.close();
+    const next = await tab(context);
+    await next.projects.open();
+    await next.projects.expectNames();
+    expect(await kept(next.page)).toEqual([]);
+  });
+});
+
+test("projects of an earlier page, and what it left beside them, are still there", async ({ playground, page, context }) => {
+  await expect(playground.parts.first()).toBeVisible();
+  const early = (id: string, script: string, changed: number) => ({ id, name: id, isNamed: true, script, engine: "0.1.0", changed, room: null });
+  await page.evaluate(
+    ({ projects, left }) =>
+      new Promise<void>((resolve) => {
+        for (const [key, text] of Object.entries(left)) localStorage.setItem(`alchemesh.left.${key}`, text);
+        indexedDB.open("alchemesh").onsuccess = ({ target }) => {
+          const { result } = target as IDBOpenDBRequest;
+          const transaction = result.transaction("projects", "readwrite");
+          for (const project of projects) transaction.objectStore("projects").put(project);
+          transaction.oncomplete = () => resolve();
+        };
+      }),
+    {
+      projects: [early("one", CHAIR, 1), early("two", STOOL, 2)],
+      // One that nobody can read, a change that the disk did not get, one that is older than what the disk has, and a project that it never had.
+      left: { broken: "{", one: JSON.stringify(early("one", WORK, 5)), two: JSON.stringify(early("two", CHAIR, 1)), three: JSON.stringify(early("three", "lamp = cyl(1, 2)\n", 6)) },
+    },
+  );
+  const next = await tab(context);
+  const scripts = async () => Object.fromEntries((await kept(next.page)).map(({ name, script }) => [name, script]));
+  await expect.poll(scripts).toEqual({ one: WORK, two: STOOL, "two copy": CHAIR, three: "lamp = cyl(1, 2)\n" });
+
+  await next.projects.open();
+  await next.projects.card("two").getByRole("button", { name: "Open" }).click();
+  await expect(next.playground.partNames).toHaveText(["stool"]);
+  await make(next.playground, `${STOOL}leg = cyl(20, 400)\n`, "leg", "stool");
+  await make(next.playground, `${STOOL}leg = cyl(20, 500)\n`, "leg", "stool");
+  await next.page.reload();
+  await expect(next.playground.partNames).toHaveText(["leg", "stool"]);
+  await expect.poll(scripts).toEqual({ one: WORK, two: `${STOOL}leg = cyl(20, 500)\n`, "two copy": CHAIR, three: "lamp = cyl(1, 2)\n" });
+  expect((await kept(next.page)).every((project) => Number.isInteger((project as unknown as { version: number }).version))).toBe(true);
+});
+
+test.describe("what the disk refused", () => {
+  test("the browser closes the database, the work goes on, and the next page has it", async ({ context }) => {
+    await context.addInitScript(() => {
+      const { open } = IDBFactory.prototype;
+      IDBFactory.prototype.open = function (...input: Parameters<typeof open>) {
+        const request = open.apply(this, input);
+        request.addEventListener("success", () => Object.assign(window, { closeDatabase: () => request.result.close() }));
+        return request;
+      };
+    });
+    const { page, playground } = await tab(context);
+    await make(playground, CHAIR, "chair");
+    await page.evaluate(() => (window as unknown as { closeDatabase: () => void }).closeDatabase());
+    await make(playground, WORK, "chair", "hour");
+    await page.reload();
+    await expect(playground.partNames).toHaveText(["chair", "hour"]);
+  });
+
+  test("a scene that did not fit is there after another project was open, once there is space", async ({ context }) => {
+    await context.addInitScript(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+        if (sessionStorage.getItem("isFull")) throw new DOMException("full", "QuotaExceededError");
+        return put.apply(this, args);
+      };
+    });
+    const { page, playground, projects } = await tab(context);
+    await make(playground, CHAIR, "chair");
+    await page.evaluate(() => sessionStorage.setItem("isFull", "yes"));
+    await make(playground, WORK, "chair", "hour");
+    await expect(page.getByRole("status", { name: "Project" })).toHaveText("Not saved: no space left");
+    await page.evaluate(() => sessionStorage.removeItem("isFull"));
+    await projects.open();
+    await projects.list.getByRole("button", { name: "New project" }).click();
+    await expect(playground.script).toHaveText("");
+    await projects.open();
+    await projects.card("Desk lamp").getByRole("button", { name: "Open" }).click();
+    await expect(playground.partNames).toHaveText(["chair", "hour"]);
+  });
+});
+
 test("a new scene, a copy, and back to the first one, each with its picture", async ({ playground, page }) => {
   const projects = new Projects(page);
   await make(playground, STOOL, "stool");

@@ -1,9 +1,10 @@
-import { useRef } from "react";
+import { type MouseEvent, useRef } from "react";
+import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
 import type { Material, Part } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
-import { Eye, EyeOff } from "./icons.tsx";
+import { Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
 import { useRunning } from "./running.ts";
 import type { State } from "./state.ts";
@@ -11,22 +12,33 @@ import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
+  const chosen = new Set(state.selection);
+  const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <div className="parts">
       <section className="area outliner" aria-label="Parts">
-        <h2>Scene</h2>
+        <div className="heading">
+          <h2>Scene</h2>
+          <CommandButton id="add" studio={studio} state={state} className="icon">
+            <Plus />
+          </CommandButton>
+        </div>
         <ul>
           {state.parts.map((part) => {
             const hidden = state.hidden.has(part.name);
             const color = materials.get(part.geometry)?.[0];
             return (
-              <li key={part.name} aria-selected={part.name === state.selected} data-hidden={hidden}>
-                <button type="button" className="part" onClick={() => studio?.select(part.name, true)}>
-                  <span className="swatch" style={color && { background: css(color) }} />
-                  <span className="name">{part.name}</span>
-                  {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
-                </button>
-                <button type="button" className="eye" data-tip data-keys={part.name === state.selected ? COMMANDS.hide.keys : undefined} aria-label={hidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={hidden} onClick={() => studio?.toggleHidden(part.name)}>
+              <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === state.selected} data-hidden={hidden}>
+                {studio && part.name === state.renaming ? (
+                  <NameField name={part.name} studio={studio} color={color} />
+                ) : (
+                  <button type="button" className="part" onClick={(event) => choose(event, part.name)} onDoubleClick={() => studio?.perform("rename")}>
+                    <span className="swatch" style={color && { background: css(color) }} />
+                    <span className="name">{part.name}</span>
+                    {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
+                  </button>
+                )}
+                <button type="button" className="eye" data-tip data-keys={state.selected === part.name && chosen.size === 1 ? COMMANDS.hide.keys : undefined} aria-label={hidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={hidden} onClick={() => studio?.toggleHidden([part.name])}>
                   {hidden ? <EyeOff /> : <Eye />}
                 </button>
               </li>
@@ -36,12 +48,47 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
       </section>
       {selected && (
         <section className="area properties" aria-label="Properties">
-          <h2>{selected.name}</h2>
+          <div className="heading">
+            <h2>
+              {selected.name}
+              {chosen.size > 1 && <span className="more">+{chosen.size - 1}</span>}
+            </h2>
+            <CommandButton id="duplicate" studio={studio} state={state} className="icon">
+              <Duplicate />
+            </CommandButton>
+            <CommandButton id="delete" studio={studio} state={state} className="icon">
+              <Trash />
+            </CommandButton>
+          </div>
           {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={state.fields} isYUp={state.isYUp} busy={state.busy} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
     </div>
+  );
+}
+
+/** Takes the place of the name in the list, until the person is done with it. */
+function NameField({ name, studio, color }: { name: string; studio: Studio; color: Material | undefined }) {
+  return (
+    <span className="part">
+      <span className="swatch" style={color && { background: css(color) }} />
+      <input
+        aria-label="Name of the part"
+        autoFocus
+        defaultValue={name}
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onFocus={({ target }) => target.select()}
+        onBlur={({ target }) => studio.renamePart(name, target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") event.currentTarget.value = name;
+          if (event.key === "Escape" || event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    </span>
   );
 }
 

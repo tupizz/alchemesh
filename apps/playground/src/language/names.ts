@@ -1,24 +1,25 @@
 /** Names for what a person adds to a script. */
 
-/** The names that a script cannot give away, or that stop meaning an axis. */
-const TAKEN = ["pi", "PI", "true", "True", "false", "False", "x", "y", "z"];
+/** The names that a script cannot give away, or that a call needs for itself, as `align(x, min, 0)` does. */
+const TAKEN = ["pi", "PI", "true", "True", "false", "False", "x", "y", "z", "min", "center", "max"];
 const WORDS = /#[^\n]*|"[^"]*"?|'[^']*'?|\d[\w.]*|[A-Za-z_]\w*/g;
 
 /** `Pé de trás` becomes `Pe_de_tras`. Empty when nothing of it can be in a name. */
-const toName = (written: string): string =>
+export const toName = (written: string): string =>
   written
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/\W+/g, "_")
     .replace(/^[\d_]+|_+$/g, "");
 
-/** A name that the script does not use, close to what a person wrote. `other` is for when nothing of that can be in a name. */
-export function freeName(script: string, written: string, other: string): string {
-  const used = new Set([...TAKEN, ...(script.match(WORDS) ?? [])]);
-  // The scene does not show a name that starts with `_`.
-  const name = toName(written) || other;
+/** Every name that the script uses for anything. */
+export const namesIn = (script: string): Set<string> => new Set([...TAKEN, ...(script.match(WORDS) ?? [])]);
+
+/** This name, or the next one that is not used. */
+export function free(used: ReadonlySet<string>, name: string): string {
   if (!used.has(name)) return name;
-  const [, base, number] = /^(.*?)(?:_(\d+))?$/.exec(name)!;
+  // A longer number is part of the name, because adding one to it changes nothing.
+  const [, base, number] = /^(.*?)(?:_(\d{1,9}))?$/.exec(name)!;
   let next = Number(number ?? 1) + 1;
   while (used.has(`${base}_${next}`)) next++;
   return `${base}_${next}`;

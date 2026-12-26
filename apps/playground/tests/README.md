@@ -7,6 +7,12 @@ Written before the code. Each line names the test that covers it.
 | A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
 | The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
 | Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| A list that was open for a while renames, deletes or brings back a project as it was, and the work of another tab is gone | Only the name changes. "Undo" brings back what the disk had. What another tab works on is not deleted | `e2e/projects` |
+| The browser gives a project to another tab while it keeps the first page for the back button, and that page writes over it | The page shows what was done since. When it did not hear of it, its own work goes on in a copy, and it says so | `e2e/projects` |
+| Such a page only gives a new name, learns the new version from that, and its next word writes over the other tab | A new name says nothing about the script. Both scenes stay | `e2e/projects` |
+| Two tabs could not save the same project, or one saves after the other left, and one of the two is gone | Each page leaves its own work, and the next one has both. A delete still deletes | `e2e/projects` |
+| A project of an earlier page has no version, or something that it left cannot be read, and the rest is not found | It counts as the first version. What cannot be read holds up nothing else | `e2e/projects` |
+| The browser closes the database, or refuses a scene that does not fit, and the scene is gone with the page | It waits beside the database, and the next page or project puts it there | `e2e/projects` |
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
@@ -69,6 +75,21 @@ Written before the code. Each line names the test that covers it.
 | A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
 | A node of the scene is an instance, a group, a light or a camera | Copies are drawn where they belong, also when there is nothing else, and the rest is skipped | `unit/session` |
 | A gesture writes the wrong place, loses a variable, or leaves ten steps after ten gestures | The part stays where the hand left it, and the text reads as if a person wrote it | `unit/change`, `e2e/hands` |
+| A person deletes or renames a part, and the parts that are made from it break or go away too | They stay as they are. The deleted one goes on in the script under a name that the scene does not show | `unit/parts`, `e2e/parts` |
+| Parts that are made from each other move together, and one goes twice as far, or a hole moves away from its pin | Every corner of every part lands where the hand put it, for moves, turns and scales | `unit/parts`, `e2e/parts` |
+| The new name of a part has spaces or accents, belongs to another part, or means something in the language | It becomes the nearest name that works | `unit/parts`, `e2e/parts` |
+| A name in a comment, a text, a material or an argument changes with the part | Only what means the part changes | `unit/parts` |
+| A part called `deflector` looks like a definition, because it starts with `def`, and no hand can change it | It is a part, and a definition stays as it is | `unit/parts`, `e2e/parts` |
+| A part is renamed to `PI` or `min`, and the script stops working | It gets the next name, `PI_2` | `unit/parts` |
+| The number at the end of a name is so long that adding one changes nothing, and the page stops | It is part of the name, and the copy gets a number of its own | `unit/parts` |
+| A new shape is inside another part, under the ground, or too small or large to see | It stands beside the scene, on its ground, at a fifth of its size or so | `unit/parts`, `e2e/parts` |
+| A new part gets the name of a hidden one that was deleted, and nobody sees it | It is on the screen | `e2e/parts` |
+| A copy lies exactly on its part and nobody sees it | It is in the hand, or beside the part. A copy that is taken back was never there | `e2e/parts` |
+| A person copies a part and presses `X` for the axis before the copy is in the hand, and that deletes the part | The keys wait for the copy | `e2e/parts` |
+| A person chooses many parts and one of them cannot be changed by hand | Nothing changes, and the button and the search name that part | `unit/commands`, `e2e/parts` |
+| A click in the flat view goes through the nearest part and selects the one behind it | What is in front is selected, also when it is nearer than the camera | `e2e/parts` |
+| A click right after `Escape` does nothing on a slow machine, because the handles are still in the picture | It selects the part | `e2e/parts` |
+| A slip of the hand loses the selection of many parts | A click beside the parts with Shift changes nothing | `e2e/parts` |
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |

@@ -3,6 +3,7 @@
  * tips and the search read it, so a new action is one entry here.
  */
 import type { Format } from "../engine/types.ts";
+import type { Shape } from "../language/parts.ts";
 import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
@@ -15,6 +16,8 @@ export interface Command {
   about?: string;
   /** "Mod" is Command on a Mac and Control elsewhere. */
   keys?: string;
+  /** Keys that other programs have for it. */
+  alsoKeys?: readonly string[];
   /** Its key also works while the person writes. */
   everywhere?: true;
   /** Holding its key does it again. */
@@ -32,19 +35,18 @@ export interface Command {
 const BUILDING = "The model is building";
 const building = ({ busy }: State) => (busy ? BUILDING : null);
 
-function untouchable({ room, busy, selected, fields }: State): string | null {
-  if (room && !room.canEdit) return "You can only look at this scene";
-  if (busy) return BUILDING;
-  if (!selected) return "Select a part first";
-  return fields ? null : "No line of the script makes only this part";
-}
+const switching = (state: State) => (state.opening ? "The shared scene is opening" : building(state));
+const unselected = ({ selected }: State) => (selected ? null : "Select a part first");
+const sharedLine = (part: string | null) => part && `No line of the script makes only ${part}`;
 
 /** Why nobody can put something in the scene by hand, or give it a file that it waits for when nothing `changes`. */
 export function closed(state: State, changes = true): string | null {
   if (changes && state.room && !state.room.canEdit) return "You can only look at this scene";
-  if (state.opening) return "The shared scene is opening";
-  return building(state) ?? (state.ready ? null : "The scene is still loading");
+  return switching(state) ?? (state.ready ? null : "The scene is still loading");
 }
+
+/** Why the selection cannot be changed by hand. */
+export const untouchable = (state: State): string | null => closed(state) ?? unselected(state) ?? sharedLine(state.shared);
 
 const tool = (id: Tool, name: string, keys: string, words: string): Command => ({
   name,
@@ -54,6 +56,8 @@ const tool = (id: Tool, name: string, keys: string, words: string): Command => (
   run: (studio) => studio.use(id),
   press: (studio) => void studio.viewer?.grab(id),
 });
+
+const shape = (id: Shape, words: string): Command => ({ name: `Add ${id}`, words: `new create insert ${words}`, blocked: (state) => closed(state), run: (studio) => studio.add(id) });
 
 const view = (id: ViewName, name: string, keys: string, words: string): Command => ({ name, words, keys, run: (studio) => studio.viewer?.look(id) });
 
@@ -68,10 +72,8 @@ const download = (format: Format, purpose: string, words: string): Command => ({
 
 const open = (address: string) => () => void window.open(address, "_blank", "noreferrer");
 
-const switching = (state: State) => (state.opening ? "The shared scene is opening" : building(state));
-
 const table = {
-  search: { name: "Search actions", words: "find command", keys: "Mod+K", everywhere: true, offered: () => false, run: (studio) => studio.search(true) },
+  search: { name: "Search actions", words: "find command", keys: "Mod+K", everywhere: true, offered: () => false, run: (studio) => studio.search("") },
   projects: {
     name: "Projects",
     words: "open recent saved files scenes list switch rename duplicate delete",
@@ -101,13 +103,44 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
-  "add-file": { name: "Add a file", words: "import open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
+  "add-file": { name: "Import a file", words: "open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
+  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: (studio) => studio.search("Add ") },
+  "add-box": shape("box", "cube block square"),
+  "add-cylinder": shape("cylinder", "tube round column pole"),
+  "add-sphere": shape("sphere", "ball round globe"),
+  "add-cone": shape("cone", "pyramid point"),
+  "add-ring": shape("ring", "torus donut round"),
+  "add-text": shape("text", "letters words font sign"),
+  duplicate: {
+    name: "Duplicate",
+    words: "copy clone double again another",
+    keys: "Shift+D",
+    blocked: untouchable,
+    run: (studio) => studio.duplicate(),
+    press: (studio) => void studio.duplicateInHand(),
+  },
+  rename: {
+    name: "Rename",
+    words: "name call title",
+    keys: "F2",
+    everywhere: true,
+    blocked: (state) => closed(state) ?? unselected(state) ?? (state.fields ? null : sharedLine(state.selected)),
+    run: (studio) => studio.askName(true),
+  },
+  delete: { name: "Delete", words: "remove erase clear trash", keys: "X", alsoKeys: ["Delete", "Backspace"], blocked: untouchable, run: (studio) => studio.remove() },
   hide: {
     name: "Hide or show the part",
     words: "invisible visible eye",
     keys: "H",
-    blocked: ({ selected }) => (selected ? null : "Select a part first"),
-    run: (studio) => studio.toggleHidden(studio.state.selected!),
+    blocked: unselected,
+    run: (studio) => studio.toggleHidden(studio.state.selection),
+  },
+  "select-all": {
+    name: "Select everything",
+    words: "all parts selected whole scene",
+    keys: "A",
+    blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
+    run: (studio) => studio.selectAll(),
   },
   deselect: { name: "Deselect", words: "nothing none clear selection", keys: "Escape", blocked: ({ selected }) => (selected ? null : "No part is selected"), run: (studio) => studio.select(null, false) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
@@ -115,7 +148,7 @@ const table = {
     name: "Frame the part",
     words: "zoom to selection closer focus",
     keys: ".",
-    blocked: ({ selected }) => (selected ? null : "Select a part first"),
+    blocked: unselected,
     run: (studio) => studio.viewer?.frame(true),
   },
   corner: view("iso", "Corner view", "0", "isometric 3d default angle"),
@@ -189,8 +222,14 @@ export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: Key
   const digit = /^(?:Numpad|Digit)(\d)$/.exec(code)?.[1];
   const name = digit ?? (code === "NumpadDecimal" ? "." : key.length === 1 ? key.toUpperCase() : key);
   const pressed = (modifiers: string[]) => [...modifiers, name].join("+");
-  const wanted: unknown[] = [mod && pressed(["Mod", ...(shiftKey ? ["Shift"] : [])]), ctrlKey && pressed(["Ctrl"]), !metaKey && !ctrlKey && name];
-  return IDS.find((id) => COMMANDS[id].keys && wanted.includes(COMMANDS[id].keys)) ?? null;
+  const isPlain = !metaKey && !ctrlKey;
+  // Shift only counts where it makes a difference, because some layouts need it to write a letter.
+  const wanted = [mod && pressed(["Mod", ...(shiftKey ? ["Shift"] : [])]), ctrlKey && pressed(["Ctrl"]), isPlain && shiftKey && pressed(["Shift"]), isPlain && name];
+  for (const keys of wanted) {
+    const found = keys && IDS.find((id) => COMMANDS[id].keys === keys || COMMANDS[id].alsoKeys?.includes(keys));
+    if (found) return found;
+  }
+  return null;
 }
 
 const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc" };
@@ -209,7 +248,7 @@ export const ariaKeys = (keys: string) => keys.replace("Mod", onApple() ? "Meta"
 
 /** Does what the key means. Returns false when it means nothing. */
 export function press(studio: Studio, event: KeyboardEvent, writes: boolean): boolean {
-  if (!writes && studio.viewer?.key(event.key, event.metaKey || event.ctrlKey)) return true;
+  if (!writes && studio.key(event.key, event.metaKey || event.ctrlKey)) return true;
   const id = commandOf(event);
   if (!id) return false;
   const command: Command = COMMANDS[id];
@@ -236,19 +275,20 @@ export function find(query: string, state: State): Found[] {
   const offered = IDS.filter((id) => COMMANDS[id].offered?.(state) ?? true).map((id): Found => ({ id, blocked: COMMANDS[id].blocked?.(state) ?? null }));
   const asked = wordsOf(query).filter((word) => !EMPTY_WORDS.has(word));
   if (!asked.length) return query.trim() ? [] : offered.filter(({ blocked }) => !blocked);
+  const writing = /[\p{L}\p{N}]$/u.test(query) ? asked.at(-1)! : null;
   return offered
-    .map((found) => ({ found, score: score(COMMANDS[found.id], asked) }))
+    .map((found) => ({ found, score: score(COMMANDS[found.id], asked, writing) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
     .map(({ found }) => found);
 }
 
-/** Zero unless every word is there. The start of a word is enough. */
-function score({ name, words }: Command, asked: string[]): number {
+/** Zero unless every word is there. The start of a word is enough in the name, and elsewhere for the word that is still being written. */
+function score({ name, words }: Command, asked: string[], writing: string | null): number {
   const [own, other] = [wordsOf(name), wordsOf(words)];
   let sum = 0;
   for (const word of asked) {
-    const best = own.includes(word) ? 4 : own.some((one) => one.startsWith(word)) ? 3 : other.includes(word) ? 2 : other.some((one) => one.startsWith(word)) ? 1 : 0;
+    const best = own.includes(word) ? 4 : own.some((one) => one.startsWith(word)) ? 3 : other.includes(word) ? 2 : word === writing && other.some((one) => one.startsWith(word)) ? 1 : 0;
     if (!best) return 0;
     sum += best;
   }

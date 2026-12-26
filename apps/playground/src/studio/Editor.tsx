@@ -52,16 +52,23 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
     };
     // Another link in the same tab only changes what follows `#`.
     const another = () => location.reload();
+    const back = ({ persisted }: PageTransitionEvent) => persisted && void studio.comeBack();
     addEventListener("keydown", keys);
     addEventListener("hashchange", another);
+    addEventListener("pageshow", back);
     return () => {
       removeEventListener("keydown", keys);
       removeEventListener("hashchange", another);
+      removeEventListener("pageshow", back);
     };
   }, [studio]);
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Chat");
   const root = useRef<HTMLDivElement>(null);
+  // The name is written in the list.
+  useEffect(() => {
+    if (state.renaming) setTab("Parts");
+  }, [state.renaming]);
 
   return (
     <div className="studio" ref={root} data-tab={tab}>

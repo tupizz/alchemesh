@@ -1,6 +1,6 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Vec3 } from "../engine/types.ts";
-import { freeName } from "../language/names.ts";
+import { free, namesIn, toName } from "../language/names.ts";
 import { hasUnit, type Kind, saysUp } from "./files.ts";
 
 /** A file, and what is known about what it holds. */
@@ -20,7 +20,8 @@ const SHARE = 0.5;
 
 /** `like` is the scene that gives the file its size: for one of many, the scene before the first of them. */
 export function write(script: string, file: Dropped, scene: Box | null, like = scene): { script: string; part: string } {
-  const part = freeName(script, file.name.replace(/\.[^.]+$/, ""), file.kind);
+  // The scene does not show a name that starts with `_`.
+  const part = free(namesIn(script), toName(file.name.replace(/\.[^.]+$/, "")) || file.kind);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
   return { script: `${start}${shape(part, file, scene, like)}\n`, part };
 }
