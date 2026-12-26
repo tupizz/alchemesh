@@ -4,7 +4,8 @@ import { z } from "zod";
 import { roomOf } from "../key.ts";
 import { Closed, type Join, Kind, LEFT, LIMITS, pack, unpack } from "../protocol.ts";
 import type { Hub } from "./hub.ts";
-import { type Member, type Room, report } from "./room.ts";
+import { report } from "./report.ts";
+import type { Member, Room } from "./room.ts";
 
 /** The part of a WebSocket of the `ws` package that this needs. */
 export interface Socket {
@@ -102,7 +103,11 @@ export function connect(socket: Socket, hub: Hub): Promise<void> {
     refilled = now;
     if (tokens < 0) return end(Closed.TooFast);
     if (!entering) {
-      entering = enter(data).catch((error) => end(error instanceof z.ZodError || error instanceof SyntaxError ? Closed.Garbled : Closed.Lost));
+      entering = enter(data).catch((error) => {
+        if (error instanceof z.ZodError || error instanceof SyntaxError) return end(Closed.Garbled);
+        report(error);
+        end(Closed.Lost);
+      });
       return;
     }
     if (!room || !isBinary) return end(Closed.Garbled);

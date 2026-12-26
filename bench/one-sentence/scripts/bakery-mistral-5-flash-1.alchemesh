@@ -1,0 +1,274 @@
+units("mm")
+
+# Padaria de esquina — dimensões em milímetros
+largura = 9000
+profundidade = 6000
+altura = 6200
+chanfro = 1800
+
+# Bicicletas estacionadas na calçada
+bike_r = 340
+bike_eixos = 1050
+bike1_x = -2200
+bike1_y = -2200
+bike1_ang = -8
+bike2_x = 1000
+bike2_y = -2600
+bike2_ang = 10
+
+# Calçada e corpo principal
+passeio = box(14000, 12000, 120, z0=-120)
+  | move(0, 500, 0)
+  | mat("concreto", color=(0.48, 0.47, 0.44), roughness=0.9)
+
+_contorno = [(-4500, 0), (2700, 0), (4500, 1800), (4500, 6000), (-4500, 6000)]
+_corte_vitrine = box(5000, 900, 2200, z0=500) | move(-1200, 250, 0)
+_corte_lateral = box(900, 2600, 2100, z0=550) | move(4250, 3900, 0)
+_corte_porta = box(1350, 900, 2600, z0=0) | rot(0, 0, 45) | move(3600, 900, 0)
+
+predio = extrude2d(_contorno, 0, altura)
+  | cut(_corte_vitrine)
+  | cut(_corte_lateral)
+  | cut(_corte_porta)
+  | mat("reboco creme", color=(0.82, 0.72, 0.55), roughness=0.82)
+
+soculo = extrude2d(_contorno | offset2d(45), 0, 260)
+  | mat("pedra", color=(0.35, 0.34, 0.31), roughness=0.85)
+
+cornipia = extrude2d(_contorno | offset2d(90), 6020, 6220)
+  | mat("pedra clara", color=(0.72, 0.68, 0.58), roughness=0.75)
+
+telhado = extrude2d(_contorno | offset2d(110), 6220, 6350)
+  | mat("telha escura", color=(0.25, 0.22, 0.19), roughness=0.8)
+
+# Vitrine frontal, com fundo e prateleira aparentes
+fundo_vitrine = box(4960, 60, 2160, z0=520)
+  | move(-1200, 680, 0)
+  | mat("fundo quente", color=(0.55, 0.31, 0.16), roughness=0.7)
+
+prateleira = box(4800, 520, 70, z0=920)
+  | move(-1200, 390, 0)
+  | mat("madeira", color=(0.45, 0.25, 0.12), roughness=0.55)
+
+vidro_frontal = box(5000, 35, 2200, z0=500)
+  | move(-1200, 20, 0)
+  | mat("vidro", color=(0.55, 0.75, 0.78), roughness=0.12, alpha=0.28, transmission=0.65)
+
+_caixilho = (0.12, 0.2, 0.17)
+moldura_frontal = add([
+  box(5200, 130, 110, z0=450) | move(-1200, -35, 0),
+  box(5200, 130, 110, z0=2700) | move(-1200, -35, 0),
+  box(110, 130, 2350, z0=450) | move(-3800, -35, 0),
+  box(110, 130, 2350, z0=450) | move(1400, -35, 0),
+  box(65, 110, 2200, z0=500) | move(-2530, -45, 0),
+  box(65, 110, 2200, z0=500) | move(-1200, -45, 0),
+  box(65, 110, 2200, z0=500) | move(130, -45, 0)
+])
+  | mat("caixilho verde", color=_caixilho, roughness=0.42)
+
+peitoril = box(5350, 330, 120, z0=390)
+  | move(-1200, -90, 0)
+  | mat("pedra clara", color=(0.72, 0.68, 0.58), roughness=0.75)
+
+# Vitrine da fachada lateral direita
+fundo_lateral = box(60, 2560, 2060, z0=570)
+  | move(3820, 3900, 0)
+  | mat("fundo quente", color=(0.55, 0.31, 0.16), roughness=0.7)
+
+vidro_lateral = box(35, 2600, 2100, z0=550)
+  | move(4480, 3900, 0)
+  | mat("vidro", color=(0.55, 0.75, 0.78), roughness=0.12, alpha=0.28, transmission=0.65)
+
+moldura_lateral = add([
+  box(130, 2800, 110, z0=500) | move(4460, 3900, 0),
+  box(130, 2800, 110, z0=2650) | move(4460, 3900, 0),
+  box(130, 110, 2260, z0=500) | move(4460, 2550, 0),
+  box(130, 110, 2260, z0=500) | move(4460, 5250, 0),
+  box(110, 65, 2100, z0=550) | move(4450, 3900, 0)
+])
+  | mat("caixilho verde", color=_caixilho, roughness=0.42)
+
+# Janelas do pavimento superior
+vidros_superiores = add(
+  [box(1250, 45, 1400, z0=4300) | move(x, -25, 0) for x in [-3000, -1200, 600]] +
+  [box(45, 1250, 1400, z0=4300) | move(4475, y, 0) for y in [3000, 4800]]
+)
+  | mat("vidro superior", color=(0.2, 0.32, 0.34), metallic=0.25, roughness=0.18)
+
+caixilhos_superiores = add(
+  [box(1400, 110, 90, z0=4230) | move(x, -45, 0) for x in [-3000, -1200, 600]] +
+  [box(1400, 110, 90, z0=5700) | move(x, -45, 0) for x in [-3000, -1200, 600]] +
+  [box(90, 110, 1560, z0=4230) | move(x-700, -45, 0) for x in [-3000, -1200, 600]] +
+  [box(90, 110, 1560, z0=4230) | move(x+700, -45, 0) for x in [-3000, -1200, 600]] +
+  [box(75, 90, 1400, z0=4300) | move(x, -55, 0) for x in [-3000, -1200, 600]] +
+  [box(1400, 75, 75, z0=4950) | move(x, -55, 0) for x in [-3000, -1200, 600]] +
+  [box(110, 1400, 90, z0=4230) | move(4450, y, 0) for y in [3000, 4800]] +
+  [box(110, 1400, 90, z0=5700) | move(4450, y, 0) for y in [3000, 4800]] +
+  [box(110, 90, 1560, z0=4230) | move(4450, y-700, 0) for y in [3000, 4800]] +
+  [box(110, 90, 1560, z0=4230) | move(4450, y+700, 0) for y in [3000, 4800]] +
+  [box(90, 75, 1400, z0=4300) | move(4440, y, 0) for y in [3000, 4800]] +
+  [box(90, 1400, 75, z0=4950) | move(4440, y, 0) for y in [3000, 4800]]
+)
+  | mat("caixilho verde", color=_caixilho, roughness=0.42)
+
+peitoris_superiores = add(
+  [box(1550, 260, 100, z0=4180) | move(x, -80, 0) for x in [-3000, -1200, 600]] +
+  [box(260, 1550, 100, z0=4180) | move(4440, y, 0) for y in [3000, 4800]]
+)
+  | mat("pedra clara", color=(0.72, 0.68, 0.58), roughness=0.75)
+
+# Porta de vidro na esquina chanfrada
+porta = box(1120, 45, 2350, z0=80)
+  | rot(0, 0, 45)
+  | move(3600, 900, 0)
+  | mat("vidro", color=(0.5, 0.7, 0.72), roughness=0.12, alpha=0.35, transmission=0.55)
+
+moldura_porta = add([
+  box(1300, 120, 100, z0=0) | rot(0, 0, 45) | move(3600, 900, 0),
+  box(1300, 120, 100, z0=2500) | rot(0, 0, 45) | move(3600, 900, 0),
+  box(100, 120, 2600, z0=0) | rot(0, 0, 45) | move(3130, 370, 0),
+  box(100, 120, 2600, z0=0) | rot(0, 0, 45) | move(4070, 1430, 0),
+  box(65, 100, 2350, z0=80) | rot(0, 0, 45) | move(3600, 900, 0)
+])
+  | mat("caixilho verde", color=_caixilho, roughness=0.42)
+
+# Letreiro e toldo listrado sobre a vitrine frontal
+placa = box(6500, 140, 650, z0=3300)
+  | move(-1000, -90, 0)
+  | bevel(all, 35, segs=3)
+  | mat("placa verde", color=(0.07, 0.19, 0.14), roughness=0.45)
+
+letreiro = text3d("PADARIA", height=480, depth=40)
+  | rot(90, 0, 0)
+  | move(-1000, -185, 3625)
+  | mat("letras douradas", color=(0.93, 0.72, 0.32), metallic=0.55, roughness=0.3)
+
+toldo_vermelho = add([
+  box(402, 1320, 35) | rot(22, 0, 0) | move(-4200+(2*i+0.5)*400, -625, 3050)
+  for i in range(8)
+])
+  | mat("lona vermelha", color=(0.62, 0.08, 0.055), roughness=0.88)
+
+toldo_creme = add([
+  box(402, 1320, 35) | rot(22, 0, 0) | move(-4200+(2*i+1.5)*400, -625, 3050)
+  for i in range(8)
+])
+  | mat("lona creme", color=(0.94, 0.86, 0.68), roughness=0.9)
+
+babado_vermelho = add([
+  box(402, 45, 260, z0=2560) | bevel(bottom_rim, 25, segs=3) | move(-4200+(2*i+0.5)*400, -1250, 0)
+  for i in range(8)
+])
+  | mat("lona vermelha", color=(0.62, 0.08, 0.055), roughness=0.88)
+
+babado_creme = add([
+  box(402, 45, 260, z0=2560) | bevel(bottom_rim, 25, segs=3) | move(-4200+(2*i+1.5)*400, -1250, 0)
+  for i in range(8)
+])
+  | mat("lona creme", color=(0.94, 0.86, 0.68), roughness=0.9)
+
+estrutura_toldo = add([
+  tube([(-4200, -1250, 2820), (2200, -1250, 2820)], r=22)
+] + [
+  tube([(x, 0, 2600), (x, -1250, 2820)], r=18)
+  for x in [-4000, -2200, -400, 2000]
+])
+  | mat("metal do toldo", color=(0.16, 0.17, 0.16), metallic=0.75, roughness=0.35)
+
+# Duas bicicletas de passeio, construídas no plano XZ e apoiadas em z=0
+_e = bike_eixos / 2
+
+def _pneu(x) = torus(bike_r - 25, 25, segs=48, rings=10)
+  | rot(90, 0, 0) | move(x, 0, bike_r)
+
+def _aro(x) = add(
+  [torus(bike_r - 55, 10, segs=48, rings=8) | rot(90, 0, 0) | move(x, 0, bike_r),
+   tube([(x, -55, bike_r), (x, 55, bike_r)], r=28)] +
+  [tube([(x, 0, bike_r),
+         (x + (bike_r - 55)*cos(rad(30*i)), 0, bike_r + (bike_r - 55)*sin(rad(30*i)))], r=3)
+   for i in range(12)]
+)
+
+def _lama(x) = tube(
+  [(x + (bike_r + 25)*cos(rad(15 + 15*i)), 0,
+    bike_r + (bike_r + 25)*sin(rad(15 + 15*i))) for i in range(11)], r=14)
+
+def _quadro() = add([
+  tube([(-_e, -45, bike_r), (-80, -45, 330)], r=18),
+  tube([(-_e, 45, bike_r), (-80, 45, 330)], r=18),
+  tube([(-_e, -35, bike_r), (-220, -35, 850)], r=18),
+  tube([(-_e, 35, bike_r), (-220, 35, 850)], r=18),
+  tube([(-80, 0, 330), (-220, 0, 850)], r=24),
+  tube([(-220, 0, 850), (360, 0, 880)], r=24),
+  tube([(360, 0, 880), (410, 0, 650)], r=26),
+  tube([(410, 0, 650), (-80, 0, 330)], r=24),
+  tube([(410, -45, 650), (_e, -45, bike_r)], r=18),
+  tube([(410, 45, 650), (_e, 45, bike_r)], r=18),
+  tube([(-220, 0, 850), (-240, 0, 970)], r=16),
+  _lama(-_e), _lama(_e)
+])
+
+def _guidom() = add([
+  tube([(360, 0, 880), (330, 0, 1030)], r=18),
+  tube([(330, 0, 1030), (300, -220, 1030), (280, -280, 990)], r=16),
+  tube([(330, 0, 1030), (300, 220, 1030), (280, 280, 990)], r=16),
+  tube([(300, -220, 1030), (300, 220, 1030)], r=16)
+])
+
+def _selim() = add([
+  extrude2d([(-390, -55), (-360, -90), (-220, -85), (-130, -35), (-110, 0),
+             (-130, 35), (-220, 85), (-360, 90), (-390, 55)], 950, 1000)
+    | bevel(all, 12, segs=2),
+  tube([(300, -220, 1030), (280, -280, 990)], r=24),
+  tube([(300, 220, 1030), (280, 280, 990)], r=24)
+])
+
+def _transmissao() = add([
+  torus(95, 10, segs=32, rings=8) | rot(90, 0, 0) | move(-80, 55, 330),
+  torus(45, 8, segs=32, rings=8) | rot(90, 0, 0) | move(-_e, 55, bike_r),
+  tube([(-80, 55, 425), (-_e, 55, bike_r + 45)], r=5),
+  tube([(-80, 55, 235), (-_e, 55, bike_r - 45)], r=5),
+  tube([(-80, -70, 330), (50, -70, 330)], r=12),
+  tube([(-80, 70, 330), (-210, 70, 330)], r=12),
+  box(120, 90, 25, z0=317.5) | move(50, -70, 0),
+  box(120, 90, 25, z0=317.5) | move(-210, 70, 0),
+  tube([(-80, 40, 330), (-170, 170, 12)], r=12)
+])
+
+pneus_bicicleta_1 = add([_pneu(-_e), _pneu(_e)])
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("borracha dos pneus", color=(0.035, 0.04, 0.038), roughness=0.92)
+aros_bicicleta_1 = add([_aro(-_e), _aro(_e)])
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("alumínio dos aros", color=(0.62, 0.66, 0.68), metallic=0.82, roughness=0.24)
+quadro_bicicleta_1 = _quadro()
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("quadro vermelho", color=(0.55, 0.07, 0.045), metallic=0.35, roughness=0.34)
+guidom_bicicleta_1 = _guidom()
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("metal da bicicleta", color=(0.42, 0.46, 0.47), metallic=0.8, roughness=0.28)
+selim_bicicleta_1 = _selim()
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("couro escuro", color=(0.12, 0.075, 0.045), roughness=0.68)
+transmissao_bicicleta_1 = _transmissao()
+  | rot(0, 0, bike1_ang) | move(bike1_x, bike1_y, 0)
+  | mat("transmissão escura", color=(0.12, 0.13, 0.13), metallic=0.72, roughness=0.38)
+
+pneus_bicicleta_2 = add([_pneu(-_e), _pneu(_e)])
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("borracha dos pneus", color=(0.035, 0.04, 0.038), roughness=0.92)
+aros_bicicleta_2 = add([_aro(-_e), _aro(_e)])
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("alumínio dos aros", color=(0.62, 0.66, 0.68), metallic=0.82, roughness=0.24)
+quadro_bicicleta_2 = _quadro()
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("quadro verde petróleo", color=(0.035, 0.31, 0.32), metallic=0.35, roughness=0.34)
+guidom_bicicleta_2 = _guidom()
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("metal da bicicleta", color=(0.42, 0.46, 0.47), metallic=0.8, roughness=0.28)
+selim_bicicleta_2 = _selim()
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("couro escuro", color=(0.12, 0.075, 0.045), roughness=0.68)
+transmissao_bicicleta_2 = _transmissao()
+  | rot(0, 0, bike2_ang) | move(bike2_x, bike2_y, 0)
+  | mat("transmissão escura", color=(0.12, 0.13, 0.13), metallic=0.72, roughness=0.38)

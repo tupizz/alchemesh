@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, test } from "node:test";
-import { newKey, roomOf } from "../../src/room/key.ts";
+import { type Key, newKey, roomOf } from "../../src/room/key.ts";
 import { Closed, LEFT, LIMITS } from "../../src/room/protocol.ts";
 import { Hub } from "../../src/room/server/hub.ts";
 import { createRoom } from "../../src/room/server/rooms.ts";
@@ -50,17 +50,24 @@ test("a room keeps the script and nothing about the people", async (t) => {
 
 test("a room is gone when nobody used it for as long as the page says", async () => {
   let now = 0;
-  const store = new MemoryStore({ now: () => now });
+  const [roomy, scarce] = [new MemoryStore({ now: () => now }), new MemoryStore({ now: () => now, space: { roomy: 0, toMake: 10_000, toWrite: 10_000 } })];
   const [changed, untouched] = [newKey(), newKey()];
-  for (const key of [changed, untouched]) await makeRoom(new Hub(store), key, "seat\n");
-  const ana = await Visitor.enter(new Hub(store), changed);
-  ana.write(0, "a ");
-  await ana.drop(LEFT);
+  for (const store of [roomy, scarce]) for (const key of [changed, untouched]) await makeRoom(new Hub(store), key, "seat\n");
+  for (const store of [roomy, scarce]) {
+    const ana = await Visitor.enter(new Hub(store), changed);
+    ana.write(0, "a ");
+    await ana.drop(LEFT);
+  }
+  const closed = async (store: MemoryStore, key: Key) => {
+    const visitor = await Visitor.enter(new Hub(store), key);
+    await visitor.drop(LEFT);
+    return visitor.closed;
+  };
   now = LIMITS.daysUnchanged * 86_400_000 + 1;
-  assert.equal((await Visitor.enter(new Hub(store), untouched)).closed, Closed.Missing);
-  await (await Visitor.enter(new Hub(store), changed)).drop(LEFT);
+  assert.equal(await closed(scarce, untouched), Closed.Missing);
+  for (const [store, key] of [[scarce, changed], [roomy, changed], [roomy, untouched]] as const) assert.notEqual(await closed(store, key), Closed.Missing);
   now += LIMITS.daysUnused * 86_400_000 + 1;
-  assert.equal((await Visitor.enter(new Hub(store), changed)).closed, Closed.Missing);
+  for (const [store, key] of [[scarce, changed], [roomy, changed], [roomy, untouched]] as const) assert.equal(await closed(store, key), Closed.Missing);
 });
 
 test("a room that someone deletes is not kept anywhere", async () => {

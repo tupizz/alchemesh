@@ -99,6 +99,18 @@ Written before the code. Each line names the test that covers it.
 | Someone sends only results of tools, never ends a message, or asks for the most expensive answer at every step | After 24 requests it is another message. A person and a day cannot cost more than 2 cents for each of their messages, and 2 cents on top | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
+| Claude is overloaded, also when it says so only after a 200, or our own instructions do not load, and the tries use up the messages of a person | A message that nobody answers is given back, and the page says that Claude cannot answer right now, with "Try again" | `unit/trial`, `unit/conversation`, `unit/problems`, `e2e/trial` |
+| The gateway is out of reach, and one person who tries again and again closes the trial for everyone until the next month | What a lost request may have cost stays with the person and the day too, so about 11 tries end the day of that person and the others go on | `unit/trial` |
+| An answer stops too early without an error, and the page asks three times by itself and blames a change that could not be read | It asks once and says that the connection was lost, with "Try again" | `unit/conversation` |
+| Claude ends its turn without a word, or stops for a tool and names none, and the API refuses the conversation from then on | Nothing empty is sent, and the conversation goes on | `unit/conversation` |
+| Claude refuses the conversation, and each "Try again" uses up another message | The page says so and offers an account, which starts a new conversation. There is no "Try again" | `unit/trial`, `unit/problems` |
+| The first answer to a message cannot be read, or the conversation starts again after the model only looked, and the message counts again | The page says that a request goes on, so it counts once. The model knows that it already began | `unit/conversation`, `unit/trial` |
+| The text for the model shows a call that the engine refuses | Every call in it runs in the engine | `unit/prompt` |
+| One call to the counter fails or gets lost, and the person waits five minutes for a lock that nobody holds | The lock goes back in every case, tried twice. What was added is never added again | `unit/trial` |
+| The person stops the answer, or leaves before it begins | The lock goes back at once, and the message counts | `unit/trial` |
+| Two people behind one address read about a message that the other one sent | The words speak of the network | `unit/trial`, `unit/problems` |
+| The day, the month and the year end while people ask | Every count starts again, and an answer from before is paid where it began | `unit/trial` |
+| A service fails, before an answer or in the middle of one, and the log does not say which | One line names it and its status, and nothing that anyone wrote | `unit/trial`, `unit/rooms` |
 | The free messages end in the middle of a conversation | The page says whether the person or everyone used them up, and when they come back on the clock of the reader. It shows how to connect, and the message goes out after that | `unit/trial`, `unit/problems`, `e2e/trial` |
 | The site has no free trial | The first message asks for a connection, and nothing is lost | `e2e/key`, `e2e/connect` |
 | Connecting OpenRouter loses the scene, or the browser blocks its window | The scene never leaves the page, and the button is also a link | `e2e/connect` |
@@ -117,11 +129,25 @@ Written before the code. Each line names the test that covers it.
 | Someone sends too much, too fast, or for other people | That connection ends and the others go on | `unit/rooms` |
 | People who never stop use up the commands of the store | Servers that speak less after a while | `unit/rooms` |
 | Someone fills the store with rooms from many addresses, and the free trial stops with them | All rooms together have a ceiling below the size of the store. New rooms stop first, with a sentence that says so | `unit/room-store`, `unit/rooms` |
-| Rooms that nobody changed fill the store for a month | They last a day | `unit/room-store`, `unit/privacy` |
+| Someone shares a finished scene on Friday, and their friend finds nothing on Sunday | A room lasts 30 days from its last use, also when nobody changed it | `unit/room-store`, `unit/privacy` |
+| Rooms that nobody changed fill the store for a month | When half of the space is taken they last a day. A visit never takes days away | `unit/room-store`, `unit/privacy` |
+| The store is silent for a while, or a connection to it dies without a word | Whoever waits for an answer gives up after 4 seconds. A connection that owes one for 2 seconds is replaced, so a dead one keeps nobody out | `unit/room-store`, `unit/rooms` |
+| The store is silent when the last person leaves, or someone comes back in that moment | The server stays awake until their words are kept, and whoever comes meanwhile finds them at once | `unit/rooms` |
+| The store refuses what the last person wrote, or has no space for it | It is tried three times, and then handed to another server that has people in the room. When there is none, one line of the log says that the words are lost | `unit/rooms` |
+| A delete takes long, or its answer gets lost | The page may say that the scene was not deleted. When it is gone after all, everyone hears it, on every server | `unit/rooms` |
+| A change that is sent again takes more space than the ledger knows | The room is measured again after a connection broke | `unit/room-store` |
 | Someone wants a shared scene gone, and it comes back when a page that still has it writes | It is deleted for everyone after a second click. What arrives late does not bring it back, and each person keeps a copy | `unit/room-store`, `unit/rooms`, `e2e/rooms` |
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 | The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |
+| The count of visits tells something about a person: an address, a code, the browser, their words, or that two things were done by the same one | The page sends one name of a short list, alone. The store only gets a day and that name | `unit/visits`, `e2e/visits` |
+| Someone who asked not to be followed is counted | With Do Not Track or Global Privacy Control the page sends nothing, and the server counts nothing when only the headers say it | `e2e/visits`, `unit/visits` |
+| A visit counts twice, because the person did a thing twice or opened another project | Each name goes once until the page is loaded again | `e2e/visits` |
+| The count delays the first scene, or the page breaks when it is blocked, lost or refused | It starts after the first scene is on the screen, and nobody hears how it went | `e2e/visits` |
+| A script or another site makes the numbers up, or uses up the commands of the store that the rooms and the free trial need | Another site is refused, a name that is not in the list costs nothing, and a name stops at 1200 in a day, also when all arrive together or the store does not answer | `unit/visits` |
+| A copy on someone's computer, a preview or a test counts in the store of the real site | Only production counts. Everything else gets the same answer | `unit/visits` |
+| The store is out of reach, or the site has none | The answer is the same, and nothing is written in the log | `unit/visits` |
+| The numbers stay for ever | Each day ends by itself 400 days later, at midnight, so its end does not tell when somebody came | `unit/visits` |
 | A tip covers what the person wants to click, leaves the screen, or repeats what the button says | It finds a free place next to its control, and a button with its name on it has none | `unit/place`, `e2e/tips` |
 | A tip blinks under a hurried pointer, or stays after its control is gone | It waits for a pause, and closes with `Escape`, a key, a click or a scroll | `e2e/tips` |
 | A tip opens by itself, because the page changed under a pointer at rest or gave the focus back | It waits for the pointer to move, or for a key that goes to another control | `e2e/search` |
@@ -139,6 +165,10 @@ Written before the code. Each line names the test that covers it.
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
 | The shadow of a large scene has an edge like a cut in paper | It is sharp where a thing stands and soft far from it | `e2e/light` |
 | Dark things and leaves come out darker and more vivid than in a photo with the same light | They keep their light and their gray | `e2e/light` |
+| The light of the room reaches the inside of a box, a corner or the space under a chair as if nothing were around | It loses the part that something hides, and an open wall keeps all of it | `e2e/light` |
+| A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
+| A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
+| A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |
@@ -165,4 +195,5 @@ The models are simulated in these tests.
 A local HTTPS server stands in for `api.anthropic.com` and `openrouter.ai`, and sends the event stream in pieces, with delays.
 Another one stands in for the store and the AI Gateway of the free trial.
 The browser, the page, its security policy, the worker, the engine, the server of the shared scenes and its Redis are the real ones.
+A small proxy stands between that server and its Redis when a test needs the way between them to fail.
 On Vercel, a proxy that is not part of these tests carries the connections of the shared scenes.

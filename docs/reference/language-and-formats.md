@@ -162,7 +162,7 @@ These cases leave a warning, in the `WARN:` line and in `warnings`:
 
 | Script | Warning |
 | --- | --- |
-| `cut(tool)` with a tool that does not reach the part | the part came out as it went in |
+| `cut(tool)` with a tool that does not reach the part | the part came out as it went in. A round part has flat sides inside its radius, so a shallow cut can need more `segs=` |
 | `subsurf(2, crease=0.5)` | `crease` is an angle in degrees, not a weight from 0 to 1 |
 | `deform("noise", ...)` with points farther apart than half a bump, `1 / scale` | how to add points first |
 
@@ -170,6 +170,18 @@ After a change, `diff:` says what is different in each part: volume and faces, s
 A part is in the `unchanged(...)` line only when none of them is.
 
 With `--no-strict` or `strict: false`, an open surface or shells that touch are accepted: the answer starts with `OK`, `ok` is `true`, and a warning says which part is no solid.
+
+### When a boolean is not exact
+
+Some solids touch in a way that a boolean can only solve by moving the tool a little.
+The result is then close to what the script asks, and not equal to it.
+
+- **Strict mode** refuses it with `ALCHEMESH_BOOLEAN_APPROXIMATE` and restores the scene. The command line exits with code `3` and writes no file.
+- **With `--no-strict` or `strict: false`** the result stays, and a warning has the largest movement of a vertex of the tool, in model units. The error in the result can be larger.
+- **`boolean_approximate`** is then `true` in the JSON of `eval` and `lint`, and in `asset.extras` of a `.glb`. It is about the whole scene, so a file with only the other parts has it too.
+- **A file over HTTP**, and `exportMesh`, `renderPng` and `drawSvg` in JavaScript, are refused even without strict mode. Ask for `"format": "json"`, or run `session.eval(code, { strict: false })` and read the warning before you call `session.exportBytes()` or `session.exportSceneBytes()`.
+
+To go on in strict mode, undo that operation, go back to a checkpoint from before it, or reset the scene.
 
 ## Progressive `spec_topic` domains
 
@@ -230,11 +242,11 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | Additive Manufacturing Format | `.amf` | Yes (`load()`, `inspect`, `convert`) | Yes (`--out`, `--scene`, `convert`) | Reads and writes `unit="..."` | Imports both plain XML and ZIP-compressed `.amf` with multi-object volumes and `<material>`/`<color>` metadata. |
 | X3D | `.x3d` | Yes (`load()`, `inspect`, `convert`) | Yes (`--out`, `--scene`, `convert`) | Raw model units (Y-up) | Pure-Rust XML reader/writer supporting nested `<Transform>`, `<IndexedFaceSet>`, and `<Material diffuseColor>`. |
 | VRML 2.0 / VRML97 | `.wrl`, `.vrml` | Yes (`load()`, `inspect`, `convert`) | Yes (`--out`, `--scene`, `convert`) | Raw model units (Y-up) | Pure-Rust tokenizer/parser and writer supporting `Transform`, `Shape`, `IndexedFaceSet`, and `Appearance`/`Material`. |
-| Autodesk FBX | `.fbx` | Yes (pure-Rust Binary v7100–v7700+ & ASCII) | Optional (`--out`, `--scene`, `convert`, via local Blender bridge) | Reads `UnitScaleFactor` (defaults to `cm`) | Pure-Rust binary (32-bit/64-bit offsets, zlib-compressed arrays) and ASCII FBX mesh importer with `Objects`/`Connections`/Model TRS hierarchy and `RotationOrder`; `.fbx` export uses local Blender (`BLENDER_BIN` or `blender` on `PATH`). |
+| Autodesk FBX | `.fbx` | Yes (pure-Rust Binary v7100–v7700+ & ASCII) | Optional (`--out`, `--scene`, `convert`, via local Blender bridge) | Reads `UnitScaleFactor` (defaults to `cm`) | Pure-Rust binary (32-bit/64-bit offsets, zlib-compressed arrays) and ASCII FBX mesh importer with `Objects`/`Connections`/Model TRS hierarchy, `RotationOrder` and `PreRotation`; `.fbx` export uses local Blender (`BLENDER_BIN` or `blender` on `PATH`). |
 | MagicaVoxel | `.vox` | Yes (`load()`, `inspect`, `convert`) | Yes (`convert` / `--voxel-res 4..=128`) | Voxel units (Z-up) | Pure-Rust RIFF `.vox` v150 importer (exposed-face watertight mesh + palette colors) and solid voxelizer exporter. |
 | AutoCAD DXF (2D ↔ 3D) | `.dxf` | Yes (2D profiles via `--extrude`) | Yes (3D `3DFACE` or 2D `--section <z>`) | Reads `$INSUNITS`; raw model units without it, and on export | Imports 2D `LINE`, `LWPOLYLINE` (with bulge arcs), `POLYLINE`, `CIRCLE`, and `ARC` entities into watertight extruded solids with automatic hole nesting; exports 3D `3DFACE` meshes or 2D `LWPOLYLINE` laser/CNC cross-sections. |
 | STEP AP214 | `.step`, `.stp` | Yes via `alchemesh-cad` (`alchemesh-cad convert` / `import`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges on tagged primitives/booleans, and falls back to watertight planar facets (`PLANE` faces) on untagged, imported, or deformed meshes; supports multi-solid `--scene` / `scene: true`. |
-| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>` with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
+| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, also inside a `<g>` with a `transform`, with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
 | PDF blueprint | `.pdf` | No | Yes (`--draw`, `--out`, `--scene`, `convert`) | Dimensioned in model units | The `.svg` blueprint on an A4 landscape page, as vectors. |
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |

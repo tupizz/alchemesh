@@ -44,18 +44,29 @@ Because the container requires zero GPU and ~15 MB RAM, it deploys directly to *
 
 ## Option C: Static Linux binaries & offline sandboxes (AWS Lambda, ChatGPT VM)
 
-GitHub Releases (`.github/workflows/server-release.yml`) publish static `+crt-static` Linux `musl` binaries for both **`x86_64`** and **`aarch64`** (AWS Lambda Graviton):
+There is no release to download yet, so make the files in your clone.
+The `Dockerfile` builds them, and `--output` copies the static `alchemesh` and `alchemesh-server` to the folder `dist`:
 
-- `alchemesh-linux-{x86_64,aarch64}-musl.tar.gz` — standalone `alchemesh` CLI and `alchemesh-mcp` stdio MCP server
-- `alchemesh-server-linux-{x86_64,aarch64}-musl.tar.gz` — standalone `alchemesh-server` HTTP worker
-- `alchemesh-sandbox-linux-{x86_64,aarch64}.zip` — single-file offline kit (`alchemesh` + [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py) + `SKILL.md`)
+```bash
+docker build --platform linux/amd64 --output dist .
+```
+
+For AWS Lambda Graviton and other `aarch64` machines, write `linux/arm64`.
+
+The offline kit is one file with `alchemesh`, [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py) and `SKILL.md`:
+
+```bash
+zip -j alchemesh-sandbox-linux-x86_64.zip dist/alchemesh sandbox/alchemesh.py skills/alchemesh/SKILL.md
+```
+
+[`server-release.yml`](../../.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
 
 For **AWS Lambda**:
 - *Node.js runtime:* [install the package from a clone](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
-- *Python runtime:* bundle `alchemesh-sandbox-linux-{x86_64,aarch64}.zip` (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
+- *Python runtime:* bundle the offline kit (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 
-For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: clone this repository and run `node bin/alchemesh.mjs` or `cargo build --release`, or use the static `musl` tarball directly.
+For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: clone this repository and run `node bin/alchemesh.mjs` or `cargo build --release`, or use the static program directly.
 
 ## Evaluate a script and receive a binary mesh or render
 

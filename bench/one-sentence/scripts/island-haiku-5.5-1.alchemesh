@@ -1,0 +1,31 @@
+units("mm")
+# Low poly island: two palms, a hut and a treasure chest
+isle_r = 140
+isle_h = 26
+hut_x = -20
+hut_y = 0
+ground = 50
+
+sea = cyl(420, 6, z0=-6, segs=48) | mat("sea", color=(0.12, 0.45, 0.62), roughness=0.2)
+
+island = icosphere(isle_r, subdiv=1) | scale(1.3, 1.1, isle_h/isle_r) | move(0, 0, isle_h) | mat("sand", color=(0.92, 0.82, 0.58), roughness=0.9)
+
+grass = icosphere(100, subdiv=1) | scale(1.2, 1.0, 0.12) | move(0, 0, isle_h*2 - 4) | mat("grass", color=(0.3, 0.6, 0.25), roughness=0.8)
+
+# Hut: walls, pitched roof, door
+hut_walls = box(64, 52, 42, at=(hut_x, hut_y, ground + 21)) | cut(box(14, 8, 26, at=(hut_x, hut_y - 26, ground + 13))) | mat("wood", color=(0.55, 0.36, 0.2), roughness=0.7)
+
+hut_roof = cone(46, 0, 30, segs=4, at=(hut_x, hut_y, ground + 42)) | mat("thatch", color=(0.7, 0.58, 0.3), roughness=0.9)
+
+# Palms: trunk tube and radial fronds
+def palm_frond(x, y, z, a) = ellipsoid(36, 9, 3) | rot(0, 0, a) | move(x + 30*cos(rad(a)), y + 30*sin(rad(a)), z)
+
+palm1 = [tube([(-60, -30, ground), (-56, -30, ground + 40), (-50, -30, ground + 70)], r=6)] + [palm_frond(-50, -30, ground + 68, a) for a in [0, 72, 144, 216, 288]] | mat("palm", color=(0.2, 0.55, 0.22), roughness=0.6)
+
+palm2 = [tube([(55, 25, ground), (50, 25, ground + 50), (41, 25, ground + 95)], r=5)] + [palm_frond(41, 25, ground + 93, a) for a in [36, 108, 180, 252, 324]] | mat("palm", color=(0.2, 0.55, 0.22), roughness=0.6)
+
+# Treasure chest on the sand
+chest_body = box(44, 28, 22, at=(25, -40, ground + 11)) | bevel(top_rim, 2) | mat("chest wood", color=(0.45, 0.26, 0.12), roughness=0.7)
+chest_lid = box(44, 28, 10, at=(25, -40, ground + 27)) | bevel(top_rim, 4) | mat("chest wood", color=(0.5, 0.3, 0.14), roughness=0.7)
+chest_band = box(47, 31, 4, at=(25, -40, ground + 22)) | mat("iron", color=(0.3, 0.3, 0.32), metallic=0.8, roughness=0.4)
+chest_gold = box(12, 8, 6, at=(25, -40, ground + 34)) | mat("gold", color=(0.95, 0.75, 0.2), metallic=1, roughness=0.2)

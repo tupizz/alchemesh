@@ -1,0 +1,165 @@
+units("mm")
+
+# Low-poly island diorama. Change these to reshape the scene.
+sand_z = 34
+island_rx = 118
+island_ry = 90
+hut_x = -32
+hut_y = 12
+
+_outline = [(island_rx*cos(rad(30*i))*(0.92+0.16*rand(i, seed=11)), island_ry*sin(rad(30*i))*(0.92+0.16*rand(i, seed=11))) for i in range(12)]
+
+water = cyl(142, 5, segs=12, z0=0)
+  | scale(1, 0.78, 1)
+  | flat()
+  | mat("water", color=(0.08, 0.42, 0.55), metallic=0.15, roughness=0.28)
+
+island_rock = loft([
+  (4, [(x*0.55, y*0.55) for (x,y) in _outline]),
+  (16, [(x*0.94, y*0.94) for (x,y) in _outline]),
+  (28, _outline)
+])
+  | flat()
+  | mat("volcanic rock", color=(0.25, 0.23, 0.2), roughness=0.9)
+
+sand = loft([
+  (26, [(x*0.96, y*0.96) for (x,y) in _outline]),
+  (sand_z, _outline)
+])
+  | flat()
+  | mat("sand", color=(0.82, 0.68, 0.39), roughness=0.95)
+
+hut_walls = box(56, 48, 42, at=(hut_x, hut_y, sand_z+21))
+  | flat()
+  | mat("hut timber", color=(0.43, 0.25, 0.12), roughness=0.85)
+
+hut_roof = cone(50, 2, 28, segs=4, z0=0)
+  | rot(0, 0, 45)
+  | move(hut_x, hut_y, sand_z+42)
+  | flat()
+  | mat("thatch", color=(0.65, 0.43, 0.16), roughness=0.95)
+
+chest_base = box(34, 22, 16, at=(45, -38, sand_z+8))
+  | mat("chest wood", color=(0.35, 0.16, 0.07), roughness=0.75)
+
+chest_lid = box(36, 24, 8, at=(45, -38, sand_z+20))
+  | bevel(top_rim, 3, segs=1)
+  | mat("chest wood", color=(0.35, 0.16, 0.07), roughness=0.75)
+
+_palm_path_a = bezier([(54,24,sand_z), (50,24,70), (62,24,102), (58,24,128)], segs=8)
+palm_trunk_a = sweep(circle2d(5, segs=7), _palm_path_a, scale_end=0.65)
+  | flat()
+  | mat("palm bark", color=(0.38, 0.23, 0.11), roughness=0.9)
+
+_palm_path_b = bezier([(-68,-28,sand_z), (-72,-28,62), (-60,-28,88), (-68,-28,108)], segs=8)
+palm_trunk_b = sweep(circle2d(4.5, segs=7), _palm_path_b, scale_end=0.65)
+  | flat()
+  | mat("palm bark", color=(0.38, 0.23, 0.11), roughness=0.9)
+
+_frond = sheet([
+  [(0,-2.5,0), (16,-6,7), (38,-4,5), (60,-0.3,-10)],
+  [(0,0,1.5), (16,0,9), (38,0,7), (60,0,-9.5)],
+  [(0,2.5,0), (16,6,7), (38,4,5), (60,0.3,-10)]
+], t=0.8)
+  | flat()
+  | mat("palm leaves", color=(0.12, 0.42, 0.16), roughness=0.85)
+
+palm_fronds = inst(_frond,
+  at=[(58,24,128) for i in range(7)] + [(-68,-28,108) for i in range(7)],
+  rot=[(0,0,360*i/7) for i in range(7)] + [(0,0,25+360*i/7) for i in range(7)],
+  group="palms/leaves", name="frond")
+
+# Hut joinery and openings, all on the front facing -y.
+hut_corner_posts = [box(4, 4, 44, at=(x, y, sand_z+22)) for (x,y) in [(-60,-12), (-4,-12), (-60,36), (-4,36)]]
+  | mat("dark timber", color=(0.25, 0.13, 0.06), roughness=0.85)
+
+hut_door = box(16, 2, 28, at=(-40, -12.8, sand_z+14))
+  | mat("door wood", color=(0.25, 0.12, 0.05), roughness=0.8)
+
+door_frame = [
+  box(2.5, 3, 31, at=(-49.25, -13, sand_z+15.5)),
+  box(2.5, 3, 31, at=(-30.75, -13, sand_z+15.5)),
+  box(21, 3, 3, at=(-40, -13, sand_z+32.5))
+]
+  | mat("door frame", color=(0.55, 0.32, 0.14), roughness=0.8)
+
+door_handle = icosphere(1.8, subdiv=1)
+  | move(-35, -14.5, sand_z+14)
+  | mat("brass", color=(0.83, 0.58, 0.2), metallic=0.8, roughness=0.3)
+
+hut_window = box(14, 2, 12, at=(-17, -12.8, 55))
+  | mat("window shadow", color=(0.035, 0.055, 0.06), roughness=0.5)
+
+window_frame = [
+  box(18, 3, 2, at=(-17, -13, 49)),
+  box(18, 3, 2, at=(-17, -13, 61)),
+  box(2, 3, 16, at=(-25, -13, 55)),
+  box(2, 3, 16, at=(-9, -13, 55)),
+  box(1.5, 3.5, 12, at=(-17, -13.2, 55)),
+  box(14, 3.5, 1.5, at=(-17, -13.2, 55))
+]
+  | mat("window frame", color=(0.55, 0.32, 0.14), roughness=0.8)
+
+roof_cap = cyl(4, 3, segs=4, z0=103)
+  | rot(0, 0, 45)
+  | move(hut_x, hut_y, 0)
+  | mat("thatch", color=(0.48, 0.29, 0.1), roughness=0.95)
+
+# Iron-banded treasure chest with a front lock.
+chest_bands = [
+  box(3, 1.5, 16, at=(34, -49.5, sand_z+8)),
+  box(3, 1.5, 16, at=(56, -49.5, sand_z+8)),
+  box(3, 1.5, 16, at=(34, -26.5, sand_z+8)),
+  box(3, 1.5, 16, at=(56, -26.5, sand_z+8)),
+  box(3, 1.5, 8, at=(34, -50.5, sand_z+20)),
+  box(3, 1.5, 8, at=(56, -50.5, sand_z+20)),
+  box(3, 24, 1.2, at=(34, -38, sand_z+24.4)),
+  box(3, 24, 1.2, at=(56, -38, sand_z+24.4))
+]
+  | mat("chest brass", color=(0.72, 0.46, 0.12), metallic=0.75, roughness=0.38)
+
+chest_lock = box(7, 2, 9, at=(45, -50.8, sand_z+17.5))
+  | bevel(vertical, 1, segs=1)
+  | mat("lock brass", color=(0.9, 0.65, 0.22), metallic=0.85, roughness=0.25)
+
+lock_keyhole = box(1.5, 1, 3.5, at=(45, -52, sand_z+17.5))
+  | mat("keyhole", color=(0.04, 0.03, 0.02), roughness=0.8)
+
+_coconut = icosphere(4, subdiv=1)
+  | flat()
+  | mat("coconut", color=(0.3, 0.18, 0.07), roughness=0.9)
+
+coconuts = inst(_coconut,
+  at=[(58+5*cos(rad(120*i)), 24+5*sin(rad(120*i)), 123) for i in range(3)] + [(-68+4.5*cos(rad(120*i)), -28+4.5*sin(rad(120*i)), 103) for i in range(3)],
+  group="palms/coconuts", name="coconut")
+
+# Varied stones, planting and a path keep the island from feeling too regular.
+_rock = icosphere(1, subdiv=1)
+  | flat()
+  | mat("shore stone", color=(0.38, 0.39, 0.35), roughness=0.95)
+
+shore_rocks = inst(_rock,
+  at=[(80,-45,sand_z+1), (85,40,sand_z+1), (-90,30,sand_z+1), (-15,-65,sand_z+1), (10,62,sand_z+1), (-88,-50,sand_z+1), (65,-68,sand_z+1)],
+  rot=[(0,0,360*rand(i,seed=21)) for i in range(7)],
+  scale=[(6+4*rand(i,seed=31), 5+3*rand(i,seed=32), 3+3*rand(i,seed=33)) for i in range(7)],
+  group="shore/rocks", name="rock")
+
+_bush = icosphere(1, subdiv=1)
+  | flat()
+  | mat("shrub", color=(0.16, 0.36, 0.12), roughness=0.9)
+
+shrubs = inst(_bush,
+  at=[(-12,52,sand_z+3), (88,-5,sand_z+2), (-88,8,sand_z+2)],
+  rot=[(0,0,360*rand(i,seed=41)) for i in range(3)],
+  scale=[(8+3*rand(i,seed=42), 6+3*rand(i,seed=43), 5+2*rand(i,seed=44)) for i in range(3)],
+  group="shore/shrubs", name="bush")
+
+_step = cyl(1, 2, segs=6, z0=0)
+  | flat()
+  | mat("path stone", color=(0.55, 0.52, 0.42), roughness=0.95)
+
+path_stones = inst(_step,
+  at=[(-40,-22,sand_z), (-25,-25,sand_z), (-10,-28,sand_z), (5,-31,sand_z), (20,-34,sand_z)],
+  rot=[(0,0,360*rand(i,seed=51)) for i in range(5)],
+  scale=[(5+2*rand(i,seed=52), 4+2*rand(i,seed=53), 1) for i in range(5)],
+  group="hut/path", name="step")

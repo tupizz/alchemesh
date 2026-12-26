@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { LIMITS } from "../../src/room/protocol.ts";
+import { KEPT_DAYS } from "../../src/visits/visits.ts";
 
 export const metadata: Metadata = { title: "Privacy - Alchemesh" };
 
@@ -14,7 +15,7 @@ export default function Privacy() {
           This is about alchemesh.dev. A copy that someone else runs may work differently.
         </p>
         <p>
-          There are no accounts, cookies, ads or analytics. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
+          There are no accounts, cookies or ads. Visits are counted without anything about you. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
         </p>
 
         <h2>What you ask a model</h2>
@@ -52,19 +53,25 @@ export default function Privacy() {
           Whoever has the link can see the scene, and the link to edit also lets them change it. People in the scene see your name there, your pointer and cursor, the part you selected and where you look from. They do not see your conversation with the model.
         </p>
         <p>
-          The server keeps the script and its changes, which can include text that you deleted, until {LIMITS.daysUnused} days after someone last used the scene, or {LIMITS.daysUnchanged} day if nobody changed it. Whoever can edit the scene can delete it sooner: “Delete” is under “Invite”, and it takes the scene from the server at once. Everyone who has it open keeps a copy. Names and pointers are passed on and not stored. A name that you choose stays in your browser for next time.
+          The server keeps the script and its changes, which can include text that you deleted, until {LIMITS.daysUnused} days after someone last used the scene. When space gets scarce, a scene that nobody changed can go after {LIMITS.daysUnchanged} day. Whoever can edit the scene can delete it sooner: “Delete” is under “Invite”, and it takes the scene from the server at once. Everyone who has it open keeps a copy. Names and pointers are passed on and not stored. A name that you choose stays in your browser for next time.
         </p>
         <p>“Copy link” is something else: the whole scene is inside the link, and the server keeps nothing.</p>
 
         <h2>What is counted</h2>
         <p>
+          For each day this site keeps five numbers: how many visits there were, and in how many of them someone moved a part by hand, sent a message, downloaded a file, or shared a scene. It deletes them after {KEPT_DAYS} days.
+        </p>
+        <p>
+          Your browser sends the name of what happened, such as “moved”, once for each visit. The page adds nothing to it. As with every request, the server sees your address and browser, and these numbers do not keep them. The server adds one to a number of that day. It does not store the time of day, a code for you, or anything that you wrote, and it has no numbers for each visitor. If your browser asks sites not to track you, with “Do Not Track” or Global Privacy Control, nothing is counted.
+        </p>
+        <p>
           Free messages and new shared scenes have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
         </p>
-        <p>The counters and the shared scenes are in a database at Upstash.</p>
+        <p>All these numbers and the shared scenes are in a database at Upstash.</p>
 
         <h2>The site</h2>
         <p>
-          Vercel hosts it and <Out to="https://vercel.com/docs/logs/runtime">logs requests to the server</Out>, with things like the time, the path and your browser. The code of a shared scene is never part of a path.
+          Vercel hosts it and <Out to="https://vercel.com/docs/logs/runtime">logs requests to the server</Out>, with things like the time, the path and your browser. That includes the requests that count a visit, but the path does not say what happened. The code of a shared scene is never part of a path.
         </p>
         <p>
           You can read <Out to="https://github.com/tupizz/alchemesh/tree/main/apps/playground">the code of all this</Out>. Questions go to the <Out to="https://github.com/tupizz/alchemesh/issues">issues on GitHub</Out>, which are public.

@@ -1,0 +1,56 @@
+units("mm")
+
+# Round table with four chairs and a teapot
+table_r = 500
+table_h = 750
+chair_dist = 610   # chair centre from table centre
+seat_h = 450
+
+_oak = (0.62, 0.43, 0.25)
+
+# ---- table ----
+top = revolve([(0, table_h-34), (table_r-22, table_h-34), (table_r, table_h-14), (table_r, table_h-5), (table_r-5, table_h), (0, table_h)], segs=128)
+  | mat("oak", color=_oak, roughness=0.45)
+
+apron = pipe(230, 205, 45, z0=table_h-78)
+  | mat("oak", color=_oak, roughness=0.5)
+
+pedestal = revolve([(0, 110), (85, 110), (90, 140), (65, 175), (48, 260), (72, 390), (60, 500), (42, 600), (55, 660), (110, 690), (220, table_h-33), (0, table_h-33)], segs=64)
+  | mat("oak", color=_oak, roughness=0.5)
+
+# four curved feet, between the chairs
+_foot = sweep(rect2d(52, 58, r=16), bezier([(50, 0, 165), (180, 0, 170), (220, 0, 35), (355, 0, 28)], segs=24), scales=[1, 0.95, 0.85, 0.75], up=(0,0,1))
+_pad = cyl(30, 14, z0=0, at=(345, 0, 0))
+feet = [_foot | add(_pad) | rot(0, 0, 45 + 90*i) for i in range(4)]
+  | mat("oak", color=_oak, roughness=0.5)
+
+# ---- chairs (built facing -y, then turned to the table) ----
+_front = [cone(15, 22, seat_h-20, z0=0, at=(sx*185, -175, 0)) for sx in [-1, 1]]
+_back = [sweep(circle2d(20, segs=20), bezier([(sx*180, 225, 15.7), (sx*180, 160, 330), (sx*180, 160, 560), (sx*180, 235, 900)], segs=24), scales=[0.8, 1, 1, 0.85], cap="round") for sx in [-1, 1]]
+_rails = [box(350, 22, 50, at=(0, y, seat_h-50)) for y in [-175, 170]] + [box(22, 345, 50, at=(sx*183, -3, seat_h-50)) for sx in [-1, 1]]
+_stretch = [tube([(sx*185, -175, 160), (sx*180, 183, 160)], r=11) for sx in [-1, 1]] + [tube([(-183, 4, 160), (183, 4, 160)], r=11)]
+_crest = sweep(rect2d(24, 75, r=10), bezier([(-185, 208, 835), (-80, 245, 840), (80, 245, 840), (185, 208, 835)], segs=24), up=(0,0,1))
+_mid = sweep(rect2d(18, 36, r=7), bezier([(-180, 177, 610), (-80, 205, 610), (80, 205, 610), (180, 177, 610)], segs=24), up=(0,0,1))
+_slats = [tube([(x, 203 - abs(x)*0.08, 610), (x, 232 - abs(x)*0.1, 830)], r=9) for x in [-90, -30, 30, 90]]
+_seat = extrude2d(rect2d(440, 420, r=45), seat_h-20, seat_h+8) | bevel(top_rim, 9, segs=3)
+_wood = _front + _back + _rails + _stretch + [_crest, _mid, _seat] + _slats
+_pillow = extrude2d(rect2d(360, 330, r=70), seat_h+6, seat_h+38) | bevel(top_rim, 16, segs=4)
+
+_at = [(0, -chair_dist, 0), (chair_dist, 0, 0), (0, chair_dist, 0), (-chair_dist, 0, 0)]
+chairs = [_wood | rot(0, 0, 180 + 90*i) | move(_at[i][0], _at[i][1], 0) for i in range(4)]
+  | mat("chair oak", color=(0.55, 0.36, 0.2), roughness=0.5)
+cushions = [_pillow | rot(0, 0, 180 + 90*i) | move(_at[i][0], _at[i][1], 0) for i in range(4)]
+  | mat("linen", color=(0.34, 0.45, 0.4), roughness=0.95)
+
+# ---- teapot ----
+_z = table_h
+pot = revolve([(0, _z), (48, _z), (52, _z+8), (78, _z+35), (86, _z+65), (74, _z+100), (48, _z+122), (44, _z+128), (0, _z+128)], segs=64)
+  | mat("porcelain", color=(0.93, 0.92, 0.88), roughness=0.15)
+lid = revolve([(0, _z+126), (50, _z+126), (50, _z+133), (34, _z+145), (12, _z+150), (8, _z+156), (16, _z+166), (12, _z+175), (0, _z+177)], segs=64)
+  | mat("blue glaze", color=(0.12, 0.25, 0.55), roughness=0.15)
+spout = sweep(circle2d(19, segs=24), bezier([(68, 0, _z+48), (125, 0, _z+55), (105, 0, _z+110), (150, 0, _z+128)], segs=24), scales=[1.15, 0.8, 0.55, 0.42])
+  | mat("porcelain", color=(0.93, 0.92, 0.88), roughness=0.15)
+handle = tube(bezier([(-68, 0, _z+102), (-150, 0, _z+132), (-150, 0, _z+28), (-72, 0, _z+38)], segs=32), r=9)
+  | mat("porcelain", color=(0.93, 0.92, 0.88), roughness=0.15)
+band = torus(85.5, 3, segs=64, rings=12, at=(0, 0, _z+65))
+  | mat("blue glaze", color=(0.12, 0.25, 0.55), roughness=0.15)

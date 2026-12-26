@@ -19,6 +19,7 @@ import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
 import { type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
@@ -155,8 +156,9 @@ export class Studio {
       },
       dropped: (motion) => {
         this.#set({ gesture: null });
-        if (motion) this.change(motion, "keep");
-        else this.cancelChange();
+        if (!motion) return this.cancelChange();
+        count("moved");
+        this.change(motion, "keep");
       },
     });
     if (this.#invited) void this.#open(this.#invited);
@@ -412,6 +414,7 @@ export class Studio {
       await this.#until(() => this.#state.room !== null || !this.#together, JOIN_MS);
       if (this.#state.room) {
         this.#unused = null;
+        count("shared");
         history.replaceState(null, "", toHash(key));
         this.#project?.keep({ script: this.document.settled, room: key.code });
         return this.#state.room.links.edit!;
@@ -575,6 +578,7 @@ export class Studio {
   share(): Promise<boolean> {
     const link = toLink(this.document.text, location.href).then((address) => {
       history.replaceState(null, "", address);
+      count("shared");
       return address;
     });
     return copy(link);
@@ -587,6 +591,7 @@ export class Studio {
     link.download = `alchemesh.${format}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    count("downloaded");
     return true;
   }
 
@@ -628,6 +633,7 @@ export class Studio {
   async ask(text: string): Promise<void> {
     if (!canAsk(this.#state)) return;
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
+    count("asked");
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;
@@ -927,6 +933,8 @@ export class Studio {
     // Without the network it loads with the first message, which says what is wrong.
     whenIdle(() => void loadClient().catch(() => {}));
     whenIdle(() => void this.#askForRooms().catch(() => {}));
+    // A frame later the scene is on the screen. A tab that nobody looks at has no frames, and is no visit.
+    requestAnimationFrame(() => whenIdle(startCounting));
   }
 
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {

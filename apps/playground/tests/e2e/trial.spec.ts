@@ -28,7 +28,7 @@ test("when the free messages end, the message waits for a connection and then go
 
   // The stool took two requests, and was one message.
   await playground.ask("Another stool");
-  await expect(playground.conversation.getByRole("alert")).toContainText(/You used your free messages for today\. They come back (tomorrow )?at 0?9:00\sPM\./);
+  await expect(playground.conversation.getByRole("alert")).toContainText(/The free messages of this network are used up for today\. They come back (tomorrow )?at 0?9:00\sPM\./);
   await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
   await playground.giveKey();
   await expect(playground.conversation).toContainText("Four legs now.");
@@ -38,4 +38,12 @@ test("when the free messages end, the message waits for a connection and then go
   expect(body.messages).toHaveLength(1);
   expect(JSON.stringify(body.messages)).toContain("Another stool");
   expect(JSON.stringify(body.messages)).toContain("seat = cyl(150, 20)");
+});
+
+test("a message that Claude could not take is not lost: the only one of the day is answered at the next try", async ({ playground, page }) => {
+  await playground.ask("A stool for a day when Claude is overloaded");
+  await expect(playground.conversation.getByRole("alert")).toHaveText(/^Claude cannot answer right now\./);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(playground.conversation).toContainText("A stool from anthropic/claude-haiku-5.5.");
+  await expect(playground.partNames).toHaveText(["leg", "seat"]);
 });

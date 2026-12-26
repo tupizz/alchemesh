@@ -103,7 +103,8 @@ shaft = cyl(9.9965, 14, segs=32) | rot(0, 0, 5.625)
 
 #[test]
 fn issue_877_rotated_cylinder_shallow_flat_survives_in_mesh_and_step() {
-    for angle in [0.0_f64, 2.8125, 5.625, 8.4375] {
+    // A flat of 0.03 mm needs sides that come closer to the radius than that: 96 of them.
+    for angle in [0.0_f64, 0.9375, 1.875, 2.8125] {
         let mut scene = Scene::new();
         eval_script(
             &mut scene,
@@ -111,7 +112,7 @@ fn issue_877_rotated_cylinder_shallow_flat_survives_in_mesh_and_step() {
             &format!(
                 r#"
 units("mm")
-part = cyl(10, 8, segs=32) | rot(0, 0, {angle}) | cut(box(2, 8, 12, at=(10.97, 0, 0)))
+part = cyl(10, 8, segs=96) | rot(0, 0, {angle}) | cut(box(2, 8, 12, at=(10.97, 0, 0)))
 "#
             ),
         )

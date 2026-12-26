@@ -1,0 +1,53 @@
+units("mm")
+
+# Round dining table, four chairs, teapot on top.
+table_r = 450
+table_h = 740
+top_t = 30
+seat_h = 450
+chair_r = 620
+
+# Table: pedestal on a round foot, then the top with a soft edge
+table_foot = cyl(230, 20, z0=0, segs=96)
+  | bevel(top_rim, 6, segs=3)
+  | mat("oak", color=(0.45, 0.3, 0.18), roughness=0.55)
+
+table_column = cyl(35, table_h - top_t, z0=0, segs=48)
+  | mat("oak", color=(0.45, 0.3, 0.18), roughness=0.55)
+
+table_top = cyl(table_r, top_t, z0=table_h - top_t, segs=96)
+  | bevel(top_rim, 5, segs=3)
+  | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.5)
+
+# Chair built facing -y at the origin, then placed around the table
+_seat = box(420, 420, 30, at=(0, 0, seat_h - 15))
+_back = box(420, 30, 420, at=(0, -195, seat_h + 195))
+_legs = [cyl(18, seat_h - 30, z0=0, at=(sx*185, sy*185, 0), segs=16) for (sx, sy) in [(-1,-1), (1,-1), (1,1), (-1,1)]]
+_chair = union([_seat, _back] + _legs)
+
+chair_1 = _chair | move(0, -chair_r, 0) | rot(0, 0, 0)
+  | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.5)
+chair_2 = _chair | move(0, -chair_r, 0) | rot(0, 0, 90)
+  | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.5)
+chair_3 = _chair | move(0, -chair_r, 0) | rot(0, 0, 180)
+  | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.5)
+chair_4 = _chair | move(0, -chair_r, 0) | rot(0, 0, 270)
+  | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.5)
+
+# Teapot on the table, spout toward +x, handle on -x
+teapot_body = revolve([(0, 0), (60, 0), (75, 30), (80, 70), (70, 100), (45, 115), (0, 118)], segs=64)
+  | move(0, 0, table_h)
+  | mat("porcelain", color=(0.92, 0.9, 0.86), roughness=0.2)
+
+teapot_lid = revolve([(0, 118), (38, 118), (38, 124), (20, 132), (0, 134)], segs=48)
+  | move(0, 0, table_h)
+  | mat("porcelain", color=(0.92, 0.9, 0.86), roughness=0.2)
+
+teapot_spout = tube([(60, 0, 30), (105, 0, 70), (135, 0, 105)], r=9)
+  | move(0, 0, table_h)
+  | mat("porcelain", color=(0.92, 0.9, 0.86), roughness=0.2)
+
+teapot_handle = torus(45, 7, segs=48, rings=12)
+  | rot(90, 0, 0)
+  | move(-70, 0, table_h + 60)
+  | mat("porcelain", color=(0.92, 0.9, 0.86), roughness=0.2)

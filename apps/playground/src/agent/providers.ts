@@ -1,7 +1,7 @@
 /** Who can answer, and who pays. All of them speak the Messages API of Anthropic. */
 import type Anthropic from "@anthropic-ai/sdk";
 import { persist } from "../arrival.ts";
-import { LIMITS as TRIAL } from "../trial/limits.ts";
+import { GOES_ON, LIMITS as TRIAL } from "../trial/limits.ts";
 import { MODELS, type ModelId, modelOf } from "./models.ts";
 import type { Size } from "./size.ts";
 
@@ -12,6 +12,8 @@ export interface Line {
   name: (model: ModelId) => string;
   /** The longest conversation that is worth sending. */
   limits: Size;
+  /** What tells a server that counts messages that a request goes on with one. The others do not know it, and could refuse it. */
+  goesOn?: Record<string, string>;
 }
 
 /** Under the 100,000 tokens where some prices go up, and far from what the models can read. */
@@ -45,7 +47,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
 };
 
 /** The free trial answers from this site, which chooses the model itself. */
-export const trialLine = async (): Promise<Line> => ({ client: await open({ apiKey: "free-trial", baseURL: `${location.origin}/api/trial`, maxRetries: 0 }), name: (model) => model, limits: TRIAL });
+export const trialLine = async (): Promise<Line> => ({ client: await open({ apiKey: "free-trial", baseURL: `${location.origin}/api/trial`, maxRetries: 0 }), name: (model) => model, limits: TRIAL, goesOn: { [GOES_ON]: "true" } });
 
 /** The demo answers from this page. */
 export const demoLine = async (fetch: typeof globalThis.fetch): Promise<Line> => ({ client: await open({ apiKey: "demo", fetch, maxRetries: 0 }), name: (model) => model, limits: WIDE });

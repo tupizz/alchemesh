@@ -115,6 +115,17 @@ function pixels(png) {
   };
 }
 
+// The volumes come from the corners of the outlines, such as 10 * (n / 2 * 50^2 * sin(360 / n)), less what the box takes.
+const LID = "extrude2d([(-55,-60), (55,-60), (60,-55), (60,55), (55,60), (-55,60), (-60,55), (-60,-55)], 9.2, 12)";
+const RING = `(${LID.replace("9.2, 12", "-9.2, 9.2")} | cut(cyl(57, 30, segs=96, z0=-15)))`;
+const SHALLOW_CUTS = `units("mm")
+bevelled = box(40, 40, 10, z0=0) | bevel(vertical, 4) | cut(box(1, 10, 30, at=(20, 0, 5)))
+mark = cyl(50, 10, z0=0) | rot(0, 0, 5.625) | cut(box(0.12, 4, 30, at=(49.7592, 0, 5)))
+eight = regpoly2d(8, 50, rot=22.5) | extrude2d(0, 10) | cut(box(2, 10, 30, at=(46.194, 0, 5)))
+sixteen = regpoly2d(16, 50, rot=11.25) | extrude2d(0, 10) | cut(box(0.4, 10, 30, at=(49.039264, 0, 5)))
+lid_first = ${LID} | add(${RING})
+ring_first = ${RING} | add(${LID})`;
+
 /**
  * request: { code, strict = true, scene = false, out, files }, where `files` lie beside the script
  * expect:  { volumes } or { refusal }, then
@@ -129,6 +140,10 @@ const REQUESTS = {
   "a box has the volume of its sides": {
     request: { code: "p = box(1, 2, 3)" },
     expect: { volumes: { p: 6 } },
+  },
+  "a shallow cut takes away what it cuts, and a union adds nothing": {
+    request: { code: SHALLOW_CUTS },
+    expect: { volumes: { bevelled: 15630, mark: 78033.727, eight: 70610.68, sixteen: 76516.686, lid_first: 116544.622, ring_first: 116544.622 } },
   },
   "a misspelt name is refused with a suggestion": {
     request: { code: "p = bxo(1, 2, 3)", out: "a.stl" },

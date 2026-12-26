@@ -52,6 +52,24 @@ test("a material for many parts works as the text writes it, and the engine refu
   assert.ok(!session.run(`oak = ${oak}\nseat = box(3, 3, 1) | oak`).ok);
 });
 
+test("every call that the text cites runs as it is written", () => {
+  const cited = new Set<string>();
+  for (const { index } of guide.matchAll(/\b[a-z]\w*\(/g)) {
+    let [end, depth] = [guide.indexOf("(", index), 0];
+    do depth += { "(": 1, ")": -1 }[guide[end++]] ?? 0;
+    while (depth && end < guide.length);
+    const call = guide.slice(index, end);
+    if (!call.includes("...")) cited.add(call);
+  }
+  for (const known of ['units("mm")', "align_z0(0)", "range(6)"]) assert.ok(cited.has(known), known);
+  const before = "i = 1\nr = 35\nm = box(1, 1, 1)\ndef oak(m) = m\n";
+  for (const call of cited) {
+    // As a line, as a value, and as a step.
+    const places = [`${call}\n${before}`, `${before}x = ${call}`, `${before}a = box(1, 1, 1) | ${call}`];
+    assert.ok(places.some((script) => session.run(script).ok), `${call} runs nowhere`);
+  }
+});
+
 test("a tilted leg, and three of them in a list, stand on the floor when they end as the text says", () => {
   const end = example(/align_z0\(0\)/);
   const lowest = (legs: string) => Math.min(...run(`units("mm")\nlegs = ${legs}`).geometries[0].positions.filter((_, i) => i % 3 === 2));
