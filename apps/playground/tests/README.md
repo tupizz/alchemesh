@@ -7,6 +7,12 @@ Written before the code. Each line names the test that covers it.
 | A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
 | The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
 | Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| A list that was open for a while renames, deletes or brings back a project as it was, and the work of another tab is gone | Only the name changes. "Undo" brings back what the disk had. What another tab works on is not deleted | `e2e/projects` |
+| The browser gives a project to another tab while it keeps the first page for the back button, and that page writes over it | The page shows what was done since. When it did not hear of it, its own work goes on in a copy, and it says so | `e2e/projects` |
+| Such a page only gives a new name, learns the new version from that, and its next word writes over the other tab | A new name says nothing about the script. Both scenes stay | `e2e/projects` |
+| Two tabs could not save the same project, or one saves after the other left, and one of the two is gone | Each page leaves its own work, and the next one has both. A delete still deletes | `e2e/projects` |
+| A project of an earlier page has no version, or something that it left cannot be read, and the rest is not found | It counts as the first version. What cannot be read holds up nothing else | `e2e/projects` |
+| The browser closes the database, or refuses a scene that does not fit, and the scene is gone with the page | It waits beside the database, and the next page or project puts it there | `e2e/projects` |
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
@@ -69,6 +75,23 @@ Written before the code. Each line names the test that covers it.
 | A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
 | A node of the scene is an instance, a group, a light or a camera | Copies are drawn where they belong, also when there is nothing else, and the rest is skipped | `unit/session` |
 | A gesture writes the wrong place, loses a variable, or leaves ten steps after ten gestures | The part stays where the hand left it, and the text reads as if a person wrote it | `unit/change`, `e2e/hands` |
+| A person deletes or renames a part, and the parts that are made from it break or go away too | They stay as they are. The deleted one goes on in the script under a name that the scene does not show | `unit/parts`, `e2e/parts` |
+| Parts that are made from each other move together, and one goes twice as far, or a hole moves away from its pin | Every corner of every part lands where the hand put it, for moves, turns and scales | `unit/parts`, `e2e/parts` |
+| The new name of a part has spaces or accents, belongs to another part, or means something in the language | It becomes the nearest name that works | `unit/parts`, `e2e/parts` |
+| A name in a comment, a text, a material or an argument changes with the part | Only what means the part changes | `unit/parts` |
+| A part called `deflector` looks like a definition, because it starts with `def`, and no hand can change it | It is a part, and a definition stays as it is | `unit/parts`, `e2e/parts` |
+| A part is renamed to `PI` or `min`, and the script stops working | It gets the next name, `PI_2` | `unit/parts` |
+| The number at the end of a name is so long that adding one changes nothing, and the page stops | It is part of the name, and the copy gets a number of its own | `unit/parts` |
+| A new shape is inside another part, under the ground, or too small or large to see | It stands beside the scene, on its ground, at a fifth of its size or so | `unit/parts`, `e2e/parts` |
+| A new part gets the name of a hidden one that was deleted, and nobody sees it | It is on the screen | `e2e/parts` |
+| Two parts move together, a third one that is not selected stands between them in the script, and the last one moves twice | Each one moves once, and the third one stays where it is | `unit/parts`, `e2e/parts` |
+| On a slow computer, the scene from before a new part comes after it, and the part is not selected any more | It stays selected, and its numbers come with its scene | `e2e/parts` |
+| A copy lies exactly on its part and nobody sees it | It is in the hand, or beside the part. A copy that is taken back was never there | `e2e/parts` |
+| A person copies a part and presses `X` for the axis before the copy is in the hand, and that deletes the part | The keys wait for the copy | `e2e/parts` |
+| A person chooses many parts and one of them cannot be changed by hand | Nothing changes, and the button and the search name that part | `unit/commands`, `e2e/parts` |
+| A click in the flat view goes through the nearest part and selects the one behind it | What is in front is selected, also when it is nearer than the camera | `e2e/parts` |
+| A click right after `Escape` does nothing on a slow machine, because the handles are still in the picture | It selects the part | `e2e/parts` |
+| A slip of the hand loses the selection of many parts | A click beside the parts with Shift changes nothing | `e2e/parts` |
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
@@ -110,6 +133,9 @@ Written before the code. Each line names the test that covers it.
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 | Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
+| A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
+| A friend deletes or adds a line while the parts above and below it are in the hand, and the next step of the hand writes the old line again | Only the lines of the parts in the hand are written | `unit/diff`, `e2e/rooms` |
+| A friend adds a line above a number or a color that somebody is changing, or takes the name of the copy that it belongs to | The change follows its part, or ends and changes nothing | `e2e/rooms` |
 | The connection drops, goes silent, or ends because the server limits it | It comes back by itself with what both sides missed, and nobody sees the person blink | `unit/rooms`, `e2e/rooms` |
 | Two people reach two servers, or the servers stop hearing each other | They see the same text and each other | `unit/rooms`, with a real Redis |
 | The store is out of reach, or a server dies before it saved | The text is saved later, or by whoever else has it | `unit/rooms` |
@@ -173,6 +199,31 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
+| A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
+| A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
+| Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
+| Ten drawings that come together get larger and larger | They have one size | `unit/files` |
+| A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
+| An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
+| An OBJ with its height along Y lies on its back, and one along Z would be turned by a guess | It stands as the file is. "Y up" on the part turns it in its place, in one step to undo | `unit/files`, `e2e/drop` |
+| A glTF with nonsense in it, or a file that is gone by then, stops every file after it until a reload | It is refused by its name. The others of the same drop and the next ones land | `unit/files`, `e2e/drop` |
+| Wrong bytes come under the name that the script waits for, and the right file gets another name | They are refused, and the name stays free for the right file, also for who can only look | `e2e/drop`, `e2e/rooms` |
+| A glTF with a very large file beside it fills the memory before it is refused | The sizes are added up before anything is read | `unit/files` |
+| A file arrives while someone moves a part, and the move is lost with an error | The file lands, and the part stays in the hand | `e2e/drop` |
+| A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
+| Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |
+| The model does not know what `load("chair.glb")` is, and writes the scene without it or names a file that nobody has | The instructions say what it is and to keep it. Whether a real model does so is not measured | `unit/prompt` |
+| The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
+| The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
+| Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
+| Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
+| A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
+| Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
+| The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
+| Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
+| A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
 | Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
 | An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |

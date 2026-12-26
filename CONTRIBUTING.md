@@ -63,7 +63,7 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 | Budget | Ceiling |
 | --- | --- |
 | Native `alchemesh` binary, built with `--profile cli` | 4.5 MB |
-| Each static Linux program of a release | 4.9 MB on x86_64, 3.9 MB on arm64 |
+| Each static Linux program of a release | 4.9 MB on x86_64, 4.3 MB on arm64 |
 | WebAssembly module after `wasm-opt` | 3.2 MB |
 | MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
 

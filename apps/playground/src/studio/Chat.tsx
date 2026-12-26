@@ -79,11 +79,11 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
         {state.selected && (
           <p className="about">
             <Part />
-            <span>{state.selected}</span>
+            <span>{state.selection.join(", ")}</span>
             <button
               type="button"
               data-tip
-              aria-label={`Leave out ${state.selected}`}
+              aria-label={`Leave out ${state.selection.join(", ")}`}
               onClick={() => {
                 studio?.select(null, false);
                 field.current?.focus();

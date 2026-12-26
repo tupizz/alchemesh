@@ -5,7 +5,8 @@ const CLICK_PX = 4;
 interface Events {
   /** The camera moved. `reframed` is false when the person only turned around the scene. */
   moved: (reframed: boolean) => void;
-  clicked: (x: number, y: number) => void;
+  /** `adds` is a click with Shift, Control or Command. */
+  clicked: (x: number, y: number, adds: boolean) => void;
 }
 
 /**
@@ -58,7 +59,7 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
   const up = (event: PointerEvent) => {
     if (!pointers.delete(event.pointerId)) return;
     spread = 0;
-    if (event.type === "pointerup" && button === 0 && travelled < CLICK_PX) events.clicked(event.clientX, event.clientY);
+    if (event.type === "pointerup" && button === 0 && travelled < CLICK_PX) events.clicked(event.clientX, event.clientY, event.shiftKey || event.ctrlKey || event.metaKey);
   };
 
   const wheel = (event: WheelEvent) => {

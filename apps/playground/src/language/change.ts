@@ -4,7 +4,7 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import type { Operations } from "./operations.ts";
-import { statements } from "./statements.ts";
+import { isDefinition, type Statement, statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
 
@@ -21,6 +21,8 @@ export type Change =
   | { kind: "number"; field: Field; value: number }
   /** sRGB from 0 to 1, as scripts write it. */
   | { kind: "color"; color: Vec3 }
+  /** Which way is up in the file that the part comes from. */
+  | { kind: "up"; isY: boolean }
   | { kind: "move"; by: Vec3 }
   | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
   | { kind: "scale"; by: Vec3; around: Vec3 };
@@ -45,14 +47,26 @@ const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 const PAINT = new Set(["mat", "material", "color"]);
 
-/** The new script, or `null` when no statement makes the part. */
-export function edit(script: string, part: string, change: Change): string | null {
+/** The last statement that gives the part its shape. */
+export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined => all.findLast(({ name }) => name === part);
+
+/** The new script, or `null` when no statement makes the part. Only the text of `maker` changes. */
+export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
-  const steps = stepsOf(script, part);
+  const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "color") return paint(script, steps, change.color);
+  if (change.kind === "up") return stand(script, steps, change.isY);
   return transform(script, steps, change);
 }
+
+/** Whether the script reads the height of a model along Y. `null` when that is no question: every other file says it. */
+export function isYUp(script: string, part: string): boolean | null {
+  const [load] = stepsOf(script, makerOf(script, part)) ?? [];
+  if (load?.name !== "load" || !/\.obj["']$/i.test(load.args[0]?.text ?? "")) return null;
+  return upOf(load)?.text === "true";
+}
+const upOf = ({ args }: Step) => args.find(({ name }) => name === "yup") ?? (args[1]?.name === null ? args[1] : undefined);
 
 /** The numbers that a person can change to shape the part, in the order of the text. */
 export function fields(script: string, part: string, operations: Operations): Field[] {
@@ -68,17 +82,25 @@ export function fields(script: string, part: string, operations: Operations): Fi
     if (variable) add(step, text, variable);
     else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to });
   };
-  for (const { name, args } of stepsOf(script, part) ?? []) {
+  for (const { name, args } of ownSteps(script, part)) {
     if (!name || PAINT.has(name)) continue;
     const operation = operations.get(name);
+    // `align(x, min, 2)` says itself what its number is.
+    const said = name === "align" ? args.slice(0, 2).map(({ text }) => text.replace(/["']/g, "")).join(" ") : null;
     args.forEach((argument, i) => {
-      const label = argument.name === null ? (operation?.places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name);
+      const label = said ?? (argument.name === null ? (operation?.places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
       const items = tuple(script, argument);
       if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
       else add(name, label, argument);
     });
   }
   return found;
+}
+
+/** Where that number is after somebody else changed the script. `null` when nobody can tell. */
+export function find(script: string, part: string, field: Field, operations: Operations): Field | null {
+  const alike = fields(script, part, operations).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
+  return alike.length === 1 ? alike[0] : (alike.find(({ from }) => from === field.from) ?? null);
 }
 
 /** The call that holds this place of the text, also when the place is in its name. */
@@ -100,9 +122,23 @@ export function callAround(script: string, at: number): { name: string; from: nu
 
 // Reading
 
-function stepsOf(script: string, part: string): Step[] | null {
-  const statement = statements(script).findLast(({ name }) => name === part);
-  if (!statement || script.startsWith("def", statement.from)) return null;
+/** The steps that make this part and no other. */
+function ownSteps(script: string, part: string): Step[] {
+  const steps = stepsOf(script, makerOf(script, part)) ?? [];
+  const earlier = earlierOf(script, part);
+  return earlier ? [...ownSteps(script, earlier), ...steps] : steps;
+}
+
+/** The name of what a part was before it went somewhere together with others, like `_leg` for `leg`. */
+export function earlierOf(script: string, part: string): string | null {
+  const [first] = stepsOf(script, makerOf(script, part)) ?? [];
+  const name = first ? script.slice(first.from, first.to) : "";
+  // Another name can be something that several parts share.
+  return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
+}
+
+function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
+  if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
 }
@@ -206,6 +242,13 @@ function paint(script: string, steps: Step[], color: Vec3): string {
   return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}color=(${list(color)})`);
 }
 
+function stand(script: string, [load]: Step[], isY: boolean): string {
+  const old = upOf(load);
+  if (old) return splice(script, old, String(isY));
+  const { to } = load.args[0];
+  return splice(script, { from: to, to }, `, yup=${isY}`);
+}
+
 /** Puts a step before `steps[index]`, on a line of its own if the others have theirs. */
 function insert(script: string, steps: Step[], index: number, text: string): string {
   const before = steps[index - 1];
@@ -230,7 +273,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "color" }>;
+type Transform = Exclude<Change, { kind: "number" | "color" | "up" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))

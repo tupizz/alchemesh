@@ -2,7 +2,8 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { toLink } from "../../src/studio/share.ts";
+import { fromHash, toLink } from "../../src/studio/share.ts";
+import { drop, LOGO } from "./dropping.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -365,6 +366,154 @@ test("what a friend writes stays when a gesture is taken back", async ({ browser
   await bo.leave();
 });
 
+test("a copy in the hand leaves alone what a friend gives the same name, and undo takes back only the copy", async ({ browser, claude }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "leg");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+  await ana.page.keyboard.press("Shift+D");
+  await expect(bea.script).toContainText("leg_2");
+  for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+
+  await bea.script.click();
+  await bea.page.keyboard.press("ControlOrMeta+End");
+  await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
+  await expect(ana.script).toContainText("leg_2 = sphere(8, at=(0, 0, 100))");
+  await ana.page.keyboard.press("Enter");
+
+  const made = `${TABLE}leg_3 = cyl(5, 57) | move(-40, 0, 0)\nleg_2 = sphere(8, at=(0, 0, 100))\n`;
+  for (const person of [ana, bea]) {
+    await expect.poll(() => person.text).toBe(made);
+    await expect(person.partNames).toHaveText(["leg", "leg_2", "leg_3", "top"]);
+  }
+  await expect(ana.properties.getByRole("heading")).toHaveText("leg_3");
+  await ana.undo.click();
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
+});
+
+test("a copy in the hand goes away with what it is a copy of, and moves nothing of a friend", async ({ browser, claude }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "leg");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+  await ana.page.keyboard.press("Shift+D");
+  await expect(bea.script).toContainText("leg_2");
+  for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+
+  const other = 'units("mm")\nleg_2 = sphere(8, at=(0, 0, 100))\n';
+  await bea.replaceScript(other);
+  await expect(ana.script).toContainText("sphere(8");
+  await ana.page.keyboard.press("Enter");
+  for (const person of [ana, bea]) {
+    await expect(person.partNames).toHaveText(["leg_2"]);
+    await expect.poll(() => person.text).toBe(other);
+  }
+});
+
+for (const order of [["leg", "leg_2"], ["leg_2", "leg"]]) {
+  test(`copies of ${order.join(" and ")} go away when a friend deletes one of the two, and leave nothing behind`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await ana.page.goto("/");
+    await ana.work(`${TABLE}leg_2 = sphere(8, at=(40, 0, 0))\n`, "top");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    const row = (name: string) => ana.parts.getByRole("button", { name, exact: true });
+    await row(order[0]).click();
+    await row(order[1]).click({ modifiers: ["ControlOrMeta"] });
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    await ana.page.keyboard.press("Shift+D");
+    await expect(bea.script).toContainText("leg_4");
+    for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+
+    await bea.parts.getByRole("button", { name: "leg_2", exact: true }).click();
+    await bea.properties.getByRole("button", { name: "Delete" }).click();
+    await expect(ana.script).not.toContainText("leg_2 = sphere");
+    await ana.page.keyboard.press("Enter");
+    for (const person of [ana, bea]) {
+      await expect.poll(() => person.text).toBe(TABLE);
+      await expect(person.partNames).toHaveText(["leg", "top"]);
+    }
+    // The last step of Ana is still the script that she pasted.
+    await ana.undo.click();
+    await expect(ana.script).not.toContainText("leg");
+  });
+}
+
+test("what a friend changes between two parts stays while both are in the hand", async ({ browser, claude }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work('units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nvase = sphere(8, at=(0, 0, 80))\nleg = cyl(5, 57)\n', "top");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await ana.parts.getByRole("button", { name: "leg", exact: true }).click({ modifiers: ["ControlOrMeta"] });
+  await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+  for (const key of ["g", "x", "2", "5"]) await ana.page.keyboard.press(key);
+  await expect(bea.script).toContainText("leg = cyl(5, 57) | move(25, 0, 0)");
+  await bea.parts.getByRole("button", { name: "vase", exact: true }).click();
+  await bea.properties.getByRole("button", { name: "Delete" }).click();
+  await expect(ana.script).not.toContainText("vase");
+  await ana.page.keyboard.press("5");
+  await ana.page.keyboard.press("Enter");
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe('units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60)) | move(255, 0, 0)\nleg = cyl(5, 57) | move(255, 0, 0)\n');
+});
+
+test("a number in the hand stays with its part when a friend adds a line above it", async ({ browser, claude }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "leg");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  const { x, y, width: across, height } = (await ana.properties.getByRole("textbox", { name: "radius" }).boundingBox())!;
+  const [left, middle] = [x + across / 2, y + height / 2];
+  await ana.page.mouse.move(left, middle);
+  await ana.page.mouse.down();
+  await ana.page.mouse.move(left + 21, middle, { steps: 4 });
+  await expect(bea.script).toContainText("leg = cyl(12, 57)");
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await expect(ana.script).toContainText("ball = sphere(4)");
+  await ana.page.mouse.move(left + 30, middle, { steps: 3 });
+  await ana.page.mouse.up();
+  const made = (radius: number) => TABLE.replace("\n", "\nball = sphere(4)\n").replace("cyl(5", `cyl(${radius}`);
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(15));
+  await ana.undo.click();
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(5));
+});
+
+for (const [what, change] of [
+  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
+  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+] as const) {
+  test(`a ${what} that is changed while a copy is in the hand never goes to the part of a friend`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await ana.page.goto("/");
+    await ana.work(TABLE, "leg");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    await ana.page.keyboard.press("Shift+D");
+    await expect(bea.script).toContainText("leg_2");
+    for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
+    await expect(ana.properties).toContainText("sphere");
+    await change(ana);
+    await ana.page.keyboard.press("Enter");
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg");
+  });
+}
+
 test("a friend watches Claude build, and can write in the meantime", async ({ browser, claude }) => {
   claude.willAnswer(
     { blocks: [{ tool: "edit_script", input: { old_text: "leg = cyl(5, 57)\n", new_text: "leg = cyl(5, 57)\nfoot = cyl(9, 3)\ncap = cyl(7, 2, z0=57)\n" } }], holdAfter: "cap = cyl(7" },
@@ -415,6 +564,39 @@ test("a click on a person looks through their eyes, until the camera moves by ha
   await bo.leave();
 });
 
+test("a friend is asked for the file of the scene, also one who can only look, and can add no other", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  const link = await ana.copy("view");
+  await ana.page.keyboard.press("Escape");
+  await drop(ana.page, { name: "logo.svg", body: LOGO });
+  await expect(ana.partNames).toHaveText(["leg", "logo", "top"]);
+  await expect(ana.conversation.getByRole("alert")).toContainText("The others in this scene do not have logo.svg.");
+  const before = await ana.text;
+
+  const cy = await Guest.arrive(browser, link);
+  for (const guest of [bo, cy]) {
+    await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+    if (guest === bo) await drop(guest.page, { name: "logo.svg", body: LOGO });
+    else {
+      // Without a mouse, or on a phone.
+      await drop(guest.page, { name: "logo.svg", body: "nope" });
+      await expect(guest.scriptError).toContainText(/logo\.svg: .+\. Drop logo\.svg, or choose it here\./);
+      const chooser = guest.page.waitForEvent("filechooser");
+      await guest.scriptError.press("Enter");
+      await (await chooser).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(LOGO) });
+    }
+    await expect(guest.partNames).toHaveText(["leg", "logo", "top"]);
+    await expect(guest.scriptError).toBeHidden();
+    await expect(guest.conversation.getByRole("alert")).toHaveCount(0);
+  }
+  await drop(cy.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
+  await expect(cy.partNames).toHaveText(["leg", "logo", "top"]);
+  expect(await ana.text).toBe(before);
+  await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
+});
+
 test("the link to look shows every change and lets nobody write", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
@@ -455,8 +637,11 @@ test("every button of the bar is within reach on a phone, with friends in the sc
   const shared = await ana.invite();
   await ana.page.keyboard.press("Escape");
   const friends: Guest[] = [];
-  for (let i = 0; i < 4; i++) friends.push(await Guest.arrive(browser, shared, SMALL));
-  await expect(ana.faces).toHaveCount(4);
+  // One after the other: without a graphics card, four pages that start together take the whole machine.
+  for (let i = 1; i <= 4; i++) {
+    friends.push(await Guest.arrive(browser, shared, SMALL));
+    await expect(ana.faces).toHaveCount(i);
+  }
   const isInReach = async () => {
     const buttons = ana.page.getByRole("banner").getByRole("button");
     for (const button of await buttons.all()) {
