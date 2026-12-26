@@ -933,7 +933,7 @@ test("what a friend makes has no limit of time here, because their computer may 
   await bo.page.clock.install();
   await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n");
   await expect(bo.script).toContainText("plate =");
-  await bo.page.clock.runFor(1500);
+  await bo.page.clock.fastForward(1500);
   await expect(bo.stopCalculating).toBeVisible();
   await bo.page.clock.fastForward(90_000);
   await expect(bo.partNames).toHaveText(["plate"]);
@@ -950,12 +950,12 @@ test("a slow line that a friend corrects does not keep the old scene here", asyn
   await bo.page.clock.install();
   await ana.replaceScript(`a = box(1, 1, 1)\n${ENDLESS}`);
   await expect(bo.script).toContainText("slow =");
-  await bo.page.clock.runFor(1500);
+  await bo.page.clock.fastForward(1500);
   await expect(bo.stopCalculating).toBeVisible();
 
   await ana.replaceScript("a = box(1, 1, 1)\nb = box(2, 2, 2, at=(3, 0, 0))\n");
   await expect(bo.script).not.toContainText("slow =");
-  await bo.page.clock.runFor(1000);
+  await bo.page.clock.fastForward(1000);
   await bo.page.clock.fastForward(20_000);
   await expect(bo.partNames).toHaveText(["a", "b"]);
   await expect(bo.waiting).toBeHidden();
