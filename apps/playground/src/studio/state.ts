@@ -49,6 +49,8 @@ export interface State {
   shared: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** For a part from a file that does not say which way is up. */
+  isYUp: boolean | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
   tool: Tool;
@@ -112,6 +114,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  isYUp: null,
   hidden: new Set(),
   shading: "material",
   tool: "move",

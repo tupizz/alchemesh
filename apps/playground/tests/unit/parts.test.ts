@@ -136,7 +136,7 @@ test("new shapes do not take the names of others, and are written as a person wo
   assert.equal(second.script, "box_1 = box(1, 1, 1, at=(0, 0, 0.5))\nbox_2 = box(0.2, 0.2, 0.2, at=(1.2, 0, 0.1))\n");
 });
 
-type Motion = Exclude<Change, { kind: "number" | "color" }>;
+type Motion = Exclude<Change, { kind: "number" | "color" | "up" }>;
 type Point = [number, number, number];
 
 /** Every corner of a part, where it is in the scene. */

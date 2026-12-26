@@ -6,8 +6,11 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, fields, find } from "../language/change.ts";
+import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
+import { around, type Dropped, write as lineFor } from "../files/lines.ts";
+import { whole } from "../files/gltf.ts";
+import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
+import { type Change, fields, find, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -21,7 +24,7 @@ import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
-import { type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
@@ -32,6 +35,8 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } fro
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
+/** While many files arrive, the scene is calculated this often. */
+const SHOW_MS = 1000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -46,6 +51,13 @@ const PICTURE_MS = 1500;
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
+/** A file that is in the script now, with the part that it became. */
+interface Taken {
+  name: string;
+  part: string;
+  fills: Box;
+}
+
 export class Studio {
   readonly document: ScriptDocument;
   /** The materials of each geometry on the screen, by its id. */
@@ -56,6 +68,10 @@ export class Studio {
     (work) => this.#set({ work }),
     // Something else asked for it, and the scene had given up.
     () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+    (file, why) => {
+      this.#files.delete(file);
+      this.#refuse(`${file}: ${why.replace(/\.$/, "")}. The page had to let go of it.`);
+    },
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
@@ -88,6 +104,10 @@ export class Studio {
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
   #go: (wanted: Wanted) => void;
+  /** What the script can load. */
+  #files = new Map<string, Uint8Array>();
+  /** Resolves when the files that somebody dropped before are in the scene. */
+  #taking = Promise.resolve();
   #typing = 0;
   #lateError = 0;
   #latePicture = 0;
@@ -297,7 +317,8 @@ export class Studio {
     const made = selection.map((part) => this.#statementOf(part));
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
-    this.#set({ selection, selected, shared, fields: canChange && made.at(-1) ? fields(this.document.text, selected, this.#operations) : null });
+    const isOwn = canChange && made.at(-1);
+    this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.document.markParts(made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
@@ -452,6 +473,7 @@ export class Studio {
         count("shared");
         history.replaceState(null, "", toHash(key));
         this.#project?.keep({ script: this.document.settled, room: key.code });
+        this.#noteFiles("Your friends do not get");
         return this.#state.room.links.edit!;
       }
       this.#together?.leave();
@@ -609,6 +631,111 @@ export class Studio {
 
   // Files
 
+  /** Why a file that somebody drops now goes nowhere. */
+  get takesNoFiles(): string | null {
+    return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
+  }
+
+  /** Asks the person for files, as if they had dropped them. */
+  pickFiles(): void {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
+    input.onchange = () => void this.take([...input.files!]);
+    input.click();
+  }
+
+  /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
+  take(files: readonly File[]): Promise<void> {
+    // What went wrong with those does not stop these.
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
+  }
+
+  async #takeAll(dropped: readonly File[]): Promise<void> {
+    const { files, refused: broken } = await whole(dropped);
+    for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
+    const taken: Taken[] = [];
+    const refused: string[] = [];
+    // The size of the scene before the first one, so that the next ones do not grow with it.
+    const like = this.#viewer?.bounds() ?? null;
+    let shown = performance.now();
+    let isShown = true;
+    for (const file of files) {
+      try {
+        const one = await this.#take(file, like, taken);
+        if (one) taken.push(one);
+        isShown = false;
+      } catch (error) {
+        if (error instanceof NoRoom) refused.push(file.name);
+        else this.#refuse(`${file.name}: ${(error as Error).message}`);
+      }
+      // A scene for each file of a kit would take most of the time, and nobody would see one of them.
+      if (isShown || performance.now() - shown < SHOW_MS) continue;
+      await this.#run(this.document.text);
+      shown = performance.now();
+      isShown = true;
+    }
+    const result = isShown ? null : await this.#run(this.document.text);
+    const last = taken.at(-1)?.part;
+    // What the person has in the hand stays there.
+    if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
+    if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
+    if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
+  }
+
+  #refuse(text: string): void {
+    const { room, error } = this.#state;
+    // Who can only look has no conversation, and reads it where the script asks for the file.
+    if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else this.#log({ kind: "problem", text, fix: null });
+  }
+
+  /** Writes a file that is new in the script, beside the scene and those `before` it. Fails with why it cannot be used. */
+  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+    const kind = kindOf(file.name);
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
+    if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const wanted = missingFrom(this.document.settled, this.#files);
+    const name = nameFor(file.name, bytes, this.#files, wanted);
+    // Fails when the engine cannot read it, before it has the name of the right file.
+    const box = await this.#engine.measure(name, bytes, this.#state.unit);
+    const isWanted = wanted.includes(name);
+    if (!isWanted) this.#mayChange();
+    await this.#give(name, bytes);
+    // The script came from somewhere else, and this is the file that it waits for.
+    if (isWanted) return null;
+    // The model or someone else can have started in the meantime.
+    this.#mayChange();
+    const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.document.write(script, ++this.#turn);
+    this.#keep();
+    this.#noteHistory();
+    return { name, part, fills };
+  }
+
+  #mayChange(): void {
+    const why = closed(this.#state);
+    if (why) throw new Error(`${why}.`);
+  }
+
+  /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
+  async #give(name: string, bytes: Uint8Array): Promise<void> {
+    // One that was undone counts too, because "Redo" needs it.
+    if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
+    await this.#engine.give(name, bytes);
+    this.#files.set(name, bytes);
+  }
+
+  /** A link and a shared scene only have the script. */
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+    const used = missingFrom(this.document.settled, new Map());
+    const names = [...files].filter((name) => used.includes(name));
+    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const isSaid = this.#state.log.some((entry) => entry.kind === "problem" && entry.text === text);
+    if (names.length && !isSaid) this.#log({ kind: "problem", text, fix: null });
+  }
+
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
     const link = toLink(this.document.text, location.href).then((address) => {
@@ -616,6 +743,7 @@ export class Studio {
       count("shared");
       return address;
     });
+    this.#noteFiles("Who opens the link does not get");
     return copy(link);
   }
 

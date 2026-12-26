@@ -39,9 +39,9 @@ const switching = (state: State) => (state.opening ? "The shared scene is openin
 const unselected = ({ selected }: State) => (selected ? null : "Select a part first");
 const sharedLine = (part: string | null) => part && `No line of the script makes only ${part}`;
 
-/** Why nobody can put something in the scene by hand. */
-function closed(state: State): string | null {
-  if (state.room && !state.room.canEdit) return "You can only look at this scene";
+/** Why nobody can put something in the scene by hand, or give it a file that it waits for when nothing `changes`. */
+export function closed(state: State, changes = true): string | null {
+  if (changes && state.room && !state.room.canEdit) return "You can only look at this scene";
   return switching(state) ?? (state.ready ? null : "The scene is still loading");
 }
 
@@ -57,7 +57,7 @@ const tool = (id: Tool, name: string, keys: string, words: string): Command => (
   press: (studio) => void studio.viewer?.grab(id),
 });
 
-const shape = (id: Shape, words: string): Command => ({ name: `Add ${id}`, words: `new create insert ${words}`, blocked: closed, run: (studio) => studio.add(id) });
+const shape = (id: Shape, words: string): Command => ({ name: `Add ${id}`, words: `new create insert ${words}`, blocked: (state) => closed(state), run: (studio) => studio.add(id) });
 
 const view = (id: ViewName, name: string, keys: string, words: string): Command => ({ name, words, keys, run: (studio) => studio.viewer?.look(id) });
 
@@ -103,7 +103,8 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
-  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: closed, run: (studio) => studio.search("Add ") },
+  "add-file": { name: "Import a file", words: "open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
+  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: (studio) => studio.search("Add ") },
   "add-box": shape("box", "cube block square"),
   "add-cylinder": shape("cylinder", "tube round column pole"),
   "add-sphere": shape("sphere", "ball round globe"),

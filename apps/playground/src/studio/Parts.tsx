@@ -60,7 +60,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={state.fields} busy={state.busy} />}
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={state.fields} isYUp={state.isYUp} busy={state.busy} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
@@ -93,11 +93,22 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
 }
 
 /** The numbers that the script gives to the part, under the step that uses them. */
-function Numbers({ studio, fields, busy }: { studio: Studio; fields: Field[]; busy: boolean }) {
+function Numbers({ studio, fields, isYUp, busy }: { studio: Studio; fields: Field[]; isYUp: boolean | null; busy: boolean }) {
   // While a number changes, the text behind it moves. The change is about the text before that.
   const taken = useRef<Field | null>(null);
   return (
     <dl className="numbers">
+      {isYUp !== null && (
+        <div>
+          <dt>
+            <code data-operation="load">load</code>
+            Y up
+          </dt>
+          <dd>
+            <input type="checkbox" aria-label="Y up" checked={isYUp} disabled={busy} onChange={(event) => studio.change({ kind: "up", isY: event.target.checked }, "keep")} />
+          </dd>
+        </div>
+      )}
       {fields.map((field, i) => (
         <div key={`${i} ${field.label}`} data-first={field.step !== fields[i - 1]?.step}>
           <dt>

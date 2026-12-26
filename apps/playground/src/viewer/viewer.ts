@@ -22,7 +22,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
-import type { Geometry, Part, Vec3, View } from "../engine/types.ts";
+import type { Box, Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
@@ -355,7 +355,7 @@ export class Viewer {
   }
 
   /** What these parts fill, or the whole scene, also what is hidden. `null` when that is nothing. */
-  bounds(parts: Iterable<string> = this.#shown.keys()): { min: Vec3; max: Vec3 } | null {
+  bounds(parts: Iterable<string> = this.#shown.keys()): Box | null {
     const box = around([...parts].flatMap((name) => this.#shown.get(name) ?? []));
     return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }

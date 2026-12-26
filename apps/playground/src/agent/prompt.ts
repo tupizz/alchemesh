@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
-/** What the reference says about files and about other programs. A script of this page can use none of it. */
+/** What the reference says about other programs, and about files that a person cannot drop on this page. */
 const ELSEWHERE = /^(?:Topics:|- (?:.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
@@ -34,6 +34,7 @@ In everything else, this separates a real object from a toy:
 - rot takes degrees, cos and sin take radians. Six holes in a circle: at=[(r*cos(rad(60*i)), r*sin(rad(60*i)), 0) for i in range(6)].
 - One statement for each part a person would name, with a short lower-case name (base, post, left_arm). Start the names of helpers with _ so that they stay out of the scene.
 - Give every part a material: | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.6). A variable cannot hold one. For many parts: def oak(m) = m | mat("oak", ...), and end each with | oak(). A property that the request names, such as heavy, shows in material and size.
+- load("chair.glb") and the font in text3d("Text", 1, 0.2, "Inter.ttf") are files that the person dropped on the page. Name only the files that the script already has: you can make no file and open no other. Keep their lines when you write the script again, unless the person wants something else, and change what comes after the file: | scale(2) | move(1, 0, 0).
 - Put the numbers a person may want to change in variables at the top.
 
 Answer in the language of the person. Finish with one or two short sentences about what you made or changed. Do not repeat the script.

@@ -199,6 +199,31 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
+| A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
+| A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
+| Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
+| Ten drawings that come together get larger and larger | They have one size | `unit/files` |
+| A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
+| An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
+| An OBJ with its height along Y lies on its back, and one along Z would be turned by a guess | It stands as the file is. "Y up" on the part turns it in its place, in one step to undo | `unit/files`, `e2e/drop` |
+| A glTF with nonsense in it, or a file that is gone by then, stops every file after it until a reload | It is refused by its name. The others of the same drop and the next ones land | `unit/files`, `e2e/drop` |
+| Wrong bytes come under the name that the script waits for, and the right file gets another name | They are refused, and the name stays free for the right file, also for who can only look | `e2e/drop`, `e2e/rooms` |
+| A glTF with a very large file beside it fills the memory before it is refused | The sizes are added up before anything is read | `unit/files` |
+| A file arrives while someone moves a part, and the move is lost with an error | The file lands, and the part stays in the hand | `e2e/drop` |
+| A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
+| Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |
+| The model does not know what `load("chair.glb")` is, and writes the scene without it or names a file that nobody has | The instructions say what it is and to keep it. Whether a real model does so is not measured | `unit/prompt` |
+| The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
+| The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
+| Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
+| Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
+| A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
+| Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
+| The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
+| Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
+| A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
 | Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
 | An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
