@@ -68,6 +68,48 @@ test("a file over the script goes in the scene, and not in the middle of a line"
 const piece = (i: number) => ({ name: `piece ${String(i).padStart(2, "0")}.svg`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0H${10 + i}V50H0Z"/></svg>` });
 const pieces = (count: number) => Array.from({ length: count }, (_, i) => piece(i + 1));
 
+test("a glTF comes with the file beside it, and alone it says what it needs", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const numbers = Buffer.concat([Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]).buffer), Buffer.from(new Uint16Array([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]).buffer)]);
+  const gltf = {
+    name: "chair.gltf",
+    body: JSON.stringify({
+      asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+      buffers: [{ uri: "chair.bin", byteLength: 72 }], bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 24 }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3", min: [0, 0, 0], max: [1, 1, 1] }, { bufferView: 1, componentType: 5123, count: 12, type: "SCALAR" }],
+    }),
+  };
+  await drop(page, gltf);
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["chair.gltf needs chair.bin. Drop them together."]);
+  await expect(playground.script).toHaveText(STOOL.trim());
+  await drop(page, gltf, { name: "chair.bin", body: numbers });
+  await expect(playground.partNames).toHaveText(["chair", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
+});
+
+test("whoever opens a link gives the files that they have, also when the page had to change a name", async ({ playground, page, browser }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const files = [{ name: "Ana's logo.svg", body: LOGO }, { name: "logo.svg", body: LOGO }, { name: "logo.svg", body: MARK }];
+  for (const file of files) await drop(page, file);
+  await expect(playground.partNames).toHaveCount(4);
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page).toHaveURL(/#s=/);
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  const friend = new Playground(theirs);
+  await friend.appear(page.url());
+  await expect(friend.scriptError).toBeVisible();
+  const before = await friend.script.textContent();
+  for (const file of files) await drop(theirs, file);
+  await expect(friend.partNames).toHaveCount(4);
+  await expect(friend.scriptError).toBeHidden();
+  expect(await friend.script.textContent()).toBe(before);
+  await context.close();
+});
+
 test("a kit with one file more than the page can hold: that one is refused, and every other one stays", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);

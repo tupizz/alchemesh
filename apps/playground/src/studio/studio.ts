@@ -8,7 +8,8 @@ import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { ACCEPTED, ENGINE_KEEPS, kindOf, missingFrom, nameFor, NoRoom } from "../files/files.ts";
 import { type Dropped, write as lineFor } from "../files/lines.ts";
-import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
+import { whole } from "../files/gltf.ts";
+import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -502,12 +503,16 @@ export class Studio {
     return (this.#taking = this.#taking.then(() => this.#takeAll(files)));
   }
 
-  async #takeAll(files: readonly File[]): Promise<void> {
+  async #takeAll(dropped: readonly File[]): Promise<void> {
+    const { files, lost } = await whole(dropped);
+    for (const { name, needs } of lost) this.#log({ kind: "problem", text: `${name} needs ${needs.join(", ")}. Drop them together.`, fix: null });
     const taken: string[] = [];
     const refused: string[] = [];
+    // The size of the scene before the first one, so that the next ones do not grow with it.
+    const like = this.#viewer?.bounds ?? null;
     for (const file of files) {
       try {
-        const name = await this.#take(file);
+        const name = await this.#take(file, like);
         if (name) taken.push(name);
       } catch (error) {
         if (error instanceof NoRoom) refused.push(file.name);
@@ -519,25 +524,26 @@ export class Studio {
   }
 
   /** Resolves with the name of a file that is new in the script. Fails with why the file cannot be used. */
-  async #take(file: File): Promise<string | null> {
+  async #take(file: File, like: Box | null): Promise<string | null> {
     const kind = kindOf(file.name);
     if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
     if (file.size > LARGEST_FILE) throw new Error(`this file has more than ${LARGEST_FILE / 2 ** 20} MB.`);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    const wanted = missingFrom(this.document.settled, this.#files);
+    const name = nameFor(file.name, bytes, this.#files, wanted);
     // The script came from somewhere else, and this is the file that it waits for.
-    if (missingFrom(this.document.settled, this.#files).includes(file.name)) {
-      this.#give(file.name, bytes);
+    if (wanted.includes(name)) {
+      this.#give(name, bytes);
       await this.#run(this.document.text);
       return null;
     }
-    const name = nameFor(file.name, bytes, this.#files);
     const box = await this.#engine.measure(name, bytes, this.#state.unit);
     // The model or someone else can have started in the meantime.
     const why = closed(this.#state);
     if (why) throw new Error(`${why}.`);
     this.#give(name, bytes);
     const scene = this.#viewer?.bounds ?? null;
-    const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene);
+    const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene, like);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();

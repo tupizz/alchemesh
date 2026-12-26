@@ -7,23 +7,32 @@ const ENDINGS: Record<Kind, string[]> = {
   drawing: ["svg", "dxf"],
   font: ["ttf"],
 };
+/** What a glTF can have in files of their own. */
+const BESIDE = ["bin", "png", "jpg", "jpeg", "webp"];
 const KINDS = new Map(Object.entries(ENDINGS).flatMap(([kind, endings]) => endings.map((ending) => [ending, kind as Kind])));
 
 /** What an input for files offers. */
-export const ACCEPTED = [...KINDS.keys()].map((ending) => `.${ending}`).join(",");
+export const ACCEPTED = [...KINDS.keys(), ...BESIDE].map((ending) => `.${ending}`).join(",");
 
 const endingOf = (name: string) => /.\.([^.]+)$/.exec(name)?.[1].toLowerCase();
 
 /** `null` when no script can use it. */
 export const kindOf = (name: string): Kind | null => KINDS.get(endingOf(name) ?? "") ?? null;
 
-/** What the script calls the file. Another file with the same name keeps it. */
-export function nameFor(name: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>): string {
-  const plain = name.replace(/["'\\/#\p{Cc}]/gu, "-");
+/** A Mac writes an accent apart from its letter, and other systems do not. */
+const toPlain = (name: string) => name.normalize("NFC").replace(/["'\\/#\p{Cc}]/gu, "-");
+const lastOf = (path: string) => path.split(/[\\/]/).at(-1)!;
+
+/**
+ * What the script calls the file. Another file with the same name keeps it. A name that the script
+ * waits for comes first: another page can have found it in the same way, or a computer had a folder in it.
+ */
+export function nameFor(name: string, bytes: Uint8Array, files: ReadonlyMap<string, Uint8Array>, wanted: readonly string[] = []): string {
+  const plain = toPlain(name);
   const [, base, ending] = /^(.*)(\.[^.]+)$/s.exec(plain) ?? [null, plain, ""];
   let next = plain;
   for (let i = 2; files.has(next) && !isSame(files.get(next)!, bytes); i++) next = `${base}-${i}${ending}`;
-  return next;
+  return wanted.find((one) => toPlain(lastOf(one)) === next) ?? next;
 }
 
 const isSame = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);

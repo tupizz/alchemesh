@@ -6,6 +6,7 @@ import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
 import { ENGINE_KEEPS, kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
+import { whole } from "../../src/files/gltf.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
@@ -59,6 +60,79 @@ test("the script says which files it needs", () => {
   const script = 'a = load("chair.glb") # not "old.glb"\nb = load("logo.svg") | mat("wood.oak")\nc = text3d("read me.svg please", 1, 0.2, font="Inter.ttf")\n';
   assert.deepEqual(missingFrom(script, have), ["logo.svg", "Inter.ttf"]);
   assert.deepEqual(missingFrom("a = box(1, 1, 1)", have), []);
+});
+
+test("a file that a script waits for is found, also under the name that another page gave it", () => {
+  const other = bytes("<svg>other</svg>");
+  const have = new Map([["logo.svg", LOGO]]);
+  const waits: [string, string, Uint8Array, ReadonlyMap<string, Uint8Array>][] = [
+    ["Ana-s logo.svg", "Ana's logo.svg", LOGO, new Map()],
+    ["logo-2.svg", "logo.svg", other, have],
+    // A Mac writes the accent apart from its letter.
+    ["Cadeira da vó.glb", "Cadeira da vó.glb".normalize("NFD"), LOGO, new Map()],
+    // A script from a computer has the folder too.
+    ["models/chair.svg", "chair.svg", LOGO, new Map()],
+  ];
+  for (const [wanted, dropped, content, files] of waits) assert.equal(nameFor(dropped, content, files, [wanted]), wanted, dropped);
+  assert.equal(nameFor("table.glb", LOGO, new Map(), ["models/chair.glb"]), "table.glb");
+});
+
+const file = (name: string, content: string | Uint8Array<ArrayBuffer>) => new File([content], name);
+/** One triangle, as programs write it: the text in one file and the numbers in another. */
+function triangle(uri: string) {
+  const bin = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]).buffer);
+  const indices = new Uint8Array(new Uint16Array([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]).buffer);
+  const all = new Uint8Array([...bin, ...indices]);
+  const json = {
+    asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    buffers: [{ uri, byteLength: all.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: bin.length }, { buffer: 0, byteOffset: bin.length, byteLength: indices.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3", min: [0, 0, 0], max: [1, 1, 1] }, { bufferView: 1, componentType: 5123, count: 12, type: "SCALAR" }],
+  };
+  return { json: JSON.stringify(json), bin: all };
+}
+
+test("a glTF that comes with its other files is one file, in any order and with any of its names", async () => {
+  for (const uri of ["chair.bin", "chair%20one.bin", "./buffers/chair.bin"]) {
+    const { json, bin } = triangle(uri);
+    const name = decodeURIComponent(uri).split("/").at(-1)!;
+    const { files, lost } = await whole([file(name, bin), file("chair.gltf", json), file("logo.svg", LOGO)]);
+    assert.deepEqual(files.map(({ name }) => name), ["chair.gltf", "logo.svg"], uri);
+    assert.deepEqual(lost, []);
+    const box = new Session(engine).measure("chair.gltf", new Uint8Array(await files[0].arrayBuffer()));
+    assert.deepEqual(box.max.map((value, i) => value - box.min[i]), [1, 1, 1]);
+  }
+});
+
+test("a glTF without its other files says which ones, and one that has all in it stays as it is", async () => {
+  const { json, bin } = triangle("chair.bin");
+  const { files, lost } = await whole([file("chair.gltf", json), file("logo.svg", LOGO)]);
+  assert.deepEqual(files.map(({ name }) => name), ["logo.svg"]);
+  assert.deepEqual(lost, [{ name: "chair.gltf", needs: ["chair.bin"] }]);
+  const own = file("own.gltf", triangle(`data:application/octet-stream;base64,${Buffer.from(bin).toString("base64")}`).json);
+  assert.deepEqual(await whole([own]), { files: [own], lost: [] });
+  // What is no glTF is for the engine to refuse.
+  const broken = file("broken.gltf", "nope");
+  assert.deepEqual(await whole([broken]), { files: [broken], lost: [] });
+});
+
+test("drawings that come together have one size, and stand in a line", () => {
+  const session = new Session(engine);
+  const box = session.measure("logo.svg", LOGO);
+  session.give("logo.svg", LOGO);
+  let script = "a = box(0.4, 0.2, 0.5, at=(0.1, 0, 0.25))\n";
+  let scene = LAMP;
+  const widths: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const { script: next, part } = write(script, { kind: "drawing", name: "logo.svg", box }, scene, LAMP);
+    script = next;
+    const { min, max } = boxOf(session, script, part);
+    assert.ok(min[0] > scene.max[0], "beside what is there");
+    widths.push(Number((max[0] - min[0]).toPrecision(3)));
+    scene = { min: scene.min, max: [max[0], scene.max[1], scene.max[2]] };
+  }
+  assert.equal(new Set(widths).size, 1, `${widths}`);
 });
 
 test("a logo without a size gets one that fits the scene, and stands beside it on its ground", () => {

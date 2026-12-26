@@ -175,6 +175,9 @@ Written before the code. Each line names the test that covers it.
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
 | Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
 | A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
+| A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
+| Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
+| Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
 | A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |

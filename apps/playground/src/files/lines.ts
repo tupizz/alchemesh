@@ -16,22 +16,23 @@ const LARGE = 3;
 /** What a file fills when its own size says nothing. */
 const SHARE = 0.5;
 
-export function write(script: string, file: Dropped, scene: Box | null): { script: string; part: string } {
+/** `like` is the scene that gives the file its size: for one of many, the scene before the first of them. */
+export function write(script: string, file: Dropped, scene: Box | null, like = scene): { script: string; part: string } {
   const part = freeName(script, file.name.replace(/\.[^.]+$/, ""), file.kind);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  return { script: `${start}${shape(part, file, scene)}\n`, part };
+  return { script: `${start}${shape(part, file, scene, like)}\n`, part };
 }
 
-function shape(part: string, { kind, name, box }: Dropped, scene: Box | null): string {
+function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, like: Box | null): string {
   const size = largest(box);
-  const room = scene ? largest(scene) : 1;
+  const room = like ? largest(like) : 1;
   if (kind === "font") {
     // It was measured with letters of 1.
     const height = round((room * SHARE) / size);
     return `${part} = text3d("Text", ${text(height)}, ${text(round(height / 5))}, "${name}")${move(box, height, scene)}`;
   }
-  const isLost = kind === "drawing" || !scene ? size > room * LARGE || size < room * SMALL : size > room * 1000 || size < room / 1000;
-  const factor = isLost && !(kind === "model" && !scene) ? round((room * SHARE) / size) : 1;
+  const isLost = kind === "drawing" || !like ? size > room * LARGE || size < room * SMALL : size > room * 1000 || size < room / 1000;
+  const factor = isLost && !(kind === "model" && !like) ? round((room * SHARE) / size) : 1;
   return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${move(box, factor, scene)}`;
 }
 
