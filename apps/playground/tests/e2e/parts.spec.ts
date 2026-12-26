@@ -141,6 +141,19 @@ test("a hidden part is still hidden under its new name", async ({ playground, pa
   await expect(page.getByRole("button", { name: "Show pot" })).toBeVisible();
 });
 
+test("a new part is on the screen, also when a hidden one that is gone had its name", async ({ playground, page }) => {
+  await playground.work(TABLE, "leg");
+  const hide = page.getByRole("button", { name: "Hide leg_2" });
+  await page.getByRole("button", { name: "Duplicate" }).click();
+  await hide.click();
+  await page.keyboard.press("x");
+  await expect(playground.partNames).toHaveText(["leg", "top", "vase"]);
+  await playground.parts.getByRole("button", { name: "leg", exact: true }).click();
+  await page.getByRole("button", { name: "Duplicate" }).click();
+  await expect(playground.partNames).toHaveText(["leg", "leg_2", "top", "vase"]);
+  await expect(hide).toBeVisible();
+});
+
 test("many parts are chosen in the list, and move, hide and go as one", async ({ playground, page }) => {
   await playground.work(TABLE, "leg");
   const row = (name: string) => playground.parts.getByRole("button", { name, exact: true });

@@ -304,6 +304,7 @@ export class Studio {
     const scene = this.#viewer?.bounds() ?? null;
     const { script, name } = add(this.document.settled, shape, beside(scene));
     this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#reveal([name]);
     this.#write(script, [name]);
   }
 
@@ -314,6 +315,7 @@ export class Studio {
     const box = this.#viewer?.bounds(selection);
     const moved = box && carry(script, names, { kind: "move", by: [Number(((box.max[0] - box.min[0]) * 1.2).toPrecision(2)), 0, 0] });
     this.#viewer?.follow("changes");
+    this.#reveal(names);
     this.#write(moved ?? script, names);
   }
 
@@ -325,6 +327,7 @@ export class Studio {
     const copying = (this.#copying = { from, names });
     this.document.preview(script);
     this.#viewer?.follow("nothing");
+    this.#reveal(names);
     await this.#run(script);
     if (this.#copying !== copying) return;
     this.#choose(names, false);
@@ -346,6 +349,7 @@ export class Studio {
     const { hidden, selection } = this.#state;
     const named = (one: string) => (one === part ? name : one);
     if (hidden.has(part)) this.#hide(new Set([...hidden].map(named)));
+    else this.#reveal([name]);
     this.#write(script, selection.map(named));
   }
 
@@ -611,6 +615,12 @@ export class Studio {
     const hides = parts.some((part) => !hidden.has(part));
     for (const part of parts) hides ? hidden.add(part) : hidden.delete(part);
     this.#hide(hidden);
+  }
+
+  /** A new name can be one that a hidden part had before it was deleted. */
+  #reveal(names: readonly string[]): void {
+    const { hidden } = this.#state;
+    if (names.some((name) => hidden.has(name))) this.#hide(new Set([...hidden].filter((name) => !names.includes(name))));
   }
 
   #hide(hidden: ReadonlySet<string>): void {
