@@ -89,14 +89,14 @@ aim("head", (0, 0, 100), along=(0, 0, 1))`;
   assert.deepEqual(reopened.rig.diagnostics, []);
   near(reopened.rig.aims[0].target, target, 1e-13, "saved target");
   near(reopened.nodes[0].matrix, [...rig.matrices], 1e-6, "saved pose");
-  if (limit === 45) {
-    const last = [...rig.matrices];
-    const over = [100.001, 0, 100];
-    assert.equal(rig.pose({ head: over }).diagnostics[0].code, "joint_limit");
-    assert.deepEqual([...rig.matrices], last);
-    assert.throws(() => session.edit(saved, "head", { target: over }), /limit is 45/);
-    assert.deepEqual(session.run(saved).nodes, reopened.nodes);
-  }
+  const last = [...rig.matrices];
+  const over = [target[0] + 0.001, 0, target[2]];
+  const refused = rig.pose({ head: over });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.diagnostics[0].code, "joint_limit");
+  assert.deepEqual([...rig.matrices], last);
+  assert.throws(() => session.edit(saved, "head", { target: over }), new RegExp(`limit is ${limit}`));
+  assert.deepEqual(session.run(saved).nodes, reopened.nodes);
   rig.free();
 }
 
