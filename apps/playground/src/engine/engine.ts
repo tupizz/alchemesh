@@ -74,6 +74,7 @@ export class Engine {
   #work: Work | null = null;
   #said: Work | null = null;
   #id = 0;
+  #isOver = false;
   /** What scripts can load. Each new worker gets them all. */
   #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
@@ -130,6 +131,7 @@ export class Engine {
   reference(): Promise<string> {
     if (this.#reference !== null) return Promise.resolve(this.#reference);
     return new Promise((resolve, reject) => {
+      if (this.#isOver) return;
       this.#readers.push({ resolve, reject });
       this.#load();
     });
@@ -164,18 +166,21 @@ export class Engine {
     if (this.#active) this.#give("stopped");
   }
 
+  /** For good. Who still waits, or asks later, hears nothing, so their work ends there. */
   dispose(): void {
+    this.#isOver = true;
     this.#queue = [];
     this.#finish();
     this.#wait(null);
     clearTimeout(this.#nextTry);
-    this.#worker?.terminate();
+    this.#empty();
   }
 
   #ask(request: null): Promise<void>;
   #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean): Promise<Replies[K]>;
   #ask(request: Request | null, isLimited = false, isPiece = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      if (this.#isOver) return;
       this.#queue.push({ request, isLimited, isPiece, resolve: resolve as Job["resolve"], reject });
       this.#next();
     });

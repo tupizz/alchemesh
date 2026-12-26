@@ -309,3 +309,60 @@ test("a link has only the script: whoever sends it reads so, and whoever opens i
   expect(await friend.script.textContent()).toBe(before);
   await context.close();
 });
+
+test("files that are still being read when the person opens another project go nowhere", async ({ playground, page, context }) => {
+  await context.addInitScript(() => {
+    const read = File.prototype.arrayBuffer;
+    const hold = new Promise<void>((resolve) => Object.assign(window, { letRead: resolve }));
+    File.prototype.arrayBuffer = async function () {
+      Object.assign(window, { isReading: true });
+      await hold;
+      return read.call(this);
+    };
+  });
+  await page.clock.install();
+  await page.reload();
+  await playground.parts.first().waitFor();
+  await playground.replaceScript(STOOL);
+  await page.clock.runFor(1000);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const saved = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ name: string; script: string }[]>((resolve) => {
+          const opening = indexedDB.open("alchemesh");
+          opening.onsuccess = () => {
+            const all = opening.result.transaction("projects").objectStore("projects").getAll();
+            all.onsuccess = () => (opening.result.close(), resolve(all.result.map(({ name, script }) => ({ name, script }))));
+          };
+        }),
+    );
+  await expect.poll(async () => (await saved()).map(({ script }) => script)).toEqual([STOOL]);
+
+  await drop(page, { name: "logo.svg", body: LOGO }, { name: "mark.svg", body: MARK }, { name: "last.svg", body: LOGO });
+  await page.waitForFunction(() => "isReading" in window);
+  await page.getByRole("button", { name: "Search actions" }).click();
+  await page.keyboard.type("New project");
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1000);
+  await expect(playground.parts).toHaveCount(0);
+  await page.evaluate(() => (window as never as { letRead: () => void }).letRead());
+  // An engine that is gone would be given up after 20 seconds, and the next file would get a new one.
+  for (let i = 0; i < 5; i++) {
+    await page.clock.runFor(21_000);
+    await page.waitForTimeout(700);
+  }
+  await expect(playground.script).toHaveText("");
+  expect((await saved()).map(({ script }) => script)).toEqual([STOOL]);
+  await expect(page.getByRole("button", { name: /^Undo/ })).toHaveAttribute("aria-disabled", "true");
+
+  // This project has a file with the same name, and not the one of before.
+  await playground.replaceScript('sign = load("logo.svg")\n');
+  await page.clock.runFor(3000);
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg.");
+  await expect.poll(async () => (await saved()).length).toBe(2);
+  await page.reload();
+  await page.clock.runFor(3000);
+  await expect(playground.script).toHaveText('sign = load("logo.svg")');
+  expect((await saved()).map(({ script }) => script).toSorted()).toEqual(['sign = load("logo.svg")\n', STOOL]);
+});

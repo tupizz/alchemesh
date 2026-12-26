@@ -217,6 +217,7 @@ Written before the code. Each line names the test that covers it.
 | The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
 | The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
 | Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
+| Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
 | A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
 | Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
 | The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |

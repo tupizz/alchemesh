@@ -593,3 +593,17 @@ test("a file that breaks the next engine is given up once, and the scene still c
   engine.dispose();
   FakeWorker.hard.clear();
 });
+
+test("an engine whose project was closed answers nobody, however late they ask", async () => {
+  const engine = new Engine(() => {});
+  void engine.run("box 10", NEW);
+  await later(1000);
+  const during = hear(engine.measure("early.glb", new Uint8Array(1), "m"));
+  await later(1);
+  engine.dispose();
+  const after = [engine.measure("late.glb", new Uint8Array(1), "m"), engine.give("late.glb", new Uint8Array(1)), engine.run("box 20", NEW)].map((work) => hear<unknown>(work));
+  for (let i = 0; i < 5; i++) await later(LIMIT_MS + 1000);
+  assert.equal(during.said, undefined);
+  for (const { said } of after) assert.equal(said, undefined);
+  assert.equal([...FakeWorker.alive].length, 0, "and there is no worker for them");
+});
