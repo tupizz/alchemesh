@@ -81,7 +81,7 @@ test("a glTF comes with the file beside it, and alone it says what it needs", as
     }),
   };
   await drop(page, gltf);
-  await expect(playground.conversation.getByRole("alert")).toHaveText(["chair.gltf needs chair.bin. Drop them together."]);
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["chair.gltf: it needs chair.bin. Drop them together."]);
   await expect(playground.script).toHaveText(STOOL.trim());
   await drop(page, gltf, { name: "chair.bin", body: numbers });
   await expect(playground.partNames).toHaveText(["chair", "stool"]);
@@ -233,6 +233,34 @@ test("what no script can use says why, and changes nothing", async ({ playground
   await expect(alerts.nth(1)).toContainText("broken.glb: ");
   await expect(alerts.nth(2)).toContainText("people.csv: drop a model");
   await expect(playground.script).toHaveText(STOOL.trim());
+});
+
+const POST = "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n";
+
+test("a broken glTF is refused by its name, and what comes with it and after it lands", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const alerts = playground.conversation.getByRole("alert");
+  await drop(page, { name: "bad.gltf", body: '{"buffers":[null]}' });
+  await expect(alerts).toHaveText([/^bad\.gltf: /]);
+  await drop(page, { name: "post.obj", body: POST });
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+  await drop(page, { name: "worse.gltf", body: '{"buffers":[{"uri":5}]}' }, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["mark", "post", "stool"]);
+  await expect(alerts).toHaveText([/^bad\.gltf: /, /^worse\.gltf: /]);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("wrong bytes with the right name leave the place free for the right file", async ({ playground, page }) => {
+  await playground.replaceScript(`${STOOL}post = load("post.obj")\n`);
+  await expect(playground.scriptError).toContainText("This page does not have post.obj.");
+  await drop(page, { name: "post.obj", body: "nope" });
+  await expect(playground.conversation.getByRole("alert")).toHaveText([/^post\.obj: .*no valid faces/]);
+  await expect(playground.scriptError).toContainText("This page does not have post.obj.");
+  await drop(page, { name: "post.obj", body: POST });
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.script).toHaveText(`${STOOL}post = load("post.obj")\n`.replaceAll("\n", ""));
 });
 
 test("a link has only the script: whoever sends it reads so, and whoever opens it is asked for the file", async ({ playground, page, browser }) => {

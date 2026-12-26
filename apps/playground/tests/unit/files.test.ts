@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
-import { ENGINE_KEEPS, kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
+import { ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
@@ -100,9 +100,9 @@ test("a glTF that comes with its other files is one file, in any order and with 
   for (const uri of ["chair.bin", "chair%20one.bin", "./buffers/chair.bin"]) {
     const { json, bin } = triangle(uri);
     const name = decodeURIComponent(uri).split("/").at(-1)!;
-    const { files, lost } = await whole([file(name, bin), file("chair.gltf", json), file("logo.svg", LOGO)]);
+    const { files, refused } = await whole([file(name, bin), file("chair.gltf", json), file("logo.svg", LOGO)]);
     assert.deepEqual(files.map(({ name }) => name), ["chair.gltf", "logo.svg"], uri);
-    assert.deepEqual(lost, []);
+    assert.deepEqual(refused, []);
     const box = new Session(engine).measure("chair.gltf", new Uint8Array(await files[0].arrayBuffer()));
     assert.deepEqual(box.max.map((value, i) => value - box.min[i]), [1, 1, 1]);
   }
@@ -110,14 +110,46 @@ test("a glTF that comes with its other files is one file, in any order and with 
 
 test("a glTF without its other files says which ones, and one that has all in it stays as it is", async () => {
   const { json, bin } = triangle("chair.bin");
-  const { files, lost } = await whole([file("chair.gltf", json), file("logo.svg", LOGO)]);
+  const { files, refused } = await whole([file("chair.gltf", json), file("logo.svg", LOGO)]);
   assert.deepEqual(files.map(({ name }) => name), ["logo.svg"]);
-  assert.deepEqual(lost, [{ name: "chair.gltf", needs: ["chair.bin"] }]);
+  assert.deepEqual(refused, [{ name: "chair.gltf", why: "it needs chair.bin. Drop them together." }]);
   const own = file("own.gltf", triangle(`data:application/octet-stream;base64,${Buffer.from(bin).toString("base64")}`).json);
-  assert.deepEqual(await whole([own]), { files: [own], lost: [] });
+  assert.deepEqual(await whole([own]), { files: [own], refused: [] });
   // What is no glTF is for the engine to refuse.
-  const broken = file("broken.gltf", "nope");
-  assert.deepEqual(await whole([broken]), { files: [broken], lost: [] });
+  for (const text of ["nope", "null", "[]", '{"buffers":[null]}', '{"buffers":[{"uri":5}],"images":[7]}', '{"buffers":{"uri":"a.bin"}}']) {
+    const broken = file("broken.gltf", text);
+    assert.deepEqual(await whole([broken]), { files: [broken], refused: [] }, text);
+  }
+});
+
+test("one file that cannot be read does not hold up the others", async () => {
+  const { json, bin } = triangle("chair.bin");
+  const gone = Object.assign(file("gone.gltf", ""), { text: () => Promise.reject(new Error("moved")) });
+  const { files, refused } = await whole([gone, file("chair.gltf", json), file("chair.bin", bin)]);
+  assert.deepEqual(files.map(({ name }) => name), ["chair.gltf"]);
+  assert.deepEqual(refused.map(({ name }) => name), ["gone.gltf"]);
+});
+
+test("a glTF that is too large with its files is refused before any of them is read", async () => {
+  const read: string[] = [];
+  /** Says that it is this large, and what is read of it. */
+  const large = (name: string, size: number, text = "") => {
+    const one = file(name, text);
+    Object.defineProperty(one, "size", { value: size });
+    one.arrayBuffer = async () => (read.push(name), new ArrayBuffer(3));
+    one.text = async () => (read.push(name), text);
+    return one;
+  };
+  const { json } = triangle("chair.bin");
+  // Three bytes become four letters in the one file that the engine gets.
+  const chair = await whole([large("chair.gltf", 1000, json), large("chair.bin", (LARGEST_FILE * 3) / 4)]);
+  assert.deepEqual([chair.files, read], [[], ["chair.gltf"]]);
+  assert.match(chair.refused[0].why, /32 MB/);
+  read.length = 0;
+  const huge = large("huge.gltf", LARGEST_FILE + 1, json);
+  assert.deepEqual([(await whole([huge])).refused.length, read], [1, []]);
+  // What fits is read.
+  assert.equal((await whole([large("chair.gltf", 1000, json), large("chair.bin", LARGEST_FILE / 2)])).files.length, 1);
 });
 
 test("drawings that come together have one size, and stand in a line", () => {

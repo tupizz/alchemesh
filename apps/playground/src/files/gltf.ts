@@ -1,54 +1,65 @@
 /** A glTF can have its numbers and pictures in files beside it. The engine reads one file, so they go into it. */
+import { LARGEST_FILE, TOO_LARGE } from "./files.ts";
 
-/** A glTF that came without some of its files. */
-export interface Lost {
+/** A file that nobody can use, and what the person reads about it. */
+export interface Refused {
   name: string;
-  needs: string[];
+  why: string;
 }
 
 interface Outside {
-  uri?: string;
+  uri: string;
 }
 
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 
 /** Puts what belongs together into one file each. What belongs to no glTF comes back as it is. */
-export async function whole(files: readonly File[]): Promise<{ files: File[]; lost: Lost[] }> {
+export async function whole(files: readonly File[]): Promise<{ files: File[]; refused: Refused[] }> {
   const named = new Map(files.map((file) => [file.name.normalize("NFC"), file]));
   const inside = new Set<File>();
-  const lost: Lost[] = [];
+  const refused: Refused[] = [];
   const done = await Promise.all(
     files.map(async (file) => {
-      if (!/\.gltf$/i.test(file.name)) return file;
-      const gltf = parse(await file.text());
-      const outside = [...(gltf?.buffers ?? []), ...(gltf?.images ?? [])].filter(({ uri }) => uri && !uri.startsWith("data:"));
-      if (!outside.length) return file;
-      const needs = outside.map(({ uri }) => nameIn(uri!));
-      const missing = [...new Set(needs.filter((name) => !named.has(name)))];
-      if (missing.length) {
-        lost.push({ name: file.name, needs: missing });
+      try {
+        return /\.gltf$/i.test(file.name) ? await fill(file, named, inside) : file;
+      } catch (error) {
+        refused.push({ name: file.name, why: (error as Error).message });
         return null;
       }
-      for (const [i, one] of outside.entries()) {
-        const other = named.get(needs[i])!;
-        inside.add(other);
-        one.uri = await toData(other);
-      }
-      return new File([JSON.stringify(gltf)], file.name);
     }),
   );
-  return { files: done.filter((file, i) => file !== null && !inside.has(files[i])) as File[], lost };
+  return { files: done.filter((file, i) => file !== null && !inside.has(files[i])) as File[], refused };
 }
 
-/** `null` when it is no glTF, which the engine says better. */
-function parse(text: string): { buffers?: Outside[]; images?: Outside[] } | null {
+/** The same glTF with its other files in it. Fails with why that cannot be. */
+async function fill(file: File, named: ReadonlyMap<string, File>, inside: Set<File>): Promise<File> {
+  if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
+  const gltf = parse(await file.text());
+  const outside = gltf ? [gltf.buffers, gltf.images].flatMap(outsideOf) : [];
+  if (!outside.length) return file;
+  const needs = outside.map(({ uri }) => nameIn(uri));
+  const others = needs.map((name) => named.get(name));
+  for (const other of others) if (other) inside.add(other);
+  const missing = [...new Set(needs.filter((_, i) => !others[i]))];
+  if (missing.length) throw new Error(`it needs ${missing.join(", ")}. Drop them together.`);
+  // Before any of them is read. Three bytes are four letters.
+  if (others.reduce((sum, other) => sum + (other!.size * 4) / 3, file.size) > LARGEST_FILE) throw new Error(TOO_LARGE);
+  for (const [i, one] of outside.entries()) one.uri = await toData(others[i]!);
+  return new File([JSON.stringify(gltf)], file.name);
+}
+
+/** `null` when it is not even JSON. The engine says best what is wrong with a glTF. */
+function parse(text: string): { buffers?: unknown; images?: unknown } | null {
   try {
-    const gltf = JSON.parse(text);
-    return Array.isArray(gltf?.buffers ?? []) && Array.isArray(gltf?.images ?? []) ? gltf : null;
+    return JSON.parse(text);
   } catch {
     return null;
   }
 }
+
+/** What of a list is in files of its own. Somebody else wrote the list, so anything can be in it. */
+const outsideOf = (list: unknown): Outside[] =>
+  Array.isArray(list) ? list.filter((one): one is Outside => typeof one?.uri === "string" && one.uri !== "" && !one.uri.startsWith("data:")) : [];
 
 /** Whoever drops files drops no folders. */
 function nameIn(uri: string): string {

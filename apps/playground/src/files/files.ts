@@ -18,6 +18,10 @@ export const ACCEPTED = [...KINDS.keys(), ...BESIDE].map((ending) => `.${ending}
 
 const endingOf = (name: string) => /.\.([^.]+)$/.exec(name)?.[1].toLowerCase();
 
+/** The most that the engine reads. */
+export const LARGEST_FILE = 32 * 2 ** 20;
+export const TOO_LARGE = `this file has more than ${LARGEST_FILE / 2 ** 20} MB.`;
+
 /** `null` when no script can use it. */
 export const kindOf = (name: string): Kind | null => KINDS.get(endingOf(name) ?? "") ?? null;
 

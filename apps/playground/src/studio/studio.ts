@@ -6,7 +6,7 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import { ACCEPTED, ENGINE_KEEPS, kindOf, missingFrom, nameFor, NoRoom } from "../files/files.ts";
+import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
 import { type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
@@ -46,8 +46,6 @@ const SETTLE_MS = 400;
 const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
-/** What the engine reads. */
-const LARGEST_FILE = 32 * 2 ** 20;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
 export class Studio {
@@ -500,12 +498,13 @@ export class Studio {
 
   /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
   take(files: readonly File[]): Promise<void> {
-    return (this.#taking = this.#taking.then(() => this.#takeAll(files)));
+    // What went wrong with those does not stop these.
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
   }
 
   async #takeAll(dropped: readonly File[]): Promise<void> {
-    const { files, lost } = await whole(dropped);
-    for (const { name, needs } of lost) this.#log({ kind: "problem", text: `${name} needs ${needs.join(", ")}. Drop them together.`, fix: null });
+    const { files, refused: broken } = await whole(dropped);
+    for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
     const taken: string[] = [];
     const refused: string[] = [];
     // The size of the scene before the first one, so that the next ones do not grow with it.
@@ -516,28 +515,36 @@ export class Studio {
         if (name) taken.push(name);
       } catch (error) {
         if (error instanceof NoRoom) refused.push(file.name);
-        else this.#log({ kind: "problem", text: `${file.name}: ${(error as Error).message}`, fix: null });
+        else this.#refuse(`${file.name}: ${(error as Error).message}`);
       }
     }
-    if (refused.length) this.#log({ kind: "problem", text: `${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`, fix: null });
+    if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken);
+  }
+
+  #refuse(text: string): void {
+    const { room, error } = this.#state;
+    // Who can only look has no conversation, and reads it where the script asks for the file.
+    if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else this.#log({ kind: "problem", text, fix: null });
   }
 
   /** Resolves with the name of a file that is new in the script. Fails with why the file cannot be used. */
   async #take(file: File, like: Box | null): Promise<string | null> {
     const kind = kindOf(file.name);
     if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
-    if (file.size > LARGEST_FILE) throw new Error(`this file has more than ${LARGEST_FILE / 2 ** 20} MB.`);
+    if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const wanted = missingFrom(this.document.settled, this.#files);
     const name = nameFor(file.name, bytes, this.#files, wanted);
+    // Fails when the engine cannot read it, before it has the name of the right file.
+    const box = await this.#engine.measure(name, bytes, this.#state.unit);
     // The script came from somewhere else, and this is the file that it waits for.
     if (wanted.includes(name)) {
       this.#give(name, bytes);
       await this.#run(this.document.text);
       return null;
     }
-    const box = await this.#engine.measure(name, bytes, this.#state.unit);
     // The model or someone else can have started in the meantime.
     const why = closed(this.#state);
     if (why) throw new Error(`${why}.`);

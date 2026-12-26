@@ -433,6 +433,8 @@ test("a friend is asked for the file of the scene, also one who can only look, a
     if (guest === bo) await drop(guest.page, { name: "logo.svg", body: LOGO });
     else {
       // Without a mouse, or on a phone.
+      await drop(guest.page, { name: "logo.svg", body: "nope" });
+      await expect(guest.scriptError).toContainText(/logo\.svg: .+\. Drop logo\.svg, or choose it here\./);
       const chooser = guest.page.waitForEvent("filechooser");
       await guest.scriptError.press("Enter");
       await (await chooser).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(LOGO) });
