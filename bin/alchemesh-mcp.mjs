@@ -679,17 +679,20 @@ async function handleToolCall(engine, session, name, args) {
   }
 }
 
-async function appendJournal(logPath, recSeq, tool, args, session, isError, text, pngs, ms, isRetry = false) {
+function journalSync(session) {
+  try {
+    return session.syncStatus();
+  } catch {
+    // Keep the standalone journal's fallback if the session trapped.
+    return { rev: 0, stale_render: false, stale_export: false };
+  }
+}
+
+async function appendJournal(logPath, recSeq, tool, args, sync, isError, text, pngs, ms, isRetry = false) {
   try {
     const parent = dirname(logPath);
     if (parent && parent !== ".") {
       await mkdir(parent, { recursive: true });
-    }
-    let sync = { rev: 0, stale_render: false, stale_export: false };
-    try {
-      sync = session.syncStatus();
-    } catch {
-      // Ignore if session trapped
     }
     const argsBytes = Buffer.byteLength(JSON.stringify(args ?? {}), "utf-8");
     const codeBytes = typeof args?.code === "string" ? Buffer.byteLength(args.code, "utf-8") : 0;
@@ -766,7 +769,10 @@ async function runServer() {
   let engine = await loadAlchemesh();
   limitImports(engine, LIMITS);
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
-  const tools = engine.mcpTools();
+  const flag = process.argv.slice(2).find(arg => arg.startsWith("--editor="));
+  const bridge = flag && await import("./editor-session.mjs");
+  const editor = bridge && await bridge.connectEditor(flag.slice("--editor=".length), process.cwd());
+  const tools = bridge ? bridge.editorTools : engine.mcpTools();
   let session = engine.createSession();
   let recSeq = 0;
   let journalWarningShown = false;
@@ -839,9 +845,11 @@ async function runServer() {
       recSeq += 1;
       const t0 = performance.now();
       const argError = unknownArgumentError(tools, name, args);
-      const [isError, text, pngs] = argError
+      const [isError, text, pngs, editorVersion = null] = argError
         ? [true, argError, []]
-        : await handleToolCall(engine, session, name, args);
+        : editor
+          ? await editor.call(name, args, path => assertInsideRoots(path, "output path")).catch(error => [true, "ERR: " + error.message, []])
+          : await handleToolCall(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
         limitImports(engine, LIMITS);
@@ -855,7 +863,8 @@ async function runServer() {
           recSeq,
           name,
           args,
-          session,
+          // Only the tab knows its revision. No paired reply reports render or export freshness.
+          editor ? { rev: editorVersion, stale_render: null, stale_export: null } : journalSync(session),
           isError,
           text,
           pngs,
@@ -895,6 +904,7 @@ async function runServer() {
       });
     }
   }
+  editor?.close();
   session.free();
 }
 
