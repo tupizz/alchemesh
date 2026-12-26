@@ -4,8 +4,8 @@ import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId, modelOf } from "./models.ts";
-import { Conversation } from "./conversation.ts";
-import { systemPrompt } from "./prompt.ts";
+import { type Before, Conversation } from "./conversation.ts";
+import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { MAX_REQUESTS, messageRequest } from "./request.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
@@ -13,7 +13,9 @@ import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 /** What the agent can do to the page. */
 export interface Workspace {
   script: () => string;
-  selected: () => string | null;
+  selected: () => readonly string[];
+  /** The parts that the scene has. */
+  parts: () => readonly string[];
   reference: () => Promise<string>;
   /** Text that is still arriving. */
   writing: (script: string) => void;
@@ -46,19 +48,24 @@ export class AgentError extends Error {
 const MAX_BROKEN_INPUTS = 2;
 
 export class Agent {
-  #conversation = new Conversation();
+  #conversation: Conversation;
   #system: string | null = null;
   #workspace: Workspace;
   #emit: (event: AgentEvent) => void;
 
-  constructor(workspace: Workspace, emit: (event: AgentEvent) => void) {
+  constructor(workspace: Workspace, emit: (event: AgentEvent) => void, before?: Before) {
     this.#workspace = workspace;
     this.#emit = emit;
+    this.#conversation = new Conversation(before);
+  }
+
+  get said(): readonly Said[] {
+    return this.#conversation.said;
   }
 
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
-    const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
+    const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected(), parts: this.#workspace.parts() });
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
     const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
 

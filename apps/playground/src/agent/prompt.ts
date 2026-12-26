@@ -45,32 +45,37 @@ ${reference.replace(ELSEWHERE, "")}`;
 export interface Said {
   who: "person" | "model";
   text: string;
+  /** The parts that were selected when the person wrote it. */
+  about?: readonly string[];
 }
 
 interface UserMessage {
   text: string;
   /** `null` when it is still as the model last saw it. */
   script: string | null;
-  selected: string | null;
+  selected: readonly string[];
+  /** What the last message was about, for a model that gets none of the messages. */
+  before?: readonly string[];
   /** What was said before, for a model that no longer has it. */
-  said?: Said[];
+  said?: readonly Said[];
   /** The model began to work on this message, and no longer has what it did. */
   hasBegun?: boolean;
   /** The last report of the engine since then. */
   report?: string | null;
 }
 
-const MOST_SAID = 6_000;
+export const MOST_SAID = 6_000;
 /** One line for each part, so a large scene has a long one. The model can ask for it again. */
 const MOST_REPORT = 6_000;
 
 /** What a model reads for one message from the person. */
-export function userMessage({ text, script, selected, said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
+export function userMessage({ text, script, selected, before = [], said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
   const write = (text: string) => ({ type: "text" as const, text });
   const blocks: Anthropic.TextBlockParam[] = [];
   if (said.length) blocks.push(write(`<earlier>\n${latest(said)}\n</earlier>`));
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
-  if (selected) blocks.push(write(`<selected_part>${selected}</selected_part>`));
+  if (selected.length) blocks.push(write(`<selected_part>${selected.join(", ")}</selected_part>`));
+  else if (before.length) blocks.push(write(`<selected_before>${before.join(", ")}</selected_before>`));
   blocks.push(write(text));
   if (hasBegun) {
     const words = report ? `, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}` : " and looked at the scene. Go on from there.";
@@ -80,8 +85,15 @@ export function userMessage({ text, script, selected, said = [], hasBegun, repor
 }
 
 /** As many of the last things as fit, in order. */
-function latest(said: Said[]): string {
-  const lines = said.map(({ who, text }) => `${who === "person" ? "Person" : "You"}: ${text}`);
+function latest(said: readonly Said[]): string {
+  const lines = said.map(({ who, text, about = [] }) => `${who === "person" ? "Person" : "You"}${about.length ? ` (${about.join(", ")} selected)` : ""}: ${text}`);
   while (lines.length > 1 && lines.join("\n").length > MOST_SAID) lines.shift();
   return lines.join("\n").slice(-MOST_SAID);
+}
+
+/** What a browser may keep of a conversation: the last things that fit, and none of them in part. */
+export function recent(said: readonly Said[]): Said[] {
+  let left = MOST_SAID;
+  const from = said.findLastIndex(({ text, about = [] }) => (left -= text.length + about.join().length) < 0);
+  return said.slice(from + 1);
 }

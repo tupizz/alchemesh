@@ -12,12 +12,22 @@ const FULL = 0.5;
 
 interface Page {
   script: string;
-  selected: string | null;
+  selected: readonly string[];
+  /** The parts that the scene has. */
+  parts: readonly string[];
+}
+
+/** What a new conversation knows of the one before it. */
+export interface Before {
+  said?: readonly Said[];
+  /** What its last message was about, when nothing else of it may go along. */
+  about?: readonly string[];
 }
 
 export class Conversation {
   #messages: Anthropic.MessageParam[] = [];
-  #said: Said[] = [];
+  #said: readonly Said[];
+  #about: readonly string[];
   /** The script as the model last saw it. */
   #seen: string | null = null;
   /** Whose thinking the messages carry. */
@@ -28,6 +38,16 @@ export class Conversation {
   #hasBegun = false;
   /** The last words of a tool since then. */
   #report: string | null = null;
+
+  constructor({ said = [], about = [] }: Before = {}) {
+    this.#said = said;
+    this.#about = about;
+  }
+
+  /** The words of both, without the work between them. */
+  get said(): readonly Said[] {
+    return this.#said;
+  }
 
   get messages(): Anthropic.MessageParam[] {
     return this.#messages;
@@ -41,15 +61,16 @@ export class Conversation {
   /** Returns a way to take the message back, for when nobody answers it. */
   ask(text: string, page: Page, maker: string, limits: Size): () => void {
     const before = [this.#messages, this.#said, this.#seen, this.#maker] as const;
-    this.#said = [...this.#said, { who: "person", text }];
+    const isFirst = !this.#messages.length;
+    this.#said = [...this.#said, { who: "person", text, ...(page.selected.length && { about: page.selected }) }];
     this.#hasBegun = false;
     this.#report = null;
-    this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected }));
+    this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.#about.filter((part) => page.parts.includes(part)) : [] }));
     this.#seen = page.script;
     // Nobody can read the thinking of another maker, and it comes back signed by them.
     const isAnother = this.#maker !== null && this.#maker !== maker;
     this.#maker = maker;
-    if (isAnother || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
+    if (isAnother || (isFirst && this.#said.length > 1) || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
     return () => ([this.#messages, this.#said, this.#seen, this.#maker] = before);
   }
 

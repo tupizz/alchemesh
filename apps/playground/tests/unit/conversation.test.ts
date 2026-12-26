@@ -8,6 +8,8 @@ import { before, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import { type Before, Conversation } from "../../src/agent/conversation.ts";
+import { recent } from "../../src/agent/prompt.ts";
 import { trialLine } from "../../src/agent/providers.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
@@ -37,7 +39,7 @@ const overloaded = (after: number): Accident => (events) => [...events.slice(0, 
 
 /** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
 function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
-  const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
+  const page = { selected: [] as string[], parts: [] as string[], script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
@@ -66,12 +68,14 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
   const run = async (text: string) => {
     page.script = text;
     const result = session.run(text);
+    if (result.ok) page.parts = result.parts.map(({ name }) => name);
     return result.ok ? { ok: true, report: result.report } : { ok: false, report: result.message };
   };
   const agent = new Agent(
     {
       script: () => page.script,
-      selected: () => null,
+      selected: () => page.selected,
+      parts: () => page.parts,
       reference: async () => "",
       writing: () => {},
       editing: () => {},
@@ -255,4 +259,53 @@ test("a scene that does not fit alone is refused once, and the conversation stay
   assert.equal(messages.length, 1);
   assert.equal(words(messages).split("Add a tree").length - 1, 1);
   assert.match(words(messages), /village_2/);
+});
+
+const MUG = 'units("mm")\nbody = cyl(40, 95, z0=0) | cut(cyl(36, 95, z0=4))\nhandle = torus(24, 5) | rot(90, 0, 0) | move(52, 0, 50)\nspoon = box(8, 120, 3, z0=0) | move(-80, 0, 0)\n';
+
+test("when it starts again, the model still knows which part each request was about", async () => {
+  const { page, ask } = visit([write(MUG), look(), look(), say("A mug and a spoon."), edit("torus(24, 5)", "torus(28, 5)"), look(), say("Done."), say("More.")]);
+  await ask("A mug with a spoon beside it");
+  page.selected = ["handle"];
+  await ask("Make this larger");
+  // The person clicks beside the scene, and goes on.
+  page.selected = [];
+  const from = page.sent.length;
+  await ask("A bit more");
+  const [first] = page.sent[from];
+  assert.equal(page.sent[from].length, 1, "it did not start again");
+  const text = first.content.map(({ text }) => text ?? "").join("\n");
+  assert.match(text, /handle[^\n]*Make this larger/);
+  assert.doesNotMatch(text, /handle[^\n]*A mug with a spoon/);
+  // The scene as it is now, once, and not the one of before.
+  assert.equal(text.split("torus(28, 5)").length - 1, 1);
+  assert.doesNotMatch(text, /torus\(24, 5\)/);
+  assert.equal(text.split("A bit more").length - 1, 1);
+});
+
+test("another conversation about the same scene knows what the last message was about, and none of its words", () => {
+  const page = { script: MUG, selected: [], parts: ["body", "handle", "spoon"] };
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const words = (before: Before, now = page) => {
+    const conversation = new Conversation(before);
+    conversation.ask("A bit more", now, "Claude", limits);
+    return JSON.stringify(conversation.messages);
+  };
+  assert.match(words({ about: ["handle"] }), /handle<\/selected_before>/);
+  assert.doesNotMatch(words({ about: ["handle"] }), /earlier/);
+  // Somebody took the part out in the meantime, or chose another one.
+  assert.doesNotMatch(words({ about: ["handle"] }, { ...page, parts: ["body"] }), /selected_before/);
+  assert.doesNotMatch(words({ about: ["handle"] }, { ...page, selected: ["spoon"] as never }), /selected_before/);
+  const carried = words({ said: [{ who: "person", text: "Larger", about: ["handle"] }, { who: "model", text: "Done." }] });
+  assert.match(carried, /handle selected\): Larger/);
+  assert.equal(carried.split("A bit more").length - 1, 1);
+});
+
+test("a browser keeps the last messages that fit, each one whole", () => {
+  const said = Array.from({ length: 9 }, (_, i) => ({ who: "person" as const, text: `${i}`.repeat(1000) }));
+  assert.deepEqual(recent(said), said.slice(3));
+  assert.deepEqual(recent([...said, { who: "model", text: "x".repeat(6001) }]), []);
+  assert.deepEqual(recent(said.slice(0, 2)), said.slice(0, 2));
+  // The names of the parts count too.
+  assert.equal(recent([{ who: "person", text: "x".repeat(5_999), about: ["handle"] }]).length, 0);
 });

@@ -860,7 +860,8 @@ export class Studio {
     };
     return {
       script: () => document().text,
-      selected: () => this.#about,
+      selected: () => this.#state.selection,
+      parts: () => this.#state.parts.map(({ name }) => name),
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
