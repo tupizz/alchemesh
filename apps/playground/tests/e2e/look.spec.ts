@@ -41,7 +41,7 @@ async function ask(playground: Playground, claude: FakeClaude, answer: string, i
       const blocks = typeof content === "string" ? [{ type: "text", text: content }] : (content as { type: string; text?: string; source?: { data: string } }[]);
       const image = blocks.find(({ type }) => type === "image");
       return {
-        picture: image ? await Picture.read(playground.page, image.source!.data) : null,
+        picture: image ? await Picture.decode(playground.page, image.source!.data) : null,
         words: blocks.flatMap(({ text }) => text ?? []).join("\n"),
         failed: is_error === true,
       };

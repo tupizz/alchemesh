@@ -14,7 +14,7 @@ async function save(page: Page, name: "Download a picture" | "Download a picture
   expect(download.suggestedFilename()).toBe("alchemesh.png");
   const path = await download.path();
   expect((await stat(path)).size).toBeGreaterThan(10_000);
-  return Picture.read(page, (await readFile(path)).toString("base64"));
+  return Picture.read(await readFile(path));
 }
 
 test("a saved picture is what the person sees, at 4K, without the marks of the hand", async ({ playground, page }) => {

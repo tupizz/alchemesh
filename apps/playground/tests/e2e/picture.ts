@@ -1,7 +1,14 @@
 /** What is on the screen, as numbers. */
+import { inflateSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 
 type Colour = [red: number, green: number, blue: number];
+
+/** The one of the three that is closest to what they predict together, as a PNG asks. */
+function closest(left: number, above: number, corner: number): number {
+  const [a, b, c] = [Math.abs(above - corner), Math.abs(left - corner), Math.abs(left + above - 2 * corner)];
+  return a <= b && a <= c ? left : b <= c ? above : corner;
+}
 
 export class Picture {
   readonly width: number;
@@ -16,10 +23,38 @@ export class Picture {
 
   /** What the graphics card drew, without the buttons that lie on it. */
   static async take(page: Page): Promise<Picture> {
-    return Picture.read(page, (await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" })).toString("base64"));
+    return Picture.read(await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" }));
   }
 
-  static async read(page: Page, base64: string): Promise<Picture> {
+  /** The points of a PNG as the file has them, because a canvas would round the colour of what is half see-through. */
+  static read(png: Buffer): Picture {
+    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    const size = { 2: 3, 6: 4 }[png[25]];
+    if (png[24] !== 8 || !size || png[28] !== 0) throw new Error(`no reader for depth ${png[24]}, colours ${png[25]}, interlace ${png[28]}`);
+    const parts: Buffer[] = [];
+    for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString("latin1", at + 4, at + 8) === "IDAT") parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    const lines = inflateSync(Buffer.concat(parts));
+    const long = width * size;
+    const data = Buffer.alloc(width * height * 4, 255);
+    let above = new Uint8Array(long);
+    for (let row = 0; row < height; row++) {
+      const filter = lines[row * (long + 1)];
+      const line = lines.subarray(row * (long + 1) + 1, (row + 1) * (long + 1));
+      for (let i = 0; i < long; i++) {
+        const left = i < size ? 0 : line[i - size];
+        if (filter === 1) line[i] += left;
+        else if (filter === 2) line[i] += above[i];
+        else if (filter === 3) line[i] += (left + above[i]) >> 1;
+        else if (filter === 4) line[i] += closest(left, above[i], i < size ? 0 : above[i - size]);
+      }
+      for (let column = 0; column < width; column++) for (let k = 0; k < size; k++) data[(row * width + column) * 4 + k] = line[column * size + k];
+      above = line;
+    }
+    return new Picture(width, height, data);
+  }
+
+  /** A picture of any kind that the browser knows, such as the ones that the model gets. */
+  static async decode(page: Page, base64: string): Promise<Picture> {
     const { width, height, data } = await page.evaluate(async (base64) => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0))]));
       const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
