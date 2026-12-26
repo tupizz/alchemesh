@@ -114,6 +114,8 @@ export class Studio {
   #settling = 0;
   /** The copies that are in the hand. Taking the gesture back takes them back as well. */
   #copying: { from: readonly string[]; names: string[] } | null = null;
+  /** The scene that the hand moves its parts in, since somebody else changed it, and the names of those parts there. */
+  #underHand: { script: string; names: readonly string[] } | null = null;
   /** The keys that came while the copies were on their way to the hand. */
   #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
@@ -194,6 +196,8 @@ export class Studio {
         if (motion) this.change(motion, "preview");
       },
       dropped: (motion) => {
+        // The next gesture can have other parts, and a scene for this one can still come.
+        this.#underHand = null;
         this.#set({ gesture: null });
         if (!motion) return this.cancelChange();
         count("moved");
@@ -477,6 +481,18 @@ export class Studio {
     return this.#state.room?.canEdit ?? true;
   }
 
+  /** The view moves what is in the hand, and the text has that move too. Both together would move it twice. */
+  #beforeHand(): string {
+    const { settled } = this.document;
+    const copies = this.#copying && copyParts(settled, this.#copying.from);
+    if (copies && copies.names.length < this.#copying!.names.length) {
+      this.cancelChange();
+      return this.document.text;
+    }
+    this.#underHand = { script: copies?.script ?? settled, names: copies?.names ?? this.#state.selection };
+    return this.#underHand.script;
+  }
+
   /** Makes a room with this scene, goes into it, and resolves with the link to edit it. */
   async invite(): Promise<string> {
     this.#isInviting = true;
@@ -599,8 +615,14 @@ export class Studio {
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
+    const isInHand = this.#state.gesture !== null;
     // It is not new, but it can have a slow line in it that the model just wrote.
-    if (!this.#together?.someoneBuilds) return void this.#run(text, this.#engine.isOnTrial(text));
+    if (!this.#together?.someoneBuilds) {
+      const script = isInHand ? this.#beforeHand() : text;
+      return void this.#run(script, this.#engine.isOnTrial(script));
+    }
+    // The whole scene comes when the hand lets go.
+    if (isInHand) return;
     if (this.#together.following === null) this.#viewer?.follow("changes");
     const end = text.indexOf("\n", at);
     const script = runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1));
@@ -1190,7 +1212,10 @@ export class Studio {
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
     if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
-    this.#viewer?.show(scene.parts, scene.geometries, scene.unit);
+    const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
+    if (hand && this.#copying) this.#copying.names = [...hand];
+    if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
+    this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
