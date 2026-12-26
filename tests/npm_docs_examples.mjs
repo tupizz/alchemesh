@@ -5,7 +5,7 @@
 // list-of-mesh forms SKILL.md documents.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,7 +93,24 @@ try {
   const lintBadProfile = alchemesh(pkgDir, ["lint", "--profile", "nope", "-"], 'p = box(1,1,1)\n');
   assert.equal(lintBadProfile.code, 2, `expected exit 2 on bad --profile, got ${lintBadProfile.code}`);
 
-  console.log(`OK npm docs examples: alchemesh@${pkgVersion}, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile`);
+  // 6. The check of docs/agent-setup.md, as an agent runs it whose shell starts in the home folder.
+  //    It only asks which tools there are, so the person's home folder stays as it was.
+  const [check] = fencedBlocks(readFileSync(join(pkgDir, "docs", "agent-setup.md"), "utf8"), "sh")
+    .filter((block) => block.includes("tools/list"));
+  assert.ok(check, "docs/agent-setup.md has a check with tools/list");
+  const home = join(tmp, "home");
+  mkdirSync(home);
+  const probe = spawnSync("sh", ["-c", check.replace("~/src/alchemesh", pkgDir)], {
+    cwd: home,
+    env: { ...process.env, HOME: home, USERPROFILE: home },
+    encoding: "utf8",
+  });
+  assert.equal(probe.status, 0, probe.stderr);
+  const { tools } = JSON.parse(probe.stdout.trim().split("\n")[1]).result;
+  assert.deepEqual(tools.map((tool) => tool.name), ["eval", "inspect", "tx", "export"]);
+  assert.deepEqual(readdirSync(home), [], "the check of docs/agent-setup.md leaves something in the home folder");
+
+  console.log(`OK npm docs examples: alchemesh@${pkgVersion}, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile, the setup check`);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
