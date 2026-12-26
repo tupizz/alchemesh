@@ -81,6 +81,22 @@ export class Picture {
     return [...this.#data.subarray(at, at + 4)];
   }
 
+  /** Every point that is as asked, over the whole picture. */
+  find(is: (red: number, green: number, blue: number, alpha: number) => boolean): [column: number, row: number][] {
+    const found: [number, number][] = [];
+    const data = this.#data;
+    for (let at = 0; at < data.length; at += 4) if (is(data[at], data[at + 1], data[at + 2], data[at + 3])) found.push([(at / 4) % this.width, Math.floor(at / 4 / this.width)]);
+    return found;
+  }
+
+  /** How solid the least solid point of a small square is. */
+  alpha(x: number, y: number, side: number): number {
+    const [left, top] = [Math.round(x * this.width - side / 2), Math.round(y * this.height - side / 2)];
+    let least = 255;
+    for (let row = top; row < top + side; row++) for (let column = left; column < left + side; column++) least = Math.min(least, this.#data[(row * this.width + column) * 4 + 3]);
+    return least;
+  }
+
   light(x: number, y: number, side?: number): number {
     return this.colour(x, y, side).reduce((sum, value) => sum + value, 0) / 3;
   }

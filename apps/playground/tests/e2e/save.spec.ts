@@ -17,7 +17,7 @@ async function save(page: Page, name: "Download a picture" | "Download a picture
   return Picture.read(await readFile(path));
 }
 
-test("a saved picture is what the person sees, at 4K, without the marks of the hand", async ({ playground, page }) => {
+test("a saved picture is what the person sees, at 4K", async ({ playground, page }) => {
   await playground.work(TWO, "block");
   await page.keyboard.press("Escape");
   await playground.fit("1");
@@ -35,15 +35,66 @@ test("a saved picture is what the person sees, at 4K, without the marks of the h
   const [first, last] = edges(picture, isRed);
   expect(Math.abs(first - left)).toBeLessThan(0.01);
   expect(Math.abs(last - right)).toBeLessThan(0.01);
-  // Neither the outline nor the handles of the selection are in it.
-  const isMark = ([red, green, blue]: number[]) => red > 220 && green > 120 && blue < 90;
-  expect(edges(picture, isMark)).toEqual([]);
-  expect(edges(marked, isMark)).not.toEqual([]);
 
   // The person still has the scene as it was.
   await playground.cameraStops();
   expect((await Picture.take(page)).difference(marked)).toBeLessThan(12);
 });
+
+// Nothing in it has a colour, so every point that has one is a mark of the hand.
+const GRAYS = `units("mm")
+left = box(40, 40, 60, z0=0) | move(-60, 0, 0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)
+right = box(40, 40, 60, z0=0) | move(60, 0, 0) | mat("slate", color=(0.3, 0.3, 0.3), roughness=0.9)
+unseen = box(40, 40, 60, z0=0) | mat("soot", color=(0.05, 0.05, 0.05), roughness=0.9)
+`;
+const isColourful = (red: number, green: number, blue: number, alpha: number) => alpha > 0 && Math.max(red, green, blue) - Math.min(red, green, blue) > 60;
+const isLast = (red: number, green: number, blue: number) => red > 220 && green > 150 && green < 200 && blue < 90;
+const isOther = (red: number, green: number, blue: number) => red > 200 && green > 80 && green < 125 && blue < 70;
+
+for (const name of ["Download a picture", "Download a picture without background"] as const)
+  test(`${name}: two selected parts leave no outline and no handle in it, a hidden one is not there, and all three stay as they were`, async ({ playground, page }) => {
+    const row = (part: string) => playground.parts.getByRole("button", { name: part, exact: true });
+    await playground.replaceScript(GRAYS);
+    await expect(playground.partNames).toHaveText(["left", "right", "unseen"]);
+    await playground.fit("1");
+    const whole = await Picture.take(page);
+    await page.getByRole("button", { name: "Hide unseen" }).click();
+    await playground.cameraStops();
+    const clean = await Picture.take(page);
+    expect(clean.light(0.5, 0.5) - whole.light(0.5, 0.5)).toBeGreaterThan(40);
+    expect(clean.find(isColourful).length).toBe(0);
+
+    await row("left").click();
+    await row("right").click({ modifiers: ["ControlOrMeta"] });
+    await playground.cameraStops();
+    const marked = await Picture.take(page);
+    expect(marked.find(isLast).length).toBeGreaterThan(200);
+    expect(marked.find(isOther).length).toBeGreaterThan(200);
+
+    const picture = await save(page, name);
+    expect(picture.find(isColourful).length).toBe(0);
+    // It is what was there before anything was selected. Only the things are left without background. On an
+    // edge half a point more or less already changes the colour, so the smooth places are compared.
+    let compared = 0;
+    let worst = 0;
+    const side = Math.round((8 * picture.width) / clean.width);
+    for (let x = 0.02; x < 1; x += 0.02) {
+      for (let y = 0.02; y < 1; y += 0.02) {
+        const near = [-6, 0, 6].flatMap((i) => [-6, 0, 6].map((j) => clean.light(x + i / clean.width, y + j / clean.height, 1)));
+        if (picture.alpha(x, y, side) < 255 || Math.max(...near) - Math.min(...near) > 12) continue;
+        compared++;
+        worst = Math.max(worst, Math.abs(picture.light(x, y, side) - clean.light(x, y, 8)));
+      }
+    }
+    expect(compared).toBeGreaterThan(100);
+    expect(worst).toBeLessThan(3);
+    if (name === "Download a picture without background") expect(picture.alpha(0.5, 0.5, side)).toBe(0);
+
+    await playground.cameraStops();
+    expect((await Picture.take(page)).difference(marked)).toBeLessThan(12);
+    await expect(page.getByRole("region", { name: "Parts" }).locator("li[aria-selected=true] .name")).toHaveText(["left", "right"]);
+    await expect(page.getByRole("button", { name: "Show unseen" })).toBeVisible();
+  });
 
 test("a corner is as dark in the picture as on the screen", async ({ playground, page }) => {
   // From the right, which the sun does not reach, only the light of the room is there, and it hardly gets into the hole.
@@ -62,19 +113,26 @@ test("a corner is as dark in the picture as on the screen", async ({ playground,
 });
 
 test("without its background, only the things are left, and the edges have no halo", async ({ playground, page }) => {
-  await playground.work(TWO, "block");
+  // Its edges run across the points, so many of them are half in and half out.
+  await playground.work('units("mm")\nblock = box(60, 60, 60) | rot(0, 20, 0) | mat("paint", color=(0.7, 0.02, 0.02), roughness=0.9)\n', "block");
   await playground.fit("1");
   const cutout = await save(page, "Download a picture without background");
-  const middle = Array.from({ length: cutout.width }, (_, column) => cutout.point(column, cutout.height >> 1));
-  expect(middle[0][3]).toBe(0);
-  expect(cutout.point(cutout.width >> 1, cutout.height - 5)[3]).toBe(0);
-  const solid = middle.filter(([, , , alpha]) => alpha === 255);
-  expect(solid.length).toBeGreaterThan(500);
-  const paint = solid[solid.length >> 1];
-  // What is half in and half out has the colour of the thing, and not of what was behind it.
-  for (const [red, green, blue] of middle.filter(([, , , alpha]) => alpha > 60 && alpha < 200).slice(0, 2)) {
-    expect(Math.max(Math.abs(red - paint[0]), Math.abs(green - paint[1]), Math.abs(blue - paint[2]))).toBeLessThan(60);
+  for (const [x, y] of [[0, 0], [cutout.width - 1, 0], [0, cutout.height - 1], [cutout.width - 1, cutout.height - 1], [cutout.width >> 1, cutout.height - 5]]) expect(cutout.point(x, y)[3]).toBe(0);
+  expect(cutout.point(cutout.width >> 1, cutout.height >> 1)[3]).toBe(255);
+
+  // What is half in and half out has the colour of the thing beside it, and not of what was behind it.
+  const border = cutout.find((red, green, blue, alpha) => alpha > 60 && alpha < 200);
+  let compared = 0;
+  let worst = 0;
+  for (const [column, row] of border) {
+    const solid = [-3, 3].map((aside) => cutout.point(column + aside, row)).find(([, , , alpha]) => alpha === 255);
+    if (!solid) continue;
+    compared++;
+    const point = cutout.point(column, row);
+    for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(point[k] - solid[k]));
   }
+  expect(compared).toBeGreaterThan(1000);
+  expect(worst).toBeLessThan(60);
 });
 
 test("glass in a picture without background lets what is behind it through", async ({ playground, page }) => {
@@ -132,14 +190,23 @@ test("a part that still grows into its place has its full size in the picture", 
   const block = (name: string) => `units("mm")\n${name} = box(60, 60, 60, z0=0) | mat("paint", color=(0.7, 0.02, 0.02), roughness=0.9)\n`;
   await playground.work(block("first"), "first");
   await playground.fit("1");
+  const isRed = ([red, green]: number[]) => red > 90 && green < red / 2;
+  const size = (picture: Picture) => edges(picture, isRed).reduce((left, right) => right - left);
   const full = width(await save(page, "Download a picture without background"));
-  // From here on it is always the moment in which a new part arrives.
+  const onScreen = size(await Picture.take(page));
+  // From here on it is always the moment in which a new part arrives. The view draws that moment once: with a
+  // clock that stands still it would draw it for ever, and a slow machine then has no time for the keys.
   await page.evaluate(() => {
     const moment = performance.now() + 1e6;
+    const frames: FrameRequestCallback[] = [];
     performance.now = () => moment;
+    window.requestAnimationFrame = (draw) => frames.push(draw);
+    Object.assign(window, { drawOnce: () => frames.splice(0).forEach((draw) => draw(moment)) });
   });
   await playground.replaceScript(block("second"));
   await playground.parts.getByRole("button", { name: "second", exact: true }).waitFor();
+  await page.evaluate(() => (window as unknown as { drawOnce: () => void }).drawOnce());
+  expect(size(await Picture.take(page)) / onScreen).toBeLessThan(0.9);
   expect(Math.abs(width(await save(page, "Download a picture without background")) / full - 1)).toBeLessThan(0.005);
 });
 
