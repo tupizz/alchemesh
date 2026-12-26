@@ -50,7 +50,7 @@ Someone who only looks leaves nothing behind.
 - **The last letters.** One change is written at a time. A page that goes away before the disk has the last one leaves it in `localStorage`, and the next page writes it.
 - **The build of the engine** that made the last scene is kept with the script. Nothing reads it yet.
 - **A shared scene** is kept with the code to edit it, so the list leads back into it. When it is gone, the script as it was here opens.
-- **The conversation** is not kept.
+- **The conversation** is only kept when the person turns that on for a project: the last whole messages, the parts they were about and who got them.
 - When the browser cannot keep a change, the page says "Not saved" and goes on. Without IndexedDB there are no projects.
 
 ## The free trial

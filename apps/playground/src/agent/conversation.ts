@@ -13,25 +13,26 @@ const FULL = 0.5;
 interface Page {
   script: string;
   selected: readonly string[];
-  /** The parts that the scene has. */
-  parts: readonly string[];
+  /** The parts of the scene, each with what tells whether it changed. */
+  parts: ReadonlyMap<string, string>;
 }
 
 /** What a new conversation knows of the one before it. */
 export interface Before {
   said?: readonly Said[];
-  /** What its last message was about, when nothing else of it may go along. */
+  /** The parts that it was about. */
   about?: readonly string[];
 }
 
 export class Conversation {
   #messages: Anthropic.MessageParam[] = [];
   #said: readonly Said[];
+  /** The parts that the person selected last, for as long as nothing else can be meant. */
   #about: readonly string[];
+  #isSelected = false;
+  #parts: ReadonlyMap<string, string> = new Map();
   /** The script as the model last saw it. */
   #seen: string | null = null;
-  /** Whose thinking the messages carry. */
-  #maker: string | null = null;
   /** The last picture that it saw, with what was asked and said about it. */
   #sight: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
   /** The model used its tools for the last message of the person. */
@@ -49,6 +50,10 @@ export class Conversation {
     return this.#said;
   }
 
+  get about(): readonly string[] {
+    return this.#about;
+  }
+
   get messages(): Anthropic.MessageParam[] {
     return this.#messages;
   }
@@ -59,19 +64,20 @@ export class Conversation {
   }
 
   /** Returns a way to take the message back, for when nobody answers it. */
-  ask(text: string, page: Page, maker: string, limits: Size): () => void {
-    const before = [this.#messages, this.#said, this.#seen, this.#maker] as const;
+  ask(text: string, page: Page, limits: Size): () => void {
+    const before = [this.#messages, this.#said, this.#seen, this.#about] as const;
     const isFirst = !this.#messages.length;
     this.#said = [...this.#said, { who: "person", text, ...(page.selected.length && { about: page.selected }) }];
     this.#hasBegun = false;
     this.#report = null;
-    this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.#about.filter((part) => page.parts.includes(part)) : [] }));
+    this.#parts = page.parts;
+    this.#isSelected = page.selected.length > 0;
+    if (this.#isSelected) this.#about = page.selected;
+    else if (namesAnother(text, this.#about, page.parts)) this.#about = [];
+    this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.#stillThere(page) : [] }));
     this.#seen = page.script;
-    // Nobody can read the thinking of another maker, and it comes back signed by them.
-    const isAnother = this.#maker !== null && this.#maker !== maker;
-    this.#maker = maker;
-    if (isAnother || (isFirst && this.#said.length > 1) || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
-    return () => ([this.#messages, this.#said, this.#seen, this.#maker] = before);
+    if ((isFirst && this.#said.length > 1) || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
+    return () => ([this.#messages, this.#said, this.#seen, this.#about] = before);
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
@@ -87,6 +93,7 @@ export class Conversation {
     this.#add("user", results);
     this.#hasBegun = true;
     this.#seen = page.script;
+    this.#noteChanged(page.parts);
     for (const { content, tool_use_id } of results) {
       if (typeof content === "string") this.#report = content;
       else {
@@ -97,12 +104,28 @@ export class Conversation {
     if (!fits(sizeOf(this.#messages), limits)) this.startAgain(page);
   }
 
-  startAgain({ script, selected }: Page): void {
+  startAgain(page: Page): void {
+    const { script, selected } = page;
     const asked = this.#said.findLastIndex(({ who }) => who === "person");
     const { text } = this.#said[asked];
-    const content = [...this.#sight, ...userMessage({ text, script, selected, said: this.#said.slice(0, asked), hasBegun: this.#hasBegun, report: this.#report })];
+    const content = [...this.#sight, ...userMessage({ text, script, selected, before: this.#stillThere(page), said: this.#said.slice(0, asked), hasBegun: this.#hasBegun, report: this.#report })];
     this.#messages = [{ role: "user", content }];
     this.#seen = script;
+  }
+
+  #stillThere({ parts }: Page): string[] {
+    return this.#about.filter((part) => parts.has(part));
+  }
+
+  /**
+   * Work on another part leaves two that "a bit more" can mean, so none of them is named. What the
+   * person selected for this message stays, unless everything around it is new.
+   */
+  #noteChanged(parts: ReadonlyMap<string, string>): void {
+    const others = [...new Set([...this.#parts.keys(), ...parts.keys()])].filter((part) => !this.#about.includes(part));
+    const changed = others.filter((part) => this.#parts.get(part) !== parts.get(part));
+    this.#parts = parts;
+    if (this.#isSelected ? others.length > 0 && changed.length === others.length : changed.length > 0) this.#about = [];
   }
 
   #inputOf(id: string): unknown {
@@ -114,4 +137,9 @@ export class Conversation {
   #add(role: "user" | "assistant", content: Anthropic.MessageParam["content"]): void {
     this.#messages = [...this.#messages, { role, content }];
   }
+}
+
+function namesAnother(text: string, about: readonly string[], parts: ReadonlyMap<string, string>): boolean {
+  const words = new Set(text.toLowerCase().match(/[\p{L}\p{N}_]+/gu));
+  return [...parts.keys()].some((part) => !about.includes(part) && words.has(part.toLowerCase()));
 }

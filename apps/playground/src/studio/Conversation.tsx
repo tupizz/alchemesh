@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
+import { modelOf } from "../agent/models.ts";
 import { MOST_SAID } from "../agent/prompt.ts";
+import { type ProviderId, PROVIDERS } from "../agent/providers.ts";
 import { Cross } from "./icons.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
@@ -53,10 +55,14 @@ export function Conversation({ studio, state, isOpen, leave }: { studio: Studio;
   );
 }
 
-/** The messages of before only go to another account when the person says so. */
-export const TakeAlong = ({ studio, state }: { studio: Studio; state: State }) => (
-  <label className="keep">
-    <input type="checkbox" checked={state.takesAlong} onChange={(event) => studio.takeAlong(event.target.checked)} />
-    Also send the earlier messages
-  </label>
-);
+/** The messages of before only go to somebody else when the person says so, and names who. */
+export function TakeAlong({ studio, state: { along, connection, model }, to }: { studio: Studio; state: State; to: "here" | ProviderId }) {
+  const provider = to === "here" ? connection : to;
+  const name = provider === null ? "the free messages" : provider === "openrouter" ? `${modelOf(model).maker} at OpenRouter` : PROVIDERS[provider].name;
+  return (
+    <label className="keep">
+      <input type="checkbox" checked={along === to} onChange={(event) => studio.takeAlong(event.target.checked ? to : null)} />
+      Also send the earlier messages to {name}
+    </label>
+  );
+}

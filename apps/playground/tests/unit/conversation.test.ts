@@ -39,7 +39,7 @@ const overloaded = (after: number): Accident => (events) => [...events.slice(0, 
 
 /** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
 function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
-  const page = { selected: [] as string[], parts: [] as string[], script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
+  const page = { selected: [] as string[], parts: new Map<string, string>(), script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
@@ -68,7 +68,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
   const run = async (text: string) => {
     page.script = text;
     const result = session.run(text);
-    if (result.ok) page.parts = result.parts.map(({ name }) => name);
+    if (result.ok) page.parts = new Map(result.parts.map(({ name, geometry }) => [name, geometry]));
     return result.ok ? { ok: true, report: result.report } : { ok: false, report: result.message };
   };
   const agent = new Agent(
@@ -284,17 +284,17 @@ test("when it starts again, the model still knows which part each request was ab
 });
 
 test("another conversation about the same scene knows what the last message was about, and none of its words", () => {
-  const page = { script: MUG, selected: [], parts: ["body", "handle", "spoon"] };
+  const page = { script: MUG, selected: [], parts: new Map([["body", "1"], ["handle", "1"], ["spoon", "1"]]) };
   const limits = { text: 1e6, images: 9, bytes: 1e6 };
   const words = (before: Before, now = page) => {
     const conversation = new Conversation(before);
-    conversation.ask("A bit more", now, "Claude", limits);
+    conversation.ask("A bit more", now, limits);
     return JSON.stringify(conversation.messages);
   };
   assert.match(words({ about: ["handle"] }), /handle<\/selected_before>/);
   assert.doesNotMatch(words({ about: ["handle"] }), /earlier/);
   // Somebody took the part out in the meantime, or chose another one.
-  assert.doesNotMatch(words({ about: ["handle"] }, { ...page, parts: ["body"] }), /selected_before/);
+  assert.doesNotMatch(words({ about: ["handle"] }, { ...page, parts: new Map([["body", "1"]]) }), /selected_before/);
   assert.doesNotMatch(words({ about: ["handle"] }, { ...page, selected: ["spoon"] as never }), /selected_before/);
   const carried = words({ said: [{ who: "person", text: "Larger", about: ["handle"] }, { who: "model", text: "Done." }] });
   assert.match(carried, /handle selected\): Larger/);
@@ -308,4 +308,32 @@ test("a browser keeps the last messages that fit, each one whole", () => {
   assert.deepEqual(recent(said.slice(0, 2)), said.slice(0, 2));
   // The names of the parts count too.
   assert.equal(recent([{ who: "person", text: "x".repeat(5_999), about: ["handle"] }]).length, 0);
+});
+
+test("the part of before gives way when something else can be meant", () => {
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const scene = (changes: Record<string, string> = {}) => new Map(Object.entries({ body: "1", handle: "1", spoon: "1", ...changes }));
+  const page = (parts = scene(), selected: string[] = []) => ({ script: MUG, selected, parts });
+  /** Each message with the parts that are selected for it, and the scene after it. */
+  const after = (...turns: [text: string, selected: string[], parts: Map<string, string>][]) => {
+    const conversation = new Conversation();
+    let now = scene();
+    for (const [text, selected, parts] of turns) {
+      conversation.ask(text, page(now, selected), limits);
+      conversation.report([], page((now = parts), selected), limits);
+    }
+    return conversation.about;
+  };
+  const larger: Parameters<typeof after>[0] = ["Larger", ["handle"], scene({ handle: "2" })];
+  assert.deepEqual(after(larger), ["handle"]);
+  assert.deepEqual(after(larger, ["A bit more", [], scene({ handle: "3" })], ["And more", [], scene({ handle: "4" })]), ["handle"]);
+  // The body had to follow, and it was the handle that the person pointed at.
+  assert.deepEqual(after(["Larger", ["handle"], scene({ handle: "2", body: "2" })]), ["handle"]);
+  // Another choice, another part in the work, or another part in the words.
+  assert.deepEqual(after(larger, ["Longer", ["spoon"], scene({ handle: "2", spoon: "2" })]), ["spoon"]);
+  assert.deepEqual(after(larger, ["a colher mais longa", [], scene({ handle: "2", spoon: "2" })]), []);
+  assert.deepEqual(after(larger, ["What is the Spoon made of?", [], scene({ handle: "2" })]), []);
+  // Started over, also when the new scene has a handle too.
+  assert.deepEqual(after(larger, ["Start over with a cup", [], new Map([["cup", "1"], ["handle", "9"]])]), []);
+  assert.deepEqual(after(["Start over with a cup", ["handle"], new Map([["cup", "1"], ["handle", "9"]])]), []);
 });

@@ -61,10 +61,10 @@ export interface State {
   scripted: boolean;
   /** Something was said that a model can go on with. */
   spoken: boolean;
-  /** The next message goes to another account than the ones before it. */
+  /** The next message goes to another account or company than the ones before it. */
   moves: boolean;
-  /** The person wants those to go there too. */
-  takesAlong: boolean;
+  /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
+  along: "here" | ProviderId | null;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -128,7 +128,7 @@ export const INITIAL: State = {
   scripted: false,
   spoken: false,
   moves: false,
-  takesAlong: false,
+  along: null,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",

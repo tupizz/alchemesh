@@ -15,20 +15,27 @@ const STORED_ID = "alchemesh.anthropic-account";
 export function keptConnection(): Connection | null {
   try {
     const key = localStorage.getItem(STORED);
-    // An earlier page kept the key alone.
-    return key ? { provider: "anthropic", key, id: localStorage.getItem(STORED_ID) ?? "anthropic" } : null;
+    if (!key) return null;
+    const known = localStorage.getItem(STORED_ID);
+    if (known) return { provider: "anthropic", key, id: known };
+    // An earlier page kept the key alone, or the page went away between the two. It is no account that anybody knows.
+    const id = crypto.randomUUID();
+    try {
+      localStorage.setItem(STORED_ID, id);
+    } catch {}
+    return { provider: "anthropic", key, id };
   } catch {
     // Storage can be blocked. A key then lives as long as the tab.
     return null;
   }
 }
 
-/** `null` forgets what was kept. */
+/** `null` forgets what was kept. The name goes first and comes last, so it never stands beside another key. */
 export function keep(connection: Connection | null): void {
   try {
-    if (connection) {
-      localStorage.setItem(STORED, connection.key);
-      localStorage.setItem(STORED_ID, connection.id);
-    } else for (const name of [STORED, STORED_ID]) localStorage.removeItem(name);
+    localStorage.removeItem(STORED_ID);
+    if (!connection) return localStorage.removeItem(STORED);
+    localStorage.setItem(STORED, connection.key);
+    localStorage.setItem(STORED_ID, connection.id);
   } catch {}
 }

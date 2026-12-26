@@ -31,7 +31,7 @@ export function Connect({ studio, state, back }: { studio: Studio; state: State;
               <Cross />
             </button>
           </div>
-          {state.spoken && <TakeAlong studio={studio} state={state} />}
+          {connecting === "key" && state.spoken && <TakeAlong studio={studio} state={state} to="anthropic" />}
           {connecting === "key" ? <KeyForm studio={studio} /> : <Ways studio={studio} state={state} />}
           {connectProblem && <p role="alert">{connectProblem}</p>}
           {connecting === "ways" && connection && (
@@ -57,6 +57,7 @@ export function Ways({ studio, state }: { studio: Studio; state: State }) {
       <a className="way" href={openRouter ?? undefined} target="_blank" rel="noreferrer" onClick={(event) => openRouter && openWindow(openRouter) && event.preventDefault()}>
         Continue with OpenRouter
       </a>
+      {state.spoken && <TakeAlong studio={studio} state={state} to="openrouter" />}
       <button type="button" className="way" onClick={() => studio.askToConnect("key")}>
         Anthropic API key
       </button>

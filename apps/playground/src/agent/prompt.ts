@@ -54,7 +54,7 @@ interface UserMessage {
   /** `null` when it is still as the model last saw it. */
   script: string | null;
   selected: readonly string[];
-  /** What the last message was about, for a model that gets none of the messages. */
+  /** The parts that the person selected last, when nothing is selected now. */
   before?: readonly string[];
   /** What was said before, for a model that no longer has it. */
   said?: readonly Said[];

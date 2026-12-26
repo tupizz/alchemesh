@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
-import { cost, type ModelId, modelOf } from "./models.ts";
+import { cost, type ModelId } from "./models.ts";
 import { type Before, Conversation } from "./conversation.ts";
 import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
@@ -14,8 +14,8 @@ import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 export interface Workspace {
   script: () => string;
   selected: () => readonly string[];
-  /** The parts that the scene has. */
-  parts: () => readonly string[];
+  /** The parts of the scene, each with what tells whether it changed. */
+  parts: () => ReadonlyMap<string, string>;
   reference: () => Promise<string>;
   /** Text that is still arriving. */
   writing: (script: string) => void;
@@ -63,11 +63,16 @@ export class Agent {
     return this.#conversation.said;
   }
 
+  get about(): readonly string[] {
+    return this.#conversation.about;
+  }
+
+  /** Another account or another company gets another agent, because the messages carry thinking that only the first one can read. */
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
     const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected(), parts: this.#workspace.parts() });
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
-    const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
+    const takeBack = this.#conversation.ask(text, page(), limits);
 
     let isAnswered = false;
     for (let request = 0; request < MAX_REQUESTS; request++) {

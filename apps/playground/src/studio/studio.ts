@@ -46,8 +46,8 @@ const SETTLE_MS = 400;
 const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
-/** Who has a conversation that went out with the free messages. */
-const TRIAL_ACCOUNT = "trial";
+/** The account of the free messages. */
+const TRIAL = "trial";
 const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
@@ -68,7 +68,7 @@ export class Studio {
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
   #connection: Connection | null;
-  /** The account that has the conversation of the agent. */
+  /** Who has the conversation of the agent. */
   #spokenTo: string | null = null;
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
@@ -247,8 +247,8 @@ export class Studio {
     project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     project.said();
     if (!project.conversation) return;
-    const { said, account } = project.conversation;
-    [this.#agent, this.#spokenTo] = [this.#newAgent({ said }), account];
+    const { said, about, recipient } = project.conversation;
+    [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
     for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
     this.#noteSpoken();
   }
@@ -679,7 +679,9 @@ export class Studio {
   // The conversation
 
   chooseModel(model: ModelId): void {
-    this.#set({ model });
+    const isOther = modelOf(model).maker !== modelOf(this.#state.model).maker;
+    this.#set({ model, ...(isOther && { along: null }) });
+    this.#noteSpoken();
   }
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
@@ -691,10 +693,10 @@ export class Studio {
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;
     const [agent, spokenTo] = [this.#agent, this.#spokenTo];
-    const startsAnew = this.#state.moves && !this.#state.takesAlong;
-    // The thinking in a conversation belongs to the account that paid for it, so another one gets the words at most.
-    if (this.#state.moves) this.#agent = this.#newAgent(startsAnew ? { about: agent.said.findLast(({ who }) => who === "person")?.about } : { said: agent.said });
-    this.#spokenTo = connection?.id ?? TRIAL_ACCOUNT;
+    const startsAnew = this.#state.moves && this.#state.along !== "here";
+    // Nobody else can read the thinking in a conversation, so another one gets the words at most.
+    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, said: startsAnew ? [] : agent.said });
+    this.#spokenTo = this.#recipient;
     const { said } = this.#agent;
     this.#noteSpoken();
     if (connection) {
@@ -703,14 +705,14 @@ export class Studio {
     } else await this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
     // Nobody answered, so the messages of before are still with who had them.
     if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
-    else this.#set({ takesAlong: false });
+    else this.#set({ along: null });
     this.#noteSpoken();
     this.#rememberSaid();
   }
 
-  /** Whether the messages of before go along to another account. */
-  takeAlong(takesAlong: boolean): void {
-    this.#set({ takesAlong });
+  /** The messages of before may go to this one too, and to no other. `null` takes it back. */
+  takeAlong(along: State["along"]): void {
+    this.#set({ along });
   }
 
   /** Keeps the conversation in this browser with its project, or takes it out again. */
@@ -721,13 +723,19 @@ export class Studio {
   /** The scene stays as it is. */
   clearConversation(): void {
     this.#agent = this.#newAgent();
-    this.#set({ log: [], scripted: false, takesAlong: false, dollars: 0 });
+    this.#set({ log: [], scripted: false, along: null, dollars: 0 });
     this.#noteSpoken();
     this.#rememberSaid();
   }
 
   get #conversation(): Remembered {
-    return { said: recent(this.#agent.said), account: this.#spokenTo ?? TRIAL_ACCOUNT };
+    return { said: recent(this.#agent.said), about: this.#agent.about, recipient: this.#spokenTo ?? this.#recipient };
+  }
+
+  /** The account and the company that get the next message. */
+  get #recipient(): string {
+    const { maker } = modelOf(this.#connection ? this.#state.model : TRIAL_MODEL);
+    return `${this.#connection?.id ?? TRIAL}/${maker}`;
   }
 
   #rememberSaid(): void {
@@ -736,20 +744,19 @@ export class Studio {
 
   #noteSpoken(): void {
     const spoken = this.#agent.said.length > 0;
-    const moves = spoken && this.#spokenTo !== (this.#connection?.id ?? TRIAL_ACCOUNT);
-    this.#set({ spoken, moves, ...(!spoken && { takesAlong: false }) });
+    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient });
   }
 
   askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
     this.#pendingMessage = text;
-    this.#set({ connecting: step });
+    this.#set({ connecting: step, along: null });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null });
+    this.#set({ connecting: null, connectProblem: null, along: null });
     return text;
   }
 
@@ -779,15 +786,15 @@ export class Studio {
   disconnect(): void {
     keep(null);
     this.#connection = null;
-    this.#set({ connection: null, connecting: null });
+    this.#set({ connection: null, connecting: null, along: null });
     this.#noteSpoken();
   }
 
   #connect(connection: Connection): void {
     this.#connection = connection;
     const { models } = PROVIDERS[connection.provider];
-    const { model } = this.#state;
-    this.#set({ connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const { model, along } = this.#state;
+    this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
     this.#noteSpoken();
     const last = this.#state.log.at(-1);
     const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
@@ -913,7 +920,7 @@ export class Studio {
     return {
       script: () => document().text,
       selected: () => this.#state.selection,
-      parts: () => this.#state.parts.map(({ name }) => name),
+      parts: () => new Map(this.#state.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])),
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");

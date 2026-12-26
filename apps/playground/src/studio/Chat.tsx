@@ -95,7 +95,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             </button>
           </p>
         )}
-        {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} />}
+        {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
         <textarea ref={field} rows={1} value={draft} placeholder="What do you want to build?" aria-label="Message" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
         <div className="controls">
           {state.connection ? (

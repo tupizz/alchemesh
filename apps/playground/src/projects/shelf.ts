@@ -21,10 +21,11 @@ export interface Project {
   conversation?: Remembered | null;
 }
 
-/** The last messages about a project, and which account they went to. */
+/** The last messages about a project, the parts that they were about, and who got them. */
 export interface Remembered {
   said: readonly Said[];
-  account: string;
+  about: readonly string[];
+  recipient: string;
 }
 
 /** What a page has and the disk does not: the project as the page knows it, and only what changed in it. */
