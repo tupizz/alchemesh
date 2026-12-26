@@ -75,6 +75,23 @@ Written before the code. Each line names the test that covers it.
 | A script tag is injected into the page | The browser refuses to run it | `e2e/key` |
 | A node of the scene is an instance, a group, a light or a camera | Copies are drawn where they belong, also when there is nothing else, and the rest is skipped | `unit/session` |
 | A gesture writes the wrong place, loses a variable, or leaves ten steps after ten gestures | The part stays where the hand left it, and the text reads as if a person wrote it | `unit/change`, `e2e/hands` |
+| A person deletes or renames a part, and the parts that are made from it break or go away too | They stay as they are. The deleted one goes on in the script under a name that the scene does not show | `unit/parts`, `e2e/parts` |
+| Parts that are made from each other move together, and one goes twice as far, or a hole moves away from its pin | Every corner of every part lands where the hand put it, for moves, turns and scales | `unit/parts`, `e2e/parts` |
+| The new name of a part has spaces or accents, belongs to another part, or means something in the language | It becomes the nearest name that works | `unit/parts`, `e2e/parts` |
+| A name in a comment, a text, a material or an argument changes with the part | Only what means the part changes | `unit/parts` |
+| A part called `deflector` looks like a definition, because it starts with `def`, and no hand can change it | It is a part, and a definition stays as it is | `unit/parts`, `e2e/parts` |
+| A part is renamed to `PI` or `min`, and the script stops working | It gets the next name, `PI_2` | `unit/parts` |
+| The number at the end of a name is so long that adding one changes nothing, and the page stops | It is part of the name, and the copy gets a number of its own | `unit/parts` |
+| A new shape is inside another part, under the ground, or too small or large to see | It stands beside the scene, on its ground, at a fifth of its size or so | `unit/parts`, `e2e/parts` |
+| A new part gets the name of a hidden one that was deleted, and nobody sees it | It is on the screen | `e2e/parts` |
+| Two parts move together, a third one that is not selected stands between them in the script, and the last one moves twice | Each one moves once, and the third one stays where it is | `unit/parts`, `e2e/parts` |
+| On a slow computer, the scene from before a new part comes after it, and the part is not selected any more | It stays selected, and its numbers come with its scene | `e2e/parts` |
+| A copy lies exactly on its part and nobody sees it | It is in the hand, or beside the part. A copy that is taken back was never there | `e2e/parts` |
+| A person copies a part and presses `X` for the axis before the copy is in the hand, and that deletes the part | The keys wait for the copy | `e2e/parts` |
+| A person chooses many parts and one of them cannot be changed by hand | Nothing changes, and the button and the search name that part | `unit/commands`, `e2e/parts` |
+| A click in the flat view goes through the nearest part and selects the one behind it | What is in front is selected, also when it is nearer than the camera | `e2e/parts` |
+| A click right after `Escape` does nothing on a slow machine, because the handles are still in the picture | It selects the part | `e2e/parts` |
+| A slip of the hand loses the selection of many parts | A click beside the parts with Shift changes nothing | `e2e/parts` |
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
@@ -116,6 +133,9 @@ Written before the code. Each line names the test that covers it.
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 | Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
+| A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
+| A friend deletes or adds a line while the parts above and below it are in the hand, and the next step of the hand writes the old line again | Only the lines of the parts in the hand are written | `unit/diff`, `e2e/rooms` |
+| A friend adds a line above a number or a color that somebody is changing, or takes the name of the copy that it belongs to | The change follows its part, or ends and changes nothing | `e2e/rooms` |
 | The connection drops, goes silent, or ends because the server limits it | It comes back by itself with what both sides missed, and nobody sees the person blink | `unit/rooms`, `e2e/rooms` |
 | Two people reach two servers, or the servers stop hearing each other | They see the same text and each other | `unit/rooms`, with a real Redis |
 | The store is out of reach, or a server dies before it saved | The text is saved later, or by whoever else has it | `unit/rooms` |

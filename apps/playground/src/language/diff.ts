@@ -1,4 +1,6 @@
 /** What changed between two scripts, line by line. */
+import { type Difference, difference } from "./replace.ts";
+
 export interface Row {
   kind: "same" | "added" | "removed";
   text: string;
@@ -35,6 +37,51 @@ function middle(a: string[], b: string[]): Row[] {
     else rows.push(added(b[j++]));
   }
   return rows;
+}
+
+/**
+ * The pieces to replace in `before` to get `after`, in order. The lines that stay are in none of them, so
+ * what somebody else changes there at the same time stays too.
+ */
+export function differences(before: string, after: string): Difference[] {
+  const rows = diff(before, after);
+  if (!rows.some(({ kind }) => kind === "same")) return before === after ? [] : oneByOne(0, before, after);
+  const pieces: Difference[] = [];
+  let at = 0;
+  for (let i = 0; i < rows.length; ) {
+    if (rows[i].kind === "same") {
+      at += rows[i++].text.length + 1;
+      continue;
+    }
+    const lines: Record<"removed" | "added", string[]> = { removed: [], added: [] };
+    for (; i < rows.length && rows[i].kind !== "same"; i++) lines[rows[i].kind as "removed" | "added"].push(rows[i].text);
+    const { removed, added } = lines;
+    if (removed.length && added.length) pieces.push(...oneByOne(at, removed.join("\n"), added.join("\n")));
+    else {
+      // Whole lines come and go with the end of one: their own, or that of the line before when they are the last.
+      const text = [...removed, ...added].join("\n");
+      const isLast = i === rows.length;
+      const from = isLast ? at - 1 : at;
+      const whole = isLast ? `\n${text}` : `${text}\n`;
+      pieces.push(removed.length ? { from, to: from + whole.length, insert: "" } : { from, to: from, insert: whole });
+    }
+    at += removed.reduce((sum, line) => sum + line.length + 1, 0);
+  }
+  return pieces;
+}
+
+/** Lines that take the place of as many others change each on its own. */
+function oneByOne(at: number, before: string, after: string): Difference[] {
+  const [a, b] = [before.split("\n"), after.split("\n")];
+  const move = ({ from, to, insert }: Difference, by: number) => ({ from: from + by, to: to + by, insert });
+  const all = difference(before, after);
+  if (a.length !== b.length || (all.from === 0 && all.to === before.length)) return [move(all, at)];
+  let start = at;
+  return a.flatMap((line, i) => {
+    const piece = line === b[i] ? [] : [move(difference(line, b[i]), start)];
+    start += line.length + 1;
+    return piece;
+  });
 }
 
 /** Leaves two lines around each change. `null` is a gap. */

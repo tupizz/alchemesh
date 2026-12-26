@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
-import { type CommandId, COMMANDS } from "./commands.ts";
+import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { Frame, Material, Move, Perspective, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Segments } from "./Segments.tsx";
 import type { State } from "./state.ts";
@@ -42,7 +42,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </p>
       )}
       <Waiting studio={studio} state={state} />
-      {state.fields && !state.busy && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
+      {untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>
