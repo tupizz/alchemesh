@@ -743,7 +743,12 @@ fn default_root() -> Result<PathBuf, String> {
 
 /// The roots that were asked for, or else the default one.
 fn roots_from_start() -> Result<Vec<PathBuf>, String> {
-    let given = parse_roots_from(std::env::args().skip(1), root_env()?)?;
+    let env = root_env()?;
+    // `parse_roots_from` refuses it too, but says that no variable is no limit, as in the other servers.
+    if env.as_deref().is_some_and(|roots| roots.trim().is_empty()) {
+        return Err("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder".into());
+    }
+    let given = parse_roots_from(std::env::args().skip(1), env)?;
     if given.is_empty() {
         return Ok(vec![default_root()?]);
     }

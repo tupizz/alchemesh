@@ -28,6 +28,7 @@ fn bad_roots_exit_2() {
     let missing = missing.to_str().unwrap();
     let sep = if cfg!(windows) { ";" } else { ":" };
     let trailing = format!("{dir}{sep}");
+    let empty = "ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder";
 
     let cases: Vec<(Vec<&str>, Option<&str>, &str)> = vec![
         (vec!["--root", ""], None, "--root '' is not a folder"),
@@ -41,8 +42,9 @@ fn bad_roots_exit_2() {
         (vec![], Some(&trailing), "--root '' is not a folder"),
         (vec!["--root", &dir, "--root="], None, "--root '' is not a folder"),
         // What `docker run -e ALCHEMESH_MCP_ROOT=$FOLDER` gives when FOLDER is not set.
-        (vec![], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
-        (vec!["--root", &dir], Some(""), "ALCHEMESH_MCP_ROOT is empty"),
+        (vec![], Some(""), empty),
+        (vec![], Some("  "), empty),
+        (vec!["--root", &dir], Some(""), empty),
     ];
     for (args, env, message) in cases {
         let out = run(&args, env);

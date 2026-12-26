@@ -171,6 +171,9 @@ function readResource(uri, specPipe, engine) {
  * A value that names no folder is an error: dropping it would leave another limit than the one asked for.
  */
 function parseRoots(argv, envRoot) {
+  if (envRoot?.trim() === "") {
+    throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder");
+  }
   const given = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--root") {
@@ -180,7 +183,6 @@ function parseRoots(argv, envRoot) {
       given.push(argv[i].slice("--root=".length));
     }
   }
-  if (envRoot === "") throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder");
   if (envRoot !== undefined) given.push(...envRoot.split(delimiter));
   return given.map((value) => {
     const dir = value.trim();

@@ -349,12 +349,14 @@ const CONVERSIONS = {
   "include reads beside the script": { args: ["convert", "inside/main.alchemesh", "a.stl"], out: /size=\[2.00,2.00,2.00\]/ },
 };
 
+const EMPTY_ROOT = "ERR: ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder";
+
 /**
  * How an MCP server starts, with the fields and the folder of `COMMANDS`.
- * A limit that cannot be understood stops the server: starting without it would open every folder.
+ * A limit that cannot be understood stops the server: starting without it would leave another limit.
  */
 const STARTS = {
-  "no limit": { args: [] },
+  "no root": { args: [] },
   "a root": { args: ["--root", "inside"] },
   "a root in the environment": { env: { ALCHEMESH_MCP_ROOT: "inside" } },
   "a blank root": { args: ["--root", " "], status: 2, err: "--root '' is not a folder" },
@@ -363,9 +365,10 @@ const STARTS = {
   "a flag instead of the root": { args: ["--root", "--log", "x.jsonl"], status: 2, err: "--root '--log' is not a folder" },
   "a root that does not exist": { args: ["--root", "typo"], status: 2, err: "--root 'typo' is not a folder" },
   "one good root and one blank": { args: ["--root", "inside", "--root="], status: 2, err: "--root '' is not a folder" },
-  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: "ALCHEMESH_MCP_ROOT is empty" },
+  "an empty environment": { env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: EMPTY_ROOT },
+  "a blank environment": { env: { ALCHEMESH_MCP_ROOT: "  " }, status: 2, err: EMPTY_ROOT },
   "a good root and an empty environment": {
-    args: ["--root", "inside"], env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: "ALCHEMESH_MCP_ROOT is empty",
+    args: ["--root", "inside"], env: { ALCHEMESH_MCP_ROOT: "" }, status: 2, err: EMPTY_ROOT,
   },
   "only a separator in the environment": { env: { ALCHEMESH_MCP_ROOT: delimiter }, status: 2, err: "--root '' is not a folder" },
   "a face limit of zero": { args: ["--max-faces", "0"], status: 2, err: "--max-faces must be a positive integer \\(got '0'\\)" },
