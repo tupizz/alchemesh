@@ -59,6 +59,10 @@ export class Studio {
     (work) => this.#set({ work }),
     // Something else asked for it, and the scene had given up.
     () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+    (file, why) => {
+      this.#files.delete(file);
+      this.#refuse(`${file}: ${why.replace(/\.$/, "")}. The page had to let go of it.`);
+    },
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
@@ -665,7 +669,7 @@ export class Studio {
     const box = await this.#engine.measure(name, bytes, this.#state.unit);
     // The script came from somewhere else, and this is the file that it waits for.
     if (wanted.includes(name)) {
-      this.#give(name, bytes);
+      await this.#give(name, bytes);
       await this.#run(this.document.text);
       return null;
     }
@@ -674,7 +678,7 @@ export class Studio {
     if (why) throw new Error(`${why}.`);
     const scene = this.#viewer?.bounds() ?? null;
     const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene, like);
-    this.#give(name, bytes);
+    await this.#give(name, bytes);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();
@@ -685,12 +689,12 @@ export class Studio {
     return name;
   }
 
-  /** Comes before any change of the script, so a file without room changes nothing. */
-  #give(name: string, bytes: Uint8Array): void {
+  /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
+  async #give(name: string, bytes: Uint8Array): Promise<void> {
     // One that was undone counts too, because "Redo" needs it.
     if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
+    await this.#engine.give(name, bytes);
     this.#files.set(name, bytes);
-    this.#engine.give(name, bytes);
   }
 
   /** A link and a shared scene only have the script. */

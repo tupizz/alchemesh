@@ -80,6 +80,9 @@ class FakeWorker {
   static made = new Set<string>();
   /** What each of the next workers does not get: a file of its code, as the browser says it, or the engine. */
   static losses: (string | null)[] = [];
+  /** A file that a worker cannot take: it says so, or it breaks. */
+  static hard = new Map<string, "refuses" | "breaks">();
+  readonly files = new Set<string>();
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
@@ -100,7 +103,22 @@ class FakeWorker {
     return this.#timers.size > 0;
   }
 
-  postMessage({ id, request }: { id: number; request: Request }): void {
+  postMessage(message: { id: number; request: Request } | { gift: { name: string } }): void {
+    if ("gift" in message) {
+      const { name } = message.gift;
+      const how = FakeWorker.hard.get(name);
+      if (!how) return void this.files.add(name);
+      return this.#later(LOADING_MS + 1, () => this.onmessage({ data: { lost: name, why: "no memory", isBroken: how === "breaks" } }));
+    }
+    const { id, request } = message;
+    if (request.kind === "give") {
+      return this.#later(5, () => {
+        const how = FakeWorker.hard.get(request.name);
+        if (how === "breaks") return this.onerror({ preventDefault: () => {} });
+        if (!how) this.files.add(request.name);
+        this.onmessage({ data: how ? { id, error: "no memory" } : { id, value: true } });
+      });
+    }
     const say = (value: unknown) => this.onmessage({ data: { id, value } as Reply });
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
@@ -534,4 +552,44 @@ test("a line that comes between two others can make a slow script quick", async 
   await later(1000);
   assert.equal(quick.said?.ok, true);
   engine.dispose();
+});
+
+test("a file that the engine does not take fails, and no other engine gets it", async () => {
+  const lost: string[] = [];
+  const engine = new Engine(() => {}, () => {}, (name) => lost.push(name));
+  FakeWorker.hard = new Map([["full.glb", "refuses"], ["bomb.glb", "breaks"]]);
+  void engine.run("a 10", NEW);
+  const taken: string[] = [];
+  const told: string[] = [];
+  for (const name of ["chair.glb", "full.glb", "bomb.glb"]) void engine.give(name, new Uint8Array(1)).then(() => taken.push(name), ({ message }) => told.push(`${name}: ${message}`));
+  await later(2000);
+  assert.deepEqual(taken, ["chair.glb"]);
+  assert.equal(told[0], "full.glb: no memory");
+  assert.match(told[1], /^bomb\.glb: the engine stopped on this file/);
+  const after = hear(engine.run("a 10\nb 10", NEW));
+  await later(2000);
+  assert.equal(after.said?.ok, true);
+  assert.deepEqual([...FakeWorker.alive].flatMap(({ files }) => [...files]), ["chair.glb"]);
+  assert.deepEqual(lost, []);
+  engine.dispose();
+  FakeWorker.hard.clear();
+});
+
+test("a file that breaks the next engine is given up once, and the scene still comes", async () => {
+  const lost: string[] = [];
+  const engine = new Engine(() => {}, () => {}, (name, why) => lost.push(`${name}: ${why}`));
+  for (const name of ["chair.glb", "bomb.glb", "full.glb"]) void engine.give(name, new Uint8Array(1));
+  void engine.run("a 10", NEW);
+  await later(1000);
+  FakeWorker.hard = new Map([["full.glb", "refuses"], ["bomb.glb", "breaks"]]);
+  void engine.run(`a 10\nslow ${FOREVER}`, NEW);
+  await later(1000);
+  engine.stop();
+  const next = hear(engine.run("a 10\nb 500", NEW));
+  await later(5000);
+  assert.equal(next.said?.ok, true);
+  assert.deepEqual(lost.toSorted(), ["bomb.glb: no memory", "full.glb: no memory"]);
+  assert.deepEqual([...FakeWorker.alive].flatMap(({ files }) => [...files]), ["chair.glb"]);
+  engine.dispose();
+  FakeWorker.hard.clear();
 });

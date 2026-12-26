@@ -199,6 +199,29 @@ test("a kit with one file more than the page can hold: that one is refused, and 
   await expect(playground.scriptError).toBeHidden();
 });
 
+test("a file that the engine does not take changes nothing, and the page says why", async ({ playground, page }) => {
+  // It reads the file, and has no room for it when the scene asks.
+  await page.route("**/*.js", async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const refusal = 'if(arguments[0]==="heavy.svg"&&(self.asked=(self.asked??0)+1)>1)throw new Error("there is no memory left for this file.");';
+    await route.fulfill({ response, body: body.replace(/\binsertAsset\((\w+),(\w+)\)\{/, (start) => start + refusal) });
+  });
+  await page.reload();
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const before = await playground.script.innerText();
+  await drop(page, { name: "heavy.svg", body: LOGO }, { name: "mark.svg", body: MARK });
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["heavy.svg: there is no memory left for this file."]);
+  await expect(playground.partNames).toHaveText(["mark", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => playground.script.innerText()).toBe(before);
+  // The page does not think that it has the file.
+  await playground.replaceScript('sign = load("heavy.svg")\n');
+  await expect(playground.scriptError).toContainText("This page does not have heavy.svg.");
+});
+
 test("a script from somewhere else needs more files than the page can hold: it keeps the ones that it took", async ({ playground, page }) => {
   const script = pieces(33).map(({ name }, i) => `p${i + 1} = load("${name}")`).join("\n");
   await playground.replaceScript(script);
