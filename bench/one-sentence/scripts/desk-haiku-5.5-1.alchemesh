@@ -1,0 +1,75 @@
+units("mm")
+
+# Gaming desk setup: desk, two monitors, keyboard, mouse, gaming chair
+desk_w = 1400
+desk_d = 700
+desk_h = 740
+top_t = 30
+
+floor = box(2400, 1600, 10, at=(0, 0, -5))
+  | mat("concrete", color=(0.42, 0.42, 0.44), roughness=0.9)
+
+desk_top = box(desk_w, desk_d, top_t, at=(0, 0, desk_h - top_t/2))
+  | bevel(top_rim, 4, segs=3)
+  | mat("walnut", color=(0.36, 0.22, 0.13), roughness=0.5)
+
+_leg_h = desk_h - top_t
+legs = [box(40, 40, _leg_h, at=(sx*(desk_w/2 - 60), sy*(desk_d/2 - 60), _leg_h/2)) for (sx, sy) in [(-1,-1),(1,-1),(-1,1),(1,1)]]
+  | mat("steel", color=(0.12, 0.12, 0.13), metallic=0.8, roughness=0.35)
+
+# Monitors at the back of the desk
+_mon_y = 180
+_stand_top = desk_h + 8
+mon_base_L = box(220, 160, 10, at=(-340, _mon_y, desk_h + 5))
+  | mat("black plastic", color=(0.05, 0.05, 0.06), roughness=0.4)
+mon_base_R = box(220, 160, 10, at=(340, _mon_y, desk_h + 5))
+  | mat("black plastic", color=(0.05, 0.05, 0.06), roughness=0.4)
+
+mon_neck_L = box(30, 30, 160, at=(-340, _mon_y, _stand_top + 80))
+  | mat("black plastic", color=(0.05, 0.05, 0.06), roughness=0.4)
+mon_neck_R = box(30, 30, 160, at=(340, _mon_y, _stand_top + 80))
+  | mat("black plastic", color=(0.05, 0.05, 0.06), roughness=0.4)
+
+monitor_L = box(600, 14, 340, at=(-340, _mon_y, 1080))
+  | bevel(all, 3, segs=2)
+  | mat("black plastic", color=(0.04, 0.04, 0.05), roughness=0.3)
+monitor_R = box(600, 14, 340, at=(340, _mon_y, 1080))
+  | bevel(all, 3, segs=2)
+  | mat("black plastic", color=(0.04, 0.04, 0.05), roughness=0.3)
+
+screen_L = box(576, 3, 316, at=(-340, _mon_y - 8.5, 1080))
+  | mat("screen", color=(0.05, 0.1, 0.18), emissive=(0.1, 0.25, 0.45), roughness=0.1)
+screen_R = box(576, 3, 316, at=(340, _mon_y - 8.5, 1080))
+  | mat("screen", color=(0.05, 0.1, 0.18), emissive=(0.1, 0.25, 0.45), roughness=0.1)
+
+# Keyboard and mouse on the desk
+keyboard = box(450, 150, 14, at=(0, -60, desk_h + 7))
+  | bevel(top_rim, 2, segs=2)
+  | mat("keyboard", color=(0.08, 0.08, 0.09), roughness=0.5)
+
+mouse = ellipsoid(32, 58, 18, at=(260, -60, desk_h + 18))
+  | mat("mouse", color=(0.06, 0.06, 0.07), roughness=0.35)
+
+# Gaming chair in front of the desk (back of chair toward -y)
+_cy = -430
+_seat_z = 430
+hub = cyl(70, 20, z0=0, at=(0, _cy, 0))
+  | mat("steel", color=(0.12, 0.12, 0.13), metallic=0.8, roughness=0.35)
+post = cyl(25, _seat_z - 20, z0=20, at=(0, _cy, 0))
+  | mat("steel", color=(0.12, 0.12, 0.13), metallic=0.8, roughness=0.35)
+wheels = [sphere(18, at=(200*cos(rad(72*i)), _cy + 200*sin(rad(72*i)), 18)) for i in range(5)]
+  | mat("rubber", color=(0.03, 0.03, 0.03), roughness=0.8)
+
+seat = box(480, 500, 90, at=(0, _cy, _seat_z + 45))
+  | bevel(top_rim, 12, segs=4)
+  | mat("chair red", color=(0.72, 0.1, 0.1), roughness=0.45)
+
+back = box(470, 80, 640, at=(0, _cy - 230, _seat_z + 340))
+  | bevel(all, 14, segs=3)
+  | rot(-12, 0, 0)
+  | mat("chair red", color=(0.72, 0.1, 0.1), roughness=0.45)
+
+arms = [box(50, 280, 30, at=(sx*270, _cy, _seat_z + 150)) for sx in [-1, 1]]
+  | mat("chair black", color=(0.06, 0.06, 0.07), roughness=0.5)
+arm_posts = [box(30, 30, 200, at=(sx*255, _cy, _seat_z + 110)) for sx in [-1, 1]]
+  | mat("steel", color=(0.12, 0.12, 0.13), metallic=0.8, roughness=0.35)

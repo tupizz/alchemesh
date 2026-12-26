@@ -1,0 +1,67 @@
+units("mm")
+
+# Island dimensions and hut placement
+island_r = 900
+sand_h = 140
+hut_x = -180
+hut_y = 130
+hut_w = 440
+hut_d = 340
+wall_h = 270
+roof_h = 180
+
+# Faceted sandy island, flat on the ground
+island = loft([(0, [(-620,-390),(-350,-700),(120,-750),(580,-540),(760,-210),(710,300),(410,610),(-100,690),(-610,480),(-820,80)]), (sand_h, [(-650,-380),(-360,-640),(110,-690),(540,-500),(700,-190),(650,280),(380,560),(-100,630),(-570,440),(-750,70)])])
+  | mat("sand", color=(0.78,0.64,0.38), roughness=1)
+
+# Raised timber hut and pitched thatched roof
+hut_floor = box(hut_w+30, hut_d+30, 26, at=(hut_x,hut_y,sand_h+13))
+  | mat("dark wood", color=(0.31,0.17,0.08), roughness=0.9)
+hut_walls = box(hut_w, hut_d, wall_h, at=(hut_x,hut_y,sand_h+26+wall_h/2))
+  | mat("palm wood", color=(0.61,0.39,0.19), roughness=0.95)
+roof = extrude2d([(-hut_w/2-45,0),(hut_w/2+45,0),(0,roof_h)], -hut_d/2-45, hut_d/2+45)
+  | rot(90,0,0)
+  | move(hut_x,hut_y,sand_h+26+wall_h)
+  | mat("thatch", color=(0.56,0.42,0.18), roughness=1)
+
+# Door, window, and structural timbers
+door = box(104, 8, 190, at=(hut_x-65,-44,sand_h+26+95))
+  | mat("door wood", color=(0.27,0.14,0.06), roughness=0.9)
+door_straps = [box(104, 5, 13, at=(hut_x-65,-50,sand_h+26+z)) for z in [45,145]]
+  | mat("door iron", color=(0.12,0.11,0.09), metallic=0.6, roughness=0.7)
+handle = sphere(7, segs=8) | move(hut_x-28,-55,sand_h+120)
+  | mat("brass", color=(0.75,0.55,0.19), metallic=0.7)
+window = box(84, 8, 76, at=(hut_x+95,-44,sand_h+180))
+  | mat("window shadow", color=(0.09,0.10,0.07), roughness=1)
+window_cross = [box(9, 6, 80, at=(hut_x+95,-50,sand_h+180)), box(88, 6, 9, at=(hut_x+95,-50,sand_h+180))]
+  | mat("frame wood", color=(0.30,0.17,0.08), roughness=0.9)
+front_posts = [box(24, 24, wall_h, at=(x,-39,sand_h+26+wall_h/2)) for x in [hut_x-hut_w/2+12,hut_x+hut_w/2-12]]
+  | mat("posts", color=(0.34,0.20,0.10), roughness=1)
+ridge = tube([(hut_x,-91,sand_h+26+wall_h+roof_h),(hut_x,351,sand_h+26+wall_h+roof_h)], r=12, segs=6)
+  | mat("ridge pole", color=(0.37,0.23,0.10), roughness=1)
+
+# Two bent, tapered palms and angular fronds
+palm_a = sweep(circle2d(42,segs=7), [(410,240,sand_h-2),(425,240,360),(460,245,570),(510,250,760)], scales=[1,0.88,0.72,0.55])
+  | mat("palm trunk", color=(0.42,0.26,0.12), roughness=1) | flat()
+palm_b = sweep(circle2d(38,segs=7), [(-570,230,sand_h-2),(-560,235,320),(-530,245,500),(-490,250,670)], scales=[1,0.88,0.72,0.55])
+  | mat("palm trunk", color=(0.42,0.26,0.12), roughness=1) | flat()
+_frond = extrude2d([(0,0),(65,-42),(170,-58),(290,0),(170,58),(65,42)], -4, 4)
+fronds_a = [_frond | rot(0,12, i*45) | move(510,250,760) for i in range(8)]
+  | mat("palm leaves", color=(0.14,0.43,0.13), roughness=1) | flat()
+fronds_b = [_frond | scale(0.82,0.82,0.82) | rot(0,15, i*45+20) | move(-490,250,670) for i in range(8)]
+  | mat("palm leaves", color=(0.18,0.48,0.15), roughness=1) | flat()
+coconuts = [icosphere(22,subdiv=1) | move(x,y,z) for (x,y,z) in [(500,235,740),(525,250,735),(505,270,738),(-500,245,650),(-475,255,648)]]
+  | mat("coconut", color=(0.29,0.16,0.07), roughness=1)
+
+# Treasure chest on the beach
+chest_x = 300
+chest_y = -340
+chest_base = box(230,140,105,at=(chest_x,chest_y,sand_h+52.5))
+  | mat("chest wood", color=(0.43,0.22,0.08), roughness=0.85)
+chest_lid = box(230,140,55,at=(chest_x,chest_y,sand_h+132.5))
+  | bevel(top_rim, 20, segs=1)
+  | mat("chest lid", color=(0.52,0.28,0.10), roughness=0.8)
+chest_bands = [box(18,144,162,at=(x,chest_y,sand_h+81)) for x in [chest_x-75,chest_x+75]]
+  | mat("chest bands", color=(0.22,0.17,0.10), metallic=0.6, roughness=0.6)
+chest_lock = box(34,8,40,at=(chest_x,chest_y-75,sand_h+106))
+  | mat("gold", color=(0.88,0.62,0.16), metallic=0.75, roughness=0.3)

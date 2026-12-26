@@ -1,0 +1,90 @@
+/** What the page opens with: a link, a shared scene, or the work of last time. */
+import { FIRST_SCRIPT } from "../demo/scenes.ts";
+import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
+import { fromHash } from "../studio/share.ts";
+import { OpenProject, remember, remembered } from "./open-project.ts";
+import { type NotKept, type Project, Shelf, whyNotKept } from "./shelf.ts";
+
+export interface Start {
+  script: string;
+  problem: string | null;
+  /** The room to go into. Its script comes later. */
+  invited: Key | null;
+  /** `null` when this browser keeps nothing. */
+  project: OpenProject | null;
+  shelf: Shelf | null;
+  notKept: NotKept | null;
+}
+
+/** A project by its id, an empty one, or whatever the address and this tab had. */
+export type Wanted = { id: string } | "new" | null;
+
+/** A tab with this has an empty project that nobody wrote in yet. */
+const NEW = "new";
+export const LAMP = { name: "Desk lamp", script: FIRST_SCRIPT };
+export const UNTITLED = "Untitled";
+
+let shelf: Promise<Shelf> | null = null;
+
+export async function start(wanted: Wanted, engine: string): Promise<Start> {
+  let kept: Shelf | null = null;
+  let notKept: NotKept | null = null;
+  try {
+    kept = await (shelf ??= Shelf.open());
+    await kept.takeLeft().catch(() => {});
+  } catch (error) {
+    // Without a place to keep it, the page works as it always did.
+    if (whyNotKept(error) === "newer") notKept = "newer";
+  }
+  const first = await firstOf(wanted, kept, engine);
+  return { problem: null, invited: null, ...first, shelf: kept, notKept };
+}
+
+type First = Pick<Start, "script" | "project"> & Partial<Start>;
+
+async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Promise<First> {
+  const begin = (first: Pick<Project, "name" | "script"> & Partial<Project>): First => ({
+    script: first.script,
+    project: shelf && OpenProject.start(shelf, first, engine),
+  });
+  /** `null` when another tab has it. */
+  const open = async (project: Project): Promise<First | null> => {
+    const open = await OpenProject.open(shelf!, project, engine);
+    return open && { script: project.script, project: open, invited: open.room };
+  };
+  const copy = ({ name, script }: Project) => begin({ name: `${name} copy`, isNamed: true, script });
+  const all = () => shelf?.all().catch(() => []) ?? [];
+
+  if (wanted === "new") {
+    remember(NEW);
+    return begin({ name: UNTITLED, script: "" });
+  }
+  if (!wanted) {
+    const invited = toRoom(location.hash);
+    if (invited) {
+      const code = invited.access === "edit" ? invited.code : null;
+      const known = code && (await all()).find(({ room }) => room === code);
+      const first = (known && (await open(known))) || begin({ name: "Shared scene", script: "", room: code });
+      return { ...first, invited };
+    }
+    try {
+      const script = await fromHash(location.hash);
+      if (script !== null) {
+        const known = (await all()).find((project) => project.script === script);
+        return (known && (await open(known))) || begin({ name: UNTITLED, script });
+      }
+    } catch {
+      return { ...begin(LAMP), problem: "This link is damaged, so its scene cannot be opened." };
+    }
+  }
+  const id = wanted?.id ?? remembered();
+  if (id === NEW) return begin({ name: UNTITLED, script: "" });
+  const project = id && (await shelf?.read(id).catch(() => undefined));
+  // A tab that was duplicated has the id of the first one.
+  if (project) return (await open(project)) ?? copy(project);
+  const [last] = await all();
+  return (last && (await open(last))) || begin(LAMP);
+}
+
+/** The address of a project says how to get into its shared scene, and nothing else. */
+export const addressOf = (invited: Key | null): string => location.pathname + (invited ? toHash(invited) : "");

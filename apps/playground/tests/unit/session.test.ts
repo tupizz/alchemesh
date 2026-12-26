@@ -38,6 +38,15 @@ test("a part comes back Z-up, in the unit of the script and where the script put
   assert.equal(part(scene, "a").measures?.volume, 8000);
 });
 
+test("a shallow cut takes away what it cuts, on the page too", () => {
+  const scene = run(`units("mm")
+mark = cyl(50, 10, z0=0) | rot(0, 0, 5.625) | cut(box(0.12, 4, 30, at=(49.7592, 0, 5)))
+eight = regpoly2d(8, 50, rot=22.5) | extrude2d(0, 10) | cut(box(2, 10, 30, at=(46.194, 0, 5)))`);
+  assert.equal(part(scene, "mark").measures?.volume.toFixed(2), "78033.73");
+  assert.equal(part(scene, "eight").measures?.volume.toFixed(2), "70610.68");
+  assert.ok(bounds(scene, part(scene, "mark"))[1][0] < 49.76, "no point outside the flat sides");
+});
+
 test("a pivot changes the origin of a part and not its place", () => {
   const scene = run('a = box(2, 2, 2, at=(5, 0, 1)) | pivot("base")');
   assert.deepEqual(bounds(scene, part(scene, "a")), [[4, -1, 0], [6, 1, 2]]);

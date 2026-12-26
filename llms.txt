@@ -7,7 +7,7 @@
 - [Cross-engine goal planner](https://github.com/wrong-nebula/sculta/blob/main/examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
 - [skills/alchemesh/SKILL.md](skills/alchemesh/SKILL.md): Ready-to-use Agent Skill (`name: alchemesh`) with token-efficient workflow, full syntax cheat sheet, verified recipes, and troubleshooting
 - [docs/agent-setup.md](docs/agent-setup.md): Step-by-step agent-driven setup runbook (interactive install, MCP wiring, skill install, and verified smoke test)
-- [README.md](README.md): Overview, quickstart, npm/CLI/MCP usage, and full 12-model / 9-lab benchmarks
+- [README.md](README.md): Overview, the first part in one minute, MCP setup, and JavaScript and HTTP examples
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
 - [grammar/alchemesh_pipe.gbnf](grammar/alchemesh_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
 - [crates/alchemesh-core](crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
@@ -84,7 +84,7 @@ cargo build --release
 - **Edge & Browsers (zero `node:*` imports):** Cloudflare Workers (zero boilerplate — `workerd` condition auto-imports `alchemesh.wasm` via `lib/workerd.mjs`), Vercel Edge / Netlify Edge / Fastly (`import wasm from "alchemesh/alchemesh.wasm"; await exportMesh(code, "glb", { wasm })`), Deno Deploy, Supabase Edge Functions, and browsers/Web Workers (`loadAlchemesh(fetch("/alchemesh.wasm"))`).
 - **Cloud & Serverless:** AWS Lambda (`x86_64` & `aarch64` via `alchemesh` Node runtime, static `musl` binary, or Lambda Layer with `sandbox/alchemesh.py`), AWS ECS/Fargate/App Runner, Cloudflare Containers, Google Cloud Run, Fly.io, Azure Container Apps, Railway, Render (via `FROM scratch` `Dockerfile`).
 - **Agent VMs & Notebooks:** `boat.dev`, Modal, E2B, Daytona, Google Colab, Kaggle, Codespaces (`node bin/alchemesh.mjs` in a clone, or the native binary).
-- **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` from GitHub Releases (static `x86_64-unknown-linux-musl` `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`).
+- **No-Network Sandboxes (ChatGPT VM / Custom GPTs, air-gapped containers):** Upload `alchemesh-sandbox-linux-x86_64.zip` (static `alchemesh` binary + `sandbox/alchemesh.py` + `SKILL.md`). No release has it yet: make it in a clone, see [docs/how-to/deploy-http-server.md](docs/how-to/deploy-http-server.md).
 
 ## MCP Tools (`alchemesh-mcp`, under 4,200 bytes in total)
 

@@ -5,6 +5,8 @@ import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
 import type { Part, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
+import type { ProjectState } from "../projects/open-project.ts";
+import type { NotKept } from "../projects/shelf.ts";
 import type { Shading, Tool } from "../viewer/viewer.ts";
 import type { CommandId } from "./commands.ts";
 import type { Box } from "./place.ts";
@@ -73,6 +75,12 @@ export interface State {
   outcome: Outcome | null;
   /** The person asked for the invitation. */
   inviting: boolean;
+  /** What is open here. `null` when this browser keeps no projects. */
+  project: ProjectState | null;
+  /** Why the last change is only in this page. */
+  notKept: NotKept | null;
+  /** The list of projects is open. */
+  listing: boolean;
   /** The operation of the language where the cursor is. */
   operation: string | null;
   /** Where that operation is on the screen, while a person who asked reads what it does. */
@@ -115,6 +123,9 @@ export const INITIAL: State = {
   searching: false,
   outcome: null,
   inviting: false,
+  project: null,
+  notKept: null,
+  listing: false,
   operation: null,
   explained: null,
 };

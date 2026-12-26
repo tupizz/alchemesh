@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { LIMITS } from "../../src/room/protocol.ts";
+import { KEPT_DAYS } from "../../src/visits/visits.ts";
 
 export const metadata: Metadata = { title: "Privacy - Alchemesh" };
 
@@ -14,7 +15,7 @@ export default function Privacy() {
           This is about alchemesh.dev. A copy that someone else runs may work differently.
         </p>
         <p>
-          There are no accounts, cookies, ads or analytics. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
+          There are no accounts, cookies or ads. Visits are counted without anything about you. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
         </p>
 
         <h2>What you ask a model</h2>
@@ -36,6 +37,12 @@ export default function Privacy() {
         </ul>
         <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
+        <h2>Your projects</h2>
+        <p>
+          A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is not kept. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
+        </p>
+        <p>A scene that you only looked at leaves nothing behind.</p>
+
         <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name, and a model gets pictures of the scene with its shape. It is gone when you close or reload the page.</p>
 
         <h2>Your key</h2>
@@ -54,13 +61,19 @@ export default function Privacy() {
 
         <h2>What is counted</h2>
         <p>
+          For each day this site keeps five numbers: how many visits there were, and in how many of them someone moved a part by hand, sent a message, downloaded a file, or shared a scene. It deletes them after {KEPT_DAYS} days.
+        </p>
+        <p>
+          Your browser sends the name of what happened, such as “moved”, once for each visit. The page adds nothing to it. As with every request, the server sees your address and browser, and these numbers do not keep them. The server adds one to a number of that day. It does not store the time of day, a code for you, or anything that you wrote, and it has no numbers for each visitor. If your browser asks sites not to track you, with “Do Not Track” or Global Privacy Control, nothing is counted.
+        </p>
+        <p>
           Free messages and new shared scenes have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
         </p>
-        <p>The counters and the shared scenes are in a database at Upstash.</p>
+        <p>All these numbers and the shared scenes are in a database at Upstash.</p>
 
         <h2>The site</h2>
         <p>
-          Vercel hosts it and <Out to="https://vercel.com/docs/logs/runtime">logs requests to the server</Out>, with things like the time, the path and your browser. The code of a shared scene is never part of a path.
+          Vercel hosts it and <Out to="https://vercel.com/docs/logs/runtime">logs requests to the server</Out>, with things like the time, the path and your browser. That includes the requests that count a visit, but the path does not say what happened. The code of a shared scene is never part of a path.
         </p>
         <p>
           You can read <Out to="https://github.com/tupizz/alchemesh/tree/main/apps/playground">the code of all this</Out>. Questions go to the <Out to="https://github.com/tupizz/alchemesh/issues">issues on GitHub</Out>, which are public.

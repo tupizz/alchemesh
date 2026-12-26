@@ -4,6 +4,16 @@ Written before the code. Each line names the test that covers it.
 
 | Failure | What the person must see | Test |
 | --- | --- | --- |
+| A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
+| The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
+| Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
+| A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
+| A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
+| The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
+| Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
+| The disk is full, the browser keeps nothing or never answers, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
+| Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
 | A bracket or a quote sits inside a comment or a string | The statement still ends where it ends | `unit/statements` |
@@ -26,7 +36,7 @@ Written before the code. Each line names the test that covers it.
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
 | A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
-| Someone reloads while the invitation waits, and what they wrote is gone | The address keeps the script from the click on, and again after each pause | `e2e/rooms` |
+| Someone reloads while the invitation waits, and what they wrote is gone | The browser has kept it. When it keeps nothing, the address has the script from the click on, and again after each pause | `e2e/rooms` |
 | Each new try of an invitation makes another room that nobody can delete | The next try goes into the same room. It makes another only when that one is gone | `e2e/rooms` |
 | Whoever invites looks at another tab at once, and the page waits without connecting | An invitation connects in a tab that nobody looks at too | `e2e/rooms` |
 | The connection of a friend never comes, and the page opens the shared scene for ever | After 10 seconds there is a way to leave, and the search has it from the start. The link stays in the address, and what comes late changes nothing | `e2e/rooms`, `e2e/lost-files`, `unit/commands` |
@@ -120,6 +130,14 @@ Written before the code. Each line names the test that covers it.
 | A tab that nobody looks at holds a connection for days | It leaves after 20 seconds and comes back with everything | `e2e/rooms` |
 | Following a person takes the camera away for good | Any movement by hand ends it | `e2e/rooms` |
 | The server keeps who people are, or the page about privacy says something that is not so | A test for each thing that it says about the store, cookies and storage | `unit/privacy`, `e2e/privacy` |
+| The count of visits tells something about a person: an address, a code, the browser, their words, or that two things were done by the same one | The page sends one name of a short list, alone. The store only gets a day and that name | `unit/visits`, `e2e/visits` |
+| Someone who asked not to be followed is counted | With Do Not Track or Global Privacy Control the page sends nothing, and the server counts nothing when only the headers say it | `e2e/visits`, `unit/visits` |
+| A visit counts twice, because the person did a thing twice or opened another project | Each name goes once until the page is loaded again | `e2e/visits` |
+| The count delays the first scene, or the page breaks when it is blocked, lost or refused | It starts after the first scene is on the screen, and nobody hears how it went | `e2e/visits` |
+| A script or another site makes the numbers up, or uses up the commands of the store that the rooms and the free trial need | Another site is refused, a name that is not in the list costs nothing, and a name stops at 1200 in a day, also when all arrive together or the store does not answer | `unit/visits` |
+| A copy on someone's computer, a preview or a test counts in the store of the real site | Only production counts. Everything else gets the same answer | `unit/visits` |
+| The store is out of reach, or the site has none | The answer is the same, and nothing is written in the log | `unit/visits` |
+| The numbers stay for ever | Each day ends by itself 400 days later, at midnight, so its end does not tell when somebody came | `unit/visits` |
 | A tip covers what the person wants to click, leaves the screen, or repeats what the button says | It finds a free place next to its control, and a button with its name on it has none | `unit/place`, `e2e/tips` |
 | A tip blinks under a hurried pointer, or stays after its control is gone | It waits for a pause, and closes with `Escape`, a key, a click or a scroll | `e2e/tips` |
 | A tip opens by itself, because the page changed under a pointer at rest or gave the focus back | It waits for the pointer to move, or for a key that goes to another control | `e2e/search` |
@@ -137,6 +155,10 @@ Written before the code. Each line names the test that covers it.
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
 | The shadow of a large scene has an edge like a cut in paper | It is sharp where a thing stands and soft far from it | `e2e/light` |
 | Dark things and leaves come out darker and more vivid than in a photo with the same light | They keep their light and their gray | `e2e/light` |
+| The light of the room reaches the inside of a box, a corner or the space under a chair as if nothing were around | It loses the part that something hides, and an open wall keeps all of it | `e2e/light` |
+| A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
+| A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
+| A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |
@@ -146,7 +168,7 @@ Written before the code. Each line names the test that covers it.
 | The model asks for one of many copies, by any name that the engine gives, and gets an error or a picture without them | It sees the copies and reads that it sees all of them. A copy that does not exist is an error | `e2e/look` |
 | The model looks right after a change by hand, and gets the scene of before | It waits for the engine. When the script has an error, it reads that the scene is an earlier one | `e2e/look` |
 | A conversation starts again, and a picture of one part passes for the whole scene | The picture keeps the question and the words that came with it | `unit/conversation` |
-| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones | `e2e/look` |
+| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones. The picture for the list of projects does not count, and waits for no slow card | `e2e/look` |
 | Each look at glass leaves memory taken on the graphics card | The second round of looks makes nothing that stays | `e2e/look` |
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
@@ -159,6 +181,11 @@ Written before the code. Each line names the test that covers it.
 | Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
 | A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
+| Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
+| Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
+| An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
+| In a narrow window the shadings lie on the count of triangles | They go to the lower edge of the view, and the count gets shorter | `e2e/editor` |
+| On a phone the bar pushes its last buttons out of the screen, because friends are there or the connection is lost | Every button is within reach | `e2e/rooms` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 

@@ -1,0 +1,150 @@
+units("mm")
+
+# Gaming desk setup
+desk_w = 1600
+desk_d = 750
+desk_h = 750
+top_t = 30
+accent = (0.0, 0.85, 1.0)
+
+_top_z = desk_h - top_t
+_leg_x = desk_w/2 - 110
+
+# --- Desk ---
+desk_top = rect2d(desk_w, desk_d, r=45) | extrude2d(_top_z, desk_h)
+  | bevel(top_rim, 5, segs=3)
+  | mat("carbon laminate", color=(0.09, 0.09, 0.1), roughness=0.55)
+
+_side = box(70, 640, 30, at=(0, 0, 15)) | bevel(top_rim, 10, segs=3)
+  | add(box(80, 60, _top_z - 20, at=(0, 80, (_top_z - 20)/2 + 15)))
+  | add(box(60, 560, 30, at=(0, 0, _top_z - 14)))
+
+desk_legs = _side | move(-_leg_x, 0, 0)
+  | add(_side | move(_leg_x, 0, 0))
+  | add(box(2*_leg_x, 30, 70, at=(0, 90, 480)))
+  | mat("black steel", color=(0.04, 0.04, 0.045), metallic=0.7, roughness=0.4)
+
+desk_glow = box(desk_w - 120, 8, 6, at=(0, -desk_d/2 + 14, _top_z - 2))
+  | mat("led strip", color=accent, emissive=accent)
+
+desk_mat = rect2d(950, 380, r=25) | extrude2d(desk_h - 0.5, desk_h + 4)
+  | move(0, -150, 0)
+  | mat("cloth mat", color=(0.14, 0.13, 0.18), roughness=0.95)
+
+# --- Monitors (built facing -y, then turned toward the player) ---
+mon_w = 620
+mon_h = 370
+mon_lift = 115
+mon_angle = 13
+mon_x = 325
+mon_y = 170
+
+_mz = desk_h + mon_lift + mon_h/2
+_body = box(mon_w, 18, mon_h, at=(0, 9, _mz)) | bevel(vertical, 3, segs=2)
+  | add(box(360, 30, 200, at=(0, 30, _mz - 20)) | bevel(all, 8, segs=2))
+_stand = box(55, 22, mon_lift + 170, at=(0, 52, desk_h + (mon_lift + 170)/2 + 5))
+  | add(box(55, 30, 60, at=(0, 45, _mz - 20)))
+  | add(rect2d(250, 190, r=30) | extrude2d(desk_h, desk_h + 10) | move(0, 30, 0))
+_screen = box(mon_w - 18, 3, mon_h - 30, at=(0, -0.5, _mz + 6))
+_sun = circle2d(48, at=(90, _mz + 45)) | extrude2d(2.0, 2.8) | rot(90, 0, 0)
+_far = extrude2d([(-301, _mz - 163), (301, _mz - 163), (301, _mz - 40), (200, _mz + 30), (90, _mz - 60), (-70, _mz + 55), (-190, _mz - 45), (-301, _mz + 5)], 2.0, 3.2) | rot(90, 0, 0)
+_near = extrude2d([(-301, _mz - 163), (301, _mz - 163), (301, _mz - 100), (150, _mz - 45), (20, _mz - 125), (-140, _mz - 60), (-301, _mz - 125)], 2.0, 3.8) | rot(90, 0, 0)
+
+_shell_mat = _body | add(_stand) | mat("monitor black", color=(0.03, 0.03, 0.035), roughness=0.35)
+left_monitor = _shell_mat | rot(0, 0, mon_angle) | move(-mon_x, mon_y, 0)
+right_monitor = _shell_mat | rot(0, 0, -mon_angle) | move(mon_x, mon_y, 0)
+
+_sky = _screen | mat("sky", color=(0.1, 0.04, 0.25), emissive=(0.16, 0.05, 0.38), roughness=0.2)
+_s = _sun | mat("sun", color=(1, 0.45, 0.35), emissive=(1, 0.4, 0.3))
+_f = _far | mat("far hills", color=(0.5, 0.08, 0.45), emissive=(0.45, 0.05, 0.4))
+_n = _near | mat("near hills", color=(0.0, 0.35, 0.5), emissive=(0.0, 0.3, 0.45))
+
+left_screen = _sky | rot(0, 0, mon_angle) | move(-mon_x, mon_y, 0)
+right_screen = _sky | rot(0, 0, -mon_angle) | move(mon_x, mon_y, 0)
+left_sun = _s | rot(0, 0, mon_angle) | move(-mon_x, mon_y, 0)
+right_sun = _s | rot(0, 0, -mon_angle) | move(mon_x, mon_y, 0)
+left_hills = _f | rot(0, 0, mon_angle) | move(-mon_x, mon_y, 0)
+right_hills = _f | rot(0, 0, -mon_angle) | move(mon_x, mon_y, 0)
+left_ridge = _n | rot(0, 0, mon_angle) | move(-mon_x, mon_y, 0)
+right_ridge = _n | rot(0, 0, -mon_angle) | move(mon_x, mon_y, 0)
+
+# --- Keyboard ---
+kb_x = -40
+kb_y = -185
+_kz = desk_h + 4
+_u = 19
+def _row(ws, y) = [box(ws[i]*_u - 3, 16, 10, at=((sum([ws[j] for j in range(i)]) + ws[i]/2 - 7.5)*_u, y, _kz + 21)) for i in range(len(ws))]
+
+keyboard = rect2d(305, 132, r=10) | extrude2d(_kz, _kz + 18) | bevel(top_rim, 3, segs=2)
+  | move(kb_x, kb_y, 0)
+  | mat("keyboard case", color=(0.05, 0.05, 0.06), metallic=0.4, roughness=0.4)
+key_glow = box(292, 119, 2, at=(kb_x, kb_y, _kz + 18.5))
+  | mat("rgb", color=accent, emissive=accent)
+_keys = _row([1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], 49) + _row([1,1,1,1,1,1,1,1,1,1,1,1,1,2], 27) + _row([1.5,1,1,1,1,1,1,1,1,1,1,1,1,1.5], 8) + _row([1.75,1,1,1,1,1,1,1,1,1,1,1,2.25], -11) + _row([2.25,1,1,1,1,1,1,1,1,1,1,2.75], -30) + _row([1.25,1.25,1.25,6.25,1.25,1.25,1.25,1.25], -49)
+keycaps = union(_keys) | bevel(top_rim, 2, segs=1) | move(kb_x, kb_y, 0)
+  | mat("keycaps", color=(0.16, 0.16, 0.19), roughness=0.55)
+
+# --- Mouse ---
+mouse_x = 285
+mouse_y = -185
+
+mouse = loft([(_kz, superellipse(30, 58, n=2.6)), (_kz + 12, superellipse(34, 62, n=2.4)), (_kz + 27, ellipse2d(29, 52, at=(0, -4))), (_kz + 36, ellipse2d(19, 36, at=(0, -8))), (_kz + 40, ellipse2d(8, 16, at=(0, -10)))])
+  | smooth(60)
+  | move(mouse_x, mouse_y, 0)
+  | mat("mouse black", color=(0.04, 0.04, 0.045), roughness=0.35)
+mouse_wheel = cyl(11, 8, axis=x, at=(mouse_x, mouse_y + 28, _kz + 28))
+  | mat("rgb", color=accent, emissive=accent)
+
+# --- Gaming chair (built facing -y, then turned toward the desk) ---
+chair_x = -90
+chair_y = -610
+chair_turn = 25   # 0 = square to the desk
+seat_h = 500
+back_tilt = 9
+
+_turn = 180 + chair_turn
+
+_spoke = extrude2d([(0, 65), (315, 58), (315, 80), (0, 115)], -24, 24) | rot(90, 0, 0)
+  | add(cyl(14, 30, z0=45, at=(305, 0, 0)))
+chair_base = _spoke | radial(5) | add(cyl(55, 55, z0=65))
+  | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+  | mat("chair plastic", color=(0.035, 0.035, 0.04), roughness=0.45)
+_wheel = cyl(30, 18, axis=y, at=(305, -18, 30)) | add(cyl(30, 18, axis=y, at=(305, 18, 30))) | add(cyl(9, 40, axis=y, at=(305, 0, 30))) | add(box(24, 14, 30, at=(305, 0, 40)))
+casters = _wheel | radial(5) | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+  | mat("caster", color=(0.02, 0.02, 0.02), roughness=0.6)
+gas_lift = cyl(38, 150, z0=110) | add(cyl(26, 160, z0=250)) | add(box(220, 240, 45, at=(0, 0, seat_h - 90)))
+  | move(chair_x, chair_y, 0)
+  | mat("black steel", color=(0.04, 0.04, 0.045), metallic=0.7, roughness=0.4)
+
+_leather = rect2d(430, 500, r=60) | extrude2d(seat_h - 75, seat_h) | bevel(top_rim, 25, segs=4)
+_bolster = capsule(45, 420, axis=y) | move(205, -10, seat_h - 15)
+chair_seat = _leather | add(_bolster) | add(_bolster | move(-410, 0, 0))
+  | smooth(50)
+  | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+  | mat("leatherette", color=(0.05, 0.05, 0.058), roughness=0.5)
+
+_half = [(190, 0), (210, 130), (180, 290), (265, 470), (250, 580), (150, 640), (140, 760), (95, 800)]
+_outline = _half + [(-95, 800), (-140, 760), (-150, 640), (-250, 580), (-265, 470), (-180, 290), (-210, 130), (-190, 0)]
+def _lean(p) = p | rot(-back_tilt, 0, 0) | move(0, 215, seat_h - 40) | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+
+_shell = extrude2d(_outline, -40, 40) | rot(90, 0, 0) | bevel(sharp, 14, segs=3) | smooth(50)
+chair_back = _lean(_shell)
+  | mat("leatherette", color=(0.05, 0.05, 0.058), roughness=0.5)
+
+_stripe = [(105, 30), (135, 30), (135, 290), (215, 480), (205, 555), (185, 550), (190, 480), (105, 295)]
+_stripe_l = [(-105, 295), (-190, 480), (-185, 550), (-205, 555), (-215, 480), (-135, 290), (-135, 30), (-105, 30)]
+_stripes = extrude2d(_stripe, 37, 43) | add(extrude2d(_stripe_l, 37, 43)) | add(extrude2d(_stripe, -43, -37)) | add(extrude2d(_stripe_l, -43, -37)) | rot(90, 0, 0)
+chair_stripes = _lean(_stripes)
+  | mat("accent leather", color=(0.0, 0.62, 0.78), roughness=0.45)
+
+_head = box(230, 70, 120, at=(0, -60, 690)) | bevel(all, 30, segs=4) | smooth(60)
+_lumbar = box(300, 80, 140, at=(0, -65, 170)) | bevel(all, 35, segs=4) | smooth(60)
+head_pillow = _lean(_head) | mat("accent leather", color=(0.0, 0.62, 0.78), roughness=0.6)
+lumbar_pillow = _lean(_lumbar) | mat("accent leather", color=(0.0, 0.62, 0.78), roughness=0.6)
+
+_arm = box(100, 70, 30, at=(250, 40, seat_h - 60)) | add(box(30, 55, 225, at=(290, 40, seat_h + 38)))
+_pad = box(85, 280, 34, at=(290, 15, seat_h + 163)) | bevel(all, 14, segs=3)
+chair_arms = _arm | add(_arm | mirror(x)) | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+  | mat("chair plastic", color=(0.035, 0.035, 0.04), roughness=0.45)
+arm_pads = _pad | add(_pad | move(-580, 0, 0)) | smooth(50) | rot(0, 0, _turn) | move(chair_x, chair_y, 0)
+  | mat("arm pad", color=(0.09, 0.09, 0.1), roughness=0.8)

@@ -1,0 +1,135 @@
+units("mm")
+flat()
+
+# Low-poly island. Change these to reshape the scene.
+sand_z = 62
+hut_x = -55
+hut_y = 15
+
+_shape = [(1.0, 0.0), (0.76, 0.65), (0.08, 1.0), (-0.72, 0.72), (-1.0, 0.04), (-0.74, -0.68), (0.02, -1.0), (0.82, -0.62)]
+def _outline(rx, ry) = [(x*rx, y*ry) for (x, y) in _shape]
+
+rock = loft([(0, _outline(122, 84)), (16, _outline(184, 128)), (44, _outline(220, 155))])
+  | mat("island rock", color=(0.25, 0.27, 0.25), roughness=0.95)
+
+sand = loft([(40, _outline(222, 157)), (54, _outline(216, 151)), (sand_z, _outline(190, 126))])
+  | mat("warm sand", color=(0.83, 0.67, 0.38), roughness=0.9)
+
+# Hut: raised floor, separate walls, gables and two roof slopes.
+floor_z = sand_z + 10
+wall_h = 78
+eave_z = floor_z + wall_h
+roof_half = 64
+roof_rise = 52
+roof_len = 132
+roof_slope = sqrt(roof_half*roof_half + roof_rise*roof_rise)
+roof_angle = deg(atan2(roof_rise, roof_half))
+
+hut_floor = box(140, 108, 10, at=(hut_x, hut_y, sand_z + 5))
+  | mat("floor timber", color=(0.34, 0.19, 0.09), roughness=0.85)
+
+back_wall = box(120, 6, wall_h, at=(hut_x, hut_y + 41, floor_z + wall_h/2))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+left_wall = box(6, 82, wall_h, at=(hut_x - 57, hut_y, floor_z + wall_h/2))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+right_wall = box(6, 82, wall_h, at=(hut_x + 57, hut_y, floor_z + wall_h/2))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+front_left = box(43, 6, wall_h, at=(hut_x - 38.5, hut_y - 41, floor_z + wall_h/2))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+front_right = box(43, 6, wall_h, at=(hut_x + 38.5, hut_y - 41, floor_z + wall_h/2))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+door_lintel = box(34, 6, 20, at=(hut_x, hut_y - 41, floor_z + 68))
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+
+_gable = [(-60, 0), (60, 0), (0, roof_rise)]
+front_gable = extrude2d(_gable, -3, 3) | rot(90, 0, 0) | move(hut_x, hut_y - 41, eave_z)
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+back_gable = extrude2d(_gable, -3, 3) | rot(90, 0, 0) | move(hut_x, hut_y + 41, eave_z)
+  | mat("hut walls", color=(0.63, 0.43, 0.22), roughness=0.9)
+
+roof_left = box(roof_slope, roof_len, 7)
+  | rot(0, -roof_angle, 0)
+  | move(hut_x - roof_half/2, hut_y, eave_z + roof_rise/2)
+  | mat("dry thatch", color=(0.43, 0.29, 0.12), roughness=1)
+roof_right = box(roof_slope, roof_len, 7)
+  | rot(0, roof_angle, 0)
+  | move(hut_x + roof_half/2, hut_y, eave_z + roof_rise/2)
+  | mat("dry thatch", color=(0.43, 0.29, 0.12), roughness=1)
+ridge_cap = box(10, roof_len + 4, 6, at=(hut_x, hut_y, eave_z + roof_rise + 1))
+  | mat("ridge thatch", color=(0.31, 0.20, 0.09), roughness=1)
+
+# Recessed doorway, framed window and two broad steps.
+door_shadow = box(30, 2, 56, at=(hut_x, hut_y - 35, floor_z + 28))
+  | mat("door shadow", color=(0.055, 0.035, 0.02), roughness=1)
+door_post_left = box(5, 8, 62, at=(hut_x - 19, hut_y - 43, floor_z + 31))
+  | mat("door frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+door_post_right = box(5, 8, 62, at=(hut_x + 19, hut_y - 43, floor_z + 31))
+  | mat("door frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+door_header = box(43, 8, 5, at=(hut_x, hut_y - 43, floor_z + 60))
+  | mat("door frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+window_pane = box(24, 2, 24, at=(hut_x + 38.5, hut_y - 44, floor_z + 43))
+  | mat("window shadow", color=(0.08, 0.12, 0.12), roughness=0.7)
+window_top = box(30, 4, 4, at=(hut_x + 38.5, hut_y - 45, floor_z + 57))
+  | mat("window frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+window_bottom = box(30, 4, 4, at=(hut_x + 38.5, hut_y - 45, floor_z + 29))
+  | mat("window frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+window_left = box(4, 4, 24, at=(hut_x + 25.5, hut_y - 45, floor_z + 43))
+  | mat("window frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+window_right = box(4, 4, 24, at=(hut_x + 51.5, hut_y - 45, floor_z + 43))
+  | mat("window frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+window_mullion = box(3, 4, 24, at=(hut_x + 38.5, hut_y - 45.5, floor_z + 43))
+  | mat("window frame", color=(0.25, 0.12, 0.055), roughness=0.9)
+step_upper = box(52, 14, 8, at=(hut_x, hut_y - 59, sand_z + 4))
+  | mat("step timber", color=(0.34, 0.19, 0.09), roughness=0.9)
+step_lower = box(60, 14, 4, at=(hut_x, hut_y - 70, sand_z + 2))
+  | mat("step timber", color=(0.34, 0.19, 0.09), roughness=0.9)
+
+# Curved, tapered palm trunks and folded, pointed fronds.
+def _trunk(px, py, h, lx, ly, seed) = sweep(circle2d(9, segs=7), bezier([(px, py, sand_z), (px + lx*0.15, py + ly*0.15, sand_z + h*0.34), (px + lx*0.65, py + ly*0.65, sand_z + h*0.74), (px + lx, py + ly, sand_z + h)], segs=12), scale_end=0.55)
+  | mat("palm bark", color=(0.38, 0.24, 0.12), roughness=0.95)
+
+_frond = sheet([
+  [(0, -1, 0), (30, -14, -3), (70, -10, -14), (108, -0.5, -30)],
+  [(0, 0, 1), (30, 0, 2), (70, 0, -8), (108, 0, -30)],
+  [(0, 1, 0), (30, 14, -3), (70, 10, -14), (108, 0.5, -30)]
+], t=1.6, closed=false)
+
+def _crown(px, py, pz, seed) = [_frond | scale(0.82 + 0.28*rand(i, seed=seed), 0.82 + 0.28*rand(i, seed=seed), 0.82 + 0.28*rand(i, seed=seed)) | rot(0, 0, i*360/7 + (rand(i, seed=seed+20)-0.5)*18) | move(px, py, pz) for i in range(7)]
+  | mat("palm leaves", color=(0.12, 0.38, 0.16), roughness=0.85)
+
+palm1_trunk = _trunk(-150, -25, 185, 28, 8, 1)
+palm1_crown = _crown(-122, -17, sand_z + 185, 31)
+palm2_trunk = _trunk(125, 48, 215, -24, 10, 2)
+palm2_crown = _crown(101, 58, sand_z + 215, 47)
+palm3_trunk = _trunk(35, 88, 155, 18, -12, 3)
+palm3_crown = _crown(53, 76, sand_z + 155, 63)
+
+# Chest: a low-poly arched lid on a rectangular wooden box.
+chest_x = 96
+chest_y = -52
+chest_base = box(64, 42, 26, at=(chest_x, chest_y, sand_z + 13))
+  | mat("chest wood", color=(0.38, 0.17, 0.07), roughness=0.8)
+_lid_profile = [(23*sin(rad(180*i/6)), -23*cos(rad(180*i/6))) for i in range(7)]
+chest_lid = extrude2d(_lid_profile, -34, 34) | rot(0, -90, 0) | move(chest_x, chest_y, sand_z + 26)
+  | mat("chest wood", color=(0.38, 0.17, 0.07), roughness=0.8)
+chest_base_bands = [box(6, 2, 26, at=(x, y, sand_z + 13)) for x in [chest_x - 20, chest_x + 20] for y in [chest_y - 22, chest_y + 22]]
+  | mat("chest iron", color=(0.12, 0.13, 0.14), metallic=0.75, roughness=0.45)
+chest_lid_bands = [tube([(x, chest_y - 23*cos(rad(180*i/6)), sand_z + 26 + 23*sin(rad(180*i/6))) for i in range(7)], r=2.2) for x in [chest_x - 20, chest_x + 20]]
+  | mat("chest iron", color=(0.12, 0.13, 0.14), metallic=0.75, roughness=0.45)
+chest_lock = box(12, 5, 14, at=(chest_x, chest_y - 23.5, sand_z + 25))
+  | mat("lock brass", color=(0.9, 0.62, 0.16), metallic=0.8, roughness=0.3)
+keyhole = box(3, 2, 6, at=(chest_x, chest_y - 26.5, sand_z + 24))
+  | mat("keyhole", color=(0.05, 0.04, 0.03), roughness=1)
+coins = [cyl(5, 2, z0=sand_z, at=(x, y, 0), segs=12) for (x, y) in [(76, -82), (89, -88), (104, -86), (118, -79), (96, -78)]]
+  | mat("gold coins", color=(1.0, 0.67, 0.12), metallic=0.85, roughness=0.28)
+
+# Coconuts nestle into each crown.
+def _coconuts(px, py, pz) = [icosphere(7, subdiv=1) | move(px + dx, py + dy, pz - 4) for (dx, dy) in [(-7, -4), (6, -5), (0, 7)]]
+  | mat("coconuts", color=(0.25, 0.15, 0.07), roughness=0.95)
+palm1_coconuts = _coconuts(-122, -17, sand_z + 185)
+palm2_coconuts = _coconuts(101, 58, sand_z + 215)
+palm3_coconuts = _coconuts(53, 76, sand_z + 155)
+
+# A few faceted stones, partly bedded into the sand.
+shore_rocks = [icosphere(1, subdiv=1) | scale(12*s, 9*s, 7*s) | rot(0, 0, a) | move(x, y, sand_z + 4*s) for (x, y, s, a) in [(-165, -70, 1.0, 0), (155, -85, 0.8, 23), (160, 80, 1.1, 46), (-150, 85, 0.75, 69), (15, -105, 0.65, 92)]]
+  | mat("shore stones", color=(0.34, 0.35, 0.31), roughness=0.95)

@@ -1,4 +1,4 @@
-/** The few commands of an Upstash Redis that the trial uses, over the same REST interface. */
+/** The few commands of an Upstash Redis that the trial and the count of visits use, over the same REST interface. */
 export class FakeStore {
   readonly values = new Map<string, string>();
   /** Every command, to count them. */
@@ -8,6 +8,8 @@ export class FakeStore {
   pipeline(body: string): { result: unknown }[] {
     return (JSON.parse(body) as (string | number)[][]).map((command) => ({ result: this.#run(command.map(String)) }));
   }
+
+  #fields = (key: string): Record<string, number> => JSON.parse(this.values.get(key) ?? "{}");
 
   #run(command: string[]): unknown {
     this.commands.push(command);
@@ -23,7 +25,16 @@ export class FakeStore {
         this.values.set(key, String(value));
         return value;
       }
+      case "HINCRBY": {
+        const fields = this.#fields(key);
+        const value = (fields[rest[0]] ?? 0) + Number(rest[1]);
+        this.values.set(key, JSON.stringify({ ...fields, [rest[0]]: value }));
+        return value;
+      }
+      case "HGETALL":
+        return Object.entries(this.#fields(key)).flatMap(([name, value]) => [name, String(value)]);
       case "EXPIRE":
+      case "EXPIREAT":
         return this.values.has(key) ? 1 : 0;
       case "EVAL": {
         // The one script of the meter: it deletes a key that still has this value.

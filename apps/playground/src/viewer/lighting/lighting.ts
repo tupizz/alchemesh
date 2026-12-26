@@ -13,6 +13,7 @@ import { ContactShadow } from "./contact-shadow.ts";
 import type { Environment } from "./environment.ts";
 import { Floor } from "./floor.ts";
 import { Grid } from "./grid.ts";
+import { Occlusion } from "./occlusion.ts";
 
 export class Lighting {
   #renderer: WebGLRenderer;
@@ -23,6 +24,8 @@ export class Lighting {
   #grid = new Grid();
   #contact = new ContactShadow();
   #floor = new Floor();
+  #occlusion = new Occlusion();
+  #size = 1;
 
   constructor(renderer: WebGLRenderer, scene: Scene, backdrops: Backdrops, environment: Environment) {
     this.#renderer = renderer;
@@ -55,6 +58,7 @@ export class Lighting {
   fit(box: Box3): void {
     const { sun, contact } = this.#environment;
     this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor]);
+    this.#size = box.getSize(new Vector3()).length();
     if (!sun || box.isEmpty()) return;
     const center = box.getCenter(new Vector3());
     const radius = box.getSize(new Vector3()).length() / 2;
@@ -70,12 +74,16 @@ export class Lighting {
     shadow.needsUpdate = true;
   }
 
-  draw(camera: PerspectiveCamera | OrthographicCamera, distance: number): void {
+  /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
+  draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
     const back = camera.getWorldDirection(new Vector3()).negate();
     this.#grid.follow(camera.position.clone().addScaledVector(back, -distance), distance);
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
+    const isOccluded = this.#environment.around !== null && !isInHurry;
+    if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact]);
     this.#renderer.render(this.#scene, camera);
+    if (isOccluded) this.#occlusion.finish();
   }
 
   dispose(): void {
@@ -84,5 +92,6 @@ export class Lighting {
     this.#grid.material.dispose();
     this.#contact.dispose();
     this.#floor.dispose();
+    this.#occlusion.dispose();
   }
 }

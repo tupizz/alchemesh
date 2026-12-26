@@ -73,6 +73,178 @@ test("dark green keeps its gray, as in a photo", async ({ playground, page }) =>
   expect(blue / green).toBeGreaterThan(0.36);
 });
 
+test("the light of the room does not reach the inside of a deep hole, and stays on the wall around it", async ({ playground, page }) => {
+  const chalk = 'mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)';
+  // From the right, which the sun does not reach, the back of the hole and the wall look the same way.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | ${chalk}\n`, "wall");
+  await playground.fit("3");
+  const picture = await Picture.take(page);
+  const aside = (0.35 * picture.height) / picture.width;
+  const [hole, wall] = [picture.light(0.5, 0.5), picture.light(0.5 + aside, 0.5)];
+  // How dark is a matter of taste for a drawing this quick. Without the room being hidden, both are the same.
+  expect(hole).toBeLessThan(wall * 0.85);
+  expect(hole).toBeGreaterThan(15);
+  // The camera sees through this pane from behind, so it hides nothing.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | ${chalk}\npane = sheet([[(50, -45, 45), (50, 45, 45)], [(50, -45, -45), (50, 45, -45)]], open=true)\n`, "wall");
+  await playground.fit("3");
+  expect(Math.abs((await Picture.take(page)).light(0.5, 0.5) - hole)).toBeLessThan(6);
+  // As bright as a block without a hole.
+  await show(playground, `units("mm")\nwall = box(80, 100, 100) | ${chalk}\n`, "wall");
+  await playground.fit("3");
+  expect(Math.abs((await Picture.take(page)).light(0.5 + aside, 0.5) - wall)).toBeLessThan(6);
+});
+
+test("a thing that one can see through still has a shadow", async ({ playground, page }) => {
+  await show(playground, 'units("mm")\nfloor = box(400, 400, 10, z0=-10) | mat("chalk", color=(0.8, 0.8, 0.8), roughness=0.9)\nveil = box(100, 100, 120, z0=0) | mat("veil", color=(0.3, 0.5, 0.8), alpha=0.6)\n', "veil");
+  await playground.fit("7");
+  const picture = await Picture.take(page);
+  // The sun is at the lower left, and these two places are as far from the thing.
+  const floor = (side: number) => picture.light(0.5 + (side * 0.12 * picture.height) / picture.width, 0.5 - side * 0.2);
+  expect(floor(1)).toBeLessThan(floor(-1) * 0.8);
+});
+
+test("glass hides nothing of the room, also when a part has something solid as well", async ({ playground, page }) => {
+  const wall = 'units("mm")\nwall = box(240, 10, 160, z0=0, at=(0, 25, 0)) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n';
+  const beside = async (script: string) => {
+    await show(playground, script, "wall");
+    await playground.fit("1");
+    const picture = await Picture.take(page);
+    // Right beside the glass, and far under its cap.
+    return picture.light(0.5 + (0.13 * picture.height) / picture.width, 0.72, 3);
+  };
+  const alone = await beside(wall);
+  const glass = `_glass = box(40, 40, 100, z0=0) | mat("glass", color=(0.8, 0.9, 0.8), transmission=0.9)\n_cap = box(20, 20, 10, z0=100) | mat("rubber", color=(0.05, 0.05, 0.05))\njar = _glass | add(_cap)\n`;
+  expect(Math.abs((await beside(wall + glass)) - alone)).toBeLessThan(6);
+});
+
+/** What a frame in a hurry does not draw: the shapes of the scene, their corners, and the blur of these. */
+const LEFT_OUT = 3;
+
+/**
+ * A card that takes for ever, with frames that come 200 ms after someone asked for them.
+ * The page reads a clock that only the frames and the card move, so the speed of the machine of the test changes nothing.
+ */
+async function slowDown(page: Page): Promise<{ drawn(): Promise<{ frames: number[]; after: number }>; late(isLate: boolean): Promise<void> }> {
+  await page.evaluate(() => {
+    // How many times each frame drew, and how many times the page drew since the last one.
+    const log = { frames: [] as number[], after: 0, isSlow: true };
+    let time = performance.now();
+    performance.now = () => time;
+    const card = WebGL2RenderingContext.prototype;
+    for (const name of ["drawElements", "drawArrays"] as const) {
+      const draw = card[name] as (...input: unknown[]) => void;
+      Object.assign(card, { [name](this: WebGL2RenderingContext, ...input: unknown[]) {
+        log.after++;
+        draw.apply(this, input);
+      } });
+    }
+    card.getSyncParameter = () => {
+      if (!log.isSlow) return card.SIGNALED;
+      time += 200;
+      return card.UNSIGNALED;
+    };
+    window.requestAnimationFrame = (then) => {
+      const ms = log.isSlow ? 200 : 16;
+      const due = time + ms;
+      return window.setTimeout(() => {
+        time = Math.max(time, due);
+        const before = log.after;
+        log.after = 0;
+        then(time);
+        // A frame that something else asked for draws nothing.
+        if (log.after) log.frames.push(log.after);
+        log.after = log.after ? 0 : before;
+      }, ms);
+    };
+    Object.assign(window, { log });
+  });
+  type Log = { log: { frames: number[]; after: number; isSlow: boolean } };
+  return {
+    // The camera takes the same frames everywhere, and a slow machine takes longer for them.
+    drawn: () => page.evaluate(async () => {
+      const { log } = window as unknown as Log;
+      const drawn = () => `${log.frames.length} ${log.after}`;
+      for (let last = ""; last !== drawn(); ) {
+        last = drawn();
+        await new Promise((wait) => setTimeout(wait, 500));
+      }
+      return { frames: log.frames.splice(0), after: log.after };
+    }),
+    late: (isLate) => page.evaluate((isLate) => void ((window as unknown as Log).log.isSlow = isLate), isLate),
+  };
+}
+
+test("a machine that is late for its frames draws less while the camera moves, and everything after it", async ({ playground, page }) => {
+  // Small enough to be quick without a graphics card too.
+  await page.setViewportSize({ width: 900, height: 500 });
+  await show(playground, BLOCK, "block");
+  await playground.fit("1");
+  const still = await Picture.take(page);
+  const card = await slowDown(page);
+  // The page finds out that it is late. A glide to another view takes two frames.
+  await playground.fit("7");
+  await playground.fit("3");
+  await card.drawn();
+  await playground.fit("1");
+  const { frames, after } = await card.drawn();
+  expect(frames.length).toBeGreaterThan(0);
+  // What they left out comes without a frame of its own. The shadow on the floor, which nobody sees from the side, may be in any of them.
+  expect(Math.max(...frames)).toBeLessThanOrEqual(after - LEFT_OUT + 1);
+  expect((await Picture.take(page)).difference(still)).toBeLessThan(8);
+
+  // A click moves nothing, so the light stays as it is.
+  const { x, y } = await playground.middle();
+  await page.mouse.click(x, y);
+  await expect(playground.properties).toBeVisible();
+  const clicked = await card.drawn();
+  expect(Math.min(...clicked.frames)).toBeGreaterThanOrEqual(after);
+  expect(clicked.after).toBe(0);
+});
+
+test("a machine that was late only for a while draws everything again", async ({ playground, page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  await show(playground, BLOCK, "block");
+  const card = await slowDown(page);
+  await playground.fit("7");
+  await playground.fit("3");
+  await card.drawn();
+  await card.late(false);
+  // The page sees it when this movement stops.
+  await playground.fit("1");
+  expect((await card.drawn()).after).toBeGreaterThan(0);
+  await playground.fit("3");
+  const { frames, after } = await card.drawn();
+  expect(frames.length).toBeGreaterThan(1);
+  expect(after).toBe(0);
+});
+
+test("on a late machine a shape that changes many times draws less, and everything after the last change", async ({ playground, page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  await playground.work(BLOCK, "block");
+  const card = await slowDown(page);
+  await card.late(false);
+  // The camera stays where it is, so only the shape changes.
+  await playground.fit("7");
+  const height = playground.properties.getByLabel(/^box /).nth(2);
+  const change = async (value: number) => {
+    await card.drawn();
+    await height.fill(String(value));
+    await height.press("Enter");
+    let drawn = await card.drawn();
+    await expect.poll(async () => drawn.frames.length || (drawn = await card.drawn()).frames.length).toBeGreaterThan(0);
+    return drawn;
+  };
+  const whole = Math.max(...(await change(110)).frames);
+  await card.late(true);
+  await playground.fit("3");
+  await playground.fit("7");
+  for (const value of [100, 90, 80]) {
+    const { frames, after } = await change(value);
+    expect(Math.max(...frames)).toBeLessThanOrEqual(whole - LEFT_OUT);
+    expect(after).toBeGreaterThan(0);
+  }
+});
+
 test("the shadow goes with a thing that someone moves", async ({ playground, page }) => {
   await playground.work(FIELD, "block");
   await playground.fit("7");

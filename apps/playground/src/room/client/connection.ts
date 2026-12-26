@@ -123,6 +123,8 @@ export class RoomConnection {
       } else this.#drop();
     };
     this.#later("answer", OPEN_MS, () => this.#drop());
+    // The page can be hidden already, and then nothing else starts its rest.
+    if (document.hidden) this.#rest();
   };
 
   /** The connection is of no use any more. */

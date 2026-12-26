@@ -119,6 +119,34 @@ h1 {
   letter-spacing: -0.005em;
 }
 
+header > .project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 28px;
+  max-width: 240px;
+  height: 28px;
+  margin-left: 12px;
+  padding: 0 8px;
+  border-radius: 4px;
+}
+
+header > .project span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.not-kept {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  color: var(--warn);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .actions {
   display: flex;
   align-items: center;
@@ -397,6 +425,7 @@ h2 {
 
 .viewport {
   grid-area: view;
+  container: view / inline-size;
   position: relative;
   background: #3b3b3b;
 }
@@ -452,10 +481,14 @@ h2 {
   position: absolute;
   left: 8px;
   top: 8px;
+  max-width: calc(100% - 80px);
+  overflow: hidden;
   padding: 0 8px;
   border-radius: 5px;
   background: rgb(29 29 29 / 0.85);
   line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
@@ -1217,6 +1250,112 @@ summary.line > svg:last-child {
   box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
 }
 
+.projects {
+  width: min(680px, calc(100vw - 32px));
+}
+
+/* What it shows is still being read. */
+.projects:empty {
+  opacity: 0;
+}
+
+.projects .sheet {
+  max-height: min(640px, calc(100dvh - 64px));
+  grid-template-rows: auto;
+}
+
+.shelf {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 -4px -4px;
+  padding: 4px;
+}
+
+.shelf,
+.shelf ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+/* The tiles of the list stand in the grid of the first one. */
+.shelf ul {
+  display: contents;
+}
+
+.shelf .new,
+.shelf .gone {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 164px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-quiet);
+}
+
+.shelf .gone .way {
+  height: 28px;
+  padding: 0 12px;
+}
+
+.shelf .picture {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--area-dark);
+  outline: 1px solid rgb(255 255 255 / 0.1);
+  outline-offset: -1px;
+}
+
+.shelf .picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shelf .picture span {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 6px 8px;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--text);
+  text-align: start;
+}
+
+.shelf .picture:focus-visible,
+.shelf [aria-current] .picture {
+  outline: 2px solid var(--select-hover);
+  outline-offset: 1px;
+}
+
+.shelf .naming {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.shelf input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  text-overflow: ellipsis;
+}
+
+.shelf input:focus {
+  background: var(--field);
+}
+
 .connect::backdrop,
 .large::backdrop {
   background: rgb(0 0 0 / 0.5);
@@ -1847,6 +1986,12 @@ kbd {
     color: #fff;
   }
 
+  header > .project:not([aria-disabled="true"]):hover,
+  .shelf .new:hover {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--text);
+  }
+
   .round:hover,
   .problem > button:hover,
   .way:not(:disabled):hover {
@@ -1932,6 +2077,42 @@ kbd {
     color: var(--text);
   }
 
+  /* The bar has room for the name of the site or for what a person does here, and not for both. */
+  header:has(.project, .faces li, .away) h1 {
+    font-size: 0;
+  }
+
+  .actions {
+    gap: 0;
+    min-width: 0;
+  }
+
+  .actions > button {
+    flex: none;
+  }
+
+  .not-kept:empty {
+    margin: 0;
+  }
+
+  .faces li + li {
+    margin-left: -8px;
+  }
+
+  .faces :is(button, .more) {
+    box-shadow: 0 0 0 2px var(--gap);
+  }
+
+  .away {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .away + .faces {
+    display: none;
+  }
+
   .divider,
   .actions > .github,
   .wide > span:not([data-icons]) {
@@ -1958,6 +2139,32 @@ kbd {
   #formats {
     top: 44px;
     right: 8px;
+  }
+
+  header > .project {
+    justify-content: center;
+    min-width: 40px;
+    height: 40px;
+    margin-left: 4px;
+    padding: 0;
+  }
+
+  header > .project span {
+    display: none;
+  }
+
+  .shelf {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  .shelf input {
+    height: 40px;
+    font-size: 16px;
+  }
+
+  .shelf .icon {
+    width: 40px;
+    height: 40px;
   }
 
   .link-row {
@@ -1993,20 +2200,6 @@ kbd {
   .number {
     height: 32px;
     font-size: 16px;
-  }
-
-  .view-tools {
-    top: auto;
-    bottom: 10px;
-  }
-
-  /* The buttons of the view reach down to it at the right. */
-  .waits {
-    bottom: 56px;
-    left: 8px;
-    max-width: calc(100% - 70px);
-    text-wrap: balance;
-    translate: none;
   }
 
   .segments:not(.tools) button {
@@ -2061,5 +2254,28 @@ kbd {
   #invite {
     scale: none !important;
     filter: none !important;
+  }
+}
+
+/* The count, the shadings and the compass do not fit beside each other. */
+@container view (max-width: 600px) {
+  .view-tools {
+    top: auto;
+    bottom: 10px;
+  }
+
+  /* The buttons of the view reach down to it at the right. */
+  .waits {
+    bottom: 56px;
+    left: 8px;
+    max-width: calc(100% - 70px);
+    text-wrap: balance;
+    translate: none;
+  }
+}
+
+@container view (max-width: 320px) {
+  .stats span {
+    display: none;
   }
 }
