@@ -598,6 +598,17 @@ for (const method of LISTS) {
   });
 }
 
+/** The grammar is a text inside every program. An old `wasm/alchemesh.wasm` gives an old grammar. */
+const GRAMMAR = readFileSync(join(REPO, "grammar/alchemesh_pipe.gbnf"), "utf8").trimEnd();
+await Promise.all(
+  Object.entries(COMMAND_LINES).map(([who, [command, ...first]]) =>
+    check("spec --gbnf is grammar/alchemesh_pipe.gbnf", who, async (cwd) => {
+      const { stdout } = await run(command, [...first, "spec", "--gbnf"], { cwd });
+      assert.ok(stdout.trimEnd() === GRAMMAR, "it gives another grammar. Build it again: npm run build:wasm for npm, cargo build for the others");
+    })
+  )
+);
+
 if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
