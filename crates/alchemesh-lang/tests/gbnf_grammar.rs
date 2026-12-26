@@ -496,6 +496,18 @@ fn grammar_and_parser_agree_on_comments_strings_and_comprehensions() {
         "p = box(1,1,1) | mat(\"a\\b\nc\")",
         "pairs = [(7,2)] + [(4,3)]\na = [i // j for (i,j,) in pairs]",
         "p = icosphere(1) | mat(\"tile_\" + 1)",
+        // The power sign, which takes a sign after it.
+        "a = 2 ** 3\nb = 2**-1\nc = -a ** 2 ** 3\nd = [1, 2][0] ** 2",
+        // Between brackets a line can end on either side of every sign.
+        "a = ([1] +\n[2]\n+ [3])",
+        "a = (6 * # half of it\n1\n// 2 - 1\n** -\n1)",
+        "a = [[1, 2]\n[0]]",
+        "p = box(1, 1,\n  1\n  + 1) | move(\n  0 -\n  1, 0, 0)",
+        "p = union([box(1, 1, 1) |\n  move(1, 0, 0)])",
+        "def wide(x, by=1 +\n1) = (x\n* by)\na = wide(2)",
+        "a = [i\n+ 1 for i in range(1 +\n2)]\nb = [i for i in [1]\n+ [2]]",
+        "def wide(x, by\n=\n2) = x * by\np = box(1, 1, 1, z0= # the floor\n0)",
+        "a = [i + j for i,\nj in [(1, 2)]]",
     ] {
         eval_script(&mut Scene::new(), Dialect::Pipe, script)
             .unwrap_or_else(|err| panic!("{script:?}: {err}"));
@@ -511,10 +523,49 @@ fn grammar_and_parser_agree_on_comments_strings_and_comprehensions() {
         "p = box(1,1,1) | mat('missing)",
         "x = [i for (i,,j) in pairs]",
         "p = box(1, # ignored ; 2, 3)",
+        "a = 2 **",
+        "a = ** 2",
+        "a = 2 *** 3",
+        "a = 2 * * 3",
+        // Outside brackets the line is the end.
+        "a = [1] +\n[2]",
+        "a = 2 **\n3",
+        "def next(x) = x +\n1",
+        "a =\n1",
+        "a\n= 1",
+        "p = box(1, 1, 1) |\nmove(1, 0, 0)",
+        // And a line does not take the place of a sign or a value.
+        "a = (1\n2)",
+        "a = (1 +\n)",
+        "a = (1 +\n* 2)",
     ] {
         assert!(eval_script(&mut Scene::new(), Dialect::Pipe, invalid).is_err());
         assert!(stop_point(&grammar, invalid)
             .expect("match invalid script")
             .is_some());
     }
+}
+
+/// Signs, brackets and lines in any order. The reader of the language says which texts are well written.
+/// After a `|` there is always a step of the engine, because the grammar lists those by name.
+#[test]
+fn grammar_and_reader_agree_on_random_signs_brackets_and_lines() {
+    const PIECES: &[&str] = &[
+        "1", "2", "1", "\"a\"", "abs(1)", "(", ")", "(", ")", "[", "]", ",", "+", "-", "*", "**", "/", "//", "%", "|mat(1)", "|\nmat(1)", " ", "\n", "\n", "# c\n",
+    ];
+    let grammar = Grammar::parse(SPEC_PIPE_GBNF).expect("Alchemesh-Pipe grammar");
+    let mut dice = 7u64;
+    let mut below = |limit: usize| {
+        dice = dice * 48_271 % 0x7fff_ffff;
+        dice as usize % limit
+    };
+    let mut well_written = 0;
+    for case in 0..20_000 {
+        let script: String = (0..=below(9)).map(|_| PIECES[below(PIECES.len())]).collect();
+        let read = alchemesh_lang::syntax::read(&script);
+        let stop = stop_point(&grammar, &script).expect("match script");
+        assert_eq!(read.is_ok(), stop.is_none(), "case {case} of seed 7, {script:?}: the reader says {:?}, and the grammar {stop:?}", read.err());
+        well_written += usize::from(stop.is_none());
+    }
+    assert!(well_written > 1_000, "only {well_written} of the texts are well written");
 }
