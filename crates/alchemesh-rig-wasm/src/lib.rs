@@ -1,0 +1,111 @@
+//! The rig of a scene for a page that moves it on every frame.
+//!
+//! It is a module of its own because a page asks for it at the first drag, and because a drag must not
+//! wait for the engine, which runs scripts in a worker. The calculation is the one of `alchemesh-rig`,
+//! so the engine shows the same pose when the script has the new target.
+//!
+//! `lib/rig.mjs` is the only caller. It writes the targets and reads the matrices in the memory of the
+//! module, so a frame copies and parses nothing.
+
+use alchemesh_rig::{Live, Rig};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+struct Open {
+    live: Live,
+    /// Three numbers for each aim. Without a first number, the target is the one of the script.
+    targets: Vec<f64>,
+}
+
+#[derive(Default)]
+struct State {
+    last: u32,
+    rigs: BTreeMap<u32, Open>,
+    /// The text that JavaScript sends
+    question: Vec<u8>,
+    /// Why the last call did not do what it was asked
+    answer: String,
+}
+
+thread_local! {
+    static STATE: RefCell<State> = RefCell::default();
+}
+
+fn with<T>(run: impl FnOnce(&mut State) -> T) -> T {
+    STATE.with(|state| run(&mut state.borrow_mut()))
+}
+
+/// Where to write a text of `len` bytes for [`rig_open`].
+#[no_mangle]
+pub extern "C" fn rig_question(len: usize) -> *mut u8 {
+    with(|state| {
+        state.question = vec![0; len];
+        state.question.as_mut_ptr()
+    })
+}
+
+/// Opens the rig of the question, the `rig` of a run in JSON. 0 is a rig that cannot be, and the answer
+/// says why.
+#[no_mangle]
+pub extern "C" fn rig_open() -> u32 {
+    with(|state| {
+        let question = std::mem::take(&mut state.question);
+        let live = serde_json::from_slice::<Rig>(&question).map_err(|error| error.to_string()).and_then(Live::new);
+        match live {
+            Ok(live) => {
+                state.last += 1;
+                let targets = vec![f64::NAN; 3 * live.rig().aims.len()];
+                state.rigs.insert(state.last, Open { live, targets });
+                state.last
+            }
+            Err(error) => {
+                state.answer = error;
+                0
+            }
+        }
+    })
+}
+
+/// Where the targets of a rig are, three numbers for each aim. The place stays until it closes.
+#[no_mangle]
+pub extern "C" fn rig_targets(id: u32) -> *mut f64 {
+    with(|state| state.rigs.get_mut(&id).map_or(std::ptr::null_mut(), |open| open.targets.as_mut_ptr()))
+}
+
+/// Where the matrices of a rig are, 16 numbers for each node. The place stays until it closes.
+#[no_mangle]
+pub extern "C" fn rig_matrices(id: u32) -> *const f32 {
+    with(|state| state.rigs.get(&id).map_or(std::ptr::null(), |open| open.live.matrices().as_ptr().cast()))
+}
+
+/// Moves a rig to its targets. 0 is a pose that cannot be: the matrices stay, and the answer has the
+/// diagnostics in JSON.
+#[no_mangle]
+pub extern "C" fn rig_pose(id: u32) -> u32 {
+    with(|state| {
+        let Some(open) = state.rigs.get_mut(&id) else { return 0 };
+        let targets: Vec<_> = open.targets.chunks_exact(3).map(|at| (!at[0].is_nan()).then_some([at[0], at[1], at[2]])).collect();
+        match open.live.pose(&targets) {
+            Ok(()) => 1,
+            Err(diagnostics) => {
+                state.answer = serde_json::to_string(&diagnostics).unwrap_or_default();
+                0
+            }
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn rig_answer() -> *const u8 {
+    with(|state| state.answer.as_ptr())
+}
+
+#[no_mangle]
+pub extern "C" fn rig_answer_len() -> usize {
+    with(|state| state.answer.len())
+}
+
+#[no_mangle]
+pub extern "C" fn rig_close(id: u32) {
+    with(|state| state.rigs.remove(&id));
+}

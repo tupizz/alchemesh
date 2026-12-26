@@ -11,6 +11,7 @@ use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
 use crate::mesh::{Material, PolyMesh};
 use crate::op_cache::OpKeyBuilder;
+use crate::rig::{Node, Rig};
 use crate::scene::Scene;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -94,6 +95,15 @@ impl ScreenMaterial {
     }
 }
 
+/// A scene on the screen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// Every part and copy, where the joints take it
+    pub nodes: Vec<ScreenNode>,
+    /// What moves some of them. `None` in a scene without joints.
+    pub rig: Option<Rig>,
+}
+
 /// A mesh of the scene, ready for the screen.
 struct Prepared {
     /// Keeps the mesh alive, so that no other one can take its address
@@ -115,12 +125,19 @@ type Key = (*const PolyMesh, bool);
 
 impl Screen {
     /// Look at a scene again. The meshes that it no longer has are forgotten.
-    pub fn show(&mut self, scene: &Scene) -> Vec<ScreenNode> {
+    pub fn show(&mut self, scene: &Scene) -> Shown {
         let mut before = std::mem::take(&mut self.prepared);
         if self.settings != scene.export_settings {
             before.clear();
             self.settings = scene.export_settings;
         }
+        let mut pose = scene.pose();
+        let mut place = |held: &str, node: &str, rest: [f64; 16]| {
+            let Some((joint, motion)) = pose.joint_of(held) else { return rest };
+            let moved = motion.of(&rest);
+            pose.rig.nodes.push(Node { name: node.to_string(), joint, rest });
+            moved
+        };
         let mut nodes = Vec::new();
         for (name, group, mesh) in scene.shown_parts() {
             let Some(prepared) = self.prepare(&mut before, mesh, false) else { continue };
@@ -129,7 +146,7 @@ impl Screen {
                 group: group.map(str::to_string),
                 copy_of: None,
                 mesh: prepared.id.clone(),
-                matrix: prepared.pivot.to_matrix(),
+                matrix: place(name, name, prepared.pivot.to_matrix()),
             });
         }
         for (set, copies) in scene.shown_copies() {
@@ -140,11 +157,12 @@ impl Screen {
                     group: copy.group.clone(),
                     copy_of: Some(set.to_string()),
                     mesh: prepared.id.clone(),
-                    matrix: copy.trs.to_matrix(),
+                    matrix: place(set, &copy.name, copy.trs.to_matrix()),
                 });
             }
         }
-        nodes
+        let rig = (!pose.rig.joints.is_empty()).then_some(pose.rig);
+        Shown { nodes, rig }
     }
 
     /// The triangles of a mesh of the last scene.

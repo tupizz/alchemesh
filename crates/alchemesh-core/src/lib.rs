@@ -42,6 +42,7 @@ pub use alchemesh_modeling::{
     quad_ring, repair, sketch2d, ttf,
 };
 pub use alchemesh_surface::{remesh, sdf_blend, uv, uv_policy};
+pub use alchemesh_rig as rig;
 
 pub use analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 pub use change::changed_nodes;

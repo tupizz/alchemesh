@@ -1,0 +1,18 @@
+[package]
+name = "alchemesh-rig-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Joints that follow a pointer in the browser, in a WebAssembly module of their own"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+alchemesh-rig = { path = "../alchemesh-rig" }
+serde_json = "1"
+
+[lints]
+workspace = true

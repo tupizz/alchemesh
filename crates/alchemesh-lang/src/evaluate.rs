@@ -56,6 +56,9 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) placed_sets: HashSet<String>,
     /// The sets that the current statement placed.
     pub(crate) new_sets: Vec<String>,
+    /// The joints that this script made, and the ones that it gave a target.
+    pub(crate) new_joints: HashSet<String>,
+    pub(crate) new_aims: HashSet<String>,
     /// The set that the last value stands for, when that is the value of an `inst(...)` and not a number
     /// that was calculated with it.
     pub(crate) copies: Option<String>,
@@ -156,6 +159,8 @@ impl<'a> Evaluator<'a> {
             name_only_mats: HashMap::new(),
             placed_sets: HashSet::new(),
             new_sets: Vec::new(),
+            new_joints: HashSet::new(),
+            new_aims: HashSet::new(),
             copies: None,
             scene,
         }

@@ -32,7 +32,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use thiserror::Error;
 
+mod joints;
 mod replay;
+use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 use replay::FileReads;
 
@@ -246,6 +248,7 @@ struct SceneSnapshot {
     export_settings: ExportSettings,
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
+    joints: Joints,
     /// Monotonic checkpoint save order (0 for undo/tx snapshots; >0 for saved checkpoints).
     saved_seq: u64,
 }
@@ -326,6 +329,7 @@ struct SceneMeta {
     chord_cap_exceeded: bool,
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
+    joints: Joints,
 }
 
 #[derive(Debug, Clone)]
@@ -2103,6 +2107,7 @@ impl Scene {
             export_settings: self.export_settings,
             cameras: self.meta.cameras.clone(),
             lights: self.meta.lights.clone(),
+            joints: self.meta.joints.clone(),
             saved_seq: 0,
         }
     }
@@ -2122,6 +2127,7 @@ impl Scene {
         self.export_settings = snap.export_settings;
         self.meta.cameras = snap.cameras;
         self.meta.lights = snap.lights;
+        self.meta.joints = snap.joints;
     }
 
     /// Execute `f` inside an isolated transaction: commits on `Ok`, rolls back completely on `Err`.
@@ -3542,6 +3548,7 @@ impl Scene {
         {
             warnings.push(format!("{BOOLEAN_APPROXIMATE_CODE}: scene history includes a Boolean with a shifted tool. Individual affected parts are unknown."));
         }
+        warnings.extend(self.joint_problems().iter().map(ToString::to_string));
         let mut lines = vec![String::new()];
 
         let mut all_manifold = true;

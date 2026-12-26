@@ -8,6 +8,7 @@
 //! the part did change, and which other parts changed with it. The session keeps those results, so the
 //! run that shows the new script calculates nothing again.
 
+mod aim;
 mod numbers;
 mod steps;
 mod text;
@@ -36,6 +37,10 @@ pub enum Change {
     Color([f64; 3]),
     /// Another value for one of its [`Session::numbers`].
     Number { index: usize, value: f64 },
+    /// The point that a joint looks at. The name of the part is the one of the joint.
+    Target([f64; 3]),
+    /// Whether only the text can give a joint another target.
+    Lock(bool),
 }
 
 /// A script with one part changed.
@@ -181,6 +186,9 @@ impl Session {
     /// A line that does not work yet, because someone is writing it, stops only the parts that need it.
     pub fn edit(&mut self, script: &str, part: &str, change: &Change) -> Result<Edited, String> {
         check(change)?;
+        if let Change::Target(_) | Change::Lock(_) = change {
+            return self.edit_aim(script, part, change);
+        }
         let before = self.run_what_works(script)?;
         let Target { statement, value, set } = before.target_of(script, part)?;
         let own_error = before.broken.iter().find(|(start, _)| *start == statement.span.start);
@@ -198,6 +206,7 @@ impl Session {
             None => Ok(steps.painted(color, over_corners)),
         };
         let edits = match change {
+            Change::Target(_) | Change::Lock(_) => Vec::new(),
             Change::Move(by) => steps.moved(*by),
             Change::Rotate { degrees, around } => steps.turned(*degrees, *around)?,
             Change::Scale { factors, around } => steps.scaled(*factors, *around)?,
@@ -305,6 +314,8 @@ fn check(change: &Change) -> Result<(), String> {
         Change::Color(color) if color.iter().all(|channel| (0.0..=1.0).contains(channel)) => Ok(()),
         Change::Color(_) => Err("a colour is three numbers from 0 to 1".to_string()),
         Change::Number { value, .. } => finite(&[*value]),
+        Change::Target(target) => finite(target),
+        Change::Lock(_) => Ok(()),
     }
 }
 

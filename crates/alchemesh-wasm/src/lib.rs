@@ -404,7 +404,11 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
             Err(e) => return s.set_err(e.to_string()),
         };
         let mut answer = json!(observation);
-        answer["nodes"] = json!(screen.show(live.scene()));
+        let shown = screen.show(live.scene());
+        answer["nodes"] = json!(shown.nodes);
+        if let Some(rig) = shown.rig {
+            answer["rig"] = json!(rig);
+        }
         answer["unit"] = json!(live.scene().unit.symbol());
         s.set_ok_str(answer.to_string())
     })
@@ -697,7 +701,7 @@ pub extern "C" fn alchemesh_session_export_scene(id: u32) -> u32 {
         let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        match scene.export_scene_glb_bytes(true) {
+        match scene.posed().export_scene_glb_bytes(true) {
             Ok(bytes) => {
                 scene.mark_exported();
                 s.set_ok_bytes(bytes)
@@ -966,7 +970,7 @@ pub extern "C" fn alchemesh_session_export_scene_svg(id: u32) -> u32 {
         let Some(scene) = s.scene_mut(id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
-        match scene.export_blueprint_svg_scene_string() {
+        match scene.posed().export_blueprint_svg_scene_string() {
             Ok(svg) => {
                 scene.mark_exported();
                 s.set_ok_str(svg)
