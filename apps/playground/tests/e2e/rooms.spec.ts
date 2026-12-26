@@ -637,8 +637,11 @@ test("every button of the bar is within reach on a phone, with friends in the sc
   const shared = await ana.invite();
   await ana.page.keyboard.press("Escape");
   const friends: Guest[] = [];
-  for (let i = 0; i < 4; i++) friends.push(await Guest.arrive(browser, shared, SMALL));
-  await expect(ana.faces).toHaveCount(4);
+  // One after the other: without a graphics card, four pages that start together take the whole machine.
+  for (let i = 1; i <= 4; i++) {
+    friends.push(await Guest.arrive(browser, shared, SMALL));
+    await expect(ana.faces).toHaveCount(i);
+  }
   const isInReach = async () => {
     const buttons = ana.page.getByRole("banner").getByRole("button");
     for (const button of await buttons.all()) {
