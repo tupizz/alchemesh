@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PROVIDERS } from "../agent/providers.ts";
 import { TakeAlong } from "./Conversation.tsx";
+import { localEditor } from "./local-mcp.ts";
 import { Cross } from "./icons.tsx";
 import { openWindow } from "./openrouter.ts";
 import { PrivacyLink } from "./PrivacyLink.tsx";
@@ -48,6 +49,7 @@ export function Connect({ studio, state, back }: { studio: Studio; state: State;
 
 export function Ways({ studio, state }: { studio: Studio; state: State }) {
   const { openRouter } = state;
+  const link = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!openRouter) void studio.offerOpenRouter();
   }, [studio, openRouter]);
@@ -61,6 +63,16 @@ export function Ways({ studio, state }: { studio: Studio; state: State }) {
       <button type="button" className="way" onClick={() => studio.askToConnect("key")}>
         Anthropic API key
       </button>
+      {localEditor() && !state.linked && studio.canConnectMcp && (
+        <>
+          <button type="button" className="way" onClick={() => link.current?.click()}>Connect project to MCP</button>
+          <input type="file" ref={link} hidden accept=".alchemesh-link" onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void studio.connectMcp(file);
+            event.target.value = "";
+          }} />
+        </>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
-import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
+import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
@@ -161,7 +162,14 @@ export class Studio {
     });
     this.#agent = this.#newAgent();
     this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept });
-    if (project) this.#use(project);
+    if (project) {
+      this.#use(project);
+      const resume = !before && !invited && returning(project.state.id);
+      if (resume) {
+        if (resume.selected) this.#choose([resume.selected], false);
+        this.#link(resume.ticket, project);
+      }
+    }
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -209,6 +217,7 @@ export class Studio {
   }
 
   dispose(): void {
+    this.disconnectMcp();
     this.#disposed = true;
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
@@ -267,6 +276,7 @@ export class Studio {
 
   /** Opens another project in this tab. `null` is the last one that changed. */
   go(wanted: Wanted): void {
+    this.disconnectMcp();
     void this.paint().then(() => this.#go(wanted));
   }
 
@@ -278,7 +288,10 @@ export class Studio {
   #use(project: OpenProject): void {
     this.#project = project;
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
-    project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
+    project.parted = (name) => {
+      this.disconnectMcp();
+      this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
+    };
     project.said();
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
@@ -310,6 +323,95 @@ export class Studio {
     if (!photo) return;
     const { bytes, type } = await toPicture(photo.canvas);
     await this.#project.paint(new Blob([bytes], { type }), script);
+  }
+
+  #unlink: (() => void) | null = null;
+
+  disconnectMcp(): void {
+    this.#unlink?.();
+    this.#unlink = null;
+    if (this.#state.linked) this.#set({ linked: false });
+  }
+
+  get canConnectMcp(): boolean {
+    return !!this.#project?.isKept && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
+  }
+
+  async connectMcp(file: File): Promise<void> {
+    const project = this.#project;
+    if (!project || this.#disposed) return;
+    try {
+      if (!file.name.endsWith(".alchemesh-link") || file.size > 128) throw Error("Choose the .alchemesh-link file from the MCP session.");
+      const text = await file.text();
+      if (this.#disposed || this.#project !== project || !this.#state.connecting) return;
+      if (!text.startsWith("alchemesh:") || !this.canConnectMcp)
+        throw Error("Choose a saved local project and its MCP link.");
+      this.#link(text.slice("alchemesh:".length), project);
+    } catch (error) {
+      this.#set({ connectProblem: (error as Error).message });
+    }
+  }
+
+  #link(ticket: string, project: OpenProject): void {
+    this.disconnectMcp();
+    const id = project.state.id;
+    const live = () => this.#unlink === unlink && this.#project === project && project.state.id === id &&
+      !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
+    const unlink: () => void = linkProject(ticket, id, () => this.#state.selected,
+      request => this.#fromMcp(request, project, live), connected => {
+        if (connected && live()) return this.#set({ linked: true, connecting: null, connectProblem: null });
+        this.disconnectMcp();
+        const message = "MCP disconnected. Restart the local MCP session and choose its new link.";
+        if (this.#state.connecting) this.#set({ connectProblem: message });
+        else this.#refuse(message);
+      });
+    this.#unlink = unlink;
+  }
+
+  async #fromMcp({ name, args }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
+    const expires = performance.now() + 25000;
+    const read = async () => {
+      const version = await project.savedVersion();
+      const state = this.#state;
+      if (performance.now() >= expires || !live() || !version || !this.#isCurrent || state.busy || state.gesture || state.listing || this.#copying ||
+          this.document.text !== this.document.settled || project.script !== this.document.text || state.error || state.trouble)
+        throw Error("The project is not ready. Inspect it again.");
+      return describeProject(state, project.state.id, version);
+    };
+    const { scene, fields } = await read();
+    if (name === "inspect") return scene;
+    if (name === "export") {
+      const bytes = await this.#engine.export("glb");
+      if (bytes.length > 5 * 1024 * 1024) throw Error("Use Download for scenes over 5 MiB.");
+      if ((await read()).scene.revision !== scene.revision) throw Error("The scene changed during export.");
+      return { glb: base64(bytes) };
+    }
+    const stale = () => { throw Error("The revision is stale. Inspect the project again."); };
+    if (args.revision !== scene.revision) return stale();
+    if (name === "tx" && args.action === "undo") {
+      if (!this.document.canUndo) throw Error("Nothing to undo.");
+      this.document.undo();
+      await this.#run(this.document.text, false);
+    } else if (name === "eval") {
+      const field = fields.get(args.field ?? "");
+      const value = args.value;
+      if (!field || !scene.selected || typeof value !== "number" || !Number.isFinite(value) || this.#files.size)
+        throw Error("Choose one numeric field on a part without imported files.");
+      const change = { kind: "number" as const, field, value };
+      const script = carry(this.document.text, [scene.selected], change);
+      if (!script || script === this.document.text) throw Error("No change to this field.");
+      // Check the proposal away from the live worker. A rejected edit must not add an undo step.
+      const trial = new Engine(() => {});
+      try {
+        if (!(await trial.run(script, { isNew: true }))?.ok) throw Error("The engine rejected this value.");
+      } finally { trial.dispose(); }
+      if ((await read()).scene.revision !== scene.revision || !live()) return stale();
+      this.change(change, "keep");
+      await this.#engine.turn();
+    } else throw Error("Unsupported editor action.");
+    const saved = (await read()).scene;
+    if (saved.version !== scene.version + 1) throw Error("Check the new revision with inspect before continuing.");
+    return saved;
   }
 
   // The scene
@@ -495,6 +597,7 @@ export class Studio {
 
   /** Makes a room with this scene, goes into it, and resolves with the link to edit it. */
   async invite(): Promise<string> {
+    this.disconnectMcp();
     this.#isInviting = true;
     try {
       void this.#keepInAddress();
@@ -920,6 +1023,7 @@ export class Studio {
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
+    if (!this.#state.linked) this.disconnectMcp();
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
     this.#set({ connecting: null, connectProblem: null, along: null });

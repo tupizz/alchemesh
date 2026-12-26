@@ -74,6 +74,7 @@ export interface State {
   /** Who answers with the person's own account. `null` leaves the free trial. */
   connection: ProviderId | null;
   /** The step of the dialog that connects an account. */
+  linked: boolean;
   connecting: "ways" | "key" | null;
   connectProblem: string | null;
   /** Where the person signs in to OpenRouter, when it is ready. */
@@ -136,6 +137,7 @@ export const INITIAL: State = {
   dollars: 0,
   model: "claude-opus-5-6",
   connection: null,
+  linked: false,
   connecting: null,
   connectProblem: null,
   openRouter: null,

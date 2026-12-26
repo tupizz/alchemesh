@@ -766,7 +766,10 @@ async function runServer() {
   let engine = await loadAlchemesh();
   limitImports(engine, LIMITS);
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
-  const tools = engine.mcpTools();
+  const flag = process.argv.slice(2).find(arg => arg.startsWith("--editor="));
+  const bridge = flag && await import("./editor-session.mjs");
+  const editor = bridge && await bridge.connectEditor(flag.slice("--editor=".length), process.cwd());
+  const tools = bridge ? bridge.editorTools : engine.mcpTools();
   let session = engine.createSession();
   let recSeq = 0;
   let journalWarningShown = false;
@@ -841,7 +844,9 @@ async function runServer() {
       const argError = unknownArgumentError(tools, name, args);
       const [isError, text, pngs] = argError
         ? [true, argError, []]
-        : await handleToolCall(engine, session, name, args);
+        : editor
+          ? await editor.call(name, args, path => assertInsideRoots(path, "output path")).catch(error => [true, "ERR: " + error.message, []])
+          : await handleToolCall(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
         limitImports(engine, LIMITS);
@@ -895,6 +900,7 @@ async function runServer() {
       });
     }
   }
+  editor?.close();
   session.free();
 }
 
