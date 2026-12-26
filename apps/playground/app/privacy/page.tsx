@@ -43,7 +43,7 @@ export default function Privacy() {
         </p>
         <p>A scene that you only looked at leaves nothing behind.</p>
 
-        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name, and a model gets pictures of the scene with its shape. It is gone when you close or reload the page.</p>
+        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. It is gone when you close or reload the page.</p>
 
         <h2>Your key</h2>
         <p>
