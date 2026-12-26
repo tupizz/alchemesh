@@ -1,17 +1,16 @@
 "use client";
 
 import { type CSSProperties, type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import type { Material } from "../engine/types.ts";
 import type { Row } from "../language/operations.ts";
 import { keepAwake } from "./awake.ts";
-import { fromHash as toRoom } from "../room/key.ts";
+import { addressOf, start, type Wanted } from "../projects/start.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { press } from "./commands.ts";
 import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
-import { fromHash } from "./share.ts";
+import { Projects } from "./Projects.tsx";
 import { INITIAL, type State } from "./state.ts";
 import { Studio } from "./studio.ts";
 import { Tips } from "./Tips.tsx";
@@ -21,25 +20,26 @@ import { Viewport } from "./Viewport.tsx";
 const TABS = ["Chat", "Script", "Parts"] as const;
 const nothing = () => () => {};
 
-export function Editor({ operations }: { operations: Row[] }) {
+/** `engine` is the build that the scenes of this page come from. */
+export function Editor({ operations, engine }: { operations: Row[]; engine: string }) {
   const [studio, setStudio] = useState<Studio | null>(null);
+  const [opened, setOpened] = useState<{ wanted: Wanted; before: Studio | null }>({ wanted: null, before: null });
   useEffect(() => {
     let made: Studio | null = null;
     let left = false;
-    const invited = toRoom(location.hash);
-    void fromHash(location.hash)
-      .then((script) => ({ script, broken: false }))
-      .catch(() => ({ script: null, broken: true }))
-      .then(({ script, broken }) => {
-        if (left) return;
-        made = new Studio(invited ? "" : (script ?? FIRST_SCRIPT), operations, broken ? "This link is damaged, so its scene cannot be opened." : null, invited);
-        setStudio(made);
-      });
+    const { wanted, before } = opened;
+    void start(wanted, engine).then((first) => {
+      if (left) return void first.project?.leave();
+      if (before || first.invited) history.replaceState(null, "", addressOf(first.invited));
+      made = new Studio(first, operations, (wanted) => setOpened({ wanted, before: made }), before);
+      setStudio(made);
+    });
     return () => {
       left = true;
+      setStudio(null);
       made?.dispose();
     };
-  }, []);
+  }, [opened]);
   useEffect(() => keepAwake(), []);
   useEffect(() => {
     if (!studio) return;
@@ -78,6 +78,7 @@ export function Editor({ operations }: { operations: Row[] }) {
       <Chat studio={state.opening ? null : studio} state={state} />
       <Parts studio={studio} state={state} materials={useMaterials(studio, state)} />
       {studio && <Palette studio={studio} state={state} asked={() => setTab("Chat")} />}
+      {studio?.shelf && <Projects studio={studio} shelf={studio.shelf} state={state} />}
       {studio && <Tips studio={studio} state={state} />}
       <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the script" />
       <Divider root={root} name="--right" axis="x" min={200} max={420} flip label="Resize the parts" />

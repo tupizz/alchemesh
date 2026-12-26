@@ -227,6 +227,9 @@ test("a graphics card that takes seconds for a picture is left alone for a while
       return Reflect.apply(read, this, pixels);
     };
   });
+  // The list of projects shows a picture as well, and that is not a look of the model.
+  for (const key of ["ControlOrMeta+O", "Escape"]) await page.keyboard.press(key);
+  await expect(page.getByRole("dialog", { name: "Projects" })).toBeHidden();
   // The first picture also prepares the card, so it does not count.
   const [first, second, third] = await look(playground, claude, { view: "front" }, { view: "front" }, { view: "front" });
   for (const { words } of [first, second]) expect(words).toBe("");

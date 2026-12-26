@@ -37,6 +37,12 @@ export default function Privacy() {
         </ul>
         <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
+        <h2>Your projects</h2>
+        <p>
+          A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is not kept. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
+        </p>
+        <p>A scene that you only looked at leaves nothing behind.</p>
+
         <h2>Your key</h2>
         <p>
           A key lives in the memory of the page, and is gone when you close or reload it. If you tick “Keep in this browser”, an Anthropic key stays in this browser until you disconnect. Keys never go to the server of this site.

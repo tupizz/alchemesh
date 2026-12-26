@@ -4,6 +4,16 @@ Written before the code. Each line names the test that covers it.
 
 | Failure | What the person must see | Test |
 | --- | --- | --- |
+| A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
+| The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
+| Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
+| A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
+| A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
+| The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
+| Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
+| The disk is full, the browser keeps nothing or never answers, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
+| Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
 | A bracket or a quote sits inside a comment or a string | The statement still ends where it ends | `unit/statements` |
@@ -26,7 +36,7 @@ Written before the code. Each line names the test that covers it.
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
 | A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
-| Someone reloads while the invitation waits, and what they wrote is gone | The address keeps the script from the click on, and again after each pause | `e2e/rooms` |
+| Someone reloads while the invitation waits, and what they wrote is gone | The browser has kept it. When it keeps nothing, the address has the script from the click on, and again after each pause | `e2e/rooms` |
 | Each new try of an invitation makes another room that nobody can delete | The next try goes into the same room. It makes another only when that one is gone | `e2e/rooms` |
 | Whoever invites looks at another tab at once, and the page waits without connecting | An invitation connects in a tab that nobody looks at too | `e2e/rooms` |
 | The connection of a friend never comes, and the page opens the shared scene for ever | After 10 seconds there is a way to leave, and the search has it from the start. The link stays in the address, and what comes late changes nothing | `e2e/rooms`, `e2e/lost-files`, `unit/commands` |
@@ -158,11 +168,16 @@ Written before the code. Each line names the test that covers it.
 | The model asks for one of many copies, by any name that the engine gives, and gets an error or a picture without them | It sees the copies and reads that it sees all of them. A copy that does not exist is an error | `e2e/look` |
 | The model looks right after a change by hand, and gets the scene of before | It waits for the engine. When the script has an error, it reads that the scene is an earlier one | `e2e/look` |
 | A conversation starts again, and a picture of one part passes for the whole scene | The picture keeps the question and the words that came with it | `unit/conversation` |
-| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones | `e2e/look` |
+| Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones. The picture for the list of projects does not count, and waits for no slow card | `e2e/look` |
 | Each look at glass leaves memory taken on the graphics card | The second round of looks makes nothing that stays | `e2e/look` |
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
+| Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
+| An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
+| In a narrow window the shadings lie on the count of triangles | They go to the lower edge of the view, and the count gets shorter | `e2e/editor` |
+| On a phone the bar pushes its last buttons out of the screen, because friends are there or the connection is lost | Every button is within reach | `e2e/rooms` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 

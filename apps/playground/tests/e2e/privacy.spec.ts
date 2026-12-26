@@ -25,9 +25,25 @@ test("someone who only looks around leaves nothing behind and is told to no othe
   const hosts = new Set<string>();
   page.on("request", (request) => /^https?:/.test(request.url()) && hosts.add(new URL(request.url()).host));
   await playground.open();
+  await page.getByRole("button", { name: "Top view" }).click();
+  await playground.parts.first().getByRole("button").first().click();
+  const kept = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ stored: number; projects: number }>((resolve) => {
+          const request = indexedDB.open("alchemesh");
+          request.onsuccess = () => {
+            const count = request.result.transaction("projects").objectStore("projects").count();
+            count.onsuccess = () => resolve({ stored: localStorage.length, projects: count.result });
+          };
+        }),
+    );
+  expect(await kept()).toEqual({ stored: 0, projects: 0 });
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+  // What they make stays with them, as the page about privacy says, and still goes nowhere.
   await playground.replaceScript("mine = box(1, 2, 3)");
   await expect(playground.partNames).toHaveText(["mine"]);
+  await expect.poll(kept).toEqual({ stored: 0, projects: 1 });
   expect([...hosts]).toEqual([new URL(page.url()).host]);
   expect(await page.context().cookies()).toEqual([]);
-  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });

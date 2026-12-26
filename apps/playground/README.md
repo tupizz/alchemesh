@@ -23,6 +23,7 @@ npm run dev -w apps/playground      # http://localhost:3000
 | `src/agent` | The conversation with a model, its tools, and who can answer |
 | `src/demo` | The first scene and the demo that needs no key |
 | `src/studio` | The state of the page and its panels |
+| `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
 | `src/room` | Shared scenes: what the page and the server say to each other, and both sides of it |
 | `scripts/serve.mjs` | Runs the page outside Vercel, with shared scenes |
@@ -38,6 +39,19 @@ A tip follows anything with `data-command`, or with `data-tip` and a label of it
 
 What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
 An operation without a sentence there has none in its tip.
+
+## Projects
+
+A scene is kept in IndexedDB with the first change, and again with every one after it.
+Someone who only looks leaves nothing behind.
+
+- **One page for each project.** A page that keeps a project holds a [lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) with its name.
+  Another tab opens something else, because two pages with the same project would undo each other's work.
+- **The last letters.** One change is written at a time. A page that goes away before the disk has the last one leaves it in `localStorage`, and the next page writes it.
+- **The build of the engine** that made the last scene is kept with the script. Nothing reads it yet.
+- **A shared scene** is kept with the code to edit it, so the list leads back into it. When it is gone, the script as it was here opens.
+- **The conversation** is not kept.
+- When the browser cannot keep a change, the page says "Not saved" and goes on. Without IndexedDB there are no projects.
 
 ## The free trial
 

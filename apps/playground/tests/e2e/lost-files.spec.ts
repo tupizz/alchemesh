@@ -324,6 +324,28 @@ test("a shared scene that cannot be opened leaves a page that works, and opens a
   await expect(friend.partNames).toHaveText(["a"]);
 });
 
+test("whoever leaves between the code of the shared scenes and the connection has left", async ({ page }) => {
+  // The browser works out the key to look, and that takes as long as the test wants.
+  await page.addInitScript(() => {
+    const { subtle } = crypto;
+    const digest = subtle.digest.bind(subtle);
+    const go = new Promise<void>((resolve) => Object.assign(window, { go: resolve }));
+    subtle.digest = async (...input) => {
+      Object.assign(window, { isInGap: true });
+      await go;
+      return digest(...input);
+    };
+  });
+  const friend = await small(page, `/#edit=${"A".repeat(22)}`);
+  await page.waitForFunction(() => "isInGap" in window);
+  await friend.waiting.getByRole("button", { name: "Leave the shared scene" }).click();
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await friend.replaceScript("mine = box(9, 9, 9)");
+  await expect(friend.partNames).toHaveText(["mine"]);
+  await expect(page.getByText("Reconnecting")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Copy link" }).first()).toBeVisible();
+});
+
 for (const how of ["comes", "is lost"]) test(`whoever left before the code of the shared scenes ${how} keeps what they write`, async ({ page }) => {
   let ends = () => {};
   const end = new Promise<void>((resolve) => (ends = resolve));

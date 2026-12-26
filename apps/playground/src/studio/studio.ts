@@ -4,16 +4,19 @@ import { type ModelId, modelOf } from "../agent/models.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
-import { FIRST_SCRIPT } from "../demo/scenes.ts";
+import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
+import type { OpenProject } from "../projects/open-project.ts";
+import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
+import type { Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
-import { Closed } from "../room/protocol.ts";
+import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
@@ -23,7 +26,7 @@ import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
-import { toLink } from "./share.ts";
+import { isLink, toLink } from "./share.ts";
 import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
@@ -36,6 +39,8 @@ const DELETE_MS = 5000;
 const JOIN_MS = 10_000;
 /** Safari takes at most 100 new addresses in half a minute. */
 const SETTLE_MS = 400;
+/** A scene that stays this long gets its picture in the list. */
+const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
@@ -56,7 +61,7 @@ export class Studio {
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
-  #connection = keptConnection();
+  #connection: Connection | null;
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
@@ -75,18 +80,27 @@ export class Studio {
   #settling = 0;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
+  #project: OpenProject | null = null;
+  readonly shelf: Shelf | null;
+  #go: (wanted: Wanted) => void;
   #typing = 0;
   #lateError = 0;
+  #latePicture = 0;
   /** The page knows what the operations do. */
   #isTaught = false;
   #entry = 0;
   #disposed = false;
 
-  constructor(script: string, rows: Row[], problem: string | null = null, invited: Key | null = null) {
+  /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
+  constructor({ script, problem, invited, project, shelf, notKept }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
+    this.shelf = shelf;
+    this.#go = go;
     this.#rows = rows;
+    this.#connection = before ? before.#connection : keptConnection();
+    this.#hasTrial = before ? before.#hasTrial : true;
     this.#operations = describe(rows, "");
-    this.document = new ScriptDocument(script, {
+    this.document = new ScriptDocument(invited ? "" : script, {
       typed: (isAll) => this.#editedByHand(isAll, true),
       restored: (isAll) => this.#editedByHand(isAll, false),
       cursor: (at) => this.#selectAt(at),
@@ -102,7 +116,8 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon" });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept });
+    if (project) this.#use(project);
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
   }
 
@@ -154,6 +169,8 @@ export class Studio {
     this.#together?.leave();
     clearTimeout(this.#typing);
     clearTimeout(this.#lateError);
+    clearTimeout(this.#latePicture);
+    void this.#project?.leave();
     this.#engine.dispose();
     this.#viewer?.dispose();
     this.document.view.destroy();
@@ -192,6 +209,50 @@ export class Studio {
     if (isOpen || this.#state.explained) this.#set({ explained: isOpen ? (this.document.boxOfCall()) : null });
   }
 
+  // Projects
+
+  /** Shows the projects. */
+  list(isOpen: boolean): void {
+    this.#set({ listing: isOpen });
+    // The one that was open here is deleted.
+    if (!isOpen && this.#project?.isDropped) this.go(null);
+  }
+
+  /** Opens another project in this tab. `null` is the last one that changed. */
+  go(wanted: Wanted): void {
+    void this.paint().then(() => this.#go(wanted));
+  }
+
+  /** What the list may change of the project that is open. */
+  get project(): OpenProject | null {
+    return this.#project;
+  }
+
+  #use(project: OpenProject): void {
+    this.#project = project;
+    project.said = () => this.#set({ project: project.state, notKept: project.notKept });
+    project.said();
+  }
+
+  /** Somebody at this page changed the scene, so it is theirs to keep. */
+  #keep(): void {
+    if (!this.#project) return;
+    this.#project.keep({ script: this.document.settled, ...(!this.#together && { room: null }) });
+    // The link in the address has the scene from before the change.
+    if (isLink(location.hash)) history.replaceState(null, "", addressOf(null));
+  }
+
+  /** Gives the list a picture of this project as it is now. */
+  async paint(): Promise<void> {
+    clearTimeout(this.#latePicture);
+    if (!this.#project?.needsPicture || !this.#isCurrent) return;
+    const script = this.document.settled;
+    const photo = this.#viewer?.photograph("iso", null, false);
+    if (!photo) return;
+    const { bytes, type } = await toPicture(photo.canvas);
+    await this.#project.paint(new Blob([bytes], { type }), script);
+  }
+
   // The scene
 
   select(part: string | null, reveal: boolean): void {
@@ -222,6 +283,7 @@ export class Studio {
     if (moment === "preview") this.document.preview(script);
     else {
       this.document.write(script, ++this.#turn);
+      this.#keep();
       this.#noteHistory();
     }
     // The view already shows where a part goes. The engine is only asked for a new shape.
@@ -246,6 +308,8 @@ export class Studio {
       void this.#keepInAddress();
       // It may take long, and the script can change until it is here.
       const { Together } = await loadRooms();
+      // The server looks at the size when it makes a room, and says what is wrong with it.
+      if (this.document.settled.length > LIMITS.script) this.#unused = null;
       const isNew = !this.#unused;
       const key = (this.#unused ??= await makeRoom(this.document.settled));
       await this.#enter(Together, key, true);
@@ -254,6 +318,7 @@ export class Studio {
         this.#unused = null;
         count("shared");
         history.replaceState(null, "", toHash(key));
+        this.#project?.keep({ script: this.document.settled, room: key.code });
         return this.#state.room.links.edit!;
       }
       this.#together?.leave();
@@ -266,8 +331,9 @@ export class Studio {
     return this.invite();
   }
 
-  /** Until the shared scene has the script, a reload finds it in the address. */
+  /** Until the shared scene has the script, a reload finds it in the address when it is not on the disk. */
   async #keepInAddress(): Promise<void> {
+    if (this.#project?.isKept && !this.#project.notKept) return;
     const script = this.document.settled;
     // One that is too long for a link is too long for a room as well, and the server says so.
     const address = await toLink(script, location.href).catch(() => null);
@@ -286,8 +352,9 @@ export class Studio {
   /** Goes on alone, with a copy of the scene when it is here. */
   leaveRoom(): void {
     this.#together?.leave();
-    if (this.#state.opening) this.#startOver();
-    else this.#alone();
+    if (this.#state.opening) return this.#startOver();
+    this.#project?.note({ room: null });
+    this.#alone();
   }
 
   /** Deletes the shared scene for everyone. Returns false when the server does not say that it did. */
@@ -332,6 +399,7 @@ export class Studio {
       joined: () => {
         this.document.lock(!this.#canEdit || this.#state.busy);
         this.#set({ opening: null });
+        this.#project?.note({ script: this.document.settled });
         if (!this.#state.ready) void this.#run(this.document.text, false);
         this.select(this.#state.selected, false);
       },
@@ -340,13 +408,17 @@ export class Studio {
       ended: (why) => this.#ended(why),
     };
     const together = await rooms.enter(key, host, isMaker);
-    if (this.#disposed || !(isMaker || this.#invited)) return together.leave();
+    if (this.#disposed || !(isMaker || this.#invited)) {
+      together.leave();
+      return this.#set({ room: null });
+    }
     this.#together = together;
     together.show({ builds: this.#state.busy });
   }
 
   /** Someone else changed the script. */
   #received(at: number): void {
+    this.#project?.note({ script: this.document.settled });
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
@@ -364,21 +436,32 @@ export class Studio {
       // `invite` looks again.
       return this.#set({});
     }
-    if (this.#state.opening) return this.#cannotEnter(why === Closed.Full ? "This shared scene is full." : "This shared scene does not exist.");
+    const isGone = why !== Closed.Full;
+    if (this.#state.opening) return this.#cannotEnter(isGone ? "This shared scene does not exist." : "This shared scene is full.", isGone);
     this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
+    this.#project?.note({ room: null });
     this.#alone();
   }
 
-  #cannotEnter(text: string): void {
-    this.#startOver();
+  #cannotEnter(text: string, isGone = false): void {
+    this.#startOver(isGone);
     this.#log({ kind: "problem", text, fix: null });
   }
 
-  /** There is no scene here to go on with. The link stays in the address bar, so that loading the page again tries again. */
-  #startOver(): void {
-    this.#alone(location.href);
+  /**
+   * Goes on without the scene of the link. The link stays in the address bar, so that loading the page
+   * again tries again, and what the person writes until then goes to a project of its own. When the
+   * shared scene is gone, the copy that this browser has of it takes its place.
+   */
+  #startOver(isGone = false): void {
+    const own = this.#project?.isKept ? this.#project : null;
+    const takesPlace = isGone && own !== null;
+    const { script, name } = own ? { script: own.script, name: `${own.state.name} copy` } : LAMP;
+    if (takesPlace) own.note({ room: null });
+    else if (this.#project) this.#use(this.#project.apart({ name, script }));
+    this.#alone(takesPlace ? undefined : location.href);
     this.#set({ opening: null });
-    this.document.write(FIRST_SCRIPT, 0);
+    this.document.write(script, 0);
     void this.#run(this.document.text, false);
   }
 
@@ -550,6 +633,7 @@ export class Studio {
     if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
+    this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.select(this.#state.selected, false);
     this.#log({ kind: "person", text, about: this.#state.selected });
@@ -613,9 +697,13 @@ export class Studio {
 
   #workspace(): Workspace {
     const document = () => this.document;
-    const settle = async (script: string) => {
+    const write = (script: string) => {
       this.#arriving = null;
       document().write(script, this.#turn, true);
+    };
+    const settle = async (script: string) => {
+      write(script);
+      this.#keep();
       const result = await this.#run(document().text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
@@ -649,7 +737,10 @@ export class Studio {
         return { ok: false, report: edited.error };
       },
       interrupted: () => {
-        if (this.#arriving) void settle(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
+        if (!this.#arriving) return;
+        write(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
+        // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
+        void this.#run(document().text).then(() => this.#disposed || this.#keep());
       },
       look: async (view, part) => {
         // A change by hand may still be on its way.
@@ -667,6 +758,7 @@ export class Studio {
   // The script
 
   #editedByHand(isAll: boolean, isNew: boolean): void {
+    this.#keep();
     this.#isAnother ||= isAll;
     this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
@@ -745,6 +837,8 @@ export class Studio {
     this.materials = materials;
     const { selected } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
+    clearTimeout(this.#latePicture);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
     if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
   }
 
