@@ -356,7 +356,12 @@ pub struct Scene {
     pub fs_import_root: Option<std::path::PathBuf>,
     pub max_faces_per_part: usize,
     pub max_statements: usize,
-    pub assets: BTreeMap<String, Vec<u8>>,
+    /// The attached files, by the name that `load("name")` reads. The copies of a scene share the
+    /// bytes of each one.
+    ///
+    /// [`Scene::insert_asset`] adds a file or replaces it, and takes the bytes as they are: write
+    /// `scene.insert_asset(name, bytes)` for `scene.assets.insert(name, bytes)`.
+    pub assets: BTreeMap<String, Arc<Vec<u8>>>,
     pub query_notes: Vec<String>,
     pub eval_warnings: Vec<String>,
     /// Persistent seam-wrinkle hints recorded by uncreased `subsurf()` for `lint()` (#764).
@@ -583,14 +588,10 @@ impl Scene {
     }
 
     /// Attach an in-memory binary asset (e.g. `.glb`, `.obj`, `.stl`) for zero-disk `load("name")` in servers/WASM.
+    /// The scene keeps every file that it is given. A name that it has gets the new bytes, and the copies
+    /// of the scene keep the old ones.
     pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
-        let key = name.into();
-        if !self.assets.contains_key(&key) && self.assets.len() >= 32 {
-            if let Some(first) = self.assets.keys().next().cloned() {
-                self.assets.remove(&first);
-            }
-        }
-        self.assets.insert(key, bytes);
+        self.assets.insert(name.into(), Arc::new(bytes));
     }
 
     fn attached(&self, key: &str) -> Option<&[u8]> {
