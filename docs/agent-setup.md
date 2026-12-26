@@ -120,10 +120,15 @@ Before editing any config file, show the exact snippet to the person and wait fo
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | node ~/src/alchemesh/bin/alchemesh-mcp.mjs --root ~/src/alchemesh
+  | env -u ALCHEMESH_MCP_ROOT node ~/src/alchemesh/bin/alchemesh-mcp.mjs --root ~/src/alchemesh
 ```
 
-Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Here `--root` keeps the server inside the clone, from whatever folder you run this. In the person's configuration it names their project folder. Tell the person if their MCP client needs a reload/restart to pick up the new server.
+Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Tell the person if their MCP client needs a reload/restart to pick up the new server.
+
+The server opens the folders of `--root` and of the variable `ALCHEMESH_MCP_ROOT` together.
+The check leaves the variable out with `env -u`, so there the server opens only the clone, from whatever folder you run it.
+In the person's configuration, `--root` names their project folder, and the variable still counts if their client passes it on.
+Run `printenv ALCHEMESH_MCP_ROOT`: if it exits with `0`, the variable is set, so tell the person. Its folders are open too, and an empty value stops the server.
 
 ---
 

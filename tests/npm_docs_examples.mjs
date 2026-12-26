@@ -99,10 +99,10 @@ try {
   const setup = readFileSync(join(pkgDir, "docs", "agent-setup.md"), "utf8");
   const check = fencedBlocks(setup, "sh").find((block) => block.includes("tools/list"));
   const parts = check?.replaceAll("\\\n", " ").trim().match(
-    /^printf '%s\\n%s\\n'\s+'([^']+)'\s+'([^']+)'\s+\| node ~\/(\S+\/alchemesh-mcp\.mjs)(?: --root (\S+))?$/
+    /^printf '%s\\n%s\\n'\s+'([^']+)'\s+'([^']+)'\s+\| (?:env -u (\w+) )?node ~\/(\S+\/alchemesh-mcp\.mjs)(?: --root (\S+))?$/
   );
   assert.ok(parts, `docs/agent-setup.md: the check has another form, so change this test with it:\n${check}`);
-  const [, initialize, listTools, server, root] = parts;
+  const [, initialize, listTools, leftOut, server, root] = parts;
   assert.match(root ?? "(none)", /^~\/\w/, "docs/agent-setup.md: --root of the check names a folder of its own");
 
   // A person with a space in the path, and the clone where the guide puts it.
@@ -112,26 +112,41 @@ try {
   mkdirSync(project, { recursive: true });
   cpSync(pkgDir, clone, { recursive: true });
   const homeBefore = readdirSync(home);
-  // The server reads its root from these too, and the terminal of whoever runs the test may have them.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ALCHEMESH|SCULTA)_/i.test(name)));
-  Object.assign(env, { HOME: home, USERPROFILE: home });
-
-  for (const cwd of [project, home, parse(home).root]) {
+  // The server adds the folders of ALCHEMESH_MCP_ROOT to --root, and an empty one stops it. A terminal that
+  // has the variable gets the same answers, because the command of the page leaves it out.
+  const other = join(tmp, "other");
+  mkdirSync(other);
+  const starts = [
+    { cwd: project },
+    { cwd: home },
+    { cwd: parse(home).root },
+    { cwd: project, variable: other },
+    { cwd: project, variable: "" },
+  ];
+  for (const { cwd, variable } of starts) {
+    const where = `started in ${cwd}, with ALCHEMESH_MCP_ROOT=${variable ?? "(not set)"}`;
+    // Only what the server needs, so nothing from the terminal that runs this test gets in.
+    const env = { HOME: home, USERPROFILE: home };
+    if (variable !== undefined) env.ALCHEMESH_MCP_ROOT = variable;
+    delete env[leftOut];
     const ask = (...requests) => {
       const args = [join(home, server), "--root", join(home, root.slice(2))];
       const r = spawnSync(process.execPath, args, { cwd, env, input: `${requests.join("\n")}\n`, encoding: "utf8" });
-      assert.equal(r.status, 0, `started in ${cwd}: ${r.stderr}`);
+      assert.equal(r.status, 0, `${where}: ${r.stderr}`);
       return r.stdout.trim().split("\n").map((line) => JSON.parse(line).result);
     };
     const [, { tools }] = ask(initialize, listTools);
-    assert.deepEqual(tools.map((tool) => tool.name), ["eval", "inspect", "tx", "export"], `started in ${cwd}`);
+    assert.deepEqual(tools.map((tool) => tool.name), ["eval", "inspect", "tx", "export"], where);
 
-    // Which folder is open: a file next to the clone is refused, and the answer names the limit.
-    const params = { name: "eval", arguments: { code: "p = box(1, 1, 1)", out: [join(home, "private.glb")] } };
-    const [answer] = ask(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }));
-    assert.equal(answer.isError, true, `started in ${cwd}, the check lets the server write in the home folder`);
-    assert.ok(answer.content[0].text.trimEnd().endsWith(`: ${realpathSync.native(clone)}`), answer.content[0].text);
-    assert.deepEqual(readdirSync(home), homeBefore, `started in ${cwd}, the check changes the home folder`);
+    // Which folders are open: a file outside the clone is refused, and the answer names the only limit.
+    for (const folder of [home, other]) {
+      const params = { name: "eval", arguments: { code: "p = box(1, 1, 1)", out: [join(folder, "outside.glb")] } };
+      const [answer] = ask(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }));
+      assert.equal(answer.isError, true, `${where}, the check lets the server write in ${folder}`);
+      assert.ok(answer.content[0].text.trimEnd().endsWith(`: ${realpathSync.native(clone)}`), answer.content[0].text);
+    }
+    assert.deepEqual(readdirSync(home), homeBefore, `${where}, the check changes the home folder`);
+    assert.deepEqual(readdirSync(other), [], `${where}, the check writes in another folder`);
   }
 
   console.log(`OK npm docs examples: alchemesh@${pkgVersion}, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile, the setup check`);
