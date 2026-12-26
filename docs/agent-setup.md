@@ -120,10 +120,10 @@ Before editing any config file, show the exact snippet to the person and wait fo
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | node ~/src/alchemesh/bin/alchemesh-mcp.mjs --root "$PWD"
+  | node ~/src/alchemesh/bin/alchemesh-mcp.mjs --root ~/src/alchemesh
 ```
 
-Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Tell the person if their MCP client needs a reload/restart to pick up the new server.
+Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Here `--root` keeps the server inside the clone, from whatever folder you run this. In the person's configuration it names their project folder. Tell the person if their MCP client needs a reload/restart to pick up the new server.
 
 ---
 

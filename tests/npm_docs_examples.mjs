@@ -5,9 +5,9 @@
 // list-of-mesh forms SKILL.md documents.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, parse } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -93,22 +93,46 @@ try {
   const lintBadProfile = alchemesh(pkgDir, ["lint", "--profile", "nope", "-"], 'p = box(1,1,1)\n');
   assert.equal(lintBadProfile.code, 2, `expected exit 2 on bad --profile, got ${lintBadProfile.code}`);
 
-  // 6. The check of docs/agent-setup.md, as an agent runs it whose shell starts in the home folder.
-  //    It only asks which tools there are, so the person's home folder stays as it was.
-  const [check] = fencedBlocks(readFileSync(join(pkgDir, "docs", "agent-setup.md"), "utf8"), "sh")
-    .filter((block) => block.includes("tools/list"));
-  assert.ok(check, "docs/agent-setup.md has a check with tools/list");
-  const home = join(tmp, "home");
-  mkdirSync(home);
-  const probe = spawnSync("sh", ["-c", check.replace("~/src/alchemesh", pkgDir)], {
-    cwd: home,
-    env: { ...process.env, HOME: home, USERPROFILE: home },
-    encoding: "utf8",
-  });
-  assert.equal(probe.status, 0, probe.stderr);
-  const { tools } = JSON.parse(probe.stdout.trim().split("\n")[1]).result;
-  assert.deepEqual(tools.map((tool) => tool.name), ["eval", "inspect", "tx", "export"]);
-  assert.deepEqual(readdirSync(home), [], "the check of docs/agent-setup.md leaves something in the home folder");
+  // 6. The check of docs/agent-setup.md asks the MCP server for its tools. An agent may copy it from any
+  //    folder, so it has to name a folder that limits the server, and leave the home folder as it was.
+  //    The text is read, and never given to a shell: only this one command is known here.
+  const setup = readFileSync(join(pkgDir, "docs", "agent-setup.md"), "utf8");
+  const check = fencedBlocks(setup, "sh").find((block) => block.includes("tools/list"));
+  const parts = check?.replaceAll("\\\n", " ").trim().match(
+    /^printf '%s\\n%s\\n'\s+'([^']+)'\s+'([^']+)'\s+\| node ~\/(\S+\/alchemesh-mcp\.mjs)(?: --root (\S+))?$/
+  );
+  assert.ok(parts, `docs/agent-setup.md: the check has another form, so change this test with it:\n${check}`);
+  const [, initialize, listTools, server, root] = parts;
+  assert.match(root ?? "(none)", /^~\/\w/, "docs/agent-setup.md: --root of the check names a folder of its own");
+
+  // A person with a space in the path, and the clone where the guide puts it.
+  const home = join(tmp, "home of a person");
+  const project = join(home, "project");
+  const clone = join(home, "src", "alchemesh");
+  mkdirSync(project, { recursive: true });
+  cpSync(pkgDir, clone, { recursive: true });
+  const homeBefore = readdirSync(home);
+  // The server reads its root from these too, and the terminal of whoever runs the test may have them.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ALCHEMESH|SCULTA)_/i.test(name)));
+  Object.assign(env, { HOME: home, USERPROFILE: home });
+
+  for (const cwd of [project, home, parse(home).root]) {
+    const ask = (...requests) => {
+      const args = [join(home, server), "--root", join(home, root.slice(2))];
+      const r = spawnSync(process.execPath, args, { cwd, env, input: `${requests.join("\n")}\n`, encoding: "utf8" });
+      assert.equal(r.status, 0, `started in ${cwd}: ${r.stderr}`);
+      return r.stdout.trim().split("\n").map((line) => JSON.parse(line).result);
+    };
+    const [, { tools }] = ask(initialize, listTools);
+    assert.deepEqual(tools.map((tool) => tool.name), ["eval", "inspect", "tx", "export"], `started in ${cwd}`);
+
+    // Which folder is open: a file next to the clone is refused, and the answer names the limit.
+    const params = { name: "eval", arguments: { code: "p = box(1, 1, 1)", out: [join(home, "private.glb")] } };
+    const [answer] = ask(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }));
+    assert.equal(answer.isError, true, `started in ${cwd}, the check lets the server write in the home folder`);
+    assert.ok(answer.content[0].text.trimEnd().endsWith(`: ${realpathSync.native(clone)}`), answer.content[0].text);
+    assert.deepEqual(readdirSync(home), homeBefore, `started in ${cwd}, the check changes the home folder`);
+  }
 
   console.log(`OK npm docs examples: alchemesh@${pkgVersion}, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile, the setup check`);
 } finally {
