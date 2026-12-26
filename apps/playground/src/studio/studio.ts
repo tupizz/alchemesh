@@ -1,6 +1,6 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
-import type { Before } from "../agent/conversation.ts";
+import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
@@ -80,6 +80,8 @@ export class Studio {
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
+  /** The last scene that ran whole. */
+  #ran: Ran | null = null;
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
@@ -960,7 +962,9 @@ export class Studio {
   }
 
   #newAgent(before?: Before): Agent {
-    return new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    const agent = new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    if (this.#ran) agent.see(this.#ran);
+    return agent;
   }
 
   async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<void> {
@@ -1048,7 +1052,6 @@ export class Studio {
     return {
       script: () => document().text,
       selected: () => this.#state.selection,
-      parts: () => new Map(this.#state.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])),
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
@@ -1135,6 +1138,10 @@ export class Studio {
       this.#show(result, script);
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
+      const { about } = this.#agent;
+      this.#ran = { script, parts: new Map(result.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])) };
+      this.#agent.see(this.#ran);
+      if (!this.#state.busy && nameParts(about) !== nameParts(this.#agent.about)) this.#rememberSaid();
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;

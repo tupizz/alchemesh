@@ -4,7 +4,7 @@ import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { cost, type ModelId } from "./models.ts";
-import { type Before, Conversation } from "./conversation.ts";
+import { type Before, Conversation, type Scene } from "./conversation.ts";
 import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { MAX_REQUESTS, messageRequest } from "./request.ts";
@@ -14,8 +14,6 @@ import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 export interface Workspace {
   script: () => string;
   selected: () => readonly string[];
-  /** The parts of the scene, each with what tells whether it changed. */
-  parts: () => ReadonlyMap<string, string>;
   reference: () => Promise<string>;
   /** Text that is still arriving. */
   writing: (script: string) => void;
@@ -67,10 +65,15 @@ export class Agent {
     return this.#conversation.about;
   }
 
+  /** A scene ran, for the person or for the work. */
+  see(scene: Scene): void {
+    this.#conversation.see(scene);
+  }
+
   /** Another account or another company gets another agent, because the messages carry thinking that only the first one can read. */
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
-    const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected(), parts: this.#workspace.parts() });
+    const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
     const takeBack = this.#conversation.ask(text, page(), limits);
 

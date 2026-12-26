@@ -50,11 +50,12 @@ async function remember(page: Page, isWanted = true): Promise<void> {
 }
 
 /** Brings another account. */
-async function connect(playground: Playground, page: Page, key: string, { takesAlong = false } = {}): Promise<void> {
+async function connect(playground: Playground, page: Page, key: string, { takesAlong = false, keeps = false } = {}): Promise<void> {
   await page.getByRole("button", { name: "Connection", exact: true }).click();
   await playground.connect.getByRole("button", { name: "Anthropic API key" }).click();
   if (takesAlong) await playground.connect.getByRole("checkbox", { name: "Also send the earlier messages to Anthropic" }).check();
   await playground.connect.getByLabel("Anthropic API key", { exact: true }).fill(key);
+  if (keeps) await playground.connect.getByLabel("Keep in this browser").check();
   await page.getByRole("button", { name: "Use key" }).click();
   await expect(playground.connect).toHaveCount(0);
 }
@@ -276,6 +277,7 @@ test("a project that remembers goes on after a reload, with the part that it was
   await expect(along(page)).toHaveCount(0);
   const text = await turn(playground, claude, "A bit more", edit("torus(28, 5)", "torus(32, 5)"), say("Even larger."));
   expect(text).toMatch(/handle selected\): Make this larger/);
+  expect(text).toContain("<selected_before>handle</selected_before>");
   expect(text).toContain("torus(28, 5)");
   expect(text.split("A bit more")).toHaveLength(2);
   await expect(playground.script).toContainText("torus(32, 5)");
@@ -388,4 +390,107 @@ test("a new account that answers nothing leaves the conversation with the one be
   await connect(playground, page, "sk-ant-right", { takesAlong: true });
   await expect(playground.conversation.locator(".answer").last()).toHaveText("More.");
   expect(sent(claude)).toMatch(/handle selected\): Make this larger/);
+});
+
+/** What a tab keeps besides the projects. */
+const stored = (page: Page) => page.evaluate(() => ({ ...localStorage }));
+
+test("a key that another tab changes while this one opens never gets the conversation of the account beside it", async ({ playground, page, claude }) => {
+  await largerHandle(playground, page, claude);
+  await turn(playground, claude, `Hello, ${PRIVATE}`, say("Hi."));
+  await remember(page);
+  await expect.poll(() => kept(page)).toContain(PRIVATE);
+  const theirs = await stored(page);
+  // The key of another account, kept by another tab.
+  const tab = new Playground(await page.context().newPage());
+  await tab.page.goto("/");
+  await expect(tab.partNames.first()).toBeVisible();
+  await connect(tab, tab.page, "sk-ant-other", { keeps: true });
+  await expect.poll(() => stored(tab.page).then((all) => JSON.stringify(all))).toContain("sk-ant-other");
+  await tab.page.close();
+
+  // This page reads that key, and the first account comes back before it reads anything else.
+  await page.addInitScript((theirs) => {
+    const read = Storage.prototype.getItem;
+    let isBack = false;
+    Storage.prototype.getItem = function (name) {
+      const value = read.call(this, name);
+      if (!isBack && value?.includes("sk-ant-other")) {
+        isBack = true;
+        for (const [name, value] of Object.entries(theirs)) if (value !== read.call(this, name)) this.setItem(name, value);
+      }
+      return value;
+    };
+  }, theirs);
+  await page.reload();
+  await expect(playground.conversation).toContainText(PRIVATE);
+  await turn(playground, claude, "A bit more", say("More."));
+  expect(claude.received[0].key).toBe("sk-ant-other");
+  expect(whole(claude)).not.toContain(PRIVATE);
+});
+
+test("a key that a page of an earlier version kept does not get the conversation of the account before it", async ({ playground, page, claude }) => {
+  await largerHandle(playground, page, claude);
+  await turn(playground, claude, `Hello, ${PRIVATE}`, say("Hi."));
+  await remember(page);
+  await expect.poll(() => kept(page)).toContain(PRIVATE);
+  // It only knows the key.
+  await page.evaluate(() => localStorage.setItem("alchemesh.anthropic-key", "sk-ant-other"));
+  await page.reload();
+  await expect(playground.conversation).toContainText(PRIVATE);
+  await turn(playground, claude, "A bit more", say("More."));
+  expect(claude.received[0].key).toBe("sk-ant-other");
+  expect(whole(claude)).not.toContain(PRIVATE);
+});
+
+const OTHER_HANDLE = 'handle = box(60, 12, 12, z0=0) | move(0, 90, 0) | mat("wood", color=(0.5, 0.3, 0.2))\n';
+const DRAWER = `units("mm")
+front = box(200, 20, 120, z0=0) | mat("oak", color=(0.6, 0.45, 0.3))
+handle = box(60, 12, 12, z0=54) | move(0, -16, 0) | mat("brass", color=(0.8, 0.65, 0.3))
+`;
+const withoutHandle = (script: string) => script.replace(/^handle.*\n/m, "");
+const larger = MUG.replace("torus(24, 5)", "torus(28, 5)");
+
+for (const [what, steps] of [
+  ["another scene has a part with the same name", [[withoutHandle(larger), ["body", "spoon"]], [DRAWER, ["front", "handle"]]]],
+  ["another scene is pasted over the script", [[DRAWER, ["front", "handle"]]]],
+  ["the part is taken out and another one gets its name", [[withoutHandle(larger), ["body", "spoon"]], [withoutHandle(larger) + OTHER_HANDLE, ["body", "handle", "spoon"]]]],
+] as [string, [script: string, parts: string[]][]][])
+  test(`${what}: the model is not told that the new one was selected before`, async ({ playground, page, claude }) => {
+    await largerHandle(playground, page, claude);
+    await remember(page);
+    for (const [script, parts] of steps) {
+      await playground.replaceScript(script);
+      await expect.poll(async () => (await playground.partNames.allTextContents()).sort()).toEqual(parts);
+    }
+    // The conversation gets too long here, and starts again after the reload.
+    claude.willAnswer({ status: 413, type: "request_too_large", message: "Too large." }, say("More."));
+    await playground.ask("A bit more");
+    await expect(playground.conversation).toContainText("More.");
+    await expect(playground.send).toBeVisible();
+    const shortened = JSON.stringify(claude.received[1].body.messages);
+    await page.reload();
+    await expect(playground.conversation).toContainText("More.");
+    const reopened = await turn(playground, claude, "And more", say("And more."));
+    for (const text of [shortened, reopened]) {
+      expect(text).toContain("handle selected): Make this larger");
+      expect(text).toContain(steps.at(-1)![0].match(/handle = box\([\d, ]+/)![0]);
+      expect.soft(text).not.toContain("<selected_before>");
+    }
+  });
+
+test("a part that a hand changes, or that an undo brings back, is still the one of before", async ({ playground, page, claude }) => {
+  await largerHandle(playground, page, claude);
+  await remember(page);
+  await playground.replaceScript(withoutHandle(larger));
+  await expect(playground.partNames).toHaveText(["body", "spoon"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(playground.partNames).toHaveText(["body", "handle", "spoon"]);
+  await playground.replaceScript(larger.replace("torus(28, 5)", "torus(30, 6)").replace("cyl(40, 95", "cyl(42, 95"));
+  await expect.poll(() => kept(page)).toContain("torus(30, 6)");
+  await page.reload();
+  await expect(playground.conversation).toContainText("Larger.");
+  const text = await turn(playground, claude, "A bit more", say("More."));
+  expect(text).toContain("<selected_before>handle</selected_before>");
+  expect(text).toContain("torus(30, 6)");
 });
