@@ -296,3 +296,11 @@ test("a name with a number that is too long to count gets a next one, and soon",
   assert.equal(signal, null, "it does not end");
   assert.equal(stdout, "leg_9007199254740992_2\nleg_99999999999999999999999_2\n");
 });
+
+test("the copy of one part is never taken for another one that is gone", () => {
+  // "leg_2" was here when the hand took both, and the copy of "leg" gets its name now.
+  const script = "leg = cyl(5, 57)\ntop = box(9, 9, 1)\n";
+  for (const parts of [["leg", "leg_2"], ["leg_2", "leg"]]) {
+    assert.deepEqual(copy(script, parts), { script: "leg = cyl(5, 57)\nleg_2 = cyl(5, 57)\ntop = box(9, 9, 1)\n", names: ["leg_2"] });
+  }
+});

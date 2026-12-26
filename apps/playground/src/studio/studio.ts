@@ -7,7 +7,7 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, fields } from "../language/change.ts";
+import { type Change, fields, find } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -403,8 +403,13 @@ export class Studio {
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
     if (copies && copies.names.length < this.#copying!.names.length) return this.cancelChange();
+    // The panel is about the part that has the name now, and that is not the copy.
+    if (copies && isShape && copies.names.at(-1) !== selected) return this.cancelChange();
+    const before = copies?.script ?? settled;
+    const field = change.kind === "number" && find(before, selected, change.field, this.#operations);
+    if (field === null) return this.cancelChange();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
-    const script = carry(copies?.script ?? settled, isShape ? [selected] : moving, change);
+    const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
     if (script === null) return this.cancelChange();
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);

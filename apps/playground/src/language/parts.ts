@@ -52,10 +52,10 @@ export function add(script: string, shape: Shape, { size, at }: { size: number; 
 export function copy(script: string, parts: readonly string[]): { script: string; names: string[] } {
   const names: string[] = [];
   let text = script;
-  for (const part of parts) {
+  // The copy of one can get the name of another one that is gone, and is not that one.
+  for (const part of parts.filter((name) => madeBy(script, name).length)) {
     const own = madeBy(text, part);
-    const last = own.at(-1);
-    if (!last) continue;
+    const last = own.at(-1)!;
     const name = free(namesIn(text), part);
     // The lines before the last one changed the part, and the copy would do that twice.
     const value = own.length === 1 && !usesIn(text, part, last).some(({ from }) => from !== last.from) ? whole(text, part, last) : part;
