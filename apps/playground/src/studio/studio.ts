@@ -196,6 +196,8 @@ export class Studio {
         if (motion) this.change(motion, "preview");
       },
       dropped: (motion) => {
+        // The next gesture can have other parts, and a scene for this one can still come.
+        this.#underHand = null;
         this.#set({ gesture: null });
         if (!motion) return this.cancelChange();
         count("moved");
