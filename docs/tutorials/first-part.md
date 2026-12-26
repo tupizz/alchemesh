@@ -110,7 +110,11 @@ Verify that all three output files exist on disk:
 ls -lh bracket.glb bracket.png bracket.svg
 ```
 
-Open `bracket.png` to inspect the 4-view preview (isometric, front, right, top) and `bracket.svg` to inspect the dimensioned orthographic blueprint.
+Open `bracket.png` to see the part in four views: from the right (`R`), from the top (`T`), and from two corners (`ISO-B` and `ISO`).
+From the front, this plate is only a thin strip, so `ISO-B` takes the place of that view.
+To see the front, add `--view front`.
+
+Open `bracket.svg` to inspect the dimensioned orthographic blueprint.
 
 ## Step 3: Export a millimeter-accurate 3MF file for 3D printing
 
