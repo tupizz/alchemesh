@@ -52,10 +52,10 @@ export function add(script: string, shape: Shape, { size, at }: { size: number; 
 export function copy(script: string, parts: readonly string[]): { script: string; names: string[] } {
   const names: string[] = [];
   let text = script;
-  for (const part of parts) {
+  // The copy of one can get the name of another one that is gone, and is not that one.
+  for (const part of parts.filter((name) => madeBy(script, name).length)) {
     const own = madeBy(text, part);
-    const last = own.at(-1);
-    if (!last) continue;
+    const last = own.at(-1)!;
     const name = free(namesIn(text), part);
     // The lines before the last one changed the part, and the copy would do that twice.
     const value = own.length === 1 && !usesIn(text, part, last).some(({ from }) => from !== last.from) ? whole(text, part, last) : part;
@@ -116,9 +116,9 @@ export function carry(script: string, parts: readonly string[], change: Change):
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */
 function apart(script: string, parts: readonly string[]): string {
   const all = statements(script).map((statement) => ({ ...statement, words: new Set(script.slice(statement.from, statement.to).match(/[A-Za-z_]\w*/g)) }));
-  // What the scene does not show can stand between two parts.
+  // Another part, or something that the scene does not show, can stand between two of these. It stays where it is.
   const going = new Set(parts);
-  for (const { name, words } of all.toReversed()) if (name && going.has(name)) for (const word of words) if (word.startsWith("_")) going.add(word);
+  for (const { name, words } of all.toReversed()) if (name && going.has(name)) for (const word of words) going.add(word);
 
   const used = namesIn(script);
   const pieces: { from: number; to: number; text: string }[] = [];

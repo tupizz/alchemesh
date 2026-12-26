@@ -190,6 +190,9 @@ const TOGETHER: [string, string, string[]][] = [
   ["three in a row", "a = box(8, 8, 8)\nb = box(4, 4, 4) | on(a)\nc = box(2, 2, 2) | on(b)\n", ["a", "b", "c"]],
   ["through something that the scene does not show", "a = box(8, 8, 8)\n_top = box(4, 4, 4) | on(a)\nb = _top | add(box(1, 1, 9))\n", ["a", "b"]],
   ["a part that several lines make", "a = box(4, 4, 4)\na = a | move(3, 0, 0)\nb = box(2, 2, 2) | on(a)\n", ["a", "b"]],
+  ["with one between them that stays", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nc = b | move(5, 0, 0)\n", ["a", "c"]],
+  ["with one between them that stays, chosen in the other order", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nc = b | move(5, 0, 0)\n", ["c", "a"]],
+  ["with two between them that several lines make", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nb = b | add(box(1, 1, 5))\nd = b | move(0, 9, 0)\nc = d | on(b)\n", ["a", "c"]],
   ["two chosen and one that is not", "a = box(8, 8, 8)\nb = box(4, 4, 4) | on(a)\nc = box(2, 2, 2, at=(30, 0, 0))\n", ["a", "b"]],
 ];
 
@@ -292,4 +295,12 @@ test("a name with a number that is too long to count gets a next one, and soon",
   const { stdout, signal } = spawnSync(process.execPath, ["--input-type=module", "-e", code], { timeout: 5000, encoding: "utf8" });
   assert.equal(signal, null, "it does not end");
   assert.equal(stdout, "leg_9007199254740992_2\nleg_99999999999999999999999_2\n");
+});
+
+test("the copy of one part is never taken for another one that is gone", () => {
+  // "leg_2" was here when the hand took both, and the copy of "leg" gets its name now.
+  const script = "leg = cyl(5, 57)\ntop = box(9, 9, 1)\n";
+  for (const parts of [["leg", "leg_2"], ["leg_2", "leg"]]) {
+    assert.deepEqual(copy(script, parts), { script: "leg = cyl(5, 57)\nleg_2 = cyl(5, 57)\ntop = box(9, 9, 1)\n", names: ["leg_2"] });
+  }
 });

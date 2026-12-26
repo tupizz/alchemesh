@@ -10,7 +10,7 @@ import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoR
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, edit, fields, isYUp } from "../language/change.ts";
+import { type Change, fields, find, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -421,11 +421,21 @@ export class Studio {
     this.#viewer?.follow("nothing");
     const isShape = change.kind === "number" || change.kind === "color";
     const { settled } = this.document;
-    // Someone else can write while the copies are in the hand.
-    const before = this.#copying ? copyParts(settled, this.#copying.from).script : settled;
-    const script = carry(before, isShape ? [selected] : selection.filter((part) => !hidden.has(part)), change);
+    // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
+    const copies = this.#copying && copyParts(settled, this.#copying.from);
+    if (copies && copies.names.length < this.#copying!.names.length) return this.cancelChange();
+    // The panel is about the part that has the name now, and that is not the copy.
+    if (copies && isShape && copies.names.at(-1) !== selected) return this.cancelChange();
+    const before = copies?.script ?? settled;
+    const field = change.kind === "number" && find(before, selected, change.field, this.#operations);
+    if (field === null) return this.cancelChange();
+    const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
+    const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
     if (script === null) return this.cancelChange();
-    if (moment === "keep") return this.#write(script, selection, false);
+    if (moment === "keep") {
+      if (copies) this.#reveal(copies.names);
+      return this.#write(script, copies?.names ?? selection, false);
+    }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if (isShape) void this.#run(script);

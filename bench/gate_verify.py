@@ -132,7 +132,7 @@ def verify_mcp_end_to_end() -> Dict[str, Any]:
             }},
         ]
         inp = "\n".join(json.dumps(r) for r in reqs) + "\n"
-        r = subprocess.run([str(MCP_BIN)], input=inp, capture_output=True, text=True, check=True)
+        r = subprocess.run([str(MCP_BIN)], cwd=td, input=inp, capture_output=True, text=True, check=True)
         resps = [json.loads(ln) for ln in r.stdout.splitlines() if ln.strip()]
         assert len(resps) == len(reqs), f"expected {len(reqs)} MCP responses, got {len(resps)}"
         schema_toks = len(ENC.encode(json.dumps(resps[1]["result"]["tools"])))

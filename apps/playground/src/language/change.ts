@@ -97,6 +97,12 @@ export function fields(script: string, part: string, operations: Operations): Fi
   return found;
 }
 
+/** Where that number is after somebody else changed the script. `null` when nobody can tell. */
+export function find(script: string, part: string, field: Field, operations: Operations): Field | null {
+  const alike = fields(script, part, operations).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
+  return alike.length === 1 ? alike[0] : (alike.find(({ from }) => from === field.from) ?? null);
+}
+
 /** The call that holds this place of the text, also when the place is in its name. */
 export function callAround(script: string, at: number): { name: string; from: number } | null {
   const open: ({ name: string; from: number } | null)[] = [];

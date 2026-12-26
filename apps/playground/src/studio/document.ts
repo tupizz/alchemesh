@@ -5,7 +5,7 @@ import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type 
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { callAround } from "../language/change.ts";
-import { difference } from "../language/replace.ts";
+import { differences } from "../language/diff.ts";
 import type { Box } from "./place.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -320,14 +320,15 @@ export class ScriptDocument {
     this.#replace(text, [turn.of(id)], follow);
   }
 
-  /** Touches only the part of the text that differs, so that the cursor and the marks stay. */
+  /** Touches only what differs, so that the cursor and the marks stay, and what others write between two changes. */
   #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): ChangeSet | null {
     const old = this.text;
     if (text === old) return null;
-    const piece = difference(old, text);
+    const pieces = differences(old, text);
+    const changes = this.view.state.changes(pieces);
+    const last = pieces.at(-1)!;
     // The start of the line: following its end would push the names of the parts out of sight.
-    const line = text.lastIndexOf("\n", piece.from + piece.insert.length - 1) + 1;
-    const changes = this.view.state.changes(piece);
+    const line = text.lastIndexOf("\n", changes.mapPos(last.to, 1) - 1) + 1;
     this.view.dispatch({
       changes,
       annotations,
