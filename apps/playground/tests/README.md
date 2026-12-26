@@ -135,6 +135,8 @@ Written before the code. Each line names the test that covers it.
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
 | A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
 | A friend deletes or adds a line while the parts above and below it are in the hand, and the next step of the hand writes the old line again | Only the lines of the parts in the hand are written | `unit/diff`, `e2e/rooms` |
+| A friend writes while a part is in the hand, and the part is drawn twice as far, or the part of the friend moves with the hand | The picture shows it where the hand has it, with its outline and its handles, until the hand lets go, goes back or is undone | `e2e/rooms` |
+| A number is typed right after `Shift+D`, and the copy is drawn where it began | It is drawn where the number says | `e2e/rooms` |
 | A friend adds a line above a number or a color that somebody is changing, or takes the name of the copy that it belongs to | The change follows its part, or ends and changes nothing | `e2e/rooms` |
 | The connection drops, goes silent, or ends because the server limits it | It comes back by itself with what both sides missed, and nobody sees the person blink | `unit/rooms`, `e2e/rooms` |
 | Two people reach two servers, or the servers stop hearing each other | They see the same text and each other | `unit/rooms`, with a real Redis |

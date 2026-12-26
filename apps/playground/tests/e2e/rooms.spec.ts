@@ -555,11 +555,11 @@ test("a number in the hand stays with its part when a friend adds a line above i
   for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(5));
 });
 
-for (const [what, change] of [
-  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
-  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+for (const [what, change, made] of [
+  ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12"), "leg_3 = cyl(12, 57) | move(-40, 0, 0)"],
+  ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000"), "leg_3 = cyl(5, 57) | move(-40, 0, 0) | color(1, 0, 0)"],
 ] as const) {
-  test(`a ${what} that is changed while a copy is in the hand never goes to the part of a friend`, async ({ browser, claude }) => {
+  test(`a ${what} that is changed while a copy is in the hand goes to the copy, and never to the part of a friend`, async ({ browser, claude }) => {
     const ana = await Guest.outside(browser);
     await ana.page.goto("/");
     await ana.work(TABLE, "leg");
@@ -573,11 +573,12 @@ for (const [what, change] of [
     await bea.script.click();
     await bea.page.keyboard.press("ControlOrMeta+End");
     await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
-    await expect(ana.properties).toContainText("sphere");
+    // The panel follows the copy, which has the next name now.
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_3");
     await change(ana);
     await ana.page.keyboard.press("Enter");
-    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
-    await expect(ana.properties.getByRole("heading")).toHaveText("leg");
+    for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}${made}\nleg_2 = sphere(8, at=(0, 0, 100))\n`);
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_3");
   });
 }
 
