@@ -1,7 +1,7 @@
 /** Creating, copying, renaming and deleting with the hand, one part or many. */
 import type { Page } from "@playwright/test";
 import { Picture } from "./picture.ts";
-import { expect, test } from "./playground.ts";
+import { expect, type Playground, test } from "./playground.ts";
 
 const TABLE = `units("mm")
 # A table
@@ -312,4 +312,64 @@ for (const order of [["a", "c"], ["c", "a"]]) {
     await expect.poll(() => textOf(page)).toBe(before);
     expect(await places()).toEqual([0, 5, 10]);
   });
+}
+
+test.describe("a scene that comes after the script changed again", () => {
+  /** What the engine says waits while there is a list for it. */
+  const late = async (playground: Playground, page: Page, line: string) => {
+    await page.addInitScript(() => {
+      const { set } = Object.getOwnPropertyDescriptor(Worker.prototype, "onmessage")!;
+      Object.defineProperty(Worker.prototype, "onmessage", {
+        set(hears: (event: MessageEvent) => void) {
+          set!.call(this, (event: MessageEvent) => (self.late ? self.late.push(() => hears(event)) : hears(event)));
+        },
+      });
+    });
+    await page.reload();
+    await playground.replaceScript(TABLE);
+    await expect(playground.partNames).toHaveText(["leg", "top", "vase"]);
+    await playground.parts.getByRole("button", { name: "vase", exact: true }).click();
+    await expect(playground.properties.getByRole("heading")).toHaveText("vase");
+    await page.evaluate(() => void (self.late = []));
+    await playground.script.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText(line);
+    await expect.poll(() => page.evaluate(() => self.late!.length)).toBe(1);
+    return () =>
+      page.evaluate(() => {
+        const { late } = self;
+        self.late = undefined;
+        for (const say of late!) say();
+      });
+  };
+
+  test("leaves a new part selected", async ({ playground, page }) => {
+    const arrives = await late(playground, page, "cup = cyl(3, 9) | on(top)\n");
+    await page.getByRole("button", { name: "Add a shape" }).click();
+    await page.keyboard.type("box");
+    await page.keyboard.press("Enter");
+    await expect(playground.script).toContainText("box_1 = box(");
+    await arrives();
+    await expect(playground.partNames).toHaveText(["box_1", "cup", "leg", "top", "vase"]);
+    await expect(playground.properties.getByRole("heading")).toHaveText("box_1");
+  });
+
+  test("selects nothing that is deleted since", async ({ playground, page }) => {
+    // The late scene still has the vase, and the script has it no more.
+    const arrives = await late(playground, page, "cup = cyl(3, 9) | on(top)\n");
+    await playground.replaceScript(TABLE.replace(/vase.*\n/, ""));
+    await arrives();
+    await expect(playground.partNames).toHaveText(["leg", "top"]);
+    await expect(playground.properties).toBeHidden();
+    // It is not selected either when a part with its name comes back.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(playground.partNames).toContainText(["vase"]);
+    await expect(playground.properties).toBeHidden();
+  });
+});
+
+declare global {
+  interface Window {
+    late?: (() => void)[];
+  }
 }
