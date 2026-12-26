@@ -81,6 +81,8 @@ export class Studio {
   #settling = 0;
   /** The copies that are in the hand. Taking the gesture back takes them back as well. */
   #copying: { from: readonly string[]; names: string[] } | null = null;
+  /** The keys that came while the copies were on their way to the hand. */
+  #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
   #project: OpenProject | null = null;
@@ -325,13 +327,25 @@ export class Studio {
     const { selection: from } = this.#state;
     const { script, names } = copyParts(this.document.settled, from);
     const copying = (this.#copying = { from, names });
+    this.#early = [];
     this.document.preview(script);
     this.#viewer?.follow("nothing");
     this.#reveal(names);
     await this.#run(script);
     if (this.#copying !== copying) return;
+    const early = this.#early ?? [];
+    this.#early = null;
     this.#choose(names, false);
-    if (!this.#viewer?.grab("move")) this.cancelChange();
+    if (!this.#viewer?.grab("move")) return this.cancelChange();
+    for (const key of early) this.#viewer.key(key, false);
+  }
+
+  /** A key for what is in the hand, or will be there in a moment. Returns false when it is for nothing there. */
+  key(key: string, isWithControl: boolean): boolean {
+    if (!this.#early || isWithControl) return this.#viewer?.key(key, isWithControl) ?? false;
+    if (key === "Escape") this.cancelChange();
+    else this.#early.push(key);
+    return true;
   }
 
   /** Opens the field with the name of the part, or closes it. */
@@ -361,7 +375,7 @@ export class Studio {
 
   /** Writes what a hand did, as one step to undo. */
   #write(script: string, selection: readonly string[], reveal = true): void {
-    this.#copying = null;
+    this.#copying = this.#early = null;
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
@@ -391,7 +405,7 @@ export class Studio {
 
   cancelChange(): void {
     const copying = this.#copying;
-    this.#copying = null;
+    this.#copying = this.#early = null;
     if (!this.document.restore()) return;
     if (copying && this.#state.selected === copying.names.at(-1)) this.#choose(copying.from, false);
     void this.#run(this.document.text);

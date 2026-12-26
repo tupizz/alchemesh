@@ -70,6 +70,23 @@ test("a copy goes with the hand, and is there in one step to undo", async ({ pla
   await expect.poll(() => textOf(page)).toBe(before);
 });
 
+test("keys that come before the copy is in the hand are about the copy", async ({ playground, page }) => {
+  await playground.work(TABLE, "leg");
+  const hurry = (...keys: string[]) =>
+    page.evaluate((keys) => {
+      for (const key of keys) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: key === "D", bubbles: true, cancelable: true }));
+    }, keys);
+  await hurry("D", "x", "-", "4", "0", "Enter");
+  await expect(playground.script).toContainText("leg_2 = box(4, 4, 40, at=(20, 0, 20)) | move(-40, 0, 0)");
+  await expect(playground.partNames).toHaveText(["leg", "leg_2", "top", "vase"]);
+  const before = await textOf(page);
+  await hurry("D", "x", "Escape");
+  await expect.poll(() => textOf(page)).toBe(before);
+  // The keys mean what they always do again.
+  await page.keyboard.press("x");
+  await expect(playground.partNames).toHaveText(["leg", "top", "vase"]);
+});
+
 test("a copy that is taken back was never there", async ({ playground, page }) => {
   await playground.work(TABLE, "leg");
   const before = await textOf(page);

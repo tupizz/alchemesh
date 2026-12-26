@@ -247,7 +247,7 @@ export const ariaKeys = (keys: string) => keys.replace("Mod", onApple() ? "Meta"
 
 /** Does what the key means. Returns false when it means nothing. */
 export function press(studio: Studio, event: KeyboardEvent, writes: boolean): boolean {
-  if (!writes && studio.viewer?.key(event.key, event.metaKey || event.ctrlKey)) return true;
+  if (!writes && studio.key(event.key, event.metaKey || event.ctrlKey)) return true;
   const id = commandOf(event);
   if (!id) return false;
   const command: Command = COMMANDS[id];
