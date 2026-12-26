@@ -6,13 +6,14 @@
  * Without a Redis the rooms live in the memory of this server, which is right as long as it is the
  * only one. `REDIS_URL` keeps them elsewhere, and `ROOMS=off` turns them off.
  */
+import { localMcp } from "./local-mcp.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter } from "node:events";
 import { createServer, ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-const { values } = parseArgs({ options: { dev: { type: "boolean" }, port: { type: "string", short: "p", default: process.env.PORT ?? "3000" } } });
+const { values } = parseArgs({ options: { mcp: { type: "boolean" }, dev: { type: "boolean" }, port: { type: "string", short: "p", default: process.env.PORT ?? "3000" } } });
 process.env.NODE_ENV = values.dev ? "development" : "production";
 process.env.ROOMS ??= "memory";
 
@@ -26,8 +27,12 @@ const app = next({ dev: values.dev, dir: fileURLToPath(new URL("..", import.meta
 await app.prepare();
 const handle = app.getRequestHandler();
 
-const server = createServer((request, response) => handle(request, response));
+const server = createServer((request, response) => {
+  if (values.mcp) response.setHeader("Server-Timing", "local-mcp");
+  return handle(request, response);
+});
 server.on("upgrade", (request, socket, head) => {
+  if (values.mcp && request.url === "/api/local-mcp") return;
   if (!request.url.startsWith("/api/")) return forNext.emit("upgrade", request, socket, head);
   // A refusal is written like any other answer.
   const response = new ServerResponse(request);
@@ -41,4 +46,5 @@ server.on("upgrade", (request, socket, head) => {
   };
   context.run({ upgradeWebSocket }, () => handle(request, response)).catch(() => socket.destroy());
 });
-server.listen(Number(values.port), () => console.log(`Alchemesh is at http://localhost:${values.port}`));
+if (values.mcp) localMcp(server, values.port);
+server.listen(Number(values.port), values.mcp ? "127.0.0.1" : undefined, () => console.log(`Alchemesh is at http://localhost:${values.port}`));

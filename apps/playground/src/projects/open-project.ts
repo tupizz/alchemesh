@@ -88,6 +88,12 @@ export class OpenProject {
     return this.#isKept;
   }
 
+  /** A revision is safe to give another editor only after storage accepted the script. */
+  async savedVersion(): Promise<number | null> {
+    await this.#saving;
+    return this.#isKept && !this.#notKept && !this.#saving && !Object.keys(this.#unsaved).length ? this.#project.version : null;
+  }
+
   get script(): string {
     return this.#project.script;
   }

@@ -1,13 +1,9 @@
 /** A person goes on with one part, message after message. What the model gets is read from what left the page. */
 import type { Page } from "@playwright/test";
 import type { FakeClaude } from "./fake-claude.ts";
+import { MUG } from "./mug.ts";
 import { allow, expect, Playground, test } from "./playground.ts";
 
-const MUG = `units("mm")
-body = cyl(40, 95, z0=0) | cut(cyl(36, 95, z0=4)) | mat("clay", color=(0.9, 0.88, 0.82))
-handle = torus(24, 5) | rot(90, 0, 0) | move(52, 0, 50) | mat("glaze", color=(0.9, 0.88, 0.82))
-spoon = box(8, 120, 3, z0=0) | move(-80, 0, 0) | mat("steel", color=(0.7, 0.7, 0.72))
-`;
 const say = (text: string) => ({ blocks: [{ thinking: "A secret plan." }, { text }] });
 const edit = (old_text: string, new_text: string) => ({ blocks: [{ tool: "edit_script", input: { old_text, new_text } }] });
 const RED = edit('"glaze", color=(0.9, 0.88, 0.82)', '"glaze", color=(0.8, 0.1, 0.1)');
