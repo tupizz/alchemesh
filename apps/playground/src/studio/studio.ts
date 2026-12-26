@@ -400,11 +400,16 @@ export class Studio {
     this.#viewer?.follow("nothing");
     const isShape = change.kind === "number" || change.kind === "color";
     const { settled } = this.document;
-    // Someone else can write while the copies are in the hand.
-    const before = this.#copying ? copyParts(settled, this.#copying.from).script : settled;
-    const script = carry(before, isShape ? [selected] : selection.filter((part) => !hidden.has(part)), change);
+    // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
+    const copies = this.#copying && copyParts(settled, this.#copying.from);
+    if (copies && copies.names.length < this.#copying!.names.length) return this.cancelChange();
+    const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
+    const script = carry(copies?.script ?? settled, isShape ? [selected] : moving, change);
     if (script === null) return this.cancelChange();
-    if (moment === "keep") return this.#write(script, selection, false);
+    if (moment === "keep") {
+      if (copies) this.#reveal(copies.names);
+      return this.#write(script, copies?.names ?? selection, false);
+    }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if (isShape) void this.#run(script);

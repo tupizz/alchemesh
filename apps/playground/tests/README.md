@@ -131,6 +131,7 @@ Written before the code. Each line names the test that covers it.
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 | Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
+| A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
 | The connection drops, goes silent, or ends because the server limits it | It comes back by itself with what both sides missed, and nobody sees the person blink | `unit/rooms`, `e2e/rooms` |
 | Two people reach two servers, or the servers stop hearing each other | They see the same text and each other | `unit/rooms`, with a real Redis |
 | The store is out of reach, or a server dies before it saved | The text is saved later, or by whoever else has it | `unit/rooms` |
