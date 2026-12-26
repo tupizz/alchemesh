@@ -74,7 +74,7 @@ export class Session {
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
-      return { ok: false, line: line ? Number(line) : null, message: missing && kindOf(missing) ? `This page does not have ${missing}. Drop it here.` : (rest ?? message) };
+      return { ok: false, line: line ? Number(line) : null, message: missing ? (kindOf(missing) ? `This page does not have ${missing}. Drop it here.` : `This page cannot use ${missing}.`) : (rest ?? message) };
     }
   }
 

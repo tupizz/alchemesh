@@ -1,10 +1,14 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Vec3 } from "../engine/types.ts";
 import { freeName } from "../language/names.ts";
-import type { Table } from "./table.ts";
+import type { Kind } from "./files.ts";
 
 /** A file, and what is known about what it holds. */
-export type Dropped = { kind: "model" | "drawing" | "font"; name: string; box: Box } | { kind: "table"; name: string; table: Table };
+export interface Dropped {
+  kind: Kind;
+  name: string;
+  box: Box;
+}
 
 /** A size that somebody chose is not changed. One further than this from the scene is a file without a unit. */
 const SMALL = 1 / 20;
@@ -15,10 +19,10 @@ const SHARE = 0.5;
 export function write(script: string, file: Dropped, scene: Box | null): { script: string; part: string } {
   const part = freeName(script, file.name.replace(/\.[^.]+$/, ""), file.kind);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  return { script: `${start}${file.kind === "table" ? bars(script, part, file, scene) : shape(part, file, scene)}\n`, part };
+  return { script: `${start}${shape(part, file, scene)}\n`, part };
 }
 
-function shape(part: string, { kind, name, box }: Extract<Dropped, { box: Box }>, scene: Box | null): string {
+function shape(part: string, { kind, name, box }: Dropped, scene: Box | null): string {
   const size = largest(box);
   const room = scene ? largest(scene) : 1;
   if (kind === "font") {
@@ -29,24 +33,6 @@ function shape(part: string, { kind, name, box }: Extract<Dropped, { box: Box }>
   const isLost = kind === "drawing" || !scene ? size > room * LARGE || size < room * SMALL : size > room * 1000 || size < room / 1000;
   const factor = isLost && !(kind === "model" && !scene) ? round((room * SHARE) / size) : 1;
   return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${move(box, factor, scene)}`;
-}
-
-function bars(script: string, part: string, { name, table }: Extract<Dropped, { table: Table }>, scene: Box | null): string {
-  const { column, values, hasNames } = table;
-  const room = scene ? largest(scene) : 1;
-  const step = round(room / Math.max(values.length, 4));
-  const height = round((room * SHARE) / (Math.max(...values.map(Math.abs)) || 1));
-  // The first bar is around zero. The ground is where a value of zero is.
-  const base: Box = { min: [-step * 0.4, -step * 0.4, 0], max: [step * (values.length - 0.6), step * 0.4, 0] };
-  const rows = freeName(script, `_${part}`, "rows");
-  const value = `${rows}[i][${column}]`;
-  return [
-    `${rows} = load_csv("${name}"${hasNames ? ", header=true" : ""})`,
-    `${part} = union([`,
-    `  box(${text(step * 0.8)}, ${text(step * 0.8)}, abs(${value})*${text(height)} + ${text(round(room / 1000))}, at=(i*${text(step)}, 0, ${value}*${text(height / 2)}))`,
-    `  for i in range(len(${rows}))`,
-    `])${move(base, 1, scene)}`,
-  ].join("\n");
 }
 
 /** Beside the scene and on its ground, once the shape has its size. */

@@ -7,7 +7,6 @@ import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
 import { ENGINE_KEEPS, kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
-import { tidy } from "../../src/files/table.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -31,7 +30,7 @@ function boxOf(session: Session, script: string, name: string): Box {
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 test("a file is known by its name, in any case, and the others are refused", () => {
-  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["sales.csv", "table"], ["sales.tsv", "table"], ["part.step", null], ["notes.txt", null], ["glb", null]];
+  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["sales.csv", null], ["part.step", null], ["notes.txt", null], ["glb", null]];
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
 });
 
@@ -57,7 +56,7 @@ test("a file keeps its name, unless the script cannot say it or another file has
 
 test("the script says which files it needs", () => {
   const have = new Map([["chair.glb", LOGO]]);
-  const script = 'a = load("chair.glb") # not "old.glb"\nb = load("logo.svg") | mat("wood.oak")\nc = text3d("read me.csv please", 1, 0.2, font="Inter.ttf")\n';
+  const script = 'a = load("chair.glb") # not "old.glb"\nb = load("logo.svg") | mat("wood.oak")\nc = text3d("read me.svg please", 1, 0.2, font="Inter.ttf")\n';
   assert.deepEqual(missingFrom(script, have), ["logo.svg", "Inter.ttf"]);
   assert.deepEqual(missingFrom("a = box(1, 1, 1)", have), []);
 });
@@ -119,59 +118,6 @@ test("another file with the same name takes the place of the first one", () => {
   assert.equal(narrow.max[0] - narrow.min[0], 20);
 });
 
-const TABLES: [string, string, number[]][] = [
-  ["the plain one", "month,sales\njan,3\nfeb,5.5\nmar,2\n", [3, 5.5, 2]],
-  ["from a spreadsheet in Portuguese", "\uFEFFmês;vendas\r\njan;3,5\r\nfev;1.204,25\r\n", [3.5, 1204.25]],
-  ["with thousands in English", 'month,sales\njan,"1,200"\nfeb,"2,400.5"\n', [1200, 2400.5]],
-  ["with commas and quotes in the names", '"Smith, John",4\n"Ana ""A"" Lima",2\n', [4, 2]],
-  ["with tabs", "a\tb\nx\t3\ny\t4\n", [3, 4]],
-  ["only numbers", "3\n5\n2", [3, 5, 2]],
-  ["with nothing, zero and less than zero", "a,b\nx,3\ny,0\nz,-2\n\n", [3, 0, -2]],
-  ["with money and percent", "a,b\nx,$3.50\ny,R$ 4\nz,12%\n", [3.5, 4, 12]],
-];
-for (const [name, text, values] of TABLES) {
-  test(`a table becomes bars: ${name}`, () => {
-    const table = tidy(text);
-    assert.ok(table);
-    assert.deepEqual(table.values, values);
-    const session = new Session(engine);
-    session.give("my sales.csv", bytes(table.text));
-    const { script, part } = write("", { kind: "table", name: "my sales.csv", table }, LAMP);
-    const { min, max } = boxOf(session, script, part);
-    const largest = Math.max(...values.map(Math.abs));
-    assert.ok(max[2] - min[2] > 0.05 && max[2] - min[2] < 0.7, `${max[2] - min[2]} high`);
-    // The heights have the proportion of the numbers.
-    const high = Math.max(...values) / largest;
-    const low = Math.min(...values, 0) / largest;
-    if (low < 0) assert.ok(near(-min[2] / max[2], -low / high, 0.05), "bars below zero go down");
-    assert.ok(min[0] > LAMP.max[0]);
-  });
-}
-
-test("the years and the numbers of the rows are not what the bars show, unless there is nothing else", () => {
-  assert.deepEqual(tidy("Year,Sales\n2022,120\n2023,80\n2024,200\n")?.values, [120, 80, 200]);
-  assert.deepEqual(tidy("1;Ana;9,5\n2;Bo;7,25\n3;Cy;8\n")?.values, [9.5, 7.25, 8]);
-  assert.deepEqual(tidy("Year,Growth\n2022,10\n2023,20\n2024,30\n")?.values, [10, 20, 30]);
-  assert.deepEqual(tidy("Step\n1\n2\n3\n")?.values, [1, 2, 3]);
-});
-
-test("a table without numbers is refused", () => {
-  assert.equal(tidy("a,b\nx,y\n"), null);
-  assert.equal(tidy(""), null);
-});
-
-test("a table of a year is still quick", () => {
-  const table = tidy(`day,visits\n${Array.from({ length: 365 }, (_, i) => `d${i},${i % 7}`).join("\n")}`)!;
-  const session = new Session(engine);
-  session.give("year.csv", bytes(table.text));
-  const { script } = write("", { kind: "table", name: "year.csv", table }, null);
-  // Only the work of this process, because other programs can keep the computer busy.
-  const start = process.cpuUsage();
-  run(session, script);
-  const { user } = process.cpuUsage(start);
-  assert.ok(user < 5e6, `${user / 1e6} s`);
-});
-
 test("the names of the lines come from the file, and are not those of other parts", () => {
   const box = { min: [0, 0, 0], max: [1, 1, 1] } as Box;
   const at = (name: string, script = "") => write(script, { kind: "model", name, box } satisfies Dropped, null).part;
@@ -179,6 +125,10 @@ test("the names of the lines come from the file, and are not those of other part
   assert.equal(at("2024-chair.glb"), "chair");
   assert.equal(at("椅子.glb"), "model");
   assert.equal(at("lamp.glb", "lamp = box(1, 1, 1)\n"), "lamp_2");
+  // The scene does not show a name that starts with `_`, and `PI` is a number.
+  assert.equal(at("_final_v2.glb"), "final_v2");
+  assert.equal(at("__x.glb"), "x_2");
+  assert.equal(at("PI.glb"), "PI_2");
 });
 
 test("a font writes a text that can be read beside the scene", async () => {
@@ -195,8 +145,9 @@ test("a font writes a text that can be read beside the scene", async () => {
 
 test("a script that needs a file from somewhere else says which one, and what to do", () => {
   const session = new Session(engine);
-  for (const script of ['a = load("logo.svg")', 'a = text3d("Hi", 1, 0.2, "Inter.ttf")', 'rows = load_csv("sales.csv")', 'load_scene("house.glb")']) {
+  for (const script of ['a = load("logo.svg")', 'a = text3d("Hi", 1, 0.2, "Inter.ttf")', 'load_scene("house.glb")']) {
     const name = /"([^"]+\.\w+)"/.exec(script)![1];
     assert.deepEqual(session.run(`b = box(1, 1, 1)\n${script}\n`), { ok: false, line: 2, message: `This page does not have ${name}. Drop it here.` });
   }
+  assert.deepEqual(session.run('rows = load_csv("sales.csv")\n'), { ok: false, line: 1, message: "This page cannot use sales.csv." });
 });

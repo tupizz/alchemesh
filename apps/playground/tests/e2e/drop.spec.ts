@@ -3,7 +3,7 @@ import { drop, hold, LOGO } from "./dropping.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const LAUNCH = new URL("../../../../assets/launch/", import.meta.url);
-const SALES = "Month;Sales\nJan;1.200,50\nFeb;800,00\nMar;2.000,00\n";
+const MARK = LOGO.replace("M30 20V40H70V20Z", "");
 const STOOL = "stool = cyl(150, 20)\n";
 
 test("a model lands beside the scene, in a place of its own", async ({ playground, page }) => {
@@ -30,11 +30,11 @@ test("the engine that takes the place of a stopped one has the files too", async
   await expect(playground.scriptError).toBeHidden();
 });
 
-test("a logo and a table become parts, one after the other, and each is one step to undo", async ({ playground, page }) => {
+test("two drawings become parts, one after the other, and each is one step to undo", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await drop(page, { name: "logo.svg", body: LOGO }, { name: "sales.csv", body: SALES });
-  await expect(playground.partNames).toHaveText(["logo", "sales", "stool"]);
+  await drop(page, { name: "logo.svg", body: LOGO }, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["logo", "mark", "stool"]);
   await expect(playground.scriptError).toBeHidden();
   await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
   await page.keyboard.press("ControlOrMeta+Z");
@@ -49,7 +49,7 @@ test("two different files with one name, right after each other, both stay", asy
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
   await drop(page, { name: "logo.svg", body: LOGO });
-  await drop(page, { name: "logo.svg", body: LOGO.replace("M30 20V40H70V20Z", "") });
+  await drop(page, { name: "logo.svg", body: MARK });
   await expect(playground.partNames).toHaveCount(3);
   await expect(playground.scriptError).toBeHidden();
   await expect(playground.script).toContainText('load("logo.svg")');
@@ -60,9 +60,9 @@ test("a file over the script goes in the scene, and not in the middle of a line"
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
   await playground.script.click();
-  await drop(page, { name: "sales.csv", body: SALES });
-  await expect(playground.partNames).toHaveText(["sales", "stool"]);
-  await expect(playground.script).not.toContainText("Month");
+  await drop(page, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["mark", "stool"]);
+  await expect(playground.script).not.toContainText("svg xmlns");
 });
 
 const piece = (i: number) => ({ name: `piece ${String(i).padStart(2, "0")}.svg`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0H${10 + i}V50H0Z"/></svg>` });
@@ -130,7 +130,7 @@ test("what no script can use says why, and changes nothing", async ({ playground
   await expect(alerts).toHaveCount(3);
   await expect(alerts.nth(0)).toContainText("notes.txt: drop a model");
   await expect(alerts.nth(1)).toContainText("broken.glb: ");
-  await expect(alerts.nth(2)).toContainText("people.csv: no column of this table has only numbers.");
+  await expect(alerts.nth(2)).toContainText("people.csv: drop a model");
   await expect(playground.script).toHaveText(STOOL.trim());
 });
 

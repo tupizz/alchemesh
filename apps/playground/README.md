@@ -56,7 +56,7 @@ Someone who only looks leaves nothing behind.
 
 ## Files
 
-A model, a drawing, a font or a table that somebody drops on the page becomes a line of the script, beside the scene.
+A model, a drawing or a font that somebody drops on the page becomes a line of the script, beside the scene.
 The engine reads the file in the page, and no server gets it.
 The page has it until it is closed or loaded again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.

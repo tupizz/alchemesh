@@ -8,7 +8,6 @@ import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { ACCEPTED, ENGINE_KEEPS, kindOf, missingFrom, nameFor, NoRoom } from "../files/files.ts";
 import { type Dropped, write as lineFor } from "../files/lines.ts";
-import { tidy } from "../files/table.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
@@ -522,12 +521,9 @@ export class Studio {
   /** Resolves with the name of a file that is new in the script. Fails with why the file cannot be used. */
   async #take(file: File): Promise<string | null> {
     const kind = kindOf(file.name);
-    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), a font (TTF) or a table (CSV).");
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
     if (file.size > LARGEST_FILE) throw new Error(`this file has more than ${LARGEST_FILE / 2 ** 20} MB.`);
-    let bytes = new Uint8Array(await file.arrayBuffer());
-    const table = kind === "table" ? tidy(new TextDecoder().decode(bytes)) : null;
-    if (kind === "table" && !table) throw new Error("no column of this table has only numbers.");
-    if (table) bytes = new TextEncoder().encode(table.text);
+    const bytes = new Uint8Array(await file.arrayBuffer());
     // The script came from somewhere else, and this is the file that it waits for.
     if (missingFrom(this.document.settled, this.#files).includes(file.name)) {
       this.#give(file.name, bytes);
@@ -535,13 +531,13 @@ export class Studio {
       return null;
     }
     const name = nameFor(file.name, bytes, this.#files);
-    const box = table ? null : await this.#engine.measure(name, bytes, this.#state.unit);
+    const box = await this.#engine.measure(name, bytes, this.#state.unit);
     // The model or someone else can have started in the meantime.
     const why = closed(this.#state);
     if (why) throw new Error(`${why}.`);
     this.#give(name, bytes);
     const scene = this.#viewer?.bounds ?? null;
-    const { script, part } = lineFor(this.document.settled, (table ? { kind, name, table } : { kind, name, box }) as Dropped, scene);
+    const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();
