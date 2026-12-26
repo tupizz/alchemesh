@@ -6,7 +6,8 @@ import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { systemPrompt } from "../../src/agent/prompt.ts";
 import { Session } from "../../src/engine/session.ts";
 
-const session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
+const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
+const session = new Session(engine);
 const reference = session.reference();
 const prompt = systemPrompt(reference);
 const [guide] = prompt.split("# Language reference");
@@ -52,7 +53,7 @@ test("a material for many parts works as the text writes it, and the engine refu
   assert.ok(!session.run(`oak = ${oak}\nseat = box(3, 3, 1) | oak`).ok);
 });
 
-test("every call that the text cites runs as it is written", () => {
+test("every call that the text cites runs as it is written", async () => {
   const cited = new Set<string>();
   for (const { index } of guide.matchAll(/\b[a-z]\w*\(/g)) {
     let [end, depth] = [guide.indexOf("(", index), 0];
@@ -63,10 +64,15 @@ test("every call that the text cites runs as it is written", () => {
   }
   for (const known of ['units("mm")', "align_z0(0)", "range(6)"]) assert.ok(cited.has(known), known);
   const before = "i = 1\nr = 35\nm = box(1, 1, 1)\ndef oak(m) = m\n";
+  const from = async (path: string) => new Uint8Array(await readFile(new URL(`../../../../${path}`, import.meta.url)));
+  // The text says that the page has these two.
+  const page = new Session(engine);
+  page.give("chair.glb", await from("assets/launch/01_steel_flange.glb"));
+  page.give("Inter.ttf", await from("node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"));
   for (const call of cited) {
     // As a line, as a value, and as a step.
     const places = [`${call}\n${before}`, `${before}x = ${call}`, `${before}a = box(1, 1, 1) | ${call}`];
-    assert.ok(places.some((script) => session.run(script).ok), `${call} runs nowhere`);
+    assert.ok(places.some((script) => page.run(script).ok), `${call} runs nowhere`);
   }
 });
 
@@ -93,11 +99,17 @@ test("nothing is said about files and programs that the page does not have", () 
   assert.deepEqual(run("a = box(1, 1, 1)\nb = box(1, 1, 1, at=(3, 0, 0))").parts.map(({ name }) => name), ["a", "b"]);
 });
 
+test("the model knows what a dropped file is in the script, and only the ways to use it that this page has", () => {
+  assert.match(guide, /load\("[^"]+"\)/);
+  assert.match(guide, /dropped/);
+  assert.doesNotMatch(prompt, /load_csv|load_json|load_scene|include\(/);
+});
+
 test("every other operation of the reference stays, with the help for parts that people print", () => {
   const operations = new Set([...reference.matchAll(/[`|] ?(\w+)\(|^def (\w+)\(/gm)].map(([, name, macro]) => name ?? macro));
   assert.ok(operations.size > 100, String(operations.size));
   const lost = [...operations].filter((name) => !new RegExp(`\\b${name}\\(`).test(prompt));
   // A decal only means something to the program that opens the file.
-  assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load", "load_csv", "load_json", "load_scene", "load_solid"]);
+  assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load_csv", "load_json", "load_scene", "load_solid"]);
   for (const macro of ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"]) assert.match(prompt, new RegExp(`^def ${macro}\\(`, "m"));
 });

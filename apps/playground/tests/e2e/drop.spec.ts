@@ -1,0 +1,368 @@
+import { readFile } from "node:fs/promises";
+import { drop, hold, LOGO } from "./dropping.ts";
+import { ENDLESS, expect, Playground, test } from "./playground.ts";
+
+const LAUNCH = new URL("../../../../assets/launch/", import.meta.url);
+const MARK = LOGO.replace("M30 20V40H70V20Z", "");
+const STOOL = "stool = cyl(150, 20)\n";
+
+test("a model lands beside the scene, in a place of its own", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const letGo = await hold(page, { name: "steel flange.glb", body: await readFile(new URL("01_steel_flange.glb", LAUNCH)) });
+  await expect(page.getByText("Drop to add")).toBeVisible();
+  await letGo();
+  await expect(page.getByText("Drop to add")).toBeHidden();
+  await expect(playground.partNames).toHaveText(["steel_flange", "stool"]);
+  await expect(playground.script).toContainText('steel_flange = load("steel flange.glb")');
+  await expect(playground.properties).toContainText("steel_flange");
+});
+
+test("the engine that takes the place of a stopped one has the files too", async ({ playground, page }) => {
+  await playground.replaceScript("");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo"]);
+  const script = await playground.script.innerText();
+  await playground.replaceScript(`${script}\n${ENDLESS}`);
+  await playground.stopCalculating.click();
+  await playground.replaceScript('sign = load("logo.svg")\n');
+  await expect(playground.partNames).toHaveText(["sign"]);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("two drawings become parts, one after the other, and each is one step to undo", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "logo.svg", body: LOGO }, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["logo", "mark", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+});
+
+test("two different files with one name, right after each other, both stay", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await drop(page, { name: "logo.svg", body: MARK });
+  await expect(playground.partNames).toHaveCount(3);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.script).toContainText('load("logo.svg")');
+  await expect(playground.script).toContainText('load("logo-2.svg")');
+});
+
+test("a file over the script goes in the scene, and not in the middle of a line", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await playground.script.click();
+  await drop(page, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["mark", "stool"]);
+  await expect(playground.script).not.toContainText("svg xmlns");
+});
+
+const piece = (i: number) => ({ name: `piece ${String(i).padStart(2, "0")}.svg`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0H${10 + i}V50H0Z"/></svg>` });
+const pieces = (count: number) => Array.from({ length: count }, (_, i) => piece(i + 1));
+
+test("a glTF comes with the file beside it, and alone it says what it needs", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const numbers = Buffer.concat([Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]).buffer), Buffer.from(new Uint16Array([0, 2, 1, 0, 1, 3, 1, 2, 3, 0, 3, 2]).buffer)]);
+  const gltf = {
+    name: "chair.gltf",
+    body: JSON.stringify({
+      asset: { version: "2.0" }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+      buffers: [{ uri: "chair.bin", byteLength: 72 }], bufferViews: [{ buffer: 0, byteLength: 48 }, { buffer: 0, byteOffset: 48, byteLength: 24 }],
+      accessors: [{ bufferView: 0, componentType: 5126, count: 4, type: "VEC3", min: [0, 0, 0], max: [1, 1, 1] }, { bufferView: 1, componentType: 5123, count: 12, type: "SCALAR" }],
+    }),
+  };
+  await drop(page, gltf);
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["chair.gltf: it needs chair.bin. Drop them together."]);
+  await expect(playground.script).toHaveText(STOOL.trim());
+  await drop(page, gltf, { name: "chair.bin", body: numbers });
+  await expect(playground.partNames).toHaveText(["chair", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
+});
+
+test("whoever opens a link gives the files that they have, also when the page had to change a name", async ({ playground, page, browser }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const files = [{ name: "Ana's logo.svg", body: LOGO }, { name: "logo.svg", body: LOGO }, { name: "logo.svg", body: MARK }];
+  for (const file of files) await drop(page, file);
+  await expect(playground.partNames).toHaveCount(4);
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(page).toHaveURL(/#s=/);
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  const friend = new Playground(theirs);
+  await friend.appear(page.url());
+  await expect(friend.scriptError).toBeVisible();
+  const before = await friend.script.textContent();
+  for (const file of files) await drop(theirs, file);
+  await expect(friend.partNames).toHaveCount(4);
+  await expect(friend.scriptError).toBeHidden();
+  expect(await friend.script.textContent()).toBe(before);
+  await context.close();
+});
+
+test("a file that arrives while a part is in the hand lands, and the hand keeps the part", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await playground.parts.getByRole("button", { name: "stool", exact: true }).click();
+  // A large file takes its time.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise((done) => setTimeout(done, 1500));
+      return read.call(this);
+    };
+  });
+  await drop(page, { name: "logo.svg", body: LOGO });
+  const { x, y } = await playground.middle();
+  await page.mouse.move(x, y);
+  await page.keyboard.press("g");
+  await page.mouse.move(x + 60, y + 10, { steps: 5 });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.mouse.move(x + 90, y + 10, { steps: 5 });
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText(/stool = cyl\(150, 20\) \| move\(/);
+  await expect(playground.script).toContainText('load("logo.svg")');
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("an OBJ that lies on its back stands up with one key, and that is one step to undo", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "post.obj", body: "# Blender 4.2.1\nv 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  const size = playground.properties.locator("dl div", { hasText: "Size" });
+  await expect(size).toContainText("20 × 60 × 20");
+  const before = await playground.script.textContent();
+  const up = playground.properties.getByRole("checkbox", { name: "Y up" });
+  await expect(up).not.toBeChecked();
+  await up.press("Space");
+  await expect(size).toContainText("20 × 20 × 60");
+  await expect(up).toBeChecked();
+  await expect(playground.script).toContainText('load("post.obj", yup=true)');
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(size).toContainText("20 × 60 × 20");
+  await expect(up).not.toBeChecked();
+  expect(await playground.script.textContent()).toBe(before);
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+});
+
+test("a file lands beside a hidden part too, and not in it", async ({ playground, page }) => {
+  await playground.replaceScript(`${STOOL}chair = box(100, 100, 100, at=(400, 0, 0))\n`);
+  await expect(playground.partNames).toHaveText(["chair", "stool"]);
+  await playground.parts.getByRole("button", { name: "chair", exact: true }).click();
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("h");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["chair", "logo", "stool"]);
+  const [, along] = /logo = load.*?move\((-?[\d.]+)/.exec((await playground.script.textContent())!)!;
+  expect(Number(along)).toBeGreaterThan(420);
+});
+
+test("a kit with one file more than the page can hold: that one is refused, and every other one stays", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, ...pieces(33));
+  const alerts = playground.conversation.getByRole("alert");
+  await expect(alerts).toHaveText(["piece 33.svg: this page can hold 32 files, and it has 32 already. Nothing else changed."]);
+  await expect(playground.partNames).toHaveCount(33);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.script).not.toContainText("piece 33");
+  const full = await playground.script.innerText();
+
+  // Another file with the name of one that is there would be one more. The same file is not.
+  await drop(page, { ...piece(40), name: "piece 01.svg" });
+  await expect(alerts).toHaveCount(2);
+  expect(await playground.script.innerText()).toBe(full);
+  await drop(page, piece(1));
+  await expect(playground.partNames).toHaveCount(34);
+  await expect(playground.scriptError).toBeHidden();
+
+  // The refused ones are no steps, and what was undone can come back.
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.click();
+  await expect.poll(() => playground.script.innerText()).toBe(full);
+  await undo.click();
+  await expect(playground.partNames).toHaveCount(32);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(playground.partNames).toHaveCount(33);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a file that the engine does not take changes nothing, and the page says why", async ({ playground, page }) => {
+  // It reads the file, and has no room for it when the scene asks.
+  await page.route("**/*.js", async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    const refusal = 'if(arguments[0]==="heavy.svg"&&(self.asked=(self.asked??0)+1)>1)throw new Error("there is no memory left for this file.");';
+    await route.fulfill({ response, body: body.replace(/\binsertAsset\((\w+),(\w+)\)\{/, (start) => start + refusal) });
+  });
+  await page.reload();
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const before = await playground.script.innerText();
+  await drop(page, { name: "heavy.svg", body: LOGO }, { name: "mark.svg", body: MARK });
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["heavy.svg: there is no memory left for this file."]);
+  await expect(playground.partNames).toHaveText(["mark", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => playground.script.innerText()).toBe(before);
+  // The page does not think that it has the file.
+  await playground.replaceScript('sign = load("heavy.svg")\n');
+  await expect(playground.scriptError).toContainText("This page does not have heavy.svg.");
+});
+
+test("a script from somewhere else needs more files than the page can hold: it keeps the ones that it took", async ({ playground, page }) => {
+  const script = pieces(33).map(({ name }, i) => `p${i + 1} = load("${name}")`).join("\n");
+  await playground.replaceScript(script);
+  await expect(playground.scriptError).toContainText("This page does not have piece 01.svg.");
+  await drop(page, ...pieces(33));
+  await expect(playground.conversation.getByRole("alert")).toHaveText([/^piece 33\.svg: this page can hold 32 files/]);
+  await expect(playground.scriptError).toContainText("This page does not have piece 33.svg.");
+  await expect(playground.script).toContainText('p33 = load("piece 33.svg")');
+  await playground.replaceScript(script.split("\n").slice(0, 32).join("\n"));
+  await expect(playground.partNames).toHaveCount(32);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a dropped part is there after a reload, which asks for its file", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.reload();
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+});
+
+test("what no script can use says why, and changes nothing", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "notes.txt", body: "hello" }, { name: "broken.glb", body: "hello" }, { name: "people.csv", body: "Name\nAna\nBo\n" });
+  const alerts = playground.conversation.getByRole("alert");
+  await expect(alerts).toHaveCount(3);
+  await expect(alerts.nth(0)).toContainText("notes.txt: drop a model");
+  await expect(alerts.nth(1)).toContainText("broken.glb: ");
+  await expect(alerts.nth(2)).toContainText("people.csv: drop a model");
+  await expect(playground.script).toHaveText(STOOL.trim());
+});
+
+const POST = "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n";
+
+test("a broken glTF is refused by its name, and what comes with it and after it lands", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const alerts = playground.conversation.getByRole("alert");
+  await drop(page, { name: "bad.gltf", body: '{"buffers":[null]}' });
+  await expect(alerts).toHaveText([/^bad\.gltf: /]);
+  await drop(page, { name: "post.obj", body: POST });
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+  await drop(page, { name: "worse.gltf", body: '{"buffers":[{"uri":5}]}' }, { name: "mark.svg", body: MARK });
+  await expect(playground.partNames).toHaveText(["mark", "post", "stool"]);
+  await expect(alerts).toHaveText([/^bad\.gltf: /, /^worse\.gltf: /]);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("wrong bytes with the right name leave the place free for the right file", async ({ playground, page }) => {
+  await playground.replaceScript(`${STOOL}post = load("post.obj")\n`);
+  await expect(playground.scriptError).toContainText("This page does not have post.obj.");
+  await drop(page, { name: "post.obj", body: "nope" });
+  await expect(playground.conversation.getByRole("alert")).toHaveText([/^post\.obj: .*no valid faces/]);
+  await expect(playground.scriptError).toContainText("This page does not have post.obj.");
+  await drop(page, { name: "post.obj", body: POST });
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.script).toHaveText(`${STOOL}post = load("post.obj")\n`.replaceAll("\n", ""));
+});
+
+test("a link has only the script: whoever sends it reads so, and whoever opens it is asked for the file", async ({ playground, page, browser }) => {
+  await playground.replaceScript("");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo"]);
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(playground.conversation.getByRole("alert")).toContainText("Who opens the link does not get logo.svg.");
+  await expect(page).toHaveURL(/#s=/);
+  // Once is enough.
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
+
+  const context = await browser.newContext();
+  const theirs = await context.newPage();
+  const friend = new Playground(theirs);
+  await friend.appear(page.url());
+  await expect(friend.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+  const before = await friend.script.textContent();
+  await drop(theirs, { name: "logo.svg", body: LOGO });
+  await expect(friend.partNames).toHaveText(["logo"]);
+  await expect(friend.scriptError).toBeHidden();
+  expect(await friend.script.textContent()).toBe(before);
+  await context.close();
+});
+
+test("files that are still being read when the person opens another project go nowhere", async ({ playground, page, context }) => {
+  await context.addInitScript(() => {
+    const read = File.prototype.arrayBuffer;
+    const hold = new Promise<void>((resolve) => Object.assign(window, { letRead: resolve }));
+    File.prototype.arrayBuffer = async function () {
+      Object.assign(window, { isReading: true });
+      await hold;
+      return read.call(this);
+    };
+  });
+  await page.clock.install();
+  await page.reload();
+  await playground.parts.first().waitFor();
+  await playground.replaceScript(STOOL);
+  await page.clock.runFor(1000);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const saved = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ name: string; script: string }[]>((resolve) => {
+          const opening = indexedDB.open("alchemesh");
+          opening.onsuccess = () => {
+            const all = opening.result.transaction("projects").objectStore("projects").getAll();
+            all.onsuccess = () => (opening.result.close(), resolve(all.result.map(({ name, script }) => ({ name, script }))));
+          };
+        }),
+    );
+  await expect.poll(async () => (await saved()).map(({ script }) => script)).toEqual([STOOL]);
+
+  await drop(page, { name: "logo.svg", body: LOGO }, { name: "mark.svg", body: MARK }, { name: "last.svg", body: LOGO });
+  await page.waitForFunction(() => "isReading" in window);
+  await page.getByRole("button", { name: "Search actions" }).click();
+  await page.keyboard.type("New project");
+  await page.keyboard.press("Enter");
+  await page.clock.runFor(1000);
+  await expect(playground.parts).toHaveCount(0);
+  await page.evaluate(() => (window as never as { letRead: () => void }).letRead());
+  // An engine that is gone would be given up after 20 seconds, and the next file would get a new one.
+  for (let i = 0; i < 5; i++) {
+    await page.clock.runFor(21_000);
+    await page.waitForTimeout(700);
+  }
+  await expect(playground.script).toHaveText("");
+  expect((await saved()).map(({ script }) => script)).toEqual([STOOL]);
+  await expect(page.getByRole("button", { name: /^Undo/ })).toHaveAttribute("aria-disabled", "true");
+
+  // This project has a file with the same name, and not the one of before.
+  await playground.replaceScript('sign = load("logo.svg")\n');
+  await page.clock.runFor(3000);
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg.");
+  await expect.poll(async () => (await saved()).length).toBe(2);
+  await page.reload();
+  await page.clock.runFor(3000);
+  await expect(playground.script).toHaveText('sign = load("logo.svg")');
+  expect((await saved()).map(({ script }) => script).toSorted()).toEqual(['sign = load("logo.svg")\n', STOOL]);
+});

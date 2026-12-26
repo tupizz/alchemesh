@@ -1,11 +1,11 @@
 /** One table feeds the keys, the buttons, the tips and the search. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
+import { closed, COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
 import { INITIAL, type State } from "../../src/studio/state.ts";
 
 const LAMP = { name: "lamp" } as State["parts"][number];
-const editing: State = { ...INITIAL, project: { id: "1", name: "Stool" }, ready: true, parts: [LAMP], selected: "lamp", selection: ["lamp"], fields: [], canUndo: true, canRedo: true };
+const editing: State = { ...INITIAL, project: { id: "1", name: "Stool", remembers: false }, ready: true, parts: [LAMP], selected: "lamp", selection: ["lamp"], fields: [], canUndo: true, canRedo: true };
 const press = (key: string, options: Partial<KeyboardEvent> = {}, apple = true) =>
   commandOf({ key, code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...options } as KeyboardEvent, apple);
 
@@ -74,6 +74,8 @@ const SEARCHES: [string, CommandId][] = [
   ["colors", "material"],
   ["sign in", "connect"],
   ["orthographic", "perspective"],
+  ["import", "add-file"],
+  ["my logo", "add-file"],
   ["cube", "add-box"],
   ["add", "add-box"],
   ["ball", "add-sphere"],
@@ -107,6 +109,16 @@ test("without words it offers what can be done now, and with words it says why s
   assert.match(find("scale", viewer)[0].blocked!, /only look/);
 });
 
+test("who can only look puts nothing in the scene, but can give a file that it waits for", () => {
+  const viewer: State = { ...editing, room: { canEdit: false } as State["room"] };
+  assert.match(closed(viewer)!, /only look/);
+  assert.equal(closed(viewer, false), null);
+  assert.match(closed({ ...viewer, opening: "soon" }, false)!, /opening/);
+  const add = (state: State) => find("Import a file", state)[0].blocked;
+  assert.match(add(viewer)!, /only look/);
+  assert.equal(add({ ...viewer, error: { ok: false, line: 1, message: "", file: "logo.svg" } }), null);
+});
+
 test("what a hand cannot change says why, and names the part", () => {
   const several: State = { ...editing, selected: "lamp", selection: ["bulbs", "lamp"], shared: "bulbs" };
   for (const id of ["move", "delete", "duplicate"] as const) assert.equal(COMMANDS[id].blocked!(several), "No line of the script makes only bulbs");
@@ -123,7 +135,7 @@ test("what a hand cannot change says why, and names the part", () => {
 test("every name is different, and every action can be found by its own name", () => {
   const all = Object.entries(COMMANDS);
   assert.equal(new Set(all.map(([, { name }]) => name)).size, all.length);
-  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, room: { canEdit: true } as State["room"] }];
+  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, log: [{ id: "1", kind: "answer", text: "A stool." }] }, { ...editing, room: { canEdit: true } as State["room"] }];
   for (const [id, { name }] of all) {
     // The search is where the person already is, and it shows every shape.
     if (id === "search" || id === "add") continue;

@@ -8,6 +8,8 @@ import { before, test } from "node:test";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import { type Before, Conversation } from "../../src/agent/conversation.ts";
+import { recent } from "../../src/agent/prompt.ts";
 import { trialLine } from "../../src/agent/providers.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
@@ -37,7 +39,7 @@ const overloaded = (after: number): Accident => (events) => [...events.slice(0, 
 
 /** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
 function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
-  const page = { script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
+  const page = { selected: [] as string[], script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
@@ -66,12 +68,13 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
   const run = async (text: string) => {
     page.script = text;
     const result = session.run(text);
+    if (result.ok) agent.see({ script: text, parts: new Map(result.parts.map(({ name, geometry }) => [name, geometry])) });
     return result.ok ? { ok: true, report: result.report } : { ok: false, report: result.message };
   };
   const agent = new Agent(
     {
       script: () => page.script,
-      selected: () => null,
+      selected: () => page.selected,
       reference: async () => "",
       writing: () => {},
       editing: () => {},
@@ -255,4 +258,133 @@ test("a scene that does not fit alone is refused once, and the conversation stay
   assert.equal(messages.length, 1);
   assert.equal(words(messages).split("Add a tree").length - 1, 1);
   assert.match(words(messages), /village_2/);
+});
+
+const MUG = 'units("mm")\nbody = cyl(40, 95, z0=0) | cut(cyl(36, 95, z0=4))\nhandle = torus(24, 5) | rot(90, 0, 0) | move(52, 0, 50)\nspoon = box(8, 120, 3, z0=0) | move(-80, 0, 0)\n';
+
+test("when it starts again, the model still knows which part each request was about", async () => {
+  const { page, ask } = visit([write(MUG), look(), look(), say("A mug and a spoon."), edit("torus(24, 5)", "torus(28, 5)"), look(), say("Done."), say("More.")]);
+  await ask("A mug with a spoon beside it");
+  page.selected = ["handle"];
+  await ask("Make this larger");
+  // The person clicks beside the scene, and goes on.
+  page.selected = [];
+  const from = page.sent.length;
+  await ask("A bit more");
+  const [first] = page.sent[from];
+  assert.equal(page.sent[from].length, 1, "it did not start again");
+  const text = first.content.map(({ text }) => text ?? "").join("\n");
+  assert.match(text, /handle[^\n]*Make this larger/);
+  assert.doesNotMatch(text, /handle[^\n]*A mug with a spoon/);
+  // The scene as it is now, once, and not the one of before.
+  assert.equal(text.split("torus(28, 5)").length - 1, 1);
+  assert.doesNotMatch(text, /torus\(24, 5\)/);
+  assert.equal(text.split("A bit more").length - 1, 1);
+});
+
+test("another conversation about the same scene knows what the last message was about, and none of its words", () => {
+  const page = { script: MUG, selected: [] as string[] };
+  const mug = new Map([["body", "1"], ["handle", "1"], ["spoon", "1"]]);
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const words = (before: Before, { parts = mug as Map<string, string> | null, selected = [] as string[] } = {}) => {
+    const conversation = new Conversation(before);
+    if (parts) conversation.see({ script: MUG, parts });
+    conversation.ask("A bit more", { ...page, selected }, limits);
+    return JSON.stringify(conversation.messages);
+  };
+  assert.match(words({ about: ["handle"] }), /handle<\/selected_before>/);
+  assert.doesNotMatch(words({ about: ["handle"] }), /earlier/);
+  // Whoever writes at once is faster than the first scene.
+  assert.match(words({ about: ["handle"] }, { parts: null }), /handle<\/selected_before>/);
+  // Somebody took the part out in the meantime, or chose another one.
+  assert.doesNotMatch(words({ about: ["handle"] }, { parts: new Map([["body", "1"]]) }), /selected_before/);
+  assert.doesNotMatch(words({ about: ["handle"] }, { selected: ["spoon"] }), /selected_before/);
+  const carried = words({ said: [{ who: "person", text: "Larger", about: ["handle"] }, { who: "model", text: "Done." }] });
+  assert.match(carried, /handle selected\): Larger/);
+  assert.equal(carried.split("A bit more").length - 1, 1);
+});
+
+test("a browser keeps the last messages that fit, each one whole", () => {
+  const said = Array.from({ length: 9 }, (_, i) => ({ who: "person" as const, text: `${i}`.repeat(1000) }));
+  assert.deepEqual(recent(said), said.slice(3));
+  assert.deepEqual(recent([...said, { who: "model", text: "x".repeat(6001) }]), []);
+  assert.deepEqual(recent(said.slice(0, 2)), said.slice(0, 2));
+  // The names of the parts count too.
+  assert.equal(recent([{ who: "person", text: "x".repeat(5_999), about: ["handle"] }]).length, 0);
+});
+
+test("the part of before gives way when something else can be meant", () => {
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const scene = (changes: Record<string, string> = {}) => new Map(Object.entries({ body: "1", handle: "1", spoon: "1", ...changes }));
+  /** Each message with the parts that are selected for it, and the scene after it. */
+  const after = (...turns: [text: string, selected: string[], parts: Map<string, string>][]) => {
+    const conversation = new Conversation();
+    conversation.see({ script: MUG, parts: scene() });
+    for (const [text, selected, parts] of turns) {
+      conversation.ask(text, { script: MUG, selected }, limits);
+      conversation.see({ script: MUG, parts });
+      conversation.report([], { script: MUG, selected }, limits);
+    }
+    return conversation.about;
+  };
+  const larger: Parameters<typeof after>[0] = ["Larger", ["handle"], scene({ handle: "2" })];
+  assert.deepEqual(after(larger), ["handle"]);
+  assert.deepEqual(after(larger, ["A bit more", [], scene({ handle: "3" })], ["And more", [], scene({ handle: "4" })]), ["handle"]);
+  // The body had to follow, and it was the handle that the person pointed at.
+  assert.deepEqual(after(["Larger", ["handle"], scene({ handle: "2", body: "2" })]), ["handle"]);
+  // Another choice, another part in the work, or another part in the words.
+  assert.deepEqual(after(larger, ["Longer", ["spoon"], scene({ handle: "2", spoon: "2" })]), ["spoon"]);
+  assert.deepEqual(after(larger, ["a colher mais longa", [], scene({ handle: "2", spoon: "2" })]), []);
+  assert.deepEqual(after(larger, ["What is the Spoon made of?", [], scene({ handle: "2" })]), []);
+  // Started over, also when the new scene has a handle too.
+  assert.deepEqual(after(larger, ["Start over with a cup", [], new Map([["cup", "1"], ["handle", "9"]])]), []);
+  assert.deepEqual(after(["Start over with a cup", ["handle"], new Map([["cup", "1"], ["handle", "9"]])]), []);
+});
+
+test("a part that went away is not the one of before when another one gets its name", () => {
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const mug = { script: MUG, parts: new Map([["body", "1"], ["handle", "1"], ["spoon", "1"]]) };
+  const without = { script: MUG.replace(/^handle.*\n/m, ""), parts: new Map([["body", "1"], ["spoon", "1"]]) };
+  const drawer = { script: "front = box(200, 20, 120)\nhandle = box(60, 12, 12)\n", parts: new Map([["front", "7"], ["handle", "7"]]) };
+  const after = (...scenes: (typeof mug)[]) => {
+    const conversation = new Conversation();
+    conversation.see(mug);
+    conversation.ask("Larger", { ...mug, selected: ["handle"] }, limits);
+    for (const scene of scenes) conversation.see(scene);
+    return conversation;
+  };
+  const other = { ...mug, parts: new Map([...mug.parts, ["handle", "9"]]) };
+  assert.deepEqual(after(without, other).about, []);
+  assert.deepEqual(after(without, drawer).about, []);
+  assert.deepEqual(after(drawer).about, []);
+  // Undone, moved in the script, or changed where it is.
+  assert.deepEqual(after(without, mug).about, ["handle"]);
+  assert.deepEqual(after(drawer, mug).about, ["handle"]);
+  assert.deepEqual(after(other).about, ["handle"]);
+  // One number that all parts follow.
+  assert.deepEqual(after({ script: `${MUG}scale(2)\n`, parts: new Map([["body", "2"], ["handle", "2"], ["spoon", "2"]]) }).about, ["handle"]);
+
+  // The new one can be chosen, and what was said stays true.
+  const conversation = after(without, other);
+  conversation.ask("Rounder", { ...other, selected: ["handle"] }, limits);
+  assert.deepEqual(conversation.about, ["handle"]);
+  assert.deepEqual(conversation.said[0], { who: "person", text: "Larger", about: ["handle"] });
+  // A message that nobody answered takes its choice with it.
+  const undone = after(without, other);
+  undone.ask("Rounder", { ...other, selected: ["handle"] }, limits)();
+  assert.deepEqual(undone.about, []);
+});
+
+test("work on another part counts, also when the message was there before the first scene", () => {
+  const limits = { text: 1e6, images: 9, bytes: 1e6 };
+  const conversation = new Conversation({ about: ["handle"] });
+  const page = { script: MUG, selected: [] };
+  conversation.ask("A bit more", page, limits);
+  conversation.see({ script: MUG, parts: new Map([["handle", "1"], ["spoon", "1"]]) });
+  conversation.see({ script: MUG, parts: new Map([["handle", "2"], ["spoon", "1"]]) });
+  conversation.report([], page, limits);
+  assert.deepEqual(conversation.about, ["handle"]);
+  conversation.see({ script: MUG, parts: new Map([["handle", "2"], ["spoon", "2"]]) });
+  conversation.report([], page, limits);
+  assert.deepEqual(conversation.about, []);
 });

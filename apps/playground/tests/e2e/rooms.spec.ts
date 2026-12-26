@@ -2,7 +2,8 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { toLink } from "../../src/studio/share.ts";
+import { fromHash, toLink } from "../../src/studio/share.ts";
+import { drop, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
@@ -632,6 +633,39 @@ test("a click on a person looks through their eyes, until the camera moves by ha
   await bo.leave();
 });
 
+test("a friend is asked for the file of the scene, also one who can only look, and can add no other", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.inviteButton.click();
+  const link = await ana.copy("view");
+  await ana.page.keyboard.press("Escape");
+  await drop(ana.page, { name: "logo.svg", body: LOGO });
+  await expect(ana.partNames).toHaveText(["leg", "logo", "top"]);
+  await expect(ana.conversation.getByRole("alert")).toContainText("The others in this scene do not have logo.svg.");
+  const before = await ana.text;
+
+  const cy = await Guest.arrive(browser, link);
+  for (const guest of [bo, cy]) {
+    await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+    if (guest === bo) await drop(guest.page, { name: "logo.svg", body: LOGO });
+    else {
+      // Without a mouse, or on a phone.
+      await drop(guest.page, { name: "logo.svg", body: "nope" });
+      await expect(guest.scriptError).toContainText(/logo\.svg: .+\. Drop logo\.svg, or choose it here\./);
+      const chooser = guest.page.waitForEvent("filechooser");
+      await guest.scriptError.press("Enter");
+      await (await chooser).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(LOGO) });
+    }
+    await expect(guest.partNames).toHaveText(["leg", "logo", "top"]);
+    await expect(guest.scriptError).toBeHidden();
+    await expect(guest.conversation.getByRole("alert")).toHaveCount(0);
+  }
+  await drop(cy.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
+  await expect(cy.partNames).toHaveText(["leg", "logo", "top"]);
+  expect(await ana.text).toBe(before);
+  await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
+});
+
 test("the link to look shows every change and lets nobody write", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
@@ -672,8 +706,11 @@ test("every button of the bar is within reach on a phone, with friends in the sc
   const shared = await ana.invite();
   await ana.page.keyboard.press("Escape");
   const friends: Guest[] = [];
-  for (let i = 0; i < 4; i++) friends.push(await Guest.arrive(browser, shared, SMALL));
-  await expect(ana.faces).toHaveCount(4);
+  // One after the other: without a graphics card, four pages that start together take the whole machine.
+  for (let i = 1; i <= 4; i++) {
+    friends.push(await Guest.arrive(browser, shared, SMALL));
+    await expect(ana.faces).toHaveCount(i);
+  }
   const isInReach = async () => {
     const buttons = ana.page.getByRole("banner").getByRole("button");
     for (const button of await buttons.all()) {

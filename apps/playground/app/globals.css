@@ -498,6 +498,20 @@ h2 {
   color: #c4c4c4;
 }
 
+.dropping {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(29 29 29 / 0.72);
+  box-shadow: inset 0 0 0 3px var(--select-hover);
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+  animation: appear 0.15s;
+}
+
 .waits {
   position: absolute;
   left: 50%;
@@ -858,6 +872,11 @@ h2 {
   white-space: pre-wrap;
 }
 
+.anew {
+  margin-bottom: 4px;
+  color: var(--text-quiet);
+}
+
 .answer {
   white-space: pre-wrap;
   text-wrap: pretty;
@@ -1147,6 +1166,12 @@ summary.line > svg:last-child {
   border-color: var(--select-hover);
 }
 
+.composer .keep {
+  min-height: 24px;
+  margin: 0 4px 6px;
+  color: var(--text-quiet);
+}
+
 .composer textarea {
   display: block;
   width: 100%;
@@ -1194,6 +1219,10 @@ summary.line > svg:last-child {
   height: 24px;
   border-radius: 4px;
   color: var(--text-quiet);
+}
+
+.icon[data-on] {
+  color: var(--active);
 }
 
 .send {
@@ -1717,6 +1746,14 @@ dd abbr {
   text-align: right;
   cursor: ew-resize;
   touch-action: pan-y;
+}
+
+.numbers input[type="checkbox"] {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--select);
 }
 
 .number:focus {

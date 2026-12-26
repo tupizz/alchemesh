@@ -3,9 +3,9 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
-import { cost, type ModelId, modelOf } from "./models.ts";
-import { Conversation } from "./conversation.ts";
-import { systemPrompt } from "./prompt.ts";
+import { cost, type ModelId } from "./models.ts";
+import { type Before, Conversation, type Scene } from "./conversation.ts";
+import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { MAX_REQUESTS, messageRequest } from "./request.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
@@ -13,7 +13,7 @@ import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 /** What the agent can do to the page. */
 export interface Workspace {
   script: () => string;
-  selected: () => string | null;
+  selected: () => readonly string[];
   reference: () => Promise<string>;
   /** Text that is still arriving. */
   writing: (script: string) => void;
@@ -46,21 +46,36 @@ export class AgentError extends Error {
 const MAX_BROKEN_INPUTS = 2;
 
 export class Agent {
-  #conversation = new Conversation();
+  #conversation: Conversation;
   #system: string | null = null;
   #workspace: Workspace;
   #emit: (event: AgentEvent) => void;
 
-  constructor(workspace: Workspace, emit: (event: AgentEvent) => void) {
+  constructor(workspace: Workspace, emit: (event: AgentEvent) => void, before?: Before) {
     this.#workspace = workspace;
     this.#emit = emit;
+    this.#conversation = new Conversation(before);
   }
 
+  get said(): readonly Said[] {
+    return this.#conversation.said;
+  }
+
+  get about(): readonly string[] {
+    return this.#conversation.about;
+  }
+
+  /** A scene ran, for the person or for the work. */
+  see(scene: Scene): void {
+    this.#conversation.see(scene);
+  }
+
+  /** Another account or another company gets another agent, because the messages carry thinking that only the first one can read. */
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
     const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
-    const takeBack = this.#conversation.ask(text, page(), modelOf(model).maker, limits);
+    const takeBack = this.#conversation.ask(text, page(), limits);
 
     let isAnswered = false;
     for (let request = 0; request < MAX_REQUESTS; request++) {

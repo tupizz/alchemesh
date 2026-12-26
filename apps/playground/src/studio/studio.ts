@@ -1,27 +1,32 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
+import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, fields, find } from "../language/change.ts";
+import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
+import { around, type Dropped, write as lineFor } from "../files/lines.ts";
+import { whole } from "../files/gltf.ts";
+import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
+import { type Change, fields, find, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Shelf } from "../projects/shelf.ts";
+import type { Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
-import { type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
@@ -32,6 +37,8 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } fro
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
+/** While many files arrive, the scene is calculated this often. */
+const SHOW_MS = 1000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -44,7 +51,17 @@ const SETTLE_MS = 400;
 const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
+/** The account of the free messages. */
+const TRIAL = "trial";
+const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
+
+/** A file that is in the script now, with the part that it became. */
+interface Taken {
+  name: string;
+  part: string;
+  fills: Box;
+}
 
 export class Studio {
   readonly document: ScriptDocument;
@@ -56,13 +73,21 @@ export class Studio {
     (work) => this.#set({ work }),
     // Something else asked for it, and the scene had given up.
     () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+    (file, why) => {
+      this.#files.delete(file);
+      this.#refuse(`${file}: ${why.replace(/\.$/, "")}. The page had to let go of it.`);
+    },
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
+  /** The last scene that ran whole. */
+  #ran: Ran | null = null;
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
   #connection: Connection | null;
+  /** Who has the conversation of the agent. */
+  #spokenTo: string | null = null;
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
@@ -90,6 +115,10 @@ export class Studio {
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
   #go: (wanted: Wanted) => void;
+  /** What the script can load. */
+  #files = new Map<string, Uint8Array>();
+  /** Resolves when the files that somebody dropped before are in the scene. */
+  #taking = Promise.resolve();
   #typing = 0;
   #lateError = 0;
   #latePicture = 0;
@@ -241,6 +270,11 @@ export class Studio {
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
     project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     project.said();
+    if (!project.conversation) return;
+    const { said, about, recipient } = project.conversation;
+    [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    this.#noteSpoken();
   }
 
   /** The browser kept this page for its back button. Another one may have gone on with the project. */
@@ -299,7 +333,8 @@ export class Studio {
     const made = selection.map((part) => this.#statementOf(part));
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
-    this.#set({ selection, selected, shared, fields: canChange && made.at(-1) ? fields(this.document.text, selected, this.#operations) : null });
+    const isOwn = canChange && made.at(-1);
+    this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.document.markParts(made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
@@ -466,6 +501,7 @@ export class Studio {
         count("shared");
         history.replaceState(null, "", toHash(key));
         this.#project?.keep({ script: this.document.settled, room: key.code });
+        this.#noteFiles("Your friends do not get");
         return this.#state.room.links.edit!;
       }
       this.#together?.leave();
@@ -629,6 +665,111 @@ export class Studio {
 
   // Files
 
+  /** Why a file that somebody drops now goes nowhere. */
+  get takesNoFiles(): string | null {
+    return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
+  }
+
+  /** Asks the person for files, as if they had dropped them. */
+  pickFiles(): void {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
+    input.onchange = () => void this.take([...input.files!]);
+    input.click();
+  }
+
+  /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
+  take(files: readonly File[]): Promise<void> {
+    // What went wrong with those does not stop these.
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
+  }
+
+  async #takeAll(dropped: readonly File[]): Promise<void> {
+    const { files, refused: broken } = await whole(dropped);
+    for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
+    const taken: Taken[] = [];
+    const refused: string[] = [];
+    // The size of the scene before the first one, so that the next ones do not grow with it.
+    const like = this.#viewer?.bounds() ?? null;
+    let shown = performance.now();
+    let isShown = true;
+    for (const file of files) {
+      try {
+        const one = await this.#take(file, like, taken);
+        if (one) taken.push(one);
+        isShown = false;
+      } catch (error) {
+        if (error instanceof NoRoom) refused.push(file.name);
+        else this.#refuse(`${file.name}: ${(error as Error).message}`);
+      }
+      // A scene for each file of a kit would take most of the time, and nobody would see one of them.
+      if (isShown || performance.now() - shown < SHOW_MS) continue;
+      await this.#run(this.document.text);
+      shown = performance.now();
+      isShown = true;
+    }
+    const result = isShown ? null : await this.#run(this.document.text);
+    const last = taken.at(-1)?.part;
+    // What the person has in the hand stays there.
+    if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
+    if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
+    if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
+  }
+
+  #refuse(text: string): void {
+    const { room, error } = this.#state;
+    // Who can only look has no conversation, and reads it where the script asks for the file.
+    if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else this.#log({ kind: "problem", text, fix: null });
+  }
+
+  /** Writes a file that is new in the script, beside the scene and those `before` it. Fails with why it cannot be used. */
+  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+    const kind = kindOf(file.name);
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
+    if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const wanted = missingFrom(this.document.settled, this.#files);
+    const name = nameFor(file.name, bytes, this.#files, wanted);
+    // Fails when the engine cannot read it, before it has the name of the right file.
+    const box = await this.#engine.measure(name, bytes, this.#state.unit);
+    const isWanted = wanted.includes(name);
+    if (!isWanted) this.#mayChange();
+    await this.#give(name, bytes);
+    // The script came from somewhere else, and this is the file that it waits for.
+    if (isWanted) return null;
+    // The model or someone else can have started in the meantime.
+    this.#mayChange();
+    const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.document.write(script, ++this.#turn);
+    this.#keep();
+    this.#noteHistory();
+    return { name, part, fills };
+  }
+
+  #mayChange(): void {
+    const why = closed(this.#state);
+    if (why) throw new Error(`${why}.`);
+  }
+
+  /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
+  async #give(name: string, bytes: Uint8Array): Promise<void> {
+    // One that was undone counts too, because "Redo" needs it.
+    if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
+    await this.#engine.give(name, bytes);
+    this.#files.set(name, bytes);
+  }
+
+  /** A link and a shared scene only have the script. */
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+    const used = missingFrom(this.document.settled, new Map());
+    const names = [...files].filter((name) => used.includes(name));
+    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const isSaid = this.#state.log.some((entry) => entry.kind === "problem" && entry.text === text);
+    if (names.length && !isSaid) this.#log({ kind: "problem", text, fix: null });
+  }
+
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
     const link = toLink(this.document.text, location.href).then((address) => {
@@ -636,6 +777,7 @@ export class Studio {
       count("shared");
       return address;
     });
+    this.#noteFiles("Who opens the link does not get");
     return copy(link);
   }
 
@@ -687,7 +829,9 @@ export class Studio {
   // The conversation
 
   chooseModel(model: ModelId): void {
-    this.#set({ model });
+    const isOther = modelOf(model).maker !== modelOf(this.#state.model).maker;
+    this.#set({ model, ...(isOther && { along: null }) });
+    this.#noteSpoken();
   }
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
@@ -698,27 +842,78 @@ export class Studio {
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;
-    if (!connection) return this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null);
-    const { name, connect } = PROVIDERS[connection.provider];
-    await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name);
+    const [agent, spokenTo] = [this.#agent, this.#spokenTo];
+    const startsAnew = this.#state.moves && this.#state.along !== "here";
+    // Nobody else can read the thinking in a conversation, so another one gets the words at most.
+    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, said: startsAnew ? [] : agent.said });
+    this.#spokenTo = this.#recipient;
+    const { said } = this.#agent;
+    this.#noteSpoken();
+    if (connection) {
+      const { name, connect } = PROVIDERS[connection.provider];
+      await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name, startsAnew);
+    } else await this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
+    // Nobody answered, so the messages of before are still with who had them.
+    if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
+    else this.#set({ along: null });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  /** The messages of before may go to this one too, and to no other. `null` takes it back. */
+  takeAlong(along: State["along"]): void {
+    this.#set({ along });
+  }
+
+  /** Keeps the conversation in this browser with its project, or takes it out again. */
+  remember(isWanted: boolean): void {
+    this.#project?.keep({ conversation: isWanted ? this.#conversation : null });
+  }
+
+  /** The scene stays as it is. */
+  clearConversation(): void {
+    this.#agent = this.#newAgent();
+    this.#set({ log: [], scripted: false, along: null, dollars: 0 });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  get #conversation(): Remembered {
+    return { said: recent(this.#agent.said), about: this.#agent.about, recipient: this.#spokenTo ?? this.#recipient };
+  }
+
+  /** The account and the company that get the next message. */
+  get #recipient(): string {
+    const { maker } = modelOf(this.#connection ? this.#state.model : TRIAL_MODEL);
+    return `${this.#connection?.id ?? TRIAL}/${maker}`;
+  }
+
+  #rememberSaid(): void {
+    if (!this.#disposed && this.#project?.conversation) this.#project.note({ conversation: this.#conversation });
+  }
+
+  #noteSpoken(): void {
+    const spoken = this.#agent.said.length > 0;
+    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient });
   }
 
   askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
     this.#pendingMessage = text;
-    this.#set({ connecting: step });
+    this.#set({ connecting: step, along: null });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null });
+    this.#set({ connecting: null, connectProblem: null, along: null });
     return text;
   }
 
   useKey(key: string, kept: boolean): void {
-    keep(kept ? key : null);
-    this.#connect({ provider: "anthropic", key });
+    const connection: Connection = { provider: "anthropic", key, id: key === this.#connection?.key ? this.#connection.id : crypto.randomUUID() };
+    keep(kept ? connection : null);
+    this.#connect(connection);
   }
 
   /** Prepares the address where the person signs in, and waits for them to come back from it. */
@@ -729,7 +924,7 @@ export class Studio {
     if (this.#disposed) return;
     this.#set({ openRouter: url });
     try {
-      this.#connect({ provider: "openrouter", key: await key });
+      this.#connect({ provider: "openrouter", key: await key, id: crypto.randomUUID() });
     } catch {
       this.#set({ connectProblem: "OpenRouter did not finish. Try again." });
     }
@@ -741,17 +936,16 @@ export class Studio {
   disconnect(): void {
     keep(null);
     this.#connection = null;
-    this.#agent = this.#newAgent();
-    this.#set({ connection: null, connecting: null });
+    this.#set({ connection: null, connecting: null, along: null });
+    this.#noteSpoken();
   }
 
   #connect(connection: Connection): void {
-    // The thinking in a conversation belongs to the account that paid for it, so another key starts a new one.
-    if (connection.key !== this.#connection?.key) this.#agent = this.#newAgent();
     this.#connection = connection;
     const { models } = PROVIDERS[connection.provider];
-    const { model } = this.#state;
-    this.#set({ connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const { model, along } = this.#state;
+    this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    this.#noteSpoken();
     const last = this.#state.log.at(-1);
     const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
     this.#pendingMessage = null;
@@ -787,11 +981,13 @@ export class Studio {
     await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
   }
 
-  #newAgent(): Agent {
-    return new Agent(this.#workspace(), (event) => this.#hear(event));
+  #newAgent(before?: Before): Agent {
+    const agent = new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    if (this.#ran) agent.see(this.#ran);
+    return agent;
   }
 
-  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
+  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -801,7 +997,7 @@ export class Studio {
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
-    this.#log({ kind: "person", text, about: this.#about });
+    this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
     let nobody = false;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
@@ -856,11 +1052,6 @@ export class Studio {
     }
   }
 
-  /** The parts that a message is about. */
-  get #about(): string | null {
-    return this.#state.selection.join(", ") || null;
-  }
-
   get #scene(): Scene {
     return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
@@ -880,7 +1071,7 @@ export class Studio {
     };
     return {
       script: () => document().text,
-      selected: () => this.#about,
+      selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
@@ -967,6 +1158,10 @@ export class Studio {
       this.#show(result, script);
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
+      const { about } = this.#agent;
+      this.#ran = { script, parts: new Map(result.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])) };
+      this.#agent.see(this.#ran);
+      if (!this.#state.busy && nameParts(about) !== nameParts(this.#agent.about)) this.#rememberSaid();
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;

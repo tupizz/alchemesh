@@ -19,6 +19,7 @@ npm run dev -w apps/playground      # http://localhost:3000
 | --- | --- |
 | `src/engine` | Runs a script in the worker and returns its parts |
 | `src/language` | Reads and changes the text of a script |
+| `src/files` | Turns a file that somebody drops into lines of the script |
 | `src/viewer` | Draws the parts and lets a person pick, move, turn and scale them |
 | `src/agent` | The conversation with a model, its tools, and who can answer |
 | `src/demo` | The first scene and the demo that needs no key |
@@ -50,8 +51,15 @@ Someone who only looks leaves nothing behind.
 - **The last letters.** One change is written at a time. A page that goes away before the disk has the last one leaves it in `localStorage`, and the next page writes it.
 - **The build of the engine** that made the last scene is kept with the script. Nothing reads it yet.
 - **A shared scene** is kept with the code to edit it, so the list leads back into it. When it is gone, the script as it was here opens.
-- **The conversation** is not kept.
+- **The conversation** is only kept when the person turns that on for a project: the last whole messages, the parts they were about and who got them.
 - When the browser cannot keep a change, the page says "Not saved" and goes on. Without IndexedDB there are no projects.
+
+## Files
+
+A model, a drawing or a font that somebody drops on the page becomes a line of the script, beside the scene.
+The engine reads the file in the page, and no server gets it.
+The page has it until it is closed or loaded again.
+A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
 
 ## The free trial
 

@@ -14,8 +14,8 @@ import type { Problem } from "./problems.ts";
 import type { RoomState } from "./together.ts";
 
 export type Entry =
-  /** `about` is the part that went along. */
-  | { id: string; kind: "person"; text: string; about: string | null }
+  /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
+  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
   | { id: string; kind: "answer"; text: string }
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
@@ -49,6 +49,8 @@ export interface State {
   shared: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** For a part from a file that does not say which way is up. */
+  isYUp: boolean | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
   tool: Tool;
@@ -59,6 +61,12 @@ export interface State {
   log: Entry[];
   /** The conversation is the demo, which was written in advance. */
   scripted: boolean;
+  /** Something was said that a model can go on with. */
+  spoken: boolean;
+  /** The next message goes to another account or company than the ones before it. */
+  moves: boolean;
+  /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
+  along: "here" | ProviderId | null;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -112,6 +120,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  isYUp: null,
   hidden: new Set(),
   shading: "material",
   tool: "move",
@@ -120,6 +129,9 @@ export const INITIAL: State = {
   canRedo: false,
   log: [],
   scripted: false,
+  spoken: false,
+  moves: false,
+  along: null,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",

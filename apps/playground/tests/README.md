@@ -112,6 +112,18 @@ Written before the code. Each line names the test that covers it.
 | Someone sends only results of tools, never ends a message, or asks for the most expensive answer at every step | After 24 requests it is another message. A person and a day cannot cost more than 2 cents for each of their messages, and 2 cents on top | `unit/trial` |
 | Many requests at the same moment pass the ceiling together, or an answer that broke is not counted | Each one reserves its highest price first, and only gives back what it can prove it did not spend | `unit/trial` |
 | A person improves a scene many times, and the conversation gets too long for the trial | It starts again by itself with what still matters, also in the middle of an answer | `unit/conversation` |
+| The conversation starts again, and the model no longer knows which part “a bit more” is about | The part that was selected stays beside each message | `unit/conversation`, `e2e/conversation` |
+| Two changes of one part do not add up, an undo takes back more than the last one, or a change by hand is lost | Each message goes with the script as it is now | `e2e/conversation` |
+| The part of before is named after something else can be meant | It gives way to a new selection, to another part in the text, to work on another part, and to a part that is gone | `unit/conversation`, `e2e/conversation` |
+| A part is taken out and another one gets its name, or another scene has one, and the model is told that it was selected before | It is only the one of before when an undo brings it back. A change by hand keeps it | `unit/conversation`, `e2e/conversation` |
+| Another account, or another company at OpenRouter, gets what the person wrote to the one before it | It gets the scene and the name of the part. The words go only to the one that the person ticks, and never the thinking, the pictures or the work | `unit/conversation`, `e2e/conversation`, `e2e/trial` |
+| A choice to send the messages on is still there after the dialog closed, a try failed, or somebody else was chosen | It counts for one account and company, and goes away with them | `e2e/conversation` |
+| Another tab changes the kept key while this one reads or writes it, or a page of an earlier version does, and the key passes for the account before it | The key and its account are one value. A key alone is a new account | `unit/connection`, `e2e/conversation` |
+| Another tab disconnects or keeps another key while this one reads the old one, and the old one comes back | Reading writes nothing, so what the person decided last stays | `unit/connection`, `e2e/conversation` |
+| A friend in a shared scene, or its document, gets the conversation | Only the script travels | `e2e/conversation` |
+| The new account answers nothing, and the conversation is lost | It stays with the account that had it, and the choice is there again | `e2e/conversation` |
+| The browser keeps a conversation that nobody asked it to keep, or keeps the thinking, the work of the tools or a key with it | It is off until the person turns it on for a project, and has only whole messages, their parts and up to 6,000 characters | `unit/conversation`, `e2e/conversation` |
+| A conversation that was cleared or turned off is still on the disk, or gets into a copy, a link or another project | It goes with the click, and stays with its own project | `e2e/conversation` |
 | Claude is overloaded, also when it says so only after a 200, or our own instructions do not load, and the tries use up the messages of a person | A message that nobody answers is given back, and the page says that Claude cannot answer right now, with "Try again" | `unit/trial`, `unit/conversation`, `unit/problems`, `e2e/trial` |
 | The gateway is out of reach, and one person who tries again and again closes the trial for everyone until the next month | What a lost request may have cost stays with the person and the day too, so about 11 tries end the day of that person and the others go on | `unit/trial` |
 | An answer stops too early without an error, and the page asks three times by itself and blames a change that could not be read | It asks once and says that the connection was lost, with "Try again" | `unit/conversation` |
@@ -201,6 +213,31 @@ Written before the code. Each line names the test that covers it.
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
+| Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
+| A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
+| A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
+| Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
+| Ten drawings that come together get larger and larger | They have one size | `unit/files` |
+| A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
+| An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
+| An OBJ with its height along Y lies on its back, and one along Z would be turned by a guess | It stands as the file is. "Y up" on the part turns it in its place, in one step to undo | `unit/files`, `e2e/drop` |
+| A glTF with nonsense in it, or a file that is gone by then, stops every file after it until a reload | It is refused by its name. The others of the same drop and the next ones land | `unit/files`, `e2e/drop` |
+| Wrong bytes come under the name that the script waits for, and the right file gets another name | They are refused, and the name stays free for the right file, also for who can only look | `e2e/drop`, `e2e/rooms` |
+| A glTF with a very large file beside it fills the memory before it is refused | The sizes are added up before anything is read | `unit/files` |
+| A file arrives while someone moves a part, and the move is lost with an error | The file lands, and the part stays in the hand | `e2e/drop` |
+| A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
+| Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |
+| The model does not know what `load("chair.glb")` is, and writes the scene without it or names a file that nobody has | The instructions say what it is and to keep it. Whether a real model does so is not measured | `unit/prompt` |
+| The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
+| The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
+| Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
+| Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
+| A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
+| Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
+| The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
+| Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
+| A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
 | Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
 | An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
