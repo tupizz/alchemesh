@@ -1636,6 +1636,8 @@ struct PreparedCsgA<'a> {
     /// Split triangles exactly along their intersection segments ([`split_tri_arrangement`]);
     /// off, every cut triangle goes to the plane splitter.
     arrangement: bool,
+    /// A seam repair may have hidden a thin overlap even when the result is closed.
+    thin_overlap: bool,
     tag_table: Vec<(SmallVec<[Tag; 2]>, u32)>,
     tag_table_a_len: usize,
     color_srcs: Vec<ColorSrc>,
@@ -1741,6 +1743,7 @@ impl<'a> PreparedCsgA<'a> {
             frozen,
             localized: local.is_some(),
             arrangement: true,
+            thin_overlap: false,
             tag_table,
             tag_table_a_len,
             color_srcs,
@@ -1777,6 +1780,7 @@ impl<'a> PreparedCsgA<'a> {
     }
 
     fn run(&mut self, b: &PolyMesh, op: BoolOp, b_tag: Option<&str>, op_id: u32) -> (PolyMesh, usize) {
+        self.thin_overlap = false;
         let b_surf_offset = self.a.surfaces.len() as u32;
         let b_mat_remap: &[u16] = if b.materials.is_empty() && !self.merged_mats.is_empty() {
             // With no palette of its own, B uses the default slot even if a face has a stale ID.
@@ -1920,7 +1924,8 @@ impl<'a> PreparedCsgA<'a> {
             out_a
         };
 
-        let (mut m, bad) = assemble_clean_mesh(out_tris, &self.tag_table, &self.color_srcs, op_id, &self.frozen);
+        let (mut m, bad, repaired) = assemble_clean_mesh(out_tris, &self.tag_table, &self.color_srcs, op_id, &self.frozen);
+        self.thin_overlap = repaired && thin_overlap(tris_a, bvh_a, &tris_b);
         self.set_output_metadata(&mut m, Some(b));
         (m, bad)
     }
@@ -3044,7 +3049,7 @@ fn assemble_clean_mesh(
     color_srcs: &[ColorSrc],
     fallback_op_id: u32,
     fz: &Frozen,
-) -> (PolyMesh, usize) {
+) -> (PolyMesh, usize, bool) {
     let mut m = PolyMesh::new();
     m.verts.reserve(out_tris.len() + 4);
     m.faces.reserve(out_tris.len());
@@ -3098,7 +3103,8 @@ fn assemble_clean_mesh(
     cancel_opposing_and_dup_tris(&mut m);
     let mut did_split = split_touching_solids(&mut m);
     let mut bad = count_bad_or_unoriented_edges(&m, fz);
-    if bad > 0 {
+    let repaired = bad > 0;
+    if repaired {
         eliminate_t_junctions(&mut m, 1e-5, fz);
         cancel_opposing_and_dup_tris(&mut m);
         conform_touching_edges(&mut m, fz);
@@ -3162,7 +3168,7 @@ fn assemble_clean_mesh(
             f.op_id = fallback_op_id;
         }
     }
-    (m, bad)
+    (m, bad, repaired)
 }
 
 /// Seal isolated 3-edge micro-sliver boundary holes `(a -> b -> c -> a)` left when `emit_poly_tris`
@@ -4790,8 +4796,31 @@ fn eliminate_t_junctions(mesh: &mut PolyMesh, seg_tol: f64, fz: &Frozen) {
     }
 }
 
+const MAX_SEAM_SNAP: f64 = 2e-4;
+
+/// Look for opposing walls inside one another, closer than the seam repair can snap.
+/// Test projected area too: meeting along an edge or at a point is not an overlap.
+fn thin_overlap(a: &[Tri], bvh_a: &TriBvh, b: &[Tri]) -> bool {
+    let mut candidates = Vec::new();
+    b.iter().any(|tool| {
+        bvh_a.query_aabb(&tool.aabb, MAX_SEAM_SNAP, &mut candidates);
+        candidates.iter().any(|&i| {
+            let wall = &a[i as usize];
+            if wall.normal.dot(tool.normal) > -1.0 + 1e-6 {
+                return false;
+            }
+            let depths = tool.v.map(|p| wall.w - wall.normal.dot(p));
+            if !depths.iter().all(|&d| d > PLANE_EPS && d <= MAX_SEAM_SNAP) {
+                return false;
+            }
+            let projected = std::array::from_fn(|j| tool.v[j] + wall.normal * depths[j]);
+            coplanar_tris_overlap_area(&wall.v, &projected, wall.normal) > PLANE_EPS * PLANE_EPS
+        })
+    })
+}
+
 fn repair_seam_micro_edges(mesh: &mut PolyMesh, fz: &Frozen) {
-    for &snap_tol in &[5e-6_f64, 2e-5_f64, 8e-5_f64, 2e-4_f64] {
+    for &snap_tol in &[5e-6_f64, 2e-5_f64, 8e-5_f64, MAX_SEAM_SNAP] {
         let mut blist = collect_bad_edges_and_verts(mesh, fz).1;
         let fmask = fz.mask(&mesh.verts);
         if blist.is_empty() {
@@ -6134,6 +6163,20 @@ fn boolean_op_unchecked_core(
     op_id: u32,
     arrangement: bool,
 ) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
+    boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)
+}
+
+// Retry before splicing into an owned operand. Keep the original inputs and strict
+// checks, and allow only one change of scale.
+fn boolean_op_at_scale(
+    a_op: OperandA<'_>,
+    b: &PolyMesh,
+    op: BoolOp,
+    b_name: Option<&str>,
+    op_id: u32,
+    arrangement: bool,
+    finer: bool,
+) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
     let op_id = {
         let a = a_op.as_ref();
         if a.faces.is_empty() {
@@ -6241,15 +6284,17 @@ fn boolean_op_unchecked_core(
         f
     };
     let extreme_ratio = scale > BOOL_FEATURE_RATIO * feature;
+    let finest = scale / BOOL_MAX_NORM_EXTENT;
     let scale = if extreme_ratio {
-        (feature * BOOL_FEATURE_RATIO).max(scale / BOOL_MAX_NORM_EXTENT)
+        (feature * BOOL_FEATURE_RATIO).max(finest)
     } else {
         scale
     };
+    let scale = if finer { (scale / 1024.0).max(finest) } else { scale };
     // Normalize operands around their combined AABB center whenever the geometry is far from unit
     // scale, far from the origin, or has an extreme part/tool feature ratio. Only tool `b` is
     // cloned up front: `LocalPatch` maps `a`'s selected vertices on demand without cloning `a`.
-    let needs_norm = !(0.25..=8.0).contains(&scale) || center.len() > 1e3 || extreme_ratio;
+    let needs_norm = !(0.25..=8.0).contains(&scale) || center.len() > 1e3 || extreme_ratio || finer;
     let inv_scale = 1.0 / scale;
     let nf_frame = if needs_norm {
         NormFrame {
@@ -6295,6 +6340,7 @@ fn boolean_op_unchecked_core(
 
     #[derive(Clone, Copy)]
     enum LocalFail {
+        ThinOverlap,
         CannotLocalize,
         BoundaryIssue,
         InteriorGrazing,
@@ -6308,6 +6354,9 @@ fn boolean_op_unchecked_core(
             let mut prep = PreparedCsgA::with_faces(a_ref, tool, &nf_frame, Some(&lp));
             prep.arrangement = arr;
             let (m, bad) = prep.run(tool, op, tag_str.as_deref(), op_id);
+            if !finer && prep.thin_overlap && std::ptr::eq(tool, b_ref) {
+                return Err(LocalFail::ThinOverlap);
+            }
             if prep
                 .bvh_a
                 .needed_fallback
@@ -6331,7 +6380,7 @@ fn boolean_op_unchecked_core(
         |a_ref: &PolyMesh, tool: &PolyMesh| -> Result<(LocalPatch, PreparedSplice), LocalFail> {
             let first = local_step(a_ref, tool, false, arrangement);
             match first {
-                Ok(_) | Err(LocalFail::CannotLocalize) => first,
+                Ok(_) | Err(LocalFail::CannotLocalize | LocalFail::ThinOverlap) => first,
                 Err(LocalFail::BoundaryIssue) => match local_step(a_ref, tool, true, arrangement) {
                     Ok(res) => Ok(res),
                     Err(LocalFail::InteriorGrazing) if arrangement => {
@@ -6357,6 +6406,7 @@ fn boolean_op_unchecked_core(
     if try_local {
         let exact_local = local_attempt(a_op.as_ref(), b_ref);
         match exact_local {
+            Err(LocalFail::ThinOverlap) => return boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, true),
             Ok((lp, ps)) => {
                 let kept = lp.keep.len();
                 return Ok(match a_op {
@@ -6421,6 +6471,9 @@ fn boolean_op_unchecked_core(
             (res, bad)
         };
         let (mut r, mut b0) = global_exact(&mut prep_a, b_ref);
+        if !finer && prep_a.thin_overlap {
+            return boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, true);
+        }
         if b0 != 0 && arrangement {
             // The exact split hands what it cannot prove to the plane splitter triangle by
             // triangle; where the two meet badly, plane-split everything (and keep doing so for

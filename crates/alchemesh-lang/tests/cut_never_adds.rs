@@ -152,6 +152,38 @@ fn a_flat_that_reaches_no_side_says_so_and_more_segments_show_it() {
     assert_eq!(missed, 1, "only 32 segments, turned by half a side");
 }
 
+/// A press fit is a few thousandths of a millimetre, on a part of any size. What the plate leaves of the
+/// peg is the hole, and the two together are the plate without a hole.
+#[test]
+fn a_peg_that_is_hardly_larger_than_its_hole_loses_the_difference() {
+    let mut faults = Vec::new();
+    for (side, height) in [(30.0, 2.0), (300.0, 10.0)] {
+        for segments in [16, 32, 64, 128] {
+            for turn in [0.0, 33.9] {
+                for more in [0.007, 0.004, 0.002, 0.001, 0.0005] {
+                    let (hole, peg) = (area(&regular(segments, 10.0, turn)), area(&regular(segments, 10.0 + more, turn)));
+                    let script = format!(
+                        "plate = box({side}, {side}, {height}, z0=0) | cut(cyl(10, 40, segs={segments}) | rot(0, 0, {turn}))\n\
+                         peg = cyl({:?}, {height}, segs={segments}, z0=0) | rot(0, 0, {turn})\n",
+                        10.0 + more
+                    );
+                    for (line, right) in [("p = peg | cut(plate)", hole), ("p = plate | cut(peg)", side * side - peg), ("p = peg | add(plate)", side * side), ("p = plate | add(peg)", side * side)] {
+                        let fault = match run(&format!("{script}{line}")) {
+                            Ok((scene, _)) => (seen(&scene, "p").volume - right * height) / ((peg - hole) * height),
+                            Err(_) => f64::NAN,
+                        };
+                        // NaN is a refusal, and no smaller than anything.
+                        if !matches!(fault.abs().partial_cmp(&0.001), Some(std::cmp::Ordering::Less)) {
+                            faults.push(format!("{line}, {more} larger, {segments} sides turned by {turn}, plate of {side}: wrong by {fault:.3} of the difference"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "{} of 320 are wrong:\n{}", faults.len(), faults.join("\n"));
+}
+
 /// Eight corners on one circle are no round pillar: its file would be larger than the part.
 #[test]
 fn an_outline_with_flat_sides_is_flat_in_its_step_file() {
