@@ -167,7 +167,7 @@ export class Studio {
       const resume = !before && !invited && returning(project.state.id);
       if (resume) {
         if (resume.selected) this.#choose([resume.selected], false);
-        this.#link(resume.ticket, project);
+        this.#resumeMcp = () => this.#link(resume.ticket, project);
       }
     }
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
@@ -212,6 +212,8 @@ export class Studio {
         this.change(motion, "keep");
       },
     });
+    // WebGL startup can block the socket's open event past the server's first-message deadline.
+    this.#resumeMcp?.();
     if (this.#invited) void this.#open(this.#invited);
     else void this.#run(this.document.text, false);
   }
@@ -325,9 +327,11 @@ export class Studio {
     await this.#project.paint(new Blob([bytes], { type }), script);
   }
 
+  #resumeMcp: (() => void) | null = null;
   #unlink: (() => void) | null = null;
 
   disconnectMcp(): void {
+    this.#resumeMcp = null;
     this.#unlink?.();
     this.#unlink = null;
     if (this.#state.linked) this.#set({ linked: false });

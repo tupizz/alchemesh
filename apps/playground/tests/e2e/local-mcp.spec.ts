@@ -182,8 +182,34 @@ for (const first of ["editor", "MCP"]) {
       if (first === "editor") await page.getByRole("button", { name: /^Undo/ }).click();
       else await mcp.call("tx", { action: "undo", revision: last });
       await check(68, 4, "undo");
+      // The first WebGL context can block the main thread past the five-second socket handshake.
+      // Keep the real page and server clocks running, still inside the 15-second reload window.
+      let delayed = false;
+      if (first === "editor") {
+        await page.route("**/slow-view", async route => {
+          await new Promise(resolve => setTimeout(resolve, 5500));
+          delayed = true;
+          await route.fulfill({ status: 204 });
+        });
+        await page.addInitScript(() => {
+          const canvas = HTMLCanvasElement.prototype;
+          const getContext = canvas.getContext;
+          canvas.getContext = new Proxy(getContext, {
+            apply(target, element, args) {
+              if (args[0] === "webgl2") {
+                canvas.getContext = getContext;
+                const wait = new XMLHttpRequest();
+                wait.open("GET", "/slow-view", false);
+                wait.send();
+              }
+              return Reflect.apply(target, element, args);
+            },
+          });
+        });
+      }
       await page.reload();
       await expect(disconnect).toBeVisible();
+      if (first === "editor") expect(delayed).toBe(true);
       const reopened = await check(68, 4, "reopened");
       await mcp.call("export", { paths: ["../escape.glb"] }, true);
       if (first === "editor") {
