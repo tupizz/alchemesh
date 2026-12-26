@@ -579,14 +579,9 @@ impl Scene {
     }
 
     /// Attach an in-memory binary asset (e.g. `.glb`, `.obj`, `.stl`) for zero-disk `load("name")` in servers/WASM.
+    /// The scene keeps every file that it is given.
     pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
-        let key = name.into();
-        if !self.assets.contains_key(&key) && self.assets.len() >= 32 {
-            if let Some(first) = self.assets.keys().next().cloned() {
-                self.assets.remove(&first);
-            }
-        }
-        self.assets.insert(key, bytes);
+        self.assets.insert(name.into(), bytes);
     }
 
     fn attached(&self, key: &str) -> Option<&[u8]> {
