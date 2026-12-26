@@ -7,6 +7,9 @@ Written before the code. Each line names the test that covers it.
 | A reload, a crash or a closed tab takes the work of an hour | Every change is kept in the browser, also one right before the end, and also when the script has an error | `e2e/projects` |
 | The page goes away while the disk is still busy with an earlier letter, and the last ones are lost | They are kept beside it at once, and the next page writes them | `e2e/projects`, `e2e/rooms` |
 | Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
+| A list that was open for a while renames, deletes or brings back a project as it was, and the work of another tab is gone | Only the name changes. "Undo" brings back what the disk had. What another tab works on is not deleted | `e2e/projects` |
+| The browser gives a project to another tab while it keeps the first page for the back button, and that page writes over it | The page shows what was done since. When it did not hear of it, its own work goes on in a copy, and it says so | `e2e/projects` |
+| The browser closes the database, or refuses a scene that does not fit, and the scene is gone with the page | It waits beside the database, and the next page or project puts it there | `e2e/projects` |
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |

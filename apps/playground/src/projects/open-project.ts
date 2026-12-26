@@ -1,5 +1,5 @@
 import type { Key } from "../room/key.ts";
-import { type NotKept, type Project, type Shelf, whyNotKept } from "./shelf.ts";
+import { copyOf, type NotKept, type Project, type Removed, type Shelf, whyNotKept } from "./shelf.ts";
 
 /** The page that reloads gives its project back first, and that takes a moment. */
 const HOLD_MS = 500;
@@ -42,24 +42,35 @@ export class OpenProject {
   #isDropped = false;
   /** The script that its picture shows. */
   #painted: string | null = null;
-  #isChanged = false;
+  /** What the disk does not have yet. */
+  #unsaved: Partial<Project> = {};
   #saving: Promise<void> | null = null;
   #notKept: NotKept | null = null;
   #release = () => {};
   /** Hears when the name changed, or whether the last change is on the disk. */
   said: () => void = () => {};
+  /** Hears the new name when another page took this project, and the work of this one goes on in a copy. */
+  parted: (name: string) => void = () => {};
 
   private constructor(shelf: Shelf, project: Project, engine: string, isKept: boolean) {
     this.#shelf = shelf;
     this.#engine = engine;
-    this.#project = project;
+    this.#project = { ...project, writer: crypto.randomUUID() };
     this.#isKept = isKept;
+    addEventListener("pagehide", this.#leaveRest);
   }
 
   /** `null` when another tab has it. Two pages that keep the same project would undo each other's work. */
-  static async open(shelf: Shelf, project: Project, engine: string): Promise<OpenProject | null> {
+  static async open(shelf: Shelf, { id }: Project, engine: string): Promise<OpenProject | null> {
+    const release = await hold(id);
+    // The page that had it may have written until it let go.
+    const project = release && (await shelf.read(id).catch(() => undefined));
+    if (!project) {
+      release?.();
+      return null;
+    }
     const open = new OpenProject(shelf, project, engine, true);
-    if (!(await open.#hold())) return null;
+    open.#release = release;
     open.#painted = project.script;
     remember(project.id);
     return open;
@@ -67,7 +78,8 @@ export class OpenProject {
 
   /** Nobody else knows it, so it needs no lock until it is kept. */
   static start(shelf: Shelf, first: Pick<Project, "name" | "script"> & Partial<Project>, engine: string): OpenProject {
-    return new OpenProject(shelf, { isNamed: false, room: null, ...first, engine, id: crypto.randomUUID(), changed: Date.now() }, engine, false);
+    const project = { isNamed: false, room: null, ...first, engine, id: crypto.randomUUID(), changed: Date.now(), version: 0, writer: "" };
+    return new OpenProject(shelf, project, engine, false);
   }
 
   get isKept(): boolean {
@@ -97,6 +109,8 @@ export class OpenProject {
   /** The person or the model changed something. */
   keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room">>): void {
     if (!this.#set(change) && !this.#notKept) return;
+    // What comes late does not bring it back.
+    if (this.#isDropped) return;
     if (!this.#isKept) {
       this.#isKept = true;
       void this.#hold();
@@ -123,7 +137,9 @@ export class OpenProject {
     this.#isDropped = true;
   }
 
-  take(): void {
+  /** Puts it back as it was, and goes on with it. */
+  async take(removed: Removed): Promise<void> {
+    await this.#shelf.putBack(removed);
     this.#isKept = true;
     this.#isDropped = false;
     this.#save();
@@ -141,7 +157,7 @@ export class OpenProject {
   async paint(picture: Blob, script: string): Promise<void> {
     if (!this.#isKept) return;
     this.#painted = script;
-    await this.#shelf.paint(this.#project.id, picture).catch(() => {});
+    await this.#shelf.paint(this.#project.id, picture, script).catch(() => {});
   }
 
   /** Lets this one go, and starts another one that nobody shares. */
@@ -150,54 +166,97 @@ export class OpenProject {
     return OpenProject.start(this.#shelf, first, this.#engine);
   }
 
-  /** Lets another page have it, once everything is on the disk. */
+  /** Lets another page have it, once everything is on the disk or beside it. */
   async leave(): Promise<void> {
+    // The disk may have space again.
+    if (this.#notKept) this.#save();
     await this.#saving;
+    this.#leaveRest();
+    removeEventListener("pagehide", this.#leaveRest);
     this.#release();
   }
+
+  /**
+   * Whether it is still the project that this page knows. A browser can keep a page for its back button
+   * and give the project to another one until then.
+   */
+  async isCurrent(): Promise<boolean> {
+    if (!this.#isKept) return true;
+    this.#release();
+    if (!(await this.#hold())) return false;
+    const { id, version } = this.#project;
+    return (await this.#shelf.read(id).catch(() => undefined))?.version === version;
+  }
+
+  /** What the disk does not have when this page goes away waits beside it. */
+  #leaveRest = (): void => {
+    if (this.#isKept && Object.keys(this.#unsaved).length) this.#shelf.leave({ project: this.#project, change: this.#unsaved });
+  };
 
   #set(change: Partial<Project>): boolean {
     const isNew = Object.entries(change).some(([name, value]) => this.#project[name as keyof Project] !== value);
     if (!isNew) return false;
     const isOther = change.script !== undefined && change.script !== this.#project.script;
-    this.#project = { ...this.#project, ...change, ...(isOther && { changed: Date.now(), engine: this.#engine }) };
+    const all = { ...change, ...(isOther && { changed: Date.now(), engine: this.#engine }) };
+    this.#project = { ...this.#project, ...all };
+    // The first time everything goes to the disk.
+    this.#unsaved = { ...this.#unsaved, ...all };
     this.said();
     return true;
   }
 
   /** One write at a time. What changes in the meantime goes with the next one. */
   #save(): void {
-    this.#isChanged = true;
-    if (this.#saving) return;
-    const leave = () => this.#isKept && this.#shelf.leave(this.#project);
-    addEventListener("pagehide", leave);
-    this.#saving = this.#write().finally(() => {
-      this.#saving = null;
-      removeEventListener("pagehide", leave);
-      this.#shelf.forget(this.#project.id);
-    });
+    this.#saving ??= this.#write().finally(() => (this.#saving = null));
   }
 
   async #write(): Promise<void> {
-    while (this.#isChanged) {
-      this.#isChanged = false;
-      const before = this.#notKept;
-      this.#notKept = await this.#shelf.write(this.#project).then(() => null, whyNotKept);
-      if (this.#notKept !== before) this.said();
+    const before = this.#notKept;
+    while (this.#isKept && Object.keys(this.#unsaved).length) {
+      const [project, change] = [this.#project, this.#unsaved];
+      try {
+        const version = await this.#shelf.write({ project, change });
+        // A change that came in the meantime has a value of its own, and is still not on the disk.
+        this.#unsaved = Object.fromEntries(Object.entries(this.#unsaved).filter(([name, value]) => change[name as keyof Project] !== value));
+        this.#notKept = null;
+        if (version !== null) this.#project = { ...this.#project, version };
+        else if (change.script !== undefined) this.#part();
+      } catch (error) {
+        this.#notKept = whyNotKept(error);
+        break;
+      }
     }
+    if (!this.#notKept) this.#shelf.forget(this.#project.id);
+    if (this.#notKept !== before) this.said();
   }
 
-  #hold(): Promise<boolean> {
-    // An old browser has no locks. The last tab to write then wins.
-    if (!navigator.locks) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const keep = () => {
-        resolve(true);
-        return new Promise<void>((release) => (this.#release = release));
-      };
-      navigator.locks.request(lockOf(this.#project.id), { signal: AbortSignal.timeout(HOLD_MS) }, keep).catch(() => resolve(false));
-    });
+  /** Another page wrote this project or deleted it. What this one has goes on as a project of its own. */
+  #part(): void {
+    this.#release();
+    this.#project = copyOf(this.#project);
+    this.#unsaved = { script: this.#project.script };
+    this.#painted = null;
+    void this.#hold();
+    remember(this.#project.id);
+    this.said();
+    this.parted(this.#project.name);
   }
+
+  async #hold(): Promise<boolean> {
+    const release = await hold(this.#project.id);
+    if (release) this.#release = release;
+    return release !== null;
+  }
+}
+
+/** Resolves with what gives the project back, or with `null` when another page has it. */
+function hold(id: string): Promise<(() => void) | null> {
+  // An old browser has no locks. Its pages find out when they write.
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    const keep = () => new Promise<void>((release) => resolve(release));
+    navigator.locks.request(lockOf(id), { signal: AbortSignal.timeout(HOLD_MS) }, keep).catch(() => resolve(null));
+  });
 }
 
 /** The first line, or as many of its words as fit. */
