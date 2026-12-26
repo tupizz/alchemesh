@@ -190,6 +190,9 @@ const TOGETHER: [string, string, string[]][] = [
   ["three in a row", "a = box(8, 8, 8)\nb = box(4, 4, 4) | on(a)\nc = box(2, 2, 2) | on(b)\n", ["a", "b", "c"]],
   ["through something that the scene does not show", "a = box(8, 8, 8)\n_top = box(4, 4, 4) | on(a)\nb = _top | add(box(1, 1, 9))\n", ["a", "b"]],
   ["a part that several lines make", "a = box(4, 4, 4)\na = a | move(3, 0, 0)\nb = box(2, 2, 2) | on(a)\n", ["a", "b"]],
+  ["with one between them that stays", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nc = b | move(5, 0, 0)\n", ["a", "c"]],
+  ["with one between them that stays, chosen in the other order", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nc = b | move(5, 0, 0)\n", ["c", "a"]],
+  ["with two between them that several lines make", "a = box(2, 2, 2)\nb = a | move(5, 0, 0)\nb = b | add(box(1, 1, 5))\nd = b | move(0, 9, 0)\nc = d | on(b)\n", ["a", "c"]],
   ["two chosen and one that is not", "a = box(8, 8, 8)\nb = box(4, 4, 4) | on(a)\nc = box(2, 2, 2, at=(30, 0, 0))\n", ["a", "b"]],
 ];
 

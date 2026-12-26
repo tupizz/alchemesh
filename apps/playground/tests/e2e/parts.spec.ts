@@ -1,5 +1,6 @@
 /** Creating, copying, renaming and deleting with the hand, one part or many. */
 import type { Page } from "@playwright/test";
+import { Picture } from "./picture.ts";
 import { expect, test } from "./playground.ts";
 
 const TABLE = `units("mm")
@@ -276,3 +277,39 @@ test("what a hand cannot change says why", async ({ playground, page }) => {
   await page.keyboard.press("x");
   await expect(playground.partNames).toHaveText(["a", "bolt copies"]);
 });
+
+for (const order of [["a", "c"], ["c", "a"]]) {
+  test(`${order.join(" and ")} move once each when another part stands between them, and that one stays`, async ({ playground, page }) => {
+    const paint = (name: string, color: string) => ` | mat("${name}", color=(${color}), roughness=0.9)`;
+    await playground.work(`units("mm")\na = box(2, 2, 2)${paint("red", "0.8, 0, 0")}\nb = a | move(5, 0, 0)${paint("green", "0, 0.6, 0")}\nc = b | move(5, 0, 0)${paint("blue", "0, 0, 0.8")}\nfar = box(2, 2, 2) | move(30, 0, 0)\n`, order[0]);
+    await playground.fit("1");
+    await playground.parts.getByRole("button", { name: order[1], exact: true }).click({ modifiers: ["ControlOrMeta"] });
+    const before = await textOf(page);
+    /** Where the middle of each colour is, in the unit of the script. */
+    let scale: ((column: number) => number) | null = null;
+    const places = async () => {
+      await playground.cameraStops();
+      const picture = await Picture.take(page);
+      const middles = [0, 1, 2].map((channel) => {
+        const columns = Array.from({ length: picture.width }, (_, at) => at).filter((at) => {
+          const colour = picture.colour(at / picture.width, 0.52, 1);
+          return [0, 1, 2].every((other) => other === channel || colour[channel] > colour[other] * 2 + 20);
+        });
+        return (columns[0] + columns.at(-1)!) / 2;
+      });
+      scale ??= ((from, unit) => (column: number) => (column - from) / unit)(middles[0], (middles[2] - middles[0]) / 10);
+      return middles.map((column) => Math.round(scale!(column) * 2) / 2);
+    };
+    expect(await places()).toEqual([0, 5, 10]);
+    await playground.middle().then(({ x, y }) => page.mouse.move(x, y + 200));
+    for (const key of ["g", "x", "1", "0"]) await page.keyboard.press(key);
+    // `a` stands before `c` was: in the hand and after it, the two are 10 further, and nothing else is.
+    expect(await places()).toEqual([10, 5, 20]);
+    await page.keyboard.press("Enter");
+    await expect(playground.script).toContainText("move(10, 0, 0)");
+    expect(await places()).toEqual([10, 5, 20]);
+    await undo(page).click();
+    await expect.poll(() => textOf(page)).toBe(before);
+    expect(await places()).toEqual([0, 5, 10]);
+  });
+}

@@ -116,9 +116,9 @@ export function carry(script: string, parts: readonly string[], change: Change):
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */
 function apart(script: string, parts: readonly string[]): string {
   const all = statements(script).map((statement) => ({ ...statement, words: new Set(script.slice(statement.from, statement.to).match(/[A-Za-z_]\w*/g)) }));
-  // What the scene does not show can stand between two parts.
+  // Another part, or something that the scene does not show, can stand between two of these. It stays where it is.
   const going = new Set(parts);
-  for (const { name, words } of all.toReversed()) if (name && going.has(name)) for (const word of words) if (word.startsWith("_")) going.add(word);
+  for (const { name, words } of all.toReversed()) if (name && going.has(name)) for (const word of words) going.add(word);
 
   const used = namesIn(script);
   const pieces: { from: number; to: number; text: string }[] = [];
