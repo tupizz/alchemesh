@@ -37,6 +37,12 @@ export interface Geometry {
   materials: Material[];
 }
 
+/** What something fills, in the unit of the script. */
+export interface Box {
+  min: Vec3;
+  max: Vec3;
+}
+
 export interface Measures {
   size: Vec3;
   volume: number;
@@ -73,6 +79,8 @@ export interface ScriptError {
   ok: false;
   line: number | null;
   message: string;
+  /** The file that the script waits for. */
+  file?: string;
   trouble?: Trouble;
 }
 
@@ -94,14 +102,27 @@ export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
+  | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
+  | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "export"; format: Format };
 
 export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  measure: Box;
+  give: true;
   export: Uint8Array<ArrayBuffer>;
 }
 
-/** The first one says whether the engine is there, and what its language is. */
-export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
+/** Lets the scripts that come after it use a file. It has no answer. */
+export interface Gift {
+  name: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * The first one says whether the engine is there, and what its language is. A file is `lost` when a new
+ * worker cannot take it again, and one that is broken by it cannot go on.
+ */
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };

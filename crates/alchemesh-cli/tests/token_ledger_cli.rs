@@ -53,6 +53,7 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
 
     let mut child = Command::new(&mcp_bin)
         .args(["--log", log_path.to_str().unwrap()])
+        .current_dir(&dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

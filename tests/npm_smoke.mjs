@@ -933,6 +933,7 @@ section(flange, 0.0)
   ];
   const mcpResponses = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs"), "--log", mcpLog], {
+      cwd: tmp,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -1031,7 +1032,7 @@ section(flange, 0.0)
   ];
   const runMcpServer = (cmd, argv) =>
     new Promise((resolve, reject) => {
-      const child = spawn(cmd, argv, { stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(cmd, argv, { cwd: tmp, stdio: ["pipe", "pipe", "pipe"] });
       let out = "";
       let err = "";
       child.stdout.on("data", (d) => (out += d.toString()));
@@ -1067,6 +1068,7 @@ section(flange, 0.0)
   const invalidPreview = join(tmp, "invalid-preview.png");
   const invalidPreviewGlb = join(tmp, "invalid-preview.glb");
   const renderOptionsRun = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
+    cwd: tmp,
     encoding: "utf-8",
     input: [
       ["eval", { code: "base = box(1,1,1)" }],
@@ -1101,6 +1103,7 @@ section(flange, 0.0)
   const runTypes = (cmd, argv) => {
     rmSync(typesPng, { force: true });
     const run = spawnSync(cmd, argv, {
+      cwd: tmp,
       input: typesReqs.map((r) => JSON.stringify(r)).join("\n") + "\n",
       encoding: "utf-8",
     });
@@ -1174,6 +1177,7 @@ section(flange, 0.0)
   ];
   const regResps = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
+      cwd: tmp,
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -1232,7 +1236,7 @@ section(flange, 0.0)
   ];
   const runArgMcp = (command, args) =>
     new Promise((resolve, reject) => {
-      const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(command, args, { cwd: tmp, stdio: ["pipe", "pipe", "pipe"] });
       let out = "";
       child.stdout.on("data", (d) => (out += d.toString()));
       child.on("error", reject);
@@ -1260,6 +1264,7 @@ section(flange, 0.0)
 
   const conflictPath = join(tmp, "conflicting-target.glb");
   const selectionRun = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
+    cwd: tmp,
     encoding: "utf-8",
     input: [
       ["eval", { code: "base = box(1,1,1)" }],

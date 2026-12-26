@@ -50,7 +50,7 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
   /** `null` when another tab has it. */
   const open = async (project: Project): Promise<First | null> => {
     const open = await OpenProject.open(shelf!, project, engine);
-    return open && { script: project.script, project: open, invited: open.room };
+    return open && { script: open.script, project: open, invited: open.room };
   };
   const copy = ({ name, script }: Project) => begin({ name: `${name} copy`, isNamed: true, script });
   const all = () => shelf?.all().catch(() => []) ?? [];

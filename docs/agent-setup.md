@@ -19,7 +19,7 @@ You are a coding agent with a shell, and the person is in this chat. Alchemesh i
 
 Ask these four questions together (some chat UIs cap multi-question prompts at four):
 
-1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (~4 ms studio renders, supports local filesystem `load()` and `alchemesh inspect`)?
+1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (has `alchemesh convert`, and its `alchemesh inspect` also lists the flat faces and holes of a file)? Both open local files with `load()`.
 2. **Integration:** MCP server (`alchemesh-mcp`), shell CLI (`alchemesh`), or both?
 3. **Client configuration** (if using MCP or Agent Skills): Which client should be configured — Claude Code, Cursor, Codex, Antigravity, or print the config snippet only without editing files?
 4. **Default model unit:** `mm` (recommended for 3D printing and mechanical CAD) or `m` (default for glTF / web / game engines)?
@@ -120,10 +120,15 @@ Before editing any config file, show the exact snippet to the person and wait fo
 printf '%s\n%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | node ~/src/alchemesh/bin/alchemesh-mcp.mjs
+  | env -i HOME="$HOME" PATH="$PATH" node ~/src/alchemesh/bin/alchemesh-mcp.mjs --root ~/src/alchemesh
 ```
 
 Confirm the second JSON line lists all 4 tools: `eval`, `inspect`, `tx`, and `export`. Tell the person if their MCP client needs a reload/restart to pick up the new server.
+
+The server opens the folders of `--root` and of the variable `ALCHEMESH_MCP_ROOT` together.
+In the check, `env -i` passes on only `HOME` and `PATH`, so there the server opens only the clone, from whatever folder you run it.
+In the person's configuration, `--root` names their project folder, and the variable still counts if their client passes it on.
+Run `printenv ALCHEMESH_MCP_ROOT`: if it exits with `0`, the variable is set, so tell the person. Its folders are open too, and an empty value stops the server.
 
 ---
 

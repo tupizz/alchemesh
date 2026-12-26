@@ -161,7 +161,7 @@ def run_mcp_session(mcp_bin: Path, calls: List[Tuple[str, Dict[str, Any]]], log_
     reqs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}]
     for i, (name, args) in enumerate(calls, start=2):
         reqs.append({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}})
-    cmd = [str(mcp_bin)]
+    cmd = [str(mcp_bin), "--root", tempfile.gettempdir()]
     if log_path is not None:
         cmd.extend(["--log", str(log_path)])
     t0 = time.perf_counter()

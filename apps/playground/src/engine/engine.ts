@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
+import type { Box, Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -74,13 +74,21 @@ export class Engine {
   #work: Work | null = null;
   #said: Work | null = null;
   #id = 0;
+  #isOver = false;
+  /** What scripts can load. Each new worker gets them all. */
+  #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
   readonly #arrives: () => void;
+  readonly #loses: (file: string, why: string) => void;
 
-  /** `waits` hears what takes long enough for a person to ask themselves what happens, and `arrives` when there is an engine. */
-  constructor(waits: (work: Work | null) => void, arrives = () => {}) {
+  /**
+   * `waits` hears what takes long enough for a person to ask themselves what happens, `arrives` when
+   * there is an engine, and `loses` when a new one cannot take a file that the last one had.
+   */
+  constructor(waits: (work: Work | null) => void, arrives = () => {}, loses: (file: string, why: string) => void = () => {}) {
     this.#waits = waits;
     this.#arrives = arrives;
+    this.#loses = loses;
   }
 
   /**
@@ -123,6 +131,7 @@ export class Engine {
   reference(): Promise<string> {
     if (this.#reference !== null) return Promise.resolve(this.#reference);
     return new Promise((resolve, reject) => {
+      if (this.#isOver) return;
       this.#readers.push({ resolve, reject });
       this.#load();
     });
@@ -137,6 +146,17 @@ export class Engine {
     return this.#ask({ kind: "check", part }, true);
   }
 
+  /** Lets the scripts that come after this use a file. Fails, in words for a person, when the engine does not take it. */
+  async give(name: string, bytes: Uint8Array): Promise<void> {
+    await this.#ask({ kind: "give", name, bytes }, true);
+    this.#files.set(name, bytes);
+  }
+
+  /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
+  measure(name: string, bytes: Uint8Array, unit: string): Promise<Box> {
+    return this.#ask({ kind: "measure", name, bytes, unit }, true);
+  }
+
   export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
     return this.#ask({ kind: "export", format });
   }
@@ -146,18 +166,21 @@ export class Engine {
     if (this.#active) this.#give("stopped");
   }
 
+  /** For good. Who still waits, or asks later, hears nothing, so their work ends there. */
   dispose(): void {
+    this.#isOver = true;
     this.#queue = [];
     this.#finish();
     this.#wait(null);
     clearTimeout(this.#nextTry);
-    this.#worker?.terminate();
+    this.#empty();
   }
 
   #ask(request: null): Promise<void>;
   #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean): Promise<Replies[K]>;
   #ask(request: Request | null, isLimited = false, isPiece = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
+      if (this.#isOver) return;
       this.#queue.push({ request, isLimited, isPiece, resolve: resolve as Job["resolve"], reject });
       this.#next();
     });
@@ -222,6 +245,7 @@ export class Engine {
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+      if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
       if (data.id === this.#id && this.#active) this.#answered(data);
     };
@@ -231,9 +255,24 @@ export class Engine {
       if (!this.#isLoaded) return this.#lost(event.message);
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
-      this.#replace(noScene("The engine stopped on this script. Try a simpler shape."));
+      const kind = this.#active?.request?.kind;
+      this.#replace(noScene(kind === "give" || kind === "measure" ? "the engine stopped on this file. Try a simpler one." : "The engine stopped on this script. Try a simpler shape."));
     };
+    for (const [name, bytes] of this.#files) worker.postMessage({ gift: { name, bytes } });
     return worker;
+  }
+
+  /** The next worker would break on it too, so nobody gets it again. */
+  #forget({ lost, why, isBroken }: Extract<Reply, { lost: string }>): void {
+    this.#files.delete(lost);
+    this.#loses(lost, why);
+    if (!isBroken) return;
+    this.#empty();
+    const [isAsked, isReplaced] = [!this.#isRestoring, this.#isReplaced];
+    const job = this.#finish();
+    if (job && isReplaced) job.resolve(null as never);
+    else if (job && isAsked) this.#queue.unshift(job);
+    this.#next();
   }
 
   #arrived(reference: string): void {
@@ -269,7 +308,7 @@ export class Engine {
     this.#next();
   }
 
-  #answered(data: Exclude<Reply, { isLoaded: boolean }>): void {
+  #answered(data: Extract<Reply, { id: number }>): void {
     if (isRun(this.#active)) {
       // The worker keeps the lines that it finished, so what was slow may be quick now.
       this.#refused = null;

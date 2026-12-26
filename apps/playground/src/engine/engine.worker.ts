@@ -2,7 +2,7 @@ import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { persist } from "../arrival.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
-import type { Replies, Reply, Request } from "./types.ts";
+import type { Gift, Replies, Reply, Request } from "./types.ts";
 
 const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
 session.then(
@@ -18,6 +18,11 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
       return on.check(request.part);
+    case "measure":
+      return on.measure(request.name, request.bytes, request.unit);
+    case "give":
+      on.give(request.name, request.bytes);
+      return true;
     case "export":
       return on.export(request.format);
   }
@@ -25,7 +30,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value === "string") return [];
+  if (typeof value !== "object" || "min" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
   return value.geometries.flatMap((geometry) =>
@@ -33,7 +38,17 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   );
 }
 
-self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request }>) => {
+/** Each worker gets the files of the last one. Nobody waits for that, so it only says what went wrong. */
+function take(on: Session, { name, bytes }: Gift): void {
+  try {
+    on.give(name, bytes);
+  } catch (error) {
+    self.postMessage({ lost: name, why: error instanceof Error ? error.message : String(error), isBroken: error instanceof WebAssembly.RuntimeError } satisfies Reply);
+  }
+}
+
+self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } | { gift: Gift }>) => {
+  if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
     const value = await answer(await session, data.request);

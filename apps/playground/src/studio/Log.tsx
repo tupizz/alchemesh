@@ -60,6 +60,7 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
     case "person":
       return (
         <div className="person">
+          {entry.startsAnew && <p className="anew">Sent without the messages above</p>}
           {entry.about && (
             <p className="about">
               <Part />

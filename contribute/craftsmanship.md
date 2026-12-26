@@ -3,7 +3,7 @@
 - **Status:** Milestone #1 implemented. Feedback welcome on milestones #2–#5.
 - **Target:** Core (`alchemesh-core` & `alchemesh-lang`)
 - **Core Impact:** Strictly zero ML weights, `< 5 ms` deterministic checks, `0` extra output tokens on clean `--critique` builds
-- **Design Review:** Required for each feature. Share feedback through [GitHub Issues](https://github.com/wrong-nebula/sculta/issues).
+- **Design Review:** Required for each feature. Share feedback through [GitHub Issues](https://github.com/tupizz/alchemesh/issues).
 
 ---
 

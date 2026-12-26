@@ -4,7 +4,7 @@
 
 ## Repository Map
 
-- [Cross-engine goal planner](https://github.com/wrong-nebula/sculta/blob/main/examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
+- [Cross-engine goal planner](examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
 - [skills/alchemesh/SKILL.md](skills/alchemesh/SKILL.md): Ready-to-use Agent Skill (`name: alchemesh`) with token-efficient workflow, full syntax cheat sheet, verified recipes, and troubleshooting
 - [docs/agent-setup.md](docs/agent-setup.md): Step-by-step agent-driven setup runbook (interactive install, MCP wiring, skill install, and verified smoke test)
 - [README.md](README.md): Overview, the first part in one minute, MCP setup, and JavaScript and HTTP examples

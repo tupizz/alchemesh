@@ -43,6 +43,9 @@ function scan(script: string, end: (at: number, lastCode: number) => void): { op
   return { open: depth > 0 || quote !== "", lastCode };
 }
 
+/** Whether a macro starts here. The name of a part can start with the same letters. */
+export const isDefinition = (script: string, from: number): boolean => /^def\s/.test(script.slice(from, from + 4));
+
 export function statements(script: string): Statement[] {
   const found: Statement[] = [];
   let start = 0;

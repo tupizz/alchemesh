@@ -1,26 +1,32 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
+import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, edit, fields } from "../language/change.ts";
+import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
+import { around, type Dropped, write as lineFor } from "../files/lines.ts";
+import { whole } from "../files/gltf.ts";
+import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
+import { type Change, fields, find, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
+import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Shelf } from "../projects/shelf.ts";
+import type { Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
-import { type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
@@ -31,6 +37,8 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } fro
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
+/** While many files arrive, the scene is calculated this often. */
+const SHOW_MS = 1000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -43,7 +51,25 @@ const SETTLE_MS = 400;
 const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
+/** The browser draws at least one frame in it. */
+const BREATH_MS = 50;
+/** The account of the free messages. */
+const TRIAL = "trial";
+const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
+
+function save(file: Blob, ending: string): void {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** A file that is in the script now, with the part that it became. */
+interface Taken {
+  name: string;
+  part: string;
+  fills: Box;
+}
 
 export class Studio {
   readonly document: ScriptDocument;
@@ -55,13 +81,21 @@ export class Studio {
     (work) => this.#set({ work }),
     // Something else asked for it, and the scene had given up.
     () => this.#state.trouble === "missing" && !this.#arriving && this.calculate(),
+    (file, why) => {
+      this.#files.delete(file);
+      this.#refuse(`${file}: ${why.replace(/\.$/, "")}. The page had to let go of it.`);
+    },
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
+  /** The last scene that ran whole. */
+  #ran: Ran | null = null;
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
   #connection: Connection | null;
+  /** Who has the conversation of the agent. */
+  #spokenTo: string | null = null;
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
@@ -78,11 +112,19 @@ export class Studio {
   /** The room of an invitation that failed. Nobody has its link, so the next one can take it. */
   #unused: Key | null = null;
   #settling = 0;
+  /** The copies that are in the hand. Taking the gesture back takes them back as well. */
+  #copying: { from: readonly string[]; names: string[] } | null = null;
+  /** The keys that came while the copies were on their way to the hand. */
+  #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
   #go: (wanted: Wanted) => void;
+  /** What the script can load. */
+  #files = new Map<string, Uint8Array>();
+  /** Resolves when the files that somebody dropped before are in the scene. */
+  #taking = Promise.resolve();
   #typing = 0;
   #lateError = 0;
   #latePicture = 0;
@@ -140,7 +182,7 @@ export class Studio {
 
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
     this.#viewer = new Viewer(container, {
-      picked: (part) => this.select(part, true),
+      picked: (part, adds) => this.select(part, true, adds),
       turned: (rotation) => {
         turned(rotation);
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
@@ -196,8 +238,9 @@ export class Studio {
     setTimeout(() => this.#state.outcome === outcome && this.#set({ outcome: null }), OUTCOME_MS);
   }
 
-  search(isOpen: boolean): void {
-    this.#set({ searching: isOpen });
+  /** Opens the search with these words in it. `null` closes it. */
+  search(words: string | null): void {
+    this.#set({ searching: words });
   }
 
   showInvitation(isOpen: boolean): void {
@@ -231,7 +274,19 @@ export class Studio {
   #use(project: OpenProject): void {
     this.#project = project;
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
+    project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     project.said();
+    if (!project.conversation) return;
+    const { said, about, recipient } = project.conversation;
+    [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    this.#noteSpoken();
+  }
+
+  /** The browser kept this page for its back button. Another one may have gone on with the project. */
+  async comeBack(): Promise<void> {
+    const project = this.#project;
+    if (project && !(await project.isCurrent())) this.#go({ id: project.state.id });
   }
 
   /** Somebody at this page changed the scene, so it is theirs to keep. */
@@ -255,13 +310,40 @@ export class Studio {
 
   // The scene
 
-  select(part: string | null, reveal: boolean): void {
-    const statement = part ? this.#statementOf(part) : null;
-    const canChange = part !== null && statement !== null && this.#canEdit;
-    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#operations) : null });
-    this.#viewer?.select(part, canChange && !this.#state.busy);
-    this.document.markPart(statement, reveal);
-    this.#together?.show({ selected: part });
+  /** `adds` leaves the other parts selected, and lets go of the one that the panels are about. */
+  select(part: string | null, reveal: boolean, adds = false): void {
+    const { selection, selected } = this.#state;
+    if (!adds) return this.#choose(part ? [part] : [], reveal);
+    const rest = selection.filter((name) => name !== part);
+    if (part) this.#choose(part === selected ? rest : [...rest, part], reveal);
+  }
+
+  /** Selects what the list has from the last selected part to this one. */
+  selectTo(part: string): void {
+    const { parts, selection, selected } = this.#state;
+    const names = parts.map(({ name }) => name);
+    const [from, to] = [names.indexOf(selected ?? part), names.indexOf(part)];
+    const between = names.slice(Math.min(from, to), Math.max(from, to) + 1);
+    this.#choose([...new Set([...selection, ...between])].filter((name) => name !== part).concat(part), true);
+  }
+
+  selectAll(): void {
+    const { parts, hidden, selected } = this.#state;
+    const names = parts.map(({ name }) => name).filter((name) => !hidden.has(name));
+    // The panels stay with the part that they are about.
+    this.#choose(names.toSorted((a, b) => Number(a === selected) - Number(b === selected)), false);
+  }
+
+  #choose(selection: readonly string[], reveal: boolean): void {
+    const selected = selection.at(-1) ?? null;
+    const made = selection.map((part) => this.#statementOf(part));
+    const shared = selection.find((_, i) => !made[i]) ?? null;
+    const canChange = selected !== null && this.#canEdit;
+    const isOwn = canChange && made.at(-1);
+    this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
+    this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
+    this.document.markParts(made.filter((statement) => statement !== null), reveal);
+    this.#together?.show({ selected });
   }
 
   use(tool: Tool): void {
@@ -269,29 +351,123 @@ export class Studio {
     this.#viewer?.use(tool);
   }
 
+  /** Puts a shape beside the scene. */
+  add(shape: Shape): void {
+    const scene = this.#viewer?.bounds() ?? null;
+    const { script, name } = add(this.document.settled, shape, beside(scene));
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#reveal([name]);
+    this.#write(script, [name]);
+  }
+
+  /** Puts another of each selected part beside them. */
+  duplicate(): void {
+    const { selection } = this.#state;
+    const { script, names } = copyParts(this.document.settled, selection);
+    const box = this.#viewer?.bounds(selection);
+    const moved = box && carry(script, names, { kind: "move", by: [Number(((box.max[0] - box.min[0]) * 1.2).toPrecision(2)), 0, 0] });
+    this.#viewer?.follow("changes");
+    this.#reveal(names);
+    this.#write(moved ?? script, names);
+  }
+
+  /** Takes another of each selected part in the hand. It is there once the hand lets go of it. */
+  async duplicateInHand(): Promise<void> {
+    this.cancelChange();
+    const { selection: from } = this.#state;
+    const { script, names } = copyParts(this.document.settled, from);
+    const copying = (this.#copying = { from, names });
+    this.#early = [];
+    this.document.preview(script);
+    this.#viewer?.follow("nothing");
+    this.#reveal(names);
+    await this.#run(script);
+    if (this.#copying !== copying) return;
+    const early = this.#early ?? [];
+    this.#early = null;
+    this.#choose(names, false);
+    if (!this.#viewer?.grab("move")) return this.cancelChange();
+    for (const key of early) this.#viewer.key(key, false);
+  }
+
+  /** A key for what is in the hand, or will be there in a moment. Returns false when it is for nothing there. */
+  key(key: string, isWithControl: boolean): boolean {
+    if (!this.#early || isWithControl) return this.#viewer?.key(key, isWithControl) ?? false;
+    if (key === "Escape") this.cancelChange();
+    else this.#early.push(key);
+    return true;
+  }
+
+  /** Opens the field with the name of the part, or closes it. */
+  askName(isOpen: boolean): void {
+    this.#set({ renaming: isOpen ? this.#state.selected : null });
+  }
+
+  renamePart(part: string, written: string): void {
+    this.askName(false);
+    const before = this.document.settled;
+    const script = rename(before, part, written);
+    if (script === before || this.#state.busy || !this.#canEdit) return;
+    const at = statements(before).findLastIndex(({ name }) => name === part);
+    const name = statements(script)[at].name!;
+    const { hidden, selection } = this.#state;
+    const named = (one: string) => (one === part ? name : one);
+    if (hidden.has(part)) this.#hide(new Set([...hidden].map(named)));
+    else this.#reveal([name]);
+    this.#write(script, selection.map(named));
+  }
+
+  /** Takes the selected parts out of the scene. */
+  remove(): void {
+    this.#viewer?.follow("nothing");
+    this.#write(remove(this.document.settled, [...this.#state.selection]), []);
+  }
+
+  /** Writes what a hand did, as one step to undo. */
+  #write(script: string, selection: readonly string[], reveal = true): void {
+    this.#copying = this.#early = null;
+    this.document.write(script, ++this.#turn);
+    this.#keep();
+    this.#noteHistory();
+    this.#choose(selection, reveal);
+    void this.#run(script);
+  }
+
   /**
-   * Writes a change of the selected part into the script. A preview can come many times, and the
-   * whole gesture is one step to undo.
+   * Writes a change of the selected parts into the script. A preview can come many times, and the
+   * whole gesture is one step to undo. A number and a color belong to one part, the last one.
    */
   change(change: Change, moment: "preview" | "keep"): void {
-    const { selected, busy } = this.#state;
+    const { selection, selected, hidden, busy } = this.#state;
     if (!selected || busy || !this.#canEdit) return;
     this.#viewer?.follow("nothing");
-    const before = this.document.settled;
-    const script = edit(before, selected, change);
+    const isShape = change.kind === "number" || change.kind === "color";
+    const { settled } = this.document;
+    // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
+    const copies = this.#copying && copyParts(settled, this.#copying.from);
+    if (copies && copies.names.length < this.#copying!.names.length) return this.cancelChange();
+    // The panel is about the part that has the name now, and that is not the copy.
+    if (copies && isShape && copies.names.at(-1) !== selected) return this.cancelChange();
+    const before = copies?.script ?? settled;
+    const field = change.kind === "number" && find(before, selected, change.field, this.#operations);
+    if (field === null) return this.cancelChange();
+    const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
+    const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
     if (script === null) return this.cancelChange();
-    if (moment === "preview") this.document.preview(script);
-    else {
-      this.document.write(script, ++this.#turn);
-      this.#keep();
-      this.#noteHistory();
+    if (moment === "keep") {
+      if (copies) this.#reveal(copies.names);
+      return this.#write(script, copies?.names ?? selection, false);
     }
+    this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
-    if (moment === "keep" || change.kind === "number" || change.kind === "color") void this.#run(script);
+    if (isShape) void this.#run(script);
   }
 
   cancelChange(): void {
+    const copying = this.#copying;
+    this.#copying = this.#early = null;
     if (!this.document.restore()) return;
+    if (copying && this.#state.selected === copying.names.at(-1)) this.#choose(copying.from, false);
     void this.#run(this.document.text);
   }
 
@@ -319,6 +495,7 @@ export class Studio {
         count("shared");
         history.replaceState(null, "", toHash(key));
         this.#project?.keep({ script: this.document.settled, room: key.code });
+        this.#noteFiles("Your friends do not get");
         return this.#state.room.links.edit!;
       }
       this.#together?.leave();
@@ -401,7 +578,7 @@ export class Studio {
         this.#set({ opening: null });
         this.#project?.note({ script: this.document.settled });
         if (!this.#state.ready) void this.#run(this.document.text, false);
-        this.select(this.#state.selected, false);
+        this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
       changed: (room) => this.#set({ room }),
@@ -471,10 +648,115 @@ export class Studio {
     this.#set({ room: null });
     history.replaceState(null, "", address);
     this.document.lock(this.#state.busy);
-    this.select(this.#state.selected, false);
+    this.#choose(this.#state.selection, false);
   }
 
   // Files
+
+  /** Why a file that somebody drops now goes nowhere. */
+  get takesNoFiles(): string | null {
+    return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
+  }
+
+  /** Asks the person for files, as if they had dropped them. */
+  pickFiles(): void {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
+    input.onchange = () => void this.take([...input.files!]);
+    input.click();
+  }
+
+  /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
+  take(files: readonly File[]): Promise<void> {
+    // What went wrong with those does not stop these.
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
+  }
+
+  async #takeAll(dropped: readonly File[]): Promise<void> {
+    const { files, refused: broken } = await whole(dropped);
+    for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
+    const taken: Taken[] = [];
+    const refused: string[] = [];
+    // The size of the scene before the first one, so that the next ones do not grow with it.
+    const like = this.#viewer?.bounds() ?? null;
+    let shown = performance.now();
+    let isShown = true;
+    for (const file of files) {
+      try {
+        const one = await this.#take(file, like, taken);
+        if (one) taken.push(one);
+        isShown = false;
+      } catch (error) {
+        if (error instanceof NoRoom) refused.push(file.name);
+        else this.#refuse(`${file.name}: ${(error as Error).message}`);
+      }
+      // A scene for each file of a kit would take most of the time, and nobody would see one of them.
+      if (isShown || performance.now() - shown < SHOW_MS) continue;
+      await this.#run(this.document.text);
+      shown = performance.now();
+      isShown = true;
+    }
+    const result = isShown ? null : await this.#run(this.document.text);
+    const last = taken.at(-1)?.part;
+    // What the person has in the hand stays there.
+    if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
+    if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
+    if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
+  }
+
+  #refuse(text: string): void {
+    const { room, error } = this.#state;
+    // Who can only look has no conversation, and reads it where the script asks for the file.
+    if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else this.#log({ kind: "problem", text, fix: null });
+  }
+
+  /** Writes a file that is new in the script, beside the scene and those `before` it. Fails with why it cannot be used. */
+  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+    const kind = kindOf(file.name);
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
+    if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const wanted = missingFrom(this.document.settled, this.#files);
+    const name = nameFor(file.name, bytes, this.#files, wanted);
+    // Fails when the engine cannot read it, before it has the name of the right file.
+    const box = await this.#engine.measure(name, bytes, this.#state.unit);
+    const isWanted = wanted.includes(name);
+    if (!isWanted) this.#mayChange();
+    await this.#give(name, bytes);
+    // The script came from somewhere else, and this is the file that it waits for.
+    if (isWanted) return null;
+    // The model or someone else can have started in the meantime.
+    this.#mayChange();
+    const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.document.write(script, ++this.#turn);
+    this.#keep();
+    this.#noteHistory();
+    return { name, part, fills };
+  }
+
+  #mayChange(): void {
+    const why = closed(this.#state);
+    if (why) throw new Error(`${why}.`);
+  }
+
+  /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
+  async #give(name: string, bytes: Uint8Array): Promise<void> {
+    // One that was undone counts too, because "Redo" needs it.
+    if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
+    await this.#engine.give(name, bytes);
+    this.#files.set(name, bytes);
+  }
+
+  /** A link and a shared scene only have the script. */
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+    const used = missingFrom(this.document.settled, new Map());
+    const names = [...files].filter((name) => used.includes(name));
+    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const isSaid = this.#state.log.some((entry) => entry.kind === "problem" && entry.text === text);
+    if (names.length && !isSaid) this.#log({ kind: "problem", text, fix: null });
+  }
 
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
@@ -483,16 +765,23 @@ export class Studio {
       count("shared");
       return address;
     });
+    this.#noteFiles("Who opens the link does not get");
     return copy(link);
   }
 
   async download(format: Format): Promise<boolean> {
-    const bytes = await this.#engine.export(format);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes]));
-    link.download = `alchemesh.${format}`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    save(new Blob([await this.#engine.export(format)]), format);
+    count("downloaded");
+    return true;
+  }
+
+  /** Saves what the person sees as a large picture. */
+  async savePicture(hasBackground: boolean): Promise<boolean> {
+    // Drawing it stops the page, so the button says first that it works.
+    await new Promise((resolve) => setTimeout(resolve, BREATH_MS));
+    const canvas = this.#viewer?.picture(hasBackground);
+    if (!canvas) return false;
+    save(await canvas.convertToBlob({ type: "image/png" }), "png");
     count("downloaded");
     return true;
   }
@@ -507,9 +796,21 @@ export class Studio {
     void this.#run(this.document.text, false);
   }
 
-  toggleHidden(part: string): void {
+  /** Hides the parts, or shows them when none of them is on the screen. */
+  toggleHidden(parts: readonly string[]): void {
     const hidden = new Set(this.#state.hidden);
-    if (!hidden.delete(part)) hidden.add(part);
+    const hides = parts.some((part) => !hidden.has(part));
+    for (const part of parts) hides ? hidden.add(part) : hidden.delete(part);
+    this.#hide(hidden);
+  }
+
+  /** A new name can be one that a hidden part had before it was deleted. */
+  #reveal(names: readonly string[]): void {
+    const { hidden } = this.#state;
+    if (names.some((name) => hidden.has(name))) this.#hide(new Set([...hidden].filter((name) => !names.includes(name))));
+  }
+
+  #hide(hidden: ReadonlySet<string>): void {
     this.#set({ hidden });
     this.#viewer?.hide(hidden);
   }
@@ -522,7 +823,9 @@ export class Studio {
   // The conversation
 
   chooseModel(model: ModelId): void {
-    this.#set({ model });
+    const isOther = modelOf(model).maker !== modelOf(this.#state.model).maker;
+    this.#set({ model, ...(isOther && { along: null }) });
+    this.#noteSpoken();
   }
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
@@ -533,27 +836,78 @@ export class Studio {
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;
-    if (!connection) return this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null);
-    const { name, connect } = PROVIDERS[connection.provider];
-    await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name);
+    const [agent, spokenTo] = [this.#agent, this.#spokenTo];
+    const startsAnew = this.#state.moves && this.#state.along !== "here";
+    // Nobody else can read the thinking in a conversation, so another one gets the words at most.
+    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, said: startsAnew ? [] : agent.said });
+    this.#spokenTo = this.#recipient;
+    const { said } = this.#agent;
+    this.#noteSpoken();
+    if (connection) {
+      const { name, connect } = PROVIDERS[connection.provider];
+      await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name, startsAnew);
+    } else await this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
+    // Nobody answered, so the messages of before are still with who had them.
+    if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
+    else this.#set({ along: null });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  /** The messages of before may go to this one too, and to no other. `null` takes it back. */
+  takeAlong(along: State["along"]): void {
+    this.#set({ along });
+  }
+
+  /** Keeps the conversation in this browser with its project, or takes it out again. */
+  remember(isWanted: boolean): void {
+    this.#project?.keep({ conversation: isWanted ? this.#conversation : null });
+  }
+
+  /** The scene stays as it is. */
+  clearConversation(): void {
+    this.#agent = this.#newAgent();
+    this.#set({ log: [], scripted: false, along: null, dollars: 0 });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  get #conversation(): Remembered {
+    return { said: recent(this.#agent.said), about: this.#agent.about, recipient: this.#spokenTo ?? this.#recipient };
+  }
+
+  /** The account and the company that get the next message. */
+  get #recipient(): string {
+    const { maker } = modelOf(this.#connection ? this.#state.model : TRIAL_MODEL);
+    return `${this.#connection?.id ?? TRIAL}/${maker}`;
+  }
+
+  #rememberSaid(): void {
+    if (!this.#disposed && this.#project?.conversation) this.#project.note({ conversation: this.#conversation });
+  }
+
+  #noteSpoken(): void {
+    const spoken = this.#agent.said.length > 0;
+    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient });
   }
 
   askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
     this.#pendingMessage = text;
-    this.#set({ connecting: step });
+    this.#set({ connecting: step, along: null });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null });
+    this.#set({ connecting: null, connectProblem: null, along: null });
     return text;
   }
 
   useKey(key: string, kept: boolean): void {
-    keep(kept ? key : null);
-    this.#connect({ provider: "anthropic", key });
+    const connection: Connection = { provider: "anthropic", key, id: key === this.#connection?.key ? this.#connection.id : crypto.randomUUID() };
+    keep(kept ? connection : null);
+    this.#connect(connection);
   }
 
   /** Prepares the address where the person signs in, and waits for them to come back from it. */
@@ -564,7 +918,7 @@ export class Studio {
     if (this.#disposed) return;
     this.#set({ openRouter: url });
     try {
-      this.#connect({ provider: "openrouter", key: await key });
+      this.#connect({ provider: "openrouter", key: await key, id: crypto.randomUUID() });
     } catch {
       this.#set({ connectProblem: "OpenRouter did not finish. Try again." });
     }
@@ -576,17 +930,16 @@ export class Studio {
   disconnect(): void {
     keep(null);
     this.#connection = null;
-    this.#agent = this.#newAgent();
-    this.#set({ connection: null, connecting: null });
+    this.#set({ connection: null, connecting: null, along: null });
+    this.#noteSpoken();
   }
 
   #connect(connection: Connection): void {
-    // The thinking in a conversation belongs to the account that paid for it, so another key starts a new one.
-    if (connection.key !== this.#connection?.key) this.#agent = this.#newAgent();
     this.#connection = connection;
     const { models } = PROVIDERS[connection.provider];
-    const { model } = this.#state;
-    this.#set({ connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const { model, along } = this.#state;
+    this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    this.#noteSpoken();
     const last = this.#state.log.at(-1);
     const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
     this.#pendingMessage = null;
@@ -622,11 +975,13 @@ export class Studio {
     await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
   }
 
-  #newAgent(): Agent {
-    return new Agent(this.#workspace(), (event) => this.#hear(event));
+  #newAgent(before?: Before): Agent {
+    const agent = new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    if (this.#ran) agent.see(this.#ran);
+    return agent;
   }
 
-  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
+  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -635,8 +990,8 @@ export class Studio {
     this.#set({ busy: true });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
-    this.select(this.#state.selected, false);
-    this.#log({ kind: "person", text, about: this.#state.selected });
+    this.#choose(this.#state.selection, false);
+    this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
     let nobody = false;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
@@ -653,7 +1008,7 @@ export class Studio {
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
     this.#noteHistory();
-    this.select(this.#state.selected, false);
+    this.#choose(this.#state.selection, false);
     // A site without a free trial asks for a connection as if it had never tried.
     if (nobody) {
       this.#hasTrial = false;
@@ -710,7 +1065,7 @@ export class Studio {
     };
     return {
       script: () => document().text,
-      selected: () => this.#state.selected,
+      selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
@@ -797,6 +1152,10 @@ export class Studio {
       this.#show(result, script);
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
+      const { about } = this.#agent;
+      this.#ran = { script, parts: new Map(result.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])) };
+      this.#agent.see(this.#ran);
+      if (!this.#state.busy && nameParts(about) !== nameParts(this.#agent.about)) this.#rememberSaid();
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
@@ -819,7 +1178,7 @@ export class Studio {
     this.#set({ ready: true });
     void this.#engine.reference().then((reference) => {
       this.#operations = describe(this.#rows, reference);
-      this.select(this.#state.selected, false);
+      this.#choose(this.#state.selection, false);
     });
     // Without the network it loads with the first message, which says what is wrong.
     whenIdle(() => void loadClient().catch(() => {}));
@@ -835,11 +1194,15 @@ export class Studio {
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
-    const { selected } = this.#state;
+    const { selection } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
     clearTimeout(this.#latePicture);
     this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
-    if (selected) this.select(scene.parts.some(({ name }) => name === selected) ? selected : null, false);
+    if (!selection.length) return;
+    const names = new Set(scene.parts.map(({ name }) => name));
+    // The scene from before a new part can come after it, and the part is still on its way.
+    const isLate = script !== this.document.text;
+    this.#choose(selection.filter((part) => names.has(part) || (isLate && this.#statementOf(part))), false);
   }
 
   async #askForRooms(): Promise<void> {
