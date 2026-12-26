@@ -96,7 +96,7 @@ for (const name of ["Download a picture", "Download a picture without background
     await expect(page.getByRole("button", { name: "Show unseen" })).toBeVisible();
   });
 
-test("a corner is as dark in the picture as on the screen", async ({ playground, page }) => {
+for (const name of ["Download a picture", "Download a picture without background"] as const) test(`${name}: a corner is as dark in it as on the screen`, async ({ playground, page }) => {
   // From the right, which the sun does not reach, only the light of the room is there, and it hardly gets into the hole.
   await playground.work('units("mm")\nwall = box(80, 100, 100) | sub(box(60, 40, 40) | move(20, 0, 0)) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "wall");
   await page.keyboard.press("Escape");
@@ -107,9 +107,7 @@ test("a corner is as dark in the picture as on the screen", async ({ playground,
   const onScreen = lights(screen);
   // Otherwise the picture could be right without any corner.
   expect(onScreen[0]).toBeLessThan(onScreen[3] * 0.85);
-  for (const name of ["Download a picture", "Download a picture without background"] as const) {
-    lights(await save(page, name)).forEach((light, i) => expect(Math.abs(light - onScreen[i]), `${name}, place ${i}`).toBeLessThan(6));
-  }
+  lights(await save(page, name)).forEach((light, i) => expect(Math.abs(light - onScreen[i]), `place ${i}`).toBeLessThan(6));
 });
 
 test("without its background, only the things are left, and the edges have no halo", async ({ playground, page }) => {
@@ -186,14 +184,13 @@ for (const [name, view, isLine] of [
   });
 }
 
-test("a part that still grows into its place has its full size in the picture", async ({ playground, page }) => {
-  const block = (name: string) => `units("mm")\n${name} = box(60, 60, 60, z0=0) | mat("paint", color=(0.7, 0.02, 0.02), roughness=0.9)\n`;
+for (const name of ["Download a picture", "Download a picture without background"] as const) test(`${name}: a part that still grows into its place has its full size in it`, async ({ playground, page }) => {
+  const block = (part: string) => `units("mm")\n${part} = box(60, 60, 60, z0=0) | mat("paint", color=(0.7, 0.02, 0.02), roughness=0.9)\n`;
   await playground.work(block("first"), "first");
   await playground.fit("1");
   const isRed = ([red, green]: number[]) => red > 90 && green < red / 2;
   const size = (picture: Picture) => edges(picture, isRed).reduce((left, right) => right - left);
-  const full = width(await save(page, "Download a picture without background"));
-  const onScreen = size(await Picture.take(page));
+  const full = size(await Picture.take(page));
   // From here on it is always the moment in which a new part arrives. The view draws that moment once: with a
   // clock that stands still it would draw it for ever, and a slow machine then has no time for the keys.
   await page.evaluate(() => {
@@ -206,8 +203,8 @@ test("a part that still grows into its place has its full size in the picture", 
   await playground.replaceScript(block("second"));
   await playground.parts.getByRole("button", { name: "second", exact: true }).waitFor();
   await page.evaluate(() => (window as unknown as { drawOnce: () => void }).drawOnce());
-  expect(size(await Picture.take(page)) / onScreen).toBeLessThan(0.9);
-  expect(Math.abs(width(await save(page, "Download a picture without background")) / full - 1)).toBeLessThan(0.005);
+  expect(size(await Picture.take(page)) / full).toBeLessThan(0.9);
+  expect(Math.abs(size(await save(page, name)) / full - 1)).toBeLessThan(0.005);
 });
 
 for (const name of ["Download a picture", "Download a picture without background"] as const) {
@@ -243,11 +240,6 @@ async function fails(page: Page, name: string): Promise<void> {
   await page.getByRole("option", { name, exact: true }).click();
   await expect(page.getByRole("button", { name: "Failed", exact: true })).toBeVisible();
   expect(isSaved).toBe(false);
-}
-
-/** How many points of the middle row have something in them. */
-function width(picture: Picture): number {
-  return Array.from({ length: picture.width }, (_, column) => picture.point(column, picture.height >> 1)[3]).filter((alpha) => alpha > 127).length;
 }
 
 /** The first and the last place of the middle row where the colour is as asked, as parts of the width. */
