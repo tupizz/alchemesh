@@ -231,7 +231,14 @@ export class Studio {
   #use(project: OpenProject): void {
     this.#project = project;
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
+    project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     project.said();
+  }
+
+  /** The browser kept this page for its back button. Another one may have gone on with the project. */
+  async comeBack(): Promise<void> {
+    const project = this.#project;
+    if (project && !(await project.isCurrent())) this.#go({ id: project.state.id });
   }
 
   /** Somebody at this page changed the scene, so it is theirs to keep. */
