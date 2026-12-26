@@ -79,7 +79,7 @@ It is separate from `alchemesh-mcp`, whose four tools stay as they are.
 
 `--root` limits every path to that folder, links included, and can be repeated.
 `ALCHEMESH_MCP_ROOT` does the same.
-Without either there is no limit, as in the other Alchemesh servers.
+Without either there is no limit. Only `alchemesh-mcp` keeps to its start folder by itself.
 
 ## What gets saved
 

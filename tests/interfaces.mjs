@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, extname, join, resolve } from "node:path";
@@ -380,6 +380,25 @@ const STARTS = {
   },
 };
 
+/**
+ * { cwd, args, env, roots, told }: how an MCP server starts, and the folders where it must stay.
+ * A relative path counts from the first one, and `told` means that stderr says which one it is.
+ * The paths are those of `limitFolders`, and every name in it is made for the test.
+ */
+const LIMITS = {
+  "with no root, the start folder": { cwd: "start", roots: ["start"] },
+  "started in /, a folder of its own": { cwd: "/", roots: ["home/alchemesh-workspace"], told: true },
+  "started in the home folder, a folder of its own": { cwd: "home", roots: ["home/alchemesh-workspace"], told: true },
+  "started above the home folder, a folder of its own": { cwd: ".", roots: ["home/alchemesh-workspace"], told: true },
+  "started below the home folder, that folder": { cwd: "home/project", roots: ["home/project"] },
+  "--root wins over the start folder": { cwd: "start", args: ["--root", "../other"], roots: ["other"] },
+  "ALCHEMESH_MCP_ROOT wins over the start folder": { cwd: "start", env: { ALCHEMESH_MCP_ROOT: "../other" }, roots: ["other"] },
+  "--root comes before ALCHEMESH_MCP_ROOT, and both count": {
+    cwd: "start", args: ["--root", "../other"], env: { ALCHEMESH_MCP_ROOT: "../third" }, roots: ["other", "third"],
+  },
+  "the home folder, when --root names it": { cwd: "home", args: ["--root", "."], roots: ["home"] },
+};
+
 function summary({ text = "", error, file, leftOut }, partNames) {
   const volumes = {};
   for (const [, name, volume] of text.matchAll(/^- (\S+): .* vol=(\S+)/gm)) volumes[name] = Number(volume);
@@ -583,6 +602,80 @@ await runEach(CONVERSIONS, CONVERTERS);
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 
+/** The folders of `LIMITS`. The home folder is given through a link, as macOS does with /var. */
+function limitFolders(dir) {
+  for (const folder of ["start", "start-evil", "other", "third", "home/project", "tmp"]) mkdirSync(join(dir, folder), { recursive: true });
+  symlinkSync(join(dir, "home"), join(dir, "home-link"));
+  return { HOME: join(dir, "home-link/"), USERPROFILE: join(dir, "home-link"), TMPDIR: join(dir, "tmp"), TEMP: join(dir, "tmp") };
+}
+
+/** The error of each call, or undefined, and what the server says on stderr. */
+async function errorsOf([command, ...first], { args = [], cwd, env }, calls) {
+  const got = await run(command, [...first, ...args], { cwd, env, input: calls.map((call) => toolCall("eval", call) + "\n").join("") });
+  assert.equal(got.status, 0, got.stderr);
+  const answers = got.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line).result);
+  return { stderr: got.stderr, errors: answers.map(({ isError, content }) => (isError ? content[0].text : undefined)) };
+}
+const save = (path) => ({ code: "p = box(1, 1, 1)", out: [path] });
+
+await Promise.all(
+  Object.entries(LIMITS).flatMap(([name, { cwd, args, env, roots, told }]) =>
+    Object.entries(MCP_SERVERS).map(([who, program]) =>
+      check(name, who, async (tmp) => {
+        const dir = realpathSync(tmp);
+        const start = { cwd: resolve(dir, cwd), args, env: { ...limitFolders(dir), ...env } };
+        await errorsOf(program, start, []); // makes the folder of its own, if it needs one
+        const [first, ...others] = roots.map((root) => join(dir, root));
+        for (const folder of [dir, join(dir, "home"), first]) {
+          writeFileSync(join(folder, "cube.obj"), CUBE);
+          writeFileSync(join(folder, "lib.alchemesh"), FOLDER["inside/lib.alchemesh"]);
+        }
+        symlinkSync(dir, join(first, "link"));
+        symlinkSync(join(dir, "not-yet.glb"), join(first, "dangling.glb"));
+
+        const inside = ["a.glb", "sub/b.glb", ...[first, ...others].map((root) => join(root, "c.glb"))];
+        const outside = [
+          "../d.glb", "link/e.glb", "dangling.glb", `${first}-evil/f.glb`, join(dir, "g.glb"), "/alchemesh-interfaces-h.glb",
+          ...["start", "other", "third", "home"].filter((folder) => !roots.includes(folder)).map((folder) => join(dir, folder, "i.glb")),
+        ];
+        const reads = (folder) => [{ code: `m = load("${folder}cube.obj")` }, { code: `include("${folder}lib.alchemesh")\nm = cube(2)` }];
+        const allowed = [...inside.map(save), ...reads(""), ...reads(first + "/")];
+        const refused = [...outside.map(save), ...reads("../"), ...reads("link/"), ...reads(dir + "/")];
+
+        const { errors, stderr } = await errorsOf(program, start, [...allowed, ...refused]);
+        const limit = `is outside the allowed --root folder(s): ${[first, ...others].join(", ")}`;
+        const wrong = [...allowed, ...refused]
+          .filter((_, i) => (i < allowed.length ? errors[i] : !errors[i]?.includes(limit)))
+          .map(({ code, out }) => out?.[0] ?? code);
+        const onDisk = (path) => existsSync(resolve(first, path));
+        assert.deepEqual(
+          { wrong, missing: inside.filter((path) => !onDisk(path)), escaped: outside.filter(onDisk) },
+          { wrong: [], missing: [], escaped: [] },
+          `in ${dir}`
+        );
+        if (told) assert.ok(stderr.includes(`'${first}'`) && stderr.includes("--root <folder>"), `stderr does not say where: ${stderr}`);
+        else assert.equal(stderr, "");
+      })
+    )
+  )
+);
+
+/** A home folder where nothing can be made, as in many containers. */
+for (const [who, program] of Object.entries(MCP_SERVERS)) {
+  await check("a private folder in the temporary one, when the home folder has no place", who, async (tmp) => {
+    const dir = realpathSync(tmp);
+    const env = limitFolders(dir);
+    writeFileSync(join(dir, "home/alchemesh-workspace"), "a file of the person");
+    const { errors, stderr } = await errorsOf(program, { cwd: "/", env }, [save("a.glb"), save("../b.glb"), save(join(dir, "home/c.glb"))]);
+    const [own, ...more] = readdirSync(join(dir, "tmp")).filter((entry) => entry.startsWith("alchemesh-workspace-"));
+    assert.ok(own && more.length === 0, `one folder in the temporary one, got: ${[own, ...more]}`);
+    assert.deepEqual(errors.map(Boolean), [false, true, true]);
+    assert.ok(existsSync(join(dir, "tmp", own, "a.glb")) && stderr.includes(own));
+    assert.equal(statSync(join(dir, "tmp", own)).mode & 0o077, 0, "nobody else can open it");
+    assert.equal(readFileSync(join(dir, "home/alchemesh-workspace"), "utf8"), "a file of the person");
+  });
+}
+
 /** What an MCP client reads about the server before it asks for anything. */
 const LISTS = ["tools/list", "prompts/list", "resources/list"];
 for (const method of LISTS) {
@@ -613,5 +706,5 @@ if (failures > 0) {
   console.error(`${failures} answers differ`);
   process.exit(1);
 }
-const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS, LISTS].map((table) => Object.keys(table).length);
+const rows = [REQUESTS, REFUSED_OPTIONS, COMMANDS, CONVERSIONS, STARTS, CALLS, LIMITS, LISTS].map((table) => Object.keys(table).length);
 console.log(`OK ${rows.reduce((a, b) => a + b)} rows agree on ${Object.keys(INTERFACES).length} interfaces: ${Object.keys(INTERFACES).join(", ")}`);

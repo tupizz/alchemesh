@@ -18,8 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-/// Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
-/// Empty = unrestricted (previous behaviour).
+/// File-access roots: `--root DIR`, repeatable, and `ALCHEMESH_MCP_ROOT=DIR[:DIR]`, or else [`default_root`].
 static ROOTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
 use alchemesh_core::fs_roots::{parse_roots_from, root_env};
@@ -688,6 +687,69 @@ fn frame_from_bytes(raw: Vec<u8>, too_long: bool) -> io::Result<Frame> {
     Ok(Frame::Line(line))
 }
 
+/// The folder that a server makes for itself where the start folder is no limit.
+const WORKSPACE: &str = "alchemesh-workspace";
+
+/// A whole disk, or a folder that has the home folder in it, limits nothing.
+fn too_wide(dir: &Path, home: Option<&Path>) -> bool {
+    dir.parent().is_none() || home.is_some_and(|home| home.starts_with(dir))
+}
+
+/// A new folder in the temporary one, where other users can write: only this user can open it.
+fn private_workspace() -> io::Result<PathBuf> {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_nanos();
+    let dir = std::env::temp_dir().join(format!("{WORKSPACE}-{}-{now}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(false); // an error if somebody made it before
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir)?;
+    dir.canonicalize()
+}
+
+/// The root of a server that was given none: the folder it was started in, as in the npm server.
+/// Some clients start their servers in `/` or in the home folder, which limit nothing. There the
+/// server gets a folder of its own, and says where.
+fn default_root() -> Result<PathBuf, String> {
+    let start = std::env::current_dir()
+        .and_then(|dir| dir.canonicalize())
+        .map_err(|e| format!("cannot resolve the start folder: {e}"))?;
+    let home = std::env::home_dir()
+        .filter(|dir| dir.is_absolute())
+        .and_then(|dir| dir.canonicalize().ok());
+    let home = home.as_deref();
+    if !too_wide(&start, home) {
+        return Ok(start);
+    }
+    // The home folder can have no place for it: a read-only disk, or a file with that name.
+    let in_home = home
+        .map(|home| home.join(WORKSPACE))
+        .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+        .and_then(|dir| dir.canonicalize().ok())
+        .filter(|dir| !too_wide(dir, home));
+    let own = match in_home {
+        Some(dir) => dir,
+        None => private_workspace()
+            .map_err(|e| format!("cannot make a folder for the files: {e}. Start with --root <folder>"))?,
+    };
+    eprintln!(
+        "WARN: no --root, and the start folder '{}' is too wide to be the limit: \
+         files are read and written only in '{}'. Start with --root <folder> to choose another.",
+        start.display(),
+        own.display()
+    );
+    Ok(own)
+}
+
+/// The roots that were asked for, or else the default one.
+fn roots_from_start() -> Result<Vec<PathBuf>, String> {
+    let given = parse_roots_from(std::env::args().skip(1), root_env()?)?;
+    if given.is_empty() {
+        return Ok(vec![default_root()?]);
+    }
+    Ok(given)
+}
+
 // MCP clients can launch the server from a different folder than the project.
 fn start_inside_roots(roots: &[PathBuf], log_path: &mut Option<PathBuf>) -> Result<(), String> {
     let Some(first) = roots.first() else {
@@ -757,8 +819,8 @@ fn main() {
         std::process::exit(2);
     }
     let mut log_path = parse_log_path_from(std::env::args().skip(1), alchemesh_core::env::var("MCP_LOG").ok());
-    // A blank, bare or missing --root stops the server: dropping it would start with no limit.
-    let roots = match root_env().and_then(|env| parse_roots_from(std::env::args().skip(1), env)) {
+    // A blank, bare or missing --root stops the server: dropping it would leave another limit than the one asked for.
+    let roots = match roots_from_start() {
         Ok(roots) => roots,
         Err(e) => {
             eprintln!("ERR: {e}");
