@@ -1,0 +1,44 @@
+units("mm")
+
+# Dining table and chairs
+ table_radius = 500
+ table_top = 30
+ table_height = 740
+ chair_distance = 760
+ seat_height = 450
+
+ table_top_part = cyl(table_radius, table_top, z0=table_height-table_top, segs=96)
+   | bevel(top_rim, 5, segs=3)
+   | mat("oak", color=(0.56, 0.34, 0.17), roughness=0.55)
+ table_apron = pipe(430, 405, 95, z0=table_height-table_top-95, segs=96)
+   | mat("oak", color=(0.48, 0.28, 0.13), roughness=0.6)
+ table_legs = [box(58, 58, table_height-table_top, at=(x, y, (table_height-table_top)/2)) for x in [-285, 285] for y in [-285, 285]]
+   | mat("oak", color=(0.48, 0.28, 0.13), roughness=0.6)
+
+# Four chairs face inward
+_chairs = [(0, -chair_distance, 0), (chair_distance, 0, 90), (0, chair_distance, 180), (-chair_distance, 0, 270)]
+ chair_seats = [box(430, 420, 28, at=(cx, cy, seat_height-14), rot=(0, 0, a)) for (cx, cy, a) in _chairs]
+   | mat("oak", color=(0.58, 0.36, 0.18), roughness=0.55)
+ chair_legs = [box(42, 42, seat_height-28, at=(cx + x*cos(rad(a))-y*sin(rad(a)), cy + x*sin(rad(a))+y*cos(rad(a)), (seat_height-28)/2), rot=(0, 0, a)) for (cx, cy, a) in _chairs for x in [-175, 175] for y in [-165, 165]]
+   | mat("oak", color=(0.46, 0.27, 0.12), roughness=0.6)
+ back_posts = [box(42, 42, 405, at=(cx + x*cos(rad(a))+185*sin(rad(a)), cy + x*sin(rad(a))-185*cos(rad(a)), seat_height+200), rot=(0, 0, a)) for (cx, cy, a) in _chairs for x in [-175, 175]]
+   | mat("oak", color=(0.46, 0.27, 0.12), roughness=0.6)
+ back_rails = [box(390, 38, 70, at=(cx + 185*sin(rad(a)), cy - 185*cos(rad(a)), seat_height+360), rot=(0, 0, a)) for (cx, cy, a) in _chairs]
+   | mat("oak", color=(0.54, 0.32, 0.15), roughness=0.55)
+ back_slats = [box(50, 24, 300, at=(cx + x*cos(rad(a))+185*sin(rad(a)), cy + x*sin(rad(a))-185*cos(rad(a)), seat_height+180), rot=(0, 0, a)) for (cx, cy, a) in _chairs for x in [-85, 0, 85]]
+   | mat("oak", color=(0.54, 0.32, 0.15), roughness=0.55)
+
+# Glazed ceramic teapot on the tabletop
+ pot_z = table_height
+ teapot = revolve([(0,0), (48,0), (65,8), (78,26), (83,53), (80,82), (69,108), (51,125), (45,128), (0,128)], segs=64)
+   | move(0, 0, pot_z)
+   | mat("cream ceramic", color=(0.87, 0.82, 0.7), roughness=0.23)
+ lid = revolve([(0,0), (46,0), (47,4), (40,10), (28,14), (0,16)], segs=64)
+   | move(0, 0, pot_z+126)
+   | mat("cream ceramic", color=(0.87, 0.82, 0.7), roughness=0.23)
+ lid_knob = sphere(11, segs=32) | move(0, 0, pot_z+151)
+   | mat("cream ceramic", color=(0.87, 0.82, 0.7), roughness=0.23)
+ spout = sweep(circle2d(18, segs=24), bezier([(66,0,pot_z+62), (105,0,pot_z+60), (115,0,pot_z+116), (155,0,pot_z+125)], segs=24), scale_end=0.55)
+   | mat("cream ceramic", color=(0.87, 0.82, 0.7), roughness=0.23)
+ handle = tube(bezier([(-66,0,pot_z+99), (-145,0,pot_z+135), (-155,0,pot_z+22), (-68,0,pot_z+30)], segs=32), r=9)
+   | mat("cream ceramic", color=(0.87, 0.82, 0.7), roughness=0.23)

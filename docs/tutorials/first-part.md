@@ -4,18 +4,19 @@ In this tutorial you will create a strictly watertight mounting bracket from scr
 
 ## Prerequisites
 
-- Git and [rustup](https://rustup.rs), which installs the right version of Rust by itself.
-- A C linker, which Rust uses. A clean Linux may not have one: on Debian and Ubuntu, run `sudo apt-get install build-essential`.
-- No GPU or Blender installation is required.
+- Git and Node.js 18 or newer.
+- No compiler, GPU or Blender installation is required.
 
-Alchemesh has no packaged release yet, so build it from source and put it on your `PATH` for this terminal:
+Alchemesh has no packaged release yet, so clone it and give its program a short name in this terminal:
 
 ```bash
 git clone https://github.com/tupizz/alchemesh.git
 cd alchemesh
-cargo build --release
-export PATH="$PWD/target/release:$PATH"
+alias alchemesh="node '$PWD/bin/alchemesh.mjs'"
 ```
+
+The native program takes the same commands and gives the same results.
+To use it, [compile it](../../README.md#compile-it) and run `export PATH="$PWD/target/release:$PATH"` in place of the `alias`.
 
 Create a clean folder for this walkthrough:
 

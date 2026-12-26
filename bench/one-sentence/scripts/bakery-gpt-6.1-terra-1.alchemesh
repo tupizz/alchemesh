@@ -1,0 +1,41 @@
+units("mm")
+
+# Padaria de esquina
+largura = 6500
+profundidade = 4800
+altura = 3300
+passeio = 5000
+
+calcada = box(8500, 8000, 120, at=(0, 0, 60)) | mat("pedra", color=(0.66, 0.64, 0.60), roughness=0.95)
+base = box(largura, profundidade, 180, at=(0, 0, 210)) | mat("rodape", color=(0.38, 0.34, 0.30), roughness=0.85)
+paredes = box(largura, profundidade, altura, at=(0, 0, 300 + altura/2)) | mat("reboco", color=(0.88, 0.77, 0.60), roughness=0.92)
+cornija = box(largura+160, profundidade+160, 200, at=(0, 0, 300+altura+100)) | bevel(top_rim, 35, segs=3) | mat("cornija", color=(0.76, 0.68, 0.56), roughness=0.8)
+
+# Vitrine, entrada e letreiro
+vitrine = box(3500, 35, 1760, at=(-1100, -2424, 1500)) | mat("vidro azul escuro", color=(0.17, 0.31, 0.34), metallic=0.15, roughness=0.18)
+moldura_vitrine = [box(70, 70, 1860, at=(x, -2450, 1500)) for x in [-2885, -1100, 685]] + [box(3640, 70, 70, at=(-1100, -2450, z)) for z in [570, 2430]] | union() | mat("madeira escura", color=(0.25, 0.13, 0.08), roughness=0.6)
+porta = box(1050, 45, 2260, at=(1880, -2428, 1430)) | mat("porta madeira", color=(0.32, 0.17, 0.10), roughness=0.6)
+vidro_porta = box(850, 20, 1500, at=(1880, -2455, 1660)) | mat("vidro porta", color=(0.20, 0.34, 0.36), metallic=0.1, roughness=0.2)
+moldura_porta = [box(80, 80, 2350, at=(x, -2460, 1475)) for x in [1315, 2445]] + [box(1210, 80, 80, at=(1880, -2460, 2650))] | union() | mat("madeira escura", color=(0.25, 0.13, 0.08), roughness=0.6)
+puxador = cyl(22, 360, at=(2210, -2510, 1300)) | mat("latao", color=(0.72, 0.53, 0.23), metallic=0.75, roughness=0.3)
+placa = box(5400, 80, 420, at=(0, -2450, 3270)) | mat("placa verde", color=(0.12, 0.24, 0.19), roughness=0.65)
+letreiro = text3d("PADARIA", height=260, depth=16) | rot(90, 0, 0) | move(0, -2500, 3270) | mat("letras creme", color=(0.96, 0.86, 0.62), roughness=0.5)
+
+# Toldo listrado e acabamento lateral
+_toldo_z = 2820
+listras_verdes = [box(450, 860, 35) | rot(12, 0, 0) | move(-2700+900*i, -2820, _toldo_z) for i in range(7)] | union() | mat("lona verde", color=(0.16, 0.34, 0.25), roughness=0.9)
+listras_creme = [box(450, 860, 35) | rot(12, 0, 0) | move(-2250+900*i, -2820, _toldo_z) for i in range(6)] | union() | mat("lona creme", color=(0.94, 0.87, 0.70), roughness=0.9)
+janela_lateral = box(35, 2200, 1550, at=(3270, -400, 1580)) | mat("vidro lateral", color=(0.17, 0.31, 0.34), metallic=0.15, roughness=0.2)
+moldura_lateral = [box(70, 70, 1640, at=(3290, y, 1580)) for y in [-1535, -400, 735]] + [box(70, 2340, 70, at=(3290, -400, z)) for z in [760, 2400]] | union() | mat("madeira escura", color=(0.25, 0.13, 0.08), roughness=0.6)
+
+# Duas bicicletas estacionadas
+_bx = [-1750, 1300]
+_by = -3500
+rodas = [torus(315, 25, segs=48, rings=12) | rot(90, 0, 0) | move(x+dx, _by, 460) for x in _bx for dx in [-500, 500]] | union() | mat("pneus", color=(0.06, 0.06, 0.06), roughness=0.9)
+aros = [torus(292, 9, segs=48, rings=8) | rot(90, 0, 0) | move(x+dx, _by-4, 460) for x in _bx for dx in [-500, 500]] | union() | mat("metal", color=(0.65, 0.67, 0.65), metallic=0.8, roughness=0.35)
+raios = [tube([(x+dx, _by, 460), (x+dx+292*cos(rad(i*45)), _by, 460+292*sin(rad(i*45)))], r=3) for x in _bx for dx in [-500, 500] for i in range(8)] | union() | mat("metal", color=(0.65, 0.67, 0.65), metallic=0.8, roughness=0.35)
+def _quadro(x, y) = [tube([(x-500,y,460),(x-160,y,900),(x+60,y,460),(x-500,y,460)], r=21), tube([(x-160,y,900),(x+350,y,880),(x+60,y,460)], r=21), tube([(x+350,y,880),(x+500,y,460)], r=21), tube([(x-160,y,900),(x-195,y,1030)], r=17), tube([(x+350,y,880),(x+310,y,1040),(x+440,y,1070)], r=17)] | union()
+bicicleta_vermelha = _quadro(_bx[0], _by) | mat("quadro vermelho", color=(0.68, 0.12, 0.08), metallic=0.25, roughness=0.4)
+bicicleta_azul = _quadro(_bx[1], _by) | mat("quadro azul", color=(0.10, 0.28, 0.43), metallic=0.25, roughness=0.4)
+selins = [ellipsoid(125, 70, 25) | move(x-215, _by, 1040) for x in _bx] | union() | mat("couro", color=(0.20, 0.12, 0.08), roughness=0.8)
+pedais = [cyl(75, 15, axis=y) | move(x+60, _by-18, 460) for x in _bx] | union() | mat("pedivelas", color=(0.5, 0.52, 0.50), metallic=0.7, roughness=0.4)

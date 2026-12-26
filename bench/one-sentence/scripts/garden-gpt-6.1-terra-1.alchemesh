@@ -1,0 +1,60 @@
+units("mm")
+
+# Small Japanese garden
+width = 4000
+depth = 3000
+earth_h = 110
+water_z = 85
+pond_x = -100
+pond_y = 0
+pond_rx = 1150
+pond_ry = 700
+bridge_w = 720
+bridge_len = 1900
+
+# Ground and inset water
+_basin = ellipse2d(pond_rx, pond_ry, at=(pond_x, pond_y), segs=64) | extrude2d(water_z, earth_h + 5)
+ground = box(width, depth, earth_h, z0=0) | cut(_basin) | mat("mossy earth", color=(0.31, 0.37, 0.20), roughness=1)
+pond = ellipse2d(pond_rx-8, pond_ry-8, at=(pond_x, pond_y), segs=64) | extrude2d(water_z-12, water_z) | mat("pond water", color=(0.12, 0.33, 0.32), metallic=0.15, roughness=0.18)
+
+# Gently arched bridge running across the pond
+_left_rail = bezier([(-1050,-300,115),(-550,-300,360),(350,-300,360),(850,-300,115)], segs=24)
+_right_rail = bezier([(-1050,300,115),(-550,300,360),(350,300,360),(850,300,115)], segs=24)
+bridge_left_beam = sweep(rect2d(85,110), _left_rail, up=(0,0,1)) | mat("dark cedar", color=(0.29,0.16,0.09), roughness=0.75)
+bridge_right_beam = sweep(rect2d(85,110), _right_rail, up=(0,0,1)) | mat("dark cedar", color=(0.29,0.16,0.09), roughness=0.75)
+
+# Closely laid timber decking and the handrails
+_deck = box(94, 720, 30) | bevel(all, 3, segs=2) | mat("cedar planks", color=(0.52,0.30,0.16), roughness=0.78)
+_deck_x = [-1000 + i*100 for i in range(19)]
+_deck_z = [115 + 184*(1-((x+100)/950)*((x+100)/950)) + 63 for x in _deck_x]
+inst(_deck, at=[(_deck_x[i],0,_deck_z[i]) for i in range(19)], rot=[(0,deg(atan(368*(_deck_x[i]+100)/(950*950))),0) for i in range(19)], name="deck_plank")
+_post = box(65,65,440) | bevel(all, 4, segs=2) | mat("dark cedar", color=(0.29,0.16,0.09), roughness=0.75)
+_post_x = [-800,-450,-100,250,600]
+inst(_post, at=[(x,y,115+184*(1-((x+100)/950)*((x+100)/950))+250) for x in _post_x for y in [-330,330]], name="rail_post")
+_left_hand = bezier([(-1000,-330,590),(-550,-330,835),(350,-330,835),(800,-330,590)], segs=24)
+_right_hand = bezier([(-1000,330,590),(-550,330,835),(350,330,835),(800,330,590)], segs=24)
+left_handrail = sweep(rect2d(75,65), _left_hand, up=(0,0,1)) | mat("dark cedar", color=(0.29,0.16,0.09), roughness=0.75)
+right_handrail = sweep(rect2d(75,65), _right_hand, up=(0,0,1)) | mat("dark cedar", color=(0.29,0.16,0.09), roughness=0.75)
+
+# Irregular stones along the pond edge and a short stepping-stone path
+_rock = icosphere(1, subdiv=2) | mat("weathered stone", color=(0.47,0.48,0.42), roughness=0.95)
+_angles = [2*pi*i/30 for i in range(30)]
+inst(_rock, at=[(pond_x+(pond_rx+20)*cos(a), pond_y+(pond_ry+20)*sin(a), 120) for a in _angles], scale=[(125+60*rand(i,3),85+45*rand(i,4),70+45*rand(i,5)) for i in range(30)], rot=[(0,0,360*rand(i,6)) for i in range(30)], name="pond_stone")
+inst(_rock, at=[(1100,-750,125),(1370,-950,125),(1660,-1160,125)], scale=[(190,125,45),(160,135,50),(185,125,48)], rot=[(0,0,15),(0,0,-12),(0,0,22)], name="stepping_stone")
+
+# Stone lantern
+lantern_base = cyl(210,65,z0=earth_h, segs=8) | mat("lantern stone", color=(0.58,0.59,0.52), roughness=0.9)
+  | move(-1510,950,0)
+lantern_column = cone(100,75,420,z0=earth_h+65,segs=8) | move(-1510,950,0) | mat("lantern stone", color=(0.58,0.59,0.52), roughness=0.9)
+lantern_shelf = box(310,310,70,at=(-1510,950,earth_h+520)) | bevel(all,12,segs=2) | mat("lantern stone", color=(0.58,0.59,0.52), roughness=0.9)
+lantern_body = box(225,225,235,at=(-1510,950,earth_h+670)) | cut(box(155,245,145,at=(-1510,950,earth_h+670))) | cut(box(245,155,145,at=(-1510,950,earth_h+670))) | mat("lantern stone", color=(0.58,0.59,0.52), roughness=0.9)
+lantern_roof = cone(245,55,135,z0=earth_h+785,segs=4,at=(-1510,950,0),rot=(0,0,45)) | mat("lantern stone", color=(0.53,0.54,0.48), roughness=0.9)
+lantern_finial = sphere(55,at=(-1510,950,earth_h+950)) | mat("lantern stone", color=(0.58,0.59,0.52), roughness=0.9)
+
+# A small maple and low shrubs
+trunk = tube([(1500,900,105),(1480,900,550),(1550,920,1050),(1490,950,1450)], r=85) | mat("bark", color=(0.26,0.20,0.14), roughness=1)
+branches = [tube([(1530,920,850),(1300,910,1230),(1200,900,1550)],r=48), tube([(1530,920,1000),(1750,910,1300),(1830,900,1550)],r=48), tube([(1500,940,1250),(1420,1150,1600)],r=42)] | mat("bark", color=(0.26,0.20,0.14), roughness=1)
+_canopy = icosphere(1,subdiv=2) | mat("maple foliage", color=(0.52,0.18,0.10), roughness=0.95)
+inst(_canopy, at=[(1200,900,1600),(1500,950,1700),(1780,900,1600),(1430,1160,1690),(1580,710,1600)], scale=[(350,260,200),(370,290,230),(300,250,200),(280,250,190),(300,230,180)], name="maple_crown")
+_shrub = icosphere(1,subdiv=2) | mat("shrub foliage", color=(0.20,0.35,0.16), roughness=1)
+inst(_shrub, at=[(-1660,-1080,180),(-1350,-1220,175),(440,1150,175),(760,1200,170),(1750,-250,175)], scale=[(250,180,110),(180,145,95),(230,160,105),(200,160,95),(210,170,100)], name="shrub")
