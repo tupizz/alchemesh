@@ -19,14 +19,15 @@ const FAR = 1000;
 const SHARE = 0.5;
 
 /** `like` is the scene that gives the file its size: for one of many, the scene before the first of them. */
-export function write(script: string, file: Dropped, scene: Box | null, like = scene): { script: string; part: string } {
+export function write(script: string, file: Dropped, scene: Box | null, like = scene): { script: string; part: string; fills: Box } {
   // The scene does not show a name that starts with `_`.
   const part = free(namesIn(script), toName(file.name.replace(/\.[^.]+$/, "")) || file.kind);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  return { script: `${start}${shape(part, file, scene, like)}\n`, part };
+  const { text, factor } = shape(part, file, scene, like);
+  return { script: `${start}${text}\n`, part, fills: placed(file.box, factor, scene) };
 }
 
-function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, like: Box | null): string {
+function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, like: Box | null): { text: string; factor: number } {
   const size = largest(box);
   const room = like ? largest(like) : 1;
   if (kind === "font") {
@@ -34,14 +35,14 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
     const height = round((room * SHARE) / size);
     const thickness = round(height / 5);
     const low = (box.min[2] / (box.max[2] - box.min[2])) * (thickness / height);
-    return `${part} = text3d("Text", ${text(height)}, ${text(thickness)}, "${name}")${move({ min: [box.min[0], box.min[1], low], max: box.max }, height, scene)}`;
+    return { text: `${part} = text3d("Text", ${text(height)}, ${text(thickness)}, "${name}")${move({ min: [box.min[0], box.min[1], low], max: box.max }, height, scene)}`, factor: height };
   }
   const [small, large] = hasUnit(name) ? [1 / FAR, FAR] : [SMALL, LARGE];
   // Beside nothing, a model is as large as it says.
   const isLost = (like !== null || kind === "drawing") && (size > room * large || size < room * small);
   const factor = isLost ? round((room * SHARE) / size) : 1;
   if (!Number(text(factor))) throw new Error("its size is too far from the size of this scene.");
-  return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`;
+  return { text: `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`, factor };
 }
 
 /** Beside the scene and on its ground, for a shape as wide as this. */
@@ -50,6 +51,13 @@ const placeFor = (width: number, scene: Box | null) => ({
   middle: scene ? (scene.min[1] + scene.max[1]) / 2 : 0,
   ground: scene ? scene.min[2] : 0,
 });
+
+/** What it fills in its place. */
+function placed({ min, max }: Box, factor: number, scene: Box | null): Box {
+  const [width, depth, height] = max.map((value, i) => (value - min[i]) * factor);
+  const { left, middle, ground } = placeFor(width, scene);
+  return { min: [left, middle - depth / 2, ground], max: [left + width, middle + depth / 2, ground + height] };
+}
 
 /** For a shape that can still be turned: whatever its height is, it stays in its place. */
 function align({ min, max }: Box, factor: number, scene: Box | null): string {
@@ -66,6 +74,10 @@ function move({ min, max }: Box, factor: number, scene: Box | null): string {
   const short = by.map((value) => (Math.abs(value) < width * 1e-4 ? 0 : Number(value.toPrecision(5))));
   return short.some(Boolean) ? ` | move(${short.map(text).join(", ")})` : "";
 }
+
+/** What all of them fill. `null` when there are none. */
+export const around = (boxes: readonly Box[]): Box | null =>
+  boxes.length ? { min: [0, 1, 2].map((i) => Math.min(...boxes.map(({ min }) => min[i]))) as Vec3, max: [0, 1, 2].map((i) => Math.max(...boxes.map(({ max }) => max[i]))) as Vec3 } : null;
 
 const largest = ({ min, max }: Box) => Math.max(...max.map((value, i) => value - min[i])) || 1;
 

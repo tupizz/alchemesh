@@ -7,7 +7,7 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
-import { type Dropped, write as lineFor } from "../files/lines.ts";
+import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
 import { type Change, edit, fields, isYUp } from "../language/change.ts";
@@ -35,6 +35,8 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } fro
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
+/** While many files arrive, the scene is calculated this often. */
+const SHOW_MS = 1000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -48,6 +50,13 @@ const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
+
+/** A file that is in the script now, with the part that it became. */
+interface Taken {
+  name: string;
+  part: string;
+  fills: Box;
+}
 
 export class Studio {
   readonly document: ScriptDocument;
@@ -633,21 +642,33 @@ export class Studio {
   async #takeAll(dropped: readonly File[]): Promise<void> {
     const { files, refused: broken } = await whole(dropped);
     for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
-    const taken: string[] = [];
+    const taken: Taken[] = [];
     const refused: string[] = [];
     // The size of the scene before the first one, so that the next ones do not grow with it.
     const like = this.#viewer?.bounds() ?? null;
+    let shown = performance.now();
+    let isShown = true;
     for (const file of files) {
       try {
-        const name = await this.#take(file, like);
-        if (name) taken.push(name);
+        const one = await this.#take(file, like, taken);
+        if (one) taken.push(one);
+        isShown = false;
       } catch (error) {
         if (error instanceof NoRoom) refused.push(file.name);
         else this.#refuse(`${file.name}: ${(error as Error).message}`);
       }
+      // A scene for each file of a kit would take most of the time, and nobody would see one of them.
+      if (isShown || performance.now() - shown < SHOW_MS) continue;
+      await this.#run(this.document.text);
+      shown = performance.now();
+      isShown = true;
     }
+    const result = isShown ? null : await this.#run(this.document.text);
+    const last = taken.at(-1)?.part;
+    // What the person has in the hand stays there.
+    if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
-    if (this.#together) this.#noteFiles("The others in this scene do not have", taken);
+    if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
   }
 
   #refuse(text: string): void {
@@ -657,8 +678,8 @@ export class Studio {
     else this.#log({ kind: "problem", text, fix: null });
   }
 
-  /** Resolves with the name of a file that is new in the script. Fails with why the file cannot be used. */
-  async #take(file: File, like: Box | null): Promise<string | null> {
+  /** Writes a file that is new in the script, beside the scene and those `before` it. Fails with why it cannot be used. */
+  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
     const kind = kindOf(file.name);
     if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
     if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
@@ -667,26 +688,25 @@ export class Studio {
     const name = nameFor(file.name, bytes, this.#files, wanted);
     // Fails when the engine cannot read it, before it has the name of the right file.
     const box = await this.#engine.measure(name, bytes, this.#state.unit);
-    // The script came from somewhere else, and this is the file that it waits for.
-    if (wanted.includes(name)) {
-      await this.#give(name, bytes);
-      await this.#run(this.document.text);
-      return null;
-    }
-    // The model or someone else can have started in the meantime.
-    const why = closed(this.#state);
-    if (why) throw new Error(`${why}.`);
-    const scene = this.#viewer?.bounds() ?? null;
-    const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    const isWanted = wanted.includes(name);
+    if (!isWanted) this.#mayChange();
     await this.#give(name, bytes);
+    // The script came from somewhere else, and this is the file that it waits for.
+    if (isWanted) return null;
+    // The model or someone else can have started in the meantime.
+    this.#mayChange();
+    const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
-    const result = await this.#run(script);
-    // What the person has in the hand stays there.
-    if (result?.ok && this.#state.gesture === null) this.select(part, true);
-    return name;
+    return { name, part, fills };
+  }
+
+  #mayChange(): void {
+    const why = closed(this.#state);
+    if (why) throw new Error(`${why}.`);
   }
 
   /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
