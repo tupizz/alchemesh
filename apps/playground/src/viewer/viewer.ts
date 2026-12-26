@@ -5,6 +5,7 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
+  Color,
   EdgesGeometry,
   Group,
   InstancedMesh,
@@ -22,8 +23,13 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { Box, Geometry, Part, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
+import { cutOut } from "./cutout.ts";
+import { Film, toCanvas } from "./film.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, Grab, type Motion } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
@@ -55,6 +61,12 @@ export interface ViewerEvents {
 }
 
 const ARRIVAL_MS = 280;
+/**
+ * What is seen through glass in a saved picture, as a part of its size. Without a graphics card it takes
+ * most of the time, and at half the size it has the points of a good screen. Rough glass blurs by the
+ * points that it has, so at the whole size it would be clearer than on the screen.
+ */
+const THROUGH_GLASS = 0.5;
 const SELECTION = "#ffaf29";
 /** The selected parts that the panels are not about. */
 const REST_OF_SELECTION = "#e0661f";
@@ -63,6 +75,8 @@ const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
 const SLOW_MS = 4000;
 const REST = 20;
+/** The longer side of a picture to keep. */
+const PICTURE = 3840;
 /** Nothing moves any more when this time passes without a frame. */
 const CALM_MS = 150;
 /** No camera draws this layer. */
@@ -332,6 +346,47 @@ export class Viewer {
     return photo;
   }
 
+  /** What the person sees, large and without the handles, the outlines and the other people. `null` when the graphics card does not answer. */
+  picture(hasBackground: boolean): OffscreenCanvas | null {
+    const card = this.#renderer.getContext();
+    if (card.isContextLost()) return null;
+    // What went wrong before says nothing about this picture.
+    hasRefused(card);
+    const { clientWidth, clientHeight } = this.#container;
+    const scale = Math.min(PICTURE, this.#renderer.capabilities.maxTextureSize) / Math.max(clientWidth, clientHeight);
+    const film = new Film(this.#renderer, Math.round(clientWidth * scale), Math.round(clientHeight * scale));
+    const thin = this.#thicken();
+    this.#lighting.line = scale / this.#renderer.getPixelRatio();
+    this.#renderer.transmissionResolutionScale = THROUGH_GLASS;
+    try {
+      // Nobody keeps a picture of a part that still grows.
+      this.#arrive(Infinity);
+      this.#place(performance.now());
+      const { active: camera, distance } = this.#camera;
+      const images: ImageData[] = [];
+      this.#renderer.setRenderTarget(film.target);
+      if (hasBackground) this.#lighting.draw(camera, distance);
+      else {
+        this.#lighting.drawAlone(camera, distance, [new Color("black"), new Color("white")], () => {
+          images.push(film.develop());
+          this.#renderer.setRenderTarget(film.target);
+        });
+      }
+      const [image, other] = hasBackground ? [film.develop()] : images;
+      if (other) cutOut(image.data, other.data);
+      // A picture of this size can be too much for the card, and then there is nothing in it.
+      return card.isContextLost() || hasRefused(card) ? null : toCanvas(image);
+    } finally {
+      this.#renderer.setRenderTarget(null);
+      this.#renderer.transmissionResolutionScale = 1;
+      this.#lighting.line = 1;
+      thin();
+      film.dispose();
+      // Glass keeps a drawing of the scene as large as the last one, and this gives it back.
+      this.#draw();
+    }
+  }
+
   dispose(): void {
     this.#stop();
     cancelAnimationFrame(this.#frame);
@@ -511,6 +566,30 @@ export class Viewer {
     return { part, group, box, arrived };
   }
 
+  /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
+  #thicken(): () => void {
+    if (this.#shading !== "wire") return () => {};
+    // The width is in points of the page, and holds for a film of any size.
+    const material = new LineMaterial({ color: this.#wire.color, toneMapped: false, linewidth: 1 / this.#renderer.getPixelRatio() });
+    const shapes = new Map<BufferGeometry, LineSegmentsGeometry>();
+    const lines = [...this.#shown.values()].flatMap(({ group }) => group.children.filter((child) => child instanceof LineSegments));
+    const thick = lines.map((line) => {
+      const shape = shapes.get(line.geometry) ?? new LineSegmentsGeometry().fromLineSegments(line);
+      shapes.set(line.geometry, shape);
+      const copy = new LineSegments2(shape, material);
+      copy.applyMatrix4(line.matrix);
+      line.parent!.add(copy);
+      line.visible = false;
+      return copy;
+    });
+    return () => {
+      for (const line of lines) line.visible = true;
+      for (const copy of thick) copy.removeFromParent();
+      for (const shape of shapes.values()) shape.dispose();
+      material.dispose();
+    };
+  }
+
   #remove({ group }: Shown): void {
     this.#scene.remove(group);
     for (const child of group.children) if (child instanceof InstancedMesh) child.dispose();
@@ -647,6 +726,17 @@ export class Viewer {
     });
   }
 
+  /** Puts the camera, the parts and the shadows where they are at this moment. Returns true while something moves. */
+  #place(now: number): boolean {
+    const moving = this.#camera.update(now);
+    const arriving = this.#arrive(now);
+    if (this.#shadowIsOld) {
+      this.#shadowIsOld = false;
+      this.#lighting.fit(this.#filled());
+    }
+    return moving || arriving;
+  }
+
   get #isSlow(): boolean {
     return this.#pace.isSlow && this.#shading === "material";
   }
@@ -663,29 +753,24 @@ export class Viewer {
   /** On a slow card it leaves out what takes long while something moves. */
   #render(now: number, isSlow = false): void {
     clearTimeout(this.#calm);
-    const moving = this.#camera.update(now);
-    const arriving = this.#arrive(now);
+    const moving = this.#place(now);
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
     const wasPointing = this.#isPointing;
     this.#isPointing = this.#others.draw(camera, now, this.#moves);
-    const isMoving = arriving || wasPointing || this.#isPointing || this.#isChanging || Boolean(this.#grab?.motion) || !view.equals(this.#view);
+    const isMoving = moving || wasPointing || this.#isPointing || this.#isChanging || Boolean(this.#grab?.motion) || !view.equals(this.#view);
     const isInHurry = isSlow && isMoving;
     this.#view = view;
     this.#isChanging = false;
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
-    if (this.#shadowIsOld) {
-      this.#shadowIsOld = false;
-      this.#lighting.fit(this.#filled());
-    }
     this.#lighting.draw(camera, this.#camera.distance, isInHurry);
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), SELECTION, camera);
     this.#drawGizmo(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
-    if (moving || arriving || this.#isPointing) this.#draw();
+    if (moving || this.#isPointing) this.#draw();
   }
 
   #drawOutline(parts: readonly string[], color: string, camera: TurntableCamera["active"]): void {
@@ -726,6 +811,15 @@ export class Viewer {
     }
     return arriving;
   }
+}
+
+/** Without room for a drawing, a card leaves it empty and goes on. This also forgets the errors that it finds. */
+function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  let isRefused = false;
+  for (let error = card.getError(); error !== card.NO_ERROR; error = card.getError()) {
+    isRefused ||= error === card.OUT_OF_MEMORY || error === card.INVALID_FRAMEBUFFER_OPERATION;
+  }
+  return isRefused;
 }
 
 /** One mesh for all the copies of a part. */

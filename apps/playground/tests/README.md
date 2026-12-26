@@ -241,6 +241,10 @@ Written before the code. Each line names the test that covers it.
 | An invitation fails, the script grows over the limit, and the next invitation gives a link to the old script | It says that the script is too long, and gives no link | `e2e/rooms` |
 | In a narrow window the shadings lie on the count of triangles | They go to the lower edge of the view, and the count gets shorter | `e2e/editor` |
 | On a phone the bar pushes its last buttons out of the screen, because friends are there or the connection is lost | Every button is within reach | `e2e/rooms` |
+| A saved picture has another frame than the screen, or the outline and the handles of what is selected | It is the view, 3840 points on its longer side, with only the scene in it, and its corners are as dark | `e2e/save` |
+| The lines of a wireframe or of the floor almost go away in a saved picture, or a part that still grows is too small in it | The lines are as thick as on the screen, and every part has its full size | `e2e/save` |
+| A picture without background has a halo, or its glass is a gray sheet on the next picture | The scene is drawn before black and before white, and the difference says how much each point lets through. On white, coloured glass has its colour | `unit/cutout`, `e2e/save` |
+| The graphics card gives up on a picture of this size, or has no room for it, and an empty or a black one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 
