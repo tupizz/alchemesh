@@ -362,6 +362,8 @@ test("files that are still being read when the person opens another project go n
   await expect(playground.scriptError).toContainText("This page does not have logo.svg.");
   await expect.poll(async () => (await saved()).length).toBe(2);
   await page.reload();
+  // The page gives the disk 1.5 seconds of its clock. A clock that jumps before the disk answers takes them away.
+  await expect(playground.script).toHaveText('sign = load("logo.svg")');
   await page.clock.runFor(3000);
   await expect(playground.script).toHaveText('sign = load("logo.svg")');
   expect((await saved()).map(({ script }) => script).toSorted()).toEqual(['sign = load("logo.svg")\n', STOOL]);
