@@ -136,6 +136,27 @@ test("a file that arrives while a part is in the hand lands, and the hand keeps 
   await expect(playground.scriptError).toBeHidden();
 });
 
+test("an OBJ that lies on its back stands up with one key, and that is one step to undo", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "post.obj", body: "# Blender 4.2.1\nv 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  const size = playground.properties.locator("dl div", { hasText: "Size" });
+  await expect(size).toContainText("20 × 60 × 20");
+  const before = await playground.script.textContent();
+  const up = playground.properties.getByRole("checkbox", { name: "Y up" });
+  await expect(up).not.toBeChecked();
+  await up.press("Space");
+  await expect(size).toContainText("20 × 20 × 60");
+  await expect(up).toBeChecked();
+  await expect(playground.script).toContainText('load("post.obj", yup=true)');
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(size).toContainText("20 × 60 × 20");
+  await expect(up).not.toBeChecked();
+  expect(await playground.script.textContent()).toBe(before);
+  await expect(playground.partNames).toHaveText(["post", "stool"]);
+});
+
 test("a file lands beside a hidden part too, and not in it", async ({ playground, page }) => {
   await playground.replaceScript(`${STOOL}chair = box(100, 100, 100, at=(400, 0, 0))\n`);
   await expect(playground.partNames).toHaveText(["chair", "stool"]);

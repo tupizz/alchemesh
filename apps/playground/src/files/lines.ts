@@ -1,7 +1,7 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Vec3 } from "../engine/types.ts";
 import { freeName } from "../language/names.ts";
-import { hasUnit, type Kind } from "./files.ts";
+import { hasUnit, type Kind, saysUp } from "./files.ts";
 
 /** A file, and what is known about what it holds. */
 export interface Dropped {
@@ -40,14 +40,27 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
   const isLost = (like !== null || kind === "drawing") && (size > room * large || size < room * small);
   const factor = isLost ? round((room * SHARE) / size) : 1;
   if (!Number(text(factor))) throw new Error("its size is too far from the size of this scene.");
-  return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${move(box, factor, scene)}`;
+  return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`;
 }
 
-/** Beside the scene and on its ground, once the shape has its size. */
+/** Beside the scene and on its ground, for a shape as wide as this. */
+const placeFor = (width: number, scene: Box | null) => ({
+  left: scene ? scene.max[0] + width / 4 : -width / 2,
+  middle: scene ? (scene.min[1] + scene.max[1]) / 2 : 0,
+  ground: scene ? scene.min[2] : 0,
+});
+
+/** For a shape that can still be turned: whatever its height is, it stays in its place. */
+function align({ min, max }: Box, factor: number, scene: Box | null): string {
+  const { left, middle, ground } = placeFor((max[0] - min[0]) * factor, scene);
+  // With quotes, because a script can have an `x` of its own.
+  return ` | align("x", "min", ${text(left)}) | align("y", "center", ${text(middle)}) | align_z0(${text(ground)})`;
+}
+
+/** For a shape that already has its size and stands. */
 function move({ min, max }: Box, factor: number, scene: Box | null): string {
-  const [ground, middle] = scene ? [scene.min[2], (scene.min[1] + scene.max[1]) / 2] : [0, 0];
   const width = (max[0] - min[0]) * factor;
-  const left = scene ? scene.max[0] + width / 4 : -width / 2;
+  const { left, middle, ground } = placeFor(width, scene);
   const by: Vec3 = [left - min[0] * factor, middle - ((min[1] + max[1]) / 2) * factor, ground - min[2] * factor];
   const short = by.map((value) => (Math.abs(value) < width * 1e-4 ? 0 : Number(value.toPrecision(5))));
   return short.some(Boolean) ? ` | move(${short.map(text).join(", ")})` : "";

@@ -10,7 +10,7 @@ import { ACCEPTED, ENGINE_KEEPS, kindOf, missingFrom, nameFor, NoRoom } from "..
 import { type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
-import { type Change, edit, fields } from "../language/change.ts";
+import { type Change, edit, fields, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -267,7 +267,7 @@ export class Studio {
   select(part: string | null, reveal: boolean): void {
     const statement = part ? this.#statementOf(part) : null;
     const canChange = part !== null && statement !== null && this.#canEdit;
-    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#operations) : null });
+    this.#set({ selected: part, fields: canChange ? fields(this.document.text, part, this.#operations) : null, isYUp: canChange ? isYUp(this.document.text, part) : null });
     this.#viewer?.select(part, canChange && !this.#state.busy);
     this.document.markPart(statement, reveal);
     this.#together?.show({ selected: part });

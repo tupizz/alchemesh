@@ -8,6 +8,7 @@ import type { Box, Vec3 } from "../../src/engine/types.ts";
 import { ENGINE_KEEPS, kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
+import { edit, isYUp } from "../../src/language/change.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -183,6 +184,40 @@ test("a model of a format without a unit keeps a size that fits the scene, and g
   assert.doesNotMatch(drop(90, room(355)), /scale/);
   // Nothing says what it should be, so it is what the file says.
   assert.doesNotMatch(drop(40, null), /scale/);
+});
+
+test("an OBJ stands as it is until somebody says which way is up, and then keeps its ground, its place and its size", () => {
+  const session = new Session(engine);
+  // A post of 1 x 3 x 1. One program wrote its height along Y, and another along Z.
+  const post = (up: "y" | "z") => bytes(`# Blender 4.2.1\nv 0 0 0\nv 1 0 0\n${up === "y" ? "v 0 3 0\nv 0 0 1" : "v 0 -1 0\nv 0 0 3"}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`);
+  const size = ({ min, max }: Box) => max.map((value, i) => Number((value - min[i]).toFixed(3)));
+  const scene: Box = { min: [-2, -2, 0.5], max: [2, 4, 3] };
+  for (const up of ["y", "z"] as const) {
+    session.give("post.obj", post(up));
+    const { script, part } = write("x = 7\n", { kind: "model", name: "post.obj", box: session.measure("post.obj", post(up)) }, scene);
+    const before = boxOf(session, script, part);
+    assert.equal(isYUp(script, part), false);
+    assert.deepEqual(size(before), up === "y" ? [1, 3, 1] : [1, 1, 3], "nobody guessed");
+    const turned = edit(script, part, { kind: "up", isY: true })!;
+    assert.equal(isYUp(turned, part), true);
+    const after = boxOf(session, turned, part);
+    assert.deepEqual(size(after), up === "y" ? [1, 1, 3] : [1, 3, 1]);
+    for (const box of [before, after]) {
+      assert.ok(near(box.min[2], 0.5, 1e-4), `${box.min[2]} is not on the ground`);
+      assert.ok(near(box.min[0], before.min[0], 1e-4) && box.min[0] > scene.max[0]);
+      assert.ok(near((box.min[1] + box.max[1]) / 2, 1, 1e-4), "in the middle of the scene");
+    }
+    assert.deepEqual(size(boxOf(session, edit(turned, part, { kind: "up", isY: false })!, part)), size(before));
+  }
+});
+
+test("only a model that does not say which way is up asks for it", () => {
+  assert.equal(isYUp('a = load("a.glb")', "a"), null);
+  assert.equal(isYUp('a = load("a.stl")', "a"), null);
+  assert.equal(isYUp('a = box(1, 1, 1) | add(load("a.obj"))', "a"), null);
+  assert.equal(isYUp("a = load('A.OBJ', yup=true, union=true) | scale(2)", "a"), true);
+  assert.equal(isYUp('a = load("a.obj", true)', "a"), true);
+  assert.equal(edit('a = load("a.obj", union=true) | scale(2) # chair', "a", { kind: "up", isY: true }), 'a = load("a.obj", yup=true, union=true) | scale(2) # chair');
 });
 
 test("a size that no script can write is refused", () => {

@@ -180,6 +180,7 @@ Written before the code. Each line names the test that covers it.
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
+| An OBJ with its height along Y lies on its back, and one along Z would be turned by a guess | It stands as the file is. "Y up" on the part turns it in its place, in one step to undo | `unit/files`, `e2e/drop` |
 | A file arrives while someone moves a part, and the move is lost with an error | The file lands, and the part stays in the hand | `e2e/drop` |
 | A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
 | Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |

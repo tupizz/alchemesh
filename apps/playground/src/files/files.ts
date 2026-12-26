@@ -21,6 +21,9 @@ const endingOf = (name: string) => /.\.([^.]+)$/.exec(name)?.[1].toLowerCase();
 /** `null` when no script can use it. */
 export const kindOf = (name: string): Kind | null => KINDS.get(endingOf(name) ?? "") ?? null;
 
+/** Whether the file, or the rules of its format, say which way is up. An OBJ of most programs is made with Y up, and nothing in it says so. */
+export const saysUp = (name: string): boolean => endingOf(name) !== "obj";
+
 /** Whether the file says how large the thing in it is. */
 export const hasUnit = (name: string): boolean => !WITHOUT_UNIT.includes(endingOf(name) ?? "");
 

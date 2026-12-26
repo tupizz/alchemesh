@@ -1699,6 +1699,14 @@ dd abbr {
   touch-action: pan-y;
 }
 
+.numbers input[type="checkbox"] {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--select);
+}
+
 .number:focus {
   background: var(--field);
   cursor: text;
