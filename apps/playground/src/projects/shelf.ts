@@ -39,7 +39,7 @@ const PROJECTS = "projects";
 const PICTURES = "pictures";
 /** Opening takes a few milliseconds. Some browsers never answer, and the page has to start. */
 const OPEN_MS = 1500;
-/** What the disk did not have yet when a page went away, by project. */
+/** What the disk did not have yet when a page went away. Each page has its own, because two can have the same project. */
 const LEFT = "alchemesh.left.";
 
 export class Shelf {
@@ -71,14 +71,14 @@ export class Shelf {
     });
   }
 
-  read(id: string): Promise<Project | undefined> {
-    return this.#do("readonly", (projects) => projects.get(id));
+  async read(id: string): Promise<Project | undefined> {
+    return complete(await this.#do<Project | undefined>("readonly", (projects) => projects.get(id)));
   }
 
   /** The last one that changed comes first. */
   async all(): Promise<Project[]> {
     const all = await this.#do<Project[]>("readonly", (projects) => projects.getAll());
-    return all.sort((a, b) => b.changed - a.changed);
+    return all.map((project) => complete(project)!).sort((a, b) => b.changed - a.changed);
   }
 
   picture(id: string): Promise<Blob | undefined> {
@@ -89,33 +89,36 @@ export class Shelf {
   leave(unsaved: Unsaved): void {
     try {
       // More than one page can find it, and all of them have to make the same copy.
-      localStorage.setItem(LEFT + unsaved.project.id, JSON.stringify({ ...unsaved, copy: crypto.randomUUID() }));
+      localStorage.setItem(LEFT + unsaved.project.writer, JSON.stringify({ ...unsaved, copy: crypto.randomUUID() }));
     } catch {}
   }
 
-  /** The disk has it now, or it was deleted. */
-  forget(id: string): void {
+  /** The disk has it now. */
+  forget(writer: string): void {
+    this.#throwAway(LEFT + writer);
+  }
+
+  #throwAway(key: string): void {
     try {
-      localStorage.removeItem(LEFT + id);
+      localStorage.removeItem(key);
     } catch {}
   }
 
-  /** Writes what earlier pages left. What the disk refuses again waits for the next page. */
+  /** Writes what earlier pages left. What the disk refuses again waits for the next page, and holds up nothing else. */
   async takeLeft(): Promise<void> {
-    let left: (Unsaved & { copy: string })[] = [];
-    try {
-      left = Object.entries({ ...localStorage }).flatMap(([key, text]) => (key.startsWith(LEFT) ? [JSON.parse(text)] : []));
-    } catch {}
-    for (const { copy, ...unsaved } of left) {
+    for (const [key, { copy, ...unsaved }] of leftBehind()) {
       const { project } = unsaved;
-      if ((await this.write(unsaved)) === null && (await this.read(project.id))) await this.write({ project: copyOf(project, copy), change: {} });
-      this.forget(project.id);
+      try {
+        if ((await this.write(unsaved)) === null && (await this.read(project.id))) await this.write({ project: copyOf(project, copy), change: {} });
+        this.#throwAway(key);
+      } catch {}
     }
   }
 
   /**
-   * Writes only what changed, over what the disk has at that moment. Resolves with the new version, or
-   * with `null` when it wrote nothing, because another page wrote the script or deleted the project.
+   * Writes only what changed, over what the disk has at that moment. Resolves with the version that the
+   * page knows now, or with `null` when it wrote nothing, because another page wrote the script or
+   * deleted the project.
    */
   async write({ project, change }: Unsaved): Promise<number | null> {
     let version: number | null = null;
@@ -126,9 +129,14 @@ export class Shelf {
         return { ...project, version };
       }
       const isNew = change.script !== undefined && change.script !== now.script;
-      if (isNew && now.version !== project.version && now.writer !== project.writer) return null;
-      version = now.version + Number(isNew);
-      return { ...now, ...change, version, ...(isNew && { writer: project.writer }) };
+      // The first pages wrote no name of their own, so between two of them the later one counts.
+      const isOwn = now.writer === project.writer && (now.writer !== "" || now.changed <= project.changed);
+      const isKnown = isOwn || now.version === project.version || now.script === project.script;
+      if (isNew && !isKnown) return null;
+      const next = now.version + Number(isNew);
+      // A new name goes over the script of another page, and says nothing about it to this one.
+      version = isKnown ? next : project.version;
+      return { ...now, ...change, version: next, ...(isNew && { writer: project.writer }) };
     });
     return version;
   }
@@ -163,11 +171,11 @@ export class Shelf {
       const project = projects.get(id);
       const picture = pictures.get(id);
       // The second answer comes after the first.
-      picture.onsuccess = () => project.result && (removed = { project: project.result, picture: picture.result });
+      picture.onsuccess = () => project.result && (removed = { project: complete(project.result)!, picture: picture.result });
       pictures.delete(id);
       return projects.delete(id);
     });
-    this.forget(id);
+    for (const [key, { project }] of leftBehind()) if (project.id === id) this.#throwAway(key);
     return removed;
   }
 
@@ -183,7 +191,7 @@ export class Shelf {
       const request = projects.get(id);
       request.onsuccess = () => {
         try {
-          const next = work(request.result);
+          const next = work(complete(request.result));
           if (next) projects.put(next);
           // A page that goes away right after this still gets it written.
           request.transaction!.commit?.();
@@ -205,6 +213,31 @@ export class Shelf {
       transaction.onabort = () => reject(transaction.error);
     });
   }
+}
+
+/** The first pages wrote no version and no writer. */
+const complete = (project: Project | undefined): Project | undefined => project && { ...project, version: project.version ?? 1, writer: project.writer ?? "" };
+
+/** What pages that went away could not write, by its key. One that nobody can read does not hide the others. */
+function leftBehind(): [string, Unsaved & { copy: string }][] {
+  const entries = (() => {
+    try {
+      return Object.entries({ ...localStorage });
+    } catch {
+      return [];
+    }
+  })();
+  return entries.flatMap(([key, text]): [string, Unsaved & { copy: string }][] => {
+    if (!key.startsWith(LEFT)) return [];
+    try {
+      const left = JSON.parse(text);
+      if (left.project) return [[key, left]];
+      // The first pages left the project itself, and forgot it when they deleted the project.
+      return [[key, { project: { ...left, version: 0, writer: "" }, change: left, copy: `${left.id}.left` }]];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** Another project that says where it comes from. */

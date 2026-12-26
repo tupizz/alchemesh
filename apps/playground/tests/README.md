@@ -9,6 +9,9 @@ Written before the code. Each line names the test that covers it.
 | Two tabs have the same project, and the last one to write wins | The second tab opens another scene. The list says which projects are open elsewhere | `e2e/projects` |
 | A list that was open for a while renames, deletes or brings back a project as it was, and the work of another tab is gone | Only the name changes. "Undo" brings back what the disk had. What another tab works on is not deleted | `e2e/projects` |
 | The browser gives a project to another tab while it keeps the first page for the back button, and that page writes over it | The page shows what was done since. When it did not hear of it, its own work goes on in a copy, and it says so | `e2e/projects` |
+| Such a page only gives a new name, learns the new version from that, and its next word writes over the other tab | A new name says nothing about the script. Both scenes stay | `e2e/projects` |
+| Two tabs could not save the same project, or one saves after the other left, and one of the two is gone | Each page leaves its own work, and the next one has both. A delete still deletes | `e2e/projects` |
+| A project of an earlier page has no version, or something that it left cannot be read, and the rest is not found | It counts as the first version. What cannot be read holds up nothing else | `e2e/projects` |
 | The browser closes the database, or refuses a scene that does not fit, and the scene is gone with the page | It waits beside the database, and the next page or project puts it there | `e2e/projects` |
 | The link of someone else takes the place of what the person was making | It is a scene of its own, and is kept only when they change it | `e2e/projects` |
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |

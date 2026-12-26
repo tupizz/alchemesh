@@ -226,7 +226,7 @@ export class OpenProject {
         break;
       }
     }
-    if (!this.#notKept) this.#shelf.forget(this.#project.id);
+    if (!this.#notKept) this.#shelf.forget(this.#project.writer);
     if (this.#notKept !== before) this.said();
   }
 
