@@ -133,6 +133,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-rig-wasm"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-rig",
+ "serde_json",
+]
+
+[[package]]
 name = "alchemesh-server"
 version = "0.4.8-dev"
 dependencies = [

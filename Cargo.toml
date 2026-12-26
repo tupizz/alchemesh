@@ -13,6 +13,7 @@ members = [
     "crates/alchemesh-mcp",
     "crates/alchemesh-server",
     "crates/alchemesh-wasm",
+    "crates/alchemesh-rig-wasm",
     "crates/alchemesh-print",
     "crates/alchemesh-cad",
     "crates/alchemesh-sheet",

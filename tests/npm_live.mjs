@@ -109,6 +109,7 @@ const SCENES = [
   'units("cm")\n_peg = cyl(0.5, 2)\npeg = _peg | mat("oak", color=(0.4, 0.2, 0.1, 0.5))\ninst(peg, at=[(3, 0, 0), (6, 0, 0)], rot=(0, 45, 0), scale=2, name="more")',
   "a = sphere(1) | vcolor(low=(0, 0, 1), high=(1, 0, 0), axis=z)\nb = box(1, 1, 1, at=(3, 0, 0))",
   'a = box(2, 2, 2) | mat("wall", color=(1, 1, 1)) | mat("lid", color=(1, 0, 0), faces=top)',
+  'units("mm")\nfoot = cyl(6, 1)\nbulb = sphere(1, at=(0, 0, 28)) | mat("glass", color=(1, 0.9, 0.6))\n_pin = cyl(0.2, 3)\ninst(_pin, at=[(1, 0, 27), (-1, 0, 27)])\njoint("head", ["bulb", "pin"], at=(0, 0, 30))\naim("head", (30, 10, 0), along=(0, 0, -1))',
 ];
 
 const live = engine.createSession();
