@@ -102,6 +102,22 @@ test("a copy that is taken back was never there", async ({ playground, page }) =
   await expect(playground.script).toContainText("Desk lamp");
 });
 
+test("a part whose name begins like a definition is copied, moved, deleted and brought back like any other", async ({ playground, page }) => {
+  const script = "deflector = box(10, 10, 10)\nstool = cyl(5, 20, at=(30, 0, 10))\n";
+  await playground.work(script, "deflector");
+  await page.getByRole("button", { name: "Duplicate" }).click();
+  await expect(playground.partNames).toHaveText(["deflector", "deflector_2", "stool"]);
+  await playground.parts.getByRole("button", { name: "deflector", exact: true }).click();
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("x");
+  await expect(playground.partNames).toHaveText(["deflector_2", "stool"]);
+  await undo(page).click();
+  await expect(playground.partNames).toHaveText(["deflector", "deflector_2", "stool"]);
+  await undo(page).click();
+  await expect(playground.partNames).toHaveText(["deflector", "stool"]);
+  expect((await textOf(page)).trimEnd()).toBe(script.trimEnd());
+});
+
 test("the button makes a copy beside the part, where it can be seen", async ({ playground, page }) => {
   await playground.work(TABLE, "vase");
   await page.getByRole("button", { name: "Duplicate" }).click();

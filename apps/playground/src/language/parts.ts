@@ -4,7 +4,8 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import { type Change, earlierOf, edit, makerOf } from "./change.ts";
-import { type Statement, statements } from "./statements.ts";
+import { free, namesIn, toName } from "./names.ts";
+import { isDefinition, type Statement, statements } from "./statements.ts";
 
 /** A name where a script uses it. */
 interface Use {
@@ -14,8 +15,6 @@ interface Use {
   isText: boolean;
 }
 
-/** The names that a script cannot give away, or that stop meaning an axis. */
-const TAKEN = ["pi", "true", "false", "x", "y", "z"];
 /** The calls that name parts in quotes. */
 const LISTS = new Set(["group"]);
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|\d[\w.]*|[A-Za-z_]\w*|->|[=!<>]=|\S/g;
@@ -150,7 +149,7 @@ function whole(script: string, part: string, statement: Statement): string {
 const valueOf = (script: string, { from, to }: Statement): string => script.slice(script.indexOf("=", from) + 1, to).trim();
 
 /** The statements that make a part. */
-export const madeBy = (script: string, part: string): Statement[] => statements(script).filter(({ name, from }) => name === part && !script.startsWith("def", from));
+export const madeBy = (script: string, part: string): Statement[] => statements(script).filter(({ name, from }) => name === part && !isDefinition(script, from));
 
 // Reading
 
@@ -220,26 +219,6 @@ function cut(script: string, { from, to }: Statement): string {
   if (previous) return script.slice(0, previous.index) + script.slice(to);
   const end = script.indexOf("\n", to);
   return script.slice(0, from) + (end < 0 ? "" : script.slice(end + 1));
-}
-
-/** `Pé de trás` becomes `Pe_de_tras`. Empty when nothing of it can be in a name. */
-const toName = (written: string): string =>
-  written
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/\W+/g, "_")
-    .replace(/^[\d_]+|_+$/g, "");
-
-/** Every name that the script uses for anything. */
-const namesIn = (script: string): Set<string> => new Set([...TAKEN, ...(script.match(TOKENS) ?? [])]);
-
-/** This name, or the next one that is not used. */
-function free(used: Set<string>, name: string): string {
-  if (!used.has(name)) return name;
-  const [, base, number] = /^(.*?)(?:_(\d+))?$/.exec(name)!;
-  let next = Number(number ?? 1) + 1;
-  while (used.has(`${base}_${next}`)) next++;
-  return `${base}_${next}`;
 }
 
 /** Short, and without the noise of floating point. */

@@ -73,6 +73,9 @@ Written before the code. Each line names the test that covers it.
 | Parts that are made from each other move together, and one goes twice as far, or a hole moves away from its pin | Every corner of every part lands where the hand put it, for moves, turns and scales | `unit/parts`, `e2e/parts` |
 | The new name of a part has spaces or accents, belongs to another part, or means something in the language | It becomes the nearest name that works | `unit/parts`, `e2e/parts` |
 | A name in a comment, a text, a material or an argument changes with the part | Only what means the part changes | `unit/parts` |
+| A part called `deflector` looks like a definition, because it starts with `def`, and no hand can change it | It is a part, and a definition stays as it is | `unit/parts`, `e2e/parts` |
+| A part is renamed to `PI` or `min`, and the script stops working | It gets the next name, `PI_2` | `unit/parts` |
+| The number at the end of a name is so long that adding one changes nothing, and the page stops | It is part of the name, and the copy gets a number of its own | `unit/parts` |
 | A new shape is inside another part, under the ground, or too small or large to see | It stands beside the scene, on its ground, at a fifth of its size or so | `unit/parts`, `e2e/parts` |
 | A new part gets the name of a hidden one that was deleted, and nobody sees it | It is on the screen | `e2e/parts` |
 | A copy lies exactly on its part and nobody sees it | It is in the hand, or beside the part. A copy that is taken back was never there | `e2e/parts` |

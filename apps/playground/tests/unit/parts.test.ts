@@ -1,11 +1,12 @@
 /** Creating, copying, renaming and deleting by hand is writing. Each script here runs on the engine. */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
-import { type Change, fields } from "../../src/language/change.ts";
+import { type Change, edit, fields } from "../../src/language/change.ts";
 import { describe } from "../../src/language/operations.ts";
 import { add, beside, carry, copy, remove, rename, SHAPES } from "../../src/language/parts.ts";
 
@@ -263,4 +264,32 @@ test("a new shape goes beside the scene, on its ground, and is not lost in it or
     const { script } = add("", "box", { size, at });
     assert.ok(script.length < 70, script);
   }
+});
+
+test("a part whose name begins like a definition is a part, and a definition is not", () => {
+  const script = "deflector = box(10, 10, 10)\ndef pair(m) = m | add(m, at=(3, 0, 0))\ntable = pair(box(1, 1, 1))\n";
+  const copied = copy(script, ["deflector"]);
+  assert.deepEqual(copied.names, ["deflector_2"]);
+  assert.deepEqual(parts(copied.script), ["deflector", "deflector_2", "table"]);
+  assert.deepEqual(parts(remove(copied.script, ["deflector"])), ["deflector_2", "table"]);
+  assert.match(edit(script, "deflector", { kind: "move", by: [1, 2, 3] })!, /^deflector = box\(10, 10, 10\) \| move\(1, 2, 3\)\n/);
+  // The macro has a name too, and no gesture of the hand is about it.
+  assert.equal(remove(script, ["pair"]), script);
+  assert.equal(edit(script, "pair", { kind: "move", by: [1, 2, 3] }), null);
+});
+
+test("a part does not take a word that the language needs", () => {
+  for (const word of ["PI", "pi", "True", "true", "False", "false", "x", "y", "z", "min", "center", "max"]) {
+    const script = rename("leg = box(1, 1, 1)\nseat = box(2, 2, 2) | on(leg) | align(x, center, 0) | align(y, min, 0) | align(y, max, pi)\n", "leg", word);
+    assert.deepEqual(parts(script), [`${word}_2`, "seat"].toSorted(new Intl.Collator("en").compare), word);
+  }
+});
+
+test("a name with a number that is too long to count gets a next one, and soon", () => {
+  const code = `import { copy } from ${JSON.stringify(new URL("../../src/language/parts.ts", import.meta.url).href)};
+    for (const name of ["leg_9007199254740992", "leg_99999999999999999999999"]) console.log(copy(name + " = box(1, 1, 1)", [name]).names[0]);`;
+  // In a process of its own, because what never ends cannot be stopped in this one.
+  const { stdout, signal } = spawnSync(process.execPath, ["--input-type=module", "-e", code], { timeout: 5000, encoding: "utf8" });
+  assert.equal(signal, null, "it does not end");
+  assert.equal(stdout, "leg_9007199254740992_2\nleg_99999999999999999999999_2\n");
 });

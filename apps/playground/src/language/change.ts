@@ -4,7 +4,7 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import type { Operations } from "./operations.ts";
-import { type Statement, statements } from "./statements.ts";
+import { isDefinition, type Statement, statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
 
@@ -119,7 +119,7 @@ export function earlierOf(script: string, part: string): string | null {
 }
 
 function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
-  if (!statement || script.startsWith("def", statement.from)) return null;
+  if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
 }
