@@ -544,6 +544,7 @@ export class Studio {
     const { script, part } = lineFor(this.document.settled, (table ? { kind, name, table } : { kind, name, box }) as Dropped, scene);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
+    this.#keep();
     this.#noteHistory();
     const result = await this.#run(script);
     if (result?.ok) this.select(part, true);

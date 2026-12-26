@@ -111,6 +111,17 @@ test("a script from somewhere else needs more files than the page can hold: it k
   await expect(playground.scriptError).toBeHidden();
 });
 
+test("a dropped part is there after a reload, which asks for its file", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.reload();
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg. Drop it here.");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+});
+
 test("what no script can use says why, and changes nothing", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
