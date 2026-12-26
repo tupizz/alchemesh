@@ -8,7 +8,7 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import { ACCEPTED, ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor, NoRoom, TOO_LARGE } from "../files/files.ts";
+import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, TOO_LARGE } from "../files/files.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
@@ -672,10 +672,9 @@ export class Studio {
   }
 
   async #takeAll(dropped: readonly File[]): Promise<void> {
-    const { files, refused: broken } = await whole(dropped);
-    for (const { name, why } of broken) this.#refuse(`${name}: ${why}`);
+    const { files, refused } = await whole(dropped);
+    for (const { name, why } of refused) this.#refuse(`${name}: ${why}`);
     const taken: Taken[] = [];
-    const refused: string[] = [];
     // The size of the scene before the first one, so that the next ones do not grow with it.
     const like = this.#viewer?.bounds() ?? null;
     let shown = performance.now();
@@ -686,8 +685,7 @@ export class Studio {
         if (one) taken.push(one);
         isShown = false;
       } catch (error) {
-        if (error instanceof NoRoom) refused.push(file.name);
-        else this.#refuse(`${file.name}: ${(error as Error).message}`);
+        this.#refuse(`${file.name}: ${(error as Error).message}`);
       }
       // A scene for each file of a kit would take most of the time, and nobody would see one of them.
       if (isShown || performance.now() - shown < SHOW_MS) continue;
@@ -699,7 +697,6 @@ export class Studio {
     const last = taken.at(-1)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
-    if (refused.length) this.#refuse(`${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`);
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
   }
 
@@ -741,10 +738,8 @@ export class Studio {
     if (why) throw new Error(`${why}.`);
   }
 
-  /** Comes before any change of the script, so a file that has no room or that the engine refuses changes nothing. */
+  /** Wait for the engine to accept the file before changing the script. */
   async #give(name: string, bytes: Uint8Array): Promise<void> {
-    // One that was undone counts too, because "Redo" needs it.
-    if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
     await this.#engine.give(name, bytes);
     this.#files.set(name, bytes);
   }

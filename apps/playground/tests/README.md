@@ -226,7 +226,7 @@ Written before the code. Each line names the test that covers it.
 | A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
 | Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |
 | The model does not know what `load("chair.glb")` is, and writes the scene without it or names a file that nobody has | The instructions say what it is and to keep it. Whether a real model does so is not measured | `unit/prompt` |
-| The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
+| The 33rd drawing displaces the first | All 33 stay available after a script error, undo and redo, or a change of engine | `unit/files`, `e2e/drop` |
 | The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
 | Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
 | Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |

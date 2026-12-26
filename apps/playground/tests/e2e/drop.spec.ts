@@ -18,18 +18,6 @@ test("a model lands beside the scene, in a place of its own", async ({ playgroun
   await expect(playground.properties).toContainText("steel_flange");
 });
 
-test("the engine that takes the place of a stopped one has the files too", async ({ playground, page }) => {
-  await playground.replaceScript("");
-  await drop(page, { name: "logo.svg", body: LOGO });
-  await expect(playground.partNames).toHaveText(["logo"]);
-  const script = await playground.script.innerText();
-  await playground.replaceScript(`${script}\n${ENDLESS}`);
-  await playground.stopCalculating.click();
-  await playground.replaceScript('sign = load("logo.svg")\n');
-  await expect(playground.partNames).toHaveText(["sign"]);
-  await expect(playground.scriptError).toBeHidden();
-});
-
 test("two drawings become parts, one after the other, and each is one step to undo", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
@@ -169,33 +157,19 @@ test("a file lands beside a hidden part too, and not in it", async ({ playground
   expect(Number(along)).toBeGreaterThan(420);
 });
 
-test("a kit with one file more than the page can hold: that one is refused, and every other one stays", async ({ playground, page }) => {
+test("the 33rd drawing lands beside the first and comes back with Redo", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await drop(page, ...pieces(33));
-  const alerts = playground.conversation.getByRole("alert");
-  await expect(alerts).toHaveText(["piece 33.svg: this page can hold 32 files, and it has 32 already. Nothing else changed."]);
-  await expect(playground.partNames).toHaveCount(33);
+  const drawings = pieces(33);
+  await drop(page, ...drawings);
+  const kit = drawings.map(({ name }) => name.replace(" ", "_").replace(".svg", ""));
+  await expect(playground.partNames).toHaveText([...kit, "stool"]);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
   await expect(playground.scriptError).toBeHidden();
-  await expect(playground.script).not.toContainText("piece 33");
-  const full = await playground.script.innerText();
-
-  // Another file with the name of one that is there would be one more. The same file is not.
-  await drop(page, { ...piece(40), name: "piece 01.svg" });
-  await expect(alerts).toHaveCount(2);
-  expect(await playground.script.innerText()).toBe(full);
-  await drop(page, piece(1));
-  await expect(playground.partNames).toHaveCount(34);
-  await expect(playground.scriptError).toBeHidden();
-
-  // The refused ones are no steps, and what was undone can come back.
-  const undo = page.getByRole("button", { name: "Undo" });
-  await undo.click();
-  await expect.poll(() => playground.script.innerText()).toBe(full);
-  await undo.click();
-  await expect(playground.partNames).toHaveCount(32);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(playground.partNames).toHaveText([...kit.slice(0, -1), "stool"]);
   await page.getByRole("button", { name: "Redo" }).click();
-  await expect(playground.partNames).toHaveCount(33);
+  await expect(playground.partNames).toHaveText([...kit, "stool"]);
   await expect(playground.scriptError).toBeHidden();
 });
 
@@ -222,16 +196,22 @@ test("a file that the engine does not take changes nothing, and the page says wh
   await expect(playground.scriptError).toContainText("This page does not have heavy.svg.");
 });
 
-test("a script from somewhere else needs more files than the page can hold: it keeps the ones that it took", async ({ playground, page }) => {
-  const script = pieces(33).map(({ name }, i) => `p${i + 1} = load("${name}")`).join("\n");
+test("an existing script gets all 33 drawings back even after the engine stops", async ({ playground, page }) => {
+  const drawings = pieces(33);
+  const script = drawings.map(({ name }, i) => `p${i + 1} = load("${name}")`).join("\n");
   await playground.replaceScript(script);
   await expect(playground.scriptError).toContainText("This page does not have piece 01.svg.");
-  await drop(page, ...pieces(33));
-  await expect(playground.conversation.getByRole("alert")).toHaveText([/^piece 33\.svg: this page can hold 32 files/]);
-  await expect(playground.scriptError).toContainText("This page does not have piece 33.svg.");
-  await expect(playground.script).toContainText('p33 = load("piece 33.svg")');
-  await playground.replaceScript(script.split("\n").slice(0, 32).join("\n"));
-  await expect(playground.partNames).toHaveCount(32);
+  await drop(page, ...drawings);
+  const names = drawings.map((_, i) => `p${i + 1}`);
+  await expect(playground.partNames).toHaveText(names);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
+  await expect(playground.scriptError).toBeHidden();
+
+  await playground.replaceScript(`${script}\n${ENDLESS}`);
+  await playground.stopCalculating.click();
+  // A new name distinguishes this run from the scene still on screen.
+  await playground.replaceScript(script.replace("p1 =", "restored ="));
+  await expect(playground.partNames).toHaveText([...names.slice(1), "restored"]);
   await expect(playground.scriptError).toBeHidden();
 });
 
