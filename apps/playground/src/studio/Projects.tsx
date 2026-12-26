@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { lockOf } from "../projects/open-project.ts";
-import { type Project, type Shelf, whyNotKept } from "../projects/shelf.ts";
+import { type Project, type Removed, type Shelf, whyNotKept } from "../projects/shelf.ts";
 import { Cross, Duplicate, Plus, Trash } from "./icons.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
@@ -11,6 +11,8 @@ interface Card {
   /** The address of the picture in this page. */
   address: string | null;
   isElsewhere: boolean;
+  /** It stays in its place until the list closes, so that it can come back. */
+  removed: Removed | null;
 }
 
 const LONGEST_NAME = 80;
@@ -20,8 +22,6 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
   const dialog = useRef<HTMLDialogElement>(null);
   /** `null` until they are read. */
   const [cards, setCards] = useState<Card[] | null>(null);
-  /** It stays in its place until the list closes, so that it can come back. */
-  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<string | null>(null);
   const { listing } = state;
 
@@ -29,8 +29,9 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     const next = await toCards(shelf, state.project?.id);
     if (!dialog.current?.open) return forget(next);
     setCards((before) => {
-      forget(before);
-      return next;
+      const gone = (before ?? []).flatMap((card, at) => (card.removed && next.every(({ project }) => project.id !== card.project.id) ? [{ card, at }] : []));
+      forget((before ?? []).filter((card) => !gone.some((one) => one.card === card)));
+      return gone.reduce((cards, { card, at }) => cards.toSpliced(at, 0, card), next);
     });
   };
   useEffect(() => {
@@ -40,13 +41,16 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     // At once, so that Escape has something to close. What it shows comes after it.
     dialog.current?.showModal();
     void studio.paint().catch(() => {}).then(read);
+    // Another tab can have changed all of it since.
+    const look = () => document.hidden || void read();
+    document.addEventListener("visibilitychange", look);
     return () => {
+      document.removeEventListener("visibilitychange", look);
       dialog.current?.close();
       setCards((before) => {
         forget(before);
         return null;
       });
-      setDeleted(new Set());
       setProblem(null);
     };
   }, [listing]);
@@ -66,18 +70,22 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     const change = { name, isNamed: true };
     setCards((before) => before?.map((card) => (card.project.id === project.id ? { ...card, project: { ...project, ...change } } : card)) ?? null);
     if (isOpen(project)) studio.project!.keep(change);
-    else await attempt(shelf.write({ ...project, ...change }));
+    else await attempt(shelf.rename(project.id, name));
   };
-  const duplicate = async (project: Project) => (await attempt(shelf.duplicate(project))) && read();
-  const remove = async (project: Project) => {
-    if (isOpen(project)) studio.project!.drop();
-    if (await attempt(shelf.remove(project.id))) setDeleted((before) => new Set(before).add(project.id));
+  const duplicate = async (project: Project) => (await attempt(shelf.duplicate(project.id))) && read();
+  const remove = async ({ id }: Project) => {
+    if (await isElsewhere(id, state.project?.id)) return read();
+    if (id === state.project?.id) studio.project!.drop();
+    await attempt(
+      shelf.remove(id).then((removed) => {
+        if (!removed) return read();
+        setCards((before) => before?.map((card) => (card.project.id === id ? { ...card, removed } : card)) ?? null);
+      }),
+    );
   };
-  const bringBack = async ({ project, picture }: Card) => {
-    if (isOpen(project)) studio.project!.take();
-    else if (!(await attempt(shelf.write(project)))) return;
-    if (picture) await shelf.paint(project.id, picture).catch(() => {});
-    setDeleted((before) => new Set([...before].filter((id) => id !== project.id)));
+  const bringBack = async ({ project, removed }: Card) => {
+    const work = isOpen(project) ? studio.project!.take(removed!) : shelf.putBack(removed!);
+    if (await attempt(work)) setCards((before) => before?.map((card) => (card.project.id === project.id ? { ...card, project: removed!.project, removed: null } : card)) ?? null);
   };
   const open = (project: Project) => {
     studio.list(false);
@@ -110,8 +118,8 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
             </button>
             <ul>
               {cards.map((card) => {
-                const { project, address, isElsewhere } = card;
-                if (deleted.has(project.id))
+                const { project, address, isElsewhere, removed } = card;
+                if (removed)
                   return (
                     <li key={project.id} className="gone">
                       <span>{project.name}</span>
@@ -172,13 +180,20 @@ function NameField({ name, isFixed, rename }: { name: string; isFixed: boolean; 
   );
 }
 
+/** The projects that some page has open. */
+async function heldNow(): Promise<Set<string | undefined>> {
+  const locks = await navigator.locks?.query().catch(() => null);
+  return new Set(locks?.held?.map(({ name }) => name));
+}
+
+const isElsewhere = async (id: string, open: string | undefined) => id !== open && (await heldNow()).has(lockOf(id));
+
 async function toCards(shelf: Shelf, open: string | undefined): Promise<Card[]> {
-  const [projects, locks] = await Promise.all([shelf.all().catch(() => []), navigator.locks?.query().catch(() => null)]);
-  const held = new Set(locks?.held?.map(({ name }) => name));
+  const [projects, held] = await Promise.all([shelf.all().catch(() => []), heldNow()]);
   return Promise.all(
     projects.map(async (project) => {
       const picture = (await shelf.picture(project.id).catch(() => undefined)) ?? null;
-      return { project, picture, address: picture && URL.createObjectURL(picture), isElsewhere: project.id !== open && held.has(lockOf(project.id)) };
+      return { project, picture, address: picture && URL.createObjectURL(picture), isElsewhere: project.id !== open && held.has(lockOf(project.id)), removed: null };
     }),
   );
 }

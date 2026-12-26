@@ -1,6 +1,7 @@
 /** Puts a scene in an environment. It knows nothing about parts, tools or panels. */
 import {
   Box3,
+  type Color,
   DirectionalLight,
   type OrthographicCamera,
   type PerspectiveCamera,
@@ -74,16 +75,51 @@ export class Lighting {
     shadow.needsUpdate = true;
   }
 
+  /** How many points wide the lines of the floor are. */
+  set line(points: number) {
+    this.#grid.line = points;
+  }
+
   /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
   draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
+    this.#light(camera, distance, isInHurry, () => this.#renderer.render(this.#scene, camera));
+  }
+
+  /** Draws only what stands in it, once before each of these colours: no background, no floor, and nothing that lies on the floor. */
+  drawAlone(camera: PerspectiveCamera | OrthographicCamera, distance: number, colors: readonly Color[], drawn: () => void): void {
+    const { background } = this.#scene;
+    const under = [this.#grid, this.#floor, this.#contact];
+    const shown = under.map(({ visible }) => visible);
+    for (const object of under) object.visible = false;
+    try {
+      this.#light(camera, distance, false, () => {
+        for (const color of colors) {
+          this.#scene.background = color;
+          this.#renderer.render(this.#scene, camera);
+          drawn();
+        }
+      });
+    } finally {
+      this.#scene.background = background;
+      under.forEach((object, i) => {
+        object.visible = shown[i];
+      });
+    }
+  }
+
+  /** Everything that `draw` draws has the light of this camera. */
+  #light(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry: boolean, draw: () => void): void {
     const back = camera.getWorldDirection(new Vector3()).negate();
     this.#grid.follow(camera.position.clone().addScaledVector(back, -distance), distance);
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
     const isOccluded = this.#environment.around !== null && !isInHurry;
     if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact]);
-    this.#renderer.render(this.#scene, camera);
-    if (isOccluded) this.#occlusion.finish();
+    try {
+      draw();
+    } finally {
+      if (isOccluded) this.#occlusion.finish();
+    }
   }
 
   dispose(): void {

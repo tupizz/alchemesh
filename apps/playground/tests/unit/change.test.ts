@@ -146,3 +146,8 @@ test("every change to the first scene still runs", async () => {
   }
   assert.ok(session.run(FIRST_SCRIPT).ok);
 });
+
+test("two numbers that put a part against something say what they are", () => {
+  const labels = fields('a = box(1, 1, 1) | align("x", "min", 2) | align(y, center, 0)', "a", known).filter(({ step }) => step === "align").map(({ label }) => label);
+  assert.deepEqual(labels, ["x min", "y center"]);
+});

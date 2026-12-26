@@ -6,8 +6,9 @@
  * named `view`, single-part `inspect(part=...)`, staleness tracking, and `--log`/`ALCHEMESH_MCP_LOG`.
  */
 
-import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { appendFile, mkdir, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { loadAlchemesh } from "../lib/index.mjs";
@@ -167,9 +168,12 @@ function readResource(uri, specPipe, engine) {
 
 /**
  * The real folders of `--root DIR` and `ALCHEMESH_MCP_ROOT`, read as the native server does.
- * A value that names no folder is an error: dropping it would start the server with no limit.
+ * A value that names no folder is an error: dropping it would leave another limit than the one asked for.
  */
 function parseRoots(argv, envRoot) {
+  if (envRoot?.trim() === "") {
+    throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder");
+  }
   const given = [];
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--root") {
@@ -179,7 +183,6 @@ function parseRoots(argv, envRoot) {
       given.push(argv[i].slice("--root=".length));
     }
   }
-  if (envRoot === "") throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it for no limit");
   if (envRoot !== undefined) given.push(...envRoot.split(delimiter));
   return given.map((value) => {
     const dir = value.trim();
@@ -190,6 +193,60 @@ function parseRoots(argv, envRoot) {
     if (real === null) throw new Error(`--root '${dir}' cannot be resolved`);
     return real;
   });
+}
+
+/** The folder that a server makes for itself where the start folder is no limit. */
+const WORKSPACE = "alchemesh-workspace";
+
+const isInside = (path, dir) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+
+/** The real home folder, or null when there is none. An empty HOME is no answer, as in the native server. */
+function homeFolder() {
+  try {
+    const home = homedir() || userInfo().homedir;
+    return isAbsolute(home) ? realpathSync.native(home) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The root of a server that was given none: the folder it was started in, as in the native server.
+ * Some clients start their servers in `/` or in the home folder. A whole disk, or a folder that has
+ * the home folder in it, limits nothing, so there the server gets a folder of its own and says where.
+ */
+function defaultRoot() {
+  let start;
+  try {
+    start = realpathSync.native(process.cwd());
+  } catch (err) {
+    throw new Error(`cannot resolve the start folder: ${err.message}`);
+  }
+  const home = homeFolder();
+  const tooWide = (dir) => dir === parse(dir).root || (home !== null && isInside(home, dir));
+  if (!tooWide(start)) return start;
+  let own = null;
+  try {
+    if (home !== null) {
+      mkdirSync(join(home, WORKSPACE), { recursive: true });
+      own = realpathSync.native(join(home, WORKSPACE));
+    }
+  } catch {
+    // The home folder has no place for it: a read-only disk, or a file with that name.
+  }
+  // A new folder that only this user can open: others can write in the temporary one.
+  if (own === null || tooWide(own)) {
+    try {
+      own = realpathSync.native(mkdtempSync(join(tmpdir(), `${WORKSPACE}-`)));
+    } catch (err) {
+      throw new Error(`cannot make a folder for the files: ${err.message}. Start with --root <folder>`);
+    }
+  }
+  process.stderr.write(
+    `WARN: no --root, and the start folder '${start}' is too wide to be the limit: ` +
+      `files are read and written only in '${own}'. Start with --root <folder> to choose another.\n`
+  );
+  return own;
 }
 
 /** Most symlinks followed while resolving one path, as Linux's own limit. */
@@ -280,19 +337,16 @@ function parseLimits(argv) {
 
 const LIMITS = startOrExit(() => parseLimits(process.argv.slice(2)));
 
-// Opt-in file-access roots (`--root DIR`, repeatable, or `ALCHEMESH_MCP_ROOT=DIR[:DIR]`).
-// Empty = unrestricted (previous behaviour).
-const ROOTS = startOrExit(() => parseRoots(process.argv.slice(2), setting("MCP_ROOT")));
+// File-access roots: `--root DIR`, repeatable, and `ALCHEMESH_MCP_ROOT=DIR[:DIR]`, or else `defaultRoot`.
+const ROOTS = startOrExit(() => {
+  const given = parseRoots(process.argv.slice(2), setting("MCP_ROOT"));
+  return given.length > 0 ? given : [defaultRoot()];
+});
 
-function insideRoots(real) {
-  return (
-    real !== null &&
-    ROOTS.some((root) => real === root || real.startsWith(root.endsWith(sep) ? root : root + sep))
-  );
-}
+const insideRoots = (real) => real !== null && ROOTS.some((root) => isInside(real, root));
 
 function assertInsideRoots(p, what) {
-  if (ROOTS.length === 0 || insideRoots(realPath(p))) return;
+  if (insideRoots(realPath(p))) return;
   throw new Error(`${what} '${p}' is outside the allowed --root folder(s): ${ROOTS.join(", ")}`);
 }
 
@@ -704,7 +758,7 @@ async function* readLines(stream, limit) {
 
 async function runServer() {
   let logPath = parseLogPath(process.argv.slice(2), setting("MCP_LOG"));
-  if (ROOTS.length > 0 && !insideRoots(realPath(process.cwd()))) {
+  if (!insideRoots(realPath(process.cwd()))) {
     // Keep relative logs in the launch folder. Preserve symlinks followed by "..".
     if (logPath && !isAbsolute(logPath)) logPath = process.cwd() + sep + logPath;
     startOrExit(() => process.chdir(ROOTS[0]));

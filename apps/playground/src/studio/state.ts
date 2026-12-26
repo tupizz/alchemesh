@@ -14,8 +14,8 @@ import type { Problem } from "./problems.ts";
 import type { RoomState } from "./together.ts";
 
 export type Entry =
-  /** `about` is the part that went along. */
-  | { id: string; kind: "person"; text: string; about: string | null }
+  /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
+  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
   | { id: string; kind: "answer"; text: string }
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
@@ -41,9 +41,16 @@ export interface State {
   work: Work | null;
   /** Why the script has no scene, when nothing in it is wrong. */
   trouble: Trouble | null;
+  /** The parts that the actions are about. */
+  selection: readonly string[];
+  /** The last of them, which the panels are about. */
   selected: string | null;
+  /** One of them that no statement makes alone, so none of them can be changed by hand. */
+  shared: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** For a part from a file that does not say which way is up. */
+  isYUp: boolean | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
   tool: Tool;
@@ -54,6 +61,12 @@ export interface State {
   log: Entry[];
   /** The conversation is the demo, which was written in advance. */
   scripted: boolean;
+  /** Something was said that a model can go on with. */
+  spoken: boolean;
+  /** The next message goes to another account or company than the ones before it. */
+  moves: boolean;
+  /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
+  along: "here" | ProviderId | null;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -69,8 +82,10 @@ export interface State {
   canInvite: boolean;
   /** The scene is shared with other people. */
   room: RoomState | null;
-  /** The search for actions is open. */
-  searching: boolean;
+  /** What the search for actions starts with. `null` when it is closed. */
+  searching: string | null;
+  /** The part that is getting another name. */
+  renaming: string | null;
   /** How the last action went that takes a moment. Its button says so for a while. */
   outcome: Outcome | null;
   /** The person asked for the invitation. */
@@ -101,8 +116,11 @@ export const INITIAL: State = {
   error: null,
   work: null,
   trouble: null,
+  selection: [],
   selected: null,
+  shared: null,
   fields: null,
+  isYUp: null,
   hidden: new Set(),
   shading: "material",
   tool: "move",
@@ -111,6 +129,9 @@ export const INITIAL: State = {
   canRedo: false,
   log: [],
   scripted: false,
+  spoken: false,
+  moves: false,
+  along: null,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",
@@ -120,7 +141,8 @@ export const INITIAL: State = {
   openRouter: null,
   canInvite: false,
   room: null,
-  searching: false,
+  searching: null,
+  renaming: null,
   outcome: null,
   inviting: false,
   project: null,

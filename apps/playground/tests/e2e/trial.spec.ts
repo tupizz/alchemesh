@@ -38,6 +38,9 @@ test("when the free messages end, the message waits for a connection and then go
   expect(body.messages).toHaveLength(1);
   expect(JSON.stringify(body.messages)).toContain("Another stool");
   expect(JSON.stringify(body.messages)).toContain("seat = cyl(150, 20)");
+  // The words of before went to the free messages, and the person did not send them on.
+  expect(JSON.stringify(body.messages)).not.toContain("A stool from");
+  await expect(playground.conversation).toContainText("Sent without the messages above");
 });
 
 test("a message that Claude could not take is not lost: the only one of the day is answered at the next try", async ({ playground, page }) => {

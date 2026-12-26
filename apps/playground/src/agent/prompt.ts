@@ -1,6 +1,6 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
-/** What the reference says about files and about other programs. A script of this page can use none of it. */
+/** What the reference says about other programs, and about files that a person cannot drop on this page. */
 const ELSEWHERE = /^(?:Topics:|- (?:.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
@@ -34,6 +34,7 @@ In everything else, this separates a real object from a toy:
 - rot takes degrees, cos and sin take radians. Six holes in a circle: at=[(r*cos(rad(60*i)), r*sin(rad(60*i)), 0) for i in range(6)].
 - One statement for each part a person would name, with a short lower-case name (base, post, left_arm). Start the names of helpers with _ so that they stay out of the scene.
 - Give every part a material: | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.6). A variable cannot hold one. For many parts: def oak(m) = m | mat("oak", ...), and end each with | oak(). A property that the request names, such as heavy, shows in material and size.
+- load("chair.glb") and the font in text3d("Text", 1, 0.2, "Inter.ttf") are files that the person dropped on the page. Name only the files that the script already has: you can make no file and open no other. Keep their lines when you write the script again, unless the person wants something else, and change what comes after the file: | scale(2) | move(1, 0, 0).
 - Put the numbers a person may want to change in variables at the top.
 
 Answer in the language of the person. Finish with one or two short sentences about what you made or changed. Do not repeat the script.
@@ -45,32 +46,37 @@ ${reference.replace(ELSEWHERE, "")}`;
 export interface Said {
   who: "person" | "model";
   text: string;
+  /** The parts that were selected when the person wrote it. */
+  about?: readonly string[];
 }
 
 interface UserMessage {
   text: string;
   /** `null` when it is still as the model last saw it. */
   script: string | null;
-  selected: string | null;
+  selected: readonly string[];
+  /** The parts that the person selected last, when nothing is selected now. */
+  before?: readonly string[];
   /** What was said before, for a model that no longer has it. */
-  said?: Said[];
+  said?: readonly Said[];
   /** The model began to work on this message, and no longer has what it did. */
   hasBegun?: boolean;
   /** The last report of the engine since then. */
   report?: string | null;
 }
 
-const MOST_SAID = 6_000;
+export const MOST_SAID = 6_000;
 /** One line for each part, so a large scene has a long one. The model can ask for it again. */
 const MOST_REPORT = 6_000;
 
 /** What a model reads for one message from the person. */
-export function userMessage({ text, script, selected, said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
+export function userMessage({ text, script, selected, before = [], said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
   const write = (text: string) => ({ type: "text" as const, text });
   const blocks: Anthropic.TextBlockParam[] = [];
   if (said.length) blocks.push(write(`<earlier>\n${latest(said)}\n</earlier>`));
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
-  if (selected) blocks.push(write(`<selected_part>${selected}</selected_part>`));
+  if (selected.length) blocks.push(write(`<selected_part>${selected.join(", ")}</selected_part>`));
+  else if (before.length) blocks.push(write(`<selected_before>${before.join(", ")}</selected_before>`));
   blocks.push(write(text));
   if (hasBegun) {
     const words = report ? `, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}` : " and looked at the scene. Go on from there.";
@@ -80,8 +86,15 @@ export function userMessage({ text, script, selected, said = [], hasBegun, repor
 }
 
 /** As many of the last things as fit, in order. */
-function latest(said: Said[]): string {
-  const lines = said.map(({ who, text }) => `${who === "person" ? "Person" : "You"}: ${text}`);
+function latest(said: readonly Said[]): string {
+  const lines = said.map(({ who, text, about = [] }) => `${who === "person" ? "Person" : "You"}${about.length ? ` (${about.join(", ")} selected)` : ""}: ${text}`);
   while (lines.length > 1 && lines.join("\n").length > MOST_SAID) lines.shift();
   return lines.join("\n").slice(-MOST_SAID);
+}
+
+/** What a browser may keep of a conversation: the last things that fit, and none of them in part. */
+export function recent(said: readonly Said[]): Said[] {
+  let left = MOST_SAID;
+  const from = said.findLastIndex(({ text, about = [] }) => (left -= text.length + about.join().length) < 0);
+  return said.slice(from + 1);
 }

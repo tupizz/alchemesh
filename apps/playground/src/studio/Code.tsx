@@ -16,7 +16,7 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
     <section className="area code" aria-label="Script" data-writing={state.busy}>
       <div className="editor" ref={container} />
       {error && (
-        <button type="button" className="message error" role="alert" onClick={() => error.line && studio?.document.goTo(error.line)}>
+        <button type="button" className="message error" role="alert" onClick={() => (error.file ? studio?.pickFiles() : error.line && studio?.document.goTo(error.line))}>
           {error.line && <b>Line {error.line}</b>}
           <span>{readable(error.message)}</span>
         </button>

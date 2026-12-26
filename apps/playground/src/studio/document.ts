@@ -5,7 +5,7 @@ import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type 
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { callAround } from "../language/change.ts";
-import { difference } from "../language/replace.ts";
+import { differences } from "../language/diff.ts";
 import type { Box } from "./place.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
@@ -39,7 +39,11 @@ const colors = HighlightStyle.define([
   { tag: tags.operator, color: "var(--code-operator)" },
 ]);
 
-const setMarks = StateEffect.define<{ error?: number | null; part?: { from: number; to: number } | null }>();
+interface Range {
+  from: number;
+  to: number;
+}
+const setMarks = StateEffect.define<{ error?: number | null; parts?: Range[] }>();
 const errorLine = Decoration.line({ class: "code-error" });
 const partLine = Decoration.line({ class: "code-part" });
 
@@ -56,10 +60,10 @@ const marks = StateField.define<{ error: DecorationSet; part: DecorationSet }>({
       if (!effect.is(setMarks)) continue;
       const { value: next } = effect;
       if (next.error !== undefined) error = next.error && next.error <= doc.lines ? Decoration.set(errorLine.range(doc.line(next.error).from)) : Decoration.none;
-      if (next.part !== undefined) {
-        const lines = [];
-        if (next.part) for (let n = doc.lineAt(next.part.from).number; n <= doc.lineAt(next.part.to).number; n++) lines.push(partLine.range(doc.line(n).from));
-        part = Decoration.set(lines);
+      if (next.parts) {
+        const lines = new Set<number>();
+        for (const { from, to } of next.parts) for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++) lines.add(doc.line(n).from);
+        part = Decoration.set([...lines].map((from) => partLine.range(from)), true);
       }
     }
     return { error, part };
@@ -316,14 +320,15 @@ export class ScriptDocument {
     this.#replace(text, [turn.of(id)], follow);
   }
 
-  /** Touches only the part of the text that differs, so that the cursor and the marks stay. */
+  /** Touches only what differs, so that the cursor and the marks stay, and what others write between two changes. */
   #replace(text: string, annotations: Annotation<unknown>[], follow: boolean): ChangeSet | null {
     const old = this.text;
     if (text === old) return null;
-    const piece = difference(old, text);
+    const pieces = differences(old, text);
+    const changes = this.view.state.changes(pieces);
+    const last = pieces.at(-1)!;
     // The start of the line: following its end would push the names of the parts out of sight.
-    const line = text.lastIndexOf("\n", piece.from + piece.insert.length - 1) + 1;
-    const changes = this.view.state.changes(piece);
+    const line = text.lastIndexOf("\n", changes.mapPos(last.to, 1) - 1) + 1;
     this.view.dispatch({
       changes,
       annotations,
@@ -341,9 +346,11 @@ export class ScriptDocument {
     this.view.dispatch({ effects: setMarks.of({ error: line }) });
   }
 
-  markPart(range: { from: number; to: number } | null, reveal: boolean): void {
-    const effects: StateEffect<unknown>[] = [setMarks.of({ part: range })];
-    if (range && reveal) effects.push(EditorView.scrollIntoView(range.from, { y: "nearest", yMargin: 64, xMargin: 16 }));
+  /** Marks the lines of the selected parts, and can bring the last of them into sight. */
+  markParts(parts: Range[], reveal: boolean): void {
+    const effects: StateEffect<unknown>[] = [setMarks.of({ parts })];
+    const last = parts.at(-1);
+    if (last && reveal) effects.push(EditorView.scrollIntoView(last.from, { y: "nearest", yMargin: 64, xMargin: 16 }));
     this.view.dispatch({ effects });
   }
 

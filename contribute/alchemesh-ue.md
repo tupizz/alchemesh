@@ -1,10 +1,9 @@
 # `alchemesh-ue`: Optional Unreal Engine 5.4–5.6 & OpenUSD Addon Specification
 
-- **Status:** Approved Technical Spec — Implementation Tracked in [#87](https://github.com/wrong-nebula/sculta/issues/87)
+- **Status:** Specification. The crate does not exist yet.
 - **Target Crate:** `crates/alchemesh-ue` (opt-in workspace member, excluded from `default-members`)
 - **Core Impact:** `0 bytes` on core `alchemesh` / `alchemesh.wasm`, `0 tokens` on core `alchemesh-mcp`, `0` new external crates
 - **Default Profile:** `classic` (universal UE 5.4–5.6 compatibility: LOD chain + lightmap UV1 + collision + tangents), with `--profile nanite` and `--profile mobile`
-- **Tracks:** [Milestone #3](https://github.com/wrong-nebula/sculta/milestone/3) · Proposal [#87](https://github.com/wrong-nebula/sculta/issues/87) · Bridges [#65](https://github.com/wrong-nebula/sculta/issues/65) (`COLOR_0`), [#67](https://github.com/wrong-nebula/sculta/issues/67) (`box_uv`), [#68](https://github.com/wrong-nebula/sculta/issues/68) (non-boolean merge & hierarchies)
 
 > [!IMPORTANT]
 > **Zero-Bloat Guarantee:** `crates/alchemesh-ue` sits in `workspace.members` but is excluded from `default-members` (the exact same pattern proven by `crates/alchemesh-print` and `crates/alchemesh-server`). When not built or enabled, it adds **`0 bytes`** to core `alchemesh` / `alchemesh-mcp` / `alchemesh.wasm` and **`0 tokens`** to `alchemesh-mcp`'s `<800`-token schema.
@@ -73,11 +72,11 @@ Configurable prefix policy defaulting to `SM_` (supporting Allar's `S_` via `--p
 
 ## 4. Pure-Rust Geometry & Attribute Specifications
 
-### 4.1 Non-Boolean Multi-Material Merge (`merge.rs`) — *Bridges [#68](https://github.com/wrong-nebula/sculta/issues/68)*
+### 4.1 Non-Boolean Multi-Material Merge (`merge.rs`)
 - Combines multiple `Scene` parts into one render asset **without CSG booleans** (preserving each part's `mat_id`, smooth normals, and watertight shells with zero seam corruption on touching architectural trim/frames/glass).
 - Supports both **single merged Static Mesh** mode (default) and **modular kit split** mode (`--split-parts`, one asset per named part + shared kit manifest).
 
-### 4.2 World-Scale Box / Triplanar UV0 (`uv_box.rs`) — *Bridges [#67](https://github.com/wrong-nebula/sculta/issues/67)*
+### 4.2 World-Scale Box / Triplanar UV0 (`uv_box.rs`)
 - Let `p = (x, y, z)` be UE Z-up position in centimetres, `p_0` the pivot/world origin, and `S` the physical repeat period in cm (default `S = 100.0 cm`, i.e., `1 UV = 1 m` = `10.24 px/cm` on a `1024 px` texture; configurable via `--uv-scale` / `--uv-period-cm`).
 - Normalized coordinates `q = (p - p_0) / S`, projected onto the dominant outward face normal plane `(|n_x|, |n_y|, |n_z|)`:
   - `|n_x|` dominant (X-facing wall): `u = sign_x * q_y`, `v = q_z` (`sign_x = +1` for `+X`, `-1` for `-X`).
@@ -123,7 +122,7 @@ Reuses `alchemesh_core::ops::decimate_mesh()` (Link-Condition QEM, preserving `m
 - `.usda` writes native `variantSet "LOD"` (`"LOD0"`, `"LOD1"`, ...).
 - `.glb` writes LOD0 (with optional `--split-lods` writing `<name>_LOD0.glb`, `<name>_LOD1.glb`, ... indexed in the kit manifest).
 
-### 4.7 Procedural Linear `COLOR_0` Vertex Masks (`color_mask.rs`, Tier 2) — *Bridges [#65](https://github.com/wrong-nebula/sculta/issues/65)*
+### 4.7 Procedural Linear `COLOR_0` Vertex Masks (`color_mask.rs`, Tier 2)
 - Linear `[0, 1]` RGBA packing: `R` = AO/cavity, `G` = edge wear/curvature, `B` = Z height gradient, `A` = per-part blend/variation.
 - Encoded as linear normalized `VEC4<u8>` in `.glb` `COLOR_0` and as linear `color3f[] primvars:displayColor` + purpose-named `primvars:ao`, `primvars:edgeWear`, `primvars:height`, `primvars:blend` in `.usda`.
 

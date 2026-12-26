@@ -382,7 +382,7 @@ def run_mcp(cmd: List[str], calls: List[Tuple[str, Dict[str, Any]]], log_path: O
     reqs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}]
     for i, (name, args) in enumerate(calls, start=2):
         reqs.append({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": {"name": name, "arguments": args}})
-    full_cmd = list(cmd) + (["--log", str(log_path)] if log_path else [])
+    full_cmd = [*cmd, "--root", tempfile.gettempdir()] + (["--log", str(log_path)] if log_path else [])
     t0 = time.perf_counter()
     p = subprocess.run(full_cmd, input="\n".join(json.dumps(r) for r in reqs) + "\n", capture_output=True, text=True, timeout=180)
     dt_ms = (time.perf_counter() - t0) * 1000.0
