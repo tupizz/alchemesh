@@ -33,6 +33,11 @@ impl Pose<'_> {
         self.held.get(part).map(|joint| (*joint, self.motions[*joint]))
     }
 
+    /// Capture just the held parts. The scene can reassign them before the next observation.
+    pub(super) fn part_motions(&self) -> BTreeMap<String, Motion> {
+        self.held.iter().map(|(name, &joint)| (name.clone(), self.motions[joint])).collect()
+    }
+
     pub(crate) fn of(&self, part: &str) -> Option<Motion> {
         self.joint_of(part).map(|(_, motion)| motion)
     }

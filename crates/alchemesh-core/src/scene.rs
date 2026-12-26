@@ -23,6 +23,7 @@ use crate::mesh::{Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
 use crate::ops;
 use crate::primitives;
+use crate::rig::Motion;
 use crate::selector::{EdgeSelector, FaceSelector};
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
@@ -292,7 +293,10 @@ pub struct ChordFeatureReport {
 
 /// The parts of a scene as they were. The scene shares them, so it costs no copy of a mesh.
 #[derive(Debug, Clone)]
-pub struct PartStates(BTreeMap<String, Arc<CachedPart>>);
+pub struct PartStates {
+    parts: BTreeMap<String, Arc<CachedPart>>,
+    motions: BTreeMap<String, Motion>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Observation {
@@ -2088,7 +2092,10 @@ impl Scene {
 
     /// Every named part as it is now, to pass to [`Scene::observe`] after a change.
     pub fn part_states(&self) -> PartStates {
-        PartStates(self.parts.clone())
+        PartStates {
+            parts: self.parts.clone(),
+            motions: self.pose().part_motions(),
+        }
     }
 
     fn capture_snapshot(&self) -> SceneSnapshot {
@@ -3538,7 +3545,7 @@ impl Scene {
         elapsed_ms: f64,
         prev: Option<&PartStates>,
     ) -> Observation {
-        let prev = prev.map(|PartStates(parts)| parts);
+        let pose = self.pose();
         let mut invs = BTreeMap::new();
         let mut warnings = self.eval_warnings.clone();
         if self.boolean_approximate
@@ -3548,7 +3555,7 @@ impl Scene {
         {
             warnings.push(format!("{BOOLEAN_APPROXIMATE_CODE}: scene history includes a Boolean with a shifted tool. Individual affected parts are unknown."));
         }
-        warnings.extend(self.joint_problems().iter().map(ToString::to_string));
+        warnings.extend(pose.rig.diagnostics.iter().map(ToString::to_string));
         let mut lines = vec![String::new()];
 
         let mut all_manifold = true;
@@ -3637,17 +3644,23 @@ impl Scene {
                     inv.degenerate_faces
                 ));
             }
-            let before = prev.map(|parts| parts.get(name));
-            let changes = match before {
-                Some(Some(old)) => part_changes(old, entry),
-                _ => String::new(),
+            let before = prev.and_then(|state| state.parts.get(name));
+            let part_changed = match (prev, before) {
+                (Some(state), Some(old)) => {
+                    let was = state.motions.get(name).copied().unwrap_or(Motion::REST);
+                    let now = pose.of(name).unwrap_or(Motion::REST);
+                    let changes = part_changes(old, entry, was != now);
+                    if !changes.is_empty() {
+                        diff_parts.push(format!("{name}: {changes}"));
+                    }
+                    !changes.is_empty()
+                }
+                (Some(_), None) => {
+                    diff_parts.push(format!("+{name} (vol={})", DisplayVolume(inv.volume)));
+                    true
+                }
+                (None, _) => true,
             };
-            let part_changed = !matches!(before, Some(Some(_))) || !changes.is_empty();
-            if let Some(None) = before {
-                diff_parts.push(format!("+{name} (vol={})", DisplayVolume(inv.volume)));
-            } else if !changes.is_empty() {
-                diff_parts.push(format!("{name}: {changes}"));
-            }
             if collapse_unchanged && !part_changed && !part_has_issue {
                 unchanged_names.push(name.as_str());
             } else {
@@ -3727,7 +3740,7 @@ impl Scene {
             )
         };
 
-        let removed = prev.into_iter().flat_map(BTreeMap::keys).filter(|name| !invs.contains_key(*name));
+        let removed = prev.into_iter().flat_map(|state| state.parts.keys()).filter(|name| !invs.contains_key(*name));
         diff_parts.extend(removed.map(|name| format!("-{name}")));
         let diff = diff_parts.join("; ");
         if !diff.is_empty() {

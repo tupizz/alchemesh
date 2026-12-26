@@ -154,7 +154,6 @@ pub fn inspect(scene: &Scene) -> Observation {
 ///
 /// A reset keeps the rules of the host: which files the scene may read, and its cache.
 pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result<String, String> {
-    let state = |scene: &Scene| scene.observe(0.0, None).text;
     match action {
         "checkpoint" => {
             let tag = tag.unwrap_or("default");
@@ -171,11 +170,12 @@ pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result
                 None => scene.rollback_latest(),
             }
             .map_err(|e| e.to_string())?;
-            Ok(format!("OK rolled back to '{tag}'\n{}", state(scene)))
+            Ok(format!("OK rolled back to '{tag}'\n{}", scene.observe(0.0, None).text))
         }
         "undo" => {
+            let before = (!scene.joints().is_empty()).then(|| scene.part_states());
             scene.undo().map_err(|e| e.to_string())?;
-            Ok(format!("OK undo\n{}", state(scene)))
+            Ok(format!("OK undo\n{}", scene.observe(0.0, before.as_ref()).text))
         }
         "reset" => {
             let mut fresh = scene.fresh_with_same_cache();
