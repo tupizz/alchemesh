@@ -3,7 +3,7 @@
   "version": "0.4.8-dev",
   "description": "Lightweight pure-Rust headless 3D polyhedral modeling engine built for AI agents: CLI, WASM library, and MCP server.",
   "license": "GPL-3.0-or-later",
-  "author": "wrong-nebula",
+  "author": "Tadeu Tupinambá",
   "type": "module",
   "workspaces": [
     "apps/*"

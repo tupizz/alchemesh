@@ -3,7 +3,7 @@
 - **Status:** Tier 1 shipped (`crates/alchemesh-print`, `research/`, `tests/e2e/`). Feedback welcome on tiers 2 and 3.
 - **Target:** Opt-in workspace crate (`crates/alchemesh-print`, excluded from `default-members`)
 - **Core Impact:** `0 bytes` on core `alchemesh` / `alchemesh.wasm`, `0 tokens` on core `alchemesh-mcp`
-- **Design Review:** Required before phased implementation. Share feedback through [GitHub Issues](https://github.com/wrong-nebula/sculta/issues).
+- **Design Review:** Required before phased implementation. Share feedback through [GitHub Issues](https://github.com/tupizz/alchemesh/issues).
 
 > [!IMPORTANT]
 > **Zero-Bloat Guarantee:** `crates/alchemesh-print` sits in `workspace.members` but is excluded from `default-members` (the exact same pattern as `alchemesh-server`). When not installed/enabled, it adds **`0 bytes`** to core `alchemesh` / `alchemesh-mcp` / `alchemesh.wasm` and **`0 tokens`** to `alchemesh-mcp`'s `<800`-token schema.
