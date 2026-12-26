@@ -157,7 +157,7 @@ Use the opt-in native Rust addon [`alchemesh-print`](../../contribute/alchemesh-
 | Variable | Surface | Default | Effect |
 | --- | --- | --- | --- |
 | `BLENDER_BIN` | Native `alchemesh`/`alchemesh-mcp` and Node `alchemesh`/`alchemesh-mcp` | `blender` on `PATH` (or macOS `/Applications/Blender.app/Contents/MacOS/Blender`) | Path to local Blender binary invoked when exporting `.blend`. |
-| `ALCHEMESH_MCP_ROOT` | Every MCP server | Unrestricted | Folders the server may read and write, separated like `PATH`. Set and empty stops the server with exit code 2. |
+| `ALCHEMESH_MCP_ROOT` | Every MCP server | The start folder in `alchemesh-mcp`, unrestricted in the others | Folders the server may read and write, separated like `PATH`. Set and empty stops the server with exit code 2. |
 | `ALCHEMESH_MCP_LOG` | `alchemesh-mcp`, `alchemesh-print --mcp`, `alchemesh-cad --mcp` | No journal | Path of the JSONL session journal. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
 
