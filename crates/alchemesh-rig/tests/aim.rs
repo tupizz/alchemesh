@@ -125,7 +125,8 @@ fn a_part_that_already_has_a_place_and_a_size_keeps_them() {
 
 #[test]
 fn a_rig_that_cannot_be_right_is_refused_with_a_reason() {
-    let broken: [(&str, fn(&mut Rig)); 6] = [
+    type InvalidCase = (&'static str, fn(&mut Rig));
+    let broken: [InvalidCase; 6] = [
         ("limit", |rig| rig.joints[0].limit = -1.),
         ("along", |rig| rig.aims[0].along = [0.; 3]),
         ("no joint 'arm'", |rig| rig.aims[0].joint = "arm".into()),
