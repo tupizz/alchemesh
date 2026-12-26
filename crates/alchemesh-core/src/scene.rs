@@ -32,7 +32,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use thiserror::Error;
 
+mod joints;
 mod replay;
+use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 use replay::FileReads;
 
@@ -246,6 +248,7 @@ struct SceneSnapshot {
     export_settings: ExportSettings,
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
+    joints: Joints,
     /// Monotonic checkpoint save order (0 for undo/tx snapshots; >0 for saved checkpoints).
     saved_seq: u64,
 }
@@ -326,6 +329,7 @@ struct SceneMeta {
     chord_cap_exceeded: bool,
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
+    joints: Joints,
 }
 
 #[derive(Debug, Clone)]
@@ -352,7 +356,12 @@ pub struct Scene {
     pub fs_import_root: Option<std::path::PathBuf>,
     pub max_faces_per_part: usize,
     pub max_statements: usize,
-    pub assets: BTreeMap<String, Vec<u8>>,
+    /// The attached files, by the name that `load("name")` reads. The copies of a scene share the
+    /// bytes of each one.
+    ///
+    /// [`Scene::insert_asset`] adds a file or replaces it, and takes the bytes as they are: write
+    /// `scene.insert_asset(name, bytes)` for `scene.assets.insert(name, bytes)`.
+    pub assets: BTreeMap<String, Arc<Vec<u8>>>,
     pub query_notes: Vec<String>,
     pub eval_warnings: Vec<String>,
     /// Persistent seam-wrinkle hints recorded by uncreased `subsurf()` for `lint()` (#764).
@@ -579,14 +588,10 @@ impl Scene {
     }
 
     /// Attach an in-memory binary asset (e.g. `.glb`, `.obj`, `.stl`) for zero-disk `load("name")` in servers/WASM.
+    /// The scene keeps every file that it is given. A name that it has gets the new bytes, and the copies
+    /// of the scene keep the old ones.
     pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
-        let key = name.into();
-        if !self.assets.contains_key(&key) && self.assets.len() >= 32 {
-            if let Some(first) = self.assets.keys().next().cloned() {
-                self.assets.remove(&first);
-            }
-        }
-        self.assets.insert(key, bytes);
+        self.assets.insert(name.into(), Arc::new(bytes));
     }
 
     fn attached(&self, key: &str) -> Option<&[u8]> {
@@ -2102,6 +2107,7 @@ impl Scene {
             export_settings: self.export_settings,
             cameras: self.meta.cameras.clone(),
             lights: self.meta.lights.clone(),
+            joints: self.meta.joints.clone(),
             saved_seq: 0,
         }
     }
@@ -2121,6 +2127,7 @@ impl Scene {
         self.export_settings = snap.export_settings;
         self.meta.cameras = snap.cameras;
         self.meta.lights = snap.lights;
+        self.meta.joints = snap.joints;
     }
 
     /// Execute `f` inside an isolated transaction: commits on `Ok`, rolls back completely on `Err`.
@@ -3541,6 +3548,7 @@ impl Scene {
         {
             warnings.push(format!("{BOOLEAN_APPROXIMATE_CODE}: scene history includes a Boolean with a shifted tool. Individual affected parts are unknown."));
         }
+        warnings.extend(self.joint_problems().iter().map(ToString::to_string));
         let mut lines = vec![String::new()];
 
         let mut all_manifold = true;

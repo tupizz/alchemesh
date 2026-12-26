@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 /// The change is one of `{"move": [x, y, z]}`, `{"rotate": [x, y, z]}` in degrees, `{"scale": [x, y, z]}`,
 /// `{"color": [r, g, b]}` in sRGB from 0 to 1, or `{"number": index, "value": n}`. A turn or a size goes
 /// around the middle of the part, unless it has a point in `around`.
+///
+/// `{"target": [x, y, z]}` and `{"lock": true}` change the `aim(...)` of a joint, and `part` is its name.
 pub fn edit_script(session: &mut Session, script: &str, part: &str, change: &Value) -> Result<Value, String> {
     let edited = session.edit(script, part, &read_change(change)?)?;
     Ok(json!({ "script": edited.script, "also": edited.also }))
@@ -23,7 +25,9 @@ fn read_change(change: &Value) -> Result<Change, String> {
         _ if fields.contains_key("scale") => ("scale", &["around"]),
         _ if fields.contains_key("color") => ("color", &[]),
         _ if fields.contains_key("number") => ("number", &["value"]),
-        _ => return Err("a change has one of `move`, `rotate`, `scale`, `color` and `number`".to_string()),
+        _ if fields.contains_key("target") => ("target", &[]),
+        _ if fields.contains_key("lock") => ("lock", &[]),
+        _ => return Err("a change has one of `move`, `rotate`, `scale`, `color`, `number`, `target` and `lock`".to_string()),
     };
     if let Some(unknown) = fields.keys().find(|name| *name != kind && !other.contains(&name.as_str())) {
         return Err(format!("a change with `{kind}` takes no `{unknown}`"));
@@ -38,6 +42,8 @@ fn read_change(change: &Value) -> Result<Change, String> {
         "rotate" => Change::Rotate { degrees: point("rotate")?, around: around()? },
         "scale" => Change::Scale { factors: point("scale")?, around: around()? },
         "color" => Change::Color(point("color")?),
+        "target" => Change::Target(point("target")?),
+        "lock" => Change::Lock(fields["lock"].as_bool().ok_or("`lock` is true or false")?),
         _ => Change::Number {
             index: fields["number"].as_u64().ok_or("`number` is the place of the number in the list")? as usize,
             value: fields.get("value").and_then(Value::as_f64).ok_or("`value` is a number")?,
@@ -101,9 +107,26 @@ mod tests {
             (json!({"move": [1, 0, 0], "around": [0, 0, 0]}), "takes no `around`"),
             (json!({"number": -1, "value": 2}), "place"),
             (json!({"number": 0}), "`value`"),
+            (json!({"target": [1, 0]}), "three numbers"),
+            (json!({"target": [1, 0, 0], "lock": true}), "takes no `lock`"),
+            (json!({"lock": 1}), "true or false"),
         ] {
             let error = change("a = box(1, 1, 1)", wrong.clone()).expect_err("not a change");
             assert!(error.contains(expected), "{wrong}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_joint_gets_another_target_and_a_lock() {
+        let script = |aim: &str| format!("a = box(1, 1, 1)\njoint(\"neck\", \"a\", at=(0, 0, 0))\naim(\"neck\", {aim})");
+        let before = script("(0, 0, 5), along=(0, 0, 1)");
+        for (asked, after, also) in [
+            (json!({"target": [5, 0, 0]}), "(5, 0, 0), along=(0, 0, 1)", json!(["a"])),
+            (json!({"lock": true}), "(0, 0, 5), along=(0, 0, 1), lock=true", json!([])),
+        ] {
+            let edited = edit_script(&mut session(), &before, "neck", &asked).unwrap();
+
+            assert_eq!(edited, json!({"script": script(after), "also": also}));
         }
     }
 

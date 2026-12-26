@@ -1,0 +1,134 @@
+//! The joints of a scene: which parts each one holds, and the scene with every part where they take it.
+//!
+//! The parts keep the shape and the place that the script gives them. So a joint costs nothing until
+//! something shows the scene, and a measure is the one of the part at rest.
+
+use super::{CachedPart, Scene, SceneError};
+use crate::invariants::MeshInvariants;
+use crate::math::Vec3;
+use crate::rig::{Aim, Diagnostic, Joint, Motion, Rig};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// What the script says about joints.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Joints {
+    joints: Vec<Joint>,
+    aims: Vec<Aim>,
+    /// The joint that holds each part or set of copies, by its place in `joints`
+    held: BTreeMap<String, usize>,
+}
+
+/// Where the joints of a scene are now.
+pub(crate) struct Pose<'a> {
+    pub(crate) rig: Rig,
+    motions: Vec<Motion>,
+    held: &'a BTreeMap<String, usize>,
+}
+
+impl Pose<'_> {
+    /// The joint that holds a part or a set of copies, and how it moves it.
+    pub(crate) fn joint_of(&self, part: &str) -> Option<(usize, Motion)> {
+        self.held.get(part).map(|joint| (*joint, self.motions[*joint]))
+    }
+
+    pub(crate) fn of(&self, part: &str) -> Option<Motion> {
+        self.joint_of(part).map(|(_, motion)| motion)
+    }
+}
+
+impl Scene {
+    /// Adds a joint that holds these parts and sets of copies. One of the same name is replaced.
+    pub fn add_joint(&mut self, joint: Joint, parts: &[&str]) -> Result<(), SceneError> {
+        joint.check().map_err(SceneError::OpFailed)?;
+        let Joints { joints, held, .. } = &self.meta.joints;
+        let place = joints.iter().position(|known| known.name == joint.name).unwrap_or(joints.len());
+        for part in parts {
+            if !self.parts.contains_key(*part) && !self.instances.contains_key(*part) {
+                return Err(SceneError::UnknownPart(part.to_string(), self.part_list_str()));
+            }
+            if let Some(other) = held.get(*part).filter(|other| **other != place) {
+                return Err(SceneError::OpFailed(format!("'{part}' is already on '{}', and a part has one joint", joints[*other].name)));
+            }
+        }
+        let Joints { joints, held, .. } = &mut self.meta.joints;
+        match joints.get_mut(place) {
+            Some(known) => {
+                *known = joint;
+                held.retain(|_, at| *at != place);
+            }
+            None => joints.push(joint),
+        }
+        held.extend(parts.iter().map(|part| (part.to_string(), place)));
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Turns a joint to a point. Another aim of the same joint is replaced.
+    pub fn add_aim(&mut self, aim: Aim) -> Result<(), SceneError> {
+        aim.check().map_err(SceneError::OpFailed)?;
+        let Joints { joints, aims, .. } = &mut self.meta.joints;
+        if !joints.iter().any(|known| known.name == aim.joint) {
+            return Err(SceneError::OpFailed(format!("there is no joint '{}' to aim", aim.joint)));
+        }
+        match aims.iter_mut().find(|known| known.joint == aim.joint) {
+            Some(known) => *known = aim,
+            None => aims.push(aim),
+        }
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn joints(&self) -> &[Joint] {
+        &self.meta.joints.joints
+    }
+
+    pub fn aims(&self) -> &[Aim] {
+        &self.meta.joints.aims
+    }
+
+    pub(crate) fn pose(&self) -> Pose<'_> {
+        let mut rig = self.meta.joints.rig();
+        let (motions, diagnostics) = rig.motions(&[]);
+        rig.diagnostics = diagnostics;
+        Pose { rig, motions, held: &self.meta.joints.held }
+    }
+
+    /// What the aims ask for and the joints cannot give.
+    pub fn joint_problems(&self) -> Vec<Diagnostic> {
+        self.pose().rig.diagnostics
+    }
+
+    /// The scene with every part where its joint takes it, as a file and a picture have it.
+    pub fn posed(&self) -> Cow<'_, Self> {
+        let pose = self.pose();
+        if pose.held.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut posed = self.clone();
+        for (name, part) in &mut posed.parts {
+            let Some(motion) = pose.of(name) else { continue };
+            let mut mesh = (*part.mesh).clone();
+            mesh.turn(&motion.turn);
+            mesh.translate(Vec3::from_array(motion.shift));
+            let inv = MeshInvariants::compute(&mesh);
+            *part = Arc::new(CachedPart::new(Arc::new(mesh), inv, part.certs, None, None));
+        }
+        for (set, copies) in &mut posed.instances {
+            let Some(motion) = pose.of(set) else { continue };
+            for copy in copies {
+                copy.trs = copy.trs.then_turned_by(&motion.turn).then_moved(Vec3::from_array(motion.shift));
+            }
+        }
+        // It is there already, so nothing may take it there again.
+        posed.meta.joints = Joints::default();
+        Cow::Owned(posed)
+    }
+}
+
+impl Joints {
+    fn rig(&self) -> Rig {
+        Rig { joints: self.joints.clone(), aims: self.aims.clone(), ..Rig::default() }
+    }
+}

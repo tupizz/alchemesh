@@ -17,6 +17,7 @@ from pathlib import Path
 # Current re-baselined regression ceilings (see CONTRIBUTING.md & #191).
 DEFAULT_MAX_NATIVE_BYTES = 4_500_000   # ~4.3 MiB unstripped release binary
 DEFAULT_MAX_WASM_BYTES = 3_200_000     # ~3.05 MiB optimized wasm bundle
+DEFAULT_MAX_RIG_WASM_BYTES = 120_000    # the module that a page loads at the first drag
 DEFAULT_MAX_MCP_TOOLS = 4
 DEFAULT_MAX_MCP_SCHEMA_BYTES = 4_200   # compact JSON of `tools` array (baseline 3,767 B / ~1,241 o200k tokens)
 
@@ -89,6 +90,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Check Alchemesh size & MCP token budgets.")
     ap.add_argument("--native", type=Path, help="Path to release alchemesh CLI binary")
     ap.add_argument("--wasm", type=Path, help="Path to wasm/alchemesh.wasm")
+    ap.add_argument("--rig-wasm", type=Path, help="Path to wasm/alchemesh-rig.wasm")
     ap.add_argument("--mcp", type=Path, help="Path to alchemesh-mcp binary")
     ap.add_argument("--max-native-bytes", type=int, default=DEFAULT_MAX_NATIVE_BYTES)
     ap.add_argument("--max-wasm-bytes", type=int, default=DEFAULT_MAX_WASM_BYTES)
@@ -103,6 +105,9 @@ def main() -> int:
     if args.wasm:
         checked += 1
         ok &= check_file_size("wasm/alchemesh.wasm", args.wasm, args.max_wasm_bytes)
+    if args.rig_wasm:
+        checked += 1
+        ok &= check_file_size("wasm/alchemesh-rig.wasm", args.rig_wasm, DEFAULT_MAX_RIG_WASM_BYTES)
     if args.mcp:
         checked += 1
         ok &= check_mcp_tools(args.mcp, args.max_mcp_bytes)

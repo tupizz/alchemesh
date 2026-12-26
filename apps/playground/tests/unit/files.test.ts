@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
-import { ENGINE_KEEPS, kindOf, LARGEST_FILE, missingFrom, nameFor } from "../../src/files/files.ts";
+import { kindOf, LARGEST_FILE, missingFrom, nameFor } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
@@ -36,14 +36,14 @@ test("a file is known by its name, in any case, and the others are refused", () 
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
 });
 
-test("the page stops at the number of files that this build of the engine keeps, and not before", () => {
+test("a script can still read the whole kit after the 33rd file arrives and a run fails", () => {
   const session = new Session(engine);
-  const name = (i: number) => `piece ${String(i).padStart(3, "0")}.svg`;
-  const hasFirst = () => session.run(`first = load("${name(1)}")`).ok;
-  for (let i = 1; i <= ENGINE_KEEPS; i++) session.give(name(i), LOGO);
-  assert.ok(hasFirst(), "the page may only promise what the engine keeps");
-  session.give(name(ENGINE_KEEPS + 1), LOGO);
-  assert.ok(!hasFirst(), "The engine keeps more files now. Remove ENGINE_KEEPS and NoRoom, and let the two tests of `e2e/drop` about 33 files expect all of them.");
+  const names = Array.from({ length: 33 }, (_, i) => `piece ${i + 1}.svg`);
+  for (const name of names) session.give(name, LOGO);
+  const script = names.map((name, i) => `p${i + 1} = load("${name}")`).join("\n");
+  const failed = session.run(`missing = load("absent.svg")\n${script}`);
+  assert.ok(!failed.ok && failed.file === "absent.svg");
+  assert.deepEqual(run(session, script).parts.map(({ name }) => name), names.map((_, i) => `p${i + 1}`));
 });
 
 test("a file keeps its name, unless the script cannot say it or another file has it", () => {

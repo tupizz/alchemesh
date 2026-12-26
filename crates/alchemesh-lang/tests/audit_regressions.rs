@@ -235,17 +235,27 @@ fn eval_script_transaction_atomicity_and_parser_vars_sync() {
     );
 }
 
+/// A kit has one file for each of its parts. The scene kept 32 of them, and dropped the first in the
+/// alphabet for the next one, so a script asked for a file that it had been given.
 #[test]
-fn insert_asset_overwrite_at_capacity_does_not_evict() {
-    let mut s = Scene::new();
-    for i in 0..32 {
-        s.insert_asset(format!("k{i:02}.obj"), vec![i as u8]);
+fn a_scene_keeps_every_file_it_was_given() {
+    let mut scene = Scene::new();
+    scene.allow_fs_import = false;
+    let mut script = String::new();
+    for i in 1..=100 {
+        let corners = format!("v 0 0 0\nv {i} 0 0\nv 0 6 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n");
+        scene.insert_asset(format!("part {i:03}.obj"), corners.into_bytes());
+        script += &format!("p{i} = load(\"part {i:03}.obj\")\n");
     }
-    assert_eq!(s.assets.len(), 32);
-    s.insert_asset("k15.obj", vec![99]);
-    assert_eq!(s.assets.len(), 32);
-    assert!(s.assets.contains_key("k00.obj"), "overwriting existing key must not evict k00");
-    assert_eq!(s.assets.get("k15.obj").unwrap(), &vec![99]);
+    // The same name again is the same file, with other bytes.
+    scene.insert_asset("part 050.obj", b"v 0 0 0\nv 7 0 0\nv 0 6 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n".to_vec());
+
+    let seen = eval_script(&mut scene, Dialect::Pipe, &script).unwrap_or_else(|err| panic!("{err}"));
+    for i in 1..=100 {
+        let right = if i == 50 { 7.0 } else { i as f64 };
+        let volume = seen.parts[&format!("p{i}")].volume;
+        assert!((volume - right).abs() < 1e-6, "p{i} has a volume of {volume} and not {right}");
+    }
 }
 
 #[test]

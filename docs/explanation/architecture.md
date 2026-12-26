@@ -4,13 +4,14 @@ Alchemesh is organized as a single pure-Rust geometry and language core surround
 
 ## Seventeen crates, two membership tiers
 
-The Cargo workspace splits seventeen crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
+The Cargo workspace splits nineteen crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
 The diagram shows the core and the crates that ship it in another form; the domain crates are in the table below it.
 
 ```mermaid
 flowchart LR
   subgraph OptIn["Opt-In Workspace Crates (excluded from default-members)"]
     W["alchemesh-wasm (wasm32 + wasm-opt)"]
+    RW["alchemesh-rig-wasm (wasm32 + wasm-opt)"]
     SRV["alchemesh-server (HTTP/1.1)"]
     IMG["FROM scratch (static musl)"]
     SRV --> IMG
@@ -24,6 +25,7 @@ flowchart LR
     MODEL["alchemesh-modeling (shapes, bevels, sketches, repair)"]
     SURF["alchemesh-surface (subdivision, remeshing, UV)"]
     RAST["alchemesh-raster (pixels, PNG)"]
+    RIG["alchemesh-rig (joints, poses)"]
     GEO["alchemesh-geometry (f64 PolyMesh, booleans, invariants)"]
     CLI --> LANG
     CLI --> APP
@@ -34,10 +36,13 @@ flowchart LR
     APP --> CORE
     CORE --> MODEL
     CORE --> RAST
+    CORE --> RIG
     MODEL --> SURF
     SURF --> GEO
     RAST --> GEO
+    RIG --> GEO
   end
+  RW -. "wasm-release" .-> RIG
   W -. "wasm-release" .-> LANG
   W -. "wasm-release" .-> APP
   SRV -. "static-release" .-> LANG
@@ -50,7 +55,8 @@ flowchart LR
 - **`alchemesh-surface`**: Algorithms that go through a whole surface many times: subdivision, simplification, remeshing, smooth blends and texture coordinates.
 - **`alchemesh-modeling`**: Primitive shapes, sketches, curves, text, extrusions, bevels, shells, deformations, feature detection and repair.
 - **`alchemesh-raster`**: Draws triangles, lines and labels into an image and writes it as PNG. It finds the nearest triangle of each pixel first, and then gives the pixel its colour once, from the material, its PNG or JPEG image and the studio light. It knows no mesh, camera or scene.
-- **`alchemesh-core`**: The `Scene` transaction manager, all native exporters and importers, and the previews and SVG drawings. It also gives the four crates above their public names, so the crates above it depend on it alone.
+- **`alchemesh-rig`**: The joints of a scene and where they take its parts. It has the one solver, which the engine uses for a file and a page uses for a drag, and it never sees a triangle.
+- **`alchemesh-core`**: The `Scene` transaction manager, all native exporters and importers, and the previews and SVG drawings. It also gives the five crates above their public names, so the crates above it depend on it alone.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
 - **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It also reads the options of a JSON request, for HTTP and MCP, and has the list of MCP tools, for the native and the npm server. Flags, status codes and the words of each answer stay in the interfaces, and `tests/interfaces.mjs` sends the same requests through all of them.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).

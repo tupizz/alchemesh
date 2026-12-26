@@ -170,6 +170,28 @@ export interface AlchemeshNode {
 export interface AlchemeshRun extends AlchemeshObservation {
   unit: AlchemeshUnit;
   nodes: AlchemeshNode[];
+  /** Only for a script with a `joint(...)`. `loadRig` of `alchemesh/rig` moves it without another run. */
+  rig?: AlchemeshRigData;
+}
+
+/** The joints of a scene. Points are in the space and in the unit of the script, and angles in degrees. */
+export interface AlchemeshRigData {
+  joints: { name: string; at: [number, number, number]; limit: number }[];
+  /** What the joints look at. The matrices of `nodes` in the run already do. */
+  aims: { joint: string; target: [number, number, number]; along: [number, number, number]; locked: boolean }[];
+  /** The parts and copies that a joint moves, with its place in `joints` and their matrix at rest. */
+  nodes: { name: string; joint: number; rest: number[] }[];
+  /** What the script asks for and the joints cannot give. The scene has the nearest pose. */
+  diagnostics: AlchemeshRigDiagnostic[];
+}
+
+/** Why a joint cannot be where it was asked to be. */
+export interface AlchemeshRigDiagnostic {
+  code: "joint_limit" | "target_too_close" | "locked";
+  joint: string;
+  /** The angle that the target asks for, for `joint_limit`. */
+  needed?: number;
+  limit?: number;
 }
 
 /** What {@link AlchemeshSession.edit} changes in a part. Lengths are in the unit of the script. */
@@ -181,7 +203,11 @@ export type AlchemeshChange =
   /** sRGB from 0 to 1, as scripts write it. */
   | { color: [number, number, number] }
   /** The place of the number in {@link AlchemeshSession.numbers}. */
-  | { number: number; value: number };
+  | { number: number; value: number }
+  /** The point that a joint looks at. `part` is the name of the joint. A target out of its reach is an error. */
+  | { target: [number, number, number] }
+  /** Whether the target of a joint stays when a person drags it. `part` is the name of the joint. */
+  | { lock: boolean };
 
 /** What {@link AlchemeshSession.edit} answers. */
 export interface AlchemeshEdit {

@@ -186,9 +186,49 @@ console.log(script); // peg = cyl(1, 2) | move(1.5, 0, 0)  # oak
 session.free();
 ```
 
-A change is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the solid, unless it has a point in `around`.
+A change of a part is one of `move`, `rotate`, `scale`, `color` and `number`. A turn or a size goes around the middle of the solid, unless it has a point in `around`.
 
 The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. For a copy that `inst(...)` made, give `edit()` the `copy_of` of its node: all the copies of the set change together. When the copied part is itself in the scene, `copy_of` is the name of that part: `edit()` then changes the part, and the copies follow in their own axes. When the new script would stop, `edit()` throws with the reason and nothing changes.
+
+## Drag the target of a joint
+
+A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.
+The matrices of `nodes` already look at it, and the answer of `run()` has a `rig`.
+`loadRig()` moves that rig in the page, on every frame, without another run and without a new mesh:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadRig } from "alchemesh/rig";
+
+const session = (await loadAlchemesh()).createSession();
+let script = `tall = 3
+stem = cyl(0.05, tall, z0=0)
+shade = cone(0.6, 0.15, 0.5, at=(0, 0, tall))
+bulb = sphere(0.12, at=(0, 0, tall - 0.2))
+joint("head", ["shade", "bulb"], at=(0, 0, tall), limit=60)
+aim("head", (3, 0, 0), along=(0, 0, -1))`;
+
+const { rig: data } = session.run(script);
+const rig = (await loadRig()).open(data);
+
+// While the pointer moves
+const { ok, diagnostics } = rig.pose({ head: [0, 2.5, 0] });
+console.log(ok, diagnostics); // true []
+console.log(rig.nodes, rig.matrices.length); // [ 'bulb', 'shade' ] 32
+
+// When the person lets go
+script = session.edit(script, "head", { target: [0, 2.5, 0] }).script;
+const { nodes } = session.run(script);
+console.log(nodes.length); // 3
+rig.free();
+session.free();
+```
+
+Give each node in `rig.nodes` its 16 numbers of `rig.matrices`, which are in the same space as `nodes[].matrix`.
+A run gives a new `rig`, so open that one after each run.
+When a joint cannot reach a target, `pose()` moves nothing and says why, with the angle that the target needs and the limit of the joint.
+`edit()` refuses the same targets.
+`{ lock: true }` keeps the target from being dragged, and the joint still follows the model.
 
 ## Put a preview over another image
 

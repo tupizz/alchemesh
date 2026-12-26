@@ -100,8 +100,10 @@ flowchart TB
   C --> M["alchemesh-modeling: shapes and operations"]
   M --> S["alchemesh-surface: subdivision, remeshing, UV"]
   C --> R["alchemesh-raster: pixels, PNG"]
+  C --> J["alchemesh-rig: joints and poses"]
   S --> G["alchemesh-geometry: meshes, booleans, checks"]
   R --> G
+  J --> G
 ```
 
 - Arrows only point down. The core knows nothing about an interface.

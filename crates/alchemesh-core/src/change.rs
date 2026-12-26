@@ -80,16 +80,17 @@ impl Changes {
 /// one of the two has.
 pub fn changed_nodes(old: &Scene, new: &Scene) -> Vec<String> {
     let [before, after] = [old, new].map(|scene| {
-        let parts = scene.shown_parts().map(|(name, _, mesh)| (name, (None, mesh)));
-        let copies = scene.shown_copies().flat_map(|(_, copies)| copies);
-        parts.chain(copies.map(|copy| (copy.name.as_str(), (Some(copy.trs), &copy.mesh)))).collect::<Vec<_>>()
+        let pose = scene.pose();
+        let parts = scene.shown_parts().map(|(name, _, mesh)| (name, (pose.of(name), None, mesh)));
+        let copies = scene.shown_copies().flat_map(|(set, copies)| copies.iter().map(move |copy| (set, copy)));
+        parts.chain(copies.map(|(set, copy)| (copy.name.as_str(), (pose.of(set), Some(copy.trs), &copy.mesh)))).collect::<Vec<_>>()
     });
     let mut gone: BTreeMap<_, _> = before.into_iter().collect();
     let mut changed: Vec<String> = after
         .into_iter()
-        .filter(|(name, (place, mesh))| {
+        .filter(|(name, (pose, place, mesh))| {
             let known = gone.remove(name);
-            !known.is_some_and(|(old_place, old_mesh)| old_place == *place && is_same_picture(old_mesh, mesh))
+            !known.is_some_and(|(old_pose, old_place, old_mesh)| (old_pose, old_place) == (*pose, *place) && is_same_picture(old_mesh, mesh))
         })
         .map(|(name, _)| name.to_string())
         .collect();

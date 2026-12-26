@@ -46,6 +46,7 @@ const JSON_INTERFACES = {
 
 const OPEN_SHEET = "p = sheet([[(0,0,0),(1,0,0)],[(0,1,0),(1,1,0)]], t=0, open=true)";
 const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
+const KIT = Array.from({ length: 40 }, (_, i) => `piece ${String(i).padStart(2, "0")}.obj`);
 
 const TWO_PARTS = "lid_7 = box(1, 1, 1)\nbase_7 = box(2, 2, 2)";
 const ONE_BY_ONE = ["glb", "gltf", "svg", "pdf", "dxf"].map((format) => [
@@ -164,6 +165,13 @@ const REQUESTS = {
   "strict refuses a Boolean that moved its tool": {
     request: { code: "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))", out: "a.stl" },
     expect: { refusal: "ALCHEMESH_BOOLEAN_APPROXIMATE" },
+  },
+  "a kit of 40 files is read whole": {
+    request: {
+      code: KIT.map((name, i) => `p${i} = load("${name}") | move(${2 * i}, 0, 0)`).join("\n"),
+      files: Object.fromEntries(KIT.map((name) => [name, CUBE])),
+    },
+    expect: { volumes: Object.fromEntries(KIT.map((_, i) => [`p${i}`, 1])) },
   },
   "a file is read from beside the script": {
     request: { code: 'm = load("cube.obj")', files: { "cube.obj": CUBE } },

@@ -29,12 +29,13 @@ function readGlb(glb, unit) {
     const node = gltf.nodes[index];
     const chain = [node, ...parents];
     // Every corner of every triangle, so the order of the vertices does not matter.
-    for (const { attributes, indices, material } of node.mesh === undefined ? [] : gltf.meshes[node.mesh].primitives) {
+    for (const { attributes, indices, material, extras } of node.mesh === undefined ? [] : gltf.meshes[node.mesh].primitives) {
       const [positions, normals, order] = [attributes.POSITION, attributes.NORMAL, indices].map(numbers);
       const colors = attributes.COLOR_0 === undefined ? null : numbers(attributes.COLOR_0).map((value) => value / 65535);
       const at = (values, i, width = 3) => values.slice(i * width, i * width + width);
       found.push({
         name: node.name,
+        quads: extras?.quad_tris ?? [],
         material: gltf.materials?.[material]?.pbrMetallicRoughness.baseColorFactor ?? null,
         corners: order.map((i) => {
           const [x, y, z] = chain.reduce((point, { translation = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1] }) => turn(rotation, point.map((v, k) => v * scale[k])).map((v, k) => v + translation[k]), at(positions, i));
@@ -86,7 +87,37 @@ function readNodes(session, { nodes }) {
   });
 }
 
-function assertSame(drawn, file, script) {
+// The screen turns the triangles. A GLB turns the part before picking the shorter
+// diagonal, so a tie can go the other way. Only accept that for a flat quad
+// declared in the file, with the same boundary, winding and corner attributes.
+function matchDiagonals(screen, file, tolerance) {
+  for (const [start, count] of file.quads) {
+    for (let i = start * 3; i < (start + count * 2) * 3; i += 6) {
+      const point = (j) => file.corners[i + j].position;
+      const close = (a, b) => a.every((v, k) => Math.abs(v - b[k]) <= tolerance);
+      const first = screen.corners[i].position;
+      if (close(first, point(0))) continue;
+      // ABC ACD can also be BCD BDA or DAB DBC.
+      const order = close(first, point(1)) ? [1, 2, 5, 1, 5, 0] : [5, 0, 1, 5, 1, 2];
+      const offset = (j) => point(j).map((v, k) => v - point(0)[k]);
+      const [a, b, c] = [1, 2, 5].map(offset);
+      const [ax, ay, az] = a;
+      const [bx, by, bz] = b;
+      const n = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+      const distance = Math.abs(n.reduce((sum, v, k) => sum + v * c[k], 0)) / Math.hypot(...n);
+      assert.ok(distance <= tolerance, `nonplanar quad in ${file.name}`);
+      const diagonal = Math.hypot(...a.map((v, k) => v - c[k]));
+      assert.ok(Math.abs(diagonal - Math.hypot(...b)) <= tolerance, `unequal diagonals in ${file.name}`);
+      for (const values of [file.corners, file.normals]) {
+        assert.deepEqual(values[i], values[i + 3]);
+        assert.deepEqual(values[i + 2], values[i + 4]);
+        values.splice(i, 6, ...order.map((j) => values[i + j]));
+      }
+    }
+  }
+}
+
+function assertSame(drawn, file, script, rig) {
   const near = (a, b, tolerance, what) => assert.ok(a.every((value, i) => Math.abs(value - b[i]) <= tolerance), `${what}: ${a} is not ${b}\n${script}`);
   const order = (list) => list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   assert.deepEqual(order(drawn).map(({ name, corners }) => [name, corners.length]), order(file).map(({ name, corners }) => [name, corners.length]), script);
@@ -94,6 +125,7 @@ function assertSame(drawn, file, script) {
     const other = file[i];
     if (other.material) near(one.material, other.material, 1e-6, "material");
     const size = Math.max(1e-3, ...other.corners.flatMap(({ position }) => position.map(Math.abs)));
+    if (rig?.nodes.some((node) => node.name === one.name)) matchDiagonals(one, other, size * 1e-5);
     one.corners.forEach(({ position, color }, k) => {
       near(position, other.corners[k].position, size * 1e-5, "position");
       if (other.corners[k].color) near(color, other.corners[k].color, 1e-4, "colour");
@@ -109,6 +141,7 @@ const SCENES = [
   'units("cm")\n_peg = cyl(0.5, 2)\npeg = _peg | mat("oak", color=(0.4, 0.2, 0.1, 0.5))\ninst(peg, at=[(3, 0, 0), (6, 0, 0)], rot=(0, 45, 0), scale=2, name="more")',
   "a = sphere(1) | vcolor(low=(0, 0, 1), high=(1, 0, 0), axis=z)\nb = box(1, 1, 1, at=(3, 0, 0))",
   'a = box(2, 2, 2) | mat("wall", color=(1, 1, 1)) | mat("lid", color=(1, 0, 0), faces=top)',
+  'units("mm")\nfoot = cyl(6, 1)\nbulb = sphere(1, at=(0, 0, 28)) | mat("glass", color=(1, 0.9, 0.6))\n_pin = cyl(0.2, 3)\ninst(_pin, at=[(1, 0, 27), (-1, 0, 27)])\njoint("head", ["bulb", "pin"], at=(0, 0, 30))\naim("head", (30, 10, 0), along=(0, 0, -1))',
 ];
 
 const live = engine.createSession();
@@ -118,7 +151,7 @@ for (const script of [...SCENES, ...SCENES.toReversed()]) {
   const run = live.run(script);
   assert.deepEqual(run.parts, observation.parts, script);
   assert.deepEqual(run.warnings, observation.warnings, script);
-  assertSame(readNodes(live, run), readGlb(fresh.exportSceneBytes("glb"), run.unit), script);
+  assertSame(readNodes(live, run), readGlb(fresh.exportSceneBytes("glb"), run.unit), script, run.rig);
   assert.deepEqual(live.exportSceneBytes("glb"), fresh.exportSceneBytes("glb"), script);
   fresh.free();
 }
