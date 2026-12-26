@@ -4,7 +4,7 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import type { Operations } from "./operations.ts";
-import { statements } from "./statements.ts";
+import { isDefinition, type Statement, statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
 
@@ -45,10 +45,13 @@ const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 const PAINT = new Set(["mat", "material", "color"]);
 
-/** The new script, or `null` when no statement makes the part. */
-export function edit(script: string, part: string, change: Change): string | null {
+/** The last statement that gives the part its shape. */
+export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined => all.findLast(({ name }) => name === part);
+
+/** The new script, or `null` when no statement makes the part. Only the text of `maker` changes. */
+export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
-  const steps = stepsOf(script, part);
+  const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "color") return paint(script, steps, change.color);
   return transform(script, steps, change);
@@ -68,7 +71,7 @@ export function fields(script: string, part: string, operations: Operations): Fi
     if (variable) add(step, text, variable);
     else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to });
   };
-  for (const { name, args } of stepsOf(script, part) ?? []) {
+  for (const { name, args } of ownSteps(script, part)) {
     if (!name || PAINT.has(name)) continue;
     const operation = operations.get(name);
     args.forEach((argument, i) => {
@@ -79,6 +82,12 @@ export function fields(script: string, part: string, operations: Operations): Fi
     });
   }
   return found;
+}
+
+/** Where that number is after somebody else changed the script. `null` when nobody can tell. */
+export function find(script: string, part: string, field: Field, operations: Operations): Field | null {
+  const alike = fields(script, part, operations).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
+  return alike.length === 1 ? alike[0] : (alike.find(({ from }) => from === field.from) ?? null);
 }
 
 /** The call that holds this place of the text, also when the place is in its name. */
@@ -100,9 +109,23 @@ export function callAround(script: string, at: number): { name: string; from: nu
 
 // Reading
 
-function stepsOf(script: string, part: string): Step[] | null {
-  const statement = statements(script).findLast(({ name }) => name === part);
-  if (!statement || script.startsWith("def", statement.from)) return null;
+/** The steps that make this part and no other. */
+function ownSteps(script: string, part: string): Step[] {
+  const steps = stepsOf(script, makerOf(script, part)) ?? [];
+  const earlier = earlierOf(script, part);
+  return earlier ? [...ownSteps(script, earlier), ...steps] : steps;
+}
+
+/** The name of what a part was before it went somewhere together with others, like `_leg` for `leg`. */
+export function earlierOf(script: string, part: string): string | null {
+  const [first] = stepsOf(script, makerOf(script, part)) ?? [];
+  const name = first ? script.slice(first.from, first.to) : "";
+  // Another name can be something that several parts share.
+  return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
+}
+
+function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
+  if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
 }

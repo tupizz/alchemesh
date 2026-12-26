@@ -1,6 +1,6 @@
 # MCP, JS/TS/Edge, and HTTP API reference
 
-Exact interface contracts verified against `wrong-nebula/sculta` `v0.4.7` (`crates/alchemesh-mcp/src/main.rs`, `bin/alchemesh-mcp.mjs`, `lib/edge.mjs`, `lib/workerd.mjs`, `lib/index.mjs`, `lib/index.d.ts`, and `crates/alchemesh-server/src/main.rs`).
+The interfaces of Alchemesh, as these files define them: `crates/alchemesh-mcp/src/main.rs`, `bin/alchemesh-mcp.mjs`, `lib/edge.mjs`, `lib/workerd.mjs`, `lib/index.mjs`, `lib/index.d.ts`, and `crates/alchemesh-server/src/main.rs`.
 
 ## MCP stdio JSON-RPC 2.0 API
 
