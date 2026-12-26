@@ -991,7 +991,9 @@ export class Studio {
     this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
-    this.#choose(selection.filter((part) => names.has(part)), false);
+    // The scene from before a new part can come after it, and the part is still on its way.
+    const isLate = script !== this.document.text;
+    this.#choose(selection.filter((part) => names.has(part) || (isLate && this.#statementOf(part))), false);
   }
 
   async #askForRooms(): Promise<void> {
