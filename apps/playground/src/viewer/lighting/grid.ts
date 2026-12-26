@@ -9,7 +9,7 @@ export class Grid extends Mesh<PlaneGeometry, ShaderMaterial> {
         transparent: true,
         depthWrite: false,
         side: DoubleSide,
-        uniforms: { uCenter: { value: new Vector3() }, uReach: { value: 1 }, uStep: { value: 1 }, uBlend: { value: 0 } },
+        uniforms: { uCenter: { value: new Vector3() }, uReach: { value: 1 }, uStep: { value: 1 }, uBlend: { value: 0 }, uLine: { value: 1 } },
         vertexShader: /* glsl */ `
           uniform vec3 uCenter;
           uniform float uReach;
@@ -20,17 +20,17 @@ export class Grid extends Mesh<PlaneGeometry, ShaderMaterial> {
           }`,
         fragmentShader: /* glsl */ `
           uniform vec3 uCenter;
-          uniform float uReach, uStep, uBlend;
+          uniform float uReach, uStep, uBlend, uLine;
           varying vec2 vAt;
           float lines(float size) {
             vec2 at = vAt / size;
-            vec2 width = fwidth(at);
+            vec2 width = fwidth(at) * uLine;
             vec2 d = abs(fract(at - 0.5) - 0.5) / width;
             float dense = clamp(1.0 - max(width.x, width.y) * 2.0, 0.0, 1.0);
             return (1.0 - min(min(d.x, d.y), 1.0)) * dense;
           }
           void main() {
-            vec2 width = fwidth(vAt);
+            vec2 width = fwidth(vAt) * uLine;
             float fade = 1.0 - smoothstep(0.25, 1.0, length(vAt - uCenter.xy) / uReach);
             float grid = max(lines(uStep) * (1.0 - uBlend) * 0.5, max(lines(uStep * 10.0) * mix(1.0, 0.5, uBlend), lines(uStep * 100.0)));
             vec4 color = vec4(vec3(0.36), grid * 0.62);
@@ -44,6 +44,11 @@ export class Grid extends Mesh<PlaneGeometry, ShaderMaterial> {
     );
     this.frustumCulled = false;
     this.renderOrder = -1;
+  }
+
+  /** How many points wide a line is. */
+  set line(points: number) {
+    this.material.uniforms.uLine.value = points;
   }
 
   /** Follows the camera and picks the spacing for its distance. */

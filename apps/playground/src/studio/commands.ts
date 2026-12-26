@@ -70,6 +70,13 @@ const download = (format: Format, purpose: string, words: string): Command => ({
   run: (studio) => studio.download(format),
 });
 
+const picture = (name: string, hasBackground: boolean, words: string): Command => ({
+  name,
+  words: `save export image photo png 4k render screenshot ${words}`,
+  blocked: ({ parts, hidden }) => (!parts.length ? "The scene is empty" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
+  run: (studio) => studio.savePicture(hasBackground),
+});
+
 const open = (address: string) => () => void window.open(address, "_blank", "noreferrer");
 
 const table = {
@@ -189,6 +196,8 @@ const table = {
   "download-3mf": download("3mf", "3D printing", "print printer slicer"),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
+  "download-picture": picture("Download a picture", true, "wallpaper"),
+  "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",
