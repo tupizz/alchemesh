@@ -115,6 +115,16 @@ export class Playground {
   }
 }
 
+/** Goes to OpenRouter in the window that opens, and allows the key. */
+export async function allow(page: Page): Promise<void> {
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("link", { name: "Continue with OpenRouter" }).click();
+  const window = await opened;
+  const closed = window.waitForEvent("close");
+  await window.getByRole("link", { name: "Authorize" }).click();
+  await closed;
+}
+
 /** Takes minutes on a fast machine, and stays under the work budget of the engine. */
 export const ENDLESS = "slow = [box(20, 20, 1) | cut(cyl(0.3 + k*0.001, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)]) | decimate(0.01) for k in range(100)]\n";
 

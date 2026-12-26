@@ -1,6 +1,8 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { Agent, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
+import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
@@ -17,7 +19,7 @@ import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Shelf } from "../projects/shelf.ts";
+import type { Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
@@ -49,6 +51,9 @@ const SETTLE_MS = 400;
 const PICTURE_MS = 1500;
 /** How long a button says how its action went. */
 const OUTCOME_MS = 1800;
+/** The account of the free messages. */
+const TRIAL = "trial";
+const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
 /** A file that is in the script now, with the part that it became. */
@@ -75,10 +80,14 @@ export class Studio {
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
+  /** The last scene that ran whole. */
+  #ran: Ran | null = null;
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
   #pendingMessage: string | null = null;
   #connection: Connection | null;
+  /** Who has the conversation of the agent. */
+  #spokenTo: string | null = null;
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
@@ -259,6 +268,11 @@ export class Studio {
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
     project.parted = (name) => this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     project.said();
+    if (!project.conversation) return;
+    const { said, about, recipient } = project.conversation;
+    [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    this.#noteSpoken();
   }
 
   /** The browser kept this page for its back button. Another one may have gone on with the project. */
@@ -795,7 +809,9 @@ export class Studio {
   // The conversation
 
   chooseModel(model: ModelId): void {
-    this.#set({ model });
+    const isOther = modelOf(model).maker !== modelOf(this.#state.model).maker;
+    this.#set({ model, ...(isOther && { along: null }) });
+    this.#noteSpoken();
   }
 
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
@@ -806,27 +822,78 @@ export class Studio {
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) this.#set({ scripted: false, log: [] });
     const connection = this.#connection;
-    if (!connection) return this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null);
-    const { name, connect } = PROVIDERS[connection.provider];
-    await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name);
+    const [agent, spokenTo] = [this.#agent, this.#spokenTo];
+    const startsAnew = this.#state.moves && this.#state.along !== "here";
+    // Nobody else can read the thinking in a conversation, so another one gets the words at most.
+    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, said: startsAnew ? [] : agent.said });
+    this.#spokenTo = this.#recipient;
+    const { said } = this.#agent;
+    this.#noteSpoken();
+    if (connection) {
+      const { name, connect } = PROVIDERS[connection.provider];
+      await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name, startsAnew);
+    } else await this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
+    // Nobody answered, so the messages of before are still with who had them.
+    if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
+    else this.#set({ along: null });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  /** The messages of before may go to this one too, and to no other. `null` takes it back. */
+  takeAlong(along: State["along"]): void {
+    this.#set({ along });
+  }
+
+  /** Keeps the conversation in this browser with its project, or takes it out again. */
+  remember(isWanted: boolean): void {
+    this.#project?.keep({ conversation: isWanted ? this.#conversation : null });
+  }
+
+  /** The scene stays as it is. */
+  clearConversation(): void {
+    this.#agent = this.#newAgent();
+    this.#set({ log: [], scripted: false, along: null, dollars: 0 });
+    this.#noteSpoken();
+    this.#rememberSaid();
+  }
+
+  get #conversation(): Remembered {
+    return { said: recent(this.#agent.said), about: this.#agent.about, recipient: this.#spokenTo ?? this.#recipient };
+  }
+
+  /** The account and the company that get the next message. */
+  get #recipient(): string {
+    const { maker } = modelOf(this.#connection ? this.#state.model : TRIAL_MODEL);
+    return `${this.#connection?.id ?? TRIAL}/${maker}`;
+  }
+
+  #rememberSaid(): void {
+    if (!this.#disposed && this.#project?.conversation) this.#project.note({ conversation: this.#conversation });
+  }
+
+  #noteSpoken(): void {
+    const spoken = this.#agent.said.length > 0;
+    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient });
   }
 
   askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
     this.#pendingMessage = text;
-    this.#set({ connecting: step });
+    this.#set({ connecting: step, along: null });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
     const text = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null });
+    this.#set({ connecting: null, connectProblem: null, along: null });
     return text;
   }
 
   useKey(key: string, kept: boolean): void {
-    keep(kept ? key : null);
-    this.#connect({ provider: "anthropic", key });
+    const connection: Connection = { provider: "anthropic", key, id: key === this.#connection?.key ? this.#connection.id : crypto.randomUUID() };
+    keep(kept ? connection : null);
+    this.#connect(connection);
   }
 
   /** Prepares the address where the person signs in, and waits for them to come back from it. */
@@ -837,7 +904,7 @@ export class Studio {
     if (this.#disposed) return;
     this.#set({ openRouter: url });
     try {
-      this.#connect({ provider: "openrouter", key: await key });
+      this.#connect({ provider: "openrouter", key: await key, id: crypto.randomUUID() });
     } catch {
       this.#set({ connectProblem: "OpenRouter did not finish. Try again." });
     }
@@ -849,17 +916,16 @@ export class Studio {
   disconnect(): void {
     keep(null);
     this.#connection = null;
-    this.#agent = this.#newAgent();
-    this.#set({ connection: null, connecting: null });
+    this.#set({ connection: null, connecting: null, along: null });
+    this.#noteSpoken();
   }
 
   #connect(connection: Connection): void {
-    // The thinking in a conversation belongs to the account that paid for it, so another key starts a new one.
-    if (connection.key !== this.#connection?.key) this.#agent = this.#newAgent();
     this.#connection = connection;
     const { models } = PROVIDERS[connection.provider];
-    const { model } = this.#state;
-    this.#set({ connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const { model, along } = this.#state;
+    this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    this.#noteSpoken();
     const last = this.#state.log.at(-1);
     const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
     this.#pendingMessage = null;
@@ -895,11 +961,13 @@ export class Studio {
     await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
   }
 
-  #newAgent(): Agent {
-    return new Agent(this.#workspace(), (event) => this.#hear(event));
+  #newAgent(before?: Before): Agent {
+    const agent = new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    if (this.#ran) agent.see(this.#ran);
+    return agent;
   }
 
-  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null): Promise<void> {
+  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<void> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -909,7 +977,7 @@ export class Studio {
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
-    this.#log({ kind: "person", text, about: this.#about });
+    this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
     let nobody = false;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
@@ -964,11 +1032,6 @@ export class Studio {
     }
   }
 
-  /** The parts that a message is about. */
-  get #about(): string | null {
-    return this.#state.selection.join(", ") || null;
-  }
-
   get #scene(): Scene {
     return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
@@ -988,7 +1051,7 @@ export class Studio {
     };
     return {
       script: () => document().text,
-      selected: () => this.#about,
+      selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
@@ -1075,6 +1138,10 @@ export class Studio {
       this.#show(result, script);
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
+      const { about } = this.#agent;
+      this.#ran = { script, parts: new Map(result.parts.map(({ name, geometry, matrices }) => [name, `${geometry} ${matrices}`])) };
+      this.#agent.see(this.#ran);
+      if (!this.#state.busy && nameParts(about) !== nameParts(this.#agent.about)) this.#rememberSaid();
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
