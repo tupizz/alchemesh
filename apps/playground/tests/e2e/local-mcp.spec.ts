@@ -240,6 +240,8 @@ for (const first of ["editor", "MCP"]) {
         await list.getByRole("button", { name: "Duplicate" }).click();
         await list.getByRole("listitem", { name: /copy/ }).getByRole("button", { name: "Open" }).click();
         await expect(disconnect).toBeHidden();
+        // Disconnect happens before the new project has loaded.
+        await expect(button("Projects: Mug and spoon copy")).toBeVisible();
         expect(await page.evaluate(() => sessionStorage.getItem("alchemesh.project"))).not.toBe(project);
         await mcp.call("inspect", {}, true);
         await playground.parts.getByRole("button", { name: "handle", exact: true }).click();
