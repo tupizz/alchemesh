@@ -5,7 +5,8 @@ import { takeDraft } from "../arrival.ts";
 import { DEMO, DEMO_REQUEST } from "../demo/headphone-stand.ts";
 import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
-import { Cross, Key, Part, Play, Send, Stop } from "./icons.tsx";
+import { Conversation, TakeAlong } from "./Conversation.tsx";
+import { Cross, Key, Part, Play, Send, Stop, Talk } from "./icons.tsx";
 import { Log } from "./Log.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
@@ -13,6 +14,7 @@ import type { Studio } from "./studio.ts";
 
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
   const [draft, setDraft] = useState("");
+  const [isAboutConversation, setIsAboutConversation] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
 
   // The field is there before the page is awake, and somebody may have written in it.
@@ -93,6 +95,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             </button>
           </p>
         )}
+        {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
         <textarea ref={field} rows={1} value={draft} placeholder="What do you want to build?" aria-label="Message" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
         <div className="controls">
           {state.connection ? (
@@ -113,6 +116,11 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               Connect
             </button>
           )}
+          {(state.project || state.log.length > 0) && (
+            <button type="button" className="icon" aria-label="Conversation" data-tip aria-haspopup="dialog" data-on={state.project?.remembers || undefined} onClick={() => setIsAboutConversation(true)}>
+              <Talk />
+            </button>
+          )}
           {state.dollars > 0 && <output data-tip aria-label="Approximate cost of this conversation">≈ ${state.dollars.toFixed(state.dollars < 0.1 ? 3 : 2)}</output>}
           {state.busy ? (
             <button type="button" className="send" aria-label="Stop" data-tip onClick={() => studio?.stop()}>
@@ -125,6 +133,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           )}
         </div>
       </form>
+      {studio && <Conversation studio={studio} state={state} isOpen={isAboutConversation} leave={() => setIsAboutConversation(false)} />}
       {studio && <Connect studio={studio} state={state} back={setDraft} />}
     </section>
   );

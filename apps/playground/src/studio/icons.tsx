@@ -141,6 +141,11 @@ export const Redo = () => (
     <path d="m10.25 3 3 3-3 3M13 6H6.75a3.75 3.75 0 0 0 0 7.5H10" />
   </Icon>
 );
+export const Talk = () => (
+  <Icon>
+    <path d="M2.75 3.25h10.5v7.5H7.5L4.75 13.250v-2.5h-2zM5.5 6h5M5.5 8.250h3" />
+  </Icon>
+);
 export const Download = () => (
   <Icon>
     <path d="M8 2.5v7.25M4.75 6.75 8 10l3.25-3.25M2.75 13.25h10.5" />

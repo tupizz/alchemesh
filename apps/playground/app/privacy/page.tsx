@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { MOST_SAID } from "../../src/agent/prompt.ts";
 import { LIMITS } from "../../src/room/protocol.ts";
 import { KEPT_DAYS } from "../../src/visits/visits.ts";
 
@@ -19,7 +20,7 @@ export default function Privacy() {
         </p>
 
         <h2>What you ask a model</h2>
-        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect.</p>
+        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect. When you change the account, or the company that made the model, the next message goes with the script and the name of the part you selected last. The earlier messages only go there if you choose that for it.</p>
         <ul>
           <li>
             <b>Free messages</b> go through the server of this site to the AI Gateway of Vercel. The gateway gives them to a company that runs Claude: Anthropic, Amazon or Google. The server does not store or log what you wrote. Vercel says that its gateway{" "}
@@ -39,7 +40,7 @@ export default function Privacy() {
 
         <h2>Your projects</h2>
         <p>
-          A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is not kept. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
+          A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is only kept if you turn on “Remember in this browser” for a project. It then has your last messages and the answers, up to {MOST_SAID.toLocaleString("en")} characters, the parts they were about and a random name for the account they went to. When you come back, they go out with your next message as described above. Turning it off, clearing the conversation or deleting the project takes them out. Links, shared scenes and copies never have them. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
         </p>
         <p>A scene that you only looked at leaves nothing behind.</p>
 
