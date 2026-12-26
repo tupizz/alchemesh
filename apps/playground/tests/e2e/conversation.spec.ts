@@ -395,33 +395,45 @@ test("a new account that answers nothing leaves the conversation with the one be
 /** What a tab keeps besides the projects. */
 const stored = (page: Page) => page.evaluate(() => ({ ...localStorage }));
 
+/** The next page that reads this key has it, and at once another tab leaves something else. `null` takes the key out. */
+const whileReading = (page: Page, key: string, left: Record<string, string> | null) =>
+  page.addInitScript(
+    ([key, left]) => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (name) {
+        const value = read.call(this, name);
+        if (this === localStorage && value?.includes(key) && !read.call(sessionStorage, "decided")) {
+          sessionStorage.setItem("decided", "yes");
+          if (!left) this.removeItem(name);
+          else for (const [name, value] of Object.entries(left)) if (value !== read.call(this, name)) this.setItem(name, value);
+        }
+        return value;
+      };
+    },
+    [key, left] as const,
+  );
+
+/** The key of another account, kept by another tab. Gives back what is stored then. */
+async function keepElsewhere(page: Page, key: string): Promise<Record<string, string>> {
+  const tab = new Playground(await page.context().newPage());
+  await tab.page.goto("/");
+  await expect(tab.partNames.first()).toBeVisible();
+  await connect(tab, tab.page, key, { keeps: true });
+  await expect.poll(() => stored(tab.page).then((all) => JSON.stringify(all))).toContain(key);
+  const all = await stored(tab.page);
+  await tab.page.close();
+  return all;
+}
+
 test("a key that another tab changes while this one opens never gets the conversation of the account beside it", async ({ playground, page, claude }) => {
   await largerHandle(playground, page, claude);
   await turn(playground, claude, `Hello, ${PRIVATE}`, say("Hi."));
   await remember(page);
   await expect.poll(() => kept(page)).toContain(PRIVATE);
   const theirs = await stored(page);
-  // The key of another account, kept by another tab.
-  const tab = new Playground(await page.context().newPage());
-  await tab.page.goto("/");
-  await expect(tab.partNames.first()).toBeVisible();
-  await connect(tab, tab.page, "sk-ant-other", { keeps: true });
-  await expect.poll(() => stored(tab.page).then((all) => JSON.stringify(all))).toContain("sk-ant-other");
-  await tab.page.close();
-
+  await keepElsewhere(page, "sk-ant-other");
   // This page reads that key, and the first account comes back before it reads anything else.
-  await page.addInitScript((theirs) => {
-    const read = Storage.prototype.getItem;
-    let isBack = false;
-    Storage.prototype.getItem = function (name) {
-      const value = read.call(this, name);
-      if (!isBack && value?.includes("sk-ant-other")) {
-        isBack = true;
-        for (const [name, value] of Object.entries(theirs)) if (value !== read.call(this, name)) this.setItem(name, value);
-      }
-      return value;
-    };
-  }, theirs);
+  await whileReading(page, "sk-ant-other", theirs);
   await page.reload();
   await expect(playground.conversation).toContainText(PRIVATE);
   await turn(playground, claude, "A bit more", say("More."));
@@ -442,6 +454,36 @@ test("a key that a page of an earlier version kept does not get the conversation
   expect(claude.received[0].key).toBe("sk-ant-other");
   expect(whole(claude)).not.toContain(PRIVATE);
 });
+
+for (const isAnother of [false, true])
+  test(`another tab ${isAnother ? "keeps another account" : "disconnects"} while this one reads the key of an earlier version, and that stays`, async ({ playground, page, claude }) => {
+    await largerHandle(playground, page, claude);
+    await turn(playground, claude, `Hello, ${PRIVATE}`, say("Hi."));
+    await remember(page);
+    await expect.poll(() => kept(page)).toContain(PRIVATE);
+    const left = isAnother ? await keepElsewhere(page, "sk-ant-other") : null;
+    await page.evaluate(() => localStorage.setItem("alchemesh.anthropic-key", "sk-ant-test"));
+    await whileReading(page, "sk-ant-test", left);
+    await page.reload();
+    await expect(playground.conversation).toContainText(PRIVATE);
+    const now = JSON.stringify(await stored(page));
+    expect.soft(now).not.toContain("sk-ant-test");
+    if (isAnother) expect.soft(now).toContain("sk-ant-other");
+
+    // What the person decided last counts for the next page.
+    await page.reload();
+    await expect(playground.conversation).toContainText(PRIVATE);
+    if (isAnother) {
+      await turn(playground, claude, "A bit more", say("More."));
+      expect(claude.received[0].key).toBe("sk-ant-other");
+      expect(whole(claude)).not.toContain(PRIVATE);
+    } else {
+      const before = claude.received.length;
+      await playground.ask("A bit more");
+      await expect(playground.connect).toBeVisible();
+      expect(claude.received).toHaveLength(before);
+    }
+  });
 
 const OTHER_HANDLE = 'handle = box(60, 12, 12, z0=0) | move(0, 90, 0) | mat("wood", color=(0.5, 0.3, 0.2))\n';
 const DRAWER = `units("mm")

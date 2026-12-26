@@ -18,12 +18,9 @@ export function keptConnection(): Connection | null {
   try {
     const stored = localStorage.getItem(STORED);
     if (!stored) return null;
-    const known = parse(stored);
-    if (known) return known;
-    // An earlier page kept the key alone, so nobody knows whose it is.
-    const connection: Connection = { provider: "anthropic", key: stored, id: crypto.randomUUID() };
-    keep(connection);
-    return connection;
+    // An earlier page kept the key alone, so nobody knows whose it is. To write a name here could bring back
+    // a key that another tab has just taken out, so it only gets one when the person keeps a key again.
+    return parse(stored) ?? { provider: "anthropic", key: stored, id: crypto.randomUUID() };
   } catch {
     // Storage can be blocked. A key then lives as long as the tab.
     return null;

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { keep, keptConnection } from "../../src/studio/connection.ts";
 
-/** A storage where another tab does something after one of the steps of this one, or the disk is full from there on. */
+/** A storage where another tab does something at one of the steps of this one, and a read already has its value, or the disk is full from there on. */
 class Storage {
   readonly items = new Map<string, string>();
   steps = Infinity;
@@ -12,8 +12,9 @@ class Storage {
     if (this.steps-- === 0) this.then();
   }
   getItem = (name: string) => {
+    const value = this.items.get(name) ?? null;
     this.#step();
-    return this.items.get(name) ?? null;
+    return value;
   };
   setItem = (name: string, value: string) => {
     this.#step();
@@ -69,14 +70,32 @@ test("wherever another tab comes in between, no key passes for the account of an
   }
 });
 
-test("a key that an earlier page kept without its account is no known account, and stays the same from then on", () => {
+test("a key that an earlier page kept alone is no known account, however often it is read", () => {
   storage.items.set("alchemesh.anthropic-key", "key-1");
-  const first = keptConnection()!;
+  const [first, second] = [keptConnection()!, keptConnection()!];
   assert.equal(first.key, "key-1");
-  assert.equal(keptConnection()!.id, first.id);
-  // It writes over what this page made of it.
-  storage.items.set("alchemesh.anthropic-key", "key-2");
-  const second = keptConnection()!;
-  assert.equal(second.key, "key-2");
+  assert.equal(second.key, "key-1");
   assert.notEqual(second.id, first.id);
+  // The next time that the person keeps a key, it gets its name.
+  keep(mine);
+  assert.deepEqual(keptConnection(), mine);
+});
+
+test("whoever only reads a key takes back nothing that another tab decided in the meantime", () => {
+  const before = { "an earlier page": "key-1", "this version": JSON.stringify({ key: "key-1", id: "account-1" }) };
+  for (const [who, value] of Object.entries(before)) {
+    for (const [what, then, left] of [["disconnects", () => keep(null), null], ["keeps another account", () => keep(theirs), theirs]] as const) {
+      for (let steps = 0; steps < 4; steps++) {
+        storage = Object.assign(globalThis, { localStorage: new Storage() }).localStorage;
+        storage.items.set("alchemesh.anthropic-key", value);
+        let isDecided = false;
+        Object.assign(storage, { steps, then: () => ((isDecided = true), then()) });
+        keptConnection();
+        // With no step left in the reading, it comes right after it.
+        if (!isDecided) then();
+        storage.steps = Infinity;
+        assert.deepEqual(keptConnection(), left, `a key of ${who}, another tab ${what} after ${steps} steps`);
+      }
+    }
+  }
 });
