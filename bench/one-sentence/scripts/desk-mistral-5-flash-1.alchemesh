@@ -1,0 +1,218 @@
+units("mm")
+
+# Gaming desk setup. Desk faces the chair; all dimensions are in millimetres.
+desk_w = 1600
+desk_d = 750
+desk_h = 750
+top_t = 35
+desk_y = 180
+monitor_w = 620
+monitor_h = 370
+monitor_z = 1125
+
+floor = box(2600, 2400, 20, at=(0, -150, -10))
+  | mat("floor", color=(0.075, 0.085, 0.10), roughness=0.9)
+
+desktop = box(desk_w, desk_d, top_t, at=(0, desk_y, desk_h - top_t/2))
+  | bevel(all, 5, segs=3)
+  | mat("desk top", color=(0.12, 0.075, 0.045), roughness=0.42)
+
+left_front_leg = box(55, 55, desk_h-top_t, at=(-730, -130, (desk_h-top_t)/2))
+  | bevel(vertical, 3, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+right_front_leg = box(55, 55, desk_h-top_t, at=(730, -130, (desk_h-top_t)/2))
+  | bevel(vertical, 3, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+left_back_leg = box(55, 55, desk_h-top_t, at=(-730, 490, (desk_h-top_t)/2))
+  | bevel(vertical, 3, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+right_back_leg = box(55, 55, desk_h-top_t, at=(730, 490, (desk_h-top_t)/2))
+  | bevel(vertical, 3, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+
+modesty_panel = box(1400, 24, 130, at=(0, 500, 640))
+  | bevel(all, 4, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+
+left_monitor_base = box(270, 190, 18, at=(-330, 375, desk_h+9))
+  | bevel(all, 8, segs=3)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+right_monitor_base = box(270, 190, 18, at=(330, 375, desk_h+9))
+  | bevel(all, 8, segs=3)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+
+left_monitor_neck = box(48, 38, 285, at=(-330, 395, 910))
+  | bevel(all, 5, segs=2)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+right_monitor_neck = box(48, 38, 285, at=(330, 395, 910))
+  | bevel(all, 5, segs=2)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+
+left_monitor = box(monitor_w, 30, monitor_h, at=(-330, 360, monitor_z))
+  | bevel(all, 9, segs=4)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+right_monitor = box(monitor_w, 30, monitor_h, at=(330, 360, monitor_z))
+  | bevel(all, 9, segs=4)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+
+left_screen = box(580, 4, 330, at=(-330, 343.5, monitor_z))
+  | bevel(all, 3, segs=2)
+  | mat("left display", color=(0.012, 0.02, 0.045), roughness=0.22, emissive=(0.015, 0.055, 0.12))
+right_screen = box(580, 4, 330, at=(330, 343.5, monitor_z))
+  | bevel(all, 3, segs=2)
+  | mat("right display", color=(0.018, 0.012, 0.035), roughness=0.22, emissive=(0.07, 0.018, 0.10))
+
+chair_seat = box(520, 500, 100, at=(0, -640, 495))
+  | bevel(all, 38, segs=5)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+chair_back = box(500, 115, 720)
+  | bevel(all, 42, segs=5)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+chair_column = cyl(38, 370, z0=90, at=(0, -640, 0), segs=48)
+  | mat("chair steel", color=(0.12, 0.13, 0.15), metallic=0.8, roughness=0.3)
+chair_hub = cyl(88, 60, z0=55, at=(0, -640, 0), segs=48)
+  | bevel(top_rim, 5, segs=2)
+  | mat("chair steel", color=(0.12, 0.13, 0.15), metallic=0.8, roughness=0.3)
+
+_chair_arm = box(300, 54, 34)
+  | bevel(all, 8, segs=3)
+  | move(190, 0, 82)
+  | mat("chair steel", color=(0.12, 0.13, 0.15), metallic=0.8, roughness=0.3)
+chair_base_arms = inst(_chair_arm,
+  at=[(0, -640, 0) for i in range(5)],
+  rot=[(0, 0, 72*i) for i in range(5)], name="arm")
+
+_caster = cyl(34, 26, segs=32, axis=y)
+  | move(0, -13, 0)
+  | add(box(20, 38, 52, at=(0, 0, 52)) | bevel(all, 3, segs=2))
+  | mat("caster polymer", color=(0.025, 0.028, 0.035), roughness=0.65)
+chair_casters = inst(_caster,
+  at=[(320*cos(rad(72*i)), -640+320*sin(rad(72*i)), 34) for i in range(5)],
+  rot=[(0, 0, 72*i) for i in range(5)], name="caster")
+
+left_armrest_support = box(50, 55, 180, at=(-275, -700, 575))
+  | bevel(all, 6, segs=2)
+  | mat("chair steel", color=(0.12, 0.13, 0.15), metallic=0.8, roughness=0.3)
+right_armrest_support = box(50, 55, 180, at=(275, -700, 575))
+  | bevel(all, 6, segs=2)
+  | mat("chair steel", color=(0.12, 0.13, 0.15), metallic=0.8, roughness=0.3)
+left_armrest = box(100, 320, 45, at=(-305, -640, 685))
+  | bevel(all, 18, segs=4)
+  | mat("armrest", color=(0.035, 0.04, 0.05), roughness=0.72)
+right_armrest = box(100, 320, 45, at=(305, -640, 685))
+  | bevel(all, 18, segs=4)
+  | mat("armrest", color=(0.035, 0.04, 0.05), roughness=0.72)
+
+left_seat_bolster = box(70, 420, 80, at=(-235, -630, 565))
+  | bevel(all, 25, segs=4)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+right_seat_bolster = box(70, 420, 80, at=(235, -630, 565))
+  | bevel(all, 25, segs=4)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+seat_insert = box(330, 360, 14, at=(0, -610, 550))
+  | bevel(all, 6, segs=3)
+  | mat("racing red", color=(0.48, 0.025, 0.035), roughness=0.7)
+
+left_back_bolster = box(85, 140, 610)
+  | bevel(all, 28, segs=4)
+  | move(-225, 35, 0)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+right_back_bolster = box(85, 140, 610)
+  | bevel(all, 28, segs=4)
+  | move(225, 35, 0)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("chair fabric", color=(0.055, 0.065, 0.085), roughness=0.82)
+left_back_stripe = box(38, 16, 480)
+  | bevel(all, 5, segs=2)
+  | move(-135, 68, 0)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("racing red", color=(0.48, 0.025, 0.035), roughness=0.7)
+right_back_stripe = box(38, 16, 480)
+  | bevel(all, 5, segs=2)
+  | move(135, 68, 0)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("racing red", color=(0.48, 0.025, 0.035), roughness=0.7)
+headrest = box(300, 90, 140)
+  | bevel(all, 30, segs=4)
+  | move(0, 75, 250)
+  | rot(8, 0, 0)
+  | move(0, -875, 880)
+  | mat("headrest", color=(0.08, 0.085, 0.11), roughness=0.8)
+
+left_vesa = box(110, 30, 110, at=(-330, 388, 1080))
+  | bevel(all, 5, segs=2)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+right_vesa = box(110, 30, 110, at=(330, 388, 1080))
+  | bevel(all, 5, segs=2)
+  | mat("monitor black", color=(0.025, 0.03, 0.04), metallic=0.35, roughness=0.35)
+
+left_hud = [
+  box(520, 2, 3, at=(-330, 340.7, 1080)),
+  box(3, 2, 42, at=(-330, 340.7, 1135)),
+  box(42, 2, 3, at=(-330, 340.7, 1135)),
+  box(150, 2, 5, at=(-480, 340.7, 1230)),
+  box(90, 2, 5, at=(-180, 340.7, 1000))
+] | mat("cyan hud", color=(0.02, 0.35, 0.5), emissive=(0.02, 0.65, 1), roughness=0.3)
+right_hud = [
+  box(420, 2, 4, at=(330, 340.7, 1230)),
+  box(340, 2, 4, at=(290, 340.7, 1185)),
+  box(390, 2, 4, at=(315, 340.7, 1140)),
+  box(250, 2, 4, at=(245, 340.7, 1095)),
+  box(470, 2, 3, at=(330, 340.7, 1000))
+] | mat("purple hud", color=(0.35, 0.03, 0.5), emissive=(0.65, 0.04, 1), roughness=0.3)
+
+cable_tray = box(1200, 180, 35, at=(0, 420, 690))
+  | bevel(all, 5, segs=2)
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+left_tray_bracket = box(30, 150, 50, at=(-500, 430, 702.5))
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+right_tray_bracket = box(30, 150, 50, at=(500, 430, 702.5))
+  | mat("desk steel", color=(0.08, 0.09, 0.10), metallic=0.75, roughness=0.35)
+left_monitor_cable = tube([(-330, 405, 1080), (-330, 445, 990), (-300, 475, 790), (-280, 500, 705)], r=5)
+  | mat("cable", color=(0.02, 0.022, 0.025), roughness=0.75)
+right_monitor_cable = tube([(330, 405, 1080), (330, 445, 990), (300, 475, 790), (280, 500, 705)], r=5)
+  | mat("cable", color=(0.02, 0.022, 0.025), roughness=0.75)
+
+desk_mat = box(900, 280, 5, at=(80, -35, 752.5))
+  | bevel(top_rim, 2, segs=2)
+  | mat("desk mat", color=(0.025, 0.035, 0.055), roughness=0.95)
+keyboard_base = box(460, 160, 24, at=(-80, -45, 767))
+  | bevel(all, 8, segs=3)
+  | mat("keyboard case", color=(0.035, 0.04, 0.055), metallic=0.25, roughness=0.4)
+_keycap = box(23, 20, 7)
+  | bevel(all, 1.5, segs=2)
+  | mat("keycaps", color=(0.09, 0.10, 0.13), roughness=0.58)
+keyboard_keys = inst(_keycap,
+  at=[(-276+(i%15)*28, -72+(i//15)*25, 782.5) for i in range(45)] +
+     [(-276+(i+1)*28, 3, 782.5) for i in range(14)], name="key")
+def _bottom_key(x, w) = box(w, 20, 7, at=(x, -107, 782.5)) | bevel(all, 1.5, segs=2)
+keyboard_bottom_row = [
+  _bottom_key(-282, 34), _bottom_key(-242, 30), _bottom_key(-202, 30),
+  _bottom_key(-75, 200), _bottom_key(55, 30), _bottom_key(95, 30), _bottom_key(130, 34)
+] | mat("keycaps", color=(0.09, 0.10, 0.13), roughness=0.58)
+escape_key = box(23, 20, 8, at=(-276, 3, 783))
+  | bevel(all, 1.5, segs=2)
+  | mat("racing red", color=(0.48, 0.025, 0.035), roughness=0.58)
+
+mouse_glow = ellipsoid(39, 63, 4, segs=48)
+  | move(330, -45, 758)
+  | mat("mouse rgb", color=(0.2, 0.02, 0.35), emissive=(0.55, 0.02, 1), roughness=0.35)
+mouse = ellipsoid(38, 62, 25, segs=48)
+  | move(330, -45, 780)
+  | mat("mouse shell", color=(0.045, 0.05, 0.065), metallic=0.15, roughness=0.38)
+left_mouse_button = ellipsoid(17, 30, 6, segs=32)
+  | move(312, -78, 795)
+  | mat("mouse buttons", color=(0.07, 0.075, 0.09), roughness=0.42)
+right_mouse_button = ellipsoid(17, 30, 6, segs=32)
+  | move(348, -78, 795)
+  | mat("mouse buttons", color=(0.07, 0.075, 0.09), roughness=0.42)
+mouse_wheel = cyl(11, 10, segs=32, axis=x)
+  | move(325, -55, 803)
+  | mat("scroll wheel", color=(0.02, 0.022, 0.028), roughness=0.7)

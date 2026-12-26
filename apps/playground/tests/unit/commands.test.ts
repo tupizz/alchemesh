@@ -5,7 +5,7 @@ import { COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/s
 import { INITIAL, type State } from "../../src/studio/state.ts";
 
 const LAMP = { name: "lamp" } as State["parts"][number];
-const editing: State = { ...INITIAL, ready: true, parts: [LAMP], selected: "lamp", fields: [], canUndo: true, canRedo: true };
+const editing: State = { ...INITIAL, project: { id: "1", name: "Stool" }, ready: true, parts: [LAMP], selected: "lamp", fields: [], canUndo: true, canRedo: true };
 const press = (key: string, options: Partial<KeyboardEvent> = {}, apple = true) =>
   commandOf({ key, code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...options } as KeyboardEvent, apple);
 

@@ -1,0 +1,43 @@
+units("mm")
+
+# Gaming desk setup
+ desk_w = 1500
+ desk_d = 700
+ desk_h = 740
+ chair_y = -900
+ seat_h = 460
+ monitor_z = desk_h + 210
+
+# Desk and supports
+ desktop = box(desk_w, desk_d, 30, at=(0, 0, desk_h-15)) | bevel(all, 5, segs=3) | mat("black desktop", color=(0.075, 0.085, 0.1), roughness=0.45)
+ legs = [box(55, 590, desk_h-30, at=(x, 0, (desk_h-30)/2)) for x in [-660, 660]] | mat("dark steel", color=(0.09, 0.1, 0.13), metallic=0.7, roughness=0.4)
+ crossbar = box(1250, 35, 55, at=(0, 265, 370)) | mat("dark steel", color=(0.09, 0.1, 0.13), metallic=0.7, roughness=0.4)
+
+# Two displays
+ monitors = [box(600, 28, 350, at=(x, 155, monitor_z+175)) | bevel(all, 9, segs=3) for x in [-310, 310]] | mat("monitor casing", color=(0.045, 0.05, 0.065), roughness=0.35)
+ monitor_stands = [box(45, 45, 210, at=(x, 175, desk_h+105)) for x in [-310, 310]] | mat("stand metal", color=(0.13, 0.14, 0.17), metallic=0.6, roughness=0.4)
+ monitor_feet = [box(260, 160, 10, at=(x, 160, desk_h+5)) | bevel(all, 4, segs=2) for x in [-310, 310]] | mat("stand metal", color=(0.13, 0.14, 0.17), metallic=0.6, roughness=0.4)
+
+# Gaming chair, facing the desk
+ chair_base = cyl(48, 85, z0=70, at=(0, chair_y, 0)) | mat("chair metal", color=(0.12, 0.13, 0.16), metallic=0.65, roughness=0.35)
+ chair_column = cyl(25, seat_h-145, z0=145, at=(0, chair_y, 0)) | mat("chair metal", color=(0.12, 0.13, 0.16), metallic=0.65, roughness=0.35)
+ chair_seat = box(500, 490, 100, at=(0, chair_y, seat_h+50)) | bevel(all, 35, segs=4) | mat("chair upholstery", color=(0.065, 0.07, 0.09), roughness=0.7)
+ chair_back = box(500, 105, 680, at=(0, chair_y-200, seat_h+390)) | bevel(all, 45, segs=4) | mat("chair upholstery", color=(0.065, 0.07, 0.09), roughness=0.7)
+
+# Screens and desktop peripherals
+ screens = [box(576, 3, 326, at=(x, 139, monitor_z+175)) for x in [-310, 310]] | mat("screen", color=(0.025, 0.09, 0.14), roughness=0.24, emissive=(0.015, 0.06, 0.11))
+ screen_glow = [box(570, 2, 8, at=(x, 136.5, monitor_z+24)) for x in [-310, 310]] | mat("screen accent", color=(0.02, 0.7, 0.8), emissive=(0.01, 0.35, 0.5))
+ desk_mat = box(850, 300, 4, at=(30, -160, desk_h+2)) | bevel(all, 8, segs=3) | mat("desk mat", color=(0.04, 0.045, 0.06), roughness=0.9)
+ keyboard = box(440, 155, 22, at=(-110, -155, desk_h+15)) | bevel(all, 6, segs=3) | mat("keyboard", color=(0.08, 0.085, 0.1), roughness=0.5)
+ keys = [box(18, 18, 5, at=(-305+22*i, -208+22*j, desk_h+28)) | bevel(all, 1, segs=2) for i in range(18) for j in range(5)] | mat("keycaps", color=(0.18, 0.23, 0.3), roughness=0.55)
+ keyboard_light = box(425, 3, 3, at=(-110, -234, desk_h+11)) | mat("rgb", color=(0.04, 0.8, 0.9), emissive=(0.02, 0.5, 0.7))
+ mouse = ellipsoid(35, 60, 19, at=(300, -155, desk_h+22)) | mat("mouse", color=(0.12, 0.13, 0.16), roughness=0.42)
+ mouse_wheel = box(5, 15, 3, at=(300, -177, desk_h+40)) | mat("mouse wheel", color=(0.02, 0.8, 0.8), emissive=(0.01, 0.4, 0.5))
+
+# Chair arms, trim and five caster legs
+ arm_posts = [box(35, 45, 190, at=(x, chair_y, seat_h+120)) for x in [-270, 270]] | mat("chair metal", color=(0.12, 0.13, 0.16), metallic=0.65, roughness=0.35)
+ armrests = [box(85, 250, 35, at=(x, chair_y-15, seat_h+225)) | bevel(all, 12, segs=3) for x in [-270, 270]] | mat("chair upholstery", color=(0.065, 0.07, 0.09), roughness=0.7)
+ back_trim = [box(45, 12, 520, at=(x, chair_y-142, seat_h+400)) | bevel(all, 6, segs=2) for x in [-195, 195]] | mat("blue trim", color=(0.025, 0.32, 0.46), roughness=0.5)
+ seat_trim = [box(32, 390, 12, at=(x, chair_y, seat_h+99)) | bevel(all, 5, segs=2) for x in [-210, 210]] | mat("blue trim", color=(0.025, 0.32, 0.46), roughness=0.5)
+ spokes = [tube([(0, chair_y, 100), (280*cos(rad(72*i)), chair_y+280*sin(rad(72*i)), 65)], r=22) for i in range(5)] | mat("chair metal", color=(0.12, 0.13, 0.16), metallic=0.65, roughness=0.35)
+ casters = [cyl(32, 36, axis=y, at=(280*cos(rad(72*i)), chair_y+280*sin(rad(72*i)), 32)) for i in range(5)] | mat("caster rubber", color=(0.035, 0.04, 0.05), roughness=0.8)

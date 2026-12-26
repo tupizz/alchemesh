@@ -1,0 +1,124 @@
+units("m")
+flat()
+
+# ---------- island ----------
+ground = 1.2      # height of the island top
+water_h = 0.55
+
+# a jagged ring of n points
+def ring(r, seed, n=14, j=0.16) = [(r*(1 + j*(rand(i, seed) - 0.5)*2)*cos(2*pi*i/n), r*(1 + j*(rand(i, seed) - 0.5)*2)*sin(2*pi*i/n)) for i in range(n)]
+
+water = cyl(12.5, water_h, z0=0, segs=20)
+  | mat("water", color=(0.1, 0.55, 0.68), roughness=0.25)
+
+sand = loft([(0.05, ring(9.2, 3)), (0.75, ring(8.3, 3)), (ground, ring(6.9, 3))], segs=14)
+  | mat("sand", color=(0.93, 0.77, 0.46), roughness=0.9)
+
+grass = loft([(ground - 0.1, ring(4.9, 8, j=0.2)), (ground + 0.08, ring(4.5, 8, j=0.2))], segs=14) | move(-0.6, 0.9, 0)
+  | mat("grass", color=(0.36, 0.62, 0.22), roughness=0.9)
+
+# ---------- hut (door faces -y) ----------
+gz = ground + 0.08      # top of the grass
+hx = -2.0
+hy = 1.9
+deck_z = gz + 0.6
+wall_h = 2.0
+eave = deck_z + wall_h
+
+stilts = [cyl(0.16, 0.7, z0=gz - 0.05, segs=6, at=(hx + 1.55*(i % 3 - 1), hy - 1.6 + 2.9*(i // 3), 0)) for i in range(6)]
+  | mat("dark wood", color=(0.34, 0.2, 0.1), roughness=0.85)
+
+deck = [box(0.42, 3.5, 0.14, at=(hx - 1.72 + i*0.43, hy - 0.15, deck_z - 0.07 + 0.015*rand(i, 2))) for i in range(9)]
+  | mat("plank", color=(0.62, 0.42, 0.22), roughness=0.85)
+
+# bamboo poles for the walls; the front leaves a doorway
+_back = [(hx - 1.4 + i*0.28, hy + 1.2) for i in range(11)]
+_left = [(hx - 1.4, hy - 1.0 + i*0.275) for i in range(8)]
+_right = [(hx + 1.4, hy - 1.0 + i*0.275) for i in range(8)]
+_fl = [(hx - 0.62 - i*0.26, hy - 1.0) for i in range(4)]
+_fr = [(hx + 0.62 + i*0.26, hy - 1.0) for i in range(4)]
+_poles = concat(_back, _left, _right, _fl, _fr)
+walls = [cyl(0.15, wall_h + 0.15*rand(i, 4), z0=deck_z - 0.05, segs=6, at=(_poles[i][0], _poles[i][1], 0)) for i in range(len(_poles))]
+  | mat("bamboo", color=(0.82, 0.64, 0.3), roughness=0.7)
+
+doorway = box(1.05, 0.08, wall_h, at=(hx, hy - 0.86, deck_z + wall_h/2 - 0.03))     # the dark inside, seen through the door
+  | mat("shade", color=(0.1, 0.06, 0.03), roughness=1)
+
+lintel = box(3.1, 0.24, 0.22, at=(hx, hy - 1.02, eave - 0.05))
+  | mat("dark wood", color=(0.34, 0.2, 0.1), roughness=0.85)
+
+roof_low = cone(2.75, 1.35, 1.0, segs=9) | move(hx, hy + 0.05, eave + 0.45)     # cones are centred on their middle
+  | mat("thatch", color=(0.72, 0.52, 0.18), roughness=1)
+roof_top = cone(1.9, 0.08, 1.35, segs=9) | rot(0, 0, 20) | move(hx, hy + 0.05, eave + 1.375)
+  | mat("thatch light", color=(0.83, 0.63, 0.24), roughness=1)
+finial = cyl(0.09, 0.45, z0=eave + 1.9, segs=6, at=(hx, hy + 0.05, 0))
+  | mat("dark wood", color=(0.34, 0.2, 0.1), roughness=0.85)
+
+steps = [box(1.1, 0.34, 0.16, at=(hx, hy - 2.05 - i*0.32, deck_z - 0.2 - i*0.22)) for i in range(3)]
+  | mat("plank", color=(0.62, 0.42, 0.22), roughness=0.85)
+
+# ---------- palm trees ----------
+# a curved trunk of stacked, flared rings from base b to crown t
+def trunk_point(b, t, u) = (b[0] + (t[0] - b[0])*u*u, b[1] + (t[1] - b[1])*u*u, b[2] + (t[2] - b[2])*u)
+def trunk(b, t, n=10) = [sweep(circle2d(0.34 - 0.015*i, segs=7), [trunk_point(b, t, i/n), trunk_point(b, t, (i + 1.15)/n)], scale_end=0.76) for i in range(n)]
+
+# one drooping leaf from the crown c, pointing at angle a (degrees)
+def leaf_pt(c, a, d, side, z) = (c[0] + d*cos(rad(a)) - side*sin(rad(a)), c[1] + d*sin(rad(a)) + side*cos(rad(a)), c[2] + z)
+def leaf_line(c, a, k, s) = [leaf_pt(c, a, 0.05*k, s*0.12*k, -abs(s)*0.03*k), leaf_pt(c, a, 0.8*k, s*0.55*k, (0.55 - abs(s)*0.12)*k), leaf_pt(c, a, 1.7*k, s*0.6*k, (0.55 - abs(s)*0.13)*k), leaf_pt(c, a, 2.5*k, s*0.42*k, (0.1 - abs(s)*0.09)*k), leaf_pt(c, a, 3.2*k, s*0.04*k, -0.7*k)]
+def leaf(c, a, k=1) = sheet([leaf_line(c, a, k, -1), leaf_line(c, a, k, 0), leaf_line(c, a, k, 1)], t=0.05)
+
+def crown(c, seed, k=1) = [leaf(c, i*45 + 25*rand(i, seed), k*(0.85 + 0.3*rand(i, seed + 1))) for i in range(8)]
+def nuts(c) = [icosphere(0.24, subdiv=1, at=(c[0] + 0.26*cos(rad(120*i + 30)), c[1] + 0.26*sin(rad(120*i + 30)), c[2] - 0.22)) for i in range(3)]
+
+_c1 = (4.2, 3.2, 6.6)
+_c2 = (-6.0, -1.0, 5.4)
+_c3 = (2.0, 4.8, 5.0)
+
+trunk1 = trunk((2.7, 2.2, 1.1), _c1) | mat("palm bark", color=(0.5, 0.32, 0.16), roughness=0.9)
+leaves1 = crown(_c1, 11, 1.1) | mat("palm leaf", color=(0.16, 0.55, 0.2), roughness=0.8, double_sided=true)
+coconuts1 = nuts(_c1) | mat("coconut", color=(0.3, 0.18, 0.08), roughness=0.8)
+
+trunk2 = trunk((-4.7, -0.6, 1.1), _c2) | mat("palm bark", color=(0.5, 0.32, 0.16), roughness=0.9)
+leaves2 = crown(_c2, 23) | mat("palm leaf", color=(0.16, 0.55, 0.2), roughness=0.8, double_sided=true)
+coconuts2 = nuts(_c2) | mat("coconut", color=(0.3, 0.18, 0.08), roughness=0.8)
+
+trunk3 = trunk((1.4, 4.1, 1.1), _c3, 8) | mat("palm bark", color=(0.5, 0.32, 0.16), roughness=0.9)
+leaves3 = crown(_c3, 37, 0.85) | mat("palm leaf light", color=(0.27, 0.64, 0.2), roughness=0.8, double_sided=true)
+
+# ---------- treasure chest, lid open ----------
+cx = 2.4
+cy = -3.2
+cz = ground - 0.08     # sunk a little into the sand
+cw = 1.7
+cd = 1.05
+ch = 0.8
+
+chest = box(cw, cd, ch, at=(cx, cy, cz + ch/2)) | cut(box(cw - 0.2, cd - 0.2, ch, at=(cx, cy, cz + ch/2 + 0.14)))
+  | mat("chest wood", color=(0.48, 0.24, 0.1), roughness=0.75)
+
+# half-round lid, hinged at the back edge
+lid = cyl(cd/2, cw, segs=12, axis=x) | cut(box(cw + 0.2, cd + 0.2, cd, at=(0, 0, -cd/2))) | move(0, -cd/2, 0) | rot(-105, 0, 0) | move(cx, cy + cd/2, cz + ch)
+  | mat("chest wood", color=(0.48, 0.24, 0.1), roughness=0.75)
+
+bands = [box(0.16, cd + 0.08, ch + 0.02, at=(cx + 1.1*i - 0.55, cy, cz + ch/2)) | cut(box(0.3, cd - 0.2, ch, at=(cx + 1.1*i - 0.55, cy, cz + ch/2 + 0.14))) for i in range(2)]
+  | mat("gold", color=(1, 0.74, 0.2), metallic=0.8, roughness=0.35)
+lock = box(0.28, 0.1, 0.32, at=(cx, cy - cd/2 - 0.03, cz + ch - 0.22))
+  | mat("gold", color=(1, 0.74, 0.2), metallic=0.8, roughness=0.35)
+
+heap = sphere(0.5, segs=10, rings=5) | scale(1.45, 0.86, 0.45) | move(cx, cy, cz + ch - 0.14)
+  | mat("gold", color=(1, 0.74, 0.2), metallic=0.8, roughness=0.35)
+_in = [cyl(0.13, 0.045, segs=8, at=(cx - 0.6 + 1.2*rand(i, 51), cy - 0.3 + 0.6*rand(i, 52), cz + ch + 0.02 + 0.06*rand(i, 53))) for i in range(12)]
+_out = [cyl(0.13, 0.05, segs=8, at=(cx - 1.3 + 2.6*rand(i, 61), cy - 0.75 - 0.7*rand(i, 62), ground - 0.01)) for i in range(9)]
+coins = concat(_in, _out)
+  | mat("gold", color=(1, 0.74, 0.2), metallic=0.8, roughness=0.35)
+gem = icosphere(0.17, subdiv=0, at=(cx + 0.2, cy - 0.1, cz + ch + 0.17))
+  | mat("ruby", color=(0.85, 0.05, 0.2), roughness=0.15)
+
+# ---------- rocks and bushes ----------
+def stone(x, y, z, r, seed) = icosphere(r, subdiv=1) | scale(1 + 0.4*rand(seed, 1), 1, 0.6 + 0.3*rand(seed, 2)) | rot(0, 0, 360*rand(seed, 3)) | move(x, y, z)
+
+rocks = [stone(6.6, -1.2, 1.2, 0.75, 1), stone(7.3, -0.3, 1.0, 0.45, 2), stone(-3.2, -5.9, 1.0, 0.65, 3), stone(-2.4, -6.4, 0.85, 0.35, 4), stone(10.4, -3.8, 0.45, 0.7, 5), stone(-9.6, 4.6, 0.45, 0.85, 6)]
+  | mat("rock", color=(0.5, 0.52, 0.55), roughness=0.95)
+
+bushes = [stone(1.0, 1.0, gz + 0.15, 0.5, 7), stone(0.6, 0.6, gz + 0.1, 0.35, 8), stone(-4.3, 3.6, gz + 0.2, 0.6, 9), stone(3.8, 1.2, gz + 0.1, 0.45, 10), stone(-4.0, 0.6, gz + 0.1, 0.4, 12)]
+  | mat("bush", color=(0.22, 0.5, 0.16), roughness=0.95)

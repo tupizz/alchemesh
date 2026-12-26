@@ -4,7 +4,7 @@
 //! - Variable-scale & twist 3D rail sweep (`make_sweep_advanced`)
 
 use alchemesh_geometry::sorting::SharedSort as _;
-use alchemesh_geometry::analytic::{AnalyticSurface, SurfaceRef};
+use alchemesh_geometry::analytic::{AnalyticSurface, SurfaceRef, MIN_ANALYTIC_CURVED_SEGS};
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::polygon2d::{
@@ -381,6 +381,13 @@ fn circumcircle_2d(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> Option<(f64, 
     Some((a.0 + ux, a.1 + uy, r))
 }
 
+fn has_equal_sides(pts: &[(f64, f64)]) -> bool {
+    let next = pts.iter().cycle().skip(1);
+    let sides = pts.iter().zip(next).map(|(a, b)| (b.0 - a.0).hypot(b.1 - a.1));
+    let (shortest, longest) = sides.fold((f64::MAX, 0.0_f64), |(low, high), side| (low.min(side), high.max(side)));
+    longest <= 1.25 * shortest
+}
+
 /// Recognize full circles and circular arc runs (`>= 3` consecutive edges) on an extruded 2D loop
 /// and tag their side quads with exact [`AnalyticSurface::Cylinder`] records, tagging remaining
 /// straight walls as [`AnalyticSurface::Plane`] (#879).
@@ -398,8 +405,9 @@ pub(crate) fn tag_extrude_2d_loop_surfaces(
     let z_mid = 0.5 * (z_lo + z_hi);
     let mut tagged = vec![false; k];
 
-    // Fast path: full closed circular loop (e.g. circle2d with >= 8 segments).
-    if k >= 8 {
+    // Fast path: full closed circular loop, by the rule of `cyl()`. Fewer sides are flat walls, and so are
+    // sides of different lengths: the corners of a square plate that are cut lie on one circle too.
+    if k >= MIN_ANALYTIC_CURVED_SEGS && has_equal_sides(pts) {
         if let Some((cx, cy, r)) = circumcircle_2d(pts[0], pts[k / 3], pts[(2 * k) / 3]) {
             let tol = 1e-5 * r.max(1.0);
             let all_on = pts

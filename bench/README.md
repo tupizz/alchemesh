@@ -24,6 +24,10 @@ Independent geometric verification, LLM benchmark harnesses, and archived evalua
 
 Run scripts directly from the repository root (e.g. `python3 bench/gate_verify.py`).
 
+## One sentence, one scene
+
+[`one-sentence/`](one-sentence/README.md) has the scripts that four AI models wrote from the same five sentences, with their scores and prices.
+
 ## CSG Booleans: Before / After
 
 Localized booleans, the exact (constrained-triangulation) split step, the incremental self-intersection and manifold certificates, and Delaunay re-triangulation of rebuilt planar regions (see [`docs/explanation/architecture.md`](../docs/explanation/architecture.md#localized-booleans-on-a-growing-part)), measured with `python3 bench/csg_bench.py --baseline <main build> --reps 7` on an 8-core Apple Silicon host; median wall time of `alchemesh eval --strict`. Raw numbers: [`results/csg_bench_localized.json`](results/csg_bench_localized.json).

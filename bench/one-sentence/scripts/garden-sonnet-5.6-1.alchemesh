@@ -1,0 +1,121 @@
+units("m")
+# Small Japanese garden: pond, stones and an arched wooden bridge.
+
+# pond outline
+pond_rx = 2.3
+pond_ry = 1.5
+def _k(a) = 1 + 0.12*sin(3*a + 1) + 0.07*sin(5*a)
+_pond = [(pond_rx*_k(2*pi*i/72)*cos(2*pi*i/72), pond_ry*_k(2*pi*i/72)*sin(2*pi*i/72)) for i in range(72)]
+
+ground = extrude2d(rect2d(8.4, 6.4, r=1.2, segs=12), -0.5, 0, holes=[_pond])
+  | mat("moss", color=(0.27, 0.4, 0.17), roughness=0.95)
+
+pond_bed = box(6, 4.4, 0.12, at=(0, 0, -0.45))
+  | mat("pond bed", color=(0.08, 0.13, 0.11), roughness=0.9)
+
+water = extrude2d([(x*1.01, y*1.01) for (x, y) in _pond], -0.4, -0.08)
+  | mat("water", color=(0.12, 0.34, 0.36, 0.72), roughness=0.08)
+
+# bridge: built along x, then turned and moved over the pond
+span = 3.8
+rise = 0.55
+wide = 0.8
+turn = 62
+bx = 0.5
+def _z(s) = 0.06 + rise*(1 - (2*s/span)**2)
+def _tilt(s) = -deg(atan(-8*rise*s/span**2))
+
+_n = 25
+_s = [-span/2 + span*(i + 0.5)/_n for i in range(_n)]
+deck = [box(span/_n*1.02, wide + rand(i, 1)*0.04, 0.05) | rot(0, _tilt(_s[i]), 0) | move(_s[i], 0, _z(_s[i])) for i in range(_n)]
+  | rot(0, 0, turn) | move(bx, 0, 0)
+  | mat("oak", color=(0.5, 0.32, 0.18), roughness=0.7)
+
+_t = [-span/2 + span*i/24 for i in range(25)]
+beams = [tube([(s, y, _z(s) - 0.07) for s in _t], r=0.055) for y in [-wide*0.36, wide*0.36]]
+  | rot(0, 0, turn) | move(bx, 0, 0)
+  | mat("dark wood", color=(0.24, 0.13, 0.08), roughness=0.7)
+
+_ps = [-span*0.47, -span*0.235, 0, span*0.235, span*0.47]
+_side = [-wide/2 - 0.02, wide/2 + 0.02]
+posts = [box(0.08, 0.08, 0.56, at=(s, y, _z(s) + 0.19)) for s in _ps for y in _side] + [cone(0.065, 0.005, 0.07, segs=16, at=(s, y, _z(s) + 0.5)) for s in _ps for y in _side]
+  | rot(0, 0, turn) | move(bx, 0, 0)
+  | mat("vermilion", color=(0.72, 0.16, 0.08), roughness=0.4)
+
+rails = [tube([(s*0.99, y, _z(s*0.99) + h) for s in _t], r=r) for y in _side for (h, r) in [(0.42, 0.04), (0.22, 0.025)]]
+  | rot(0, 0, turn) | move(bx, 0, 0)
+  | mat("vermilion", color=(0.72, 0.16, 0.08), roughness=0.4)
+
+# stones around the pond
+_n_st = 46
+def _a(i) = 2*pi*(i + rand(i, 3)*0.3)/_n_st
+rim_stones = [icosphere(1, subdiv=3) | scale(0.14 + rand(i, 4)*0.1, 0.12 + rand(i, 5)*0.07, 0.07 + rand(i, 6)*0.09) | rot(0, 0, deg(_a(i)) + 75 + rand(i, 7)*30) | move((pond_rx*_k(_a(i)) + 0.04)*cos(_a(i)), (pond_ry*_k(_a(i)) + 0.04)*sin(_a(i)), 0.02) for i in range(_n_st)]
+  | deform("noise", amount=0.025, scale=7, seed=2)
+  | mat("granite", color=(0.45, 0.45, 0.42), roughness=0.9)
+  | flat()
+
+_steps = [(-0.45, -2.12), (-0.68, -2.5), (-0.6, -2.9), (1.55, 2.02), (1.45, 2.45)]
+stepping_stones = [cyl(0.21, 0.07, segs=11, z0=-0.02) | scale(1 + rand(i, 8)*0.25, 0.75 + rand(i, 9)*0.2, 1) | rot(0, 0, rand(i, 10)*180) | move(_steps[i][0], _steps[i][1], 0) for i in range(len(_steps))]
+  | mat("flagstone", color=(0.55, 0.54, 0.5), roughness=0.9)
+
+# stone lantern
+_lx = -2.45
+_ly = 1.85
+lantern = [cyl(0.24, 0.1, segs=6, at=(_lx, _ly, 0.04)), cyl(0.09, 0.52, segs=16, at=(_lx, _ly, 0.34)), cyl(0.22, 0.08, segs=6, at=(_lx, _ly, 0.63)), cone(0.4, 0.07, 0.2, segs=6, at=(_lx, _ly, 1.01)), sphere(0.07, segs=16, at=(_lx, _ly, 1.15))] + [box(0.05, 0.05, 0.26, at=(_lx + 0.14*cos(rad(60*i)), _ly + 0.14*sin(rad(60*i)), 0.79)) for i in range(6)]
+  | mat("lantern stone", color=(0.62, 0.61, 0.55), roughness=0.9)
+  | flat()
+
+lantern_light = cyl(0.1, 0.26, segs=6, at=(_lx, _ly, 0.79))
+  | mat("lamp glow", color=(1, 0.8, 0.45), emissive=(1, 0.65, 0.25))
+
+# big standing rocks: x, y, size x, size y, size z
+_rk = [(3.15, -1.2, 0.34, 0.28, 0.55), (3.55, -1.55, 0.3, 0.26, 0.24), (2.75, -1.65, 0.22, 0.2, 0.17), (-3.0, -1.7, 0.42, 0.32, 0.3), (-2.5, -2.0, 0.2, 0.18, 0.16)]
+rocks = [icosphere(1, subdiv=3) | scale(_rk[i][2], _rk[i][3], _rk[i][4]) | rot(0, rand(i, 11)*16 - 8, rand(i, 12)*180) | move(_rk[i][0], _rk[i][1], _rk[i][4]*0.6) for i in range(len(_rk))]
+  | deform("noise", amount=0.07, scale=3.5, seed=5)
+  | mat("dark rock", color=(0.3, 0.31, 0.3), roughness=0.95)
+  | flat()
+
+# cloud-pruned pine
+pine_trunk = sweep(circle2d(0.12, segs=14), bezier([(-3.3, 0.3, -0.05), (-3.7, 0.3, 0.7), (-2.8, 0.3, 0.9), (-3.15, 0.3, 1.65)], segs=24), scale_end=0.4)
+  | add(tube([(-3.3, 0.3, 0.72), (-2.75, 0.0, 1.05)], r=0.04))
+  | add(tube([(-3.25, 0.3, 0.98), (-3.75, 0.55, 1.3)], r=0.035))
+  | mat("pine bark", color=(0.27, 0.17, 0.11), roughness=0.95)
+
+_pads = [(-3.15, 0.3, 1.72, 0.5), (-2.68, -0.02, 1.1, 0.4), (-3.72, 0.55, 1.36, 0.36)]
+pine_needles = [icosphere(1, subdiv=3) | scale(_pads[i][3], _pads[i][3]*0.85, _pads[i][3]*0.34) | move(_pads[i][0], _pads[i][1], _pads[i][2]) for i in range(len(_pads))]
+  | deform("noise", amount=0.06, scale=9, seed=3)
+  | mat("pine needles", color=(0.1, 0.26, 0.15), roughness=0.9)
+  | flat()
+
+# red maple
+_mx = 3.0
+_my = 1.7
+maple_trunk = sweep(circle2d(0.1, segs=12), bezier([(_mx, _my, -0.05), (_mx + 0.15, _my, 0.6), (_mx - 0.15, _my, 0.9), (_mx, _my, 1.4)], segs=20), scale_end=0.45)
+  | add(tube([(_mx, _my, 0.85), (_mx - 0.5, _my - 0.2, 1.4)], r=0.035))
+  | add(tube([(_mx, _my, 1.0), (_mx + 0.45, _my + 0.15, 1.5)], r=0.035))
+  | mat("maple bark", color=(0.33, 0.24, 0.18), roughness=0.95)
+
+_crown = [(0, 0, 1.65, 0.48), (-0.52, -0.22, 1.45, 0.34), (0.48, 0.15, 1.52, 0.36), (0.1, -0.3, 1.4, 0.3)]
+maple_leaves = [icosphere(1, subdiv=4) | scale(_crown[i][3], _crown[i][3], _crown[i][3]*0.62) | move(_mx + _crown[i][0], _my + _crown[i][1], _crown[i][2]) for i in range(len(_crown))]
+  | deform("noise", amount=0.09, scale=10, seed=7)
+  | mat("maple leaves", color=(0.75, 0.2, 0.07), roughness=0.8)
+  | flat()
+
+# bamboo fence at the back
+fence = [cyl(0.04, 0.85 + rand(i, 13)*0.04, segs=10, at=(-3.6 + 0.12*i, 3.0, 0.4)) for i in range(61)]
+  | mat("bamboo", color=(0.68, 0.56, 0.28), roughness=0.55)
+
+fence_ties = [cyl(0.028, 7.4, segs=10, axis=x, at=(0, 2.945, z)) for z in [0.22, 0.65]]
+  | mat("old bamboo", color=(0.4, 0.29, 0.14), roughness=0.6)
+
+# pond life
+_lil = [(-1.45, 0.35, 0.2), (-1.15, 0.62, 0.14), (-1.65, -0.1, 0.12), (1.6, -0.5, 0.17), (1.82, -0.22, 0.11)]
+lily_pads = [cyl(_lil[i][2], 0.014, segs=24, at=(_lil[i][0], _lil[i][1], -0.074)) | cut(box(_lil[i][2]*1.2, _lil[i][2]*0.35, 0.1, at=(_lil[i][0] + _lil[i][2]*0.7, _lil[i][1], -0.074))) for i in range(len(_lil))]
+  | mat("lily pad", color=(0.2, 0.45, 0.16), roughness=0.6)
+
+lotus = [cone(0.035, 0.004, 0.11, segs=8) | rot(0, 42, 60*i) | move(-1.45 + 0.035*cos(rad(60*i)), 0.35 + 0.035*sin(rad(60*i)), -0.03) for i in range(6)]
+  | mat("lotus pink", color=(0.96, 0.6, 0.7), roughness=0.5)
+
+_koi = [(-0.8, -0.45, 30), (-0.45, -0.15, 215), (-1.0, 0.05, 100), (1.45, 0.45, 300)]
+koi = [ellipsoid(0.17, 0.055, 0.035) | add(extrude2d([(-0.13, 0), (-0.26, 0.08), (-0.23, 0), (-0.26, -0.08)], -0.008, 0.008)) | rot(0, 0, _koi[i][2]) | move(_koi[i][0], _koi[i][1], -0.075) for i in range(len(_koi))]
+  | mat("koi orange", color=(0.98, 0.42, 0.05), roughness=0.35)

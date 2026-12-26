@@ -66,6 +66,24 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("nothing in the view lies on something else, however narrow it is", async ({ playground, page }) => {
+  await playground.replaceScript("ball = icosphere(1, 5) | subsurf(1)\nfoot = box(4, 4, 1)\n");
+  await expect(playground.parts).toHaveCount(2);
+  await playground.parts.getByRole("button", { name: "foot", exact: true }).click();
+  const view = page.getByRole("region", { name: "3D view" });
+  const things = [view.getByText(/^2 parts/), view.getByRole("radiogroup", { name: "Shading" }), view.getByRole("radiogroup", { name: "Tool" }), view.locator(".view-side")];
+  for (const width of [1440, 1100, 1000, 900, 821, 700, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const boxes = await Promise.all(things.map(async (thing) => (await thing.boundingBox())!));
+    boxes.forEach((a, i) =>
+      boxes.slice(i + 1).forEach((b) => {
+        const isApart = a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+        expect(isApart, `${width} wide: ${JSON.stringify([a, b])}`).toBe(true);
+      }),
+    );
+  }
+});
+
 test("the list counts as a person does", async ({ playground }) => {
   await playground.replaceScript([10, 2, 1].map((n) => `leg${n} = cyl(2, 10) | move(${n * 6}, 0, 0)\n`).join(""));
   await expect(playground.partNames).toHaveText(["leg1", "leg2", "leg10"]);

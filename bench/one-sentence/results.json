@@ -1,0 +1,454 @@
+{
+ "date": "2026-12-25",
+ "sentences": {
+  "bakery": "uma padaria de esquina com vitrine, toldo e duas bicicletas",
+  "island": "a low poly island with palm trees, a hut and a treasure chest",
+  "table": "a round table with four chairs and a teapot",
+  "garden": "a small japanese garden with a pond, stones and a wooden bridge",
+  "desk": "a gaming desk setup with two monitors, a keyboard, a mouse and a gaming chair"
+ },
+ "results": [
+  {
+   "sentence": "bakery",
+   "ai_model": "Sonnet 5.6",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    9,
+    9
+   ],
+   "cents": 30.967,
+   "seconds": 100.5,
+   "script": "scripts/bakery-sonnet-5.6-1.alchemesh",
+   "judges": [
+    "The best one: corner shop with scalloped awnings on each face, bread shelves, glass door, sign, plants, bread in the bike basket and a sidewalk board. Side awning looks slightly detached and the interior has a small noisy patch.",
+    "The best of the sheet: scalloped awnings, shelves of bread, cut corner door, cornice, plants, a chalkboard reading PAO QUENTE and a bike with baguettes in its basket. Full of character and nearly error-free."
+   ]
+  },
+  {
+   "sentence": "bakery",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 1,
+   "scores": [
+    7.5,
+    7
+   ],
+   "cents": 2.326,
+   "seconds": 172.1,
+   "script": "scripts/bakery-mistral-5-flash-1.alchemesh",
+   "judges": [
+    "Convincing corner building with cut-corner door, tidy upper windows, striped awning, sign and two well-made bikes. The awning slightly covers the lower part of the lettering, a rod sticks out, and the shop window is empty.",
+    "Convincing corner building with cut corner door, framed windows, full striped awning, sign and two good bikes. The door frame sticks out a little and the shop is empty inside with no bread."
+   ]
+  },
+  {
+   "sentence": "bakery",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    6.5,
+    6
+   ],
+   "cents": 4.168,
+   "seconds": 47.5,
+   "script": "scripts/bakery-gpt-6.1-terra-1.alchemesh",
+   "judges": [
+    "Tidy and correct: sign, striped awning, window, door and two good bikes on the pavement. Simple box shape, thin flat awning, dark empty windows, a bike saddle touches the window frame.",
+    "Tidy shopfront with sign, green striped awning, framed window, door and two good bikes, with no obvious errors. The awning is a flat sheet, the glass is opaque and there is no bread or corner feel."
+   ]
+  },
+  {
+   "sentence": "bakery",
+   "ai_model": "Haiku 5.5",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    3.5,
+    3.5
+   ],
+   "cents": 0.617,
+   "seconds": 40.5,
+   "script": "scripts/bakery-haiku-5.5-1.alchemesh",
+   "judges": [
+    "Little more than a front wall with a sign, a plain red awning and murky glass. No depth, door barely reads, and the two bikes are thin single-colour wire frames whose wheels overlap each other.",
+    "A flat wall slab with a sign and a plain red awning. The window and door are see-through brown panes, and the bikes are thin one-colour wireframes that overlap each other."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "Sonnet 5.6",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    8.5,
+    8.5
+   ],
+   "cents": 18.543,
+   "seconds": 57.2,
+   "script": "scripts/island-sonnet-5.6-1.alchemesh",
+   "judges": [
+    "The best island: bamboo hut with layered thatch on a deck with steps, ringed curved palms, open chest with gold and a gem, rocks, grass and sea. Good proportions and layout; you would show it to friends.",
+    "The most complete and charming one. Layered thatch hut on a deck with steps, curved ringed palms, an open chest with gold and a gem, spilled coins, grass, rocks and wide sea. Sizes are believable and nothing obviously floats or cuts through."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 1,
+   "scores": [
+    7,
+    7
+   ],
+   "cents": 1.962,
+   "seconds": 117.7,
+   "script": "scripts/island-mistral-5-flash-1.alchemesh",
+   "judges": [
+    "Well-shaped palms, a hut with real roof, open doorway, shutters and step, and a very good chest with coins. No sea at all, and the chest is large next to the hut.",
+    "Good hut with open door, shutter window, ridge and step, three well-shaped palms, a detailed chest with coins, and rocks. The chest is large and there is no sea, so it reads as a slab on a grey floor. A palm trunk runs very close to the roof edge."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 2,
+   "scores": [
+    7,
+    7.5
+   ],
+   "cents": 1.031,
+   "seconds": 77.7,
+   "script": "scripts/island-mistral-5-flash-2.alchemesh",
+   "judges": [
+    "Complete little diorama: good palms with coconuts, hut with door, window and stone path, detailed chest, rocks and bushes. Chest is oversized and the island sits like a plate above a small water disc.",
+    "Well-composed diorama: hut with framed door and window, stepping stones, palms with coconuts, a good chest, rocks and bushes. The chest is oversized and one palm's fronds touch the roof. The island overhangs its water slab a little."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    4.8,
+    5
+   ],
+   "cents": 4.238,
+   "seconds": 69.3,
+   "script": "scripts/island-gpt-6.1-terra-1.alchemesh",
+   "judges": [
+    "All the pieces are there, but the hut is a narrow box like an outhouse, the palms are straight poles with flat leaves, and there is no sea, just a grey rock slab on the floor.",
+    "Palms, hut and chest are recognisable and grounded, but the hut is a tall narrow box like a shed. The chest partly blocks the door, the palms are stiff umbrellas, and there is no water, only a rock slab on a grey floor."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 2,
+   "scores": [
+    5,
+    5.5
+   ],
+   "cents": 2.134,
+   "seconds": 31.4,
+   "script": "scripts/island-gpt-6.1-terra-2.alchemesh",
+   "judges": [
+    "Hut and curved palm read well, but the chest is nearly as big as the hut, the leaves are flat, there is no water and the island is a plain sand block.",
+    "Clean hut with hipped roof, ridge pole, door and window, plus a good chest. The chest is too large next to the door, the palms have flat stubby crowns, and there is no sea. The island runs out of the frame."
+   ]
+  },
+  {
+   "sentence": "island",
+   "ai_model": "Haiku 5.5",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    2.5,
+    2.5
+   ],
+   "cents": 0.418,
+   "seconds": 29,
+   "script": "scripts/island-haiku-5.5-1.alchemesh",
+   "judges": [
+    "The hut is broken: a plain box with small pyramids stuck in it where the roof should be. Palms are green poles with flat petals and the chest is crude. Only the island itself reads.",
+    "The hut is broken: a brown box with small pyramids stuck on and into its walls instead of a roof. The palms are plain green poles with flat petals, and the chest is a box with a gold brick on top. Only the general idea of an island comes through."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "Sonnet 5.6",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    8.7,
+    9
+   ],
+   "cents": 6.198,
+   "seconds": 22.6,
+   "script": "scripts/table-sonnet-5.6-1.alchemesh",
+   "judges": [
+    "The best table: turned pedestal with curved feet, spindle-back chairs with bent legs and green cushions, and a white and blue teapot with trim. Close to a real dining set.",
+    "The best of the sheet: spindle-back chairs with green cushions and turned legs, a tripod pedestal with curved feet, and a white teapot with blue lid and band. Proportions and placement are right. One table foot comes very close to a chair leg."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 1,
+   "scores": [
+    7.6,
+    8
+   ],
+   "cents": 1.041,
+   "seconds": 85,
+   "script": "scripts/table-mistral-5-flash-1.alchemesh",
+   "judges": [
+    "Convincing slatted chairs with stretchers, table with apron and four-foot pedestal, and a nice green teapot. The teapot is a little large and the table small, but it looks like real furniture.",
+    "Well-made slatted chairs with stretchers, a table with apron and four-foot pedestal, and a nice glazed teapot with handle and spout. Four chairs are evenly placed and nothing collides. The teapot is slightly large and the wood is flat colour."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 2,
+   "scores": [
+    7.2,
+    7.5
+   ],
+   "cents": 1.559,
+   "seconds": 104.8,
+   "script": "scripts/table-mistral-5-flash-2.alchemesh",
+   "judges": [
+    "Proper chairs with aprons, stretchers and slanted backs, dark table with ring stretcher and a good teapot. One chair is tight against the table, and the backs are simple.",
+    "Good dark table with apron, slim legs and a ring stretcher, chairs with aprons and rails in a contrasting wood, and a clean pale teapot. Four chairs are well placed. The backrests are a little plain, and the ring passes close to the chairs."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    6.3,
+    6.5
+   ],
+   "cents": 2.044,
+   "seconds": 29.6,
+   "script": "scripts/table-gpt-6.1-terra-1.alchemesh",
+   "judges": [
+    "Sturdy, believable slatted chairs and a matching four-leg table with a good teapot. Everything is square-cut and one colour, so it looks plain.",
+    "Tidy set with slatted chairs, a four-leg table with apron and a well-shaped cream teapot. No collisions. The chairs are blocky with thick square legs and no stretchers, and everything is the same brown."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 2,
+   "scores": [
+    5.4,
+    6
+   ],
+   "cents": 1.932,
+   "seconds": 32.8,
+   "script": "scripts/table-gpt-6.1-terra-2.alchemesh",
+   "judges": [
+    "Good teapot and a clean two-tone table, but the chair backs are solid boards, which makes them look like simple blocks.",
+    "Correct and clean: round pedestal table, four chairs, a good green teapot. The chair backs are solid flat boards, which looks basic, though the legs have stretchers. No visible errors."
+   ]
+  },
+  {
+   "sentence": "table",
+   "ai_model": "Haiku 5.5",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    4.5,
+    5
+   ],
+   "cents": 0.408,
+   "seconds": 25.4,
+   "script": "scripts/table-haiku-5.5-1.alchemesh",
+   "judges": [
+    "Recognisable but basic: chairs are flat boards on sticks, the table is a disc on a thin pole, and the teapot is small with a barely shaped lid.",
+    "All items are present and in place, with nothing colliding. The chairs are very basic boxes with solid board backs on stick legs, the table is a disc on a thin pole, and the teapot is simple but recognisable."
+   ]
+  },
+  {
+   "sentence": "garden",
+   "ai_model": "Sonnet 5.6",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    8.5,
+    8.5
+   ],
+   "cents": 20.604,
+   "seconds": 75.8,
+   "script": "scripts/garden-sonnet-5.6-1.alchemesh",
+   "judges": [
+    "The fullest garden: solid red bridge across a stone-edged pond with koi and lily, bamboo fence, lantern, pine, maple and standing rocks. Good scale and placement; the path is short.",
+    "Rich and tidy: red arched bridge, stone-edged pond with koi, pine, maple, bamboo fence, lantern and standing rocks. It reads at once as a Japanese garden. The front lawn is a little plain."
+   ]
+  },
+  {
+   "sentence": "garden",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 1,
+   "scores": [
+    7.5,
+    7
+   ],
+   "cents": 2.336,
+   "seconds": 160.3,
+   "script": "scripts/garden-mistral-5-flash-1.alchemesh",
+   "judges": [
+    "Convincing wooden arched bridge resting on stone footings, pond with reeds, lily pads and edge stones, lit lantern. Rails are straight segments but joined well. Somewhat sparse, with no tree.",
+    "Well-made wooden bridge with stone footings, stone-edged pond, reeds, lily pads and a lit lantern. Handrails are a bit angular, and with no trees it feels slightly empty."
+   ]
+  },
+  {
+   "sentence": "garden",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    6.5,
+    6.5
+   ],
+   "cents": 2.46,
+   "seconds": 38.9,
+   "script": "scripts/garden-gpt-6.1-terra-1.alchemesh",
+   "judges": [
+    "Clear arched bridge with rails over a stone-ringed pond, good lantern and red tree. Rail ends overshoot, the water shows green streaks from overlapping surfaces, and the tree crown is plain ovals.",
+    "Solid, well-joined arched bridge, a full ring of stones round the pond and a good lantern. The tree is simple ellipsoids and too large, and the water has streaks where surfaces overlap."
+   ]
+  },
+  {
+   "sentence": "garden",
+   "ai_model": "Haiku 5.5",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    2.5,
+    2.5
+   ],
+   "cents": 0.397,
+   "seconds": 20.7,
+   "script": "scripts/garden-haiku-5.5-1.alchemesh",
+   "judges": [
+    "Small pond, a tiny straight plank bridge that does not span it, and flattened grey pebbles, some merged. Mostly empty sand; barely reads as a garden.",
+    "Tiny flat plank with two edges over a small dark ellipse, a few pebble blobs and a huge empty sand slab. The idea is just readable, but it is very bare."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "Sonnet 5.6",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    8.6,
+    8.5
+   ],
+   "cents": 14.203,
+   "seconds": 53.6,
+   "script": "scripts/desk-sonnet-5.6-1.alchemesh",
+   "judges": [
+    "Clearly the best: a real racing-chair outline with blue stripes, double casters and gas column, standing desk with rounded top, and colourful wallpaper on both monitors. Reads at once as a gaming setup.",
+    "The best one by a clear margin. A real racing-seat outline with shoulder wings and teal stripes, a proper base with twin casters, a rounded T-leg desk with under-glow, and matching wallpaper on both monitors. Nothing floats or collides."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 1,
+   "scores": [
+    6.7,
+    6.5
+   ],
+   "cents": 2.555,
+   "seconds": 167.2,
+   "script": "scripts/desk-mistral-5-flash-1.alchemesh",
+   "judges": [
+    "Coherent dark setup with content on the screens, glowing mouse, wooden top and rug. The chair back is a plain slab and black on black hides the detail.",
+    "Complete and tidy, with drawn screen content, a glowing mouse, a monitor cable and a rug. The chair is a black slab from behind with little gaming character, and the dark rug swallows its base."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "Mistral 5 Flash",
+   "thinking": "high",
+   "try": 2,
+   "scores": [
+    6.6,
+    6.5
+   ],
+   "cents": 1.247,
+   "seconds": 88.6,
+   "script": "scripts/desk-mistral-5-flash-2.alchemesh",
+   "judges": [
+    "Good desk with purple under-light, neon drawings on the screens, keyboard, mat and rug. The chair back is a plain slab and its base is blocky and lost in the dark rug.",
+    "Complete setup with line art on the screens, purple lights on keyboard and desk edge, a wood top and a rug. The chair is plain from behind with blocky base arms, and it gets lost against the dark rug."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    6,
+    6
+   ],
+   "cents": 2.144,
+   "seconds": 27.8,
+   "script": "scripts/desk-gpt-6.1-terra-1.alchemesh",
+   "judges": [
+    "Tidy and correct with small cyan accents and a proper wheel base, but the chair back is a featureless slab and overall it looks like an office.",
+    "All parts are present, connected and in proportion: panel-leg desk with crossbar, lit keyboard, two monitors, five-star chair. The chair back is a plain rounded slab, so it looks more like an office chair."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "GPT-6.1 Terra",
+   "thinking": "medium",
+   "try": 2,
+   "scores": [
+    5.8,
+    6
+   ],
+   "cents": 2.42,
+   "seconds": 37.8,
+   "script": "scripts/desk-gpt-6.1-terra-2.alchemesh",
+   "judges": [
+    "Clean and correct, but the chair back is one big plain slab and hides much of the desk; screens have a single line. More office than gaming.",
+    "Everything is present and well proportioned, and nothing floats. The chair back is a plain padded slab with no gaming look, and the desk is very simple."
+   ]
+  },
+  {
+   "sentence": "desk",
+   "ai_model": "Haiku 5.5",
+   "thinking": "medium",
+   "try": 1,
+   "scores": [
+    3.2,
+    3
+   ],
+   "cents": 0.523,
+   "seconds": 25.5,
+   "script": "scripts/desk-haiku-5.5-1.alchemesh",
+   "judges": [
+    "Chair is two red slabs with a gap between back and seat, armrests pierced by posts, and loose balls on the floor instead of a wheel base. Desk and monitors are only acceptable.",
+    "Desk and monitors are fine, but the chair is two red slabs with the back barely joined to the seat, and posts poke through the armrests. The five casters lie loose around a small disc with no legs joining them."
+   ]
+  }
+ ]
+}

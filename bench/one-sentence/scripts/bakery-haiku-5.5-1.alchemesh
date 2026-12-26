@@ -1,0 +1,58 @@
+units("mm")
+
+# Padaria de esquina: fachada com vitrine, toldo e duas bicicletas
+W = 4000      # largura da fachada
+D = 300       # espessura da parede
+H = 3200      # altura da fachada
+FY = -D/2     # plano da frente da parede
+
+# Parede de tijolo com vitrine e porta recortadas
+wall = box(W, D, H, at=(0, 0, H/2))
+  | cut(box(2400, 400, 1500), at=(-600, FY, 1000))
+  | cut(box(900, 400, 2200), at=(1100, FY, 1100))
+  | mat("brick", color=(0.62, 0.32, 0.22), roughness=0.9)
+
+# Cornija no alto da fachada
+cornice = box(W + 120, D + 80, 120, at=(0, 0, H + 60))
+  | mat("cream stone", color=(0.9, 0.86, 0.76), roughness=0.7)
+
+# Vidro da vitrine e da porta
+glass = box(2400, 10, 1500, at=(-600, FY + 20, 1000))
+  | mat("glass", color=(0.7, 0.85, 0.9), alpha=0.3, roughness=0.05)
+door_glass = box(900, 10, 2150, at=(1100, FY + 20, 1075))
+  | mat("glass", color=(0.7, 0.85, 0.9), alpha=0.3, roughness=0.05)
+
+# Peitoril de madeira sob a vitrine
+sill = box(2600, 120, 40, at=(-600, FY - 60, 230))
+  | mat("wood", color=(0.42, 0.26, 0.14), roughness=0.6)
+
+# Toldo inclinado sobre a vitrine
+awning = box(2800, 450, 15, at=(-600, FY - 225, 1800), rot=(24, 0, 0))
+  | mat("awning", color=(0.8, 0.18, 0.15), roughness=0.7)
+
+# Letreiro
+sign = box(2400, 30, 320, at=(-600, FY - 15, 2300))
+  | mat("sign board", color=(0.1, 0.3, 0.2), roughness=0.5)
+sign_text = text3d("PADARIA", height=200, depth=10, at=(-600, FY - 35, 2270), rot=(90, 0, 0))
+  | mat("gold leaf", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.3)
+
+# Calçada
+walk = box(6000, 1400, 20, at=(0, FY - 700, 10))
+  | mat("concrete", color=(0.6, 0.6, 0.58), roughness=0.9)
+
+# Bicicleta de lado, de frente para a rua; rodas no plano XZ
+def bike(bx, by) = [
+  torus(330, 14, segs=48, rings=12, at=(bx - 500, by, 344), rot=(90, 0, 0)),
+  torus(330, 14, segs=48, rings=12, at=(bx + 500, by, 344), rot=(90, 0, 0)),
+  tube([(bx - 500, by, 344), (bx - 50, by, 344), (bx - 250, by, 820), (bx - 500, by, 344)], r=12),
+  tube([(bx - 250, by, 820), (bx + 420, by, 700)], r=12),
+  tube([(bx - 50, by, 344), (bx + 420, by, 700)], r=12),
+  tube([(bx + 420, by, 700), (bx + 470, by, 1000)], r=12),
+  tube([(bx + 470, by - 200, 1000), (bx + 470, by + 200, 1000)], r=12),
+  box(200, 120, 40, at=(bx - 250, by, 850))
+]
+
+bike_a = bike(-2000, FY - 800)
+  | mat("steel frame", color=(0.2, 0.45, 0.55), metallic=0.8, roughness=0.3)
+bike_b = bike(-400, FY - 800)
+  | mat("steel frame", color=(0.2, 0.45, 0.55), metallic=0.8, roughness=0.3)

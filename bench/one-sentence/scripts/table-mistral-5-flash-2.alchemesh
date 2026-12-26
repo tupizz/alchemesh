@@ -1,0 +1,89 @@
+units("mm")
+
+# Round dining table, four chairs and a teapot. Dimensions in millimetres.
+table_r = 550
+table_h = 750
+top_t = 35
+leg_h = table_h - top_t
+
+table_top = cyl(table_r, top_t, z0=table_h-top_t, segs=96)
+  | bevel(top_rim, 8, segs=4)
+  | bevel(bottom_rim, 4, segs=3)
+  | mat("walnut", color=(0.32, 0.16, 0.075), roughness=0.42)
+
+apron = pipe(table_r-55, table_r-85, 95, z0=leg_h-95, segs=96)
+  | mat("walnut", color=(0.32, 0.16, 0.075), roughness=0.42)
+
+_leg_xy = [(440*cos(rad(45+90*i)), 440*sin(rad(45+90*i))) for i in range(4)]
+legs = union([cone(20, 32, leg_h+8, z0=0, segs=32)
+        | move(x, y, 0)
+        | bevel(bottom_rim, 3, segs=2)
+        | mat("walnut", color=(0.32, 0.16, 0.075), roughness=0.42) for (x, y) in _leg_xy])
+
+lower_ring = pipe(455, 435, 28, z0=210, segs=96)
+  | mat("walnut", color=(0.32, 0.16, 0.075), roughness=0.42)
+
+# One chair is built facing -y, then instanced on all four sides.
+seat_z = 430
+seat_t = 35
+chair_w = 460
+chair_d = 440
+_chair_places = [(0, -840, 180), (840, 0, -90), (0, 840, 0), (-840, 0, 90)]
+
+_chair_seat = box(chair_w, chair_d, seat_t, at=(0, 0, seat_z+seat_t/2))
+  | bevel(all, 10, segs=3)
+_chair_legs = [cone(17, 25, seat_z+10, z0=0, segs=24) | move(x, y, 0)
+               for (x, y) in [(-185, -170), (185, -170), (-185, 170), (185, 170)]]
+_chair_aprons = concat(
+  [box(410, 24, 70, at=(0, y, seat_z-30)) for y in [-195, 195]],
+  [box(24, 350, 70, at=(x, 0, seat_z-30)) for x in [-205, 205]])
+_chair_stretchers = concat(
+  [box(370, 18, 20, at=(0, y, 180)) for y in [-170, 170]],
+  [box(18, 340, 20, at=(x, 0, 180)) for x in [-185, 185]])
+_chair_back_posts = [sweep(circle2d(16, segs=24),
+    bezier([(x, 175, seat_z-15), (x, 185, 650), (x, 220, 820), (x, 235, 940)], segs=24))
+    for x in [-185, 185]]
+_chair_backrest = box(370, 34, 110, at=(0, 228, 860)) | bevel(all, 8, segs=3)
+_chair_lower_slat = box(350, 26, 45, at=(0, 210, 690)) | bevel(all, 6, segs=3)
+
+_chair = union([_chair_seat] + _chair_legs + _chair_aprons + _chair_stretchers
+               + _chair_back_posts + [_chair_backrest, _chair_lower_slat])
+  | mat("oak", color=(0.55, 0.34, 0.16), roughness=0.5)
+chairs = inst(_chair,
+  at=[(x, y, 0) for (x, y, a) in _chair_places],
+  rot=[(0, 0, a) for (x, y, a) in _chair_places], name="chair")
+
+# Celadon teapot, centered on the table with its spout along +x.
+teapot_body = revolve([(0, 0), (58, 0), (78, 10), (94, 38), (100, 78),
+                       (92, 112), (72, 136), (56, 144), (0, 144)], segs=64)
+  | move(0, 0, table_h)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
+
+teapot_foot = torus(58, 4, segs=64, rings=12)
+  | move(0, 0, table_h+4)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
+
+_spout_path = bezier([(70, 0, 58), (118, 0, 66), (154, 0, 112), (178, 0, 170)], segs=36)
+spout = sweep(circle2d(20, segs=32), _spout_path, scale_end=0.62, cap="flat")
+  | move(0, 0, table_h)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
+
+spout_mouth = cyl(8.5, 2, z0=-1, segs=32)
+  | rot(0, deg(atan2(24, 58)), 0)
+  | move(178, 0, table_h+170)
+  | mat("dark glaze", color=(0.025, 0.045, 0.04), roughness=0.3)
+
+_handle_path = bezier([(-76, 0, 116), (-145, 0, 142), (-176, 0, 82),
+                       (-148, 0, 28), (-70, 0, 46)], segs=48)
+handle = sweep(circle2d(14, segs=24), _handle_path, cap="round")
+  | move(0, 0, table_h)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
+
+lid = revolve([(0, 140), (56, 140), (66, 146), (64, 153),
+               (45, 162), (20, 167), (0, 168)], segs=64)
+  | move(0, 0, table_h)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
+
+knob = revolve([(0, 164), (8, 164), (12, 170), (14, 178), (10, 186), (0, 190)], segs=48)
+  | move(0, 0, table_h)
+  | mat("celadon glaze", color=(0.82, 0.88, 0.84), roughness=0.2)
