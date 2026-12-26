@@ -287,7 +287,7 @@ fn main() {
                 if let Some(ref err) = mcp_root_err {
                     write_stdout_line(&format!("  mcp_root: ERROR ({err})"));
                 } else if mcp_roots.is_empty() {
-                    write_stdout_line("  mcp_root: unrestricted (ALCHEMESH_MCP_ROOT unset)");
+                    write_stdout_line("  mcp_root: ALCHEMESH_MCP_ROOT unset (alchemesh-mcp keeps to its start folder, the other servers are unrestricted)");
                 } else {
                     write_stdout_line(&format!("  mcp_root: ok ({})", mcp_roots.join(", ")));
                 }
