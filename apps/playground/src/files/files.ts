@@ -29,6 +29,16 @@ export function nameFor(name: string, bytes: Uint8Array, files: ReadonlyMap<stri
 
 const isSame = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
+/**
+ * How many files the engine in `wasm/` keeps. When it gets one more it forgets another, says nothing,
+ * and the scene breaks. This is a fault of that build and no limit that the page wants: `unit/files`
+ * fails with the first build that keeps them all, and then this and `NoRoom` go.
+ */
+export const ENGINE_KEEPS = 32;
+
+/** The engine would forget a file for this one. */
+export class NoRoom extends Error {}
+
 /** The files that the script asks for and this page does not have. */
 export function missingFrom(script: string, files: ReadonlyMap<string, unknown>): string[] {
   const strings = [...script.matchAll(/#[^\n]*|"([^"\n]*)"|'([^'\n]*)'/g)].map(([, double, single]) => double ?? single ?? "");

@@ -6,7 +6,7 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
-import { ACCEPTED, kindOf, missingFrom, nameFor } from "../files/files.ts";
+import { ACCEPTED, ENGINE_KEEPS, kindOf, missingFrom, nameFor, NoRoom } from "../files/files.ts";
 import { type Dropped, write as lineFor } from "../files/lines.ts";
 import { tidy } from "../files/table.ts";
 import type { Format, Material, RunResult, ScriptError } from "../engine/types.ts";
@@ -505,14 +505,17 @@ export class Studio {
 
   async #takeAll(files: readonly File[]): Promise<void> {
     const taken: string[] = [];
+    const refused: string[] = [];
     for (const file of files) {
       try {
         const name = await this.#take(file);
         if (name) taken.push(name);
       } catch (error) {
-        this.#log({ kind: "problem", text: `${file.name}: ${(error as Error).message}`, fix: null });
+        if (error instanceof NoRoom) refused.push(file.name);
+        else this.#log({ kind: "problem", text: `${file.name}: ${(error as Error).message}`, fix: null });
       }
     }
+    if (refused.length) this.#log({ kind: "problem", text: `${refused.join(", ")}: this page can hold ${ENGINE_KEEPS} files, and it has ${this.#files.size} already. Nothing else changed.`, fix: null });
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken);
   }
 
@@ -547,7 +550,10 @@ export class Studio {
     return name;
   }
 
+  /** Comes before any change of the script, so a file without room changes nothing. */
   #give(name: string, bytes: Uint8Array): void {
+    // One that was undone counts too, because "Redo" needs it.
+    if (!this.#files.has(name) && this.#files.size >= ENGINE_KEEPS) throw new NoRoom();
     this.#files.set(name, bytes);
     this.#engine.give(name, bytes);
   }

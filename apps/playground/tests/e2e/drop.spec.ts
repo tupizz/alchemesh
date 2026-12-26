@@ -65,6 +65,52 @@ test("a file over the script goes in the scene, and not in the middle of a line"
   await expect(playground.script).not.toContainText("Month");
 });
 
+const piece = (i: number) => ({ name: `piece ${String(i).padStart(2, "0")}.svg`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M0 0H${10 + i}V50H0Z"/></svg>` });
+const pieces = (count: number) => Array.from({ length: count }, (_, i) => piece(i + 1));
+
+test("a kit with one file more than the page can hold: that one is refused, and every other one stays", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, ...pieces(33));
+  const alerts = playground.conversation.getByRole("alert");
+  await expect(alerts).toHaveText(["piece 33.svg: this page can hold 32 files, and it has 32 already. Nothing else changed."]);
+  await expect(playground.partNames).toHaveCount(33);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(playground.script).not.toContainText("piece 33");
+  const full = await playground.script.innerText();
+
+  // Another file with the name of one that is there would be one more. The same file is not.
+  await drop(page, { ...piece(40), name: "piece 01.svg" });
+  await expect(alerts).toHaveCount(2);
+  expect(await playground.script.innerText()).toBe(full);
+  await drop(page, piece(1));
+  await expect(playground.partNames).toHaveCount(34);
+  await expect(playground.scriptError).toBeHidden();
+
+  // The refused ones are no steps, and what was undone can come back.
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.click();
+  await expect.poll(() => playground.script.innerText()).toBe(full);
+  await undo.click();
+  await expect(playground.partNames).toHaveCount(32);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(playground.partNames).toHaveCount(33);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a script from somewhere else needs more files than the page can hold: it keeps the ones that it took", async ({ playground, page }) => {
+  const script = pieces(33).map(({ name }, i) => `p${i + 1} = load("${name}")`).join("\n");
+  await playground.replaceScript(script);
+  await expect(playground.scriptError).toContainText("This page does not have piece 01.svg.");
+  await drop(page, ...pieces(33));
+  await expect(playground.conversation.getByRole("alert")).toHaveText([/^piece 33\.svg: this page can hold 32 files/]);
+  await expect(playground.scriptError).toContainText("This page does not have piece 33.svg.");
+  await expect(playground.script).toContainText('p33 = load("piece 33.svg")');
+  await playground.replaceScript(script.split("\n").slice(0, 32).join("\n"));
+  await expect(playground.partNames).toHaveCount(32);
+  await expect(playground.scriptError).toBeHidden();
+});
+
 test("what no script can use says why, and changes nothing", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);

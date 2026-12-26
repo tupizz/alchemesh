@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
-import { kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
+import { ENGINE_KEEPS, kindOf, missingFrom, nameFor } from "../../src/files/files.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
 import { tidy } from "../../src/files/table.ts";
 
@@ -33,6 +33,16 @@ const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 test("a file is known by its name, in any case, and the others are refused", () => {
   const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["sales.csv", "table"], ["sales.tsv", "table"], ["part.step", null], ["notes.txt", null], ["glb", null]];
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
+});
+
+test("the page stops at the number of files that this build of the engine keeps, and not before", () => {
+  const session = new Session(engine);
+  const name = (i: number) => `piece ${String(i).padStart(3, "0")}.svg`;
+  const hasFirst = () => session.run(`first = load("${name(1)}")`).ok;
+  for (let i = 1; i <= ENGINE_KEEPS; i++) session.give(name(i), LOGO);
+  assert.ok(hasFirst(), "the page may only promise what the engine keeps");
+  session.give(name(ENGINE_KEEPS + 1), LOGO);
+  assert.ok(!hasFirst(), "The engine keeps more files now. Remove ENGINE_KEEPS and NoRoom, and let the two tests of `e2e/drop` about 33 files expect all of them.");
 });
 
 test("a file keeps its name, unless the script cannot say it or another file has it", () => {
