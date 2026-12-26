@@ -166,8 +166,9 @@ export class Viewer {
     this.#resize();
   }
 
-  /** Shows these parts. `geometries` are the ones that earlier calls did not bring. */
-  show(parts: Part[], geometries: Geometry[], unit: string): void {
+  /** Shows these parts. `geometries` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
+  show(parts: Part[], geometries: Geometry[], unit: string, hand: readonly string[] | null = null): void {
+    if (this.#grab && hand) this.#selection = hand;
     this.#unit = unit;
     this.#isPosed = false;
     for (const source of geometries) {
@@ -374,7 +375,11 @@ export class Viewer {
   }
 
   #carryTo(motion: Motion | null): void {
-    for (const { group } of this.#handled) place(group, motion);
+    for (const shown of this.#handled) {
+      // A new part that still arrives would leave the hand.
+      shown.arrived = 0;
+      place(shown.group, motion);
+    }
   }
 
   /** Runs before the navigation, and keeps from it what belongs to a gesture. */

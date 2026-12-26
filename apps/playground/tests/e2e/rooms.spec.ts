@@ -3,6 +3,7 @@ import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { toLink } from "../../src/studio/share.ts";
+import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
@@ -463,6 +464,73 @@ test("what a friend changes between two parts stays while both are in the hand",
   await ana.page.keyboard.press("Enter");
   for (const person of [ana, bea]) await expect.poll(() => person.text).toBe('units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60)) | move(255, 0, 0)\nleg = cyl(5, 57) | move(255, 0, 0)\n');
 });
+
+for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_2"]]) {
+  test(`a ${what} in the hand is drawn where the hand has it, whatever a friend writes`, async ({ browser, claude }) => {
+    const paint = (name: string, color: string) => ` | mat("${name}", color=(${color}), roughness=0.9)`;
+    const scene = `units("mm")\nred = box(2, 2, 2)${paint("r", "0.8, 0, 0")}\nfar = box(2, 2, 2) | move(30, 0, 0)\n`;
+    const ana = await Guest.outside(browser);
+    await ana.page.goto("/");
+    await ana.work(scene, "red");
+    await ana.fit("1");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y + 200));
+    const take = async () => {
+      await ana.page.keyboard.press(key);
+      if (what === "copy") await expect(bea.script).toContainText(name);
+      for (const key of ["x", "1", "0"]) await ana.page.keyboard.press(key);
+      await ana.cameraStops();
+      return Picture.take(ana.page);
+    };
+    await ana.cameraStops();
+    const still = await Picture.take(ana.page);
+    const inHand = await take();
+    expect(inHand.difference(still)).toBeGreaterThan(50);
+
+    // A line that shows nothing: not one point of the picture may change, with the outline and the handles in it.
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("wide = 5\n");
+    await expect(ana.script).toContainText("wide = 5");
+    await ana.cameraStops();
+    expect((await Picture.take(ana.page)).difference(inHand)).toBeLessThan(8);
+    await ana.page.keyboard.press("Escape");
+    await ana.cameraStops();
+    expect((await Picture.take(ana.page)).difference(still)).toBeLessThan(8);
+    expect((await take()).difference(inHand)).toBeLessThan(8);
+
+    // A part with the name that the copy had, in another color.
+    await bea.page.keyboard.type(`red_2 = box(2, 2, 2)${paint("g", "0, 0.6, 0")} | move(20, 0, 0)\n`);
+    await expect(ana.partNames).toContainText(["red_2"]);
+    await ana.cameraStops();
+    const places = async () => {
+      const picture = await Picture.take(ana.page);
+      const at = (channel: number) => Array.from({ length: picture.width }, (_, column) => column).filter((column) => {
+        const colour = picture.colour(column / picture.width, 0.52, 1);
+        return [0, 1, 2].every((other) => other === channel || colour[channel] > colour[other] * 2 + 20);
+      });
+      return { red: at(0), green: at(1) };
+    };
+    const before = await places();
+    await ana.page.keyboard.press("Enter");
+    await expect(ana.script).toContainText("move(10, 0, 0)");
+    await ana.cameraStops();
+    const after = await places();
+    expect(before.green.length).toBeGreaterThan(5);
+    expect(before.red.length).toBeGreaterThan(5);
+    expect(before).toEqual(after);
+    await ana.undo.click();
+    await expect(ana.script).not.toContainText("move(10, 0, 0)");
+    await ana.cameraStops();
+    const undone = await places();
+    expect(undone.green).toEqual(before.green);
+    // Only the first one is red again, at the place where it began.
+    expect(undone.red.length).toBeLessThan(50);
+    expect(undone.red[0]).toBeLessThan(80);
+  });
+}
 
 test("a number in the hand stays with its part when a friend adds a line above it", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);
