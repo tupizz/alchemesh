@@ -1,4 +1,5 @@
 /** The projects that this browser keeps. Nothing of them goes to a server. */
+import type { Said } from "../agent/prompt.ts";
 
 export interface Project {
   id: string;
@@ -16,6 +17,14 @@ export interface Project {
   version: number;
   /** Which page wrote its script. */
   writer: string;
+  /** Only when the person asked this browser to remember it. */
+  conversation?: Remembered | null;
+}
+
+/** The last messages about a project, and which account they went to. */
+export interface Remembered {
+  said: readonly Said[];
+  account: string;
 }
 
 /** What a page has and the disk does not: the project as the page knows it, and only what changed in it. */
@@ -240,8 +249,8 @@ function leftBehind(): [string, Unsaved & { copy: string }][] {
   });
 }
 
-/** Another project that says where it comes from. */
-export const copyOf = (project: Project, id: string = crypto.randomUUID()): Project => ({ ...project, id, name: `${project.name} copy`, isNamed: true, version: 0 });
+/** Another project that says where it comes from. What was said about the first one stays there. */
+export const copyOf = (project: Project, id: string = crypto.randomUUID()): Project => ({ ...project, id, name: `${project.name} copy`, isNamed: true, version: 0, conversation: null });
 
 export function whyNotKept(error: unknown): NotKept {
   const name = (error as { name?: unknown } | null)?.name;

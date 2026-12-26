@@ -1,20 +1,9 @@
-import type { Page } from "@playwright/test";
 import { OPENROUTER_KEY } from "./fake-claude.ts";
-import { expect, test } from "./playground.ts";
+import { allow, expect, test } from "./playground.ts";
 
 const say = (text: string) => ({ blocks: [{ text }] });
 const thought = (text: string) => ({ blocks: [{ thinking: "Hm." }, { text }] });
 const SCENE = 'units("mm")\nplate = box(30, 20, 4)\n';
-
-/** Goes to OpenRouter in the window that opens, and allows the key. */
-async function allow(page: Page) {
-  const opened = page.waitForEvent("popup");
-  await page.getByRole("link", { name: "Continue with OpenRouter" }).click();
-  const window = await opened;
-  const closed = window.waitForEvent("close");
-  await window.getByRole("link", { name: "Authorize" }).click();
-  await closed;
-}
 
 test("a person connects OpenRouter, and the scene and the message are still there", async ({ playground, page, claude }) => {
   claude.willAnswer(say("Two holes."));

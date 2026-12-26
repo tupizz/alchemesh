@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PROVIDERS } from "../agent/providers.ts";
+import { TakeAlong } from "./Conversation.tsx";
 import { Cross } from "./icons.tsx";
 import { openWindow } from "./openrouter.ts";
 import { PrivacyLink } from "./PrivacyLink.tsx";
@@ -30,6 +31,7 @@ export function Connect({ studio, state, back }: { studio: Studio; state: State;
               <Cross />
             </button>
           </div>
+          {state.spoken && <TakeAlong studio={studio} state={state} />}
           {connecting === "key" ? <KeyForm studio={studio} /> : <Ways studio={studio} state={state} />}
           {connectProblem && <p role="alert">{connectProblem}</p>}
           {connecting === "ways" && connection && (

@@ -1,5 +1,5 @@
 import type { Key } from "../room/key.ts";
-import { copyOf, type NotKept, type Project, type Removed, type Shelf, whyNotKept } from "./shelf.ts";
+import { copyOf, type NotKept, type Project, type Remembered, type Removed, type Shelf, whyNotKept } from "./shelf.ts";
 
 /** The page that reloads gives its project back first, and that takes a moment. */
 const HOLD_MS = 500;
@@ -28,6 +28,8 @@ export function remember(id: string): void {
 export interface ProjectState {
   id: string;
   name: string;
+  /** This browser keeps its conversation too. */
+  remembers: boolean;
 }
 
 /**
@@ -97,8 +99,12 @@ export class OpenProject {
   }
 
   get state(): ProjectState {
-    const { id, name } = this.#project;
-    return { id, name };
+    const { id, name, conversation } = this.#project;
+    return { id, name, remembers: !!conversation };
+  }
+
+  get conversation(): Remembered | null {
+    return this.#project.conversation ?? null;
   }
 
   /** Why the last change is only in this page. */
@@ -107,7 +113,7 @@ export class OpenProject {
   }
 
   /** The person or the model changed something. */
-  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room">>): void {
+  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation">>): void {
     if (!this.#set(change) && !this.#notKept) return;
     // What comes late does not bring it back.
     if (this.#isDropped) return;
@@ -120,7 +126,7 @@ export class OpenProject {
   }
 
   /** The page learned something about it, which is no reason to keep it. */
-  note(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room">>): void {
+  note(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation">>): void {
     if (this.#set(change) && this.#isKept) this.#save();
   }
 

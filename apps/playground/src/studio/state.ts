@@ -14,8 +14,8 @@ import type { Problem } from "./problems.ts";
 import type { RoomState } from "./together.ts";
 
 export type Entry =
-  /** `about` is the part that went along. */
-  | { id: string; kind: "person"; text: string; about: string | null }
+  /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
+  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
   | { id: string; kind: "answer"; text: string }
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
@@ -59,6 +59,12 @@ export interface State {
   log: Entry[];
   /** The conversation is the demo, which was written in advance. */
   scripted: boolean;
+  /** Something was said that a model can go on with. */
+  spoken: boolean;
+  /** The next message goes to another account than the ones before it. */
+  moves: boolean;
+  /** The person wants those to go there too. */
+  takesAlong: boolean;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -120,6 +126,9 @@ export const INITIAL: State = {
   canRedo: false,
   log: [],
   scripted: false,
+  spoken: false,
+  moves: false,
+  takesAlong: false,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",

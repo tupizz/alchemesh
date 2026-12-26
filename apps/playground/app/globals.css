@@ -858,6 +858,11 @@ h2 {
   white-space: pre-wrap;
 }
 
+.anew {
+  margin-bottom: 4px;
+  color: var(--text-quiet);
+}
+
 .answer {
   white-space: pre-wrap;
   text-wrap: pretty;
@@ -1147,6 +1152,12 @@ summary.line > svg:last-child {
   border-color: var(--select-hover);
 }
 
+.composer .keep {
+  min-height: 24px;
+  margin: 0 4px 6px;
+  color: var(--text-quiet);
+}
+
 .composer textarea {
   display: block;
   width: 100%;
@@ -1194,6 +1205,10 @@ summary.line > svg:last-child {
   height: 24px;
   border-radius: 4px;
   color: var(--text-quiet);
+}
+
+.icon[data-on] {
+  color: var(--active);
 }
 
 .send {
