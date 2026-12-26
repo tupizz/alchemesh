@@ -101,7 +101,7 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
-  "add-file": { name: "Add a file", words: "import open upload insert new model logo svg font", blocked: (state) => closed(state), run: (studio) => studio.pickFiles() },
+  "add-file": { name: "Add a file", words: "import open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
   hide: {
     name: "Hide or show the part",
     words: "invisible visible eye",

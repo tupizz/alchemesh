@@ -27,7 +27,7 @@ export class Session {
     const alone = this.#engine.createSession();
     try {
       alone.insertAsset(name, bytes);
-      const shape = name.toLowerCase().endsWith(".ttf") ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
+      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
       const { nodes } = alone.run(`units("${unit}")\nshape = ${shape}`, { strict: false });
       const { positions } = alone.mesh(nodes[0].mesh);
       const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
@@ -74,7 +74,10 @@ export class Session {
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
-      return { ok: false, line: line ? Number(line) : null, message: missing ? (kindOf(missing) ? `This page does not have ${missing}. Drop it here.` : `This page cannot use ${missing}.`) : (rest ?? message) };
+      const at = { ok: false, line: line ? Number(line) : null } as const;
+      if (!missing) return { ...at, message: rest ?? message };
+      if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
+      return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };
     }
   }
 

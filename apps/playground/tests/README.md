@@ -179,6 +179,11 @@ Written before the code. Each line names the test that covers it.
 | Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
+| An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
+| A file arrives while someone moves a part, and the move is lost with an error | The file lands, and the part stays in the hand | `e2e/drop` |
+| A part lands inside one that is hidden | It lands beside that one too | `e2e/drop` |
+| Who has no mouse, or can only look, reads that a file is missing and cannot give it | The message opens the choice of files | `unit/commands`, `e2e/rooms` |
+| The model does not know what `load("chair.glb")` is, and writes the scene without it or names a file that nobody has | The instructions say what it is and to keep it. Whether a real model does so is not measured | `unit/prompt` |
 | The engine forgets a file when it gets one too many, and the scene breaks for good | That file is refused by its name. The scene, its files and its steps stay | `unit/files`, `e2e/drop` |
 | A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
 | Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |

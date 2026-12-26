@@ -60,6 +60,8 @@ test("the script says which files it needs", () => {
   const script = 'a = load("chair.glb") # not "old.glb"\nb = load("logo.svg") | mat("wood.oak")\nc = text3d("read me.svg please", 1, 0.2, font="Inter.ttf")\n';
   assert.deepEqual(missingFrom(script, have), ["logo.svg", "Inter.ttf"]);
   assert.deepEqual(missingFrom("a = box(1, 1, 1)", have), []);
+  // What a text says is no file.
+  assert.deepEqual(missingFrom('a = text3d("logo.svg", 1, 0.2, "Inter.ttf")\nb = text3d( \'cup.glb\', 1, 0.2)', have), ["Inter.ttf"]);
 });
 
 test("a file that a script waits for is found, also under the name that another page gave it", () => {
@@ -166,6 +168,28 @@ test("a model that knows its size keeps it, in any unit", () => {
   }
 });
 
+test("a model of a format without a unit keeps a size that fits the scene, and gets one when it does not", () => {
+  const session = new Session(engine);
+  const obj = (size: number) => bytes(`v 0 0 0\nv ${size} 0 0\nv 0 ${size} 0\nv 0 0 ${size}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`);
+  const room = (size: number): Box => ({ min: [0, 0, 0], max: [size, size, size] });
+  const drop = (size: number, scene: Box | null) => write("", { kind: "model", name: "chair.obj", box: session.measure("chair.obj", obj(size)) }, scene).script;
+  // A chair in metres beside a lamp in millimetres, and a cup in millimetres beside a desk in metres.
+  for (const [size, scene] of [[1, 355], [40, 1.2]]) {
+    session.give("chair.obj", obj(size));
+    const { min, max } = boxOf(session, drop(size, room(scene)), "chair");
+    const share = (max[0] - min[0]) / scene;
+    assert.ok(share > 0.1 && share <= 0.5, `${share} of the scene`);
+  }
+  assert.doesNotMatch(drop(90, room(355)), /scale/);
+  // Nothing says what it should be, so it is what the file says.
+  assert.doesNotMatch(drop(40, null), /scale/);
+});
+
+test("a size that no script can write is refused", () => {
+  const box = { min: [0, 0, 0], max: [1e30, 1e30, 1e30] } as Box;
+  assert.throws(() => write("", { kind: "drawing", name: "a.svg", box }, LAMP), /size/);
+});
+
 test("a file that the engine cannot read says so before anything is written", () => {
   const session = new Session(engine);
   assert.throws(() => session.measure("broken.glb", bytes("nope")), (error: Error) => /^GLB too short$/.test(error.message));
@@ -215,13 +239,19 @@ test("a font writes a text that can be read beside the scene", async () => {
   const { min, max } = boxOf(session, script, part);
   assert.ok(max[0] - min[0] > 0.1 && max[0] - min[0] < 0.6);
   assert.ok(near(min[2], 0, 1e-3));
+  for (const size of [1, 100, 355]) {
+    const scene: Box = { min: [0, 0, 0], max: [size, size, size] };
+    const beside = write("", { kind: "font", name: "Geist.ttf", box: session.measure("Geist.ttf", letters) }, scene);
+    const { min } = boxOf(session, beside.script, beside.part);
+    assert.ok(near(min[2], 0, size * 1e-4), `${min[2]} above the ground of a scene of ${size}`);
+  }
 });
 
 test("a script that needs a file from somewhere else says which one, and what to do", () => {
   const session = new Session(engine);
   for (const script of ['a = load("logo.svg")', 'a = text3d("Hi", 1, 0.2, "Inter.ttf")', 'load_scene("house.glb")']) {
     const name = /"([^"]+\.\w+)"/.exec(script)![1];
-    assert.deepEqual(session.run(`b = box(1, 1, 1)\n${script}\n`), { ok: false, line: 2, message: `This page does not have ${name}. Drop it here.` });
+    assert.deepEqual(session.run(`b = box(1, 1, 1)\n${script}\n`), { ok: false, line: 2, message: `This page does not have ${name}. Drop it, or choose it here.`, file: name });
   }
   assert.deepEqual(session.run('rows = load_csv("sales.csv")\n'), { ok: false, line: 1, message: "This page cannot use sales.csv." });
 });

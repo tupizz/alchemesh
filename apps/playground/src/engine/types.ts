@@ -79,6 +79,8 @@ export interface ScriptError {
   ok: false;
   line: number | null;
   message: string;
+  /** The file that the script waits for. */
+  file?: string;
   trouble?: Trouble;
 }
 

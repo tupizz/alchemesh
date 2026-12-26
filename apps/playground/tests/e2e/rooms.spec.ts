@@ -429,8 +429,14 @@ test("a friend is asked for the file of the scene, also one who can only look, a
 
   const cy = await Guest.arrive(browser, link);
   for (const guest of [bo, cy]) {
-    await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it here.");
-    await drop(guest.page, { name: "logo.svg", body: LOGO });
+    await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+    if (guest === bo) await drop(guest.page, { name: "logo.svg", body: LOGO });
+    else {
+      // Without a mouse, or on a phone.
+      const chooser = guest.page.waitForEvent("filechooser");
+      await guest.scriptError.press("Enter");
+      await (await chooser).setFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from(LOGO) });
+    }
     await expect(guest.partNames).toHaveText(["leg", "logo", "top"]);
     await expect(guest.scriptError).toBeHidden();
     await expect(guest.conversation.getByRole("alert")).toHaveCount(0);

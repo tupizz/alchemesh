@@ -90,6 +90,9 @@ test("who can only look puts nothing in the scene, but can give a file that it w
   assert.match(closed(viewer)!, /only look/);
   assert.equal(closed(viewer, false), null);
   assert.match(closed({ ...viewer, opening: "soon" }, false)!, /opening/);
+  const add = (state: State) => find("Add a file", state)[0].blocked;
+  assert.match(add(viewer)!, /only look/);
+  assert.equal(add({ ...viewer, error: { ok: false, line: 1, message: "", file: "logo.svg" } }), null);
 });
 
 test("every name is different, and every action can be found by its own name", () => {

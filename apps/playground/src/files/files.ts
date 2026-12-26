@@ -7,6 +7,8 @@ const ENDINGS: Record<Kind, string[]> = {
   drawing: ["svg", "dxf"],
   font: ["ttf"],
 };
+/** Their numbers say nothing about how large a thing is. */
+const WITHOUT_UNIT = ["obj", "stl", "ply", "off", "vox", ...ENDINGS.drawing];
 /** What a glTF can have in files of their own. */
 const BESIDE = ["bin", "png", "jpg", "jpeg", "webp"];
 const KINDS = new Map(Object.entries(ENDINGS).flatMap(([kind, endings]) => endings.map((ending) => [ending, kind as Kind])));
@@ -18,6 +20,9 @@ const endingOf = (name: string) => /.\.([^.]+)$/.exec(name)?.[1].toLowerCase();
 
 /** `null` when no script can use it. */
 export const kindOf = (name: string): Kind | null => KINDS.get(endingOf(name) ?? "") ?? null;
+
+/** Whether the file says how large the thing in it is. */
+export const hasUnit = (name: string): boolean => !WITHOUT_UNIT.includes(endingOf(name) ?? "");
 
 /** A Mac writes an accent apart from its letter, and other systems do not. */
 const toPlain = (name: string) => name.normalize("NFC").replace(/["'\\/#\p{Cc}]/gu, "-");
@@ -47,8 +52,8 @@ export const ENGINE_KEEPS = 32;
 /** The engine would forget a file for this one. */
 export class NoRoom extends Error {}
 
-/** The files that the script asks for and this page does not have. */
+/** The files that the script asks for and this page does not have. The first text of `text3d` is what it says. */
 export function missingFrom(script: string, files: ReadonlyMap<string, unknown>): string[] {
-  const strings = [...script.matchAll(/#[^\n]*|"([^"\n]*)"|'([^'\n]*)'/g)].map(([, double, single]) => double ?? single ?? "");
+  const strings = [...script.matchAll(/#[^\n]*|\btext3d\(\s*(?:"[^"\n]*"|'[^'\n]*')|"([^"\n]*)"|'([^'\n]*)'/g)].map(([, double, single]) => double ?? single ?? "");
   return [...new Set(strings)].filter((text) => kindOf(text) && !files.has(text));
 }

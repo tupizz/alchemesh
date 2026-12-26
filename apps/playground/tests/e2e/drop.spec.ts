@@ -110,6 +110,44 @@ test("whoever opens a link gives the files that they have, also when the page ha
   await context.close();
 });
 
+test("a file that arrives while a part is in the hand lands, and the hand keeps the part", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await playground.parts.getByRole("button", { name: "stool", exact: true }).click();
+  // A large file takes its time.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      await new Promise((done) => setTimeout(done, 1500));
+      return read.call(this);
+    };
+  });
+  await drop(page, { name: "logo.svg", body: LOGO });
+  const { x, y } = await playground.middle();
+  await page.mouse.move(x, y);
+  await page.keyboard.press("g");
+  await page.mouse.move(x + 60, y + 10, { steps: 5 });
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.mouse.move(x + 90, y + 10, { steps: 5 });
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText(/stool = cyl\(150, 20\) \| move\(/);
+  await expect(playground.script).toContainText('load("logo.svg")');
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a file lands beside a hidden part too, and not in it", async ({ playground, page }) => {
+  await playground.replaceScript(`${STOOL}chair = box(100, 100, 100, at=(400, 0, 0))\n`);
+  await expect(playground.partNames).toHaveText(["chair", "stool"]);
+  await playground.parts.getByRole("button", { name: "chair", exact: true }).click();
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("h");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["chair", "logo", "stool"]);
+  const [, along] = /logo = load.*?move\((-?[\d.]+)/.exec((await playground.script.textContent())!)!;
+  expect(Number(along)).toBeGreaterThan(420);
+});
+
 test("a kit with one file more than the page can hold: that one is refused, and every other one stays", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
@@ -159,7 +197,7 @@ test("a dropped part is there after a reload, which asks for its file", async ({
   await drop(page, { name: "logo.svg", body: LOGO });
   await expect(playground.partNames).toHaveText(["logo", "stool"]);
   await page.reload();
-  await expect(playground.scriptError).toContainText("This page does not have logo.svg. Drop it here.");
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
   await drop(page, { name: "logo.svg", body: LOGO });
   await expect(playground.partNames).toHaveText(["logo", "stool"]);
 });
@@ -183,12 +221,15 @@ test("a link has only the script: whoever sends it reads so, and whoever opens i
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(playground.conversation.getByRole("alert")).toContainText("Who opens the link does not get logo.svg.");
   await expect(page).toHaveURL(/#s=/);
+  // Once is enough.
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
 
   const context = await browser.newContext();
   const theirs = await context.newPage();
   const friend = new Playground(theirs);
   await friend.appear(page.url());
-  await expect(friend.scriptError).toContainText("This page does not have logo.svg. Drop it here.");
+  await expect(friend.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
   const before = await friend.script.textContent();
   await drop(theirs, { name: "logo.svg", body: LOGO });
   await expect(friend.partNames).toHaveText(["logo"]);

@@ -527,7 +527,7 @@ export class Viewer {
 
   /** What the whole scene fills, also what is hidden. `null` when that is nothing. */
   get bounds(): Box | null {
-    const box = this.#bounds();
+    const box = [...this.#shown.values()].reduce((all, { box }) => all.union(box), new Box3());
     return box.isEmpty() ? null : { min: box.min.toArray(), max: box.max.toArray() };
   }
 

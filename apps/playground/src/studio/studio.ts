@@ -541,15 +541,16 @@ export class Studio {
     // The model or someone else can have started in the meantime.
     const why = closed(this.#state);
     if (why) throw new Error(`${why}.`);
-    this.#give(name, bytes);
     const scene = this.#viewer?.bounds ?? null;
     const { script, part } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    this.#give(name, bytes);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
     const result = await this.#run(script);
-    if (result?.ok) this.select(part, true);
+    // What the person has in the hand stays there.
+    if (result?.ok && this.#state.gesture === null) this.select(part, true);
     return name;
   }
 
@@ -565,7 +566,9 @@ export class Studio {
   #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
     const used = missingFrom(this.document.settled, new Map());
     const names = [...files].filter((name) => used.includes(name));
-    if (names.length) this.#log({ kind: "problem", text: `${who} ${names.join(", ")}. They can drop the same file on their page.`, fix: null });
+    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const isSaid = this.#state.log.some((entry) => entry.kind === "problem" && entry.text === text);
+    if (names.length && !isSaid) this.#log({ kind: "problem", text, fix: null });
   }
 
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */

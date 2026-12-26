@@ -1,7 +1,7 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Vec3 } from "../engine/types.ts";
 import { freeName } from "../language/names.ts";
-import type { Kind } from "./files.ts";
+import { hasUnit, type Kind } from "./files.ts";
 
 /** A file, and what is known about what it holds. */
 export interface Dropped {
@@ -10,9 +10,11 @@ export interface Dropped {
   box: Box;
 }
 
-/** A size that somebody chose is not changed. One further than this from the scene is a file without a unit. */
+/** A size that somebody chose is not changed. In a file without a unit, one further than this from the scene is nobody's choice. */
 const SMALL = 1 / 20;
 const LARGE = 3;
+/** In a file with a unit, only a mistake is this far from the scene. */
+const FAR = 1000;
 /** What a file fills when its own size says nothing. */
 const SHARE = 0.5;
 
@@ -29,10 +31,15 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
   if (kind === "font") {
     // It was measured with letters of 1.
     const height = round((room * SHARE) / size);
-    return `${part} = text3d("Text", ${text(height)}, ${text(round(height / 5))}, "${name}")${move(box, height, scene)}`;
+    const thickness = round(height / 5);
+    const low = (box.min[2] / (box.max[2] - box.min[2])) * (thickness / height);
+    return `${part} = text3d("Text", ${text(height)}, ${text(thickness)}, "${name}")${move({ min: [box.min[0], box.min[1], low], max: box.max }, height, scene)}`;
   }
-  const isLost = kind === "drawing" || !like ? size > room * LARGE || size < room * SMALL : size > room * 1000 || size < room / 1000;
-  const factor = isLost && !(kind === "model" && !like) ? round((room * SHARE) / size) : 1;
+  const [small, large] = hasUnit(name) ? [1 / FAR, FAR] : [SMALL, LARGE];
+  // Beside nothing, a model is as large as it says.
+  const isLost = (like !== null || kind === "drawing") && (size > room * large || size < room * small);
+  const factor = isLost ? round((room * SHARE) / size) : 1;
+  if (!Number(text(factor))) throw new Error("its size is too far from the size of this scene.");
   return `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${move(box, factor, scene)}`;
 }
 
