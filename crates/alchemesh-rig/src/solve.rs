@@ -20,7 +20,10 @@ pub(crate) fn aim(joint: &Joint, along: [f64; 3], target: [f64; 3]) -> (Motion, 
         axis => axis,
     };
     let motion = around(pivot, axis, needed.min(joint.limit).to_radians());
-    (motion, (needed > joint.limit).then(|| problem(Code::JointLimit, Some(needed))))
+    // Normalizing the vectors and converting atan2 to degrees can put an exact
+    // boundary a few floating-point steps above the limit. The turn stays capped.
+    let roundoff = 4.0 * f64::EPSILON * joint.limit.max(1.0);
+    (motion, (needed - joint.limit > roundoff).then(|| problem(Code::JointLimit, Some(needed))))
 }
 
 fn any_across(direction: Vec3) -> Vec3 {

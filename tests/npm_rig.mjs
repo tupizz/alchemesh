@@ -76,6 +76,30 @@ for (const { unit, scale } of [{ unit: "mm", scale: 1 }, { unit: "m", scale: 0.0
   assert.throws(() => rig.pose({}), /freed/);
 }
 
+// A right triangle puts the target exactly at each inclusive limit.
+// Both dragging and saving must accept it, even after reading the text back.
+for (const [limit, target] of [[30, [50, 0, 50 * Math.sqrt(3)]], [60, [30 * Math.sqrt(3), 0, 30]], [45, [100, 0, 100]]]) {
+  const script = `a = box(10, 10, 10, at=(0, 0, 50))
+joint("head", "a", at=(0, 0, 0), limit=${limit})
+aim("head", (0, 0, 100), along=(0, 0, 1))`;
+  const rig = rigs.open(session.run(script).rig);
+  assert.deepEqual(rig.pose({ head: target }), { ok: true, diagnostics: [] }, `drag to ${limit} degrees`);
+  const saved = session.edit(script, "head", { target }).script;
+  const reopened = session.run(saved);
+  assert.deepEqual(reopened.rig.diagnostics, []);
+  near(reopened.rig.aims[0].target, target, 1e-13, "saved target");
+  near(reopened.nodes[0].matrix, [...rig.matrices], 1e-6, "saved pose");
+  if (limit === 45) {
+    const last = [...rig.matrices];
+    const over = [100.001, 0, 100];
+    assert.equal(rig.pose({ head: over }).diagnostics[0].code, "joint_limit");
+    assert.deepEqual([...rig.matrices], last);
+    assert.throws(() => session.edit(saved, "head", { target: over }), /limit is 45/);
+    assert.deepEqual(session.run(saved).nodes, reopened.nodes);
+  }
+  rig.free();
+}
+
 // A script asks for too much: the scene is there, in the nearest pose, and says so.
 {
   const run = session.run(lamp().replace("(300, 0, 0)", "(600, 0, 300)"));

@@ -1,6 +1,6 @@
 //! The target of a joint, and its lock. Both are arguments of the `aim(...)` that the script has for it.
 
-use super::text::{apply, list, Edit};
+use super::text::{apply, Edit};
 use super::{Change, Edited};
 use crate::live::Session;
 use crate::syntax::tree::{Argument, Call, ExprKind, Script, Statement, StatementKind};
@@ -27,7 +27,8 @@ impl Session {
             Change::Target(_) if aim.locked => {
                 return Err(Diagnostic { code: Code::Locked, joint: joint.to_string(), needed: None, limit: None }.to_string());
             }
-            Change::Target(target) => argument(call, "target", Some(1)).map(|old| Edit::replace(old.value.span, format!("({})", list(target)))),
+            // Shortening the coordinates can put a reachable target past the joint limit.
+            Change::Target([x, y, z]) => argument(call, "target", Some(1)).map(|old| Edit::replace(old.value.span, format!("({x}, {y}, {z})"))),
             Change::Lock(lock) if *lock == aim.locked => None,
             Change::Lock(lock) => match argument(call, "lock", None) {
                 Some(old) => Some(Edit::replace(old.value.span, lock.to_string())),
