@@ -61,7 +61,8 @@ export class Front {
     await expect(playground.partNames).toHaveText(parts);
     await page.keyboard.press("Escape");
     const { x, y, height } = await playground.middle();
-    await page.mouse.click(x, y + height * 0.48);
+    // Beside the bar with the time.
+    await page.mouse.click(x - height * 0.38, y + height * 0.48);
     await playground.fit("1");
     return new Front(page, (await page.locator("canvas").boundingBox())!, await Picture.take(page));
   }

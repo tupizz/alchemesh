@@ -108,6 +108,15 @@ Written before the code. Each line names the test that covers it.
 | Two drags come faster than the script of the first, and one of them is lost or moves the camera | They are two steps, in their order | `e2e/reach` |
 | A friend writes while a target is in the hand, and the arm jumps back or their words are lost. Or a friend who can only look has a handle that does nothing | The arm stays in the hand, both changes stay, and an undo takes back only the target. Who can only look has no handle | `e2e/rooms` |
 | The code that moves joints gets lost on the way | It is asked for again, and the handles come later | `e2e/reach` |
+| A scene that moves stands still on the page, and nobody hears that it moves | It plays, and a bar at the foot of the view has the time. A still scene has no bar | `e2e/play` |
+| A page plays for a person who asked the system for less motion | It waits at the start until they play it | `e2e/play` |
+| Someone stops at a moment to look at it, changes a number, and is back at the start. Or the script has an error for a moment, and the motion is gone | The time stays, also while the last scene that worked is on the screen | `e2e/play` |
+| A part that moves runs out of the hand that takes it | The motion waits while something is in the hand, and goes on after. The part is where it was let go, at that moment | `e2e/play` |
+| The picture between two moments is not the one of the script, or a wheel shakes on its axle | Every corner is where the script with that number has it | `npm_motion` |
+| The camera fits the first moment, and the rest of the motion is out of sight | The whole motion fits in the view | `e2e/play` |
+| The space bar plays while a person writes a script or presses another button | It plays only when it means nothing else | `e2e/play` |
+| The model says in the chat that a fan turns, and the page shows a still one | What the model writes plays as soon as it is there, with the bar | `e2e/play` |
+| A model looks while the scene plays, and sees some moment in the middle | It sees the first moment, and is told so | `e2e/look` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |

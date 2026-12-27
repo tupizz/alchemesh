@@ -259,17 +259,24 @@ impl Scene {
         self.placed_nodes().zip(self.parts.values().map(|part| part.track.as_ref()).chain(copies))
     }
 
-    /// The names of the nodes that move, and ten numbers for each at every moment: how it shifts, its turn as a
-    /// quaternion and how large it gets, from where the first moment has it.
+    /// What moves, for a player. Each node has the point of its mesh that goes straight between two moments, and
+    /// then ten numbers for every moment: a shift, a turn as a quaternion and a size, from the first moment.
     pub fn motion_numbers(&self) -> Option<(f64, Vec<&str>, Vec<f32>)> {
         let seconds = self.timeline()?.seconds;
+        let settings = self.settings_of_file();
         let (mut names, mut numbers) = (Vec::new(), Vec::new());
-        for (node, track) in self.nodes_in_time() {
+        for (at, (node, track)) in self.nodes_in_time().enumerate() {
             let Some(track) = track else { continue };
             names.push(node.name);
+            let is_part = at < self.parts.len();
+            let origin = if is_part { crate::export_opts::effective_pivot(node.mesh, &settings) } else { Vec3::ZERO };
+            let mut add = |some: &[f64]| numbers.extend(some.iter().map(|number| *number as f32));
+            add(&origin.to_array());
             for moment in 0..Timeline::moments(seconds) {
-                let Trs { translation, rotation, scale } = on(track, moment);
-                numbers.extend([&translation[..], rotation, scale].into_iter().flatten().map(|number| *number as f32));
+                let now = on(track, moment);
+                add(&now.translation);
+                add(&now.rotation);
+                add(&now.scale);
             }
         }
         Some((seconds, names, numbers))

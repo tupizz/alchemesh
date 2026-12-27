@@ -47,7 +47,10 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
     const keys = (event: KeyboardEvent) => {
       // An open menu has the keys to itself.
       if (document.querySelector("[popover=auto]:popover-open, dialog[open]")) return;
-      const writes = (event.target as Element | null)?.closest("input, textarea, select, [contenteditable=true]");
+      const target = event.target as Element | null;
+      // The space bar presses a button and turns the pages of a text.
+      if (event.key === " " && target?.closest("button, a, summary, [role=log]")) return;
+      const writes = target?.closest("input, textarea, select, [contenteditable=true]");
       if (!event.defaultPrevented && press(studio, event, !!writes)) event.preventDefault();
     };
     // Another link in the same tab only changes what follows `#`.

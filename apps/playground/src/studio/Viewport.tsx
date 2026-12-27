@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Frame, Material, Move, Perspective, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Frame, Material, Move, Pause, Perspective, Play, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Segments } from "./Segments.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
@@ -22,9 +22,15 @@ const TOOLS = [
 export function Viewport({ studio, state }: { studio: Studio | null; state: State }) {
   const container = useRef<HTMLDivElement>(null);
   const [rotation, setRotation] = useState<number[] | null>(null);
+  const clock = useRef<Clock>({ second: 0, show: null });
 
   useEffect(() => {
-    if (studio && container.current) studio.open(container.current, setRotation);
+    if (studio && container.current) {
+      studio.open(container.current, setRotation, (second) => {
+        clock.current.second = second;
+        clock.current.show?.(second);
+      });
+    }
   }, [studio]);
 
   const triangles = state.parts.reduce((sum, part) => sum + (part.measures?.triangles ?? 0), 0);
@@ -46,6 +52,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>
+      {state.time && <TimeBar studio={studio} state={state} length={state.time.length} clock={clock.current} />}
       <div className="view-side">
         <Compass rotation={rotation} studio={studio} />
         <CommandButton id="frame" studio={studio} state={state} className="round">
@@ -56,6 +63,39 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </CommandButton>
       </div>
     </section>
+  );
+}
+
+/** The second of now changes with each frame, and React does not draw that often. */
+interface Clock {
+  second: number;
+  show: ((second: number) => void) | null;
+}
+
+function TimeBar({ studio, state, length, clock }: { studio: Studio | null; state: State; length: number; clock: Clock }) {
+  const slider = useRef<HTMLInputElement>(null);
+  const now = useRef<HTMLSpanElement>(null);
+  const isPlaying = state.time?.isPlaying;
+  useLayoutEffect(() => {
+    clock.show = (second) => {
+      slider.current!.value = String(second);
+      slider.current!.style.setProperty("--done", String(second / length));
+      slider.current!.setAttribute("aria-valuetext", `${second.toFixed(1)} of ${length} seconds`);
+      now.current!.textContent = second.toFixed(1);
+    };
+    clock.show(clock.second);
+    return () => void (clock.show = null);
+  }, [clock, length]);
+  return (
+    <div className="time" role="group" aria-label="Motion">
+      <CommandButton id="play" studio={studio} state={state} label={isPlaying ? "Pause" : "Play"}>
+        {isPlaying ? <Pause /> : <Play />}
+      </CommandButton>
+      <input ref={slider} type="range" aria-label="Time" min={0} max={length} step="any" defaultValue={0} onInput={({ currentTarget }) => studio?.goToSecond(currentTarget.valueAsNumber)} />
+      <output>
+        <span ref={now}>0.0</span> / {Number(length.toFixed(2))} s
+      </output>
+    </div>
   );
 }
 

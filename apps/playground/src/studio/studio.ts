@@ -10,6 +10,7 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
+import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
@@ -234,7 +235,7 @@ export class Studio {
     return this.#operations;
   }
 
-  open(container: HTMLElement, turned: (rotation: number[]) => void): void {
+  open(container: HTMLElement, turned: (rotation: number[]) => void, ticked: (second: number) => void): void {
     this.#viewer = new Viewer(container, {
       picked: (part, adds, triangle) => {
         if (adds || part === null || triangle === null) return this.select(part, true, adds);
@@ -245,6 +246,7 @@ export class Studio {
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
       },
       pointed: (pointer) => this.#together?.show({ pointer }),
+      ticked,
       steered: () => this.#together?.following && this.#together.follow(null),
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
@@ -1534,7 +1536,7 @@ export class Studio {
       look: async (view, part) => {
         // A change by hand may still be on its way.
         await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent };
+        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null };
         return look(stage, view, part);
       },
       check: async (part) => {
@@ -1600,6 +1602,24 @@ export class Studio {
     return result;
   }
 
+  /** Plays the motion, or stops it at the second of now. */
+  playMotion(isPlaying = !this.#state.time?.isPlaying): void {
+    this.#viewer?.play(isPlaying);
+    this.#noteTime();
+  }
+
+  /** Stops at a second. */
+  goToSecond(second: number): void {
+    this.#viewer?.goToSecond(second);
+    if (this.#state.time?.isPlaying) this.playMotion(false);
+  }
+
+  #noteTime(): void {
+    const { length, isPlaying } = this.#viewer?.time ?? { length: 0, isPlaying: false };
+    const { time } = this.#state;
+    if ((time?.length ?? 0) !== length || (time?.isPlaying ?? false) !== isPlaying) this.#set({ time: length ? { length, isPlaying } : null });
+  }
+
   #blame(error: ScriptError | null): void {
     this.document.markError(error?.line ?? null);
     this.#set({ error });
@@ -1628,7 +1648,8 @@ export class Studio {
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
     this.#hold(scene.rig, script === this.#ahead);
-    this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand);
+    this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand, scene.moving && new Movement(scene.moving));
+    this.#noteTime();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;

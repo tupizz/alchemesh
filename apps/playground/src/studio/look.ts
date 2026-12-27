@@ -10,16 +10,19 @@ export interface Stage {
   parts: readonly Part[];
   /** The parts are what the script makes as it is now. */
   isCurrent: boolean;
+  /** The scene has a motion. */
+  moves: boolean;
 }
 
 const COPIES = " copies";
 export const EARLIER = "This is an earlier scene: the script as it is now has an error, or still runs.";
 
 /** An empty name stands for the whole scene. */
-export async function look({ viewer, engine, parts, isCurrent }: Stage, view: View, name: string): Promise<Sight> {
+export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, view: View, name: string): Promise<Sight> {
   const part = name ? find(parts, name) : null;
   if (part === undefined) throw new Error(`There is no part named ${name}. The parts are: ${parts.map(({ name }) => name).join(", ")}.`);
   const words = isCurrent ? [] : [EARLIER];
+  if (moves) words.push("The scene moves, and this is its first moment.");
   const photo = viewer?.photograph(view, part?.name ?? null);
   let picture: Picture;
   if (photo) {

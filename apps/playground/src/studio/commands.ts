@@ -157,6 +157,15 @@ const table = {
     run: (studio) => studio.selectAll(),
   },
   deselect: { name: "Deselect", words: "nothing none clear selection", keys: "Escape", blocked: ({ selected }) => (selected ? null : "No part is selected"), run: (studio) => studio.leave() },
+  play: {
+    name: "Play",
+    words: "pause animate animation motion move start run stop hold freeze",
+    about: "Or pause",
+    keys: "Space",
+    offered: ({ time }) => time !== null,
+    blocked: ({ time }) => (time ? null : "Nothing moves in this scene"),
+    run: (studio) => studio.playMotion(),
+  },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
@@ -246,7 +255,7 @@ export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: Key
   if (metaKey && !apple) return null;
   // The number pad and the main row are the same, whatever the layout writes with them.
   const digit = /^(?:Numpad|Digit)(\d)$/.exec(code)?.[1];
-  const name = digit ?? (code === "NumpadDecimal" ? "." : key.length === 1 ? key.toUpperCase() : key);
+  const name = digit ?? (code === "NumpadDecimal" ? "." : key === " " ? "Space" : key.length === 1 ? key.toUpperCase() : key);
   const pressed = (modifiers: string[]) => [...modifiers, name].join("+");
   const isPlain = !metaKey && !ctrlKey;
   // Shift only counts where it makes a difference, because some layouts need it to write a letter.

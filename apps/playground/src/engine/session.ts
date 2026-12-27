@@ -67,7 +67,7 @@ export class Session {
     const start = performance.now();
     const scene = this.#live;
     try {
-      const { unit, nodes, parts: measured, warnings, text, rig } = scene.run(script, { strict: false });
+      const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
       const places = new Map<string, Place>();
       for (const { name, copy_of, mesh, matrix } of nodes) {
@@ -80,12 +80,14 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       this.#known = used;
+      const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
         unit,
         parts: [...parts.values()].sort((a, b) => ORDER.compare(a.name, b.name)),
         geometries,
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
+        moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
         warnings,
         report: text,
         ms: performance.now() - start,

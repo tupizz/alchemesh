@@ -275,3 +275,15 @@ test("when the page cannot draw, the engine does, and the model reads that it di
     expect(words).toContain("preview");
   }
 });
+
+test("a look at a scene that plays shows its first moment, and says so", async ({ playground, page, claude }) => {
+  await playground.open();
+  await playground.replaceScript('units("m")\nblock = box(1, 1, 1) | color(0.9, 0, 0) | move(0, 0, animate(0, 5, seconds=8))\npole = box(1, 1, 6, at=(3, 0, 2.5)) | color(0, 0, 0.9)\n');
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("slider", { name: "Time" }).fill("8");
+  const [front] = await look(playground, claude, { view: "front" });
+
+  expect(front.words).toContain("first moment");
+  const rows = front.picture!.find((...colour) => isRed(colour)).map(([, row]) => row);
+  expect(Math.min(...rows)).toBeGreaterThan(front.picture!.height / 2);
+});

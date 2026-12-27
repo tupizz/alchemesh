@@ -181,7 +181,11 @@ export interface AlchemeshMotionData {
   seconds: number;
   /** The names of the parts and copies that move. */
   nodes: string[];
-  /** Ten numbers for each node, 30 times in each second and once at the end: a shift, a quaternion and a size, from where the run has it. */
+  /**
+   * For each node: the point of its mesh that goes straight between two moments, and then ten numbers 30 times in each
+   * second and once at the end. They are a shift, a quaternion and a size, which move the node in the scene from its
+   * place in the run.
+   */
   places: Float32Array;
 }
 

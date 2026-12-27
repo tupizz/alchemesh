@@ -131,6 +131,11 @@ export const Search = () => (
     <path d="m10.25 10.25 3.25 3.25" />
   </Icon>
 );
+export const Pause = () => (
+  <Icon>
+    <path d="M5.75 3.5v9M10.25 3.500v9" strokeWidth="2.25" />
+  </Icon>
+);
 export const Undo = () => (
   <Icon>
     <path d="M5.75 3 2.75 6l3 3M3 6h6.25a3.75 3.75 0 0 1 0 7.5H6" />

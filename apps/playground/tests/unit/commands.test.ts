@@ -138,7 +138,7 @@ test("what a hand cannot change says why, and names the part", () => {
 test("every name is different, and every action can be found by its own name", () => {
   const all = Object.entries(COMMANDS);
   assert.equal(new Set(all.map(([, { name }]) => name)).size, all.length);
-  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, log: [{ id: "1", kind: "answer", text: "A stool." }] }, { ...editing, room: { canEdit: true } as State["room"] }];
+  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, time: { length: 6, isPlaying: true } }, { ...editing, log: [{ id: "1", kind: "answer", text: "A stool." }] }, { ...editing, room: { canEdit: true } as State["room"] }];
   for (const [id, { name }] of all) {
     // The search is where the person already is, and it shows every shape.
     if (id === "search" || id === "add") continue;
