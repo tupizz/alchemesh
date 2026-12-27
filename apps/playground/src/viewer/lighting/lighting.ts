@@ -62,16 +62,21 @@ export class Lighting {
     this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor]);
     this.#size = box.getSize(new Vector3()).length();
     if (!sun || box.isEmpty()) return;
-    const center = box.getCenter(new Vector3());
-    const radius = box.getSize(new Vector3()).length() / 2;
-    this.#sun.target.position.copy(center);
-    const towards = new Vector3(...sun.towards).normalize();
-    this.#sun.position.copy(center).addScaledVector(towards, radius * 3);
-    // Only as wide as the sun sees the scene, so that no part of the map is empty.
-    const seen = box.clone().translate(center.clone().negate()).applyMatrix4(new Matrix4().lookAt(towards, new Vector3(), this.#sun.up).invert()).max;
-    const half = Math.max(seen.x, seen.y) * 1.01;
-    this.#floor.fit(box, towards, this.#sun.shadow.mapSize.x / (half * 2));
     const { shadow } = this.#sun;
+    const points = shadow.mapSize.x;
+    const towards = new Vector3(...sun.towards).normalize();
+    // Only as wide as the sun sees the scene, so that no part of the map is empty.
+    const turn = new Matrix4().lookAt(towards, new Vector3(), this.#sun.up);
+    const seen = box.clone().applyMatrix4(turn.clone().invert());
+    const { x, y } = seen.getSize(new Vector3());
+    // The size goes in steps and the place by whole points, or every edge would tremble while a part moves.
+    const half = stepOver((Math.max(x, y) / 2) * 1.01);
+    const radius = stepOver(this.#size / 2);
+    const point = (half * 2) / points;
+    const center = seen.getCenter(new Vector3()).divideScalar(point).round().multiplyScalar(point).applyMatrix4(turn);
+    this.#sun.target.position.copy(center);
+    this.#sun.position.copy(center).addScaledVector(towards, radius * 3);
+    this.#floor.fit(box, towards, 1 / point);
     shadow.normalBias = radius * 0.0015;
     shadow.bias = -0.0004;
     Object.assign(shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: radius, far: radius * 6 });
@@ -135,3 +140,6 @@ export class Lighting {
     this.#occlusion.dispose();
   }
 }
+
+/** The next of four steps on the way to twice as much. */
+const stepOver = (size: number): number => 2 ** (Math.ceil(Math.log2(size) * 4) / 4);

@@ -82,6 +82,32 @@ test("the edge of a shadow goes from dark to light without grain", async ({ play
   expect(back.reduce((sum, value) => sum + value)).toBeLessThan(40);
 });
 
+test("the shadow of a thing stays as it is while someone moves another one", async ({ playground, page }) => {
+  const chalk = 'mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)';
+  await playground.work(`units("mm")\nslab = box(200, 200, 10, z0=-10) | ${chalk}\npole = box(20, 20, 60, z0=0, at=(25, -20, 0)) | ${chalk}\nother = box(20, 20, 20, z0=0, at=(160, 0, 0)) | ${chalk}\n`, "other");
+  await playground.fit("7");
+  await playground.cameraStops();
+  const { x, y } = await playground.middle();
+  await page.mouse.move(x, y);
+  await page.keyboard.type("gx");
+  const around = async () => {
+    const picture = await Picture.take(page);
+    return Array.from({ length: 60 * 60 }, (_, i) => picture.light(0.5 + ((i % 60) - 30) / picture.width, 0.5 + (Math.floor(i / 60) - 30) / picture.height, 1));
+  };
+  const first = await around();
+  // It has an edge of the shadow in it.
+  expect(Math.max(...first)).toBeGreaterThan(Math.min(...first) * 1.2);
+  const changes: number[] = [];
+  for (const step of [3, 8, 15, 21, 30]) {
+    await page.mouse.move(x + step, y);
+    await playground.cameraStops();
+    const now = await around();
+    changes.push(Math.max(...now.map((light, i) => Math.abs(light - first[i]))));
+  }
+  await page.keyboard.press("Escape");
+  expect(Math.max(...changes)).toBeLessThan(6);
+});
+
 test("dark green keeps its gray, as in a photo", async ({ playground, page }) => {
   await show(playground, 'units("mm")\nhedge = box(40, 40, 60, z0=0) | mat("leaf", color=(0.08, 0.13, 0.04), roughness=0.9)\n', "hedge");
   await playground.fit("1");
