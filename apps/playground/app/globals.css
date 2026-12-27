@@ -1050,6 +1050,11 @@ h2 {
   position: relative;
 }
 
+.round[aria-pressed="true"] {
+  background: var(--select);
+  color: #fff;
+}
+
 .round::after {
   content: "";
   position: absolute;
@@ -2480,7 +2485,7 @@ kbd {
     color: var(--text);
   }
 
-  .round:hover,
+  .round:not([aria-pressed="true"]):hover,
   .problem > button:hover,
   .way:not(:disabled):hover {
     background: var(--widget-hover);
