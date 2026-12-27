@@ -1,0 +1,14 @@
+units("mm")
+holes = 8
+bore = 18
+collar = 34
+
+def around(n, r) = [(r*cos(2*pi*i/n), r*sin(2*pi*i/n), 0) for i in range(n)]
+
+flange = cyl(60, 14, z0=0, segs=128)
+  | add(cyl(30, collar, z0=0, segs=96))
+  | cut(cyl(bore, 200, segs=96))
+  | cut(cyl(5.5, 40, segs=48),
+    at=around(holes, 45))
+  | bevel(sharp, 1.2, segs=3)
+  | mat("steel", color=(0.72, 0.74, 0.77), metallic=1, roughness=0.28)
