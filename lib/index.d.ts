@@ -210,7 +210,7 @@ export type AlchemeshChange =
   | { color: [number, number, number] }
   /** The place of the number in {@link AlchemeshSession.numbers}. */
   | { number: number; value: number }
-  /** The point that a joint looks at or that it reaches. `part` is the name of the joint. A target out of its reach is an error. */
+  /** The point that a joint looks at or that it reaches. `part` is the name of the joint. A target out of its reach is an error. When the script has the three numbers in a variable, they change there, and `also` names what went with them. */
   | { target: [number, number, number] }
   /** Whether the target of a joint stays when a person drags it. `part` is the name of the joint. */
   | { lock: boolean };

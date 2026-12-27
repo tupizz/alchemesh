@@ -187,6 +187,13 @@ for (const scale of [1, 0.001, 25.4]) {
   }
 }
 
+// The hand and what it holds are in one variable, and a script in millimeters.
+{
+  const goal = (at) => `units("mm")\ngoal = ${at}\nball = sphere(0.3, at=goal)\n${arm({ target: "goal" })}`;
+  const edited = session.edit(goal("(3, 0, 6)"), "elbow", { target: [5, 0, 10] });
+  assert.deepEqual(edited, { script: goal("(5, 0, 10)"), also: ["ball", "fore", "upper"] });
+}
+
 // An agent moves the hand with one statement, hears which parts moved, and undoes it.
 {
   const editor = engine.createSession();

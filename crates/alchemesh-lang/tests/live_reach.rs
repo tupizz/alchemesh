@@ -203,3 +203,95 @@ fn a_later_order_takes_the_joints_from_the_one_before() {
     assert!((elbow[0] - 3.).abs() < 1e-9, "{elbow:?}");
     assert_eq!(placed(&aimed, "fore", [0., 0., 3.]), [0., 0., 3.]);
 }
+
+/// The hand holds a ball: both are where `goal` says, and a shelf is where it was before.
+const HOLDING: &str = r#"units("m")
+goal = (0, 9, 1)
+shelf = box(1, 1, 1, at=goal)
+goal = (3, 0, 6)  # where the ball is
+ball = sphere(0.3, at=goal)
+upper = box(0.4, 0.4, 3, at=(0, 0, 8.5))
+fore = box(0.3, 0.3, 4, at=(0, 0, 5))
+joint("shoulder", "upper", at=(0, 0, 10))
+joint("elbow", "fore", at=(0, 0, 7))
+reach("elbow", goal, from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))
+goal = (7, 7, 7)
+"#;
+
+#[test]
+fn a_target_in_a_variable_takes_what_is_there_with_it() {
+    let edited = session().edit(HOLDING, "elbow", &Change::Target([5., 0., 10.])).expect("in reach");
+
+    assert_eq!(edited.script, HOLDING.replace("(3, 0, 6)", "(5, 0, 10)"));
+    assert_eq!(edited.also, ["ball", "fore", "upper"]);
+    let mut after = session();
+    after.run(&edited.script).expect("the new script works");
+    assert_arm(&Screen::default().show(after.scene()), 10., [1.8, 0., 7.6], [5., 0., 10.]);
+    let ball = after.scene().get_invariants("ball").expect("the ball").bbox_max;
+    assert!((ball[0] - 5.3).abs() < 0.01 && (ball[2] - 10.3).abs() < 0.01, "{ball:?}");
+}
+
+#[test]
+fn an_aim_changes_its_variable_too() {
+    let script = "goal = [3, 0, 0]\nball = sphere(0.3, at=goal)\nlamp = cone(1, 0, 2)\njoint(\"head\", \"lamp\", at=(0, 0, 0))\naim(\"head\", target=goal, along=(0, 0, 1))\n";
+
+    let edited = session().edit(script, "head", &Change::Target([0., 3., 0.])).expect("it can look there");
+
+    assert_eq!(edited.script, script.replace("[3, 0, 0]", "(0, 3, 0)"));
+    assert_eq!(edited.also, ["ball", "lamp"]);
+}
+
+#[test]
+fn a_target_that_is_not_three_written_numbers_gets_them_in_its_own_line() {
+    for (before, target) in [
+        ("goal = (3, 0, 5)\n", "(goal[0], goal[1], goal[2] + 1)"),
+        ("x = 3\ngoal = (x, 0, 6)\n", "goal"),
+        ("start = (3, 0, 6)\ngoal = start\n", "goal"),
+        ("goals = [(3, 0, 6), (5, 0, 10)]\n", "goals[0]"),
+    ] {
+        let script = format!("{before}{}", ARM.replace("(3, 0, 6)", target));
+
+        let edited = session().edit(&script, "elbow", &Change::Target([5., 0., 10.])).expect(target);
+
+        assert_eq!(edited.script, format!("{before}{}", ARM.replace("(3, 0, 6)", "(5, 0, 10)")), "{before}");
+    }
+}
+
+/// The names of a `def` and of a `for` hide the ones of the script, and a file has names of its own.
+#[test]
+fn a_name_that_is_not_the_variable_of_the_script_leaves_the_variable_alone() {
+    let hidden = ARM.replace("(3, 0, 6)", "[goal for goal in [(3, 0, 6)]][0]");
+    let script = format!("goal = (3, 0, 6)\n{hidden}");
+    let edited = session().edit(&script, "elbow", &Change::Target([5., 0., 10.])).expect("in reach");
+    assert_eq!(edited.script, format!("goal = (3, 0, 6)\n{}", ARM.replace("(3, 0, 6)", "(5, 0, 10)")));
+
+    let (rest, reach) = ARM.split_once("reach(").expect("the arm reaches");
+    let script = format!("{rest}goal = (3, 0, 6)\ndef hold(goal) = reach({}hold((3, 0, 6))\n", reach.replace("(3, 0, 6)", "goal"));
+    session().run(&script).expect("a def can reach");
+    let error = session().edit(&script, "elbow", &Change::Target([5., 0., 10.])).expect_err("no line of its own");
+    assert!(error.contains("no line of this script"), "{error}");
+
+    let mut from_file = session();
+    from_file.insert_asset("goal.alchemesh", b"goal = (3, 0, 6)\n".to_vec());
+    let script = format!("goal = (0, 0, 4)\ninclude(\"goal.alchemesh\")\n{}", ARM.replace("(3, 0, 6)", "goal"));
+    let edited = from_file.edit(&script, "elbow", &Change::Target([5., 0., 10.])).expect("in reach");
+    assert_eq!(edited.script, format!("goal = (0, 0, 4)\ninclude(\"goal.alchemesh\")\n{}", ARM.replace("(3, 0, 6)", "(5, 0, 10)")));
+}
+
+#[test]
+fn a_part_that_the_new_place_breaks_keeps_the_text_and_says_which_line() {
+    let script = HOLDING.replace("upper =", "rod = cyl(4 - goal[0], 1)\nupper =");
+    let mut session = session();
+
+    let error = session.edit(&script, "elbow", &Change::Target([5., 0., 10.])).expect_err("a radius below 0");
+
+    assert!(error.starts_with("the script would stop with this change: line 6"), "{error}");
+    assert!(session.edit(&script, "elbow", &Change::Target([3.5, 0., 6.])).is_ok());
+}
+
+#[test]
+fn a_shared_target_out_of_reach_moves_nothing() {
+    let error = session().edit(HOLDING, "elbow", &Change::Target([10., 0., 10.])).expect_err("3 too far");
+
+    assert!(error.contains("'elbow'") && error.contains("3.000"), "{error}");
+}

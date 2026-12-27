@@ -37,7 +37,8 @@ pub enum Change {
     Color([f64; 3]),
     /// Another value for one of its [`Session::numbers`].
     Number { index: usize, value: f64 },
-    /// The point that a joint looks at or reaches. The name of the part is the one of the joint.
+    /// The point that a joint looks at or reaches. The name of the part is the one of the joint. A variable
+    /// with the three numbers gets the new ones, so what else is at that point goes there too.
     Target([f64; 3]),
     /// Whether only the text can give a joint another target.
     Lock(bool),
@@ -290,7 +291,7 @@ impl Session {
         };
         match after.broken.into_iter().find(|(start, _)| !is_known(*start)) {
             None => Ok(after.scene),
-            Some((_, error)) if before.scene.get_part(part).is_ok() || before.makers.sets.iter().any(|(_, start)| *start == statement.span.start) => Err(format!("the script would stop with this change: {error}")),
+            Some((_, error)) if before.scene.get_part(part).is_ok() || before.scene.target_of(part).is_some() || before.makers.sets.iter().any(|(_, start)| *start == statement.span.start) => Err(format!("the script would stop with this change: {error}")),
             Some((_, error)) => Err(format!("'{part}' is not a part of the scene: {error}")),
         }
     }
@@ -400,6 +401,15 @@ fn painted_copies(tree: &Script, value: &Expr, set: &str, color: [f64; 3], over_
         edits.push(Edit::insert(last.span.end, format!(", name=\"{set}\"")));
     }
     Ok(edits)
+}
+
+/// The statement that gives a variable its value for what the script does at `before`, and that value.
+fn variable<'a>(script: &'a Script, name: &str, before: usize) -> Option<(&'a Statement, &'a Expr)> {
+    let earlier = script.statements.iter().filter(|statement| statement.span.start < before);
+    earlier.rev().find_map(|statement| match &statement.kind {
+        StatementKind::Assign { name: assigned, value } if assigned == name => Some((statement, value)),
+        _ => None,
+    })
 }
 
 /// A number that is written as one, with its sign.
