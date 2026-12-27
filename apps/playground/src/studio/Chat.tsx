@@ -2,11 +2,11 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { PROVIDERS } from "../agent/providers.ts";
 import { takeDraft } from "../arrival.ts";
-import { DEMO, DEMO_REQUEST } from "../demo/headphone-stand.ts";
+import { Demos } from "../demo/Demos.tsx";
 import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
 import { Conversation, TakeAlong } from "./Conversation.tsx";
-import { Cross, Key, Part, Play, Send, Stop, Talk } from "./icons.tsx";
+import { Cross, Key, Part, Send, Stop, Talk } from "./icons.tsx";
 import { Log } from "./Log.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
@@ -61,12 +61,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               {prompt}
             </button>
           ))}
-          {!state.room && (
-            <button type="button" className="prompt demo" onClick={() => void studio?.play(DEMO_REQUEST, DEMO)}>
-              <Play />
-              Watch a scripted demo
-            </button>
-          )}
+          {!state.room && <Demos play={(demo) => studio?.play(demo)} />}
           <PrivacyLink />
         </div>
       )}

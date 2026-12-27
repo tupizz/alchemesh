@@ -6,7 +6,9 @@ import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
-import { type Answer, replay } from "../agent/replay.ts";
+import { replay } from "../agent/replay.ts";
+import type { Demo } from "../demo/demo.ts";
+import type { Listed } from "../demo/demos.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
@@ -26,7 +28,7 @@ import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Remembered, Shelf } from "../projects/shelf.ts";
+import type { Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
@@ -70,7 +72,7 @@ const LEAD_MS = 100;
 const TRIAL = "trial";
 const listed = (parts: readonly string[]): string => (parts.length > 3 ? `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more` : parts.join(", "));
 const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
-const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
+const DEMO_PACE = { characters: 7, every: 22, pause: 420, rest: 1600 };
 
 function save(file: Blob, ending: string): void {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
@@ -144,7 +146,7 @@ export class Studio {
   #signIn: Promise<SignIn> | null = null;
   /** Until the site says that it has none. */
   #hasTrial = true;
-  #demo: Answer[] = [];
+  #demo: Listed | null = null;
   #turn = 0;
   #rows: Row[];
   #operations: Operations;
@@ -201,7 +203,7 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, invited, project, shelf, notKept }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, invited, project, shelf, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
     this.shelf = shelf;
     this.kept = before?.kept ?? new KeptFiles();
@@ -237,6 +239,7 @@ export class Studio {
       }
     }
     if (problem) this.#log({ kind: "problem", text: problem, fix: null });
+    this.#demo = demo ?? null;
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -308,6 +311,7 @@ export class Studio {
     });
     if (this.#invited) void this.#open(this.#invited);
     else void this.#run(this.document.text, false);
+    if (this.#demo) void this.#play(this.#demo);
   }
 
   dispose(): void {
@@ -442,11 +446,16 @@ export class Studio {
   }
 
   /** Somebody at this page changed the scene, so it is theirs to keep. */
-  #keep(): void {
+  #keep(demo: Played | null = this.#played): void {
     if (!this.#project) return;
-    this.#project.keep({ script: this.document.settled, ...(!this.#together && { room: null }) });
+    this.#project.keep({ script: this.document.settled, ...(!this.#together && { room: null }), ...(demo && { demo }) });
     // The link in the address has the scene from before the change.
     if (isLink(location.hash)) history.replaceState(null, "", addressOf(null));
+  }
+
+  /** What the demo that plays now has written. */
+  get #played(): Played | null {
+    return this.#demo && this.#state.scripted && this.#state.busy ? { id: this.#demo.id, script: this.document.settled } : null;
   }
 
   /** Gives the list a picture of this project as it is now. */
@@ -1582,9 +1591,9 @@ export class Studio {
 
   /** Sends the last message again, to who had it the first time. */
   retry(): void {
-    const { scripted } = this.#state;
+    if (this.#state.scripted && this.#demo) return void this.#play(this.#demo);
     const text = this.#takeBackLast();
-    if (text) void (scripted ? this.play(text, this.#demo) : this.ask(text));
+    if (text) void this.ask(text);
   }
 
   /** Removes the last message of the person, and what came after it, from the conversation. */
@@ -1597,12 +1606,27 @@ export class Studio {
     return last.text;
   }
 
-  /** Plays the demo. It has its own conversation, so a later message starts clean. */
-  async play(request: string, answers: Answer[]): Promise<void> {
-    if (this.#state.busy) return;
-    this.#demo = answers;
-    this.#set({ scripted: true });
-    await this.#converse(request, () => demoLine(replay(answers, DEMO_PACE)), this.#newAgent(), "claude-opus-5-6", null);
+  /** Plays a demo in a project of its own. Only the scene that the page starts with makes place for it. */
+  play(demo: Listed): void {
+    if (!canAsk(this.#state)) return;
+    const isUntouched = !this.#project?.isKept && this.document.text === LAMP.script;
+    if (this.#project && !isUntouched) return this.go({ demo });
+    this.#project?.note({ name: demo.name, isNamed: true });
+    void this.#play(demo);
+  }
+
+  /** To its end, or until the person stops it. It has its own conversation, so a later message starts clean. */
+  async #play(listed: Listed): Promise<void> {
+    this.#demo = listed;
+    this.#set({ scripted: true, log: [] });
+    const agent = this.#newAgent();
+    let demo: Demo | null = null;
+    const first = async () => {
+      ({ demo } = await persist(listed.load));
+      return demoLine(replay(demo.first.answers, DEMO_PACE));
+    };
+    if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
+    for (const { ask, answers } of demo!.then) if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
   }
 
   #newAgent(before?: Before): Agent {
@@ -1611,7 +1635,7 @@ export class Studio {
     return agent;
   }
 
-  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<void> {
+  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -1629,14 +1653,16 @@ export class Studio {
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
     let nobody = false;
+    let isDone = false;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
+      isDone = true;
     } catch (error) {
       nobody = hasNoTrial(error);
       const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
       if (problem) this.#log({ kind: "problem", ...problem });
     }
-    if (this.#disposed) return;
+    if (this.#disposed) return false;
     this.#set({
       busy: false,
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
@@ -1650,6 +1676,7 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
+    return isDone;
   }
 
   #hear(event: AgentEvent): void {
@@ -1731,7 +1758,8 @@ export class Studio {
         if (!this.#arriving) return;
         write(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
-        void this.#run(document().text).then(() => this.#disposed || this.#keep());
+        const played = this.#played;
+        void this.#run(document().text).then(() => this.#disposed || this.#keep(played));
       },
       look: async (view, part) => {
         // A change by hand may still be on its way.

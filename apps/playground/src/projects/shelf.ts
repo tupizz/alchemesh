@@ -21,6 +21,13 @@ export interface Project {
   writer: string;
   /** Only when the person asked this browser to remember it. */
   conversation?: Remembered | null;
+  /** The demo that wrote it, and the script as the demo left it. */
+  demo?: Played | null;
+}
+
+export interface Played {
+  id: string;
+  script: string;
 }
 
 /** The last messages about a project, the parts that they were about, and who got them. */
@@ -284,7 +291,7 @@ function leftBehind(): [string, Unsaved & { copy: string }][] {
 }
 
 /** Another project that says where it comes from. What was said about the first one stays there. */
-export const copyOf = (project: Project, id: string = crypto.randomUUID()): Project => ({ ...project, id, name: `${project.name} copy`, isNamed: true, version: 0, conversation: null });
+export const copyOf = (project: Project, id: string = crypto.randomUUID()): Project => ({ ...project, id, name: `${project.name} copy`, isNamed: true, version: 0, conversation: null, demo: null });
 
 export function whyNotKept(error: unknown): NotKept {
   const name = (error as { name?: unknown } | null)?.name;
