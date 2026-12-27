@@ -3102,7 +3102,7 @@ fn assemble_clean_mesh(
     let mut bad = count_bad_or_unoriented_edges(&m, fz);
     let repaired = bad > 0;
     if repaired {
-        eliminate_t_junctions(&mut m, 1e-5, fz);
+        eliminate_t_junctions(&mut m, SEAM_TOL, fz);
         cancel_opposing_and_dup_tris(&mut m);
         conform_touching_edges(&mut m, fz);
         cancel_opposing_and_dup_tris(&mut m);
@@ -3113,6 +3113,10 @@ fn assemble_clean_mesh(
             prune_folded_flaps(&mut m, fz);
             m.compact_unused_verts();
             bad = count_bad_or_unoriented_edges(&m, fz);
+            // Before the holes are sealed: a loose sliver looks like a hole and would get a back side.
+            if bad > 0 && drop_loose_slivers(&mut m, fz) {
+                bad = 0;
+            }
             if bad > 0 && bad <= 24 && seal_micro_tri_holes(&mut m, fz) {
                 bad = count_bad_or_unoriented_edges(&m, fz);
             }
@@ -3166,6 +3170,44 @@ fn assemble_clean_mesh(
         }
     }
     (m, bad, repaired)
+}
+
+/// Remove the triangles that share no edge with another face and are lower than [`SEAM_TOL`], when
+/// the mesh is closed without them. `eliminate_t_junctions` puts all three corners of such a
+/// triangle on one edge, so its neighbours join each other and leave it loose. In any other case
+/// the mesh stays as it is and `false` is returned.
+fn drop_loose_slivers(mesh: &mut PolyMesh, fz: &Frozen) -> bool {
+    let key = |u: usize, v: usize| (u.min(v), u.max(v));
+    let mut uses: FastMap<(usize, usize), u32> = FastMap::default();
+    for f in &mesh.faces {
+        for i in 0..f.verts.len() {
+            *uses.entry(key(f.verts[i], f.verts[(i + 1) % f.verts.len()])).or_default() += 1;
+        }
+    }
+    let seam = fz.mask(&mesh.verts);
+    let is_loose_sliver = |f: &Face| {
+        let &[a, b, c] = f.verts.as_slice() else { return false };
+        // An edge on the seam has its other face in the part that was not rebuilt.
+        if [key(a, b), key(b, c), key(c, a)].iter().any(|&(u, v)| {
+            uses[&(u, v)] != 1 || fz.seam_edge(&seam, &mesh.verts, (u as u64) << 32 | v as u64)
+        }) {
+            return false;
+        }
+        let (pa, pb, pc) = (mesh.verts[a], mesh.verts[b], mesh.verts[c]);
+        let longest = (pb - pa).len().max((pc - pb).len()).max((pa - pc).len());
+        (pb - pa).cross(pc - pa).len() < SEAM_TOL * longest
+    };
+    let kept: Vec<Face> = mesh.faces.iter().filter(|f| !is_loose_sliver(f)).cloned().collect();
+    if kept.len() == mesh.faces.len() {
+        return false;
+    }
+    let all = std::mem::replace(&mut mesh.faces, kept);
+    if count_bad_or_unoriented_edges(mesh, fz) > 0 {
+        mesh.faces = all;
+        return false;
+    }
+    mesh.compact_unused_verts();
+    true
 }
 
 /// Seal isolated 3-edge micro-sliver boundary holes `(a -> b -> c -> a)` left when `emit_poly_tris`
@@ -4798,6 +4840,8 @@ fn eliminate_t_junctions(mesh: &mut PolyMesh, seg_tol: f64, fz: &Frozen) {
 }
 
 const MAX_SEAM_SNAP: f64 = 2e-4;
+/// How far from an edge a vertex can be and still count as lying on it.
+const SEAM_TOL: f64 = 1e-5;
 
 /// Look for opposing walls inside one another, closer than the seam repair can snap.
 /// Test projected area too: meeting along an edge or at a point is not an overlap.
@@ -8926,6 +8970,43 @@ fn self_intersection_pass(mesh: &PolyMesh, frame: Option<[Vec3; 3]>, budget: u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A closed unit cube and one triangle of the given height that touches nothing.
+    fn cube_and_loose_triangle(height: f64) -> PolyMesh {
+        let mut mesh = PolyMesh::new();
+        for i in 0..8 {
+            mesh.add_vert(Vec3::new(f64::from(i & 1), f64::from(i >> 1 & 1), f64::from(i >> 2)));
+        }
+        for [a, b, c, d] in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+            mesh.add_face(smallvec::smallvec![a, b, c], 1, None);
+            mesh.add_face(smallvec::smallvec![a, c, d], 1, None);
+        }
+        for p in [Vec3::new(0.2, 0.5, 1.0), Vec3::new(0.8, 0.5, 1.0), Vec3::new(0.2, 0.5 + height, 1.0)] {
+            mesh.add_vert(p);
+        }
+        mesh.add_face(smallvec::smallvec![8, 9, 10], 1, None);
+        mesh
+    }
+
+    #[test]
+    fn a_loose_sliver_goes_away_when_the_mesh_is_closed_without_it() {
+        let mut mesh = cube_and_loose_triangle(7e-6);
+        assert!(drop_loose_slivers(&mut mesh, &NO_FROZEN));
+        assert_eq!((mesh.faces.len(), mesh.verts.len()), (12, 8));
+        assert!((mesh.signed_volume() - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_loose_triangle_stays_an_error_when_it_is_not_a_sliver_or_the_mesh_is_open() {
+        let mut large = cube_and_loose_triangle(2e-5);
+        assert!(!drop_loose_slivers(&mut large, &NO_FROZEN));
+        assert_eq!(large.faces.len(), 13);
+
+        let mut open = cube_and_loose_triangle(7e-6);
+        open.faces.remove(0);
+        assert!(!drop_loose_slivers(&mut open, &NO_FROZEN));
+        assert_eq!(open.faces.len(), 12);
+    }
 
     #[test]
     fn nudge_scope_isolation_failure_and_nonfinite_measurement() {

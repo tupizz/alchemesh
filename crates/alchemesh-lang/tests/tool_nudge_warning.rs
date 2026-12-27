@@ -182,3 +182,31 @@ fn direct_parser_public_entries_enforce_strict_mode() {
     assert!(err.contains(CODE));
     assert!(s.part_names().is_empty());
 }
+
+/// `b` is `a` with one edge rounded again, so `a` lies inside `b` and the answers are known: what
+/// they share is `a`, and together they are `b`. The exact pass left one loose sliver, 0.55 long and
+/// 7e-6 high, and the retry with a moved tool lost 13 mm3 of `a` and added 14 mm3 to `b`.
+#[test]
+fn a_loose_sliver_does_not_move_the_tool() {
+    let parts = "units(\"mm\")
+a = extrude2d([(-40,-30),(51.26,-30),(40,30),(-40,30)], 0, 24) | rot(-5.918, 20.8, -39.41) | bevel(all, 1.334, segs=6)
+b = a | bevel(between(front, bottom), 0.4411, segs=8)
+";
+    for (step, same_as) in [
+        ("a | intersect(b)", "a"),
+        ("b | intersect(a)", "a"),
+        ("a | add(b)", "b"),
+        ("b | add(a)", "b"),
+    ] {
+        let (obs, scene) = eval(false, Dialect::Pipe, &format!("{parts}p = {step}\n"));
+        let volume = |name: &str| scene.get_part(name).unwrap().signed_volume();
+        assert!(obs.parts["p"].watertight, "{step}");
+        assert!(nudge_warnings(&obs).is_empty(), "{step}: {:?}", obs.warnings);
+        assert!(
+            (volume("p") - volume(same_as)).abs() < 1e-3,
+            "{step}: {:.4}, expected {:.4}",
+            volume("p"),
+            volume(same_as)
+        );
+    }
+}
