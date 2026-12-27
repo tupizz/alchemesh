@@ -8,6 +8,7 @@ const plain = (text: string) => text.replaceAll("`", "");
 
 /** The unit test runs every step of every demo. The page plays this one, whose scene is the quickest to draw without a graphics card. */
 const HOLDER = DEMOS.find(({ id }) => id === "bearing-holder")!;
+const VAN = DEMOS.find(({ id }) => id === "camper-van")!;
 const SCENE = "seat_r = 11";
 const wrote = (playground: Playground) => expect(playground.conversation).toContainText("Wrote the script", { timeout: 40_000 });
 
@@ -34,7 +35,7 @@ test("a demo plays to its end, needs no network once it began, and asks Anthropi
 });
 
 test("a visitor who chose no demo got none of them", async ({ playground, page }) => {
-  await expect(page.getByRole("button", { name: DEMOS[0].ask })).toBeVisible();
+  await expect(page.getByRole("button", { name: VAN.ask })).toBeVisible();
   const holds = (words: string) =>
     page.evaluate(async (words) => {
       const files = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(".js"));
@@ -43,7 +44,7 @@ test("a visitor who chose no demo got none of them", async ({ playground, page }
     }, words);
   expect(await holds("Four tyres and their hubs")).toBe(false);
 
-  await page.getByRole("button", { name: DEMOS[0].ask }).click();
+  await page.getByRole("button", { name: VAN.ask }).click();
   await expect(playground.script).toContainText("Four tyres and their hubs");
   expect(await holds("Four tyres and their hubs")).toBe(true);
 });
@@ -76,13 +77,13 @@ test("the cards can be read and pressed on a phone", async ({ playground, page }
   await page.setViewportSize({ width: 390, height: 844 });
   const cards = page.getByRole("region", { name: "Scripted demos" }).getByRole("button");
   await expect(cards).toHaveCount(DEMOS.length);
-  for (const card of await cards.all()) {
+  for (const [i, card] of (await cards.all()).entries()) {
     await card.scrollIntoViewIfNeeded();
     const { x, width, height } = (await card.boundingBox())!;
     expect(x).toBeGreaterThanOrEqual(0);
     expect(x + width).toBeLessThanOrEqual(390);
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
-    await expect.poll(() => card.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(480);
+    await expect.poll(() => card.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBe(i ? 480 : 960);
   }
   await cards.first().press("Enter");
   await expect(playground.stop).toBeVisible();

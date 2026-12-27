@@ -12,6 +12,7 @@ export interface Listed {
 
 /** `npm run demo-pictures` takes the picture of each one, after a change or for a new demo. */
 export const DEMOS: readonly Listed[] = [
+  { id: "park-bench", name: "Park bench", ask: "Someone waves beside a park bench", load: () => import("./park-bench.ts") },
   { id: "camper-van", name: "Camper van", ask: "A little toy camper van", load: () => import("./camper-van.ts") },
   { id: "planetary-gear", name: "Planetary gear", ask: "A planetary gear that turns, 4 to 1", load: () => import("./planetary-gear.ts") },
   { id: "bearing-holder", name: "Bearing holder", ask: "A holder for a 608 bearing, 80 mm long, with two 5.5 mm holes", load: () => import("./bearing-holder.ts") },
