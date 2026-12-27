@@ -132,6 +132,33 @@ export interface Origin {
   alike: number;
 }
 
+/** An edge of a part, in the scene. */
+export interface EdgePlace {
+  /** A place on each of the two sides that it is between. */
+  sides: [Spot, Spot];
+  /** A place on the round, when the edge is round already. */
+  round: Spot | null;
+  lines: [Vec3, Vec3][];
+}
+
+/** How the script can round one edge and leave the others. */
+export interface WidthAnswer {
+  /** Why the edge cannot have it, in words for a person, and the widths to try in its place. */
+  refusal: { words: string; others: number[] } | null;
+  isTaken: boolean;
+}
+
+export interface Rounding {
+  /** The step to round it after. */
+  step: number;
+  /** What the script calls the edge. `null` when no name takes this edge alone. */
+  name: string | null;
+  /** Why there is no name, for a person. */
+  why: string | null;
+  /** How far the round that is there goes into each side. */
+  width: number;
+}
+
 export type RunResult = Scene | ScriptError;
 
 /** What a model gets when it looks. */
@@ -152,6 +179,8 @@ export type Request =
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
   | { kind: "effects"; before: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
+  | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
+  | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -172,7 +201,9 @@ export interface Replies {
   effects: string;
   aim: Aimed;
   origin: Origin | null;
+  rounding: Rounding | null;
   /** The other parts that change with a number. */
+  width: WidthAnswer;
   shares: string[];
   measure: Measured;
   give: true;

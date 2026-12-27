@@ -40,6 +40,7 @@ Before its first key a value waits at the first one, and after its last key it w
 `ease` applies between each key and the next.
 
 A point can be the target of a joint, so a hand follows it: `reach("elbow", goal, ...)`.
+The foot or the hand at the end has [a direction of its own](#keep-a-foot-flat).
 A camera that uses the number moves too: `camera(eye=(0, -9, 3), target=(x, 0, 0))`.
 
 ## Close the loop
@@ -57,6 +58,36 @@ door = box(1, 0.1, 2, at=(3, 0, 1)) | rot(0, 0, 40 * sin(2 * pi * t))
 ```
 
 To repeat a movement that is no turn, take the remainder of the division: `(4 * t) % 1` goes from 0 to 1 four times.
+
+## Keep a foot flat
+
+Give the foot its own joint, and write the name of that joint in `tip`.
+`turn` then says how the foot points, whatever the leg does:
+
+```sh
+cat > step.alchemesh <<'ALCHEMESH'
+goal = animate(keys=[(0, (-2, 0, 1)), (1, (2, 0, 1)), (1.5, (0, 0, 2.5)), (2, (-2, 0, 1))])
+thigh = box(0.8, 0.8, 4, at=(0, 0, 7))
+shin = box(0.6, 0.6, 4, at=(0, 0, 3))
+foot = box(2.4, 1, 1, at=(0.7, 0, 0.5))
+joint("hip", "thigh", at=(0, 0, 8.9))
+joint("knee", "shin", at=(0, 0, 4.8))
+joint("ankle", "foot", at=(0, 0, 0.6), limit=70)
+reach("knee", goal, from="hip", tip="ankle", bend=(1, 0, 0), turn=(0, 0, 0))
+ALCHEMESH
+
+alchemesh eval --scene --out step.glb step.alchemesh
+```
+
+- `turn=(x, y, z)` turns the foot as `rot(x, y, z)` does, from the way it was drawn. `(0, 0, 0)` keeps it as it was drawn.
+- The axes are the ones of the scene, as for the target. A hip that a formula moves or turns does not take the foot with it.
+- To walk another way, draw the foot toward X and put the heading last: `turn=(0, lift, heading)`.
+- `turn` can move too: `turn=animate(keys=[(0, (0, 0, 0)), (1, (0, 30, 0))])` lifts the heel.
+- A hand holds what is on the same joint: `joint("wrist", ["hand", "cup"], at=...)`.
+
+The `limit` of the ankle is how far the foot turns from its shin.
+Past it the foot stops at the limit, the ankle stays on the target, and the answer says so with the second.
+Keep `turn` well inside 180 degrees from the shin: there the shortest way changes sides, and a foot at its limit jumps to the other side.
 
 ## Keep the shape of each part
 

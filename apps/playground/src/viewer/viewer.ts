@@ -27,6 +27,7 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { Joints, Placed } from "../engine/joints.ts";
+import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
 import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
@@ -52,10 +53,10 @@ export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
   /**
-   * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `triangle`
-   * is where the click was on a part that shows its faces.
+   * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `piece`
+   * is the face or the edge there, on a part that shows its faces.
    */
-  picked: (part: string | null, adds: boolean, triangle: number | null) => void;
+  picked: (part: string | null, adds: boolean, piece: Piece | null) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
   /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
@@ -88,6 +89,8 @@ const REST_OF_SELECTION = "#e0661f";
 const HOVERED = 0.55;
 /** Finding the faces of a part with more triangles than this stops the page long enough to notice. A click still does it. */
 const MOST_TO_HOVER = 40_000;
+/** A click this near to an edge is about the edge. */
+const EDGE_PX = 8;
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -121,10 +124,14 @@ interface Shape {
 interface Mark {
   part: string;
   face: number;
+  edge: Edge | null;
   /** The geometry that has the face. */
   pieces: Pieces;
-  mesh: Mesh;
+  mesh: ReturnType<Pieces["mesh"]>;
 }
+
+const isSame = (a: Pick<Mark, "face" | "edge">, b: Pick<Mark, "face" | "edge">): boolean =>
+  a.edge && b.edge ? String(a.edge.lines[0]) === String(b.edge.lines[0]) : !a.edge && !b.edge && a.face === b.face;
 
 interface Hit {
   name: string;
@@ -236,7 +243,7 @@ export class Viewer {
       },
       clicked: (x, y, adds) => {
         const hit = this.#hit(this.#rayAt(x, y));
-        events.picked(hit?.name ?? null, adds, hit && hit.name === this.#opened ? hit.triangle : null);
+        events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
     });
     const observer = new ResizeObserver(() => this.#resize());
@@ -342,9 +349,19 @@ export class Viewer {
     this.#refresh();
   }
 
-  /** The face with a triangle that a click found. */
-  pieceAt(part: string, triangle: number): Piece {
-    return this.#piecesOf(part)!.at(part, this.#placeOf(part), triangle);
+  /** The face at this place of the page, and the edge that is near. */
+  #under({ name, triangle }: Hit, clientX: number, clientY: number): { face: number; edge: Edge | null } {
+    const { left, top, width, height } = this.#renderer.domElement.getBoundingClientRect();
+    const project = (point: Vector3): [number, number] | null => {
+      const { x, y, z } = point.project(this.#camera.active);
+      return z < 1 ? [left + ((x + 1) / 2) * width, top + ((1 - y) / 2) * height] : null;
+    };
+    return this.#piecesOf(name)!.under(this.#placeOf(name), triangle, project, [clientX, clientY], EDGE_PX);
+  }
+
+  /** The edge that comes after another one around its face, or before it. */
+  edgeAfter(part: string, piece: Piece | null, by: 1 | -1): Piece | null {
+    return this.#piecesOf(part)?.nextEdge(part, this.#placeOf(part), piece, by) ?? null;
   }
 
   /** The face that comes after another one, or before it. */
@@ -352,14 +369,14 @@ export class Viewer {
     return this.#piecesOf(part)?.next(part, this.#placeOf(part), face, by) ?? null;
   }
 
-  /** The face of this scene that looks most like one of another scene. */
-  pieceLike({ part, look }: Piece): Piece | null {
-    return this.#piecesOf(part)?.like(part, this.#placeOf(part), look) ?? null;
+  /** The face or the edge of this scene that looks most like one of another scene. */
+  pieceLike({ part, look }: Piece, isEdge: boolean): Piece | null {
+    return this.#piecesOf(part)?.like(part, this.#placeOf(part), look, isEdge) ?? null;
   }
 
   /** Draws a line around the face that the panels are about. */
   choosePiece(piece: Piece | null): void {
-    this.#chosen = this.#mark(this.#chosen, piece && { part: piece.part, face: piece.face });
+    this.#chosen = this.#mark(this.#chosen, piece);
     this.#draw();
   }
 
@@ -612,7 +629,7 @@ export class Viewer {
         this.#pointing = 0;
         const ray = this.#rayAt(last.clientX, last.clientY);
         const hit = this.#hit(ray);
-        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit);
+        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit, last.clientX, last.clientY);
         this.#events.pointed(this.#placeAt(ray, hit));
       }, POINT_MS);
     };
@@ -956,20 +973,20 @@ export class Viewer {
   }
 
   /** Puts a line around a face instead of the last one. */
-  #mark(last: Mark | null, next: { part: string; face: number } | null): Mark | null {
+  #mark(last: Mark | null, next: Pick<Piece, "part" | "face" | "edge"> | null): Mark | null {
     const pieces = next && this.#piecesOf(next.part);
-    if (last && next && last.pieces === pieces && last.part === next.part && last.face === next.face) return last;
+    if (last && next && last.pieces === pieces && last.part === next.part && isSame(last, next)) return last;
     last?.mesh.geometry.dispose();
-    return next && pieces ? { ...next, pieces, mesh: pieces.mesh(next.face) } : null;
+    return next && pieces ? { part: next.part, face: next.face, edge: next.edge, pieces, mesh: pieces.mesh(next.face, next.edge) } : null;
   }
 
   /** The face under the pointer has a line around it before the click. A slow card draws nothing that nobody asked for. */
-  #hover(hit: Hit | null): void {
+  #hover(hit: Hit | null, x = 0, y = 0): void {
     const before = this.#hovered;
     const isOpen = hit !== null && hit.name === this.#opened && !this.#grab && !this.#isSlow;
     const shape = isOpen ? this.#shapes.get(this.#shown.get(hit.name)!.part.geometry)! : null;
     const isShown = shape && (shape.pieces || shape.source.indices.length / 3 <= MOST_TO_HOVER);
-    this.#hovered = this.#mark(before, isShown ? this.pieceAt(hit!.name, hit!.triangle) : null);
+    this.#hovered = this.#mark(before, isShown ? { part: hit!.name, ...this.#under(hit!, x, y) } : null);
     if (this.#hovered !== before) this.#draw();
   }
 
@@ -1072,7 +1089,7 @@ export class Viewer {
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
-    if (this.#hovered?.face !== this.#chosen?.face) this.#drawMark(this.#hovered, HOVERED, camera);
+    if (!this.#hovered || !this.#chosen || !isSame(this.#hovered, this.#chosen)) this.#drawMark(this.#hovered, HOVERED, camera);
     this.#drawMark(this.#chosen, 1, camera);
     this.#drawHandles(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
@@ -1100,7 +1117,7 @@ export class Viewer {
     mesh.matrix.multiplyMatrices(shown.group.matrix, shown.places[0]);
     mesh.matrixWorldNeedsUpdate = true;
     this.#scene.add(mesh);
-    this.#outline.draw(this.#renderer, this.#scene, camera, SELECTION, strength);
+    this.#outline.draw(this.#renderer, this.#scene, camera, SELECTION, strength, mark!.edge !== null);
     this.#scene.remove(mesh);
   }
 

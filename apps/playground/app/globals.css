@@ -1821,7 +1821,7 @@ dd abbr {
   color: var(--code-call);
 }
 
-.numbers div:has(.also) {
+.numbers div:has(.also, .refused) {
   height: auto;
   grid-template-rows: 24px auto;
   row-gap: 0;
@@ -1858,6 +1858,35 @@ dd abbr {
   height: 14px;
   margin: 0;
   accent-color: var(--select);
+}
+
+.numbers .refused {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 2px 0 6px;
+  color: #ffb4a8;
+}
+
+.refused button {
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--widget);
+  color: var(--text);
+}
+
+.refused button:hover {
+  background: var(--widget-hover);
+}
+
+/* An edge without a name of its own. While the engine works, numbers are off for a moment and look the same. */
+.number[aria-describedby="no-name"] {
+  background: #3a3a3a;
+  color: #8a8a8a;
+  cursor: default;
 }
 
 .number:focus {

@@ -41,12 +41,17 @@ export interface Services {
 const GATEWAY = "https://ai-gateway.vercel.sh";
 const MOST_OUTPUT = 16_000;
 /** The instructions and the tools, in bytes. A test compares it with the real ones. */
-export const INSTRUCTIONS = 20_000;
+export const INSTRUCTIONS = 24_000;
 /** The most that Claude reads for one image, whatever its size. */
 const IMAGE_TOKENS = 4_784;
 
-/** Every byte counts as a token, although about three make one. */
-const mostTokens = INSTRUCTIONS + LIMITS.text + LIMITS.images * IMAGE_TOKENS;
+/**
+ * A person can write anything, so each byte of theirs counts as a token. We know our instructions:
+ * Haiku 5.5 read 19,758 bytes of them, without the paragraph that only the free trial adds, as
+ * 9,196 tokens. That is 0.47 token a byte, and two for every three bytes leaves room above it.
+ * Another TRIAL_MODEL needs a new measurement.
+ */
+const mostTokens = Math.ceil((INSTRUCTIONS * 2) / 3) + LIMITS.text + LIMITS.images * IMAGE_TOKENS;
 export const mostExpensive = {
   tokens: mostTokens,
   dollars: cost(TRIAL_MODEL, { input_tokens: 0, cache_creation_input_tokens: mostTokens, cache_read_input_tokens: 0, output_tokens: MOST_OUTPUT }),

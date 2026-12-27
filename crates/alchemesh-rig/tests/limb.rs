@@ -3,7 +3,7 @@
 //! The expected places come from the triangle 3-4-5. The hand is 5 away from the shoulder, so the elbow
 //! is 1.8 along the way to it and 2.4 to the side.
 
-use alchemesh_rig::{Aim, Code, Joint, Limb, Live, Node, Rig};
+use alchemesh_rig::{Aim, Code, Joint, Limb, Live, Node, Rig, Tip};
 
 const REST: [f64; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
 const UPPER: usize = 0;
@@ -14,7 +14,7 @@ fn arm(height: f64, target: [f64; 3]) -> Rig {
     let joint = |name: &str, z| Joint { name: name.into(), at: [0., 0., z], limit: 180. };
     Rig {
         joints: vec![joint("upper", height), joint("fore", height - 3.)],
-        limbs: vec![Limb { joint: "fore".into(), from: "upper".into(), target, tip: [0., 0., height - 7.], bend: Some([-1., 0., 0.]), locked: false }],
+        limbs: vec![Limb { joint: "fore".into(), from: "upper".into(), target, tip: Tip::At([0., 0., height - 7.]), bend: Some([-1., 0., 0.]), turn: None, locked: false }],
         nodes: ["upper_arm", "forearm"].iter().enumerate().map(|(joint, name)| Node { name: name.to_string(), joint, rest: REST }).collect(),
         ..Rig::default()
     }
@@ -74,7 +74,7 @@ fn a_bone_turns_and_does_not_roll_or_grow() {
 fn an_arm_that_is_bent_at_rest_needs_no_side_and_stays_as_it_is_on_its_own_hand() {
     let mut rig = arm(10., [5., 0., 10.]);
     rig.joints[FORE].at = [1.8, 0., 7.6];
-    rig.limbs[0].tip = [5., 0., 10.];
+    rig.limbs[0].tip = Tip::At([5., 0., 10.]);
     rig.limbs[0].bend = None;
 
     let live = Live::new(rig).expect("an arm");
@@ -209,13 +209,13 @@ fn a_limb_that_cannot_be_right_is_refused_with_a_reason() {
         ("two joints", |rig| rig.limbs[0].from = "fore".into()),
         ("limit", |rig| rig.joints[FORE].limit = 90.),
         ("finite", |rig| rig.limbs[0].target = [f64::NAN, 0., 0.]),
-        ("finite", |rig| rig.limbs[0].tip = [0., f64::INFINITY, 0.]),
+        ("finite", |rig| rig.limbs[0].tip = Tip::At([0., f64::INFINITY, 0.])),
         ("finite", |rig| rig.limbs[0].bend = Some([f64::NAN, 0., 0.])),
         ("bend", |rig| rig.limbs[0].bend = Some([0.; 3])),
         ("bend", |rig| rig.limbs[0].bend = Some([0., 0., -1.])),
         ("bend=(x, y, z)", |rig| rig.limbs[0].bend = None),
         ("length", |rig| rig.joints[FORE].at = rig.joints[UPPER].at),
-        ("length", |rig| rig.limbs[0].tip = rig.joints[FORE].at),
+        ("length", |rig| rig.limbs[0].tip = Tip::At(rig.joints[FORE].at)),
         ("two", |rig| rig.limbs.extend(rig.limbs.clone())),
     ];
     for (expected, change) in broken {
