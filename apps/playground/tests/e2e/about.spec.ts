@@ -91,36 +91,34 @@ test("with less motion the pointer moves nothing, and a click still moves the li
 });
 
 test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
-  // Four pictures a second, as without a graphics card.
+  // Between two pictures the page sees 15 times the time that passed. With 60 a second, that is as slow as 4.
   await page.addInitScript(() => {
     const ask = requestAnimationFrame;
-    globalThis.requestAnimationFrame = (draw) =>
-      ask((time) => {
-        const end = performance.now() + 250;
-        while (performance.now() < end);
-        draw(time);
-      });
+    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * 15));
   });
   await countDraws(page);
   await page.goto("/about");
   await live(page).waitFor();
-  // From the move of the pointer to the last picture. The first pictures of the page come before.
-  const took = await page.evaluate(async () => {
+  const pictures = await page.evaluate(async () => {
     const drawn = () => (globalThis as unknown as { draws: number }).draws;
+    /** Waits until nothing moves, and counts the pictures until then. */
     const rest = async () => {
-      let last = performance.now();
-      for (let count = drawn(); performance.now() - last < 1000; await new Promise((resolve) => setTimeout(resolve, 20))) {
-        if (drawn() !== count) [count, last] = [drawn(), performance.now()];
+      let pictures = 0;
+      for (let still = 0; still < 5; ) {
+        const before = drawn();
+        await new Promise(requestAnimationFrame);
+        if (drawn() === before) still++;
+        else [still, pictures] = [0, pictures + 1];
       }
-      return last;
+      return pictures;
     };
     await rest();
-    const start = performance.now();
     document.querySelector("section")!.dispatchEvent(new PointerEvent("pointermove", { clientX: 500, clientY: 720 }));
-    return (await rest()) - start;
+    return rest();
   });
-  expect(took).toBeGreaterThan(250);
-  expect(took).toBeLessThan(2500);
+  expect(pictures).toBeGreaterThan(0);
+  // Two seconds.
+  expect(pictures).toBeLessThanOrEqual(8);
 });
 
 test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
