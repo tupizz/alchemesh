@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople } from "../../../../lib/person.mjs";
 import { STATIONS, withNumbers } from "../../src/about/stations.ts";
 
 const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
+const people = await loadPeople();
 
 /** The names of the parts. Strict refuses a script with a part that is open or empty. */
 function parts(script: string): string[] {
   const session = engine.createSession();
   try {
-    const { diff } = session.eval(script, { strict: true }) as { diff: string };
+    const { diff } = people.during(session, () => session.eval(script, { strict: true })) as { diff: string };
     return [...diff.matchAll(/\+(\w+)/g)].map(([, name]) => name).sort();
   } finally {
     session.free();

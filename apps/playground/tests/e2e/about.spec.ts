@@ -211,6 +211,22 @@ test.describe("an object in the hands of the reader", () => {
     await expect(stage(page)).toHaveAttribute("data-made", /^teeth = 16$/m);
   });
 
+  test("a person takes another pose, and the body comes only when it is asked for", async ({ page }) => {
+    const bodies: string[] = [];
+    page.on("request", (request) => request.url().includes("person") && bodies.push(new URL(request.url()).pathname));
+    await open(page, /Drag a number/, "flange");
+    expect(bodies).toEqual([]);
+    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator('[data-shows="person"]').waitFor();
+    // The light comes back.
+    await page.waitForTimeout(1500);
+    const canvas = stage(page).locator("canvas");
+    const waving = await canvas.screenshot();
+    await page.getByRole("slider", { name: "pose" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^pose = 9$/m);
+    expect((await canvas.screenshot()).equals(waving)).toBe(false);
+  });
+
   test("an object that comes back late still has the numbers of the reader", async ({ page }) => {
     const see = (title: RegExp) => station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
     const canvas = stage(page).locator("canvas");
