@@ -142,13 +142,14 @@ export interface EdgePlace {
   lines: [Vec3, Vec3][];
 }
 
-/** How the script can round one edge and leave the others. */
+/** Whether an edge can have a width. */
 export interface WidthAnswer {
   /** Why the edge cannot have it, in words for a person, and the widths to try in its place. */
   refusal: { words: string; others: number[] } | null;
   isTaken: boolean;
 }
 
+/** How the script can round one edge and leave the others. */
 export interface Rounding {
   /** The step to round it after. */
   step: number;
@@ -204,8 +205,8 @@ export interface Replies {
   aim: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
-  /** The other parts that change with a number. */
   width: WidthAnswer;
+  /** The other parts that change with a number. */
   shares: string[];
   measure: Measured;
   give: true;

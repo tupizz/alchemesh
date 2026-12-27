@@ -126,9 +126,9 @@ fn arc(center: Vec3, radius: f64, from: Vec3, to: Vec3, segments: usize, points:
     }
 }
 
-/// The bevel that the two names mean. `None` when there is none, or more than one.
-fn find(mesh: &PolyMesh, adj: &EdgeAdjacency, a: &FaceSelector, b: &FaceSelector) -> Option<Round> {
-    let mut found: Option<Round> = None;
+/// The bevels that are between two flat faces of these names.
+fn find(mesh: &PolyMesh, adj: &EdgeAdjacency, a: &FaceSelector, b: &FaceSelector) -> Vec<Round> {
+    let mut found: Vec<Round> = Vec::new();
     let on_b = b.select(mesh);
     for start in a.select(mesh) {
         if is_round(&mesh.faces[start]) {
@@ -136,7 +136,7 @@ fn find(mesh: &PolyMesh, adj: &EdgeAdjacency, a: &FaceSelector, b: &FaceSelector
         }
         for (first, along) in neighbours(mesh, adj, start) {
             let is_own = |f: usize| is_strip(&mesh.faces[f]) && mesh.face_normal(f).dot(along).abs() < 1e-5;
-            if !is_own(first) {
+            if !is_own(first) || found.iter().any(|round| round.strips.contains(&first)) {
                 continue;
             }
             let mut strips = vec![first];
@@ -154,18 +154,15 @@ fn find(mesh: &PolyMesh, adj: &EdgeAdjacency, a: &FaceSelector, b: &FaceSelector
                 }
                 next += 1;
             }
-            let Some(b) = end else { continue };
-            match &found {
-                None => found = Some(Round { a: Plane::of(mesh, start), b, on_a: start, along, strips }),
-                Some(round) if round.strips.contains(&first) => {}
-                Some(_) => return None,
+            if let Some(b) = end {
+                found.push(Round { a: Plane::of(mesh, start), b, on_a: start, along, strips });
             }
         }
     }
     found
 }
 
-/// `None` when the edges are not all from one bevel between two flat faces. The usual bevel takes those.
+/// `None` when the edges are of no round. The usual bevel takes those: on a round it would only cut its border.
 pub(crate) fn round_again(
     mesh: &PolyMesh,
     (a, b): (&FaceSelector, &FaceSelector),
@@ -174,12 +171,34 @@ pub(crate) fn round_again(
     segments: usize,
     op_id: u32,
 ) -> Result<Option<PolyMesh>, String> {
-    let adj = mesh.build_adjacency();
-    if !edges.iter().all(|&(u, v)| faces_at(&adj, u, v).iter().any(|&f| is_round(&mesh.faces[f]))) {
+    if [a, b].iter().any(|side| matches!(side, FaceSelector::Tag(tag) if tag.starts_with("bevel"))) {
+        // The border of a chamfer, by its own name.
         return Ok(None);
     }
+    let adj = mesh.build_adjacency();
+    let mut is_on_round = false;
+    let mut is_on_sharp = false;
+    for &(u, v) in edges {
+        let &[a, b] = faces_at(&adj, u, v) else { continue };
+        // A chamfer turns half as much as the edge that it is on: 45 degrees on a square one.
+        let same = mesh.face_normal(a).dot(mesh.face_normal(b));
+        let rounds = [a, b].iter().filter(|&&f| is_round(&mesh.faces[f])).count();
+        is_on_round |= rounds > 0 && same > 0.6;
+        is_on_sharp |= rounds == 0 && same < 0.8;
+    }
+    let mut rounds = find(mesh, &adj, a, b);
+    let why = match rounds.len() {
+        0 if !is_on_round => return Ok(None),
+        0 => "the flat faces beside it look another way: give this width before the part is turned",
+        1 if is_on_sharp => "the name takes sharp edges too: give this width first, before the step that makes those",
+        1 => "",
+        _ => "the name takes other round edges too: only one at a time can change",
+    };
+    if !why.is_empty() {
+        return Err(format!("this edge is already round, and {why}"));
+    }
     let near = mesh.aabb().size().len() * 1e-7;
-    let Some(Round { a, b, on_a, along, mut strips }) = find(mesh, &adj, a, b) else { return Ok(None) };
+    let Some(Round { a, b, on_a, along, mut strips }) = rounds.pop() else { return Ok(None) };
 
     // The corners where this round meets others, and the faces around all of it.
     let straight = strips.len();
