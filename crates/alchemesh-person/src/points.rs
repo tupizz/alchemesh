@@ -176,6 +176,9 @@ impl Body {
             pose.shift += hips - before[self.joint("hips")].1;
         }
         self.stand_on(shaped, pose, &feet, hips.is_some());
+        if let (Some(_), None) = (hips, head) {
+            self.balance(shaped, pose, &before, &feet);
+        }
         if let Some(head) = head {
             for _ in 0..8 {
                 self.lean(shaped, pose, head, &before);
@@ -185,11 +188,7 @@ impl Body {
                     self.stand_on(shaped, pose, &feet, false);
                 }
             }
-            // Arms still hang from a back that leans.
-            for side in SIDES {
-                let [chest, arm] = [self.joint("spine_3"), self.limb(side, ["arm"])[0]];
-                pose.arm(self, side, after(back(self.gone(shaped, pose)[chest].0), before[arm].0));
-            }
+            self.hang(shaped, pose, &before);
         }
         for (side, (goal, (level, at))) in SIDES.into_iter().zip(feet) {
             if goal.is_some() || pose.shift != start {
@@ -203,6 +202,65 @@ impl Body {
         }
         let far = goals.iter().map(|(part, goal)| (*part, (self.point(shaped, pose, *part) - *goal).len()));
         far.filter(|(_, far)| *far > THERE).collect()
+    }
+
+    /// Arms still hang from a back that leans.
+    fn hang(&self, shaped: &Shaped, pose: &mut Pose, before: &[(Turn, Vec3)]) {
+        for side in SIDES {
+            let [chest, arm] = [self.joint("spine_3"), self.limb(side, ["arm"])[0]];
+            pose.arm(self, side, after(back(self.gone(shaped, pose)[chest].0), before[arm].0));
+        }
+    }
+
+    /// Leans a person whose hips went away until the weight is over the feet again, half in the hips and half
+    /// in the back. The face stays as it was.
+    fn balance(&self, shaped: &Shaped, pose: &mut Pose, before: &[(Turn, Vec3)], feet: &[(Option<Vec3>, (Turn, Vec3)); 2]) {
+        let size = shaped.joints[self.joint("head")].z / 1.5;
+        let middle = (feet[0].0.unwrap_or(feet[0].1 .1).y + feet[1].0.unwrap_or(feet[1].1 .1).y) * 0.5;
+        // At least a little before the ankles. A chair carries whoever was further behind already.
+        let was = self.weight(before) - (feet[0].1 .1.y + feet[1].1 .1.y) * 0.5;
+        let most = was.max(-0.03 * size);
+        let start = pose.clone();
+        let (mut low, mut high) = (0.0, MOST_LEAN);
+        for step in 0..14 {
+            // First as it is. Most people need nothing.
+            let lean = if step == 0 { 0.0 } else { 0.5 * (low + high) };
+            *pose = start.clone();
+            let part = around(Vec3::X, 0.125 * lean);
+            let hips = self.joint("hips");
+            pose.turns[hips] = after(around(Vec3::X, 0.5 * lean), pose.turns[hips]);
+            for joint in BACK {
+                self.turn_joint(shaped, pose, self.joint(joint), part);
+            }
+            let head = self.joint("head");
+            pose.turns[head] = after(back(self.gone(shaped, pose)[self.joint("neck")].0), before[head].0);
+            self.hang(shaped, pose, before);
+            for (side, (goal, (level, at))) in SIDES.into_iter().zip(feet) {
+                self.bring_leg(shaped, pose, side, goal.unwrap_or(*at), *level);
+            }
+            if self.weight(&self.gone(shaped, pose)) - middle > most {
+                low = lean;
+            } else if step == 0 {
+                break;
+            } else {
+                high = lean;
+            }
+        }
+    }
+
+    /// How far behind the middle of the body is, from where its joints are and what each piece of an adult weighs.
+    fn weight(&self, gone: &[(Turn, Vec3)]) -> f64 {
+        let at = |name: &str| gone[self.joint(name)].1.y;
+        let of = |parts: [&str; 2], share: f64| -> f64 {
+            SIDES.into_iter().flat_map(|side| self.limb(side, parts)).map(|joint| gone[joint].1.y).sum::<f64>() * 0.5 * share
+        };
+        0.08 * at("head") + 0.25 * (at("hips") + at("spine_3")) + of(["arm", "elbow"], 0.028) + of(["elbow", "hand"], 0.022) + of(["leg", "knee"], 0.1) + of(["knee", "foot"], 0.045) + of(["foot", "toe_base"], 0.015)
+    }
+
+    /// Turns a joint and all that it carries, in the axes of the person.
+    fn turn_joint(&self, shaped: &Shaped, pose: &mut Pose, joint: usize, by: Turn) {
+        let carried = self.gone(shaped, pose)[self.joints[joint].parent.unwrap_or(0)].0;
+        pose.turns[joint] = after(back(carried), after(by, after(carried, pose.turns[joint])));
     }
 
     /// Takes the hips to where both legs have their feet. A foot that has to be too far away gets no help from
@@ -235,8 +293,7 @@ impl Body {
             let up = turn(hips, Vec3::new(0.0, 0.0, 1.0));
             let part = around_part(between(now, within(up, (goal - from).normalized(), MOST_LEAN)));
             for joint in joints {
-                let carried = self.gone(shaped, pose)[self.joints[joint].parent.unwrap_or(0)].0;
-                pose.turns[joint] = after(back(carried), after(part, after(carried, pose.turns[joint])));
+                self.turn_joint(shaped, pose, joint, part);
             }
             let neck = self.gone(shaped, pose)[joints[3]].0;
             let leaned = after(neck, back(before[joints[3]].0));
@@ -274,16 +331,18 @@ impl Body {
         let chest = gone[self.joints[collar].parent.unwrap_or(0)].0;
         let own = |p: Vec3| turn(back(chest), p - gone[arm].1);
         let now = Bones { middle: own(gone[elbow].1), end: own(self.point(shaped, pose, part)) };
-        // An elbow that would be in the body goes before it.
+        let near = now.near(own(goal));
+        // An elbow that would be in the body goes before it, with room for the arm. A pose may rest it on the body.
         let (root, size) = (shaped.joints[arm], shaped.joints[self.joint("head")].z / 1.5);
+        let trunk = shaped.joints[self.joint("spine_3")].y;
+        let room = 0.1 + 0.08 * size - 0.07 * near;
         let clear = |middle: Vec3| {
             let at = root + middle;
-            let round = 1.0 - (at.x / (0.14 * size)).powi(2);
-            let front = shaped.joints[self.joint("spine_3")].y - 0.1 * size * round.max(0.0).sqrt();
-            if round > 0.0 && middle.z < -0.06 * size && at.y > front && at.y < 2.0 * shaped.joints[self.joint("spine_3")].y - front { Vec3::new(middle.x, front - root.y, middle.z) } else { middle }
+            let deep = room * (1.0 - (at.x / (1.2 * room)).powi(2)).max(0.0).sqrt();
+            if middle.z < 0.0 && (at.y - trunk).abs() < deep { Vec3::new(middle.x, trunk - deep - root.y, middle.z) } else { middle }
         };
         // The collar bone goes with the arm and takes the shoulder along, so the arm asks again from there.
-        let (was, folded, near) = (after(pose.turns[collar], pose.turns[arm]), pose.turns[elbow], now.near(own(goal)));
+        let (was, folded) = (after(pose.turns[collar], pose.turns[arm]), pose.turns[elbow]);
         for _ in 0..12 {
             let from = self.gone(shaped, pose)[arm].1;
             let bones = ARM.bring(side, &now, turn(back(chest), goal - from), near, &clear);

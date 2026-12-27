@@ -19,6 +19,7 @@ struct Seen {
     /// What could not have its point, and how far it is from it
     missed: Vec<(Part, f64)>,
     points: Vec<(Part, Vec3)>,
+    pose: Pose,
 }
 
 impl Person {
@@ -39,7 +40,11 @@ impl Person {
         let motions = self.body.motions(&self.shaped, &pose);
         let places = self.shaped.joints.iter().zip(&motions).map(|(at, motion)| at.mul_mat3(&motion.turn) + Vec3::from_array(motion.shift));
         let joints = self.body.joints().iter().map(|joint| joint.name.clone()).zip(places).collect();
-        Seen { joints, missed, points: Part::ALL.map(|part| (part, self.body.point(&self.shaped, &pose, part))).to_vec() }
+        Seen { joints, missed, points: Part::ALL.map(|part| (part, self.body.point(&self.shaped, &pose, part))).to_vec(), pose }
+    }
+
+    fn skin(&self, seen: &Seen) -> Vec<Vec3> {
+        self.body.bend(&self.shaped, &self.body.motions(&self.shaped, &seen.pose))
     }
 }
 
@@ -117,6 +122,30 @@ fn an_elbow_stays_out_of_the_body_and_does_not_go_up_behind_it() {
 }
 
 #[test]
+fn an_arm_across_the_chest_goes_before_it() {
+    for height in heights() {
+        let person = Person::new(height);
+        let skin = person.skin(&person.see("stand", &[]));
+        // Where the skin of the chest is, before a place.
+        let chest = |at: Vec3| skin.iter().filter(|p| (p.x - at.x).hypot(p.z - at.z) < 0.02 * height).map(|p| p.y).fold(f64::MAX, f64::min);
+        for (hand, side, sign) in HANDS {
+            // On the other shoulder, on the other arm, on the heart and under the chin.
+            for (x, y, z) in [(-0.1, -0.06, 0.82), (-0.13, -0.09, 0.72), (-0.03, -0.12, 0.74), (0.0, -0.1, 0.82)] {
+                let seen = person.see("stand", &[(hand, Vec3::new(sign * x, y, z) * height)]);
+                assert!(seen.missed.is_empty(), "{height} m, {side}, {x}: {:?}", seen.missed);
+                let (shoulder, elbow) = (seen.at(&format!("{side}_arm")), seen.at(&format!("{side}_elbow")));
+                // An elbow is 4 cm thick on each side for someone of 1.7 m. Nearer to the armpit
+                // the arm presses the chest by up to 2 cm.
+                for (part, room) in [(0.7, -0.013), (1.0, 0.02)] {
+                    let at = shoulder + (elbow - shoulder) * part;
+                    assert!(at.y < chest(at) - room * height, "{height} m, {side}, {x}: {part} of the upper arm is {:.3} in the chest", at.y - chest(at) + room * height);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_hand_that_is_dragged_takes_the_elbow_without_a_jump() {
     let person = Person::new(1.7);
     for name in ["stand", "think", "point", "sit"] {
@@ -160,6 +189,54 @@ fn hips_that_go_down_bend_the_knees_and_leave_the_feet() {
         assert!((seen.point(Part::LeftFoot) - before.point(Part::LeftFoot)).len() < 0.002);
         assert!(matches!(seen.missed[..], [(Part::Hips, far)] if far > 0.25), "{:?}", seen.missed);
     }
+}
+
+/// The middle of what the skin has inside, as if all of it weighed the same.
+fn weight(person: &Person, verts: &[Vec3]) -> Vec3 {
+    let (mut sum, mut volume) = (Vec3::ZERO, 0.0);
+    for quad in person.body.quads() {
+        let [a, b, c, d] = quad.map(|at| verts[at as usize]);
+        for [a, b, c] in [[a, b, c], [a, c, d]] {
+            let part = a.dot(b.cross(c));
+            volume += part;
+            sum += (a + b + c) * (0.25 * part);
+        }
+    }
+    sum / volume
+}
+
+#[test]
+fn hips_that_go_down_leave_the_weight_over_the_feet() {
+    for height in heights() {
+        let person = Person::new(height);
+        let before = person.see("stand", &[]);
+        let ahead = |seen: &Seen| ((seen.at("left_eye") + seen.at("right_eye")) * 0.5 - seen.at("head")).normalized();
+        // Straight down, and back as if to a chair.
+        for (down, back) in [(0.08, 0.0), (0.16, 0.0), (0.24, 0.0), (0.08, 0.06), (0.16, 0.09), (0.24, 0.12)] {
+            let goal = before.point(Part::Hips) + Vec3::new(0.0, back, -down) * height;
+            let seen = person.see("stand", &[(Part::Hips, goal)]);
+            assert!(seen.missed.is_empty(), "{height} m, {down}, {back}: {:?}", seen.missed);
+            let skin = person.skin(&seen);
+            let sole: Vec<_> = skin.iter().filter(|p| p.z < 0.01 * height).map(|p| p.y).collect();
+            let (toes, heel) = (sole.iter().copied().fold(f64::MAX, f64::min), sole.iter().copied().fold(f64::MIN, f64::max));
+            // The weight is on the foot, and neither on the last of the heel nor on the tips of the toes.
+            let part = (heel - weight(&person, &skin).y) / (heel - toes);
+            assert!((0.15..0.8).contains(&part), "{height} m, {down}, {back}: the weight is at {part:.2} from the heel to the toes");
+            assert!((ahead(&seen) - ahead(&before)).len() < 0.02, "{height} m, {down}, {back}: the face turns away");
+            // The back leans, and does not fold.
+            let lean = (seen.at("neck") - seen.at("spine_1")).normalized();
+            assert!(lean.z > 0.5, "{height} m, {down}, {back}: the back lies down, {lean:?}");
+        }
+    }
+}
+
+#[test]
+fn a_head_with_its_own_point_keeps_it_when_the_hips_go_down() {
+    let person = Person::new(1.7);
+    let before = person.see("stand", &[]);
+    let (hips, head) = (before.point(Part::Hips) + Vec3::new(0.0, 0.1, -0.3), before.point(Part::Head) + Vec3::new(0.0, 0.05, -0.31));
+    let seen = person.see("stand", &[(Part::Hips, hips), (Part::Head, head)]);
+    assert!(seen.missed.is_empty(), "{:?}", seen.missed);
 }
 
 #[test]
