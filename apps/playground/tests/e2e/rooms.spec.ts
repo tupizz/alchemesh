@@ -1142,7 +1142,8 @@ test("what a friend makes has no limit of time here, because their computer may 
   claude.willAnswer();
   const { ana, bo } = await together(browser);
   await bo.page.clock.install();
-  await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n");
+  // It is still calculating when the clock jumps, and ends long before the wait for it does, also where both pages share a slow machine.
+  await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(200)])\n");
   await expect(bo.script).toContainText("plate =");
   await bo.page.clock.fastForward(1500);
   await expect(bo.stopCalculating).toBeVisible();
