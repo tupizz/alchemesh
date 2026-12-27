@@ -8,9 +8,11 @@
 //! a file that opens again and a drag that ends in the same point all show the same thing.
 
 mod live;
+mod reach;
 mod solve;
 
 pub use live::Live;
+pub use reach::{reach, Reach};
 
 use serde::{Deserialize, Serialize};
 

@@ -26,7 +26,7 @@ pub(crate) fn aim(joint: &Joint, along: [f64; 3], target: [f64; 3]) -> (Motion, 
     (motion, (needed - joint.limit > roundoff).then(|| problem(Code::JointLimit, Some(needed))))
 }
 
-fn any_across(direction: Vec3) -> Vec3 {
+pub(crate) fn any_across(direction: Vec3) -> Vec3 {
     let least = match direction {
         Vec3 { x, y, z } if x.abs() <= y.abs() && x.abs() <= z.abs() => Vec3::X,
         Vec3 { y, z, .. } if y.abs() <= z.abs() => Vec3::Y,
