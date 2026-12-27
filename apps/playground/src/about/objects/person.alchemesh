@@ -13,4 +13,4 @@ ana = person(
     shoes=(0.85, 0.83, 0.78))
 _seat = cyl(0.17, height/370 - 0.06, z0=0)
     | color(0.80, 0.62, 0.40)
-stool = _seat if pose == 9 else []
+stool = [[], _seat][pose // 9]
