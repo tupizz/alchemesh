@@ -35,8 +35,12 @@ use thiserror::Error;
 
 mod joints;
 mod replay;
+mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
+pub(crate) use timeline::moved_by;
+pub(crate) use timeline::on;
+pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -80,7 +84,7 @@ pub struct OpMark {
     warnings: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct CachedPart {
     pub(crate) mesh: Arc<PolyMesh>,
     pub(crate) inv: MeshInvariants,
@@ -90,6 +94,8 @@ pub(crate) struct CachedPart {
     checks: Arc<PartChecks>,
     /// Cache key of the mesh, when the scene has an operation cache.
     content: Option<u128>,
+    /// How it moves with time, when it does
+    track: Option<Track>,
 }
 
 /// Results derived from a part's mesh the first time they are needed.
@@ -126,6 +132,7 @@ impl CachedPart {
             given: (overlap, self_ix),
             checks: Arc::new(checks),
             content: None,
+            track: None,
         }
     }
 
@@ -167,6 +174,64 @@ pub struct SceneInstance {
     pub mesh: Arc<PolyMesh>,
     pub trs: Trs,
     pub group: Option<String>,
+    /// How it moves with time, when it does
+    pub track: Option<Track>,
+}
+
+/// The copies of a set, shared by the scenes that have it. The pointer is as large as the one to a part, so
+/// the maps of both are the same code in the program.
+pub type Copies = Arc<Vec<SceneInstance>>;
+
+fn to_yup(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.z, -p.y)
+}
+
+/// The turn of a camera or a light that looks at a point, in a file with Y up.
+fn look_quat_yup(pos_zup: Vec3, target_zup: Vec3, up_zup: Vec3) -> [f64; 4] {
+    let p = to_yup(pos_zup);
+    let t = to_yup(target_zup);
+    let mut fwd = t - p;
+    if fwd.len_sq() < 1e-12 {
+        fwd = Vec3::new(0.0, 0.0, -1.0);
+    } else {
+        fwd = fwd.normalized();
+    }
+    // glTF cameras and punctual lights look down local -Z.
+    let z_ax = -fwd;
+    let mut up_v = to_yup(up_zup);
+    if up_v.len_sq() < 1e-12 || up_v.normalized().dot(z_ax).abs() > 0.999 {
+        up_v = if z_ax.y.abs() < 0.9 { Vec3::Y } else { Vec3::Z };
+    } else {
+        up_v = up_v.normalized();
+    }
+    let x_ax = up_v.cross(z_ax).normalized();
+    let y_ax = z_ax.cross(x_ax).normalized();
+    // Convert orthonormal basis columns [x_ax, y_ax, z_ax] to unit quaternion [x, y, z, w].
+    let m00 = x_ax.x;
+    let m01 = y_ax.x;
+    let m02 = z_ax.x;
+    let m10 = x_ax.y;
+    let m11 = y_ax.y;
+    let m12 = z_ax.y;
+    let m20 = x_ax.z;
+    let m21 = y_ax.z;
+    let m22 = z_ax.z;
+    let tr = m00 + m11 + m22;
+    let (qx, qy, qz, qw) = if tr > 0.0 {
+        let s = (tr + 1.0).sqrt() * 2.0;
+        ((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s)
+    } else if m00 > m11 && m00 > m22 {
+        let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0;
+        (0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s)
+    } else if m11 > m22 {
+        let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0;
+        ((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s)
+    } else {
+        let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0;
+        ((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s)
+    };
+    let len = (qx * qx + qy * qy + qz * qz + qw * qw).sqrt().max(1e-12);
+    [qx / len, qy / len, qz / len, qw / len]
 }
 
 /// World bounds allow the contact sweep to skip most pairs without copying instance geometry.
@@ -240,7 +305,7 @@ struct SceneSnapshot {
     part_groups: BTreeMap<String, String>,
     group_pivots: BTreeMap<String, Pivot>,
     group_frames: Arc<crate::import::GroupFrames>,
-    instances: BTreeMap<String, Vec<SceneInstance>>,
+    instances: BTreeMap<String, Copies>,
     scalars: BTreeMap<String, f64>,
     consumed_operands: BTreeSet<String>,
     part_order: Vec<String>,
@@ -250,6 +315,8 @@ struct SceneSnapshot {
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
     joints: Joints,
+    /// How the scene moves with time, when it does
+    timeline: Option<Arc<Timeline>>,
     /// Monotonic checkpoint save order (0 for undo/tx snapshots; >0 for saved checkpoints).
     saved_seq: u64,
 }
@@ -334,12 +401,14 @@ struct SceneMeta {
     cameras: Vec<SceneCamera>,
     lights: Vec<SceneLight>,
     joints: Joints,
+    /// How the scene moves with time, when it does
+    timeline: Option<Arc<Timeline>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Scene {
     parts: BTreeMap<String, Arc<CachedPart>>,
-    instances: BTreeMap<String, Vec<SceneInstance>>,
+    instances: BTreeMap<String, Copies>,
     /// Live part names in assignment order, newest last.
     part_order: Vec<String>,
     /// Boxed auxiliary metadata to keep `Scene` compact in enums (`LoadedGeometry` / `LoadedCadInput`).
@@ -1527,54 +1596,6 @@ impl Scene {
             return Ok(bytes);
         }
         let mpu = self.unit.meters_per_unit();
-        let to_yup = |p: Vec3| -> Vec3 { Vec3::new(p.x, p.z, -p.y) };
-        let look_quat_yup = |pos_zup: Vec3, target_zup: Vec3, up_zup: Vec3| -> [f64; 4] {
-            let p = to_yup(pos_zup);
-            let t = to_yup(target_zup);
-            let mut fwd = t - p;
-            if fwd.len_sq() < 1e-12 {
-                fwd = Vec3::new(0.0, 0.0, -1.0);
-            } else {
-                fwd = fwd.normalized();
-            }
-            // glTF cameras and punctual lights look down local -Z.
-            let z_ax = -fwd;
-            let mut up_v = to_yup(up_zup);
-            if up_v.len_sq() < 1e-12 || up_v.normalized().dot(z_ax).abs() > 0.999 {
-                up_v = if z_ax.y.abs() < 0.9 { Vec3::Y } else { Vec3::Z };
-            } else {
-                up_v = up_v.normalized();
-            }
-            let x_ax = up_v.cross(z_ax).normalized();
-            let y_ax = z_ax.cross(x_ax).normalized();
-            // Convert orthonormal basis columns [x_ax, y_ax, z_ax] to unit quaternion [x, y, z, w].
-            let m00 = x_ax.x;
-            let m01 = y_ax.x;
-            let m02 = z_ax.x;
-            let m10 = x_ax.y;
-            let m11 = y_ax.y;
-            let m12 = z_ax.y;
-            let m20 = x_ax.z;
-            let m21 = y_ax.z;
-            let m22 = z_ax.z;
-            let tr = m00 + m11 + m22;
-            let (qx, qy, qz, qw) = if tr > 0.0 {
-                let s = (tr + 1.0).sqrt() * 2.0;
-                ((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, 0.25 * s)
-            } else if m00 > m11 && m00 > m22 {
-                let s = (1.0 + m00 - m11 - m22).sqrt() * 2.0;
-                (0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s)
-            } else if m11 > m22 {
-                let s = (1.0 + m11 - m00 - m22).sqrt() * 2.0;
-                ((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s)
-            } else {
-                let s = (1.0 + m22 - m00 - m11).sqrt() * 2.0;
-                ((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s)
-            };
-            let len = (qx * qx + qy * qy + qz * qz + qw * qw).sqrt().max(1e-12);
-            [qx / len, qy / len, qz / len, qw / len]
-        };
-
         crate::export_opts::patch_glb_json(&bytes, |root| {
             if self.boolean_approximate {
                 root["asset"]["extras"]["boolean_approximate"] = serde_json::Value::Bool(true);
@@ -1783,13 +1804,14 @@ impl Scene {
         self.require_faces()?;
         // Each part is written relative to its pivot (its own, else the scene default) and its node
         // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
+        let settings = self.settings_of_file();
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
             .parts
             .values()
-            .map(|entry| crate::export_opts::prepare_part(&entry.mesh, &self.export_settings))
+            .map(|entry| crate::export_opts::prepare_part(&entry.mesh, &settings))
             .collect();
         let mut nodes: Vec<SceneExportNode<'_>> = Vec::with_capacity(
-            self.parts.len() + self.instances.values().map(Vec::len).sum::<usize>(),
+            self.parts.len() + self.total_instance_count(),
         );
         for (name, (mesh, pivot)) in self.parts.keys().zip(&prepared) {
             nodes.push(SceneExportNode {
@@ -1800,7 +1822,7 @@ impl Scene {
             });
         }
         for inst_list in self.instances.values() {
-            for inst in inst_list {
+            for inst in inst_list.iter() {
                 nodes.push(SceneExportNode {
                     name: inst.name.as_str(),
                     group: inst.group.as_deref(),
@@ -1820,6 +1842,11 @@ impl Scene {
                 .any(|e| e.mesh.pivot.is_some() || !e.mesh.decal_anchors().is_empty())
         {
             opts.deduplicate = false;
+        }
+        if self.timeline().is_some() {
+            // What moves needs a node of its own.
+            opts.gpu_instancing = false;
+            opts.preserve_node_names = true;
         }
         let glb = crate::export::write_grouped_scene_glb(
             &nodes,
@@ -1853,7 +1880,55 @@ impl Scene {
             .collect();
         crate::export_opts::add_glb_provenance_with_decals(&glb, self.unit, &extras, &asset_decals)
             .and_then(|bytes| self.mark_approximate_glb(bytes))
+            .and_then(|bytes| self.add_motion(bytes, opts.yup))
             .map_err(SceneError::OpFailed)
+    }
+
+    /// How a file has the parts. In one that moves they have their origin at their center, unless somebody chose
+    /// another place: between two moments the origin goes straight and the part turns around it, so a wheel
+    /// with its origin far away would shake on its axle.
+    fn settings_of_file(&self) -> ExportSettings {
+        let mut settings = self.export_settings;
+        if self.timeline().is_some() && settings.pivot == crate::mesh::Pivot::Origin {
+            settings.pivot = crate::mesh::Pivot::Center;
+        }
+        settings
+    }
+
+    /// The same file with the movement of the scene in it.
+    fn add_motion(&self, glb: Vec<u8>, yup: bool) -> Result<Vec<u8>, String> {
+        let Some(timeline) = self.timeline() else { return Ok(glb) };
+        let scale = self.unit.meters_per_unit();
+        let groups = self.group_transforms();
+        crate::export_motion::add_animation(&glb, timeline.seconds, &mut |nodes| {
+            let mut tracks = Vec::new();
+            // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.
+            let with_mesh = nodes.iter().enumerate().filter(|(_, node)| node.get("mesh").is_some());
+            for ((at, file), (node, track)) in with_mesh.zip(self.nodes_in_time()) {
+                let Some(track) = track else { continue };
+                if file["name"] != node.name {
+                    return Err(format!("the glTF file has no node for '{}'", node.name));
+                }
+                let parent = node.group.and_then(|group| groups.get(group)).copied().unwrap_or(Trs::IDENTITY);
+                let places = crate::export_motion::places(file, track, &parent.to_gltf_space(yup, scale), yup, scale);
+                tracks.push((at, places.ok_or_else(|| {
+                    format!("'{}' would lean in a glTF file, which has no place for that. Give the same size in every axis", node.name)
+                })?));
+            }
+            for (at, node) in nodes.iter().enumerate() {
+                let Some(camera) = node["camera"].as_u64().filter(|_| !timeline.cameras.is_empty()) else { continue };
+                let place = |now: &Vec<SceneCamera>| {
+                    let now = now.get(camera as usize)?;
+                    Some(Trs {
+                        translation: (to_yup(now.eye) * scale).to_array(),
+                        rotation: look_quat_yup(now.eye, now.target, now.up),
+                        scale: [1.0; 3],
+                    })
+                };
+                tracks.push((at, timeline.cameras.iter().map_while(place).collect()));
+            }
+            Ok(tracks)
+        })
     }
 
     /// Iterate named parts followed by lightweight instances, including each world placement.
@@ -1867,7 +1942,7 @@ impl Scene {
         let instances = self
             .instances
             .values()
-            .flatten()
+            .flat_map(|copies| copies.iter())
             .map(|inst| SceneExportNode {
                 name: &inst.name,
                 group: inst.group.as_deref(),
@@ -2010,7 +2085,7 @@ impl Scene {
         const MAX_SHOWN: usize = 8;
         let mut names: Vec<&str> = Vec::with_capacity(total_inst.min(MAX_SHOWN));
         'outer: for members in self.instances.values() {
-            for inst in members {
+            for inst in members.iter() {
                 if names.len() >= MAX_SHOWN {
                     break 'outer;
                 }
@@ -2051,7 +2126,7 @@ impl Scene {
             }
         }
         for members in self.instances.values() {
-            for inst in members {
+            for inst in members.iter() {
                 total_omitted += 1;
                 if omitted.len() < MAX_NAMES {
                     omitted.push(inst.name.clone());
@@ -2115,6 +2190,7 @@ impl Scene {
             cameras: self.meta.cameras.clone(),
             lights: self.meta.lights.clone(),
             joints: self.meta.joints.clone(),
+            timeline: self.meta.timeline.clone(),
             saved_seq: 0,
         }
     }
@@ -2135,6 +2211,7 @@ impl Scene {
         self.meta.cameras = snap.cameras;
         self.meta.lights = snap.lights;
         self.meta.joints = snap.joints;
+        self.meta.timeline = snap.timeline;
     }
 
     /// Execute `f` inside an isolated transaction: commits on `Ok`, rolls back completely on `Err`.
@@ -2556,6 +2633,7 @@ impl Scene {
                 given: known.given,
                 checks: known.checks,
                 content: key.map(|k| k.hash),
+                track: None,
             };
             self.insert_part(name, Arc::new(entry));
             return Ok(inv);
@@ -2889,7 +2967,7 @@ impl Scene {
         }
         if let Some(list) = self.instances.get_mut(name) {
             let grp_opt = if clean.is_empty() { None } else { Some(clean) };
-            for inst in list.iter_mut() {
+            for inst in Arc::make_mut(list) {
                 inst.group = grp_opt.clone();
             }
             found = true;
@@ -2978,6 +3056,7 @@ impl Scene {
                 mesh: Arc::clone(&arc_proto),
                 trs,
                 group: clean_group.clone(),
+                track: None,
             })
             .collect();
         // Check the actual generated names before replacing any existing set.
@@ -2998,19 +3077,29 @@ impl Scene {
                 )));
             }
         }
-        self.instances.insert(name, entries);
+        self.instances.insert(name, Arc::new(entries));
         self.revision += 1;
         Ok(count)
     }
 
     /// The copies of a set.
     pub fn copies(&self, set: &str) -> &[SceneInstance] {
-        self.instances.get(set).map_or(&[], Vec::as_slice)
+        self.instances.get(set).map_or(&[], |copies| copies.as_slice())
+    }
+
+    /// A set with everything in it, to put in another scene.
+    pub fn shared_copies(&self, set: &str) -> Option<Copies> {
+        self.instances.get(set).map(Arc::clone)
+    }
+
+    pub fn put_copies(&mut self, set: &str, copies: Copies) {
+        self.instances.insert(set.to_string(), copies);
+        self.revision += 1;
     }
 
     /// Gives every copy of a set another place. When one has none, all stay where they are.
     pub fn place_copies(&mut self, set: &str, place: impl Fn(&SceneInstance) -> Result<Trs, String>) -> Result<(), String> {
-        let copies = self.instances.get_mut(set).map_or(&mut [][..], Vec::as_mut_slice);
+        let copies = self.instances.get_mut(set).map_or(&mut [][..], |copies| Arc::make_mut(copies).as_mut_slice());
         let places = copies.iter().map(place).collect::<Result<Vec<_>, _>>()?;
         copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
         self.revision += 1;
@@ -3024,7 +3113,7 @@ impl Scene {
 
     /// Total number of lightweight scene instances currently registered across all instance sets.
     pub fn total_instance_count(&self) -> usize {
-        self.instances.values().map(Vec::len).sum()
+        self.instances.values().map(|copies| copies.len()).sum()
     }
 
     // --- High-level modeling commands ---
@@ -3448,7 +3537,7 @@ impl Scene {
             }
         }
         for inst_list in self.instances.values() {
-            for inst in inst_list {
+            for inst in inst_list.iter() {
                 let transformed = inst.trs.transform_mesh(&inst.mesh);
                 match &mut out {
                     None => out = Some(transformed),
@@ -3930,7 +4019,7 @@ impl Scene {
                 continue;
             };
             let local = first.mesh.aabb();
-            for inst in instances {
+            for inst in instances.iter() {
                 entries.push(ContactMesh {
                     name: &inst.name,
                     source: &inst.mesh,

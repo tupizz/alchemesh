@@ -134,11 +134,12 @@ impl Scene {
             mesh.turn(&motion.turn);
             mesh.translate(Vec3::from_array(motion.shift));
             let inv = MeshInvariants::compute(&mesh);
-            *part = Arc::new(CachedPart::new(Arc::new(mesh), inv, part.certs, None, None));
+            let moved = CachedPart::new(Arc::new(mesh), inv, part.certs, None, None);
+            *part = Arc::new(CachedPart { track: part.track.clone(), ..moved });
         }
         for (set, copies) in &mut posed.instances {
             let Some(motion) = pose.of(set) else { continue };
-            for copy in copies {
+            for copy in Arc::make_mut(copies) {
                 copy.trs = copy.trs.then_turned_by(&motion.turn).then_moved(Vec3::from_array(motion.shift));
             }
         }

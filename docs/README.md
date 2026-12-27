@@ -46,6 +46,7 @@ flowchart LR
 | Embed `alchemesh` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed alchemesh in JS, Edge, and Browsers](how-to/embed-wasm-js.md) |
 | Deploy to AWS, Cloudflare, Docker, `boat.dev`, or air-gapped VMs | [How to deploy Alchemesh (HTTP, Docker, Cloud, and Sandboxes)](how-to/deploy-http-server.md) |
 | Model in millimeters/inches or clean up existing meshes | [How to work with units and process existing meshes](how-to/units-and-mesh-processing.md) |
+| Make a machine, a character or a camera move, and save the animation | [How to make a scene move](how-to/animate-a-scene.md) |
 | Move one object in a GLB you already have, with a review before saving | [How to change one object in a GLB you already have](how-to/edit-existing-glb.md) |
 | Look up CLI flags, exit codes, and native vs WASM parity | [Reference: CLI](reference/cli.md) |
 | Look up `Alchemesh-Pipe`, `Alchemesh-DSL`, spec topics, and formats | [Reference: Language, units, and formats](reference/language-and-formats.md) |

@@ -15,6 +15,7 @@ pub mod change;
 pub mod convert;
 pub mod env;
 pub mod export;
+mod export_motion;
 pub mod export_opts;
 pub(crate) mod formats;
 pub mod fs_roots;

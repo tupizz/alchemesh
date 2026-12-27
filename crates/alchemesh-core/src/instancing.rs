@@ -349,7 +349,7 @@ fn mat3_det(m: &[[f64; 3]; 3]) -> f64 {
 }
 
 #[inline]
-fn mat3_mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+pub fn mat3_mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     let mut out = [[0.0; 3]; 3];
     for i in 0..3 {
         for j in 0..3 {
@@ -550,7 +550,7 @@ fn compute_mesh_signature(mesh: &PolyMesh) -> MeshSignature {
 
 /// Select 4 well-conditioned spanning vertex indices `[i0, i1, i2, i3]` on `mesh`
 /// using greedy max-distance / max-area / max-volume selection with a 1.01 tie margin.
-fn select_canonical_frame(mesh: &PolyMesh) -> Option<([usize; 4], [[f64; 3]; 3], f64)> {
+pub(crate) fn select_canonical_frame(mesh: &PolyMesh) -> Option<([usize; 4], [[f64; 3]; 3], f64)> {
     let nv = mesh.verts.len();
     if nv < 4 {
         return None;
@@ -613,7 +613,7 @@ fn select_canonical_frame(mesh: &PolyMesh) -> Option<([usize; 4], [[f64; 3]; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MatchKind {
+pub(crate) enum MatchKind {
     Identical,
     Translation,
     RigidScale,
@@ -621,7 +621,7 @@ enum MatchKind {
 
 /// Recover an exact `Trs` mapping `proto` vertices onto `cand` vertices (`cand ≈ trs(proto)`).
 /// Runs in O(V) with strict full-mesh verification (`max_err <= 1e-4 * diag`).
-fn solve_trs_between(
+pub(crate) fn solve_trs_between(
     proto: &PolyMesh,
     proto_frame: Option<([usize; 4], [[f64; 3]; 3], f64)>,
     cand: &PolyMesh,

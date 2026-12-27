@@ -119,6 +119,16 @@ pub fn patch_glb_json(
     glb: &[u8],
     edit: impl FnOnce(&mut serde_json::Value),
 ) -> Result<Vec<u8>, String> {
+    let mut edit = Some(edit);
+    patch_json(glb, &mut |root| {
+        if let Some(edit) = edit.take() {
+            edit(root);
+        }
+    })
+}
+
+/// The work of [`patch_glb_json`], which is in the program once for all its callers.
+fn patch_json(glb: &[u8], edit: &mut dyn FnMut(&mut serde_json::Value)) -> Result<Vec<u8>, String> {
     if glb.len() < 20 || &glb[0..4] != b"glTF" || &glb[16..20] != b"JSON" {
         return Err("not a binary glTF file".into());
     }

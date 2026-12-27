@@ -1,0 +1,79 @@
+# How to make a scene move
+
+Use this guide to turn a still script into a scene that moves, and to save it in a `.glb` file with its animation.
+
+## Let a number change with time
+
+Write `animate(...)` in the place of a number:
+
+```sh
+cat > fan.alchemesh <<'ALCHEMESH'
+turn = animate(0, 360, seconds=2)
+base = cyl(1, 0.3)
+pole = cyl(0.12, 3, z0=0)
+blades = union([box(1.8, 0.35, 0.05, at=(1, 0, 0)) | rot(0, 0, 120 * i) for i in range(3)]) | rot(90, 0, 0) | rot(0, turn, 0) | move(0, -0.3, 3)
+ALCHEMESH
+
+alchemesh eval --scene --out fan.glb fan.alchemesh
+```
+
+The answer says what moves:
+
+```text
+motion: 2 s, 1 part moves (blades)
+```
+
+Every number that comes from `turn` moves with it.
+So a machine needs one `animate`, and the formulas that already place its parts do the rest.
+
+## Choose when and how fast
+
+| You want | Write |
+| --- | --- |
+| The same speed from start to end | `animate(0, 360, seconds=6)` |
+| A slow start, a slow end, or both | `ease="in"`, `ease="out"` or `ease="in_out"` |
+| Several values, each at its second | `animate(keys=[(0, 5), (1, 8), (3, 5)])` |
+| A point that moves | `animate(keys=[(0, (0, 0, 1)), (2, (3, 0, 1))])` |
+| Time itself, for your own formula | `t = animate(0, 1, seconds=6)` |
+
+Before its first key a value waits at the first one, and after its last key it waits at the last one.
+`ease` applies between each key and the next.
+
+A point can be the target of a joint, so a hand follows it: `reach("elbow", goal, ...)`.
+A camera that uses the number moves too: `camera(eye=(0, -9, 3), target=(x, 0, 0))`.
+
+## Close the loop
+
+The whole scene lasts as long as its longest `animate`, and then it starts again.
+When a part does not end where it began, the answer says which one jumps and how far.
+
+A wheel that turns faster than the rest makes more whole turns in the same time.
+Multiply the turns:
+
+```text
+t = animate(0, 1, seconds=6)
+wheel = cyl(1, 0.2, segs=12) | rot(0, 0, 360 * 5 * t)
+door = box(1, 0.1, 2, at=(3, 0, 1)) | rot(0, 0, 40 * sin(2 * pi * t))
+```
+
+To repeat a movement that is no turn, take the remainder of the division: `(4 * t) % 1` goes from 0 to 1 four times.
+
+## Keep the shape of each part
+
+A part can move, turn and change its size.
+Its shape has to stay, so place it at the end of the line, after every cut:
+
+```text
+arm = box(4, 1, 1) | cut(cyl(0.3, 2)) | rot(0, 0, turn)
+```
+
+A `cut`, an `add` or a `union` after `rot(0, 0, turn)` makes a new shape at each moment.
+The script is then refused, with the line and the name of the part.
+Materials and lights keep the ones of the first moment, and the answer warns when they would change.
+
+## Limits
+
+- A motion takes at most 120 seconds, with 30 moments in each second. A player goes straight between two of them, so a part that turns more than half a turn in one of those moments seems to turn the other way.
+- In the file of a scene that moves, every part has its origin at its center, and turns around it between two moments. `| pivot(...)` chooses another place, and a wheel with an origin away from its axle shakes.
+- `.glb` and `.gltf` files have the motion. The other formats, the pictures and the measures show the first moment.
+- One scene has one motion. There are no named clips and no skin that bends.
