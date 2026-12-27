@@ -38,6 +38,8 @@ export interface Geometry {
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: Material[];
+  /** For someone who moves, the bones that each vertex follows and how much, as `openPerson` takes them. */
+  follows: Uint8Array | null;
 }
 
 /** What something fills, in the unit of the script. */

@@ -52,6 +52,7 @@ import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
 import { Recording } from "./recording.ts";
 import { frameIn, Shot, type Size, type Source } from "./shot.ts";
+import { endsOf, placed, Skin } from "./skin.ts";
 import { type Actor, Edges, Stage } from "./stage.ts";
 import { Targets } from "./targets.ts";
 
@@ -124,6 +125,8 @@ interface Shape {
   edges: BufferGeometry | null;
   /** Its faces, once somebody looked for one. */
   pieces: Pieces | null;
+  /** Of someone who moves */
+  skin: Skin | null;
 }
 
 /** A face with a line around it. */
@@ -155,8 +158,8 @@ interface Shown {
   arrived: number;
   /** A joint or the time moved it since the scene came. */
   isPosed: boolean;
-  /** Where it goes while the scene plays: some of its matrices, and what they fill. */
-  sweep: { matrices: number[][]; box: Box3 } | null;
+  /** Where it goes while the scene plays: some of its matrices, or of the places of its skin, and what they fill. */
+  sweep: { matrices: number[][]; positions?: Float32Array; box: Box3 } | null;
 }
 
 /** What a video shows, and from where. No camera stands for what the person sees. */
@@ -290,7 +293,9 @@ export class Viewer {
     this.#isPosed = false;
     for (const source of geometries) {
       this.#drop(source.id);
-      this.#shapes.set(source.id, { source, mesh: toBuffer(source), edges: null, pieces: null });
+      const mesh = toBuffer(source);
+      const person = movement?.person(source.id);
+      this.#shapes.set(source.id, { source, mesh, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
     }
     const now = performance.now();
     const before = this.#shown;
@@ -520,7 +525,9 @@ export class Viewer {
     this.#photographer ??= new Photographer(this.#renderer, this.#backdrops);
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
     this.#isPosed = true;
+    this.#bend(0);
     const photo = this.#photographer.take(view, name);
+    this.#bend();
     const took = performance.now() - start;
     this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
     if (isAsked) {
@@ -546,6 +553,7 @@ export class Viewer {
       // Nobody keeps a picture of a part that still grows.
       this.#arrive(Infinity);
       this.#place(performance.now());
+      this.#bend();
       const { active: camera, distance } = this.#camera;
       const images: ImageData[] = [];
       this.#renderer.setRenderTarget(film.target);
@@ -642,7 +650,7 @@ export class Viewer {
         mesh.userData.solid = true;
         return { name, places, group: group.add(mesh) };
       }
-      const outline = (shape.edges ??= new EdgesGeometry(shape.mesh, 1));
+      const outline = (shape.edges ??= edgesOf(shape));
       for (const place of places) {
         const lines = edges!.of(outline);
         lines.applyMatrix4(place);
@@ -651,7 +659,12 @@ export class Viewer {
       return { name, places, group };
     });
     const box = seen.reduce((all, [, { box, sweep }]) => all.union(sweep?.box ?? box), new Box3());
-    return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box), edges };
+    const skins = new Set(seen.flatMap(([, { part }]) => this.#shapes.get(part.geometry)!.skin ?? []));
+    const bend = (second: number) => {
+      for (const skin of skins) skin.bend(second);
+      if (skins.size) edges?.follow();
+    };
+    return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box, bend), edges };
   }
 
   /** The scene changed, so the next picture needs another stage. */
@@ -848,8 +861,20 @@ export class Viewer {
   /** Puts everything where it is at the second of now. */
   #showMoment(): void {
     if (!this.#movement) return;
+    this.#bend();
     this.#putAll(this.#movement.at(this.#player.second));
+    for (const shown of this.#shown.values()) {
+      const shape = this.#shapes.get(shown.part.geometry)!;
+      if (!shape.skin) continue;
+      shown.box = boxOf(shape, shown.places);
+      this.#shadowIsOld = true;
+    }
     this.#events.ticked(this.#player.second);
+  }
+
+  /** Puts the skin of the people where it is at a second. A photo or a video can have left it at another one. */
+  #bend(second = this.#player.second): void {
+    for (const { skin } of this.#shapes.values()) skin?.bend(second);
   }
 
   /** Finds out where the parts go while the scene plays. The camera, the light and the floor are set for all of it, so they stay still. */
@@ -857,7 +882,7 @@ export class Viewer {
     const movement = this.#movement;
     if (!movement) return;
     const swept = new Map<string, number[][]>();
-    const nodes = movement.at(0).length;
+    const nodes = Math.max(1, movement.at(0).length);
     const steps = Math.min(MOMENTS_IN_VIEW, Math.max(2, Math.floor(MOST_IN_VIEW / nodes)));
     for (let step = 0; step <= steps; step++) {
       for (const { part, matrix } of movement.at((movement.seconds * step) / steps)) {
@@ -869,6 +894,17 @@ export class Viewer {
     for (const [name, matrices] of swept) {
       const shown = this.#shown.get(name);
       if (shown) shown.sweep = { matrices, box: boxOf(this.#shapes.get(shown.part.geometry)!, matrices.map((elements) => new Matrix4().fromArray(elements))) };
+    }
+    for (const shown of this.#shown.values()) {
+      const samples = this.#shapes.get(shown.part.geometry)!.skin?.samples(movement.seconds, steps);
+      if (!samples) continue;
+      const fills = samples.map(({ points, box }, step) => {
+        const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
+        for (const { part, copy, matrix } of movement.at((movement.seconds * step) / steps)) if (part === shown.part.name) places[copy].fromArray(matrix);
+        return { positions: placed(points, places), box: places.reduce((all, place) => all.union(box.clone().applyMatrix4(place)), new Box3()) };
+      });
+      const positions = Float32Array.from(fills.flatMap(({ positions }) => Array.from(positions)));
+      shown.sweep = { matrices: [new Matrix4().toArray()], positions, box: fills.reduce((all, { box }) => all.union(box), new Box3()) };
     }
   }
 
@@ -929,7 +965,7 @@ export class Viewer {
     const group = new Group();
     const places = part.matrices.map((elements) => new Matrix4().fromArray(elements));
     if (this.#shading === "wire") {
-      shape.edges ??= new EdgesGeometry(shape.mesh, 1);
+      shape.edges ??= edgesOf(shape);
       for (const place of places) {
         const lines = new LineSegments(shape.edges, this.#wire);
         lines.applyMatrix4(place);
@@ -956,7 +992,7 @@ export class Viewer {
     const shapes = new Map<BufferGeometry, LineSegmentsGeometry>();
     const lines = [...this.#shown.values()].flatMap(({ group }) => group.children.filter((child) => child instanceof LineSegments));
     const thick = lines.map((line) => {
-      const shape = shapes.get(line.geometry) ?? new LineSegmentsGeometry().fromLineSegments(line);
+      const shape = shapes.get(line.geometry) ?? new LineSegmentsGeometry().setPositions(endsOf(line.geometry));
       shapes.set(line.geometry, shape);
       const copy = new LineSegments2(shape, material);
       copy.applyMatrix4(line.matrix);
@@ -1005,7 +1041,9 @@ export class Viewer {
     const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
     const shape = this.#shapes.get(shown.part.geometry)!;
     const mesh = surface(shape, places, this.#materials, "material");
-    const box = shown.sweep ? boxOf(shape, places) : shown.box;
+    // A photo is of the start.
+    const start = shape.skin ? new Box3().setFromArray(shape.source.positions) : null;
+    const box = start ? places.reduce((all, place) => all.union(start.clone().applyMatrix4(place)), new Box3()) : shown.sweep ? boxOf(shape, places) : shown.box;
     return { name: shown.part.name, mesh, solid: { positions: shape.source.positions, matrices: shown.part.matrices, box } };
   }
 
@@ -1054,10 +1092,10 @@ export class Viewer {
     return this.#aims ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
   }
 
-  /** The part whose faces a click finds: the only selected one, when a person can change it. */
+  /** The part whose faces a click finds: the only selected one, when a person can change it. The faces of someone who moves are not where they were. */
   get #opened(): string | null {
     const [shown, other] = this.#handled;
-    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 ? shown.part.name : null;
+    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 && !this.#shapes.get(shown.part.geometry)!.skin ? shown.part.name : null;
   }
 
   #piecesOf(part: string): Pieces | null {
@@ -1176,6 +1214,7 @@ export class Viewer {
     clearTimeout(this.#calm);
     const moving = this.#place(now);
     if (this.#filmed) return this.#renderFilmed(this.#filmed, moving, isSlow && moving);
+    this.#bend();
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
@@ -1279,6 +1318,8 @@ function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boole
 
 /** The surface of a part, which is there in every shading. */
 const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
+
+const edgesOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.edges() ?? new EdgesGeometry(mesh, 1);
 
 function boxOf({ mesh }: Shape, places: readonly Matrix4[]): Box3 {
   return places.reduce((box, place) => box.union(mesh.boundingBox!.clone().applyMatrix4(place)), new Box3());

@@ -1,4 +1,5 @@
-/** Where the parts of a scene are at each second, for a script with `animate(...)`. */
+/** Where the parts of a scene are at each second, for a script with `animate(...)` or with people who move. */
+import type { AlchemeshPersonData } from "../../../../lib/index";
 import type { AlchemeshMotion } from "../../../../lib/motion";
 import { openMotion } from "../../../../lib/motion.mjs";
 import type { Placed } from "./joints.ts";
@@ -17,7 +18,12 @@ export class Movement {
     return this.#motion.seconds;
   }
 
-  /** Everything that moves. The next call writes in the same matrices. */
+  /** The people whose skin moves too, by their geometry. */
+  person(geometry: string): AlchemeshPersonData | undefined {
+    return this.#moving.data.people?.find(({ mesh }) => mesh === geometry);
+  }
+
+  /** Everything that moves from one place to another. The next call writes in the same matrices. */
   at(second: number): Placed[] {
     this.#motion.at(second);
     const { matrices } = this.#motion;
