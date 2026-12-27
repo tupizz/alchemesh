@@ -265,3 +265,14 @@ test("another target changes its own words and nothing else, and one that is too
   assert.ok(aimed.also.includes("fore") && !aimed.also.includes("ball"));
   assert.throws(() => session.aim(ARM, "elbow", [50, 0, 10]), /cannot reach/);
 });
+
+test("a scene without one of its images can still be measured and changed", () => {
+  const session = new Session(engine);
+  const script = 'wall = box(2, 0.2, 1) | box_uv() | mat("brick", texture="brick.png")\n';
+  const result = session.run(script);
+  assert.ok(result.ok);
+  assert.deepEqual(result.absent, ["brick.png"]);
+  assert.match(session.check("wall", ["volume(wall) == 0.4"]), /volume\(wall\)/);
+  assert.doesNotMatch(session.check("wall", ["volume(wall) == 0.4"]), /brick\.png/);
+  assert.ok(session.origin(script, "wall", { at: [0, -0.1, 0], normal: [0, -1, 0] }) !== null);
+});

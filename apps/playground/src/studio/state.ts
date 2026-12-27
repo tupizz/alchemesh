@@ -49,6 +49,12 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
+  /** The images that the script asks for and this page does not have. Grey takes their place. */
+  absent: string[];
+  /** Why the last file for one of them is not it, for who has no conversation. */
+  absentWhy: string | null;
+  /** The image on the selected part, and how wide it is when that is a number. */
+  image: { file: string; width: number | null } | null;
   /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
   opening: "soon" | "late" | null;
   /** What takes long enough to say so. */
@@ -135,6 +141,9 @@ export const INITIAL: State = {
   unit: "m",
   warnings: [],
   error: null,
+  absent: [],
+  absentWhy: null,
+  image: null,
   work: null,
   trouble: null,
   selection: [],

@@ -1,5 +1,5 @@
 /** A face of a part in the 3D view: what a click finds, and how to find it again in the next scene. */
-import { Box3, BufferAttribute, BufferGeometry, type Matrix4, Mesh, Vector3 } from "three";
+import { Box3, BufferAttribute, BufferGeometry, Matrix4, Mesh, Vector3 } from "three";
 import { Faces } from "../engine/faces.ts";
 import type { Geometry, Spot, Vec3 } from "../engine/types.ts";
 import { OUTLINED } from "./outline.ts";
@@ -20,6 +20,16 @@ interface Look {
   normal: Vec3;
   size: number;
 }
+
+/** The words of the language for each axis: what looks that way, and what is the farthest there. */
+const SIDES = [
+  [["left", "min_x"], ["right", "max_x"]],
+  [["front", "min_y"], ["back", "max_y"]],
+  [["bottom", "min_z"], ["top", "max_z"]],
+] as const;
+/** How much of its normal a face has along an axis when the engine says that it looks that way. */
+const STEEP = 0.7;
+const HERE = new Matrix4();
 
 /** The faces of one geometry, in the place where the scene has it. */
 export class Pieces {
@@ -53,6 +63,27 @@ export class Pieces {
       if (far < least) [best, least] = [face, far];
     });
     return this.#piece(part, place, best, measured.largest[best], measured.looks[best]);
+  }
+
+  /** The word of the language that chooses this face and no other. `null` when there is none. */
+  sideOf(face: number): string | null {
+    const { positions, indices } = this.#source;
+    const own = new Set(this.#faces.triangles(face));
+    const all = Array.from({ length: indices.length / 3 }, (_, triangle) => {
+      const { middle, across } = this.#triangle(HERE, triangle);
+      return { triangle, middle, normal: across.normalize() };
+    });
+    const isOnly = (found: typeof all) => found.length === own.size && found.every(({ triangle }) => own.has(triangle));
+    const box = new Box3().setFromArray(positions);
+    const near = box.getSize(new Vector3()).length() * 1e-4;
+    for (const [axis, [low, high]] of SIDES.entries()) {
+      for (const [sign, [side, extreme]] of [[-1, low], [1, high]] as const) {
+        if (isOnly(all.filter(({ normal }) => sign * normal.getComponent(axis) > STEEP))) return side;
+        const end = (sign < 0 ? box.min : box.max).getComponent(axis);
+        if (isOnly(all.filter(({ middle }) => Math.abs(middle.getComponent(axis) - end) < near))) return extreme;
+      }
+    }
+    return null;
   }
 
   /** The face alone, for the outline. */
