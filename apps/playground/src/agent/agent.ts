@@ -26,6 +26,8 @@ export interface Workspace {
   /** An empty name stands for the whole scene. */
   look: (view: View, part: string) => Promise<Sight>;
   check: (part: string | undefined, expected: readonly string[] | undefined) => Promise<string>;
+  /** What the changes since the message did to the scene. Empty when there is nothing to say. */
+  effects: () => Promise<string>;
 }
 
 export type AgentEvent =
@@ -44,6 +46,7 @@ export class AgentError extends Error {
 }
 
 const MAX_BROKEN_INPUTS = 2;
+const isEdit = (name: string) => name === "write_script" || name === "edit_script";
 
 export class Agent {
   #conversation: Conversation;
@@ -78,6 +81,7 @@ export class Agent {
     const takeBack = this.#conversation.ask(text, page(), limits);
 
     let isAnswered = false;
+    let told = "";
     for (let request = 0; request < MAX_REQUESTS; request++) {
       let message: Anthropic.Message;
       try {
@@ -99,9 +103,17 @@ export class Agent {
       if (message.stop_reason !== "tool_use") return;
 
       const results: Anthropic.ToolResultBlockParam[] = [];
-      for (const block of message.content) if (block.type === "tool_use") results.push(await this.#use(block, signal));
+      const uses = message.content.filter((block) => block.type === "tool_use");
+      for (const block of uses) results.push(await this.#use(block, signal));
       // Claude can stop for a tool and name none. A message without content is refused, with every one after it.
       if (!results.length) return;
+      // Several edits in one answer are one change, and the scene between them means nothing.
+      const last = results.findLast((_, i) => isEdit(uses[i].name));
+      if (last && !last.is_error) {
+        const effects = await unlessStopped(this.#workspace.effects(), signal).catch(() => "");
+        if (effects && effects !== told) last.content = `${last.content}\n${effects}`;
+        told = effects || told;
+      }
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
       signal.throwIfAborted();

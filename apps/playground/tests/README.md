@@ -125,6 +125,10 @@ Written before the code. Each line names the test that covers it.
 | A sharp edge is close to nothing thick, and the model "repairs" it | It is on a line of its own, which says that it is no fault | `unit/session` |
 | A panel with 200 holes fills the conversation, or a very fine part keeps the engine busy | Holes that are alike share a line, the answer has a limit, and what was not measured is named | `unit/session` |
 | Measuring changes the script, the scene or the history | It works on another scene, and one undo still takes back the whole turn | `unit/session`, `e2e/build` |
+| The model compares a number that was right before it changed anything, and says that the request is done | The answer says that it was true before the change too, and does not call that a mistake | `unit/effects`, `e2e/build` |
+| A change puts a part into another one, takes it off what holds it, or sinks it as it grows, and the model does not look | The report of the edit names the two parts. It says nothing when all is well | `unit/effects`, `e2e/build` |
+| The report cries wolf: about a post in the ground, a part that takes the place of another, or a scene that is taken apart | It stays silent about them | `unit/effects` |
+| With tens of thousands of copies the engine compares only some pairs, and the report says that the rest came apart | It says nothing about what touches | `unit/effects` |
 | The script has an error, and the model takes the measures of the scene before it for new ones | They say that they are of an earlier scene | `e2e/build` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |

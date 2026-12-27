@@ -39,7 +39,7 @@ const overloaded = (after: number): Accident => (events) => [...events.slice(0, 
 
 /** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
 function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
-  const page = { selected: [] as string[], script, statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
+  const page = { selected: [] as string[], script, asked: "", statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
   const server: typeof fetch = async (url, init) => {
@@ -86,10 +86,14 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
       },
       look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }, words }),
       check: async (part) => session.check(part),
+      effects: async () => session.effects(page.asked),
     },
     (event) => page.events.push(event),
   );
-  const ask = async (text: string) => agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
+  const ask = async (text: string) => {
+    page.asked = page.script;
+    return agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
+  };
   return { page, ask };
 }
 
@@ -387,4 +391,18 @@ test("work on another part counts, also when the message was there before the fi
   conversation.see({ script: MUG, parts: new Map([["handle", "2"], ["spoon", "2"]]) });
   conversation.report([], page, limits);
   assert.deepEqual(conversation.about, []);
+});
+
+test("the model hears once what its edits did, at the end of the answer that has them, and nothing while the script has an error", async () => {
+  const start = 'units("cm")\ntable = box(100, 60, 4, at=(0, 0, 70))\ncup = cyl(4, 9, at=(0, 0, 76.4))\nwall = box(200, 5, 250, at=(0, 60, 125))';
+  const both = { blocks: [...edit("cyl(4, 9, at=(0, 0, 76.4))", "cyl(4, 9, at=(0, 0, 90))").blocks, ...edit("0, 90))", "0, 95))").blocks] };
+  const { page, ask } = visit([both, edit("cyl(4, 9", "cyl(5, 9"), edit("cyl(5, 9", "cylinder_of_doom(5, 9"), edit("cylinder_of_doom(5, 9", "cyl(5, 9"), edit("0, 95))", "0, 76.4))"), say("Done.")]);
+  page.script = start;
+  await ask("A wider cup");
+  const heard = page.sent.slice(1).map((messages) => messages.at(-1)!.content.map(({ content }) => String(content)));
+  assert.doesNotMatch(heard[0][0], /Since the message/);
+  assert.match(heard[0][1], /Since the message: changed cup\. .*\n- cup no longer touches table\.$/);
+  // The same again, an error, and the same again.
+  for (const [report] of heard.slice(1, 4)) assert.doesNotMatch(report, /Since the message/);
+  assert.match(heard[4][0], /Since the message: changed cup\. All other parts are as they were\.$/);
 });
