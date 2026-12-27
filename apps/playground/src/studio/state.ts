@@ -48,6 +48,15 @@ export interface ChosenPiece {
   rounding: Rounding | null;
 }
 
+/** A width that an edge cannot have. */
+export interface Refusal {
+  /** The field that the person changed. */
+  label: string;
+  words: string;
+  /** Gives the edge a width that the engine takes. `null` when it takes none of those near it. */
+  instead: { width: number; take: () => void } | null;
+}
+
 export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
@@ -73,6 +82,8 @@ export interface State {
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
   piece: ChosenPiece | null;
+  /** The last width, when the edge cannot have it. The script has the one of before. */
+  refusal: Refusal | null;
   /** For a part from a file that does not say which way is up. */
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
@@ -149,6 +160,7 @@ export const INITIAL: State = {
   fields: null,
   also: new Map(),
   piece: null,
+  refusal: null,
   isYUp: null,
   hidden: new Set(),
   shading: "material",

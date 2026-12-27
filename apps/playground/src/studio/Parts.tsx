@@ -8,7 +8,7 @@ import { Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
-import type { State } from "./state.ts";
+import type { Refusal, State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
@@ -71,7 +71,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
@@ -104,7 +104,7 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
 }
 
 /** The numbers and the words that the script gives to the part, under the step that uses them. */
-function Numbers({ studio, fields, also, rounding, size, isYUp, busy }: { studio: Studio; fields: Field[]; also: ReadonlyMap<string, string>; rounding: Rounding | null; size: number; isYUp: boolean | null; busy: boolean }) {
+function Numbers({ studio, fields, also, rounding, refusal, size, isYUp, busy }: { studio: Studio; fields: Field[]; also: ReadonlyMap<string, string>; rounding: Rounding | null; refusal: Refusal | null; size: number; isYUp: boolean | null; busy: boolean }) {
   // While a number changes, the text behind it moves. The change is about the text before that.
   const taken = useRef<Field | null>(null);
   const edge = useRef<Rounding | null>(null);
@@ -122,10 +122,12 @@ function Numbers({ studio, fields, also, rounding, size, isYUp, busy }: { studio
         </div>
       )}
       {fields.map((field, i) => {
+        const label = `${field.step} ${field.label}`;
+        const isRefused = refusal?.label === label;
         const more = field.file ? `from ${field.file}` : also.get(field.variable ?? "");
         const common = {
-          label: `${field.step} ${field.label}`,
-          about: more ? `also-${i}` : undefined,
+          label,
+          about: isRefused ? "refusal" : more ? `also-${i}` : undefined,
           disabled: busy || field.file !== undefined,
           onStart: () => {
             taken.current = field;
@@ -150,35 +152,54 @@ function Numbers({ studio, fields, also, rounding, size, isYUp, busy }: { studio
                 {more}
               </dd>
             )}
+            {isRefused && <Refused refusal={refusal} />}
           </div>
         );
       })}
       {rounding &&
-        [true, false].map((isRound) => (
-          <div key={isRound ? "round" : "chamfer"} data-first={isRound}>
-            <dt>{isRound ? "Round" : "Chamfer"}</dt>
-            <dd>
-              <NumberField
-                label={isRound ? "Round" : "Chamfer"}
-                about={rounding.name ? undefined : "no-name"}
-                value={isRound ? rounding.width : 0}
-                step={10 ** Math.floor(Math.log10(size / 100))}
-                disabled={busy || !rounding.name}
-                onStart={() => {
-                  edge.current = rounding;
-                }}
-                onChange={(width, moment) => studio.change({ kind: "round", step: edge.current!.step, name: edge.current!.name!, width, isRound }, moment)}
-                onCancel={() => studio.cancelChange()}
-              />
-            </dd>
-            {!isRound && !rounding.name && (
-              <dd className="also" id="no-name">
-                {rounding.why}
+        ["Round", "Chamfer"].map((label) => {
+          const isRound = label === "Round";
+          const isRefused = refusal?.label === label;
+          return (
+            <div key={label} data-first={isRound}>
+              <dt>{label}</dt>
+              <dd>
+                <NumberField
+                  label={label}
+                  about={isRefused ? "refusal" : rounding.name ? undefined : "no-name"}
+                  value={isRound ? rounding.width : 0}
+                  step={10 ** Math.floor(Math.log10(size / 100))}
+                  disabled={busy || !rounding.name}
+                  onStart={() => {
+                    edge.current = rounding;
+                  }}
+                  onChange={(width, moment) => studio.change({ kind: "round", step: edge.current!.step, name: edge.current!.name!, width, isRound }, moment)}
+                  onCancel={() => studio.cancelChange()}
+                />
               </dd>
-            )}
-          </div>
-        ))}
+              {!isRound && !rounding.name && (
+                <dd className="also" id="no-name">
+                  {rounding.why}
+                </dd>
+              )}
+              {isRefused && <Refused refusal={refusal} />}
+            </div>
+          );
+        })}
     </dl>
+  );
+}
+
+function Refused({ refusal: { words, instead } }: { refusal: Refusal }) {
+  return (
+    <dd className="refused" role="alert">
+      <span id="refusal">{words}</span>
+      {instead && (
+        <button type="button" onClick={instead.take}>
+          Use {instead.width}
+        </button>
+      )}
+    </dd>
   );
 }
 

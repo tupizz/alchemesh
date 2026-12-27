@@ -110,3 +110,72 @@ slab = box(60, 40, 10) | bevel(all, 2, segs=3)
   }
   expect(seen.size).toBe(12);
 });
+
+test("a width that does not fit changes nothing, and one click takes the one that does", async ({ playground, page }) => {
+  const at = await open(playground);
+  await page.mouse.click(...at(0, -19.8));
+  await number(playground, "Round").fill("30");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toContainText("30 does not fit here");
+  await expect(number(playground, "Round")).toHaveValue("0");
+  await expect(number(playground, "Round")).toHaveAccessibleDescription(/30 does not fit here/);
+  expect(await text(playground)).toBe(PLATE);
+  await playground.properties.getByRole("button", { name: /^Use / }).click();
+  await expect.poll(() => text(playground)).toMatch(/bevel\(between\(front, top\), [\d.]+, segs=8\)/);
+  const first = await text(playground);
+  await expect(playground.properties.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Script" })).not.toContainText("clamped");
+  await expect(playground.properties).toContainText("Closed");
+  // The step has its own width now, and a wrong one is answered the same way.
+  await number(playground, "bevel width").fill("40");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toContainText("40 does not fit here");
+  // It has the width that fits already, so there is none to offer, and the round is still the one that is chosen.
+  await expect(playground.properties.getByRole("button", { name: /^Use / })).toHaveCount(0);
+  await expect(heading(playground)).toHaveText("plate bevel");
+  await expect(number(playground, "bevel width")).toHaveValue("8.5");
+  expect(await text(playground)).toBe(first);
+  await number(playground, "bevel width").fill("2");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => text(playground)).toContain("bevel(between(front, top), 2, segs=8)");
+  await expect(playground.properties.getByRole("alert")).toHaveCount(0);
+  // The refused widths are not in the history.
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(() => text(playground)).toBe(first);
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect.poll(() => text(playground)).toBe(PLATE);
+});
+
+test("a round edge keeps its width when the next one does not fit", async ({ playground, page }) => {
+  const script = `units("mm")
+slab = box(60, 40, 10) | bevel(all, 2, segs=3)
+`;
+  await playground.work(script, "slab");
+  await page.keyboard.press("e");
+  await number(playground, "Round").fill("30");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toContainText("30 does not fit here");
+  await expect(number(playground, "Round")).toHaveValue("2");
+  expect(await text(playground)).toBe(script);
+  await playground.properties.getByRole("button", { name: /^Use / }).click();
+  await expect.poll(() => text(playground)).toMatch(/bevel\(between\(.*\), [\d.]+, segs=8\)/);
+  await expect(playground.properties).toContainText("Closed");
+});
+
+test("a width that the engine cannot close offers one near it", async ({ playground, page }) => {
+  const script = `units("mm")
+block = extrude2d([(-40,-30), (29.97,-30), (40,30), (-40,30)], 0, 50.22) | bevel(all, 2.864, segs=6)
+`;
+  await playground.work(script, "block");
+  await playground.fit("7");
+  const middle = await playground.middle();
+  const { width } = (await page.locator("canvas").boundingBox())!;
+  await page.mouse.click(middle.x, middle.y - 29 * ((width * 0.896) / 80));
+  await number(playground, "Chamfer").fill("2.858");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toContainText("2.858 leaves a gap here");
+  expect(await text(playground)).toBe(script);
+  await playground.properties.getByRole("button", { name: /^Use / }).click();
+  await expect.poll(() => text(playground)).toMatch(/bevel\(between\(back, top\), [\d.]+\)/);
+  await expect(playground.properties).toContainText("Closed");
+});

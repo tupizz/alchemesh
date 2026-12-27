@@ -4,6 +4,7 @@ import { kindOf } from "../files/files.ts";
 import { roundAfter, steps } from "../language/change.ts";
 import { compare, factsOf, shorten } from "./check.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
+import { refusalOf } from "./refusal.ts";
 import { roundingOf } from "./rounding.ts";
 import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View } from "./types.ts";
 
@@ -169,6 +170,16 @@ export class Session {
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
+    }
+  }
+
+  /** Whether the engine takes this width for an edge as it is written. */
+  fits(script: string, width: number): boolean {
+    try {
+      return !refusalOf(this.#workbench.run(script, { strict: false }).warnings, width);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return false;
     }
   }
 

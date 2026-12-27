@@ -11,6 +11,7 @@ import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
 import { Movement } from "../engine/movement.ts";
+import { refusalOf } from "../engine/refusal.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
@@ -103,6 +104,12 @@ interface Taken {
   fills: Box | null;
   isYUp?: boolean;
 }
+
+/** The width that a change gives to an edge. */
+const widthIn = (change: Change): number | null =>
+  change.kind === "round" ? change.width : change.kind === "number" && change.field.step === "bevel" && change.field.label === "width" ? change.value : null;
+const withWidth = (change: Change, width: number): Change => (change.kind === "round" ? { ...change, width } : ({ ...change, value: width } as Change));
+const saidOf = (result: RunResult | null): readonly string[] => (!result ? [] : result.ok ? result.warnings : [result.message]);
 
 export class Studio {
   readonly document: ScriptDocument;
@@ -618,7 +625,7 @@ export class Studio {
     this.#chosen = null;
     this.#choices.clear();
     this.#viewer?.choosePiece(null);
-    this.#set({ piece: null });
+    this.#set({ piece: null, refusal: null });
   }
 
   /** Where the script makes the face. `null` while nobody knows, or when that step is gone. */
@@ -644,6 +651,7 @@ export class Studio {
     if (!this.#isCurrent) return;
     if (!made) {
       this.#choices.clear();
+      this.#set({ refusal: null });
       // Nobody can change the numbers of the last one as if they were of this one.
       if (this.#state.piece) this.#set({ piece: { ...this.#state.piece, isOld: true } });
     }
@@ -701,7 +709,7 @@ export class Studio {
     const { script, name } = add(this.document.settled, shape, beside(scene));
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.#reveal([name]);
-    this.#write(script, [name]);
+    void this.#write(script, [name]);
   }
 
   /** Puts another of each selected part beside them. */
@@ -712,7 +720,7 @@ export class Studio {
     const moved = box && carry(script, names, { kind: "move", by: [Number(((box.max[0] - box.min[0]) * 1.2).toPrecision(2)), 0, 0] });
     this.#viewer?.follow("changes");
     this.#reveal(names);
-    this.#write(moved ?? script, names);
+    void this.#write(moved ?? script, names);
   }
 
   /** Takes another of each selected part in the hand. It is there once the hand lets go of it. */
@@ -758,23 +766,23 @@ export class Studio {
     const named = (one: string) => (one === part ? name : one);
     if (hidden.has(part)) this.#hide(new Set([...hidden].map(named)));
     else this.#reveal([name]);
-    this.#write(script, selection.map(named));
+    void this.#write(script, selection.map(named));
   }
 
   /** Takes the selected parts out of the scene. */
   remove(): void {
     this.#viewer?.follow("nothing");
-    this.#write(remove(this.document.settled, [...this.#state.selection]), []);
+    void this.#write(remove(this.document.settled, [...this.#state.selection]), []);
   }
 
   /** Writes what a hand did, as one step to undo. */
-  #write(script: string, selection: readonly string[], reveal = true): void {
+  #write(script: string, selection: readonly string[], reveal = true): Promise<RunResult | null> {
     this.#copying = this.#early = null;
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
     this.#choose(selection, reveal);
-    void this.#run(script);
+    return this.#run(script);
   }
 
   /**
@@ -785,6 +793,7 @@ export class Studio {
     const { selection, selected, hidden, busy } = this.#state;
     if (!selected || busy || !this.#canEdit) return;
     this.#viewer?.follow("nothing");
+    this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
     const isShape = isValue || change.kind === "round" || change.kind === "color";
     const { settled } = this.document;
@@ -802,7 +811,10 @@ export class Studio {
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);
-      return this.#write(script, copies?.names ?? selection, false);
+      const width = widthIn(change);
+      const ran = this.#write(script, copies?.names ?? selection, false);
+      if (width !== null && !copies) void this.#checkWidth(change, width, before, script, ran);
+      return;
     }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
@@ -820,7 +832,7 @@ export class Studio {
         if (this.document.settled !== before) continue;
         this.#viewer?.follow("nothing");
         this.#ahead = null;
-        return this.#write(script, this.#state.selection, false);
+        return void this.#write(script, this.#state.selection, false);
       }
     } catch (error) {
       if (this.#disposed) return;
@@ -872,6 +884,34 @@ export class Studio {
     const joints = rig && Joints.open(rig);
     this.#viewer?.hold(joints, isAhead);
     if (rig && !joints) void Joints.load().then(() => this.#rig === rig && !this.#disposed && this.#hold(rig, isAhead), () => {});
+  }
+
+  /** Goes back when the engine does not take this width for an edge, and says which one it takes. */
+  async #checkWidth(change: Change, width: number, before: string, script: string, ran: Promise<RunResult | null>): Promise<void> {
+    const isStill = () => !this.#disposed && this.document.text === script;
+    const { selected } = this.#state;
+    const choice = this.#choices.get(before);
+    const refusal = refusalOf(saidOf(await ran), width);
+    if (!refusal || !isStill()) return;
+    let other: number | null = null;
+    for (const next of refusal.others) {
+      const another = carry(before, [selected!], withWidth(change, next));
+      const does = another !== null && (await this.#engine.fits(another, next).catch(() => false));
+      if (!isStill()) return;
+      if (does) {
+        // The edge may have that width already.
+        if (another !== before) other = next;
+        break;
+      }
+    }
+    if (!this.document.takeBack()) return;
+    if (choice && this.#state.selected === selected) this.#choices.set(before, (this.#chosen = { ...choice }));
+    this.#keep();
+    this.#noteHistory();
+    await this.#run(before, false);
+    if (this.#disposed || this.document.text !== before) return;
+    const take = () => this.change(withWidth(change, other!), "keep");
+    this.#set({ refusal: { label: change.kind === "round" ? (change.isRound ? "Round" : "Chamfer") : "bevel width", words: refusal.words, instead: other === null ? null : { width: other, take } } });
   }
 
   cancelChange(): void {
@@ -1579,6 +1619,7 @@ export class Studio {
   // The script
 
   #editedByHand(isAll: boolean, isNew: boolean): void {
+    this.#set({ refusal: null });
     this.#keep();
     this.#isAnother ||= isAll;
     this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");

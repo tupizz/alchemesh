@@ -173,6 +173,7 @@ export type Request =
   | { kind: "check"; part: string | undefined; expected: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
+  | { kind: "fits"; script: string; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -194,6 +195,7 @@ export interface Replies {
   origin: Origin | null;
   rounding: Rounding | null;
   /** The other parts that change with a number. */
+  fits: boolean;
   shares: string[];
   measure: Measured;
   give: true;

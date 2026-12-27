@@ -167,6 +167,11 @@ export class Engine {
     return this.#ask({ kind: "rounding", script, part, edge }, true);
   }
 
+  /** Whether an edge can have this width in that script. The scene stays as it is. */
+  fits(script: string, width: number): Promise<boolean> {
+    return this.#ask({ kind: "fits", script, width }, true);
+  }
+
   /** The other parts that change with the number that is written there. */
   shares(script: string, part: string, from: number, other: string): Promise<string[]> {
     return this.#ask({ kind: "shares", script, part, from, other }, true);
