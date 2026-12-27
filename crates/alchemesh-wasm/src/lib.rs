@@ -450,12 +450,34 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
             "positions": place(&mesh.positions),
             "normals": place(&mesh.normals),
             "colors": (!mesh.colors.is_empty()).then(|| place(&mesh.colors)),
+            "uvs": (!mesh.uvs.is_empty()).then(|| place(&mesh.uvs)),
             "indices": [mesh.indices.as_ptr() as usize, mesh.indices.len()],
             "groups": mesh.groups,
             "materials": mesh.materials,
         });
         // The arrays do not move with the struct that holds them.
         s.mesh = mesh;
+        s.set_ok_str(answer.to_string())
+    })
+}
+
+/// The PNG or the JPEG of an image that a mesh of the last run has, as
+/// `{"type": "image/png", "bytes": [address, numbers]}`. They stay there until the next call to the engine.
+///
+/// # Safety
+///
+/// When `image_len > 0`, `image_ptr` must be valid for reads of `image_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, image_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `image_ptr`/`image_len`.
+    let name = unsafe { read_utf8(image_ptr, image_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(image) = name.ok().and_then(|name| s.sessions.get(&id)?.screen.image(&name)) else {
+            return s.set_err("no such image in the last run");
+        };
+        // The session holds the bytes, and they do not move.
+        let answer = json!({"type": image.mime, "bytes": [image.data.as_ptr() as usize, image.data.len()]});
         s.set_ok_str(answer.to_string())
     })
 }

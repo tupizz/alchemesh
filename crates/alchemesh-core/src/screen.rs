@@ -9,7 +9,7 @@
 use crate::export::{pack_glb_primitives, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
-use crate::mesh::{Material, PolyMesh};
+use crate::mesh::{Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::rig::{Node, Rig};
 use crate::scene::Scene;
@@ -37,6 +37,8 @@ pub struct ScreenMesh {
     pub normals: Vec<[f32; 3]>,
     /// Linear RGBA, or nothing when no vertex has a colour of its own
     pub colors: Vec<[f32; 4]>,
+    /// Where each vertex is in an image, or nothing when no material has one
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     pub groups: Vec<ScreenGroup>,
     pub materials: Vec<ScreenMaterial>,
@@ -50,7 +52,25 @@ pub struct ScreenGroup {
     pub material: usize,
 }
 
-/// A material with linear colours, as glTF has them. Images are only in the exported files.
+/// An image of a material. [`Screen::image`] has its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenImage {
+    /// Made from its content
+    pub id: String,
+    /// What is beside it in each direction, as glTF writes it. `0` is the same image again.
+    pub wrap: [u16; 2],
+}
+
+impl ScreenImage {
+    fn new(texture: &Texture) -> Self {
+        let mut key = OpKeyBuilder::default();
+        key.bytes(&texture.data);
+        let [_, _, u, v] = texture.sampler;
+        Self { id: format!("{:032x}", key.content()), wrap: [u, v] }
+    }
+}
+
+/// A material with linear colours, as glTF has them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenMaterial {
@@ -62,6 +82,10 @@ pub struct ScreenMaterial {
     pub emissive: [f32; 3],
     pub transmission: f32,
     pub double_sided: bool,
+    /// It multiplies the colour.
+    pub image: Option<ScreenImage>,
+    /// It multiplies `emissive`.
+    pub glow: Option<ScreenImage>,
 }
 
 impl ScreenMaterial {
@@ -77,6 +101,8 @@ impl ScreenMaterial {
             emissive: [0, 1, 2].map(|channel| srgb_to_linear(material.emissive[channel]) * strength),
             transmission: material.transmission.clamp(0.0, 1.0),
             double_sided: material.double_sided,
+            image: material.base_color_tex.as_ref().map(ScreenImage::new),
+            glow: material.emissive_tex.as_ref().map(ScreenImage::new),
         }
     }
 
@@ -91,6 +117,8 @@ impl ScreenMaterial {
             emissive: [0.0; 3],
             transmission: 0.0,
             double_sided: false,
+            image: None,
+            glow: None,
         }
     }
 }
@@ -170,6 +198,12 @@ impl Screen {
         let prepared = self.prepared.values().find(|prepared| prepared.id == id)?;
         Some(ScreenMesh::new(&prepared.mesh))
     }
+
+    /// An image of the last scene.
+    pub fn image(&self, id: &str) -> Option<&Texture> {
+        let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
+        materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(|texture| ScreenImage::new(texture).id == id)
+    }
 }
 
 impl Screen {
@@ -209,13 +243,18 @@ impl ScreenMesh {
         let mut all = Self::default();
         let primitives = pack_glb_primitives(mesh, false, 1.0);
         let has_colors = primitives.iter().any(|primitive| !primitive.colors.is_empty());
+        let has_images = mesh.materials.iter().any(|material| material.base_color_tex.is_some() || material.emissive_tex.is_some());
         for primitive in primitives {
-            let material = match mesh.materials.get(primitive.gid) {
+            let mut material = match mesh.materials.get(primitive.gid) {
                 Some(material) => ScreenMaterial::new(material),
                 // The colours of the vertices are the whole colour.
                 None if !primitive.colors.is_empty() => ScreenMaterial { color: [1.0; 3], ..ScreenMaterial::plain() },
                 None => ScreenMaterial::plain(),
             };
+            // As in a GLB, there is nothing to look an image up with.
+            if primitive.uvs.is_empty() {
+                (material.image, material.glow) = (None, None);
+            }
             let known = all.materials.iter().position(|other| *other == material);
             let first = all.positions.len() as u32;
             all.groups.push(ScreenGroup {
@@ -232,6 +271,10 @@ impl ScreenMesh {
             }
             all.positions.extend(primitive.positions);
             all.normals.extend(primitive.normals);
+            if has_images {
+                all.uvs.extend(primitive.uvs);
+                all.uvs.resize(all.positions.len(), [0.0; 2]);
+            }
             if has_colors {
                 all.colors.resize(all.positions.len(), [1.0; 4]);
             }

@@ -300,7 +300,7 @@ pub(crate) struct PackedGlbPrim {
     pub(crate) gid: usize,
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
+    pub(crate) uvs: Vec<[f32; 2]>,
     tangents: Vec<[f32; 4]>,
     pub(crate) colors: Vec<[u16; 4]>,
     pub(crate) indices: Vec<u32>,

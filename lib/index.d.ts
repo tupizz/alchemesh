@@ -258,6 +258,14 @@ export interface AlchemeshNumber {
 }
 
 /** Colours are linear RGB, as glTF stores them. Images are only in the exported files. */
+/** An image of a material. `session.image(id)` gives its file. */
+export interface AlchemeshMeshImage {
+  /** Made from its content. */
+  id: string;
+  /** What is beside it in each direction, as glTF writes it: 33071 for its edge, 33648 for a mirror, and the same image again for any other number. */
+  wrap: [number, number];
+}
+
 export interface AlchemeshMeshMaterial {
   name: string;
   color: [number, number, number];
@@ -267,6 +275,10 @@ export interface AlchemeshMeshMaterial {
   emissive: [number, number, number];
   transmission: number;
   doubleSided: boolean;
+  /** It multiplies `color`. */
+  image: AlchemeshMeshImage | null;
+  /** It multiplies `emissive`. */
+  glow: AlchemeshMeshImage | null;
 }
 
 export interface AlchemeshMesh {
@@ -275,6 +287,8 @@ export interface AlchemeshMesh {
   normals: Float32Array;
   /** Linear RGBA for each vertex, or `null` when no vertex has a colour of its own. */
   colors: Float32Array | null;
+  /** Two numbers for each vertex, or `null` when no material has an image. As in glTF, `0, 0` is the upper left corner of the image. */
+  uvs: Float32Array | null;
   indices: Uint32Array;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
@@ -343,6 +357,8 @@ export class AlchemeshSession {
   run(code: string, opts?: { strict?: boolean }): AlchemeshRun;
   /** The triangles of a mesh of the last run. Z is up, and lengths are in the unit of the script. */
   mesh(name: string): AlchemeshMesh;
+  /** The PNG or the JPEG of an image that a mesh of the last `run` has. */
+  image(id: string): { type: "image/png" | "image/jpeg"; bytes: Uint8Array<ArrayBuffer> };
   /**
    * The script with one part changed, and every other character as it was. The same gesture again
    * changes the same step. The new script runs first, so an answer is a script that works, and
