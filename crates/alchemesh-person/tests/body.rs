@@ -323,7 +323,9 @@ fn answered(body: &Body, asked: &str) -> Vec<Vec3> {
     let answer = body.answer(asked);
     let word = |at: usize| [answer[at], answer[at + 1], answer[at + 2], answer[at + 3]];
     let regions = u32::from_le_bytes(word(16));
-    let start = (0..regions).fold(20, |at, _| at + 1 + usize::from(answer[at]));
+    let end = (0..regions).fold(20, |at, _| at + 1 + usize::from(answer[at]));
+    assert_eq!(answer[end], 0, "every part is at its point");
+    let start = end + 1;
     let place = |at: usize| Vec3::from_array([0, 4, 8].map(|side| f64::from(f32::from_le_bytes(word(start + 12 * at + side)))));
     (0..u32::from_le_bytes(word(8)) as usize).map(place).collect()
 }

@@ -5,10 +5,12 @@ use crate::arguments::Given;
 use crate::operations::{args, call, Operation};
 use crate::pipeline::Val;
 use alchemesh_core::math::Vec3;
-use alchemesh_core::person::mesh_of;
+use alchemesh_core::person::{mesh_of, missed};
 
 /// The first argument of the face. The ones after it are expressions, until the colours.
 const FACE: usize = 2;
+/// What goes to a point: in metres, from the place on the floor under the person and before they turn.
+const POINTS: [&str; 6] = ["left_hand", "right_hand", "left_foot", "right_foot", "hips", "head"];
 const COLOURS: [&str; 4] = ["skin", "top", "trousers", "shoes"];
 
 const ARGUMENTS: &[&str] = &[
@@ -35,6 +37,12 @@ const ARGUMENTS: &[&str] = &[
     "top: color = (0.42, 0.52, 0.6)",
     "trousers: color = (0.27, 0.3, 0.36)",
     "shoes: color = (0.92, 0.92, 0.9)",
+    "left_hand: points = ()",
+    "right_hand: points = ()",
+    "left_foot: points = ()",
+    "right_foot: points = ()",
+    "hips: points = ()",
+    "head: points = ()",
     "moves: list = ()",
     "turn: angle = 0",
     "rot rotate: point = (0, 0, 0)",
@@ -44,7 +52,7 @@ const ARGUMENTS: &[&str] = &[
 
 pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
     .topic("person")
-    .usage(r#"person(pose="stand", height=1.7, smile=0, moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)"#)
+    .usage(r#"person(pose="stand", height=1.7, smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)"#)
     .make(|work, given| {
         let mut asked = format!("person:height={};pose={}", given.get::<f64>("height"), given.get::<String>("pose"));
         for argument in ARGUMENTS[FACE..].iter().map_while(|argument| argument.strip_suffix(": 0..1 = 0")) {
@@ -53,12 +61,22 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
                 asked += &format!(";{argument}={share}");
             }
         }
+        for part in POINTS {
+            match given.get::<Vec<Vec3>>(part)[..] {
+                [] => {}
+                [p] => asked += &format!(";{part}={} {} {}", rounded(p.x), rounded(p.y), rounded(p.z)),
+                _ => return Err(format!("{part}= takes one point, in metres from the place on the floor under the person")),
+            }
+        }
         asked += &moves(given, work.metre())?;
         let answer = work.made(&asked)?;
         let Some(mut person) = mesh_of(&answer, work.origin()) else {
             // The reason comes instead of the body.
             return Err(String::from_utf8(answer.to_vec()).unwrap_or_else(|_| "the body is cut short".to_string()));
         };
+        for (part, far) in missed(&answer) {
+            work.warn(format!("person(): {part}= is out of reach, and stops {far:.2} m from its point"));
+        }
         for material in &mut person.materials {
             if let Some(name) = COLOURS.iter().find(|name| **name == material.name) {
                 material.color = given.get(name);
@@ -82,6 +100,9 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
     }
     if given.get::<String>("pose") != "stand" {
         return Err("a person starts to move from pose=\"stand\". Leave the pose out".to_string());
+    }
+    if let Some(part) = POINTS.iter().find(|part| !given.get::<Vec<Vec3>>(part).is_empty()) {
+        return Err(format!("someone with moves= takes no point for a part. Leave {part}= out"));
     }
     if given.get::<Vec3>("rot") != Vec3::ZERO {
         return Err("someone who moves takes turn= for the way that they look first, and not rot=".to_string());
