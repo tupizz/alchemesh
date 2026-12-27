@@ -43,16 +43,16 @@ export async function start(wanted: Wanted, engine: string): Promise<Start> {
 type First = Pick<Start, "script" | "project"> & Partial<Start>;
 
 async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Promise<First> {
-  const begin = (first: Pick<Project, "name" | "script"> & Partial<Project>): First => ({
+  const begin = (first: Pick<Project, "name" | "script"> & Partial<Project>, files?: ReadonlyMap<string, Uint8Array>): First => ({
     script: first.script,
-    project: shelf && OpenProject.start(shelf, first, engine),
+    project: shelf && OpenProject.start(shelf, first, engine, files),
   });
   /** `null` when another tab has it. */
   const open = async (project: Project): Promise<First | null> => {
     const open = await OpenProject.open(shelf!, project, engine);
     return open && { script: open.script, project: open, invited: open.room };
   };
-  const copy = ({ name, script }: Project) => begin({ name: `${name} copy`, isNamed: true, script });
+  const copy = async (project: Project) => begin({ name: `${project.name} copy`, isNamed: true, script: project.script }, await shelf!.files(project));
   const all = () => shelf?.all().catch(() => []) ?? [];
 
   if (wanted === "new") {

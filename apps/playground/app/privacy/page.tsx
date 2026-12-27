@@ -44,7 +44,7 @@ export default function Privacy() {
         </p>
         <p>A scene that you only looked at leaves nothing behind.</p>
 
-        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. It is gone when you close or reload the page.</p>
+        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or when you open it again and the script does not name the file any more.</p>
 
         <h2>Your key</h2>
         <p>

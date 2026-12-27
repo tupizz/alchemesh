@@ -35,3 +35,17 @@ export async function emptyIn(playground: Playground, unit: string): Promise<voi
 }
 
 export const drop = async (page: Page, ...files: Given[]) => (await hold(page, ...files))();
+
+/** What the disk has of the files of all projects. */
+export const filesOnDisk = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const opening = indexedDB.open("alchemesh.files");
+        opening.onsuccess = () => {
+          const names = opening.result.objectStoreNames.contains("files") ? opening.result.transaction("files").objectStore("files").getAllKeys() : null;
+          if (!names) return opening.result.close(), resolve([]);
+          names.onsuccess = () => (opening.result.close(), resolve((names.result as [string, string][]).map(([, name]) => name)));
+        };
+      }),
+  );

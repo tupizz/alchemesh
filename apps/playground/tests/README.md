@@ -243,12 +243,17 @@ Written before the code. Each line names the test that covers it.
 | The engine has no memory left for a file, or stops on it, and the page thinks that it has it or starts the engine again and again | The page says it by the name of the file, and the script stays as it is. A new engine that cannot take it tries once | `unit/engine`, `e2e/drop` |
 | Many files dropped together calculate the scene once for each, and the page is busy for a long time | The scene is calculated at the end, and once a second until then | `e2e/drop` |
 | Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
-| Someone opens another project and comes back, and the page asks for every file again, or gives a project the file of another one with the same name | Each project has its own files until the page is closed, also a copy and one that comes back with "Undo" | `e2e/projects` |
+| Someone opens another project and comes back, and the page asks for every file again, or gives a project the file of another one with the same name | Each project has its own files, also a copy and one that comes back with "Undo" | `e2e/projects` |
+| Someone closes the page with a font in the scene, comes back, and finds no part of it | The files stay in the browser with the project | `e2e/projects` |
+| The files of projects that are gone, or that no script names, fill the disk | They go with the project, and when it opens again. What a delete left behind goes when the page opens | `e2e/projects` |
+| The disk of a friend in a shared scene gets a file that they never dropped | The files of the others never arrive. Only what somebody drops on their own page stays in their browser | `e2e/rooms` |
+| The disk has no space for a file | The project is kept, and the page says once that it will ask for the file | `e2e/projects` |
+| The site goes back to a version from before the files were kept, and it cannot read the projects | The files are in a database of their own | `e2e/projects` |
 | Many projects with large files fill the memory of the page | The closed ones share a limit, and the one that was open longest ago gives its files up first. The open one keeps its own | `unit/kept` |
-| A dropped part is not in the project, and a reload loses it | It is kept like any other change, and the page asks for the file | `e2e/drop` |
+| A dropped part is not in the project, and a reload loses it | It is kept like any other change, with its file | `e2e/drop` |
 | Two files have the same name, and one takes the place of the other in the scene | The second one gets another name. The same file again keeps its own | `unit/files`, `e2e/drop` |
 | The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
-| Who opens a link, or loads the page again, sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
+| Who opens a link sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
 | A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |

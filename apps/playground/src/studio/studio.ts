@@ -339,19 +339,28 @@ export class Studio {
   #use(project: OpenProject): void {
     this.#forgetUnkept();
     this.#project = project;
-    this.#files = this.kept.open(project.state.id, this.#files);
+    this.#bringFiles(project);
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
     project.parted = (name) => {
       this.disconnectMcp();
-      this.#files = this.kept.open(project.state.id, this.#files);
+      this.#bringFiles(project);
       this.#log({ kind: "notice", text: `Another tab changed this project. What you have here is now “${name}”.` });
     };
+    project.unfiled = (name, why) =>
+      this.#log({ kind: "problem", text: `This browser ${why === "full" ? "has no space for" : "did not keep"} ${name}. After a reload the page asks for it again.`, fix: null });
     project.said();
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
     for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
     this.#noteSpoken();
+  }
+
+  /** The disk knows best, because another tab can have had the project since. */
+  #bringFiles(project: OpenProject): void {
+    const files = this.kept.open(project.state.id, this.#files);
+    for (const [name, bytes] of project.files) files.set(name, bytes);
+    project.files = this.#files = files;
   }
 
   /** Nobody can open a project again that is not in the list. */
@@ -994,6 +1003,7 @@ export class Studio {
   async #give(name: string, bytes: Uint8Array): Promise<void> {
     await this.#engine.give(name, bytes);
     this.#files.set(name, bytes);
+    this.#project?.keepFiles();
   }
 
   /** A link and a shared scene only have the script. */
