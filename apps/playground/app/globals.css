@@ -101,11 +101,36 @@ a {
 .studio {
   height: 100dvh;
   display: grid;
-  grid-template: 36px minmax(0, 1fr) var(--chat) / var(--left) minmax(0, 1fr) var(--right);
-  grid-template-areas: "top top top" "code view parts" "chat view parts";
+  grid-template: 36px minmax(0, 1fr) / var(--left) minmax(0, 1fr) var(--right);
+  grid-template-areas: "top top top" "chat view parts";
   gap: 3px;
   padding: 0 3px 3px;
   position: relative;
+}
+
+/* The scene needs the room more than the chat does. */
+@media (max-width: 1200px) {
+  .studio[data-script="false"] {
+    --left: 320px;
+  }
+}
+
+/* An open script has its place over the chat. A closed one waits under it, with a size, so that it opens at once. */
+@media (min-width: 821px) {
+  .studio[data-script="true"] {
+    grid-template: 36px minmax(0, 1fr) var(--chat) / var(--left) minmax(0, 1fr) var(--right);
+    grid-template-areas: "top top top" "code view parts" "chat view parts";
+  }
+
+  .studio[data-script="false"] > .code {
+    grid-area: chat;
+    visibility: hidden;
+  }
+
+  .studio[data-script="false"] > .divider.y,
+  .studio[data-script="true"] .said {
+    display: none;
+  }
 }
 
 .area {
@@ -133,7 +158,8 @@ h1 {
   letter-spacing: -0.005em;
 }
 
-header > .project {
+header > .project,
+header > .script-button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -149,6 +175,15 @@ header > .project span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+header > .script-button {
+  flex: none;
+  margin-left: 2px;
+}
+
+header > .script-button[aria-pressed="true"] {
+  background: var(--area);
 }
 
 .not-kept {
@@ -555,6 +590,25 @@ h2 {
   padding: 0 10px;
   border-radius: 5px;
   background: var(--widget);
+}
+
+.waits.said {
+  text-wrap: balance;
+}
+
+.said[role="alert"] {
+  background: var(--bad-back);
+  color: var(--bad-text);
+}
+
+.said[role="alert"] button {
+  color: var(--text);
+}
+
+.said > .icon {
+  width: 26px;
+  padding: 0;
+  background: none;
 }
 
 .waits button::after {
@@ -2333,6 +2387,8 @@ kbd {
   }
 
   header > .project:not([aria-disabled="true"]):hover,
+  header > .script-button:hover,
+  .said > .icon:hover,
   .shelf .new:hover {
     background: rgb(255 255 255 / 0.08);
     color: var(--text);
@@ -2400,6 +2456,12 @@ kbd {
   [data-tab="Chat"] .chat,
   [data-tab="Parts"] .parts {
     visibility: visible;
+  }
+
+  /* The script has a tab. */
+  header > .script-button,
+  [data-tab="Script"] .said {
+    display: none;
   }
 
   .tabs {
