@@ -48,6 +48,22 @@ test("a thing stands on a bright floor with its shadow beside it, and the grid i
   expect(grid.axis).toBeGreaterThan(0);
 });
 
+test("a scene that becomes empty takes its shadow along", async ({ playground, page }) => {
+  await show(playground, FIELD, "block");
+  await playground.fit("7");
+  const beside = async () => {
+    const picture = await Picture.take(page);
+    const aside = (0.13 * picture.height) / picture.width;
+    // At one height, because the background gets lighter towards the bottom.
+    return picture.light(0.5 + aside, 0.3) / picture.light(0.5 - aside, 0.3);
+  };
+  expect(await beside()).toBeLessThan(0.85);
+  await playground.replaceScript('units("mm")\n');
+  await expect(playground.partNames).toHaveCount(0);
+  await playground.cameraStops();
+  expect(await beside()).toBeGreaterThan(0.98);
+});
+
 test("a shadow is sharp where a thing stands, and soft far from it", async ({ playground, page }) => {
   await show(playground, 'units("mm")\npole = box(12, 12, 160, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "pole");
   await playground.fit("7");
