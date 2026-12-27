@@ -2268,7 +2268,7 @@ fn clip_edges_hlr(
             visible_out.push((a3, b3));
             continue;
         }
-        occluded.sort_unstable_by(|x, y| x.0.total_cmp(&y.0));
+        occluded.sort_shared_by(|x, y| x.0.total_cmp(&y.0));
         let mut cur = 0.0f64;
         let mut m_start = occluded[0].0;
         let mut m_end = occluded[0].1;

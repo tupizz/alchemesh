@@ -25,11 +25,10 @@ mod boxes;
 use crate::sorting::SharedSort as _;
 use crate::analytic::SurfaceRef;
 use crate::bvh4::Bvh4;
-use crate::fasthash::FastMap;
+use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Face, LineageId, PolyMesh, Tag};
 use smallvec::SmallVec;
-use std::collections::HashSet;
 use std::f64::consts::PI;
 
 const PLANE_EPS: f64 = 1e-7;
@@ -564,9 +563,7 @@ fn subdivide_tri_local(
         let d0 = ta.normal.dot(tb.v[0]) - ta.w;
         let d1 = ta.normal.dot(tb.v[1]) - ta.w;
         let d2 = ta.normal.dot(tb.v[2]) - ta.w;
-        if (d0 > PLANE_EPS && d1 > PLANE_EPS && d2 > PLANE_EPS)
-            || (d0 < -PLANE_EPS && d1 < -PLANE_EPS && d2 < -PLANE_EPS)
-        {
+        if on_one_side([d0, d1, d2]) {
             continue;
         }
         let dot_n = ta.normal.dot(tb.normal).abs();
@@ -599,9 +596,7 @@ fn subdivide_tri_local(
             let e0 = tb.normal.dot(ta.v[0]) - tb.w;
             let e1 = tb.normal.dot(ta.v[1]) - tb.w;
             let e2 = tb.normal.dot(ta.v[2]) - tb.w;
-            if (e0 > PLANE_EPS && e1 > PLANE_EPS && e2 > PLANE_EPS)
-                || (e0 < -PLANE_EPS && e1 < -PLANE_EPS && e2 < -PLANE_EPS)
-            {
+            if on_one_side([e0, e1, e2]) {
                 continue;
             }
             let line_dir = ta.normal.cross(tb.normal);
@@ -1129,6 +1124,16 @@ const ARR_GRADE: f64 = 4.0;
 /// Most pieces one edge is split into by [`long_edge_points`].
 const ARR_MAX_EDGE_PIECES: usize = 32;
 
+/// Whether three distances to a plane put a triangle strictly on one side of it.
+///
+/// Written out, because it runs for every pair of triangles that come near each other, and a crate
+/// compiled for size keeps a loop over three values as a loop.
+#[inline]
+fn on_one_side(d: [f64; 3]) -> bool {
+    (d[0] > PLANE_EPS && d[1] > PLANE_EPS && d[2] > PLANE_EPS)
+        || (d[0] < -PLANE_EPS && d[1] < -PLANE_EPS && d[2] < -PLANE_EPS)
+}
+
 /// Intersection segments of `t` with the candidate triangles `cands` of the other operand, into
 /// `segs`, and overlapping coplanar candidate indices into `coplanar_cands`. `false` when a
 /// crossing is outside what the exact split proves (grazing planes, sub-weld segments).
@@ -1143,8 +1148,8 @@ fn arrangement_segments(
     coplanar_cands.clear();
     for &ci in cands {
         let tb = &other_tris[ci as usize];
-        let d = [tb.v[0], tb.v[1], tb.v[2]].map(|p| t.normal.dot(p) - t.w);
-        if d.iter().all(|&x| x > PLANE_EPS) || d.iter().all(|&x| x < -PLANE_EPS) {
+        let d = [t.normal.dot(tb.v[0]) - t.w, t.normal.dot(tb.v[1]) - t.w, t.normal.dot(tb.v[2]) - t.w];
+        if on_one_side(d) {
             continue;
         }
         if t.normal.dot(tb.normal).abs() > 1.0 - 1e-6 {
@@ -1156,8 +1161,8 @@ fn arrangement_segments(
             }
             continue;
         }
-        let e = [t.v[0], t.v[1], t.v[2]].map(|p| tb.normal.dot(p) - tb.w);
-        if e.iter().all(|&x| x > PLANE_EPS) || e.iter().all(|&x| x < -PLANE_EPS) {
+        let e = [tb.normal.dot(t.v[0]) - tb.w, tb.normal.dot(t.v[1]) - tb.w, tb.normal.dot(t.v[2]) - tb.w];
+        if on_one_side(e) {
             continue;
         }
         let dir = t.normal.cross(tb.normal);
@@ -2311,16 +2316,14 @@ impl LocalPatch {
             let pad = 1e-3 + 1e-4 * fb.size().len();
             let hit = |w: &Aabb| {
                 INSIDE_RAYS.iter().any(|&(_, inv)| {
-                    let mut t0 = 0.0_f64;
-                    let mut t1 = f64::INFINITY;
-                    for (fmin, fmax, wmin, wmax, i) in [
-                        (fb.min.x, fb.max.x, w.min.x, w.max.x, inv.x),
-                        (fb.min.y, fb.max.y, w.min.y, w.max.y, inv.y),
-                        (fb.min.z, fb.max.z, w.min.z, w.max.z, inv.z),
-                    ] {
-                        t0 = t0.max((fmin - pad - wmax) * i);
-                        t1 = t1.min((fmax + pad - wmin) * i);
-                    }
+                    let t0 = 0.0_f64
+                        .max((fb.min.x - pad - w.max.x) * inv.x)
+                        .max((fb.min.y - pad - w.max.y) * inv.y)
+                        .max((fb.min.z - pad - w.max.z) * inv.z);
+                    let t1 = f64::INFINITY
+                        .min((fb.max.x + pad - w.min.x) * inv.x)
+                        .min((fb.max.y + pad - w.min.y) * inv.y)
+                        .min((fb.max.z + pad - w.min.z) * inv.z);
                     t0 <= t1
                 })
             };
@@ -2595,13 +2598,15 @@ fn pinched_vertex_count_faces<'a>(
     face_hint: usize,
     only: Option<&[bool]>,
 ) -> usize {
-    let mut wedges: Vec<(usize, usize, usize)> = Vec::with_capacity(face_hint * 3);
+    // (vertex, previous vertex), next vertex
+    let mut wedges: Vec<(u64, u32)> = Vec::with_capacity(face_hint * 3);
     for f in faces {
         let n = f.verts.len();
         for i in 0..n {
             let v = f.verts[i];
             if only.is_none_or(|o| o.get(v).copied().unwrap_or(false)) {
-                wedges.push((v, f.verts[(i + n - 1) % n], f.verts[(i + 1) % n]));
+                let (prev, next) = (f.verts[(i + n - 1) % n], f.verts[(i + 1) % n]);
+                wedges.push((((v as u64) << 32) | prev as u64, next as u32));
             }
         }
     }
@@ -2610,22 +2615,23 @@ fn pinched_vertex_count_faces<'a>(
     let mut i = 0;
     while i < wedges.len() {
         let mut j = i + 1;
-        while j < wedges.len() && wedges[j].0 == wedges[i].0 {
+        while j < wedges.len() && wedges[j].0 >> 32 == wedges[i].0 >> 32 {
             j += 1;
         }
         let fan = &wedges[i..j];
         // Walk wedge -> the wedge whose `prev` is this one's `next`; one cycle must cover all.
-        let single_cycle = !fan.windows(2).any(|w| w[0].1 == w[1].1) && {
-            let mut cur = fan[0].2;
+        let prev = |w: &(u64, u32)| w.0 as u32;
+        let single_cycle = !fan.windows(2).any(|w| w[0].0 == w[1].0) && {
+            let mut cur = fan[0].1;
             let mut steps = 1;
-            while cur != fan[0].1 && steps <= fan.len() {
-                match fan.binary_search_by(|w| w.1.cmp(&cur)) {
-                    Ok(k) => cur = fan[k].2,
+            while cur != prev(&fan[0]) && steps <= fan.len() {
+                match fan.binary_search_by(|w| prev(w).cmp(&cur)) {
+                    Ok(k) => cur = fan[k].1,
                     Err(_) => break,
                 }
                 steps += 1;
             }
-            cur == fan[0].1 && steps == fan.len()
+            cur == prev(&fan[0]) && steps == fan.len()
         };
         if !single_cycle {
             pinched += 1;
@@ -2702,7 +2708,7 @@ fn extract_tris_geom_only(
 fn conform_touching_edges(mesh: &mut PolyMesh, fz: &Frozen) {
     let frozen = fz.mask(&mesh.verts);
     for _ in 0..4 {
-        let mut keys: Vec<(u64, i32)> = Vec::with_capacity(mesh.faces.len() * 3);
+        let mut keys: Vec<(u64, u32)> = Vec::with_capacity(mesh.faces.len() * 3);
         for f in &mesh.faces {
             let n = f.verts.len();
             for k in 0..n {
@@ -2710,8 +2716,7 @@ fn conform_touching_edges(mesh: &mut PolyMesh, fz: &Frozen) {
                 if u == v {
                     continue;
                 }
-                let (lo, hi, s) = if u < v { (u, v, 1) } else { (v, u, -1) };
-                keys.push((((lo as u64) << 32) | hi as u64, s));
+                keys.push((((u.min(v) as u64) << 32) | u.max(v) as u64, u32::from(u < v)));
             }
         }
         keys.sort_unstable();
@@ -2721,7 +2726,7 @@ fn conform_touching_edges(mesh: &mut PolyMesh, fz: &Frozen) {
             let mut j = i;
             let mut sum = 0;
             while j < keys.len() && keys[j].0 == keys[i].0 {
-                sum += keys[j].1;
+                sum += if keys[j].1 == 1 { 1 } else { -1 };
                 j += 1;
             }
             if sum != 0 && !fz.seam_edge(&frozen, &mesh.verts, keys[i].0) {
@@ -2901,7 +2906,7 @@ fn split_touching_solids(mesh: &mut PolyMesh) -> bool {
         if fan.len() != group.len() {
             continue;
         }
-        fan.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+        fan.sort_shared_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
         let m = fan.len();
         let start = if fan[0].1 { 0 } else { 1 };
         // Faces must alternate solid-after / solid-before and direction, at distinct angles.
@@ -2978,7 +2983,7 @@ fn split_touching_solids(mesh: &mut PolyMesh) -> bool {
 
     let mut first_root: Vec<u32> = vec![NONE; nv];
     // New vertex per extra fan, keyed by the fan's DSU root (lookup only, so order-independent).
-    let mut extra: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    let mut extra: FastMap<u32, usize> = FastMap::default();
     let mut split = false;
     for fi in 0..mesh.faces.len() {
         for k in 0..mesh.faces[fi].verts.len() {
@@ -3023,7 +3028,7 @@ fn coincident_vertex_mask(mesh: &PolyMesh) -> Vec<bool> {
             keyed.push(([canon(p.x), canon(p.y), canon(p.z)], vi));
         }
     }
-    keyed.sort_unstable_by_key(|&(k, _)| k);
+    keyed.sort_unstable();
     let mut mask = vec![false; nv];
     let mut any = false;
     let mut i = 0;
@@ -3181,7 +3186,8 @@ fn seal_micro_tri_holes(mesh: &mut PolyMesh, fz: &Frozen) -> bool {
         return false;
     }
     let fmask = fz.mask(&mesh.verts);
-    let mut half_edges: Vec<(u64, usize, usize, u32)> = Vec::with_capacity(nf * 3);
+    // (edge, face << 1 | whether the face goes up the edge)
+    let mut half_edges: Vec<(u64, u32)> = Vec::with_capacity(nf * 3);
     for (fi, f) in mesh.faces.iter().enumerate() {
         if f.verts.len() != 3 {
             continue;
@@ -3193,10 +3199,10 @@ fn seal_micro_tri_holes(mesh: &mut PolyMesh, fz: &Frozen) -> bool {
                 continue;
             }
             let (lo, hi) = if u < v { (u as u64, v as u64) } else { (v as u64, u as u64) };
-            half_edges.push(((lo << 32) | hi, u, v, fi as u32));
+            half_edges.push(((lo << 32) | hi, (fi as u32) << 1 | u32::from(u < v)));
         }
     }
-    half_edges.sort_unstable_by_key(|&(ek, _, _, fi)| (ek, fi));
+    half_edges.sort_unstable();
 
     // Collect strictly naked boundary half-edges `(u -> v)` (undirected count == 1)
     let mut b_edges: Vec<(usize, usize, u32)> = Vec::new();
@@ -3208,7 +3214,9 @@ fn seal_micro_tri_holes(mesh: &mut PolyMesh, fz: &Frozen) -> bool {
             j += 1;
         }
         if j - i == 1 && !fz.seam_edge(&fmask, &mesh.verts, ek) {
-            b_edges.push((half_edges[i].1, half_edges[i].2, half_edges[i].3));
+            let (lo, hi) = ((ek >> 32) as usize, (ek & 0xFFFF_FFFF) as usize);
+            let (fi, up) = (half_edges[i].1 >> 1, half_edges[i].1 & 1 == 1);
+            b_edges.push(if up { (lo, hi, fi) } else { (hi, lo, fi) });
         }
         i = j;
     }
@@ -3331,7 +3339,8 @@ fn fix_isolated_flipped_faces(mesh: &mut PolyMesh) {
     if nf < 4 {
         return;
     }
-    let mut half_edges: Vec<(u64, u32, u8)> = Vec::with_capacity(nf * 3);
+    // (edge, face << 1 | whether the face goes down the edge)
+    let mut half_edges: Vec<(u64, u32)> = Vec::with_capacity(nf * 3);
     for (fi, f) in mesh.faces.iter().enumerate() {
         if f.verts.len() != 3 {
             continue;
@@ -3343,13 +3352,13 @@ fn fix_isolated_flipped_faces(mesh: &mut PolyMesh) {
                 continue;
             }
             if u < v {
-                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, 0));
+                half_edges.push((((u as u64) << 32) | (v as u64), (fi as u32) << 1));
             } else {
-                half_edges.push((((v as u64) << 32) | (u as u64), fi as u32, 1));
+                half_edges.push((((v as u64) << 32) | (u as u64), (fi as u32) << 1 | 1));
             }
         }
     }
-    half_edges.sort_unstable_by_key(|&(ek, fi, _)| (ek, fi));
+    half_edges.sort_unstable();
     let mut bad_edge_cnt = vec![0u8; nf];
     let mut i = 0;
     while i < half_edges.len() {
@@ -3358,9 +3367,9 @@ fn fix_isolated_flipped_faces(mesh: &mut PolyMesh) {
         while j < half_edges.len() && half_edges[j].0 == ek {
             j += 1;
         }
-        if j - i == 2 && half_edges[i].2 == half_edges[i + 1].2 {
-            bad_edge_cnt[half_edges[i].1 as usize] += 1;
-            bad_edge_cnt[half_edges[i + 1].1 as usize] += 1;
+        if j - i == 2 && (half_edges[i].1 ^ half_edges[i + 1].1) & 1 == 0 {
+            bad_edge_cnt[(half_edges[i].1 >> 1) as usize] += 1;
+            bad_edge_cnt[(half_edges[i + 1].1 >> 1) as usize] += 1;
         }
         i = j;
     }
@@ -3397,7 +3406,7 @@ fn unfold_coplanar_slivers(
     let mut any_changed = false;
     for _pass in 0..4 {
         // Build sorted undirected edge -> incident face list (zero HashMap)
-        let mut edge_inc: Vec<(u64, u32, u8)> = Vec::with_capacity(nf * 3);
+        let mut edge_inc: Vec<(u64, u32)> = Vec::with_capacity(nf * 3);
         for (fi, f) in mesh.faces.iter().enumerate() {
             if f.verts.len() != 3 {
                 continue;
@@ -3409,14 +3418,14 @@ fn unfold_coplanar_slivers(
                     continue;
                 }
                 let (lo, hi) = if u < v { (u as u64, v as u64) } else { (v as u64, u as u64) };
-                edge_inc.push(((lo << 32) | hi, fi as u32, ei as u8));
+                edge_inc.push(((lo << 32) | hi, (3 * fi + ei) as u32));
             }
         }
         edge_inc.sort_unstable();
         let has_edge = |u: usize, v: usize| -> bool {
             let (lo, hi) = if u < v { (u as u64, v as u64) } else { (v as u64, u as u64) };
             let ek = (lo << 32) | hi;
-            edge_inc.binary_search_by_key(&ek, |&(k, _, _)| k).is_ok()
+            edge_inc.binary_search_by_key(&ek, |&(k, _)| k).is_ok()
         };
 
         let mut flipped_face = vec![false; nf];
@@ -3431,10 +3440,9 @@ fn unfold_coplanar_slivers(
                 j += 1;
             }
             if j - i == 2 {
-                let f1 = edge_inc[i].1 as usize;
-                let e1 = edge_inc[i].2 as usize;
-                let f2 = edge_inc[i + 1].1 as usize;
-                let e2 = edge_inc[i + 1].2 as usize;
+                let (h1, h2) = (edge_inc[i].1 as usize, edge_inc[i + 1].1 as usize);
+                let (f1, e1) = (h1 / 3, h1 % 3);
+                let (f2, e2) = (h2 / 3, h2 % 3);
                 if !flipped_face[f1]
                     && !flipped_face[f2]
                     && mesh.faces[f1].mat_id == mesh.faces[f2].mat_id
@@ -4164,8 +4172,8 @@ fn count_bad_edges(mesh: &PolyMesh, fz: &Frozen) -> usize {
 /// Sort-based deterministic opposing/duplicate triangle cancellation (16B packed entries, zero String clones).
 fn cancel_opposing_and_dup_tris(mesh: &mut PolyMesh) {
     let mut old_faces: Vec<Option<Face>> = mesh.faces.drain(..).map(Some).collect();
-    // Pack ([a, b, c]: [u32; 3], idx_sign: u32) = 16 bytes (half the size of ([usize; 3], u32, i32))
-    let mut entries: Vec<([u32; 3], u32)> = Vec::with_capacity(old_faces.len());
+    // (a, b, c, index << 1 | sign) in 32 bits each, so that the order of the integer is theirs.
+    let mut entries: Vec<u128> = Vec::with_capacity(old_faces.len());
     for (idx, opt_f) in old_faces.iter().enumerate() {
         let Some(f) = opt_f.as_ref() else {
             continue;
@@ -4178,25 +4186,26 @@ fn cancel_opposing_and_dup_tris(mesh: &mut PolyMesh) {
             continue;
         }
         let (key, sign) = canonical_tri(a, b, c);
-        let idx_sign = ((idx as u32) << 1) | if sign > 0 { 1 } else { 0 };
-        entries.push(([key[0] as u32, key[1] as u32, key[2] as u32], idx_sign));
+        let [a, b, c] = key.map(|v| v as u32 as u128);
+        let idx_sign = ((idx as u32) << 1) | u32::from(sign > 0);
+        entries.push(a << 96 | b << 64 | c << 32 | idx_sign as u128);
     }
-    entries.sort_unstable_by(|x, y| x.0.cmp(&y.0).then_with(|| (x.1 >> 1).cmp(&(y.1 >> 1))));
+    entries.sort_unstable();
 
     mesh.faces.reserve(entries.len());
     let mut i = 0;
     while i < entries.len() {
-        let key = entries[i].0;
-        let rep_idx = (entries[i].1 >> 1) as usize;
-        let mut cnt: i32 = if (entries[i].1 & 1) != 0 { 1 } else { -1 };
+        let key = entries[i] >> 32;
+        let rep_idx = (entries[i] as u32 >> 1) as usize;
+        let mut cnt: i32 = if (entries[i] & 1) != 0 { 1 } else { -1 };
         let mut j = i + 1;
-        while j < entries.len() && entries[j].0 == key {
-            cnt += if (entries[j].1 & 1) != 0 { 1 } else { -1 };
+        while j < entries.len() && entries[j] >> 32 == key {
+            cnt += if (entries[j] & 1) != 0 { 1 } else { -1 };
             j += 1;
         }
         if cnt != 0 {
             if let Some(mut f) = old_faces[rep_idx].take() {
-                let [a, b, c] = [key[0] as usize, key[1] as usize, key[2] as usize];
+                let [a, b, c] = [key >> 64, key >> 32, key].map(|v| v as u32 as usize);
                 f.verts = if cnt > 0 {
                     SmallVec::from_slice(&[a, b, c])
                 } else {
@@ -4438,7 +4447,7 @@ fn eliminate_t_junctions(mesh: &mut PolyMesh, seg_tol: f64, fz: &Frozen) {
             let (lo, hi) = if u < v { (u, v) } else { (v, u) };
             lo < n_v && sat_hi[sat_start[lo] as usize..sat_start[lo + 1] as usize].contains(&(hi as u32))
         };
-        let mut pass_new_dir: HashSet<u64> = HashSet::new();
+        let mut pass_new_dir: FastSet<u64> = FastSet::default();
         let bvh_all = if bverts.len() > 16 {
             Some(PointBvh::build(&mesh.verts, &bverts))
         } else {
@@ -4887,7 +4896,7 @@ fn prune_folded_flaps(mesh: &mut PolyMesh, fz: &Frozen) {
         let fmask = fz.mask(&mesh.verts);
         // Build edge -> incident faces lookup (zero HashMap via sort)
         let nf = mesh.faces.len();
-        let mut edge_inc: Vec<(u64, usize)> = Vec::with_capacity(nf * 3);
+        let mut edge_inc: Vec<(u64, u32)> = Vec::with_capacity(nf * 3);
         for (fi, f) in mesh.faces.iter().enumerate() {
             let n = f.verts.len();
             for i in 0..n {
@@ -4895,7 +4904,7 @@ fn prune_folded_flaps(mesh: &mut PolyMesh, fz: &Frozen) {
                 let v = f.verts[(i + 1) % n];
                 if u != v {
                     let (a, b) = if u < v { (u, v) } else { (v, u) };
-                    edge_inc.push((((a as u64) << 32) | (b as u64), fi));
+                    edge_inc.push((((a as u64) << 32) | (b as u64), fi as u32));
                 }
             }
         }
@@ -4940,7 +4949,7 @@ fn prune_folded_flaps(mesh: &mut PolyMesh, fz: &Frozen) {
             area2 / max_e < 2e-3
         };
 
-        let mut to_remove: HashSet<usize> = HashSet::new();
+        let mut to_remove: FastSet<usize> = FastSet::default();
         let mut visited = vec![false; nf];
         for seed in 0..nf {
             if visited[seed] || !is_sliver(seed) {
@@ -4986,6 +4995,7 @@ fn prune_folded_flaps(mesh: &mut PolyMesh, fz: &Frozen) {
                     if cnt == 2 {
                         let mut found_sliver_nbr = false;
                         for &(_, nbr) in &edge_inc[s..e] {
+                            let nbr = nbr as usize;
                             if nbr == cur {
                                 continue;
                             }
@@ -5930,9 +5940,9 @@ pub fn diagnose_boolean_pair(a: &PolyMesh, b: &PolyMesh, op: BoolOp) -> Option<S
     Some(format!("coplanar/grazing face at {}; {action}", hits.join(", ")))
 }
 
-/// Every half-edge as `(low vertex, high vertex, direction, imported face)`, grouped by edge.
+/// Every half-edge as `(edge, imported face << 1 | whether it goes up the edge)`, grouped by edge.
 /// Only used to describe failures.
-fn sorted_half_edges(mesh: &PolyMesh) -> Vec<(u32, u32, i8, bool)> {
+fn sorted_half_edges(mesh: &PolyMesh) -> Vec<(u64, u32)> {
     let mut half_edges = Vec::with_capacity(mesh.faces.len() * 3);
     for f in &mesh.faces {
         let n = f.verts.len();
@@ -5943,15 +5953,17 @@ fn sorted_half_edges(mesh: &PolyMesh) -> Vec<(u32, u32, i8, bool)> {
             if u == v || u >= mesh.verts.len() || v >= mesh.verts.len() {
                 continue;
             }
-            if u < v {
-                half_edges.push((u as u32, v as u32, 1, imported));
-            } else {
-                half_edges.push((v as u32, u as u32, -1, imported));
-            }
+            let edge = ((u.min(v) as u64) << 32) | u.max(v) as u64;
+            half_edges.push((edge, u32::from(imported) << 1 | u32::from(u < v)));
         }
     }
-    half_edges.sort_unstable_by_key(|&(u, v, _, _)| (u, v));
+    half_edges.sort_unstable();
     half_edges
+}
+
+/// How many more of these half-edges go up their edge than down it.
+fn direction_sum(half_edges: &[(u64, u32)]) -> i32 {
+    half_edges.iter().map(|h| if h.1 & 1 == 1 { 1 } else { -1 }).sum()
 }
 
 /// Pinpoint offending boundary, non-manifold, or flipped-winding edges on a failed mesh with a centroid and fix hint.
@@ -5974,16 +5986,16 @@ pub fn diagnose_bad_edges(mesh: &PolyMesh) -> Option<String> {
     let mut i = 0;
     let m = half_edges.len();
     while i < m {
-        let (u, v, _, _) = half_edges[i];
+        let edge = half_edges[i].0;
+        let (u, v) = ((edge >> 32) as u32, edge as u32);
         let mut j = i + 1;
-        let mut dir_sum: i32 = half_edges[i].2 as i32;
-        while j < m && half_edges[j].0 == u && half_edges[j].1 == v {
-            dir_sum += half_edges[j].2 as i32;
+        while j < m && half_edges[j].0 == edge {
             j += 1;
         }
+        let dir_sum = direction_sum(&half_edges[i..j]);
         let count = j - i;
         if count != 2 || dir_sum != 0 {
-            imported_edges &= half_edges[i..j].iter().all(|edge| edge.3);
+            imported_edges &= half_edges[i..j].iter().all(|edge| edge.1 >> 1 == 1);
             max_incident = max_incident.max(count);
             let pu = mesh.verts[u as usize];
             let pv = mesh.verts[v as usize];
@@ -6801,13 +6813,13 @@ fn extract_boolean_failure_hint(
         let mut i = 0;
         let m = half_edges.len();
         while i < m {
-            let (u, v, _, _) = half_edges[i];
+            let edge = half_edges[i].0;
+            let (u, v) = ((edge >> 32) as u32, edge as u32);
             let mut j = i + 1;
-            let mut dir_sum: i32 = half_edges[i].2 as i32;
-            while j < m && half_edges[j].0 == u && half_edges[j].1 == v {
-                dir_sum += half_edges[j].2 as i32;
+            while j < m && half_edges[j].0 == edge {
                 j += 1;
             }
+            let dir_sum = direction_sum(&half_edges[i..j]);
             if j - i != 2 || dir_sum != 0 {
                 let pu = to_model(mesh.verts[u as usize]);
                 let pv = to_model(mesh.verts[v as usize]);
@@ -7404,7 +7416,7 @@ fn tris_overlap_3d(a: &Tri, b: &Tri, scale: f64, distinct_solids: bool) -> bool 
 pub fn connected_face_groups(mesh: &PolyMesh) -> Vec<Vec<usize>> {
     let n_faces = mesh.faces.len();
     // 1. Sort-based face-edge Union-Find to partition connected shell components
-    let mut edges: Vec<(u32, u32, u32)> = Vec::with_capacity(n_faces * 4);
+    let mut edges: Vec<(u64, u32)> = Vec::with_capacity(n_faces * 4);
     for (fi, f) in mesh.faces.iter().enumerate() {
         let n = f.verts.len();
         let fi32 = fi as u32;
@@ -7412,12 +7424,11 @@ pub fn connected_face_groups(mesh: &PolyMesh) -> Vec<Vec<usize>> {
             let u = f.verts[i];
             let v = f.verts[(i + 1) % n];
             if u != v {
-                let (a, b) = if u < v { (u as u32, v as u32) } else { (v as u32, u as u32) };
-                edges.push((a, b, fi32));
+                edges.push((((u.min(v) as u64) << 32) | u.max(v) as u64, fi32));
             }
         }
     }
-    edges.sort_unstable_by_key(|&(a, b, _)| ((a as u64) << 32) | (b as u64));
+    edges.sort_unstable();
 
     let mut parent: Vec<u32> = (0..n_faces as u32).collect();
     let find = |parent: &mut [u32], mut x: u32| -> u32 {
@@ -7431,11 +7442,11 @@ pub fn connected_face_groups(mesh: &PolyMesh) -> Vec<Vec<usize>> {
     let mut i = 0;
     let m = edges.len();
     while i < m {
-        let (u, v, f0) = edges[i];
+        let (edge, f0) = edges[i];
         let mut j = i + 1;
-        while j < m && edges[j].0 == u && edges[j].1 == v {
+        while j < m && edges[j].0 == edge {
             let ra = find(&mut parent, f0);
-            let rb = find(&mut parent, edges[j].2);
+            let rb = find(&mut parent, edges[j].1);
             if ra != rb {
                 parent[rb as usize] = ra;
             }
@@ -8399,8 +8410,9 @@ impl CollapseIndex {
                 }
                 self.visited[id] = self.query;
                 if let Some(old) = &self.faces[id] {
-                    if !old.verts.contains(&u) && !old.verts.contains(&v)
-                        && old.tri.aabb.overlaps(&face.tri.aabb, pad) && face.overlaps(old)
+                    // The boxes first: they rule out most of the faces in a cell.
+                    if old.tri.aabb.overlaps(&face.tri.aabb, pad)
+                        && !old.verts.iter().any(|&w| w == u || w == v) && face.overlaps(old)
                     {
                         return true;
                     }
@@ -8437,11 +8449,11 @@ impl CollapseIndex {
         v: usize,
         new_p: Vec3,
         points: &[Vec3],
-        incident: impl Iterator<Item = (usize, [usize; 3])>,
+        incident: &[(usize, [usize; 3])],
     ) -> bool {
-        let mut patch: Vec<IndexedSiTri> = Vec::new();
+        let mut patch: Vec<IndexedSiTri> = Vec::with_capacity(incident.len());
         let mut removed = SmallVec::<[usize; 2]>::new();
-        for (id, verts) in incident {
+        for &(id, verts) in incident {
             if verts.contains(&u) && verts.contains(&v) {
                 if !removed.contains(&id) {
                     removed.push(id);

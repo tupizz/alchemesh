@@ -3,6 +3,7 @@
 use crate::operations;
 use crate::syntax::read;
 use crate::syntax::tree::Span;
+use alchemesh_core::sorting::SharedSort as _;
 
 pub(super) struct Edit {
     pub(super) span: Span,
@@ -22,7 +23,7 @@ impl Edit {
 /// No two edits touch the same bytes. Of two that start in one place, the first one is an insertion.
 /// The error is a comment that would be lost.
 pub(super) fn apply(script: &str, mut edits: Vec<Edit>) -> Result<String, String> {
-    edits.sort_by_key(|edit| edit.span.start);
+    edits.sort_shared_by_key(|edit| edit.span.start);
     let mut text = script.to_string();
     for Edit { span, text: new } in edits.iter().rev() {
         if let Some(comment) = comments(&script[span.start..span.end]).find(|comment| !new.contains(*comment)) {

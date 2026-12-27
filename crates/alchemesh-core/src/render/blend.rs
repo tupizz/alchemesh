@@ -20,18 +20,20 @@ pub(super) fn prepare(mesh: &PolyMesh, normals: &[Vec3], faces: &[usize]) -> Vec
             continue;
         };
         for (u, v) in [(a, b), (b, c), (c, a)] {
-            edges.push(((u.min(v), u.max(v)), slot as u32, u < v));
+            // (edge, slot << 1 | whether the face goes up the edge)
+            edges.push((((u.min(v) as u64) << 32) | u.max(v) as u64, (slot as u32) << 1 | u32::from(u < v)));
         }
     }
-    edges.sort_unstable_by_key(|e| e.0);
+    edges.sort_unstable();
     let mut parent: Vec<u32> = (0..faces.len() as u32).collect();
     for run in edges.chunk_by(|a, b| a.0 == b.0) {
-        let &[(_, a, forward), (_, b, reverse)] = run else {
+        let &[(_, a), (_, b)] = run else {
             continue;
         };
-        if forward == reverse {
+        if (a ^ b) & 1 == 0 {
             continue;
         }
+        let (a, b) = (a >> 1, b >> 1);
         let i = faces[a as usize];
         let j = faces[b as usize];
         // Sharing an edge fixes the plane offset. Allow for f32 position rounding

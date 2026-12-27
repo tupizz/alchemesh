@@ -104,15 +104,15 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# The same three crates as in `release`. `3` made the module larger without a clear gain in speed.
+# With `"z"` here too, booleans took 40% longer and previews 13%.
 [profile.wasm-release.package.alchemesh-geometry]
-opt-level = 2
+opt-level = "s"
 
 [profile.wasm-release.package.alchemesh-raster]
 opt-level = 2
 
 [profile.wasm-release.package.alchemesh-surface]
-opt-level = 2
+opt-level = "z"
 
 [profile.static-release]
 inherits = "release"

@@ -1,9 +1,9 @@
 //! The faces of a mesh that lie on the same exact cylinder.
 
 use crate::analytic::AnalyticSurface;
+use crate::fasthash::FastMap;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use std::collections::HashMap;
 
 /// Faces of one oriented analytic cylinder, in face order.
 pub struct CylinderFaces {
@@ -21,7 +21,7 @@ pub fn group_cylinder_faces(
 ) -> Vec<CylinderFaces> {
     let mut groups: Vec<CylinderFaces> = Vec::new();
     // Many faces share one surface record: match each record against the groups only once.
-    let mut group_of: HashMap<(u32, bool), usize> = HashMap::new();
+    let mut group_of: FastMap<(u32, bool), usize> = FastMap::default();
     for (fi, f) in mesh.faces.iter().enumerate() {
         let Some(sr) = f.surface.filter(|_| face_ok(fi)) else {
             continue;

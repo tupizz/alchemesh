@@ -3,6 +3,7 @@
 
 use crate::sorting::SharedSort as _;
 use crate::analytic::{AnalyticSurface, SurfaceRef};
+use crate::fasthash::{map_with_capacity, set_with_capacity, FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
@@ -571,9 +572,9 @@ pub fn edge_key(a: usize, b: usize) -> (usize, usize) {
 #[derive(Debug, Clone)]
 pub struct EdgeAdjacency {
     /// Undirected edge -> list of incident face indices.
-    pub edge_faces: HashMap<(usize, usize), SmallVec<[usize; 2]>>,
+    pub edge_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>>,
     /// Directed half-edge (u, v) -> count of faces using it in that direction.
-    pub directed_counts: HashMap<(usize, usize), usize>,
+    pub directed_counts: FastMap<(usize, usize), usize>,
 }
 
 /// Open-surface topological diagnostics computed by [`EdgeAdjacency::surface_report`] (#904).
@@ -594,8 +595,8 @@ impl EdgeAdjacency {
     ///
     /// Consecutive equal vertex indices are skipped, matching [`PolyMesh::build_adjacency`].
     pub fn from_loops<'a>(loops: impl IntoIterator<Item = &'a [usize]>) -> Self {
-        let mut edge_faces: HashMap<(usize, usize), SmallVec<[usize; 2]>> = HashMap::new();
-        let mut directed_counts: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut edge_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
+        let mut directed_counts: FastMap<(usize, usize), usize> = FastMap::default();
         for (fi, ring) in loops.into_iter().enumerate() {
             let n = ring.len();
             for i in 0..n {
@@ -623,13 +624,13 @@ impl EdgeAdjacency {
 
         // Assign each `(vertex, face)` incidence a compact `u32` corner ID and union faces
         // sharing an undirected edge incident to `vertex`.
-        let mut vf_to_id: HashMap<(usize, usize), u32> = HashMap::new();
+        let mut vf_to_id: FastMap<(usize, usize), u32> = FastMap::default();
         let mut vert_corners: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
         let mut parent: Vec<u32> = Vec::new();
 
         let register = |v: usize,
                         fi: usize,
-                        vf_to_id: &mut HashMap<(usize, usize), u32>,
+                        vf_to_id: &mut FastMap<(usize, usize), u32>,
                         vert_corners: &mut BTreeMap<usize, Vec<u32>>,
                         parent: &mut Vec<u32>|
          -> Result<u32, String> {
@@ -2034,8 +2035,8 @@ impl PolyMesh {
     }
 
     pub fn build_adjacency(&self) -> EdgeAdjacency {
-        let mut edge_faces: HashMap<(usize, usize), SmallVec<[usize; 2]>> = HashMap::new();
-        let mut directed_counts: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut edge_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
+        let mut directed_counts: FastMap<(usize, usize), usize> = FastMap::default();
         for (fi, f) in self.faces.iter().enumerate() {
             let n = f.verts.len();
             for i in 0..n {
@@ -3209,7 +3210,7 @@ impl PolyMesh {
         };
 
         // Find unique symmetric partner in the full mesh for every selected vertex.
-        let mut partner: HashMap<usize, usize> = HashMap::with_capacity(selected.len());
+        let mut partner: FastMap<usize, usize> = map_with_capacity(selected.len());
         for &vi in selected {
             let mirrored = reflect(self.verts[vi]);
             let mut found = None;
@@ -3765,7 +3766,7 @@ impl PolyMesh {
         let surf_tol = 1e-4 * self.aabb().size().len().max(1.0);
 
         let mut out = self.clone();
-        let mut edge_mid: HashMap<(usize, usize), usize> = HashMap::with_capacity(edges.len());
+        let mut edge_mid: FastMap<(usize, usize), usize> = map_with_capacity(edges.len());
         for &[a, b] in edges {
             if a == b || a >= nv || b >= nv {
                 return Err(format!("bisect_edges: invalid edge [{a}, {b}]"));
@@ -3908,7 +3909,7 @@ impl PolyMesh {
             active.sort_unstable();
             active.dedup();
             // Verify single connected component via BFS over quad edges.
-            let mut nbrs: HashMap<usize, Vec<usize>> = HashMap::with_capacity(active.len());
+            let mut nbrs: FastMap<usize, Vec<usize>> = map_with_capacity(active.len());
             for q in qs {
                 for i in 0..4 {
                     let a = q[i];
@@ -3917,8 +3918,8 @@ impl PolyMesh {
                     nbrs.entry(b).or_default().push(a);
                 }
             }
-            let mut visited: std::collections::HashSet<usize> =
-                std::collections::HashSet::with_capacity(active.len());
+            let mut visited: FastSet<usize> =
+                set_with_capacity(active.len());
             let mut stack = vec![active[0]];
             visited.insert(active[0]);
             while let Some(u) = stack.pop() {
@@ -3946,7 +3947,7 @@ impl PolyMesh {
         let mut survivors = Vec::with_capacity(iterations);
         for pass in 0..iterations {
             // 2-color the bipartite quad graph starting from `keep_vert` (color 0 = keep, 1 = remove).
-            let mut nbrs: HashMap<usize, Vec<usize>> = HashMap::with_capacity(active.len());
+            let mut nbrs: FastMap<usize, Vec<usize>> = map_with_capacity(active.len());
             for q in &quads {
                 for i in 0..4 {
                     let a = q[i];
@@ -3955,7 +3956,7 @@ impl PolyMesh {
                     nbrs.entry(b).or_default().push(a);
                 }
             }
-            let mut color: HashMap<usize, u8> = HashMap::with_capacity(active.len());
+            let mut color: FastMap<usize, u8> = map_with_capacity(active.len());
             let mut queue = std::collections::VecDeque::new();
             color.insert(keep_vert, 0);
             queue.push_back(keep_vert);
@@ -4004,7 +4005,7 @@ impl PolyMesh {
                         pairs.len()
                     ));
                 }
-                let mut next_map: HashMap<usize, usize> = HashMap::with_capacity(4);
+                let mut next_map: FastMap<usize, usize> = map_with_capacity(4);
                 for &(a, b) in pairs {
                     if a == b || next_map.insert(a, b).is_some() {
                         return Err(format!(
@@ -4105,7 +4106,7 @@ const WELD_SCAN_WINDOW: usize = 2048;
 
 struct WeldIndex {
     h: f64,
-    heads: HashMap<(i64, i64), usize>,
+    heads: FastMap<(i64, i64), usize>,
     prev: Vec<usize>,
     last_x: f64,
 }
@@ -4127,7 +4128,7 @@ impl WeldIndex {
         }
         let mut index = Self {
             h,
-            heads: HashMap::with_capacity(reps.len()),
+            heads: map_with_capacity(reps.len()),
             prev: Vec::with_capacity(reps.len()),
             last_x: reps.last().map_or(f64::NEG_INFINITY, |p| p.x),
         };

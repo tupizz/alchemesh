@@ -366,6 +366,87 @@ fn count_bad_uv_tris(
     (bad, uv_area_abs)
 }
 
+/// A symmetric matrix with only its non-zero values, row by row.
+struct SparseRows {
+    /// Where each row starts in the two lists below, and where the last one ends.
+    row_ptr: Vec<usize>,
+    col_idx: Vec<u32>,
+    row_val: Vec<f64>,
+    /// One over each value of the diagonal.
+    inv_diag: Vec<f64>,
+}
+
+/// What the conjugate gradient method carries from one step to the next.
+struct Descent {
+    x: Vec<f64>,
+    r: Vec<f64>,
+    z: Vec<f64>,
+    p: Vec<f64>,
+    ap: Vec<f64>,
+    rz: f64,
+}
+
+impl SparseRows {
+    fn multiply(&self, v: &[f64], y: &mut [f64]) {
+        for (out, w) in y.iter_mut().zip(self.row_ptr.windows(2)) {
+            let mut s = 0.0;
+            for (&a, &c) in self.row_val[w[0]..w[1]].iter().zip(&self.col_idx[w[0]..w[1]]) {
+                s += a * v[c as usize];
+            }
+            *out = s;
+        }
+    }
+
+    /// The `x` for which this matrix times `x` is `b`, by conjugate gradients from a first guess.
+    fn solve(&self, x: Vec<f64>, b: &[f64], max_steps: usize) -> Vec<f64> {
+        let n = x.len();
+        let mut ap = vec![0.0f64; n];
+        self.multiply(&x, &mut ap);
+        let r: Vec<f64> = (0..n).map(|i| b[i] - ap[i]).collect();
+        let z: Vec<f64> = (0..n).map(|i| r[i] * self.inv_diag[i]).collect();
+        let rz: f64 = r.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
+        let tolerance = (rz.abs() * 1e-14).max(1e-18);
+        let mut state = Descent { x, r, p: z.clone(), z, ap, rz };
+        for _ in 0..max_steps {
+            if state.rz.abs() <= tolerance || !self.step(&mut state) {
+                break;
+            }
+        }
+        state.x
+    }
+
+    /// One step. False when there is nowhere left to go.
+    ///
+    /// A function of its own, because a WebAssembly engine only changes to its optimized code when a
+    /// function is called again, and never in the middle of a loop.
+    #[inline(never)]
+    fn step(&self, state: &mut Descent) -> bool {
+        let Descent { x, r, z, p, ap, rz } = state;
+        let n = x.len();
+        self.multiply(p, ap);
+        let pap: f64 = p.iter().zip(ap.iter()).map(|(a, b)| a * b).sum();
+        if pap.abs() < 1e-22 {
+            return false;
+        }
+        let alpha = *rz / pap;
+        for i in 0..n {
+            x[i] += alpha * p[i];
+            r[i] -= alpha * ap[i];
+        }
+        let mut rz_new = 0.0;
+        for i in 0..n {
+            z[i] = r[i] * self.inv_diag[i];
+            rz_new += r[i] * z[i];
+        }
+        let beta = rz_new / rz.max(1e-24);
+        for i in 0..n {
+            p[i] = z[i] + beta * p[i];
+        }
+        *rz = rz_new;
+        true
+    }
+}
+
 /// Project a single chart via planar orthonormal basis (exact 0-distortion for flat charts)
 /// OR Least Squares Conformal Maps (LSCM) via pure-Rust sparse Conjugate Gradient for curved charts!
 fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
@@ -617,47 +698,9 @@ fn solve_chart_lscm(mesh: &PolyMesh, faces: &[usize]) -> Chart {
                 x[2 * fi] = init_uv[vi][0];
                 x[2 * fi + 1] = init_uv[vi][1];
             }
-            let mut ap = vec![0.0f64; nf_dof];
-            let matvec_into = |v: &[f64], y: &mut [f64]| {
-                for (out, w) in y.iter_mut().zip(row_ptr.windows(2)) {
-                    let mut s = 0.0;
-                    for (&a, &c) in row_val[w[0]..w[1]].iter().zip(&col_idx[w[0]..w[1]]) {
-                        s += a * v[c as usize];
-                    }
-                    *out = s;
-                }
-            };
-
-            let mut ax0 = vec![0.0f64; nf_dof];
-            matvec_into(&x, &mut ax0);
-            let mut r: Vec<f64> = (0..nf_dof).map(|i| atb[i] - ax0[i]).collect();
-            let mut z: Vec<f64> = (0..nf_dof).map(|i| r[i] * inv_diag[i]).collect();
-            let mut p = z.clone();
-            let mut rz: f64 = r.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
-            let rz_tol = (rz.abs() * 1e-14).max(1e-18);
+            let matrix = SparseRows { row_ptr, col_idx, row_val, inv_diag };
             let max_iters = (nf_dof * 3).clamp(80, 480);
-
-            for _ in 0..max_iters {
-                if rz.abs() <= rz_tol { break; }
-                matvec_into(&p, &mut ap);
-                let pap: f64 = p.iter().zip(ap.iter()).map(|(a, b)| a * b).sum();
-                if pap.abs() < 1e-22 { break; }
-                let alpha = rz / pap;
-                for i in 0..nf_dof {
-                    x[i] += alpha * p[i];
-                    r[i] -= alpha * ap[i];
-                }
-                let mut rz_new = 0.0;
-                for i in 0..nf_dof {
-                    z[i] = r[i] * inv_diag[i];
-                    rz_new += r[i] * z[i];
-                }
-                let beta = rz_new / rz.max(1e-24);
-                for i in 0..nf_dof {
-                    p[i] = z[i] + beta * p[i];
-                }
-                rz = rz_new;
-            }
+            let x = matrix.solve(x, &atb, max_iters);
 
             let mut solved_uvs = init_uv;
             let mut all_ok = true;
