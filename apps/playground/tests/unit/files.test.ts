@@ -5,9 +5,10 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
-import { kindOf, LARGEST_FILE, missingFrom, nameFor } from "../../src/files/files.ts";
+import { kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
 import { type Dropped, write } from "../../src/files/lines.ts";
+import { readTable, writeTable } from "../../src/files/table.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
@@ -35,7 +36,7 @@ const dxf = (side: number, unit: number) =>
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 test("a file is known by its name, in any case, and the others are refused", () => {
-  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["sales.csv", null], ["part.step", null], ["notes.txt", null], ["glb", null]];
+  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["Sales.CSV", "table"], ["part.step", null], ["notes.txt", null], ["glb", null]];
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
 });
 
@@ -194,7 +195,7 @@ function widthInEmpty(unit: keyof typeof IN_A_METRE | null, name: string, conten
   const session = new Session(engine);
   session.give(name, content);
   const [head, said] = [unit ? `units("${unit}")\n` : "", unit ?? "m"];
-  const file = { kind: kindOf(name)!, name, box: session.measure(name, content, said) };
+  const file = { kind: kindOf(name) as ShapeKind, name, box: session.measure(name, content, said) };
   const { script, part } = write(head, file, null, null, said);
   const { min, max } = boxOf(session, script, part);
   assert.ok(near(min[0], -max[0], (max[0] - min[0]) * 1e-3) && near(min[2], 0, (max[0] - min[0]) * 1e-3), `in the middle and on the ground: ${script}`);
@@ -359,11 +360,11 @@ test("a font writes a text that can be read beside the scene", async () => {
 
 test("a script that needs a file from somewhere else says which one, and what to do", () => {
   const session = new Session(engine);
-  for (const script of ['a = load("logo.svg")', 'a = text3d("Hi", 1, 0.2, "Inter.ttf")', 'load_scene("house.glb")']) {
+  for (const script of ['a = load("logo.svg")', 'a = text3d("Hi", 1, 0.2, "Inter.ttf")', 'load_scene("house.glb")', 'rows = load_csv("sales.csv")']) {
     const name = /"([^"]+\.\w+)"/.exec(script)![1];
     assert.deepEqual(session.run(`b = box(1, 1, 1)\n${script}\n`), { ok: false, line: 2, message: `This page does not have ${name}. Drop it, or choose it here.`, file: name });
   }
-  assert.deepEqual(session.run('rows = load_csv("sales.csv")\n'), { ok: false, line: 1, message: "This page cannot use sales.csv." });
+  assert.deepEqual(session.run('rows = load_json("sales.json")\n'), { ok: false, line: 1, message: "This page cannot use sales.json." });
 });
 
 test("an OBJ of a program that puts Y up stands, and its line says so", () => {
@@ -384,4 +385,64 @@ test("an OBJ of a program that puts Y up stands, and its line says so", () => {
     assert.ok(near(box.max[2] - box.min[2], height, 1e-3), `${header}${box.max[2] - box.min[2]} high`);
     assert.ok(near(fills.max[2], box.max[2], 1e-3), "the next file finds its place beside it");
   }
+});
+
+test("a table is read as the person sees it: its numbers, without the names of the columns", () => {
+  // The file, its rows, and a cell with the number that a person reads there.
+  const tables: [string, string, number, string, number][] = [
+    ["names over numbers", "month,value\nJan,23\nFeb,19\n", 2, "[1][1]", 19],
+    ["numbers alone", "12,3\n4,5\n", 2, "[0][0]", 12],
+    ["the mark that Excel puts first", "\uFEFF12,3\n4,5\n", 2, "[0][0]", 12],
+    ["semicolons, and lines of Windows", "mes;valor\r\nJan;23\r\n", 1, "[0][1]", 23],
+    ["tabs", "month\tvalue\nJan\t23\n", 1, "[0][1]", 23],
+    ["notes and empty lines", "# from the shop\n\nmonth,value\n\nJan,23\n# end\n", 1, "[0][1]", 23],
+    ["numbers in quotes", '"month","value"\n"Jan","23"\n', 1, "[0][1]", 23],
+    ["a comma in a name over semicolons", "place, city;value\nBar, Rio;7\n", 1, "[0][1]", 7],
+  ];
+  for (const [what, body, rows, cell, value] of tables) {
+    const session = new Session(engine);
+    const table = readTable(bytes(body));
+    assert.equal(table.rows, rows, what);
+    session.give("my sales.csv", table.bytes);
+    const { script, part } = writeTable("a = box(1, 1, 1)", "my sales.csv", table);
+    assert.equal(part, "my_sales", what);
+    const box = boxOf(session, `${script}bar = box(my_sales${cell}, len(my_sales), 1)\n`, "bar");
+    assert.ok(near(box.max[0] - box.min[0], value, 1e-4) && near(box.max[1] - box.min[1], rows, 1e-4), what);
+  }
+});
+
+test("a number with a decimal comma is refused, because the engine reads it as text", () => {
+  for (const body of ["mes;valor\nJan;23,5\n", "mes;valor\nJan;23\nFev;-1.234,50\n", 'mes\tvalor\nJan\t"23,5"\n', "valor\n23,5\n24,1\n", `mes;valor\n${"Jan;23\n".repeat(50)}Dez;23,5\n`])
+    assert.throws(() => readTable(bytes(body)), /decimal comma.*decimal point/s, body);
+  // These commas are in words, or between two whole numbers.
+  for (const [body, rows] of [["place;value\nRio, RJ;7\n", 1], ["a;b\nroom 1,2;7\n", 1], ["23,5\n24,1\n", 2], ["x,y\n23,5\n", 1]] as const) assert.equal(readTable(bytes(body)).rows, rows, body);
+});
+
+test("a separator or a line break inside quotes is refused, because the engine cuts the cell there", () => {
+  for (const body of ['"Rio, RJ",7\n', 'place,value\nOslo,3\n"Rio, RJ",7\n', 'a;b\n"x; y";1\n', 'a,b\n"he said ""hi, you""",1\n', 'a,b\n"two\nlines",1\n', `a,b\n${"Oslo,3\n".repeat(50)}"Rio, RJ",7\n`])
+    assert.throws(() => readTable(bytes(body)), /inside quotes/, body);
+  // Another separator in quotes cuts nothing, also when every row has one.
+  const { separator, rows } = readTable(bytes('"Rio; RJ",7\n"Oslo; NO",3\n'));
+  assert.deepEqual([separator, rows], [",", 2]);
+  // An inch is no quote.
+  assert.equal(readTable(bytes('pipe,size\nshort,5"\n')).rows, 1);
+});
+
+test("a table of words keeps its first row, because nothing says that it is another thing", () => {
+  assert.equal(readTable(bytes("Ana,Rio\nBo,Oslo\n")).rows, 2);
+  assert.equal(writeTable("", "people.csv", readTable(bytes("Ana,Rio\nBo,Oslo\n"))).script, 'people = load_csv("people.csv")\n');
+});
+
+test("a table has a name that the script does not use", () => {
+  const table = readTable(bytes("a,b\n1,2\n"));
+  assert.equal(writeTable("sales = 3\n", "sales.csv", table).script, 'sales = 3\nsales_2 = load_csv("sales.csv", header=true)\n');
+  assert.equal(writeTable("", "2024.csv", table).part, "table");
+});
+
+test("what is no table is refused before the script has it", () => {
+  const photo = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0xff);
+  const windows = Uint8Array.of(0x4d, 0xea, 0x73, 0x2c, 0x31, 0x0a);
+  const utf16 = Uint8Array.of(0xff, 0xfe, 0x61, 0, 0x2c, 0, 0x31, 0);
+  for (const body of [photo, windows, utf16, bytes("a\0b,1\n")]) assert.throws(() => readTable(body), /not text in UTF-8/);
+  for (const body of ["", "\n \n", "# only a note\n"]) assert.throws(() => readTable(bytes(body)), /no rows/);
 });

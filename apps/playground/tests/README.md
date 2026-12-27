@@ -261,6 +261,10 @@ Written before the code. Each line names the test that covers it.
 | The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
 | Who opens a link sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
 | A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| Someone drops a table, the scene shows nothing, and they think that it is lost | It is a line in the script, in one step to undo, and the page says its name there and how many rows it has | `e2e/drop` |
+| The names of the columns count as the first row, or a table of a spreadsheet is one cell for each line | The page finds the names, the separator and the mark of Excel, and writes the line that reads the numbers | `unit/files` |
+| A picture called `sales.csv` becomes a table of nonsense, because the engine takes any text | What is not text, or has no rows, is refused by its name | `unit/files`, `e2e/drop` |
+| A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong or the script fails with another reason | The engine cannot read either, so the page refuses the table by its name and says what to change in it | `unit/files`, `e2e/drop` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
 | Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |

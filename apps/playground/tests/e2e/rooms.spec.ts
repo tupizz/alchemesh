@@ -813,6 +813,13 @@ test("a friend is asked for the file of the scene, also one who can only look, a
   // Only who dropped it on their own page, and has the project, keeps it.
   await expect.poll(() => filesOnDisk(ana.page)).toEqual(["logo.svg"]);
   expect(await filesOnDisk(cy.page)).toEqual([]);
+  // A table goes the same way, and each person gives their own.
+  await drop(ana.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
+  await expect(ana.notices.last()).toContainText("The others in this scene do not have sales.csv.");
+  await expect(bo.scriptError).toContainText("This page does not have sales.csv. Drop it, or choose it here.");
+  await drop(bo.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
+  await expect(bo.scriptError).toBeHidden();
+  await expect(bo.partNames).toHaveText(["leg", "logo", "top"]);
   await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 
