@@ -1,11 +1,9 @@
 //! Reads PNG files, for the images on surfaces.
 
 use crate::image::Pixels;
+use crate::inflate::inflate_zlib;
 
-/// The bytes of a zlib stream, up to a size. It comes from the crate above, which reads ZIP too.
-pub type Inflate = fn(&[u8], usize) -> Result<Vec<u8>, String>;
-
-pub(crate) fn read(file: &[u8], inflate: Inflate, largest: usize) -> Result<Pixels, String> {
+pub(crate) fn read(file: &[u8], largest: usize) -> Result<Pixels, String> {
     let mut rest = file.get(8..).ok_or("a PNG without a header")?;
     let (mut header, mut palette, mut clear, mut packed): (&[u8], &[u8], &[u8], Vec<u8>) = (&[], &[], &[], Vec::new());
     while let Some((start, after)) = rest.split_at_checked(8) {
@@ -47,7 +45,7 @@ pub(crate) fn read(file: &[u8], inflate: Inflate, largest: usize) -> Result<Pixe
         (columns, if columns == 0 { 0 } else { rows }, (columns * bits).div_ceil(8))
     };
     let size = passes.iter().map(part).map(|(_, rows, row)| rows * (row + 1)).sum();
-    let mut raw = inflate(&packed, size)?;
+    let mut raw = inflate_zlib(&packed, size)?;
     if raw.len() < size {
         return Err("a PNG that ends early".into());
     }
