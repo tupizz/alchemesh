@@ -1,7 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import type { Box, Format, Measures, Part, RunResult, Vec3, View } from "./types.ts";
+import type { Box, Format, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -49,13 +49,15 @@ export class Session {
     const start = performance.now();
     const scene = this.#live;
     try {
-      const { unit, nodes, parts: measured, warnings, text } = scene.run(script, { strict: false });
+      const { unit, nodes, parts: measured, warnings, text, rig } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
+      const places = new Map<string, Place>();
       for (const { name, copy_of, mesh, matrix } of nodes) {
         const key = copy_of === null ? name : `${copy_of} copies`;
         const part = parts.get(key);
         if (part) part.matrices.push(matrix);
         else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], measures: copy_of === null ? measures(measured[name]) : null });
+        places.set(name, { part: key, copy: part ? part.matrices.length - 1 : 0 });
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
@@ -65,6 +67,7 @@ export class Session {
         unit,
         parts: [...parts.values()].sort((a, b) => ORDER.compare(a.name, b.name)),
         geometries,
+        rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         warnings,
         report: text,
         ms: performance.now() - start,
@@ -93,6 +96,11 @@ export class Session {
   check(part: string): string {
     const scene = this.#current();
     return part ? scene.inspectPart(part) : scene.lint().text;
+  }
+
+  /** Only the words of the target change, and nothing on the screen does. */
+  aim(script: string, joint: string, target: Vec3): string {
+    return this.#live.edit(script, joint, { target }).script;
   }
 
   export(format: Format): Uint8Array<ArrayBuffer> {

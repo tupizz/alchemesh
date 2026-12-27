@@ -151,13 +151,13 @@ export class Grab {
 const round = (value: number, step: number) => Number((Math.round(value / step) * step).toPrecision(12));
 const along = (axis: Axis, value: number, rest: number) => [0, 1, 2].map((i) => (i === axis ? value : rest)) as Triple;
 
-/** What the person reads while the part moves. */
-export function describe(motion: Motion, axis: Handle, typed: string, unit: string): string {
+/** What the person reads while the part moves. `name` is what moves, when that is not the selection. */
+export function describe(motion: Motion, axis: Handle, typed: string, unit: string, name = ""): string {
   const letter = axis === "all" ? "" : ` ${"XYZ"[axis]}`;
   const show = (value: number) => Number(value.toPrecision(6)).toLocaleString("en", { maximumFractionDigits: 6 });
   switch (motion.kind) {
     case "move":
-      return `Move${letter} ${typed || (axis === "all" ? motion.by.map(show).join(", ") : show(motion.by[axis]))} ${unit}`;
+      return `Move${name && ` ${name}`}${letter} ${typed || (axis === "all" ? motion.by.map(show).join(", ") : show(motion.by[axis]))} ${unit}`;
     case "rotate":
       return `Rotate ${"XYZ"[motion.axis]} ${typed || show(motion.degrees)}°`;
     case "scale":

@@ -18,6 +18,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
       return on.check(request.part);
+    case "aim":
+      return on.aim(request.script, request.joint, request.target);
     case "measure":
       return on.measure(request.name, request.bytes, request.unit);
     case "give":

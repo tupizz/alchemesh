@@ -3,6 +3,7 @@ import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
+import { arm, FORE_AFTER, FORE_BEFORE, Front, isFore } from "./arm.ts";
 import { drop, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
@@ -532,6 +533,47 @@ for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_
     expect(undone.red[0]).toBeLessThan(80);
   });
 }
+
+test("a friend writes while a target is in the hand, and both changes stay", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await Guest.arrive(browser, "/");
+  await ana.parts.first().waitFor();
+  const front = await Front.open(ana, ana.page, arm());
+  await front.handleIsAt([3, 6]);
+  const bo = await Guest.arrive(browser, await ana.invite());
+  await ana.page.keyboard.press("Escape");
+  await expect(bo.partNames).toHaveText(["floor", "fore", "upper"]);
+
+  await front.point([3, 6]);
+  await ana.page.mouse.down();
+  await front.point([5, 10]);
+  await expect.poll(() => front.is(FORE_AFTER, isFore)).toBe(true);
+  await bo.writeAtEndOf("tall = 10", "\nball = sphere(0.3, at=(8, 0, 3))");
+  await expect(ana.partNames).toHaveText(["ball", "floor", "fore", "upper"]);
+  await expect.poll(() => front.is(FORE_AFTER, isFore)).toBe(true);
+  await ana.page.mouse.up();
+
+  await expect(bo.script).not.toContainText("(3, 0, 6)");
+  await same(ana, bo);
+  await expect(ana.script).toContainText("ball = sphere(0.3, at=(8, 0, 3))");
+  await ana.undo.click();
+  await expect(bo.script).toContainText('reach("elbow", (3, 0, 6)');
+  await expect(bo.script).toContainText("ball = sphere(0.3, at=(8, 0, 3))");
+  await expect.poll(() => front.is(FORE_BEFORE, isFore)).toBe(true);
+});
+
+test("someone who can only look has no handle on a target", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await Guest.arrive(browser, "/");
+  await ana.parts.first().waitFor();
+  await (await Front.open(ana, ana.page, arm())).handleIsAt([3, 6]);
+  await ana.invite();
+  const cy = await Guest.arrive(browser, await ana.copy("view"));
+  const front = await Front.see(cy, cy.page);
+  expect(await front.is(FORE_BEFORE, isFore)).toBe(true);
+  await cy.page.waitForTimeout(1000);
+  expect(await front.handle()).toBeNull();
+});
 
 test("a number in the hand stays with its part when a friend adds a line above it", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);

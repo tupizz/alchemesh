@@ -26,7 +26,8 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
-import type { Box, Geometry, Part, View } from "../engine/types.ts";
+import type { Joints, Placed } from "../engine/joints.ts";
+import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
 import { Film, toCanvas } from "./film.ts";
@@ -42,6 +43,7 @@ import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
+import { Targets } from "./targets.ts";
 
 export type { Motion, Other, Pose, Shading, Tool, ViewName };
 
@@ -54,6 +56,8 @@ export interface ViewerEvents {
   grabbed: (motion: Motion | null, words: string) => void;
   /** The gesture ended. `null` means that the person took it back. */
   dropped: (motion: Motion | null) => void;
+  /** The person let go of the target of a joint in another place. */
+  aimed: (joint: string, at: Vec3) => void;
   /** The place in the scene under the pointer. `null` when the pointer is somewhere else. */
   pointed: (at: [number, number, number] | null) => void;
   /** The person moved the camera with their own hand. */
@@ -97,8 +101,21 @@ interface Shape {
 interface Shown {
   part: Part;
   group: Group;
+  /** Where the copies are drawn, also while a joint moves them. */
+  places: Matrix4[];
   box: Box3;
   arrived: number;
+  /** A joint moved it since the scene came. */
+  isPosed: boolean;
+}
+
+/** The target of a joint that is in the hand. */
+interface Lead {
+  joint: string;
+  /** Where it was when the hand took it. */
+  from: Vec3;
+  /** Where the hand had put it before, when the scene of that is not here yet. */
+  earlier: Vec3 | undefined;
 }
 
 export class Viewer {
@@ -118,6 +135,11 @@ export class Viewer {
   #others: Others;
   #pointing = 0;
   #gizmo = new Gizmo();
+  #targets = new Targets();
+  #joints: Joints | null = null;
+  /** Where the hand put targets since the scene came. */
+  #aimed = new Map<string, Vec3>();
+  #canAim = false;
   #overlay = new ThreeScene();
   #materials = new Materials();
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
@@ -128,7 +150,7 @@ export class Viewer {
   #selection: readonly string[] = [];
   #movable = false;
   #tool: Tool = "move";
-  #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean } | null = null;
+  #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
   #unit = "";
   #shading: Shading = "material";
@@ -160,7 +182,7 @@ export class Viewer {
 
     this.#backdrops = new Backdrops(renderer);
     this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
-    this.#overlay.add(this.#gizmo);
+    this.#overlay.add(this.#gizmo, this.#targets);
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
       moved: (reframed) => {
@@ -197,7 +219,7 @@ export class Viewer {
     for (const part of parts) {
       const old = before.get(part.name);
       before.delete(part.name);
-      if (old && old.part.geometry === part.geometry && samePlaces(old.part, part) && !geometries.some(({ id }) => id === part.geometry)) {
+      if (old && !old.isPosed && old.part.geometry === part.geometry && samePlaces(old.part, part) && !geometries.some(({ id }) => id === part.geometry)) {
         old.part = part;
         if (!old.arrived) place(old.group, null);
         this.#shown.set(part.name, old);
@@ -218,9 +240,32 @@ export class Viewer {
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
   }
 
+  /** The joints of the parts that `show` brings next. They are of this view from here on. */
+  hold(joints: Joints | null): void {
+    this.#joints?.free();
+    this.#joints = joints;
+    this.#aimed.clear();
+    this.#targets.show(joints?.targets ?? []);
+    this.#draw();
+  }
+
+  /** Puts handles on the targets of the joints, or takes them away. */
+  letAim(canAim: boolean): void {
+    this.#canAim = canAim;
+    if (!canAim && this.#grab?.lead) this.#release(false);
+    this.#draw();
+  }
+
+  /** The joints go where the script says. */
+  forgetTargets(): void {
+    this.#aimed.clear();
+    for (const { joint, at } of this.#joints?.targets ?? []) this.#targets.move(joint, at);
+    this.#pose();
+  }
+
   /** `movable` puts handles on the parts. */
   select(parts: readonly string[], movable: boolean): void {
-    if (this.#grab && !sameNames(parts, this.#selection)) this.#release(false);
+    if (this.#grab && !this.#grab.lead && !sameNames(parts, this.#selection)) this.#release(false);
     this.#selection = parts;
     this.#movable = movable;
     this.#refresh();
@@ -398,6 +443,8 @@ export class Viewer {
     this.#materials.dispose();
     this.#outline.dispose();
     this.#gizmo.dispose();
+    this.#targets.dispose();
+    this.#joints?.free();
     this.#lighting.dispose();
     this.#photographer?.dispose();
     this.#backdrops.dispose();
@@ -455,10 +502,12 @@ export class Viewer {
         return;
       }
       const handle = event.button === 0 ? this.#handleAt(event) : null;
-      if (handle === null) return;
+      const joint = event.button === 0 && handle === null ? this.#jointAt(event) : null;
+      if (handle === null && joint === null) return;
       mine(event);
       element.setPointerCapture(event.pointerId);
-      this.#take(this.#tool, handle, event.pointerId);
+      if (joint !== null) this.#lead(joint, event.pointerId);
+      else this.#take(this.#tool, handle!, event.pointerId);
     };
     let last: PointerEvent;
     const point = (event: PointerEvent) => {
@@ -483,8 +532,10 @@ export class Viewer {
         this.#carry(event.ctrlKey || event.metaKey);
       } else if (!event.buttons) {
         const handle = this.#handleAt(event);
-        element.style.cursor = handle === null ? "" : "grab";
-        if (this.#gizmo.hover(handle)) this.#draw();
+        const joint = handle === null ? this.#jointAt(event) : null;
+        element.style.cursor = handle === null && joint === null ? "" : "grab";
+        const isOther = [this.#gizmo.hover(handle), this.#targets.hover(joint)];
+        if (isOther.includes(true)) this.#draw();
       }
     };
     const up = (event: PointerEvent) => {
@@ -510,10 +561,16 @@ export class Viewer {
     };
   }
 
-  #take(tool: Tool, handle: Handle, pointer: number | null): void {
+  #lead(joint: string, pointer: number): void {
+    const from = this.#targets.at(joint)!;
+    this.#take("move", "all", pointer, { joint, from, earlier: this.#aimed.get(joint) });
+  }
+
+  #take(tool: Tool, handle: Handle, pointer: number | null, lead: Lead | null = null): void {
     const { clientWidth, clientHeight } = this.#container;
-    const hand = new Grab(tool, handle, this.#center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
-    this.#grab = { hand, motion: null, pointer, coarse: false };
+    const center = lead ? new Vector3(...lead.from) : this.#center;
+    const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
+    this.#grab = { hand, motion: null, pointer, coarse: false, lead };
     if (pointer === null) this.#carry(false);
   }
 
@@ -521,27 +578,92 @@ export class Viewer {
     const grab = this.#grab!;
     grab.coarse = coarse;
     grab.motion = grab.hand.motion(coarse);
+    if (grab.lead) {
+      const isThere = this.#aim(grab.lead, grab.motion);
+      const words = describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit, grab.lead.joint);
+      return this.#events.grabbed(null, isThere ? words : `${words}, out of reach`);
+    }
     this.#carryTo(grab.motion);
     this.#shadowIsOld = true;
     this.#draw();
     this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
   }
 
+  /** The target goes with the hand for as long as the joint gets there, and waits at the last such place. */
+  #aim({ joint, from }: Lead, motion: Motion): boolean {
+    const [x, y, z] = motion.kind === "move" ? motion.by : [0, 0, 0];
+    const at = [from[0] + x, from[1] + y, from[2] + z].map((value) => Number(value.toPrecision(12))) as Vec3;
+    if (!this.#pose(new Map(this.#aimed).set(joint, at))) return false;
+    this.#aimed.set(joint, at);
+    this.#targets.move(joint, at);
+    return true;
+  }
+
+  /** Draws the parts where the joints put them. Returns false when the joints cannot, and then nothing moves. */
+  #pose(targets: ReadonlyMap<string, Vec3> = this.#aimed): boolean {
+    const placed = this.#joints?.pose(targets);
+    if (!placed) return false;
+    const moved = new Set<Shown>();
+    for (const one of placed) {
+      const shown = this.#shown.get(one.part);
+      if (!shown) continue;
+      put(shown, one);
+      moved.add(shown);
+    }
+    for (const shown of moved) {
+      // A new part that still arrives would leave the joint.
+      shown.arrived = 0;
+      place(shown.group, null);
+      shown.isPosed = true;
+      shown.box = boxOf(this.#shapes.get(shown.part.geometry)!, shown.places);
+      const solid = solidOf(shown.group);
+      if (solid instanceof InstancedMesh) solid.computeBoundingSphere();
+    }
+    this.#shadowIsOld = true;
+    this.#draw();
+    return true;
+  }
+
   /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
   #keepHold(): void {
     if (!this.#grab) return;
+    const { lead } = this.#grab;
+    if (lead) {
+      const from = this.#targets.at(lead.joint);
+      if (!from) return this.#release(false);
+      [lead.from, lead.earlier] = [from, undefined];
+      this.#grab.hand.recenter(new Vector3(...from));
+      if (this.#grab.motion) this.#carry(this.#grab.coarse);
+      return;
+    }
     if (!this.#handled.length) return this.#release(false);
     this.#grab.hand.recenter(this.#center);
     if (this.#grab.motion) this.#carry(this.#grab.coarse);
   }
 
   #release(keep: boolean): void {
-    const { motion } = this.#grab!;
+    const { motion, lead } = this.#grab!;
     this.#grab = null;
+    if (lead) return this.#releaseTarget(lead, keep);
     const kept = keep && motion && moves(motion) ? motion : null;
     if (!kept) this.#carryTo(null);
     this.#refresh();
     this.#events.dropped(kept);
+  }
+
+  #releaseTarget({ joint, from, earlier }: Lead, keep: boolean): void {
+    this.#targets.hover(null);
+    const at = this.#aimed.get(joint);
+    if (keep && at && at.some((value, i) => value !== from[i])) {
+      this.#draw();
+      return this.#events.aimed(joint, at);
+    }
+    if (earlier) this.#aimed.set(joint, earlier);
+    else this.#aimed.delete(joint);
+    this.#targets.move(joint, from);
+    this.#pose();
+    this.#draw();
+    this.#events.dropped(null);
   }
 
   #build(part: Part, arrived: number): Shown {
@@ -566,9 +688,7 @@ export class Viewer {
     group.add(mesh);
     this.#scene.add(group);
     shape.mesh.computeBoundingBox();
-    const box = new Box3();
-    for (const place of places) box.union(shape.mesh.boundingBox!.clone().applyMatrix4(place));
-    return { part, group, box, arrived };
+    return { part, group, places, box: boxOf(shape, places), arrived, isPosed: false };
   }
 
   /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
@@ -667,6 +787,10 @@ export class Viewer {
   /** None once the part is let go, also before the next frame takes the handles away. */
   #handleAt({ clientX, clientY }: PointerEvent): Handle | null {
     return this.#handled.length ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
+  }
+
+  #jointAt({ clientX, clientY }: PointerEvent): string | null {
+    return this.#canAim ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
   }
 
   #pick(clientX: number, clientY: number): string | null {
@@ -773,7 +897,7 @@ export class Viewer {
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), SELECTION, camera);
-    this.#drawGizmo(camera);
+    this.#drawHandles(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     if (moving || this.#isPointing) this.#draw();
   }
@@ -789,10 +913,12 @@ export class Viewer {
     for (const solid of solids) solid.layers.disable(OUTLINED);
   }
 
-  #drawGizmo(camera: TurntableCamera["active"]): void {
+  #drawHandles(camera: TurntableCamera["active"]): void {
     this.#gizmo.visible = this.#handled.length > 0 && !this.#grab;
-    if (!this.#gizmo.visible) return;
-    this.#gizmo.follow(this.#center, camera);
+    this.#targets.visible = this.#canAim && this.#targets.children.length > 0 && (!this.#grab || this.#grab.lead !== null);
+    if (!this.#gizmo.visible && !this.#targets.visible) return;
+    if (this.#gizmo.visible) this.#gizmo.follow(this.#center, camera);
+    if (this.#targets.visible) this.#targets.follow(camera);
     const { autoClear } = this.#renderer;
     this.#renderer.autoClear = false;
     this.#renderer.clearDepth();
@@ -841,6 +967,21 @@ function surface({ source, mesh: geometry }: Shape, places: Matrix4[], materials
 
 /** The surface of a part, which is there in every shading. */
 const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
+
+function boxOf({ mesh }: Shape, places: readonly Matrix4[]): Box3 {
+  return places.reduce((box, place) => box.union(mesh.boundingBox!.clone().applyMatrix4(place)), new Box3());
+}
+
+/** Moves one copy of a part. A wireframe has lines for each copy, before the surface. */
+function put({ group, places }: Shown, { copy, matrix }: Placed): void {
+  const to = places[copy].fromArray(matrix);
+  group.children.forEach((child, i) => {
+    if (child instanceof InstancedMesh) {
+      child.setMatrixAt(copy, to);
+      child.instanceMatrix.needsUpdate = true;
+    } else if (child.userData.solid || i === copy) to.decompose(child.position, child.quaternion, child.scale);
+  });
+}
 
 /** Shows a motion before the engine makes it real. */
 function place(group: Group, motion: Motion | null): void {

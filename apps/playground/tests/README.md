@@ -96,6 +96,11 @@ Written before the code. Each line names the test that covers it.
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
+| Someone drags the target of a hand, and the arm waits for the script or leaves a step for every pixel | The arm bends at once. The script changes once, when the hand lets go, and only in the words of the target | `unit/session`, `e2e/reach` |
+| The target goes where the arm cannot, and the arm comes apart, or a refused drag takes away what can be done again | The arm waits at the last place that it reached, the page says "out of reach", and "Redo" is still there | `e2e/reach` |
+| Two drags come faster than the script of the first, and one of them is lost or moves the camera | They are two steps, in their order | `e2e/reach` |
+| A friend writes while a target is in the hand, and the arm jumps back or their words are lost. Or a friend who can only look has a handle that does nothing | The arm stays in the hand, both changes stay, and an undo takes back only the target. Who can only look has no handle | `e2e/rooms` |
+| The code that moves joints gets lost on the way | It is asked for again, and the handles come later | `e2e/reach` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
