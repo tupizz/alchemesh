@@ -12,7 +12,7 @@ Google did not make or endorse this file.
 - The clear front of the eyes is not in it.
 - A vertex follows four joints at most. In Google's file 1.5% of them follow five or six.
 - Numbers are rounded: the drawn body to 0.05 mm, expressions to 0.1 mm, weights to 1/255.
-- Of 352 directions of the body and 383 of the face, it has one direction for the height and 18 named expressions.
+- Of 352 directions of the body and 383 of the face, it has one direction for the height and 17 named expressions.
 - Each face has a region, such as `top` or `trousers`, for the colours of a mannequin.
 
 ## Make it again
