@@ -1,6 +1,7 @@
 /** An image that a person drops goes on what is under the pointer, and the script says so. */
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { drop, holdAt, squares } from "./dropping.ts";
+import { drop, filesOnDisk, holdAt, squares } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { expect, Playground, test } from "./playground.ts";
 
@@ -76,6 +77,23 @@ test("with a face chosen, only that face gets the image, whole", async ({ playgr
   await expect.poll(async () => nameOf((await Picture.take(page)).colour(0.5, 0.5))).toBe("grey");
 });
 
+test("with an edge chosen, the whole part gets the image", async ({ playground, page }) => {
+  await playground.work(WALL, "wall");
+  await playground.fit("1");
+  const middle = await playground.middle();
+  // Along the row above the handles to the right, until the click is near the edge.
+  const box = (await page.locator("canvas").boundingBox())!;
+  const heading = playground.properties.getByRole("heading");
+  for (let x = middle.x + middle.height * 0.3; x < box.x + box.width && !(await heading.textContent())!.endsWith("edge"); x += 8) {
+    await page.mouse.click(x, middle.y - middle.height * 0.2);
+  }
+  await expect(heading).toHaveText("wall box edge");
+  const letGo = await holdAt(page, { x: middle.x, y: middle.y - middle.height * 0.2 }, BRICK);
+  await expect(page.getByText("Put on wall")).toBeVisible();
+  await letGo();
+  await expect(playground.script).toContainText('box_uv(size=2) | mat("paint", texture="brick.png"');
+});
+
 test("an image on one of many copies goes on all of them, or says why it cannot", async ({ playground, page }) => {
   await showWall(playground, '_tile = box(1, 0.2, 2, z0=0)\ninst(_tile, at=[(-0.5, 0, 0), (0.5, 0, 0)], name="tile")\n', "tile copies ×2");
   await (await holdAt(page, await playground.middle(), BRICK))();
@@ -96,6 +114,34 @@ test("beside every part it is a plate of its own, with the proportion of the ima
   await letGo();
   await expect(playground.partNames).toHaveText(["poster", "wall"]);
   await expect(playground.properties).toContainText("1 × 0.02 × 0.5 m");
+});
+
+test("beside a person, the image is there after undo, redo and a reload, and the .glb has it", async ({ playground, page }) => {
+  const both = `${WALL}ana = person(pose="wave", at=(0, 1.5, 0))\n`;
+  await showWall(playground, both);
+  await expect(playground.partNames).toHaveText(["ana", "wall"]);
+  await (await holdAt(page, await playground.middle(), BRICK))();
+  await expect.poll(() => quarters(page)).toBe("red green blue yellow");
+  const painted = await playground.script.innerText();
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.script).toHaveText(both.replaceAll("\n", ""));
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect.poll(() => playground.script.innerText()).toBe(painted);
+  await expect.poll(() => filesOnDisk(page)).toEqual(["brick.png"]);
+
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["ana", "wall"]);
+  await playground.fit("1");
+  await expect.poll(() => quarters(page)).toBe("red green blue yellow");
+  await page.getByRole("button", { name: "Download" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: ".glb" }).click()]);
+  const glb = await readFile(await download.path());
+  const start = 20 + glb.readUInt32LE(12);
+  const { images, bufferViews } = JSON.parse(glb.toString("utf8", 20, start));
+  expect(images).toHaveLength(1);
+  const { byteOffset = 0, byteLength } = bufferViews[images[0].bufferView];
+  expect(glb.subarray(start + 8 + byteOffset, start + 8 + byteOffset + byteLength).equals(BRICK.body)).toBe(true);
+  await expect(playground.notices.filter({ hasText: "does not get" })).toHaveCount(0);
 });
 
 test("without a pointer, a file that somebody chooses goes on the selected part", async ({ playground, page }) => {
