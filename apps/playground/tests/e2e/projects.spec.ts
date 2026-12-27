@@ -590,6 +590,46 @@ test("a file of a project that is gone leaves the disk when the page opens", asy
   await expect.poll(() => filesOnDisk(page)).toEqual(["logo.svg", "logo.svg"]);
 });
 
+/** Every write of a file waits for one before it that takes this long. */
+const slowFiles = (context: BrowserContext, ms: number) =>
+  context.addInitScript((ms) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<typeof transaction>) {
+      if (this.name === "alchemesh.files" && args[1] === "readwrite") {
+        const store = transaction.apply(this, args).objectStore("files");
+        const end = performance.now() + ms;
+        const again = () => performance.now() < end && (store.count().onsuccess = again);
+        again();
+      }
+      return transaction.apply(this, args);
+    };
+  }, ms);
+
+test("a part that is on the screen is still there after a reload, also when the disk is slow", async ({ context }) => {
+  await slowFiles(context, 700);
+  const { page, playground } = await tab(context);
+  await make(playground, STOOL, "stool");
+  await drop(page, logo(20));
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a disk that does not answer keeps no part from the screen, and the page says which file is not saved", async ({ context }) => {
+  await slowFiles(context, 60_000);
+  const { page, playground } = await tab(context);
+  await make(playground, STOOL, "stool");
+  await drop(page, logo(20));
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["logo.svg is not saved yet. If you reload now, the page asks for it again."]);
+  // Once is enough, and the next one has a name of its own.
+  await drop(page, logo(50));
+  await expect(playground.partNames).toHaveText(["logo", "logo_2", "stool"]);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(2);
+  await expect(playground.conversation.getByRole("alert").last()).toContainText("logo-2.svg is not saved yet.");
+});
+
 test("without space for a file the project is kept, and the page says that it will ask for the file", async ({ context }) => {
   await context.addInitScript(() => {
     const put = IDBObjectStore.prototype.put;

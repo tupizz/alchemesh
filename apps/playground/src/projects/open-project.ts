@@ -3,6 +3,8 @@ import { copyOf, type NotKept, type Project, type Remembered, type Removed, type
 
 /** The page that reloads gives its project back first, and that takes a moment. */
 const HOLD_MS = 500;
+/** Keeping a file of 30 MB takes a tenth of a second. A disk that needs longer than this may never answer. */
+const SETTLE_MS = 3000;
 const LONGEST_NAME = 40;
 /** What this tab had open. Another tab can have another one. */
 const CURRENT = "alchemesh.project";
@@ -53,12 +55,15 @@ export class OpenProject {
   files: ReadonlyMap<string, Uint8Array>;
   /** The files that the disk has, or has no space for. */
   #filed: Map<string, Uint8Array>;
+  /** The one that is on its way to the disk. */
+  #filing: string | null = null;
+  readonly #late = new Set<string>();
   /** Hears when the name changed, or whether the last change is on the disk. */
   said: () => void = () => {};
   /** Hears the new name when another page took this project, and the work of this one goes on in a copy. */
   parted: (name: string) => void = () => {};
-  /** Hears which file the disk did not take. */
-  unfiled: (name: string, why: NotKept) => void = () => {};
+  /** Hears which file the disk did not take, or does not have after a while. */
+  unfiled: (name: string, why: NotKept | "late") => void = () => {};
 
   private constructor(shelf: Shelf, project: Project, engine: string, isKept: boolean, files: ReadonlyMap<string, Uint8Array>) {
     this.#shelf = shelf;
@@ -143,6 +148,18 @@ export class OpenProject {
   /** There is a new file. One of a scene that nobody changed yet waits for the first change. */
   keepFiles(): void {
     if (this.#isKept) this.#save();
+  }
+
+  /** Resolves when the disk has all of it, or did not take it. A disk that does not answer holds nobody up for long. */
+  async settled(): Promise<void> {
+    if (!this.#saving) return;
+    const isLate = await Promise.race([this.#saving.then(() => false), new Promise<true>((resolve) => setTimeout(resolve, SETTLE_MS, true))]);
+    if (!isLate) return;
+    const waiting = this.#unfiled.map(([name]) => name).concat(this.#filing ?? []);
+    for (const name of waiting) {
+      if (!this.#late.has(name)) this.unfiled(name, "late");
+      this.#late.add(name);
+    }
   }
 
   /** The page learned something about it, which is no reason to keep it. */
@@ -255,22 +272,24 @@ export class OpenProject {
     if (!this.#notKept) this.#shelf.forget(this.#project.writer);
     if (this.#notKept !== before) this.said();
     if (this.#notKept) return;
-    const next = this.#nextFile();
+    const [next] = this.#unfiled;
     if (!next) return;
     await this.#file(...next);
     return this.#write();
   }
 
   /** The disk only gets what the script names. Undo can bring a name back. */
-  #nextFile(): [string, Uint8Array] | undefined {
-    if (!this.#isKept) return undefined;
-    return [...this.files].find(([name, bytes]) => this.#filed.get(name) !== bytes && this.#project.script.includes(name));
+  get #unfiled(): [string, Uint8Array][] {
+    if (!this.#isKept) return [];
+    return [...this.files].filter(([name, bytes]) => this.#filed.get(name) !== bytes && this.#project.script.includes(name));
   }
 
   async #file(name: string, bytes: Uint8Array): Promise<void> {
     // Also when it fails. To try again at each letter that somebody writes would take most of the time.
     this.#filed.set(name, bytes);
+    this.#filing = name;
     await this.#shelf.fill(this.#project.id, name, bytes).catch((error) => this.unfiled(name, whyNotKept(error)));
+    this.#filing = null;
   }
 
   /** Another page wrote this project or deleted it. What this one has goes on as a project of its own. */

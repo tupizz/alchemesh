@@ -358,8 +358,10 @@ export class Studio {
       this.#bringFiles(project);
       this.#log({ kind: "notice", text: `Another tab changed this project. What you have here is now “${name}”.` });
     };
-    project.unfiled = (name, why) =>
-      this.#log({ kind: "problem", text: `This browser ${why === "full" ? "has no space for" : "did not keep"} ${name}. After a reload the page asks for it again.`, fix: null });
+    project.unfiled = (name, why) => {
+      const text = why === "late" ? `${name} is not saved yet. If you reload now, the page asks for it again.` : `This browser ${why === "full" ? "has no space for" : "did not keep"} ${name}. After a reload the page asks for it again.`;
+      this.#log({ kind: "problem", text, fix: null });
+    };
     project.said();
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
@@ -1044,17 +1046,23 @@ export class Studio {
       }
       // A scene for each file of a kit would take most of the time, and nobody would see one of them.
       if (isShown || performance.now() - shown < SHOW_MS) continue;
-      await this.#run(this.document.text);
+      await this.#runKept();
       shown = performance.now();
       isShown = true;
     }
-    const result = isShown ? null : await this.#run(this.document.text);
+    const result = isShown ? null : await this.#runKept();
     const last = taken.at(-1)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
     if (turned.length) this.#log({ kind: "notice", text: `${turned.join(", ")} came in with Y up, as most files of that program are. If a part lies down, turn off "Y up" on it.` });
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
+  }
+
+  /** Whoever sees a part may load the page again at once, so its file has to be on the disk by then. */
+  async #runKept(): Promise<RunResult | null> {
+    await this.#project?.settled();
+    return this.#disposed ? null : this.#run(this.document.text);
   }
 
   #refuse(text: string): void {
