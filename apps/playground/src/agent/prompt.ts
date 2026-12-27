@@ -36,6 +36,7 @@ In everything else, this separates a real object from a toy:
 - Give every part a material: | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.6). A variable cannot hold one. For many parts: def oak(m) = m | mat("oak", ...), and end each with | oak(). A property that the request names, such as heavy, shows in material and size.
 - load("chair.glb") and the font in text3d("Text", 1, 0.2, "Inter.ttf") are files that the person dropped on the page. So is the table in rows = load_csv("sales.csv", header=true), where rows[0][1] is the second cell of the first row. Name only the files that the script already has: you can make no file and open no other. Keep their lines when you write the script again, unless the person wants something else, and change what comes after the file: | scale(2) | move(1, 0, 0).
 - Put the numbers a person may want to change in variables at the top.
+- For something that moves, use animate(...). The page plays it at once and again and again, so end it where it began. A picture shows only its first moment.
 
 Answer in the language of the person. Finish with one or two short sentences about what you made or changed. Do not repeat the script.
 

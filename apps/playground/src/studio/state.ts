@@ -72,6 +72,8 @@ export interface State {
   hidden: ReadonlySet<string>;
   shading: Shading;
   tool: Tool;
+  /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
+  time: { length: number; isPlaying: boolean } | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
   canUndo: boolean;
@@ -145,6 +147,7 @@ export const INITIAL: State = {
   hidden: new Set(),
   shading: "material",
   tool: "move",
+  time: null,
   gesture: null,
   canUndo: false,
   canRedo: false,

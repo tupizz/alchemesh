@@ -27,6 +27,7 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { Joints, Placed } from "../engine/joints.ts";
+import type { Movement } from "../engine/movement.ts";
 import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
@@ -42,6 +43,7 @@ import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
 import { type Piece, Pieces } from "./piece.ts";
+import { Player } from "./player.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
 import { Targets } from "./targets.ts";
@@ -68,6 +70,8 @@ export interface ViewerEvents {
   pointed: (at: [number, number, number] | null) => void;
   /** The person moved the camera with their own hand. */
   steered: () => void;
+  /** The scene is drawn at another second. */
+  ticked: (second: number) => void;
 }
 
 const ARRIVAL_MS = 280;
@@ -93,6 +97,9 @@ const REST = 20;
 const PICTURE = 3840;
 /** Nothing moves any more when this time passes without a frame. */
 const CALM_MS = 150;
+/** At how many moments of a motion the parts must be in the view, and how many matrices that may take. */
+const MOMENTS_IN_VIEW = 16;
+const MOST_IN_VIEW = 20_000;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -133,8 +140,10 @@ interface Shown {
   places: Matrix4[];
   box: Box3;
   arrived: number;
-  /** A joint moved it since the scene came. */
+  /** A joint or the time moved it since the scene came. */
   isPosed: boolean;
+  /** Where it goes while the scene plays: some of its matrices, and what they fill. */
+  sweep: { matrices: number[][]; box: Box3 } | null;
 }
 
 /** The target of a joint that is in the hand. */
@@ -170,6 +179,8 @@ export class Viewer {
   /** The scene has the target that is in the hand, from a moment ago. */
   #isAhead = false;
   #canAim = false;
+  #movement: Movement | null = null;
+  #player = new Player();
   #overlay = new ThreeScene();
   #materials = new Materials();
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
@@ -239,7 +250,7 @@ export class Viewer {
   }
 
   /** Shows these parts. `geometries` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
-  show(parts: Part[], geometries: Geometry[], unit: string, hand: readonly string[] | null = null): void {
+  show(parts: Part[], geometries: Geometry[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
     if (this.#grab && hand) this.#selection = hand;
     this.#unit = unit;
     this.#isPosed = false;
@@ -270,6 +281,10 @@ export class Viewer {
     for (const gone of before.values()) this.#remove(gone);
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
+    this.#movement = movement;
+    this.#player.take(movement?.seconds ?? 0, this.#moves);
+    this.#sweep();
+    this.#showMoment();
     this.#refresh();
     this.#keepHold();
     if (this.#following === "scene") this.#followScene();
@@ -284,6 +299,23 @@ export class Viewer {
     if (!isAhead) this.#aimed.clear();
     this.#targets.show(joints?.targets ?? []);
     for (const [joint, at] of this.#aimed) this.#targets.move(joint, at);
+    this.#draw();
+  }
+
+  /** `null` for a scene that stands still. */
+  get time(): { length: number; second: number; isPlaying: boolean } | null {
+    const { length, second, isPlaying } = this.#player;
+    return this.#movement && { length, second, isPlaying };
+  }
+
+  play(isPlaying: boolean): void {
+    this.#player.play(isPlaying);
+    this.#draw();
+  }
+
+  goToSecond(second: number): void {
+    this.#player.goTo(second);
+    this.#showMoment();
     this.#draw();
   }
 
@@ -376,6 +408,8 @@ export class Viewer {
       this.#remove(shown);
       this.#shown.set(name, this.#build(shown.part, 0));
     }
+    this.#sweep();
+    this.#showMoment();
     this.#refresh();
   }
 
@@ -670,6 +704,16 @@ export class Viewer {
   #pose(targets: ReadonlyMap<string, Vec3> = this.#aimed): boolean {
     const placed = this.#joints?.pose(targets);
     if (!placed) return false;
+    for (const shown of this.#putAll(placed)) {
+      // A new part that still arrives would leave the joint.
+      shown.arrived = 0;
+      place(shown.group, null);
+    }
+    this.#draw();
+    return true;
+  }
+
+  #putAll(placed: Placed[]): Set<Shown> {
     const moved = new Set<Shown>();
     for (const one of placed) {
       const shown = this.#shown.get(one.part);
@@ -678,17 +722,45 @@ export class Viewer {
       moved.add(shown);
     }
     for (const shown of moved) {
-      // A new part that still arrives would leave the joint.
-      shown.arrived = 0;
-      place(shown.group, null);
       shown.isPosed = true;
       shown.box = boxOf(this.#shapes.get(shown.part.geometry)!, shown.places);
       const solid = solidOf(shown.group);
       if (solid instanceof InstancedMesh) solid.computeBoundingSphere();
     }
     this.#shadowIsOld = true;
-    this.#draw();
-    return true;
+    return moved;
+  }
+
+  /** Puts everything where it is at the second of now. */
+  #showMoment(): void {
+    if (!this.#movement) return;
+    this.#putAll(this.#movement.at(this.#player.second));
+    this.#events.ticked(this.#player.second);
+  }
+
+  /** Finds out where the parts go while the scene plays. The camera, the light and the floor are set for all of it, so they stay still. */
+  #sweep(): void {
+    const movement = this.#movement;
+    if (!movement) return;
+    const swept = new Map<string, number[][]>();
+    const nodes = movement.at(0).length;
+    const steps = Math.min(MOMENTS_IN_VIEW, Math.max(2, Math.floor(MOST_IN_VIEW / nodes)));
+    for (let step = 0; step <= steps; step++) {
+      for (const { part, matrix } of movement.at((movement.seconds * step) / steps)) {
+        const matrices = swept.get(part) ?? [];
+        matrices.push(Array.from(matrix));
+        swept.set(part, matrices);
+      }
+    }
+    for (const [name, matrices] of swept) {
+      const shown = this.#shown.get(name);
+      if (shown) shown.sweep = { matrices, box: boxOf(this.#shapes.get(shown.part.geometry)!, matrices.map((elements) => new Matrix4().fromArray(elements))) };
+    }
+  }
+
+  /** A joint is posed at the start of a motion, because that is where the joints know the parts. */
+  get #aims(): boolean {
+    return this.#canAim && (!this.#movement || (!this.#player.isPlaying && this.#player.second === 0));
   }
 
   /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
@@ -759,7 +831,7 @@ export class Viewer {
     group.add(mesh);
     this.#scene.add(group);
     shape.mesh.computeBoundingBox();
-    return { part, group, places, box: boxOf(shape, places), arrived, isPosed: false };
+    return { part, group, places, box: boxOf(shape, places), arrived, isPosed: false, sweep: null };
   }
 
   /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
@@ -809,14 +881,17 @@ export class Viewer {
     return [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
   }
 
-  #solid({ part, box }: Shown): Solid {
-    return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box };
+  /** It has all the places of a part that moves. */
+  #solid({ part, box, sweep }: Shown): Solid {
+    return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box, ...sweep };
   }
 
   #thing(shown: Shown): Thing {
     const places = shown.part.matrices.map((elements) => new Matrix4().fromArray(elements));
-    const mesh = surface(this.#shapes.get(shown.part.geometry)!, places, this.#materials, "material");
-    return { name: shown.part.name, mesh, solid: this.#solid(shown) };
+    const shape = this.#shapes.get(shown.part.geometry)!;
+    const mesh = surface(shape, places, this.#materials, "material");
+    const box = shown.sweep ? boxOf(shape, places) : shown.box;
+    return { name: shown.part.name, mesh, solid: { positions: shape.source.positions, matrices: shown.part.matrices, box } };
   }
 
   #bounds(): Box3 {
@@ -826,10 +901,10 @@ export class Viewer {
   /** What the parts fill where they are drawn now, which is not `#bounds` while one is in the hand or grows. */
   #filled(): Box3 {
     const all = new Box3();
-    for (const { group, box } of this.#shown.values()) {
+    for (const { group, box, sweep } of this.#shown.values()) {
       if (!group.visible) continue;
       group.updateMatrix();
-      all.union(box.clone().applyMatrix4(group.matrix));
+      all.union((sweep?.box ?? box).clone().applyMatrix4(group.matrix));
     }
     return all;
   }
@@ -861,7 +936,7 @@ export class Viewer {
   }
 
   #jointAt({ clientX, clientY }: PointerEvent): string | null {
-    return this.#canAim ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
+    return this.#aims ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
   }
 
   /** The part whose faces a click finds: the only selected one, when a person can change it. */
@@ -957,12 +1032,13 @@ export class Viewer {
   /** Puts the camera, the parts and the shadows where they are at this moment. Returns true while something moves. */
   #place(now: number): boolean {
     const moving = this.#camera.update(now);
+    if (this.#player.tick(now, this.#grab !== null)) this.#showMoment();
     const arriving = this.#arrive(now);
     if (this.#shadowIsOld) {
       this.#shadowIsOld = false;
       this.#lighting.fit(this.#filled());
     }
-    return moving || arriving;
+    return moving || arriving || (this.#player.isPlaying && !this.#grab);
   }
 
   get #isSlow(): boolean {
@@ -1030,7 +1106,7 @@ export class Viewer {
 
   #drawHandles(camera: TurntableCamera["active"]): void {
     this.#gizmo.visible = this.#handled.length > 0 && !this.#grab;
-    this.#targets.visible = this.#canAim && this.#targets.children.length > 0 && (!this.#grab || this.#grab.lead !== null);
+    this.#targets.visible = this.#aims && this.#targets.children.length > 0 && (!this.#grab || this.#grab.lead !== null);
     if (!this.#gizmo.visible && !this.#targets.visible) return;
     if (this.#gizmo.visible) this.#gizmo.follow(this.#center, camera);
     if (this.#targets.visible) this.#targets.follow(camera);

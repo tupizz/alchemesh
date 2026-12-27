@@ -190,6 +190,33 @@ A change of a part is one of `move`, `rotate`, `scale`, `color` and `number`. A 
 
 The answer is `{ script, also }`. `also` has the names of the other nodes that change too, such as a mirrored copy of the part or a shelf that stands on it. Show them to the person before or after the gesture. For a copy that `inst(...)` made, give `edit()` the `copy_of` of its node: all the copies of the set change together. When the copied part is itself in the scene, `copy_of` is the name of that part: `edit()` then changes the part, and the copies follow in their own axes. When the new script would stop, `edit()` throws with the reason and nothing changes.
 
+## Play a scene that moves
+
+A script with [`animate(...)`](animate-a-scene.md) moves its parts with time.
+The matrices of `nodes` have the first moment, and the answer of `run()` has a `motion`.
+`openMotion()` gives the matrices at any second, on every frame, without another run:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { openMotion } from "alchemesh/motion";
+
+const session = (await loadAlchemesh()).createSession();
+const { nodes, motion: data } = session.run(`turn = animate(0, 360, seconds=2)
+base = cyl(1, 0.3)
+blade = box(3, 0.4, 0.1) | rot(0, 0, turn) | move(0, 0, 1)`);
+
+const motion = openMotion(data, nodes);
+console.log(motion.nodes, motion.seconds); // [ 'blade' ] 2
+
+// In every frame, with the seconds since the start
+motion.at(2.5 % motion.seconds);
+console.log(motion.matrices.length); // 16
+session.free();
+```
+
+Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
+A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.

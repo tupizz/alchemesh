@@ -39,9 +39,8 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
-  return value.geometries.flatMap((geometry) =>
-    [geometry.positions, geometry.normals, geometry.indices, geometry.colors].flatMap((array) => (array ? [array.buffer] : [])),
-  );
+  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors }) => [positions, normals, indices, colors]);
+  return [...arrays, value.moving?.data.places].flatMap((array) => (array ? [array.buffer] : []));
 }
 
 /** Each worker gets the files of the last one. Nobody waits for that, so it only says what went wrong. */

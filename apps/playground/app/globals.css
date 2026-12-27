@@ -549,6 +549,80 @@ h2 {
   inset: -9px -4px;
 }
 
+.time {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(440px, 100% - 128px);
+  height: 36px;
+  padding: 0 14px 0 4px;
+  border-radius: 8px;
+  background: rgb(29 29 29 / 0.92);
+}
+
+.time button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 5px;
+}
+
+.time button::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+/* The whole height takes the finger, and the line in the middle is what people see. */
+.time input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  border-radius: 4px;
+  outline-offset: -8px;
+  appearance: none;
+  background: linear-gradient(to right, var(--select-hover) calc(var(--done, 0) * 100%), var(--widget) 0) center / 100% 4px no-repeat;
+  cursor: pointer;
+}
+
+.time input::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.time input::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.time output {
+  flex: none;
+  color: var(--text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.time output span {
+  color: var(--text);
+}
+
+.waits:has(~ .time) {
+  bottom: 56px;
+}
+
 .view-tools {
   position: absolute;
   top: 8px;
@@ -2377,6 +2451,14 @@ kbd {
     max-width: calc(100% - 70px);
     text-wrap: balance;
     translate: none;
+  }
+
+  .time {
+    bottom: 48px;
+  }
+
+  .waits:has(~ .time) {
+    bottom: 92px;
   }
 }
 

@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
 
 export type Vec3 = [number, number, number];
 
@@ -83,6 +83,15 @@ export interface Rig {
   places: Place[];
 }
 
+/** The parts of a scene that move with time. */
+export interface Moving {
+  data: AlchemeshMotionData;
+  /** The nodes in `data`, at the start. */
+  nodes: AlchemeshNode[];
+  /** What each of them is in the scene. */
+  places: Place[];
+}
+
 export interface Scene {
   ok: true;
   unit: string;
@@ -90,6 +99,7 @@ export interface Scene {
   /** Only the geometries that the previous scene did not have. */
   geometries: Geometry[];
   rig: Rig | null;
+  moving: Moving | null;
   warnings: string[];
   /** The engine's own summary, written for agents. */
   report: string;
