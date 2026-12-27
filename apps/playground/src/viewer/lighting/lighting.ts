@@ -61,8 +61,11 @@ export class Lighting {
     const { sun, contact } = this.#environment;
     this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor]);
     this.#size = box.getSize(new Vector3()).length();
-    if (!sun || box.isEmpty()) return;
+    if (!sun) return;
     const { shadow } = this.#sun;
+    // Also for an empty scene, or the floor would keep the shadow of the one before it.
+    shadow.needsUpdate = true;
+    if (box.isEmpty()) return;
     const points = shadow.mapSize.x;
     const towards = new Vector3(...sun.towards).normalize();
     // Only as wide as the sun sees the scene, so that no part of the map is empty.
@@ -81,7 +84,6 @@ export class Lighting {
     shadow.bias = -0.0004;
     Object.assign(shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: radius, far: radius * 6 });
     shadow.camera.updateProjectionMatrix();
-    shadow.needsUpdate = true;
   }
 
   /** How many points wide the lines of the floor are. */
