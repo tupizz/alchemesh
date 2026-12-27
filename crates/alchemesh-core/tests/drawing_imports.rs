@@ -276,19 +276,40 @@ fn a_shape_that_a_style_sheet_can_paint_is_kept() {
     }
 }
 
+/// The size, the volume, and what the person reads.
+fn load_and_hear(file: &str) -> (MeshInvariants, String) {
+    let mut scene = Scene::new();
+    scene.unit = Unit::Millimeter;
+    scene.insert_asset("a.svg", file.as_bytes().to_vec());
+    let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
+    let mesh = scene.load_asset_mesh_with_warnings("a.svg", None, &mut warnings).unwrap_or_else(|error| panic!("{error}\n{file}"));
+    (MeshInvariants::compute(&mesh), warnings.message().unwrap_or_default())
+}
+
+/// A square of 20 whose line is 1.4% or 1.6% of it, drawn at several scales.
 #[test]
-fn an_svg_cut_keeps_its_contour_and_reports_the_loss_of_stroke_width() {
-    // A section exported by Alchemesh uses stroked paths with no fill.
-    for paint in [r#"stroke="black""#, r#"stroke="none" style="stroke: black""#] {
-        let file = format!(r#"<svg><g fill="none" {paint} stroke-width="2"><path d="M2 2h20v20H2Z"/></g></svg>"#);
-        let mut scene = Scene::new();
-        scene.unit = Unit::Millimeter;
-        scene.insert_asset("cut.svg", file.into_bytes());
-        let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
-        let mesh = scene.load_asset_mesh_with_warnings("cut.svg", None, &mut warnings).expect("a cut");
-        assert!((MeshInvariants::compute(&mesh).volume - 400.0).abs() < 1e-6);
-        assert!(warnings.message().is_some_and(|message| message.contains("stroke width")));
+fn the_width_of_a_line_against_its_drawing_says_if_it_is_a_cut_or_ink() {
+    for (width, is_ink) in [(0.28, false), (0.32, true)] {
+        for (page, scale) in [("", 1.0), (r#"viewBox="0 0 24 24""#, 1.0), (r#"viewBox="-500 -500 9000 9000""#, 1.0), ("", 0.001), ("", 250.0), (r#"width="24mm" height="24mm" viewBox="0 0 240 240""#, 10.0)] {
+            for drawing in [
+                format!(r#"<path d="M{a} {a}h{b}v{b}H{a}Z" stroke-width="{w}"/>"#, a = 2.0 * scale, b = 20.0 * scale, w = width * scale),
+                format!(r#"<g transform="scale({scale})"><path d="M2 2h20v20H2Z" stroke-width="{width}"/></g>"#),
+            ] {
+                let file = format!(r#"<svg {page} fill="none" stroke="black">{drawing}</svg>"#);
+                let (mesh, said) = load_and_hear(&file);
+                assert_eq!(mesh.genus, i64::from(is_ink), "{file}");
+                let (reading, other) = if is_ink { ("drawn lines", "cut lines") } else { ("cut lines", "drawn lines") };
+                assert!(said.contains(reading) && said.contains("1.5%") && !said.contains(other), "{said}\n{file}");
+            }
+        }
     }
+}
+
+#[test]
+fn the_stroke_of_a_filled_shape_is_left_out_and_reported() {
+    let (mesh, said) = load_and_hear(r#"<svg><rect width="20" height="20" stroke="black" stroke-width="2"/></svg>"#);
+    assert!((mesh.volume - 400.0).abs() < 1e-6);
+    assert!(said.contains("the stroke of filled shapes"), "{said}");
 }
 
 /// A plate of 20 x 10 with a round hole of radius 2, and `extra` in front of it or after it.
@@ -359,7 +380,7 @@ fn a_shape_that_is_only_faint_or_shows_itself_again_stays() {
         r#"<rect width="12" height="8" opacity="0.01"/>"#,
         r#"<g visibility="hidden"><rect width="12" height="8" visibility="visible"/></g>"#,
         r#"<g fill-opacity="0"><rect width="12" height="8" fill-opacity="1"/></g>"#,
-        r#"<rect width="12" height="8" fill-opacity="0" stroke="black"/>"#,
+        r#"<rect width="12" height="8" fill-opacity="0" stroke="black" stroke-width="0.1"/>"#,
         r#"<rect width="12" height="8" display="inline" style="opacity: 1"/>"#,
         r#"<rect width="12" height="8" display="none" style="display: block"/>"#,
     ] {
@@ -375,4 +396,84 @@ fn what_a_hidden_layer_holds_is_not_reported_as_lost() {
     let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
     scene.load_asset_mesh_with_warnings("a.svg", None, &mut warnings).expect("a plate");
     assert_eq!(warnings.message(), None);
+}
+
+/// What the lines of an icon cover, by hand: a pen of 2 on a page of 24.
+#[test]
+fn a_line_with_a_width_becomes_what_its_ink_covers() {
+    let pi = std::f64::consts::PI;
+    let square = r#"<rect x="2" y="2" width="20" height="20"/>"#;
+    for (paint, shape, size, volume, genus) in [
+        ("", r#"<path d="M5 12h14"/>"#, [14.0, 2.0], 28.0, 0),
+        ("", r#"<line x1="5" y1="12" x2="19" y2="12"/>"#, [14.0, 2.0], 28.0, 0),
+        // A fill is black unless the drawing says otherwise, and a line has nothing to fill.
+        (r#"fill="black""#, r#"<path d="M5 12h14"/>"#, [14.0, 2.0], 28.0, 0),
+        (r#"stroke-linecap="square""#, r#"<path d="M5 12h14"/>"#, [16.0, 2.0], 32.0, 0),
+        (r#"stroke-linecap="round""#, r#"<path d="M5 12h14"/>"#, [16.0, 2.0], 28.0 + pi, 0),
+        ("", square, [22.0, 22.0], 160.0, 1),
+        (r#"stroke-linejoin="round""#, square, [22.0, 22.0], 156.0 + pi, 1),
+        (r#"stroke-linejoin="bevel""#, square, [22.0, 22.0], 158.0, 1),
+        // An open corner has ends, and nothing closes it.
+        ("", r#"<polyline points="2 2 2 22 22 22"/>"#, [21.0, 21.0], 80.0, 0),
+        // The parts of a cross are one shape.
+        ("", r#"<path d="M12 5v14M5 12h14"/>"#, [14.0, 14.0], 52.0, 0),
+        ("", r#"<path d="M12 5v14"/><path d="M5 12h14"/>"#, [14.0, 14.0], 52.0, 0),
+        ("", r#"<g transform="scale(2 -2)"><path d="M5 12h14"/></g>"#, [28.0, 4.0], 112.0, 0),
+        (r#"style="stroke-width: 4px""#, r#"<path d="M5 12h14"/>"#, [14.0, 4.0], 56.0, 0),
+        // A dot, as in the icon of a warning.
+        (r#"stroke-linecap="round""#, r#"<path d="M5 12h14"/><path d="M12 17h.01"/>"#, [16.0, 7.0], 28.0 + 2.0 * pi + 0.02, 0),
+    ] {
+        let file = format!(r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><g {paint}>{shape}</g></svg>"#);
+        let mesh = load("icon.svg", &file);
+        assert!(mesh.watertight, "{file}");
+        assert_size(&file, mesh.size, [size[0], size[1], 1.0]);
+        assert!((mesh.volume - volume).abs() < volume * 0.003, "{file}: {} and not {volume}", mesh.volume);
+        if !file.contains("17h.01") {
+            assert_eq!(mesh.genus, genus, "{file}");
+        }
+    }
+}
+
+#[test]
+fn ink_over_a_filled_shape_covers_its_hole_and_does_not_cut_it() {
+    // A plate of 20 with a hole of 8, and a bar of 2 across it.
+    let plate = r#"<path fill="black" d="M0 0h20v20h-20Z M6 6h8v8h-8Z"/>"#;
+    let file = format!(r#"<svg>{plate}<path d="M0 10h20" fill="none" stroke="black" stroke-width="2"/></svg>"#);
+    let mesh = load("plate.svg", &file);
+    assert_size(&file, mesh.size, [20.0, 20.0, 1.0]);
+    assert!((mesh.volume - (400.0 - 64.0 + 16.0)).abs() < 1e-3, "{}", mesh.volume);
+    assert_eq!(mesh.genus, 2);
+}
+
+/// Out and back, with the hole and the second piece that a real part has.
+#[test]
+fn a_section_that_this_program_writes_comes_back_as_the_same_shape() {
+    let plate = load("plate.svg", PLATE);
+    for size in [0.02, 1.0, 400.0] {
+        let mut scene = Scene::new();
+        scene.insert_asset("plate.svg", PLATE.as_bytes().to_vec());
+        let mut part = scene.load_asset_mesh("plate.svg").unwrap();
+        part.scale(alchemesh_core::math::Vec3::new(size, size, 1.0));
+        let file = alchemesh_core::export::write_svg_section_bytes(&part, 0.5).expect("a section");
+        let (back, said) = load_and_hear(std::str::from_utf8(&file).unwrap());
+        assert!((back.volume / (plate.volume * size * size) - 1.0).abs() < 1e-3, "{size}: {} and not {}", back.volume, plate.volume);
+        assert_eq!((back.genus, back.components), (plate.genus, plate.components), "{size}");
+        assert!(said.contains("cut lines"), "{said}");
+    }
+}
+const PLATE: &str = r#"<svg><path d="M0 0h20v10h-20Z M4 3h5v4h-5Z"/><circle cx="26" cy="5" r="3"/></svg>"#;
+
+#[test]
+fn dashes_are_reported() {
+    let (_, said) = load_and_hear(r#"<svg><path d="M0 0h20" stroke="black" stroke-width="2" fill="none" stroke-dasharray="4 2"/></svg>"#);
+    assert!(said.contains("dashes"), "{said}");
+}
+
+/// Lines that cross at small angles leave slivers between them. The area is that of the pixels that librsvg paints.
+#[test]
+fn lines_that_cross_at_any_angle_keep_every_opening() {
+    let file = r#"<svg fill="none" stroke="black" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="miter"><path d="M10.99 18.27H9.35L11.52 2.29L8.21 20.17M14.55 16.71L18.59 17.49H10.32L10.30 12.40ZM20.04 5.01L17.25 4.44L7.11 21.11H5.92M10.38 14.27L14.23 19.80L12.92 9.84L16.22 13.63"/></svg>"#;
+    let mesh = load("lines.svg", file);
+    assert!(mesh.watertight);
+    assert!((mesh.volume / 51.733 - 1.0).abs() < 0.002, "{}", mesh.volume);
 }

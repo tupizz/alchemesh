@@ -617,7 +617,7 @@ fn resolve_self_intersections_2d(
             point_in_loop_2d(p, orig_ccw) || winding_number_2d(p, raw) > 0
         }
     };
-    let loops = extract_arrangement_loops(&segs, &classify);
+    let loops = extract_arrangement_loops(&segs, WELD, &classify);
     if inward {
         loops
             .into_iter()
@@ -669,11 +669,16 @@ fn project_pt_on_seg_param(p: Pt2, a: Pt2, b: Pt2, eps: f64) -> Option<f64> {
     }
 }
 
+/// For drawings whose sides are meant to meet.
+const WELD: f64 = 1e-7;
+
 /// Core planar-arrangement boundary extractor:
 /// Splits all input segments at pairwise crossings and T-junctions, deduplicates vertices/edges,
 /// keeps directed half-edges where `classify(left) == true && classify(right) == false`,
 /// and traces closed loops (CCW outer boundaries, CW inner holes).
-fn extract_arrangement_loops(raw_segs: &[(Pt2, Pt2)], classify: &dyn Fn(Pt2) -> bool) -> Vec<Vec<Pt2>> {
+///
+/// Points closer than `weld`, a part of the diagonal, are one point. An area thinner than 100 of them is not seen.
+fn extract_arrangement_loops(raw_segs: &[(Pt2, Pt2)], weld: f64, classify: &dyn Fn(Pt2) -> bool) -> Vec<Vec<Pt2>> {
     if raw_segs.is_empty() {
         return Vec::new();
     }
@@ -690,8 +695,8 @@ fn extract_arrangement_loops(raw_segs: &[(Pt2, Pt2)], classify: &dyn Fn(Pt2) -> 
         }
     }
     let diag = (max_x - min_x).hypot(max_y - min_y).max(1e-6);
-    let weld_eps = diag * 1e-7;
-    let probe_eps = diag * 1e-5;
+    let weld_eps = diag * weld;
+    let probe_eps = weld_eps * 100.0;
     let inv_weld = 1.0 / weld_eps;
 
     let n = raw_segs.len();
@@ -916,7 +921,7 @@ pub fn boolean_2d(
             segs.push((lp[i], lp[(i + 1) % lp.len()]));
         }
     }
-    let loops = extract_arrangement_loops(&segs, &|p| {
+    let loops = extract_arrangement_loops(&segs, WELD, &|p| {
         let ia = point_in_region_2d(p, &clean_a);
         let ib = point_in_region_2d(p, &clean_b);
         match op {
@@ -929,6 +934,22 @@ pub fn boolean_2d(
         return Err(format!("boolean2d ({op:?}): result is empty"));
     }
     Ok(loops)
+}
+
+/// What `filled` and `lines` cover together. A loop inside another one of `filled` is its hole, and
+/// everything that a loop of `lines` goes around counts, also where it crosses itself.
+/// The result has CCW outer boundaries and CW holes.
+pub fn cover_2d(filled: &[Vec<Pt2>], lines: &[Vec<Pt2>]) -> Vec<Vec<Pt2>> {
+    let mut segs: Vec<(Pt2, Pt2)> = Vec::new();
+    for lp in filled.iter().chain(lines) {
+        for i in 0..lp.len() {
+            segs.push((lp[i], lp[(i + 1) % lp.len()]));
+        }
+    }
+    // Lines cross at any angle, and what lies between two of them can be very thin.
+    extract_arrangement_loops(&segs, WELD * 1e-3, &|p| {
+        point_in_region_2d(p, filled) || lines.iter().map(|lp| winding_number_2d(p, lp)).sum::<i32>() != 0
+    })
 }
 
 /// Extrude a multi-loop 2D region (with automatic even-odd outer/hole containment nesting)
@@ -1127,7 +1148,7 @@ pub fn clip_grid_on_region_2d(
         segs.push(((ua, vj + hw), (ub, vj + hw)));
     }
 
-    let loops = extract_arrangement_loops(&segs, &|p| {
+    let loops = extract_arrangement_loops(&segs, WELD, &|p| {
         if !point_in_region_2d(p, &clean_region) {
             return false;
         }
