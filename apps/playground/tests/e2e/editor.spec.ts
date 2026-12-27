@@ -60,7 +60,7 @@ test("a phone shows the scene and one panel at a time", async ({ playground, pag
   await expect(playground.message).toBeVisible();
   await expect(playground.script).toBeHidden();
 
-  await page.getByRole("tab", { name: "Script" }).click();
+  await page.getByRole("tab", { name: "Script", exact: true }).click();
   await expect(playground.script).toBeVisible();
   await expect(playground.message).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);

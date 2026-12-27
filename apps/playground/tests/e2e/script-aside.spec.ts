@@ -74,11 +74,11 @@ test("somebody who only dropped a file reads what is wrong with it without a wor
 
 test("on a phone an error leads to the script too", async ({ playground, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("tab", { name: "Script" }).click();
+  await page.getByRole("tab", { name: "Script", exact: true }).click();
   await playground.replaceScript("a = box(1, 1, 1)\nb = bocks(1, 1, 1)\n");
   await expect(playground.scriptError).toBeVisible();
   await page.getByRole("tab", { name: "Chat" }).click();
   await page.getByRole("button", { name: "Show", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "Script" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Script", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(playground.scriptError).toBeVisible();
 });

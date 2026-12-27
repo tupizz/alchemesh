@@ -251,7 +251,7 @@ test("a scene that stands still says why it has no video", async ({ playground, 
 
 test("on a phone everything of the panel is within reach, and the picture is over it", async ({ playground, page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
-  await page.getByRole("tab", { name: "Script" }).click();
+  await page.getByRole("tab", { name: "Script", exact: true }).click();
   await playground.replaceScript(scene(1));
   await expect(page.getByRole("slider", { name: "Time" })).toBeVisible();
   await openPanel(page);

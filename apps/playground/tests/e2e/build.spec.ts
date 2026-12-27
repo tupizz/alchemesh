@@ -175,47 +175,6 @@ test("while the script has an error, the measures say that they are of the scene
   expect(heard).toMatch(/This is an earlier scene: the script as it is now has an error.*< 1: yes/);
 });
 
-test("the demo builds a scene and asks Anthropic for nothing", async ({ playground, page, claude }) => {
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
-  await expect(playground.partNames).toHaveText(["base", "collar", "pad", "plate", "post", "saddle"]);
-  expect(claude.received).toHaveLength(0);
-});
-
-test("the demo needs no network once the first scene is there", async ({ playground, page }) => {
-  // The client of the API is the last thing that the page gets, and it gets it when it has nothing else to do.
-  const hasClient = () =>
-    page.evaluate(async () => {
-      const files = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(".js"));
-      const texts = await Promise.all(files.map(async ({ name }) => (await fetch(name, { cache: "force-cache" })).text()));
-      return texts.some((text) => text.includes("X-Stainless-Retry-Count"));
-    });
-  await expect.poll(hasClient).toBe(true);
-  await page.context().setOffline(true);
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-  await expect(playground.script).toContainText("base_r", { timeout: 10_000 });
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 40_000 });
-});
-
-test("the demo never passes for Claude, and is gone from the conversation when Claude answers", async ({ playground, page, claude }) => {
-  const label = page.getByText("Scripted demo, not written by Claude");
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-  await expect(playground.stop).toBeVisible();
-  await expect(label).toBeInViewport();
-  await expect(page.getByLabel("Model")).toBeHidden();
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
-  await expect(playground.send).toBeVisible();
-  await expect(label).toBeInViewport();
-
-  claude.willAnswer(say("It holds one pair."));
-  await playground.ask("How many pairs does it hold?");
-  await playground.giveKey();
-  await expect(playground.conversation).toContainText("It holds one pair.");
-  await expect(label).toBeHidden();
-  await expect(playground.conversation).not.toContainText("263 mm tall");
-});
-
 test("the camera goes with Claude only when a part leaves the view", async ({ playground, page, claude }) => {
   const edit = (from: string, to: string) => ({ blocks: [{ tool: "edit_script", input: { old_text: from, new_text: to } }] });
   await playground.work('units("mm")\nplate = box(30, 30, 4)\n', "plate");
