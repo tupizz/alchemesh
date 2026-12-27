@@ -16,6 +16,7 @@ import { INITIAL, type State } from "./state.ts";
 import { Studio } from "./studio.ts";
 import { Tips } from "./Tips.tsx";
 import { TopBar } from "./TopBar.tsx";
+import { VideoPanel } from "./VideoPanel.tsx";
 import { Viewport } from "./Viewport.tsx";
 
 const TABS = ["Chat", "Script", "Parts"] as const;
@@ -88,6 +89,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
       {/* A message about a scene that is not here yet would be about nothing. */}
       <Chat studio={state.opening ? null : studio} state={state} />
       <Parts studio={studio} state={state} materials={useMaterials(studio, state)} />
+      {studio && state.video?.done === null && <VideoPanel studio={studio} state={state} video={state.video} />}
       {studio && <Palette studio={studio} state={state} asked={() => setTab("Chat")} />}
       {studio?.shelf && <Projects studio={studio} shelf={studio.shelf} state={state} />}
       {studio && <Tips studio={studio} state={state} />}

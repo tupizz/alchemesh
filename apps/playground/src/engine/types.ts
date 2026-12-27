@@ -5,6 +5,7 @@
  * touching a panel or the 3D view.
  */
 import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -185,6 +186,7 @@ export type Request =
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
+  | { kind: "cameras" }
   | { kind: "export"; format: Format };
 
 /** The script with another target. */
@@ -207,6 +209,7 @@ export interface Replies {
   shares: string[];
   measure: Measured;
   give: true;
+  cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
 }
 
