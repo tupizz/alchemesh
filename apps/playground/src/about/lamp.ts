@@ -184,7 +184,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
 
   let last = 0;
   const step = (time: number) => {
-    const passed = last ? Math.min((time - last) / 1000, 0.05) : 1 / 60;
+    const passed = last ? (time - last) / 1000 : 1 / 60;
     last = time;
     now.lerp(goal, 1 - Math.exp(-HASTE * passed));
     if (now.distanceTo(goal) < 0.0004) {

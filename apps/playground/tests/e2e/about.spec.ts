@@ -90,6 +90,37 @@ test("with less motion the pointer moves nothing, and a click still moves the li
   expect(await draws(page)).toBe(once);
 });
 
+test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
+  // Between two pictures the page sees 15 times the time that passed. With 60 a second, that is as slow as 4.
+  await page.addInitScript(() => {
+    const ask = requestAnimationFrame;
+    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * 15));
+  });
+  await countDraws(page);
+  await page.goto("/about");
+  await live(page).waitFor();
+  const pictures = await page.evaluate(async () => {
+    const drawn = () => (globalThis as unknown as { draws: number }).draws;
+    /** Waits until nothing moves, and counts the pictures until then. */
+    const rest = async () => {
+      let pictures = 0;
+      for (let still = 0; still < 5; ) {
+        const before = drawn();
+        await new Promise(requestAnimationFrame);
+        if (drawn() === before) still++;
+        else [still, pictures] = [0, pictures + 1];
+      }
+      return pictures;
+    };
+    await rest();
+    document.querySelector("section")!.dispatchEvent(new PointerEvent("pointermove", { clientX: 500, clientY: 720 }));
+    return rest();
+  });
+  expect(pictures).toBeGreaterThan(0);
+  // Two seconds.
+  expect(pictures).toBeLessThanOrEqual(8);
+});
+
 test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
   await page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown;
