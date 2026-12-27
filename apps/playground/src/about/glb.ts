@@ -43,8 +43,10 @@ export function readGlb(file: ArrayBuffer): Group {
   return model;
 }
 
-export async function loadGlb(id: string): Promise<Group> {
+export async function fetchGlb(id: string): Promise<ArrayBuffer> {
   const answer = await fetch(`/about/objects/${id}.glb`);
   if (!answer.ok) throw new Error(`No ${id}: ${answer.status}`);
-  return readGlb(await answer.arrayBuffer());
+  return answer.arrayBuffer();
 }
+
+export const loadGlb = async (id: string): Promise<Group> => readGlb(await fetchGlb(id));

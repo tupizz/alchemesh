@@ -4,7 +4,7 @@ import {
 } from "three";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Geometry, Scene as Made } from "../engine/types.ts";
-import { loadGlb } from "./glb.ts";
+import { fetchGlb, readGlb } from "./glb.ts";
 import { around, contact, dress, fade, soften, spot } from "./light.ts";
 
 const DARK = "#0b0b0c";
@@ -15,8 +15,8 @@ const LIGHT = 4;
 const HASTE = 9;
 
 export interface Stage {
-  /** Shows an object as its script was written. */
-  show(id: string, turn: number): void;
+  /** Shows an object as its script was written, then gets the file of the next one. */
+  show(id: string, turn: number, next?: string): void;
   /** Shows the same object with other numbers. Says what is wrong, if anything is. */
   change(script: string): Promise<string | null>;
   save(script: string, format: Format): Promise<Uint8Array<ArrayBuffer>>;
@@ -117,6 +117,8 @@ export function openStage(frame: HTMLElement): Stage {
   let visit = 0;
   /** Settles when the file of the object is on the stage, or did not arrive. */
   let arrived = Promise.resolve();
+  /** The file of the object that comes next, so a large one is there in time on a slow network. */
+  let ahead: { id: string; file: Promise<ArrayBuffer> } | null = null;
   /** The object that gave the scale. */
   let placed = "";
 
@@ -156,13 +158,14 @@ export function openStage(frame: HTMLElement): Stage {
   };
 
   return {
-    show(id, at) {
+    show(id, at, next) {
       if (shown === id) return;
       shown = id;
       goal = at;
       const mine = ++visit;
       delete frame.dataset.made;
-      arrived = loadGlb(id).then(
+      const file = ahead?.id === id ? ahead.file.catch(() => fetchGlb(id)) : fetchGlb(id);
+      arrived = file.then(readGlb).then(
         (model) => {
           if (visit !== mine || stop.signal.aborted) return;
           turn = goal - (isStill.matches ? 0 : 0.5);
@@ -170,6 +173,10 @@ export function openStage(frame: HTMLElement): Stage {
           light.intensity = 0;
           put(model);
           frame.dataset.shows = id;
+          if (!next) return;
+          ahead = { id: next, file: fetchGlb(next) };
+          // Whoever needs it asks again.
+          ahead.file.catch(() => {});
         },
         (reason) => console.info("An object did not arrive:", reason),
       );

@@ -227,6 +227,15 @@ test.describe("an object in the hands of the reader", () => {
     expect((await canvas.screenshot()).equals(waving)).toBe(false);
   });
 
+  test("the next object is there already when the network is slow", async ({ page }) => {
+    const arrives = page.waitForResponse("**/objects/person.glb");
+    await open(page, /Move the head/, "lamp");
+    await (await arrives).finished();
+    await page.route("**/objects/person.glb", (route) => route.abort());
+    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator('[data-shows="person"]').waitFor();
+  });
+
   test("an object that comes back late still has the numbers of the reader", async ({ page }) => {
     const see = (title: RegExp) => station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
     const canvas = stage(page).locator("canvas");
