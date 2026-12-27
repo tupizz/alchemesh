@@ -56,6 +56,10 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
               <small>.{format}</small>
             </button>
           ))}
+          <CommandButton id="download-video" studio={studio} state={state} role="menuitem" popoverTarget="formats" label="Video">
+            <span>Video</span>
+            <small>.mp4</small>
+          </CommandButton>
         </div>
         <a className="github" href="https://github.com/tupizz/alchemesh" target="_blank" rel="noreferrer" aria-label={COMMANDS.github.name} data-tip>
           <GitHub />

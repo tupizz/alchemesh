@@ -92,6 +92,8 @@ jobs:
           TESTS: ${{ matrix.tests }}
         run: |
           npx playwright install --with-deps --no-shell chromium
+          # It reads the videos back.
+          sudo apt-get install -y --no-install-recommends ffmpeg
           npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
       # The log says which test failed. The trace shows what the page looked like when it did.
       - name: Keep the traces of the tests that failed

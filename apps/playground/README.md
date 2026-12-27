@@ -62,6 +62,7 @@ Without `--editor`, the server keeps its independent scene and normal tools.
 | `src/agent` | The conversation with a model, its tools, and who can answer |
 | `src/demo` | The first scene and the demo that needs no key |
 | `src/studio` | The state of the page and its panels |
+| `src/video` | What a person chooses for a video, its colours and its file |
 | `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
 | `src/room` | Shared scenes: what the page and the server say to each other, and both sides of it |
@@ -103,6 +104,22 @@ A copy of a project gets the files too.
 The projects that are not open keep up to 256 MB of files together.
 Over that, the ones that were open longest ago ask for their files again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
+
+## Videos
+
+"Download", then "Video", writes a scene with `animate(...)` as an MP4 with H.264, in the browser.
+While the panel is open, the 3D view shows the picture of the video, drawn by the code that draws the file.
+
+- **Every frame is drawn for its own second**, and not taken from the screen, so a slow computer makes the same video.
+  A scene of `s` seconds has `s` times the frames per second, and the last frame comes before the scene starts again.
+- **The camera** is one of the script's, or what the person sees. The page reads those of the script in the GLB of the scene, because a run does not give them.
+  A lens that changes with time stays as it was at the start.
+- **A video has the scene of the click.** The person can change it meanwhile.
+- **The encoder** is the one of the browser ([WebCodecs](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API)). A browser without H.264 says so before anything starts.
+  [Mediabunny](https://mediabunny.dev) (MPL-2.0) writes the file, and loads with the first video.
+- **Another look** is an entry in `src/viewer/looks.ts`, and another shape, size or rate is one in `src/video/setup.ts`.
+
+The whole file is in memory until the browser saves it.
 
 ## The free trial
 
@@ -200,5 +217,7 @@ They skip that part when there is none, except in CI.
 
 `npm run speed -w apps/playground` measures the time from the text to the pixels, on a scene with 300 parts.
 It needs the build and the browser of the lines above, and a graphics card.
+
+The tests of the videos read the files with `ffmpeg` and `ffprobe`, which have to be on the path.
 
 [tests/README.md](tests/README.md) lists what can go wrong and which test covers it.

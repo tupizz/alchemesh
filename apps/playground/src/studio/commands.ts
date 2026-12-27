@@ -218,6 +218,12 @@ const table = {
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
   "download-picture": picture("Download a picture", true, "wallpaper"),
   "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
+  "download-video": {
+    name: "Download a video",
+    words: "save export film movie mp4 h264 clip record render animation motion camera",
+    blocked: ({ parts, hidden, time }) => (!parts.length ? "The scene is empty" : !time ? "Nothing moves in this scene" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
+    run: (studio) => studio.film(),
+  },
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",

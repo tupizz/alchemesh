@@ -10,6 +10,7 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
+import type { ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
@@ -37,8 +38,10 @@ import { ScriptDocument } from "./document.ts";
 import { EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
+import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
+import { canWrite } from "../video/support.ts";
 import { isLink, toLink } from "./share.ts";
-import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State } from "./state.ts";
+import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 const TYPING_MS = 90;
@@ -186,6 +189,11 @@ export class Studio {
   #latePicture = 0;
   /** The page knows what the operations do. */
   #isTaught = false;
+  #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
+  /** The cameras of the scene, while somebody makes a video. */
+  #cameras: ScriptCamera[] = [];
+  /** Ends the video that is being made. */
+  #filming: AbortController | null = null;
   #entry = 0;
   #disposed = false;
 
@@ -257,7 +265,11 @@ export class Studio {
       },
       pointed: (pointer) => this.#together?.show({ pointer }),
       ticked,
-      steered: () => this.#together?.following && this.#together.follow(null),
+      steered: () => {
+        if (this.#together?.following) this.#together.follow(null);
+        // Whoever moves the camera wants to see what it sees.
+        if (this.#state.video?.setup.camera) this.setVideo({ camera: null });
+      },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
         if (motion) this.change(motion, "preview");
@@ -298,6 +310,7 @@ export class Studio {
   dispose(): void {
     this.disconnectMcp();
     this.#disposed = true;
+    this.#filming?.abort();
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
@@ -1292,6 +1305,93 @@ export class Studio {
     return true;
   }
 
+  /** Opens the panel for a video, with what the person chose the last time. */
+  film(): void {
+    if (this.#state.video) return;
+    this.#set({ video: { setup: this.#videoSetup, cameras: null, isPossible: null, done: null, hasFailed: false } });
+    this.#preview();
+    void this.#findCameras(true);
+    void this.#askForVideo();
+  }
+
+  setVideo(change: Partial<VideoSetup>): void {
+    const { video } = this.#state;
+    if (!video || video.done !== null) return;
+    this.#videoSetup = { ...video.setup, ...change };
+    this.#set({ video: { ...video, setup: this.#videoSetup, hasFailed: false } });
+    this.#preview();
+    if (change.shape || change.lines || change.rate) void this.#askForVideo();
+  }
+
+  /** Closes the panel. A video that is being made ends there, without a file. */
+  leaveVideo(): void {
+    this.#filming?.abort();
+    this.#filming = null;
+    this.#set({ video: null });
+    this.#preview();
+  }
+
+  /** Makes the file. The page is free from here on, and what changes in the scene is not in the video. */
+  async makeVideo(): Promise<void> {
+    const { video, time } = this.#state;
+    if (!video?.isPossible || video.done !== null || !time) return;
+    const { shape, lines, rate, look } = video.setup;
+    const filming = (this.#filming = new AbortController());
+    const recording = this.#viewer?.record({ look, aspect: aspectOf(shape), camera: this.#filmedBy }, sizeOf(shape, lines), framesIn(time.length, rate));
+    if (!recording) return;
+    this.#set({ video: { ...video, done: 0, hasFailed: false } });
+    this.#preview();
+    const note = (change: Partial<VideoState>) => this.#state.video && this.#set({ video: { ...this.#state.video, ...change } });
+    try {
+      const { write } = await persist(() => import("../video/write.ts"));
+      filming.signal.throwIfAborted();
+      const file = await write(recording, lines, rate, filming.signal, (frames) => note({ done: frames / recording.frames }));
+      if (filming.signal.aborted) return;
+      save(file, "mp4");
+      count("downloaded");
+      this.leaveVideo();
+      void this.#tell("download-video", Promise.resolve(true));
+    } catch {
+      if (filming.signal.aborted) return;
+      note({ done: null, hasFailed: true });
+      this.#preview();
+    } finally {
+      recording.dispose();
+    }
+  }
+
+  /** The camera of the script that the person chose, when it is still there. */
+  get #filmedBy(): ScriptCamera | null {
+    const { video } = this.#state;
+    return this.#cameras.find(({ name }) => name === video?.setup.camera) ?? null;
+  }
+
+  /** The view shows the video until it is being made. */
+  #preview(): void {
+    const { video } = this.#state;
+    this.#viewer?.preview(video && video.done === null ? { look: video.setup.look, aspect: aspectOf(video.setup.shape), camera: this.#filmedBy } : null);
+  }
+
+  /** The scene has its cameras only after somebody asks. The first one of the script is the one to start with. */
+  async #findCameras(isFirst = false): Promise<void> {
+    const cameras = await this.#engine.cameras().catch(() => []);
+    const { video } = this.#state;
+    if (!video || this.#disposed) return;
+    this.#cameras = cameras;
+    const names = cameras.map(({ name }) => name);
+    const isGone = video.setup.camera !== null && !names.includes(video.setup.camera);
+    const camera = (isFirst && video.setup.camera === null) || isGone ? (names[0] ?? null) : video.setup.camera;
+    this.#set({ video: { ...video, cameras: names, setup: { ...video.setup, camera } } });
+    if (video.done === null) this.#preview();
+  }
+
+  async #askForVideo(): Promise<void> {
+    const setup = this.#videoSetup;
+    const isPossible = await canWrite(...sizeOf(setup.shape, setup.lines), setup.rate);
+    const { video } = this.#state;
+    if (video && this.#videoSetup === setup) this.#set({ video: { ...video, isPossible } });
+  }
+
   /** Gives up a scene that takes too long. The script stays, and so does the last scene. */
   halt(): void {
     this.#engine.stop();
@@ -1731,6 +1831,7 @@ export class Studio {
     this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand, scene.moving && new Movement(scene.moving));
     this.#noteTime();
+    if (this.#state.video) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;

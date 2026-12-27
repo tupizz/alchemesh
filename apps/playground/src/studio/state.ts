@@ -8,6 +8,7 @@ import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
 import type { Shading, Tool } from "../viewer/viewer.ts";
+import type { VideoSetup } from "../video/setup.ts";
 import type { CommandId } from "./commands.ts";
 import type { Box } from "./place.ts";
 import type { Problem } from "./problems.ts";
@@ -91,6 +92,8 @@ export interface State {
   tool: Tool;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
+  /** `null` when nobody makes a video. */
+  video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
   canUndo: boolean;
@@ -140,6 +143,19 @@ export interface State {
   explained: Box | null;
 }
 
+/** The panel that makes a video. */
+export interface VideoState {
+  setup: VideoSetup;
+  /** The names of the cameras of the script. `null` until they are known. */
+  cameras: readonly string[] | null;
+  /** Whether this browser can write such a file. `null` until it says so. */
+  isPossible: boolean | null;
+  /** From 0 to 1 while the video is being made. `null` before. */
+  done: number | null;
+  /** The last try gave no file. */
+  hasFailed: boolean;
+}
+
 export interface Outcome {
   id: CommandId;
   state: "waiting" | "done" | "failed";
@@ -166,6 +182,7 @@ export const INITIAL: State = {
   shading: "material",
   tool: "move",
   time: null,
+  video: null,
   gesture: null,
   canUndo: false,
   canRedo: false,
