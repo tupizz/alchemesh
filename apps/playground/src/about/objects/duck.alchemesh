@@ -1,0 +1,20 @@
+units("mm")
+soft = 9
+yellow = (0.98, 0.72, 0.06)
+
+_tail = ellipsoid(13, 10, 7, segs=48,
+    at=(-34, 0, 38), rot=(0, 28, 0))
+_head = sphere(20, segs=64, at=(22, 0, 60))
+_body = ellipsoid(36, 27, 23, segs=64,
+    at=(0, 0, 25))
+  | smooth_add(_tail, 14)
+  | smooth_add(_head, soft)
+# A flat bottom, so that it stands.
+duck = _body | bisect(normal=(0, 0, -1), offset=-5) | move(0, 0, -5) | mat("rubber", color=yellow, roughness=0.3)
+beak = ellipsoid(11, 9, 3.6, segs=48, at=(43, 0, 52))
+  | smooth_add(ellipsoid(8, 8, 3, segs=48, at=(41, 0, 48)), 2)
+  | cut(duck)
+  | mat("beak", color=(0.93, 0.25, 0.04), roughness=0.35)
+def eye(side) = sphere(3.4, segs=32, at=(36.5, 9.5*side, 61)) | cut(duck) | mat("eye", color=(0.02, 0.02, 0.025), roughness=0.1)
+left_eye = eye(1)
+right_eye = eye(-1)

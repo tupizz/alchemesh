@@ -1,0 +1,40 @@
+units("mm")
+
+# The arm bends until the head is there.
+left = 60
+height = 430
+goal = (-left, 0, height)
+
+arm = 230
+spot = (-170, 60, 0)
+
+def enamel(p) = p | mat("enamel", color=(0.95, 0.42, 0.08), roughness=0.34)
+def iron(p) = p | mat("cast iron", color=(0.10, 0.10, 0.11), metallic=0.6, roughness=0.45)
+def brass(p) = p | mat("brass", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.24)
+
+foot = iron(cyl(82, 18, z0=0, segs=128) | bevel(top_rim, 6, segs=5))
+collar = brass(cyl(17, 16, z0=18, segs=64) | bevel(top_rim, 3, segs=3))
+post = iron(cyl(9, 44, z0=34, segs=48))
+hip = brass(cyl(16, 34, axis=y, segs=64, at=(0, 0, 84)) | bevel(sharp, 2, segs=2))
+
+# Written straight up. The joints bend them.
+def bar(z, y) = capsule(4.5, h=arm - 9, segs=32, at=(0, y, z + arm/2))
+def pair(z) = union([bar(z, 11), bar(z, -11), cyl(3, 22, axis=y, segs=32, at=(0, 0, z + arm/2))])
+lower = enamel(pair(84))
+knee = brass(cyl(15, 34, axis=y, segs=64, at=(0, 0, 84 + arm)) | bevel(sharp, 2, segs=2))
+upper = enamel(pair(84 + arm))
+
+tip = 84 + 2*arm
+# The head hangs where the arm ends.
+wrist = brass(cyl(14, 32, axis=y, segs=64, at=goal) | bevel(sharp, 2, segs=2))
+shade = enamel(revolve([(0, 26), (24, 26), (32, 18), (36, -14), (78, -92), (78, -96), (74, -96), (33, -17), (0, -17)], segs=128) | move(goal[0], goal[1], goal[2]))
+socket = iron(cyl(17, 22, segs=48, at=(goal[0], goal[1], goal[2] - 28)))
+bulb = sphere(23, segs=64, at=(goal[0], goal[1], goal[2] - 56)) | cut(socket) | mat("bulb", color=(1, 0.93, 0.8), emissive=(1, 0.82, 0.55), emissive_strength=4)
+
+joint("shoulder", ["lower", "knee"],
+    at=(0, 0, 84))
+joint("elbow", "upper", at=(0, 0, 84 + arm))
+reach("elbow", goal, from="shoulder",
+    tip=(0, 0, tip), bend=(1, 0, 0))
+joint("head", ["wrist", "shade", "socket", "bulb"], at=goal, limit=75)
+aim("head", spot, along=(0, 0, -1))
