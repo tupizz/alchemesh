@@ -10,6 +10,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
 use crate::bend::{after, around, back, between, mix, turn, Turn};
+use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped, Side};
 
 /// One thing that a person does.
@@ -131,8 +132,8 @@ fn yawed(yaw: f64) -> Turn {
 
 /// The short way from one direction to another.
 fn turned(from: f64, to: f64) -> f64 {
-    let by = (to - from).rem_euclid(2.0 * PI);
-    if by > PI { by - 2.0 * PI } else { by }
+    let by = to - from;
+    by - 2.0 * PI * (by / (2.0 * PI)).round()
 }
 
 impl Body {
@@ -181,7 +182,7 @@ impl Body {
 
 impl<'a> Walker<'a> {
     fn new(body: &'a Body, shaped: &'a Shaped) -> Self {
-        let named = |name: &str| Pose::named(body, name).expect("a pose of this crate");
+        let named = |name: &str| Pose::named(body, name).unwrap_or_else(|_| Pose::rest(body));
         let of = |parts: [&str; 4]| SIDES.map(|side| parts.map(|part| body.joint(&format!("{}_{part}", side.name()))));
         let joints = Joints {
             hips: body.joint("hips"),
@@ -341,7 +342,7 @@ impl<'a> Walker<'a> {
         let speed = |a: Foot, b: Foot| [(b.ankle - a.ankle) * (air / tiny), Vec3::X * ((b.pitch - a.pitch) * (air / tiny))];
         let ([go, tip], [come, drop]) = (speed(before, left), speed(there, later));
         // A short step after a long one still leaves with the heel up, and its toes have to pass over the floor.
-        let lift = UP * (0.07 * self.size * next.size.max(last.size).max(0.5) * (PI * (0.9 * part.sqrt() + 0.1 * part)).sin().powi(2));
+        let lift = UP * (0.07 * self.size * next.size.max(last.size).max(0.5) * sin_cos(PI * (0.9 * part.sqrt() + 0.1 * part)).0.powi(2));
         // It is over its print a little before it lands, so it comes down and does not slide in.
         // A short step lands flat, and has to be there sooner than one that lands on the heel.
         let over = curve([left.ankle, go], [there.ankle, come], (part / (0.8 + 0.15 * next.size)).min(1.0));
@@ -389,8 +390,9 @@ impl<'a> Walker<'a> {
             Some(_) => 1.0,
             None => 0.0,
         };
-        let (across, along) = (sign * (PI * part).sin(), sign * (PI * part).cos());
-        let round = (2.0 * PI * part).cos();
+        let (across, along) = sin_cos(PI * part);
+        let round = 2.0 * along * along - 1.0;
+        let (across, along) = (sign * across, sign * along);
 
         // They are a little before the middle, over the leg that comes. So it lands nearly straight, and the
         // body goes up over it and down to the next one.
@@ -441,7 +443,7 @@ impl<'a> Walker<'a> {
         }
         // The forearm goes from side to side, and the hand is a little late.
         let upper = after(pose.turns[shoulder], pose.turns[arm]);
-        let sway = |late: f64, degrees: f64| (much * degrees * (2.0 * PI * 1.4 * now - late).sin()).to_radians();
+        let sway = |late: f64, degrees: f64| (much * degrees * sin_cos(2.0 * PI * 1.4 * now - late).0).to_radians();
         let ahead = turn(back(upper), BEHIND);
         let fore = after(around(ahead, sway(0.0, 18.0)), pose.turns[elbow]);
         pose.turns[elbow] = fore;
