@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
-import { DEMOS, type Listed } from "../src/demo/demos.ts";
+import { DEMOS, FIRST, type Listed } from "../src/demo/demos.ts";
 import { cardScript } from "../src/demo/steps.ts";
 
 const PORT = 4177;
@@ -24,6 +24,7 @@ try {
     const { demo: script } = await demo.load();
     const page = await browser.newPage({ viewport: { width: 1800, height: 940 } });
     await page.goto(`http://localhost:${PORT}`);
+    if (!FIRST.includes(demo)) await page.getByRole("button", { name: "More demos" }).click();
     await page.getByRole("button", { name: demo.ask }).click();
     await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
     if (script.card === "first") {
@@ -45,7 +46,7 @@ try {
       paper.imageSmoothingQuality = "high";
       paper.drawImage(image, (image.width - width * scale) / 2, (image.height - height * scale) / 2, width * scale, height * scale, 0, 0, width, height);
       return canvas.toDataURL("image/webp", 0.86).split(",")[1];
-    }, [shot.toString("base64"), ...(demo === DEMOS[0] ? [960, 720] : [480, 360])] as [string, number, number]);
+    }, [shot.toString("base64"), ...(demo === FIRST[0] ? [960, 720] : [480, 360])] as [string, number, number]);
     await writeFile(new URL(`${demo.id}.webp`, FOLDER), Buffer.from(small, "base64"));
     taken[demo.id] = createHash("sha256").update(cardScript(script)).digest("hex").slice(0, 12);
     console.log(`${demo.id}: ${Math.round((small.length * 0.75) / 1024)} KB`);

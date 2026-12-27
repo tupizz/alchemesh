@@ -1,4 +1,4 @@
-import { DEMOS } from "../../src/demo/demos.ts";
+import { DEMOS, FIRST } from "../../src/demo/demos.ts";
 import type { Page } from "@playwright/test";
 import { expect, type Playground, test } from "./playground.ts";
 
@@ -12,10 +12,16 @@ const VAN = DEMOS.find(({ id }) => id === "camper-van")!;
 const SCENE = "seat_r = 11";
 const wrote = (playground: Playground) => expect(playground.conversation).toContainText("Wrote the script", { timeout: 40_000 });
 
+const more = (page: Page) => page.getByRole("button", { name: "More demos" });
+const chooseHolder = async (page: Page) => {
+  await more(page).click();
+  await page.getByRole("button", { name: HOLDER.ask }).click();
+};
+
 test("a demo plays to its end, needs no network once it began, and asks Anthropic for nothing", async ({ playground, page, claude }) => {
   test.setTimeout(120_000);
   const { demo } = await HOLDER.load();
-  await page.getByRole("button", { name: HOLDER.ask }).click();
+  await chooseHolder(page);
   await expect(playground.script).toContainText(SCENE);
   await page.context().setOffline(true);
 
@@ -35,6 +41,7 @@ test("a demo plays to its end, needs no network once it began, and asks Anthropi
 });
 
 test("the drawing of a demo stays in its project", async ({ playground, page }) => {
+  await more(page).click();
   await page.getByRole("button", { name: "A round shop sign from corner-cafe.svg" }).click();
   await wrote(playground);
   await playground.stop.click();
@@ -61,7 +68,7 @@ test("a visitor who chose no demo got none of them", async ({ playground, page }
 });
 
 test("someone who stops a demo goes on by hand, and with a request of their own", async ({ playground, page, claude }) => {
-  await page.getByRole("button", { name: HOLDER.ask }).click();
+  await chooseHolder(page);
   await wrote(playground);
   await expect(page.getByLabel("Model")).toBeHidden();
   await playground.stop.click();
@@ -86,8 +93,11 @@ test("someone who stops a demo goes on by hand, and with a request of their own"
 
 test("the cards can be read and pressed on a phone", async ({ playground, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const cards = page.getByRole("region", { name: "Scripted demos" }).getByRole("button");
+  const cards = page.getByRole("region", { name: "Scripted demos" }).getByRole("listitem").getByRole("button");
+  await expect(cards).toHaveCount(FIRST.length);
+  await more(page).press("Enter");
   await expect(cards).toHaveCount(DEMOS.length);
+  await expect(cards.nth(FIRST.length)).toBeFocused();
   for (const [i, card] of (await cards.all()).entries()) {
     await card.scrollIntoViewIfNeeded();
     const { x, width, height } = (await card.boundingBox())!;
@@ -101,7 +111,6 @@ test("the cards can be read and pressed on a phone", async ({ playground, page }
 });
 
 test.describe("a demo has a project of its own", () => {
-  const card = (page: Page) => page.getByRole("button", { name: HOLDER.ask });
   const projects = (page: Page) => page.getByRole("dialog", { name: "Projects" });
   const names = async (page: Page): Promise<string[]> => {
     await page.getByRole("button", { name: /^Projects: / }).click();
@@ -112,7 +121,7 @@ test.describe("a demo has a project of its own", () => {
   };
   /** Until the first scene of the demo is there. */
   const playAndStop = async (playground: Playground, page: Page) => {
-    await card(page).click();
+    await chooseHolder(page);
     await wrote(playground);
     await playground.stop.click();
     await expect(playground.send).toBeVisible();
@@ -120,7 +129,7 @@ test.describe("a demo has a project of its own", () => {
   const forgetTalk = async (page: Page) => {
     await page.getByRole("button", { name: "Conversation" }).click();
     await page.getByRole("button", { name: "Clear the conversation" }).click();
-    await expect(card(page)).toBeVisible();
+    await expect(more(page)).toBeVisible();
   };
 
   test("a scene that somebody built by hand is there after a demo and a reload, with its last edit", async ({ playground, page }) => {

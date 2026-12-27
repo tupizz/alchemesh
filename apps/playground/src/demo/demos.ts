@@ -20,3 +20,6 @@ export const DEMOS: readonly Listed[] = [
   { id: "bar-chart", name: "Bar chart", ask: "A chart of our visitors: Jan 140, Feb 220, Mar 310, Apr 270, May 400", load: () => import("./bar-chart.ts") },
   { id: "shop-sign", name: "Shop sign", ask: "A round shop sign from corner-cafe.svg", load: () => import("./shop-sign.ts") },
 ];
+
+/** What a visitor sees before asking for more. In a tall column the first of them has the large picture. */
+export const FIRST = DEMOS.slice(0, 3);

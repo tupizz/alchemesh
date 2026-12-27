@@ -153,6 +153,7 @@ Written before the code. Each line names the test that covers it.
 | A slow computer makes a demo longer, or leaves no time to read | Late pieces catch up, and the pauses stay | `unit/replay` |
 | The picture of a demo shows an older scene | It names the script that it shows | `unit/demos` |
 | A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
+| Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
