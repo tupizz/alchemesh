@@ -68,6 +68,18 @@ export function compare({ bench, script }: Subject, expected: readonly string[],
   return claims.map((claim, i) => `${claim}: ${answers.get(i)}`);
 }
 
+const HELD = "yes, as before the change";
+
+/** Says which of the answers were already true in the scene `before`: they show what stayed, and prove no change. */
+export function markHeld(answers: string[], before: Subject, expected: readonly string[], limitMs: number): string[] {
+  const at = answers.flatMap((answer, i) => (answer.endsWith(": yes") ? [i] : []));
+  if (!at.length) return answers;
+  const old = compare(before, at.map((i) => expected[i]), limitMs);
+  const held = new Set(at.filter((_, k) => old[k].endsWith(": yes")));
+  const marked = answers.map((answer, i) => (held.has(i) ? answer.replace(/yes$/, HELD) : answer));
+  return held.size < answers.length ? marked : [...marked, "All of this was true before the change too. It shows what stayed, and not that the request came true."];
+}
+
 /** The walls of a part, its holes and its flat faces. */
 export function factsOf({ bench, script }: Subject, part: string, solid: Solid): string[] {
   const walls = wallLines(solid);
