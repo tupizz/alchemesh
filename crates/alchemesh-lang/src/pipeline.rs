@@ -5426,7 +5426,7 @@ fn load_texture_asset(
     Ok(alchemesh_core::Texture {
         name,
         mime,
-        data: Arc::from(bytes.into_boxed_slice()),
+        data: bytes,
         sampler: [0; 4],
     })
 }

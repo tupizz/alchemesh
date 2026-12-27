@@ -101,6 +101,25 @@ fn a_screen_gets_the_image_of_a_material_and_its_bytes() {
 }
 
 #[test]
+fn the_next_step_reads_the_same_bytes_of_an_image_and_not_a_copy() {
+    let mut scene = Scene::new();
+    scene.insert_asset("wood.png", PNG.to_vec());
+    // The same content under another name
+    scene.insert_asset("oak.png", PNG.to_vec());
+    let mut session = Session::new(scene, DEFAULT_MEMORY);
+    let mut screen = Screen::default();
+    let mut step = |width: u32, name: &str| {
+        session.run(&format!("a = box({width}, 1, 1) | box_uv() | mat(\"wood\", texture=\"{name}\")")).expect("the script works");
+        let shown = screen.show(session.scene());
+        let image = screen.mesh(&shown.nodes[0].mesh).expect("the part is on the screen").materials[0].image.clone().expect("it has an image");
+        (image.id.clone(), screen.image(&image.id).expect("the screen has it").data.as_ptr())
+    };
+    let [first, next, other, back] = [(1, "wood.png"), (2, "wood.png"), (3, "oak.png"), (4, "wood.png")].map(|(width, name)| step(width, name));
+    assert_eq!((&first, &first), (&next, &back));
+    assert_eq!(first.0, other.0, "the id is of the content");
+}
+
+#[test]
 fn another_image_is_another_mesh_for_the_screen() {
     let names = [PNG.to_vec(), [PNG, b"more"].concat()].map(|bytes| {
         let mut scene = Scene::new();

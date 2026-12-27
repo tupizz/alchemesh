@@ -6,7 +6,7 @@ use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Material, PolyMesh, Texture};
+use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
@@ -1228,7 +1228,7 @@ fn read_texcoord0(
 }
 
 /// An image's media type and encoded bytes.
-type ImageBytes = (&'static str, Arc<[u8]>);
+type ImageBytes = (&'static str, FileBytes);
 
 /// The glTF images read so far (media type and bytes, or None when one cannot be kept), and
 /// how many more image bytes may be copied: never more than the binary chunk holds, however
@@ -1295,7 +1295,7 @@ fn read_texture(
                 return None;
             };
             *budget = budget.checked_sub(bytes.len())?;
-            Some((mime, Arc::from(bytes)))
+            Some((mime, Arc::new(bytes.to_vec())))
         })
         .clone()?;
     let sampler = tex

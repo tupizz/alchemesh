@@ -193,7 +193,7 @@ fn an_image_without_coordinates_stays_out_as_it_does_in_a_glb() {
 
 #[test]
 fn an_image_that_cannot_be_read_is_magenta() {
-    let broken = Texture { data: b"\x89PNG\r\n\x1a\n".as_slice().into(), ..four_squares() };
+    let broken = Texture { data: b"\x89PNG\r\n\x1a\n".to_vec().into(), ..four_squares() };
     let [r, g, b] = front(&box_with(broken, true)).at(SIZE / 2, SIZE / 2);
     assert!(r > 150.0 && b > 150.0 && g < 100.0, "{r} {g} {b}");
 }
@@ -282,7 +282,7 @@ fn every_kind_of_image_file_shows_the_same_picture() {
         let expected = front(&box_with(expected.clone(), true)).surface();
         let reds = expected.iter().map(|c| c[0]);
         assert!(reds.clone().fold(0.0, f64::max) - reds.fold(255.0, f64::min) > 40.0, "{name}: the picture shows no squares");
-        let seen = front(&box_with(Texture { data: bytes.into(), ..four_squares() }, true)).surface();
+        let seen = front(&box_with(Texture { data: bytes.to_vec().into(), ..four_squares() }, true)).surface();
         let apart = expected.iter().zip(&seen).flat_map(|(a, b)| (0..3).map(|k| (a[k] - b[k]).abs())).fold(0.0, f64::max);
         assert!(apart <= most, "{name}: {apart} levels apart");
     }
