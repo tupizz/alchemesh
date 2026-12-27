@@ -1,6 +1,7 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Aimed, Format, Measured, Origin, Picture, Replies, Reply, Request, RunResult, ScriptError, Spot, Trouble, Vec3, View } from "./types.ts";
+import type { ScriptCamera } from "./cameras.ts";
+import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -167,6 +168,16 @@ export class Engine {
     return this.#ask({ kind: "origin", script, part, spot }, true);
   }
 
+  /** How the script can round this edge and no other. `null` when no step of the part has it. */
+  rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
+    return this.#ask({ kind: "rounding", script, part, edge }, true);
+  }
+
+  /** Whether the step can give an edge this width. The scene stays as it is. */
+  width(script: string, part: string, step: number, width: number): Promise<WidthAnswer> {
+    return this.#ask({ kind: "width", script, part, step, width }, true);
+  }
+
   /** The other parts that change with the number that is written there. */
   shares(script: string, part: string, from: number, other: string): Promise<string[]> {
     return this.#ask({ kind: "shares", script, part, from, other }, true);
@@ -186,6 +197,11 @@ export class Engine {
   /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit: string): Promise<Measured> {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);
+  }
+
+  /** The cameras of the scene that the last script made. */
+  cameras(): Promise<ScriptCamera[]> {
+    return this.#ask({ kind: "cameras" });
   }
 
   export(format: Format): Promise<Uint8Array<ArrayBuffer>> {

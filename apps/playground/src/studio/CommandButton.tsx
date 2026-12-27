@@ -10,16 +10,21 @@ interface Props {
   className?: string;
   /** Says how the last use went, in the place of the name. */
   label?: string;
+  role?: "menuitem";
+  /** The menu that it closes */
+  popoverTarget?: string;
   children: ReactNode;
 }
 
 /** A button for one action of the table. It can be reached while it is off, so that it can say why. */
-export function CommandButton({ id, studio, state, className, label, children }: Props) {
+export function CommandButton({ id, studio, state, className, label, role, popoverTarget, children }: Props) {
   const { name, about, keys, blocked } = COMMANDS[id];
   const reason = blocked?.(state) ?? null;
   return (
     <button
       type="button"
+      role={role}
+      popoverTarget={reason === null ? popoverTarget : undefined}
       className={className}
       data-command={id}
       aria-label={label ?? name}

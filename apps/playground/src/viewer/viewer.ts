@@ -26,9 +26,12 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import type { ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
+import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
 import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
+import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
 import { Film, toCanvas } from "./film.ts";
@@ -37,6 +40,7 @@ import { describe, Grab, type Motion } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
 import { ENVIRONMENTS } from "./lighting/environments.ts";
 import { Lighting } from "./lighting/lighting.ts";
+import { type LookId, LOOKS } from "./looks.ts";
 import { Materials, type Shading } from "./materials.ts";
 import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
@@ -46,16 +50,19 @@ import { type Piece, Pieces } from "./piece.ts";
 import { Player } from "./player.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
+import { Recording } from "./recording.ts";
+import { frameIn, Shot, type Size, type Source } from "./shot.ts";
+import { type Actor, Edges, Stage } from "./stage.ts";
 import { Targets } from "./targets.ts";
 
 export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
   /**
-   * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `triangle`
-   * is where the click was on a part that shows its faces.
+   * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `piece`
+   * is the face or the edge there, on a part that shows its faces.
    */
-  picked: (part: string | null, adds: boolean, triangle: number | null) => void;
+  picked: (part: string | null, adds: boolean, piece: Piece | null) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
   /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
@@ -88,6 +95,8 @@ const REST_OF_SELECTION = "#e0661f";
 const HOVERED = 0.55;
 /** Finding the faces of a part with more triangles than this stops the page long enough to notice. A click still does it. */
 const MOST_TO_HOVER = 40_000;
+/** A click this near to an edge is about the edge. */
+const EDGE_PX = 8;
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -121,10 +130,14 @@ interface Shape {
 interface Mark {
   part: string;
   face: number;
+  edge: Edge | null;
   /** The geometry that has the face. */
   pieces: Pieces;
-  mesh: Mesh;
+  mesh: ReturnType<Pieces["mesh"]>;
 }
+
+const isSame = (a: Pick<Mark, "face" | "edge">, b: Pick<Mark, "face" | "edge">): boolean =>
+  a.edge && b.edge ? String(a.edge.lines[0]) === String(b.edge.lines[0]) : !a.edge && !b.edge && a.face === b.face;
 
 interface Hit {
   name: string;
@@ -144,6 +157,18 @@ interface Shown {
   isPosed: boolean;
   /** Where it goes while the scene plays: some of its matrices, and what they fill. */
   sweep: { matrices: number[][]; box: Box3 } | null;
+}
+
+/** What a video shows, and from where. No camera stands for what the person sees. */
+export interface Filmed {
+  look: LookId;
+  aspect: number;
+  camera: ScriptCamera | null;
+}
+
+interface Preview extends Filmed {
+  stage: Stage | null;
+  edges: Edges | null;
 }
 
 /** The target of a joint that is in the hand. */
@@ -209,6 +234,11 @@ export class Viewer {
   /** A part has another shape or place than in the last picture, and more of them can come, as while someone drags a number. */
   #isChanging = false;
   #shadowIsOld = true;
+  /** The view shows what a video of the scene has. The stage is `null` until the scene of now is on it. */
+  #filmed: Preview | null = null;
+  #shot = new Shot();
+  /** Marks the picture of the video, and darkens what is around it. */
+  #border = document.createElement("div");
   #container: HTMLElement;
   #events: ViewerEvents;
   #stop: () => void;
@@ -223,6 +253,9 @@ export class Viewer {
     renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
     container.append(renderer.domElement);
     this.#others = new Others(container);
+    this.#border.className = "film";
+    this.#border.hidden = true;
+    container.append(this.#border);
 
     this.#backdrops = new Backdrops(renderer);
     this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
@@ -235,8 +268,9 @@ export class Viewer {
         events.steered();
       },
       clicked: (x, y, adds) => {
+        if (this.#filmed) return;
         const hit = this.#hit(this.#rayAt(x, y));
-        events.picked(hit?.name ?? null, adds, hit && hit.name === this.#opened ? hit.triangle : null);
+        events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
     });
     const observer = new ResizeObserver(() => this.#resize());
@@ -342,9 +376,19 @@ export class Viewer {
     this.#refresh();
   }
 
-  /** The face with a triangle that a click found. */
-  pieceAt(part: string, triangle: number): Piece {
-    return this.#piecesOf(part)!.at(part, this.#placeOf(part), triangle);
+  /** The face at this place of the page, and the edge that is near. */
+  #under({ name, triangle }: Hit, clientX: number, clientY: number): { face: number; edge: Edge | null } {
+    const { left, top, width, height } = this.#renderer.domElement.getBoundingClientRect();
+    const project = (point: Vector3): [number, number] | null => {
+      const { x, y, z } = point.project(this.#camera.active);
+      return z < 1 ? [left + ((x + 1) / 2) * width, top + ((1 - y) / 2) * height] : null;
+    };
+    return this.#piecesOf(name)!.under(this.#placeOf(name), triangle, project, [clientX, clientY], EDGE_PX);
+  }
+
+  /** The edge that comes after another one around its face, or before it. */
+  edgeAfter(part: string, piece: Piece | null, by: 1 | -1): Piece | null {
+    return this.#piecesOf(part)?.nextEdge(part, this.#placeOf(part), piece, by) ?? null;
   }
 
   /** The face that comes after another one, or before it. */
@@ -352,14 +396,14 @@ export class Viewer {
     return this.#piecesOf(part)?.next(part, this.#placeOf(part), face, by) ?? null;
   }
 
-  /** The face of this scene that looks most like one of another scene. */
-  pieceLike({ part, look }: Piece): Piece | null {
-    return this.#piecesOf(part)?.like(part, this.#placeOf(part), look) ?? null;
+  /** The face or the edge of this scene that looks most like one of another scene. */
+  pieceLike({ part, look }: Piece, isEdge: boolean): Piece | null {
+    return this.#piecesOf(part)?.like(part, this.#placeOf(part), look, isEdge) ?? null;
   }
 
   /** Draws a line around the face that the panels are about. */
   choosePiece(piece: Piece | null): void {
-    this.#chosen = this.#mark(this.#chosen, piece && { part: piece.part, face: piece.face });
+    this.#chosen = this.#mark(this.#chosen, piece);
     this.#draw();
   }
 
@@ -527,8 +571,38 @@ export class Viewer {
     }
   }
 
+  /** Shows what a video of the scene has, without anything to work with. `null` goes back to work. */
+  preview(filmed: Filmed | null): void {
+    this.#strike();
+    if (filmed && this.#grab) this.#release(false);
+    this.#hover(null);
+    this.#filmed = filmed && { ...filmed, stage: null, edges: null };
+    this.#border.hidden = !filmed;
+    this.#container.classList.toggle("films", filmed !== null);
+    this.#shadowIsOld = true;
+    this.#draw();
+  }
+
+  /** The frames of a video of the scene as it is now. What changes later is not in it. `null` when nothing moves. */
+  record({ look, aspect, camera }: Filmed, size: readonly [number, number], frames: number): Recording | null {
+    if (!this.#movement) return null;
+    const frame = frameIn(this.#size, aspect);
+    const { stage, edges } = this.#stageOf(look, frame);
+    const active = this.#camera.active;
+    const source: Source = camera ? { script: camera } : { view: active.clone(), share: frame.height / this.#size.height };
+    const meshes = [...this.#shapes.values()].map(({ mesh }) => mesh);
+    return new Recording(this.#renderer, stage, source, size, frames, () => {
+      edges?.dispose();
+      // The card got the meshes again when the scene of the view had already let go of them.
+      const used = new Set([...this.#shapes.values()].map(({ mesh }) => mesh));
+      for (const mesh of meshes) if (!used.has(mesh)) mesh.dispose();
+    });
+  }
+
   dispose(): void {
     this.#stop();
+    this.#strike();
+    this.#border.remove();
     this.#mark(this.#chosen, null);
     this.#mark(this.#hovered, null);
     cancelAnimationFrame(this.#frame);
@@ -549,6 +623,45 @@ export class Viewer {
     this.#renderer.domElement.remove();
   }
 
+  get #size(): Size {
+    const { clientWidth: width, clientHeight: height } = this.#container;
+    return { width, height };
+  }
+
+  /** A stage with what the person sees now. `size` is of the drawing in points of the page. */
+  #stageOf(look: LookId, size: Size): { stage: Stage; edges: Edges | null } {
+    const { surface: skin, environment } = LOOKS[look](this.#shading);
+    const edges = skin === "wire" ? new Edges(this.#wire.color, 1 / this.#renderer.getPixelRatio(), size) : null;
+    const seen = [...this.#shown].filter(([, { group }]) => group.visible);
+    const actors = seen.map(([name, { part }]): Actor => {
+      const shape = this.#shapes.get(part.geometry)!;
+      const places = part.matrices.map((elements) => new Matrix4().fromArray(elements));
+      const group = new Group();
+      if (skin !== "wire") {
+        const mesh = surface(shape, places, this.#materials, skin);
+        mesh.userData.solid = true;
+        return { name, places, group: group.add(mesh) };
+      }
+      const outline = (shape.edges ??= new EdgesGeometry(shape.mesh, 1));
+      for (const place of places) {
+        const lines = edges!.of(outline);
+        lines.applyMatrix4(place);
+        group.add(lines);
+      }
+      return { name, places, group };
+    });
+    const box = seen.reduce((all, [, { box, sweep }]) => all.union(sweep?.box ?? box), new Box3());
+    return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box), edges };
+  }
+
+  /** The scene changed, so the next picture needs another stage. */
+  #strike(): void {
+    if (!this.#filmed) return;
+    this.#filmed.stage?.dispose();
+    this.#filmed.edges?.dispose();
+    this.#filmed.stage = this.#filmed.edges = null;
+  }
+
   get #moves(): boolean {
     return !this.#still.matches;
   }
@@ -565,7 +678,7 @@ export class Viewer {
 
   /** The parts that move with the handles, which are the ones on the screen. */
   get #handled(): Shown[] {
-    return this.#movable ? this.#selected.filter(({ group }) => group.visible) : [];
+    return this.#movable && !this.#filmed ? this.#selected.filter(({ group }) => group.visible) : [];
   }
 
   get #center(): Vector3 {
@@ -607,12 +720,13 @@ export class Viewer {
     };
     let last: PointerEvent;
     const point = (event: PointerEvent) => {
+      if (this.#filmed) return;
       last = event;
       this.#pointing ||= window.setTimeout(() => {
         this.#pointing = 0;
         const ray = this.#rayAt(last.clientX, last.clientY);
         const hit = this.#hit(ray);
-        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit);
+        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit, last.clientX, last.clientY);
         this.#events.pointed(this.#placeAt(ray, hit));
       }, POINT_MS);
     };
@@ -760,7 +874,7 @@ export class Viewer {
 
   /** A joint is posed at the start of a motion, because that is where the joints know the parts. */
   get #aims(): boolean {
-    return this.#canAim && (!this.#movement || (!this.#player.isPlaying && this.#player.second === 0));
+    return this.#canAim && !this.#filmed && (!this.#movement || (!this.#player.isPlaying && this.#player.second === 0));
   }
 
   /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
@@ -873,6 +987,7 @@ export class Viewer {
   #refresh(): void {
     for (const [name, { group }] of this.#shown) group.visible = !this.#hidden.has(name);
     this.#shadowIsOld = true;
+    this.#strike();
     this.#draw();
   }
 
@@ -956,20 +1071,20 @@ export class Viewer {
   }
 
   /** Puts a line around a face instead of the last one. */
-  #mark(last: Mark | null, next: { part: string; face: number } | null): Mark | null {
+  #mark(last: Mark | null, next: Pick<Piece, "part" | "face" | "edge"> | null): Mark | null {
     const pieces = next && this.#piecesOf(next.part);
-    if (last && next && last.pieces === pieces && last.part === next.part && last.face === next.face) return last;
+    if (last && next && last.pieces === pieces && last.part === next.part && isSame(last, next)) return last;
     last?.mesh.geometry.dispose();
-    return next && pieces ? { ...next, pieces, mesh: pieces.mesh(next.face) } : null;
+    return next && pieces ? { part: next.part, face: next.face, edge: next.edge, pieces, mesh: pieces.mesh(next.face, next.edge) } : null;
   }
 
   /** The face under the pointer has a line around it before the click. A slow card draws nothing that nobody asked for. */
-  #hover(hit: Hit | null): void {
+  #hover(hit: Hit | null, x = 0, y = 0): void {
     const before = this.#hovered;
     const isOpen = hit !== null && hit.name === this.#opened && !this.#grab && !this.#isSlow;
     const shape = isOpen ? this.#shapes.get(this.#shown.get(hit.name)!.part.geometry)! : null;
     const isShown = shape && (shape.pieces || shape.source.indices.length / 3 <= MOST_TO_HOVER);
-    this.#hovered = this.#mark(before, isShown ? this.pieceAt(hit!.name, hit!.triangle) : null);
+    this.#hovered = this.#mark(before, isShown ? { part: hit!.name, ...this.#under(hit!, x, y) } : null);
     if (this.#hovered !== before) this.#draw();
   }
 
@@ -1012,6 +1127,8 @@ export class Viewer {
     const pixelRatio = Math.min(devicePixelRatio, 2);
     this.#renderer.setPixelRatio(pixelRatio);
     this.#renderer.setSize(width, height, false);
+    // Its lines are as wide as the size of the view says.
+    if (this.#filmed?.edges) this.#strike();
     this.#outline.resize(width, height, pixelRatio);
     this.#camera.resize(width / height);
     if (this.#following === "scene") this.#camera.frame(this.#solids, false);
@@ -1034,7 +1151,7 @@ export class Viewer {
     const moving = this.#camera.update(now);
     if (this.#player.tick(now, this.#grab !== null)) this.#showMoment();
     const arriving = this.#arrive(now);
-    if (this.#shadowIsOld) {
+    if (this.#shadowIsOld && !this.#filmed) {
       this.#shadowIsOld = false;
       this.#lighting.fit(this.#filled());
     }
@@ -1058,6 +1175,7 @@ export class Viewer {
   #render(now: number, isSlow = false): void {
     clearTimeout(this.#calm);
     const moving = this.#place(now);
+    if (this.#filmed) return this.#renderFilmed(this.#filmed, moving, isSlow && moving);
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
@@ -1072,11 +1190,26 @@ export class Viewer {
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
-    if (this.#hovered?.face !== this.#chosen?.face) this.#drawMark(this.#hovered, HOVERED, camera);
+    if (!this.#hovered || !this.#chosen || !isSame(this.#hovered, this.#chosen)) this.#drawMark(this.#hovered, HOVERED, camera);
     this.#drawMark(this.#chosen, 1, camera);
     this.#drawHandles(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     if (moving || this.#isPointing) this.#draw();
+  }
+
+  /** The picture of the video, in its place in the view. */
+  #renderFilmed(filmed: Preview, moving: boolean, isInHurry: boolean): void {
+    const size = this.#size;
+    const { second } = this.#player;
+    const frame = frameIn(size, filmed.aspect);
+    if (!filmed.stage) Object.assign(filmed, this.#stageOf(filmed.look, size));
+    const stage = filmed.stage!;
+    stage.goTo(second);
+    const source: Source = filmed.camera ? { script: filmed.camera } : { view: this.#camera.active, share: frame.height / size.height };
+    stage.draw(this.#shot.aim(source, second, filmed.aspect, stage.box), { ...frame, whole: size }, isInHurry);
+    if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
+    Object.assign(this.#border.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
+    if (moving) this.#draw();
   }
 
   #drawOutline(parts: readonly string[], color: string, camera: TurntableCamera["active"]): void {
@@ -1100,7 +1233,7 @@ export class Viewer {
     mesh.matrix.multiplyMatrices(shown.group.matrix, shown.places[0]);
     mesh.matrixWorldNeedsUpdate = true;
     this.#scene.add(mesh);
-    this.#outline.draw(this.#renderer, this.#scene, camera, SELECTION, strength);
+    this.#outline.draw(this.#renderer, this.#scene, camera, SELECTION, strength, mark!.edge !== null);
     this.#scene.remove(mesh);
   }
 
@@ -1144,34 +1277,11 @@ function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boole
   return isRefused;
 }
 
-/** One mesh for all the copies of a part. */
-function surface({ source, mesh: geometry }: Shape, places: Matrix4[], materials: Materials, shading: Exclude<Shading, "wire">): Mesh {
-  const all = source.materials.map((material) => materials.get(material, shading, source.colors !== null));
-  const mesh = places.length > 1 ? new InstancedMesh(geometry, all, places.length) : new Mesh(geometry, all);
-  if (mesh instanceof InstancedMesh) {
-    places.forEach((place, i) => mesh.setMatrixAt(i, place));
-    mesh.computeBoundingSphere();
-  } else mesh.applyMatrix4(places[0]);
-  mesh.castShadow = mesh.receiveShadow = source.materials.every((material) => material.transmission === 0);
-  return mesh;
-}
-
 /** The surface of a part, which is there in every shading. */
 const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
 
 function boxOf({ mesh }: Shape, places: readonly Matrix4[]): Box3 {
   return places.reduce((box, place) => box.union(mesh.boundingBox!.clone().applyMatrix4(place)), new Box3());
-}
-
-/** Moves one copy of a part. A wireframe has lines for each copy, before the surface. */
-function put({ group, places }: Shown, { copy, matrix }: Placed): void {
-  const to = places[copy].fromArray(matrix);
-  group.children.forEach((child, i) => {
-    if (child instanceof InstancedMesh) {
-      child.setMatrixAt(copy, to);
-      child.instanceMatrix.needsUpdate = true;
-    } else if (child.userData.solid || i === copy) to.decompose(child.position, child.quaternion, child.scale);
-  });
 }
 
 /** Shows a motion before the engine makes it real. */

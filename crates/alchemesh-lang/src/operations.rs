@@ -466,8 +466,8 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene").usage(r#"joint("name", ["part", ...], at=(x,y,z), limit=180)"#),
     call(&["aim"], args(2, &["joint", "target", "along", "lock"])).alone().yields()
         .topic("scene").usage(r#"aim("joint", (x,y,z), along=(0,0,-1), lock=false)"#),
-    call(&["reach"], args(2, &["joint", "target", "from", "tip", "bend", "lock"])).alone().yields()
-        .topic("scene").usage(r#"reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z), bend=(x,y,z), lock=false)"#),
+    call(&["reach"], args(2, &["joint", "target", "from", "tip", "bend", "turn", "lock"])).alone().yields()
+        .topic("scene").usage(r#"reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z)|"wrist", bend=(x,y,z), turn=(rx,ry,rz), lock=false)"#),
     call(&["units", "unit"], args(1, &["name unit"])).alone(),
     call(&["chord_tol"], args(1, &["tol tolerance error"])).alone()
         .topic("limits").usage("chord_tol(max_deviation)"),

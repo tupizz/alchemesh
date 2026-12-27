@@ -1,11 +1,15 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import { steps } from "../language/change.ts";
+import { IN_A_METRE } from "../files/lines.ts";
+import { roundAfter, steps } from "../language/change.ts";
+import { camerasIn, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
-import type { Aimed, Box, Format, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
+import { refusalOf } from "./refusal.ts";
+import { roundingOf } from "./rounding.ts";
+import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -19,7 +23,7 @@ export class Session {
   /** What scripts can load. */
   #files = new Map<string, Uint8Array>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; nodes: AlchemeshRun["nodes"] } = { script: "", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has. */
@@ -86,7 +90,7 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       this.#known = used;
-      this.#source = { script, nodes };
+      this.#source = { script, unit, nodes };
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
@@ -173,20 +177,59 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const bench = this.#workbench;
-    const build = (step: number): Solid | null => {
-      const { nodes } = bench.run(`${script.slice(0, all[step].to)}\n`, { strict: false });
-      const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
-      if (!node) return null;
-      const { positions, indices } = bench.mesh(node.mesh);
-      return { positions: placed(positions, node.matrix), indices };
-    };
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
     try {
       return originOf(all.length, build, spot, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
+  }
+
+  /** How the script can round this edge and leave the others as they are. */
+  rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
+    // What comes after the statement of the part has no say in its shape.
+    const round = (step: number, name: string, width: number) => {
+      const text = roundAfter(script, part, step, name, width, true)!;
+      return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+    };
+    try {
+      return roundingOf(all.length, build, round, edge);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
+  width(script: string, part: string, step: number, width: number): WidthAnswer {
+    const all = steps(script, part);
+    const after = (k: number): { words: string[]; isBroken: boolean } => {
+      if (!all?.[k]) return { words: [], isBroken: k >= 0 };
+      try {
+        return { words: this.#workbench.run(`${script.slice(0, all[k].to)}\n`, { strict: false }).warnings, isBroken: false };
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+        return { words: [(error as Error).message], isBroken: true };
+      }
+    };
+    const known = after(step - 1).words;
+    const { words, isBroken } = after(step);
+    const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
+    return { refusal, isTaken: !isBroken && !refusal };
+  }
+
+  /** The part that a script makes, in the scene. Fails with the words of the engine. */
+  #try(script: string, part: string): Solid | null {
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${script}\n`, { strict: false });
+    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+    if (!node) return null;
+    const { positions, indices } = bench.mesh(node.mesh);
+    return { positions: placed(positions, node.matrix), indices };
   }
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */
@@ -218,6 +261,13 @@ export class Session {
 
   export(format: Format): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#current().exportSceneBytes(format));
+  }
+
+  /** The cameras of the last scene that worked, as the script has them. */
+  cameras(): ScriptCamera[] {
+    // The file has every mesh, so a script without cameras does not write one.
+    if (!/\bcamera\s*\(/.test(this.#source.script)) return [];
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */

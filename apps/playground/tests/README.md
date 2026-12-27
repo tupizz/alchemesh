@@ -95,9 +95,13 @@ Written before the code. Each line names the test that covers it.
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | The radius of one hole is inside a call, and the panel of the part does not have it | A second click chooses the face, and the panel has the numbers of the step that made it | `e2e/faces`, `unit/faces` |
 | A number shapes other holes or parts too, and the person learns it when they have changed | The panel names them, or says how many places, before the change | `e2e/faces`, `unit/faces` |
-| The second click takes the place of a drag, a handle or the camera | Only a click that does not move chooses a face | `e2e/faces` |
+| The second click takes the place of a drag, a handle or the camera | Only a click that does not move chooses a face, and never one on a handle or on the target of a hand | `e2e/faces` |
 | The scene changes, and the panel is about another face than the one that was chosen | It finds the same face by the step that made it, or goes back to the whole part | `e2e/faces` |
-| Nobody can reach a face without a mouse | F and Shift F go through the faces, and Escape goes back one level | `e2e/faces` |
+| Nobody can reach a face or an edge without a mouse | F goes through the faces and E through the edges, Shift goes the other way, and Escape goes back one level | `e2e/faces`, `e2e/edges` |
+| Somebody rounds one edge, and the script rounds others too | The page tries the name first, and writes it only when it changes that edge alone | `unit/rounding`, `e2e/edges` |
+| Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
+| An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
+| An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
@@ -312,6 +316,15 @@ Written before the code. Each line names the test that covers it.
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
+| A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
+| The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
+| The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
+| The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
+| The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
+| Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
+| Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
+| The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
+| The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
 
 `node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
