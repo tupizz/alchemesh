@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { toLink } from "../studio/share.ts";
 
-const readScript = (id: string) => readFile(join(process.cwd(), "src/about/objects", `${id}.alchemesh`), "utf8");
+export const readScript = (id: string) => readFile(join(process.cwd(), "src/about/objects", `${id}.alchemesh`), "utf8");
 
 /** A link that opens the script in the editor. */
 export const editorLink = async (id: string) => toLink(await readScript(id), "/");
