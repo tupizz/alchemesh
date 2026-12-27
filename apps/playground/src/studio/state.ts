@@ -99,6 +99,8 @@ export interface State {
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. */
+  stuck: string | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];
@@ -191,6 +193,7 @@ export const INITIAL: State = {
   time: null,
   video: null,
   gesture: null,
+  stuck: null,
   canUndo: false,
   canRedo: false,
   log: [],

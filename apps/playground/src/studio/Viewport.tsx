@@ -41,9 +41,9 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
   return (
     <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed}>
       <div className="canvas" ref={container} data-ready={state.ready} />
-      {state.gesture ? (
+      {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
-          {state.gesture}
+          {state.gesture ?? state.stuck}
         </p>
       ) : (
         <p className="stats">
