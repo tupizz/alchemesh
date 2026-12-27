@@ -73,6 +73,17 @@ EXPRESSIONS = {
 
 REGIONS = ["skin", "top", "trousers", "shoes", "hair", "eyes", "irises", "pupils", "teeth", "mouth"]
 
+# The cloth, in metres. The plain part of the trousers: how far it goes around the lowest point between
+# the legs, to each side between the buttocks and above the hips behind. The weights change over more of it.
+SPAN_BELOW, SPAN_BEHIND, SPAN_UP, SHARE_BELOW = 0.085, 0.055, 0.05, 0.14
+# The plain part of the shirt: in front of the spine, to each side, and below the middle of the back.
+CHEST_FRONT, CHEST_SIDE, CHEST_DOWN = 0.04, 0.15, 0.03
+# How many times the shirt is pulled tight, how many rings of vertices it takes to begin at its
+# border, and how far from the joint of an arm.
+SHIRT_STEPS, SHIRT_FADE, SHIRT_ARM = 150, 4, 0.07
+# How much of a weight can go to another bone in one metre, and how many times it is evened out for that.
+STEEPEST, SOFTEN_STEPS = 20.0, 60
+
 
 def fetch(folder: Path, name: str) -> Path:
     url, sha = SOURCES[name]
@@ -114,6 +125,7 @@ class Body:
         self.bone_verts = z["vertex_identity_basis"][:scales].astype(np.float64)
         self.bone_joints = z["joint_identity_basis"][:scales].astype(np.float64)
         self.faces_basis = z["expression_basis"]
+        self.growth = self.taller()
 
     def even(self, moves: np.ndarray) -> np.ndarray:
         return (moves.astype(np.float64) + moves[self.twin] * FLIP) / 2
@@ -242,6 +254,109 @@ def regions(body: Body) -> np.ndarray:
         region[whole(group)] = REGIONS.index(name)
     region[whole("mouth_sock")] = REGIONS.index("mouth")
     return region
+
+
+# Clothes
+
+
+def edges(quads: np.ndarray) -> np.ndarray:
+    pairs = np.concatenate([quads[:, [k, (k + 1) % 4]] for k in range(4)])
+    return np.unique(np.sort(pairs, 1), axis=0)
+
+
+def near_mean(pairs: np.ndarray, count: int, share: np.ndarray | None = None):
+    """For values at every vertex, the mean of its neighbours."""
+    a, b = np.concatenate([pairs, pairs[:, ::-1]]).T
+    share = np.ones(len(a)) if share is None else np.concatenate([share, share])
+    total = np.bincount(a, share, count)
+    total[total == 0] = 1
+    return lambda values: np.stack([np.bincount(a, share * column[b], count) for column in values.T], 1) / total[:, None]
+
+
+def dress(body: Body, region: np.ndarray) -> None:
+    """Makes the body under the shirt and the trousers read as cloth, and not as skin with a colour."""
+    pairs = edges(body.quads)
+    worn = lambda name: np.isin(np.arange(body.count), body.quads[region == REGIONS.index(name)])
+    joint = lambda name: body.joints[body.names.index(name)]
+    x, y, z = body.verts.T
+    top, trousers = worn("top"), worn("trousers")
+
+    # Between the legs and between the buttocks
+    middle = trousers & (body.twin == np.arange(body.count))
+    lowest = np.where(middle, y, np.inf).argmin()
+    below = np.linalg.norm((body.verts - body.verts[lowest]) * (1, 1, 0.6), axis=1)
+    behind = (z < z[lowest]) & (np.abs(x) < SPAN_BEHIND) & (y < joint("hips")[1] + SPAN_UP)
+    seat = trousers & ((below < SPAN_BELOW) | behind)
+    chest = top & (z > joint("spine_3")[2] + CHEST_FRONT) & (np.abs(x) < CHEST_SIDE) & (y > joint("spine_2")[1] - CHEST_DOWN)
+
+    moves, joints = body.growth
+    for part in (seat, chest):
+        smooth = Plain(pairs, part)
+        smooth.fill(body.verts, bends=True)
+        smooth.fill(moves, bends=True)
+    weights = body.weights.T.copy()
+    Plain(pairs, trousers & ((below < SHARE_BELOW) | behind)).fill(weights, bends=False)
+    body.weights = weights.T
+    body.verts, body.growth = body.even(body.verts), (body.even(moves), joints)
+    stretch_shirt(body, top, pairs)
+
+
+def soften(body: Body) -> None:
+    """Takes away the steps in the weights: two near vertices that follow different bones tear apart."""
+    pairs = edges(body.quads[body.keep[body.quads].all(1)])
+    apart = np.linalg.norm(body.verts[pairs[:, 0]] - body.verts[pairs[:, 1]], axis=1)
+    weights = body.weights.T.copy()
+    for _ in range(SOFTEN_STEPS):
+        steep = np.abs(weights[pairs[:, 0]] - weights[pairs[:, 1]]).sum(1) / 2 > STEEPEST * apart
+        if not steep.any():
+            break
+        rough = np.isin(np.arange(body.count), pairs[steep])
+        beside = pairs[rough[pairs].any(1)]
+        mean = near_mean(beside, body.count, 1 / np.maximum(apart[rough[pairs].any(1)], 1e-5))(weights)
+        weights[rough] = 0.3 * weights[rough] + 0.7 * mean[rough]
+    body.weights = (weights.T + weights.T[body.twin_rig][:, body.twin]) / 2
+
+
+class Plain:
+    """A part of the surface that forgets where it was and goes on evenly from what is around it."""
+
+    def __init__(self, pairs: np.ndarray, part: np.ndarray):
+        near = part.copy()
+        for _ in range(2):
+            near[pairs[near[pairs].any(1)]] = True
+        self.near = np.flatnonzero(near)
+        self.free = part[self.near]
+        place = np.full(len(part), -1)
+        place[self.near] = np.arange(len(self.near))
+        a, b = place[pairs[near[pairs].all(1)]].T
+        beside = np.zeros((len(self.near), len(self.near)))
+        beside[a, b] = beside[b, a] = 1
+        self.level = np.eye(len(self.near)) - beside / beside.sum(1, keepdims=True)
+
+    def fill(self, values: np.ndarray, bends: bool) -> None:
+        """With `bends` it also goes on in the direction of what is around it, as a thin plate does."""
+        rule = (self.level @ self.level if bends else self.level)[self.free]
+        known = values[self.near[~self.free]]
+        values[self.near[self.free]] = np.linalg.solve(rule[:, self.free], -rule[:, ~self.free] @ known)
+
+
+def stretch_shirt(body: Body, top: np.ndarray, pairs: np.ndarray) -> None:
+    """Cloth goes over a hollow and not into it, so the surface moves outwards only."""
+    mean = near_mean(pairs, body.count)
+    loose = top.astype(float)[:, None]
+    for _ in range(SHIRT_FADE):
+        loose = np.where(top[:, None], np.minimum(loose, mean(loose)), 0)
+    for side in ("left_arm", "right_arm"):
+        far = np.linalg.norm(body.verts - body.joints[body.names.index(side)], axis=1)
+        loose = loose * np.clip((far - SHIRT_ARM) / SHIRT_ARM, 0, 1)[:, None]
+    for _ in range(SHIRT_STEPS):
+        a, b, c, d = body.verts[body.quads].transpose(1, 0, 2)
+        across = np.cross(c - a, d - b)
+        normal = np.stack([np.bincount(body.quads.ravel(), np.repeat(axis, 4), body.count) for axis in across.T], 1)
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+        out = ((mean(body.verts) - body.verts) * normal).sum(1, keepdims=True)
+        body.verts = body.verts + 0.5 * loose * np.maximum(out, 0) * normal
+    body.verts = body.even(body.verts)
 
 
 # Writing
@@ -392,7 +507,10 @@ def main() -> None:
 
     body = Body(fetch(args.cache, "gnm_body.npz"))
     decoder = np.load(fetch(args.cache, "expression_decoder_model.npz"), allow_pickle=False)
-    half = Half(body, regions(body))
+    region = regions(body)
+    dress(body, region)
+    soften(body)
+    half = Half(body, region)
     guess = guesses(half.quads, len(half.order))
     out: list[tuple[str, bytes]] = []
 
@@ -422,7 +540,7 @@ def main() -> None:
     top, share = bytes_of_weights(body.weights[:, half.order])
     out.append(("weights", top.astype(np.uint8).tobytes() + share.astype(np.uint8).tobytes()))
 
-    moves, moved_joints = body.taller()
+    moves, moved_joints = body.growth
     raw, taller = steps(moves[half.order], 2 * DIRECTION_STEP, guess)
     out.append(("height", struct.pack("<f", 2 * DIRECTION_STEP) + moved_joints.astype("<f4").tobytes() + raw))
 

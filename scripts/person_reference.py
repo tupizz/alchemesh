@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["gnm @ git+https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"]
+# dependencies = ["google-gnm @ git+https://github.com/google/GNM@69a73d4e70c0daacdb2af9e71cc8e52260868781"]
 # ///
 """Ask Google's own GNM code where it takes the packed body, for the tests of alchemesh-person.
 
