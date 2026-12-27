@@ -297,6 +297,8 @@ reach("elbow", goal, from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0))
 `edit()` then changes the three numbers of `goal`, and `also` names `ball` too. Everything that uses `goal` changes with it, also a size.
 When the target is anything else, such as `(goal[0], 0, 6)`, the new numbers go into the `reach(...)`.
 
+Give the hand a joint of its own and name it in `tip`, and `turn` says how the hand points: `tip="wrist", turn=(0, 0, 0)` keeps it as it was drawn, also while a person drags. [How to keep a foot flat](animate-a-scene.md#keep-a-foot-flat) has the rest.
+
 A joint follows one target, from an `aim` or from a `reach`. Another joint can `aim` at the same point, as a head that looks at what the hand takes.
 A script with a target that is too far or too close still works: it gets the nearest pose, with the missing distance in `rig.diagnostics` and in `warnings`.
 `pose()` and `edit()` refuse such a target and leave everything as it was.
