@@ -1,12 +1,37 @@
 //! Takes the joints of a body through a pose, and the skin with them.
 
+use std::f64::consts::PI;
+
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::Motion;
 
+use crate::fold::Fold;
 use crate::{Body, Shaped, Twist};
 
 /// A turn as a quaternion `[x, y, z, w]`, as glTF has it.
-type Turn = [f64; 4];
+pub(crate) type Turn = [f64; 4];
+
+/// How far an arm goes before its collar bone does, which part of the rest the collar bone takes, and the
+/// most that it turns.
+const FREE_ARM: f64 = 30.0 * PI / 180.0;
+const COLLAR_SHARE: f64 = 1.0 / 3.0;
+const MOST_COLLAR: f64 = 40.0 * PI / 180.0;
+
+/// The person's own left and right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+}
 
 /// How every joint turns, from the body as drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,10 +48,24 @@ impl Pose {
     pub fn rest(body: &Body) -> Self {
         Self { turns: vec![[0.0, 0.0, 0.0, 1.0]; body.joints.len()], shift: Vec3::ZERO }
     }
+
+    /// Turns an arm from the chest. The collar bone takes a third of what is over 30 degrees, as it does
+    /// in people, so that a raised arm brings its shoulder along.
+    pub fn arm(&mut self, body: &Body, side: Side, turn: Turn) {
+        let [collar, arm] = ["shoulder", "arm"].map(|part| body.joint(&format!("{}_{part}", side.name())));
+        let turn = unit(turn);
+        let axis = Vec3::new(turn[0], turn[1], turn[2]) * turn[3].signum();
+        let angle = 2.0 * axis.len().atan2(turn[3].abs());
+        let share = ((angle - FREE_ARM) * COLLAR_SHARE).clamp(0.0, MOST_COLLAR);
+        let axis = axis.normalized();
+        self.turns[collar] = around(axis, share);
+        self.turns[arm] = after(around(axis, -share), turn);
+    }
 }
 
 impl Body {
-    /// Where a pose takes every bone: first the joints, and then the bones that share out a twist.
+    /// Where a pose takes every bone: first the joints, then the bones that share out a twist, and
+    /// then the ones in the middle of a fold.
     #[must_use]
     pub fn motions(&self, shaped: &Shaped, pose: &Pose) -> Vec<Motion> {
         let mut turned: Vec<Turn> = Vec::with_capacity(self.bones);
@@ -50,6 +89,11 @@ impl Body {
             let twist = around(along, share * twist(unit(pose.turns[*twisted]), along));
             motions[*bone] = motion(after(turned[*follows], twist), shaped.joints[*follows], places[*follows]);
         }
+        for Fold { bone, joint } in &self.folds {
+            let Some(parent) = self.joints[*joint].parent else { continue };
+            let turn = after(turned[parent], half(unit(pose.turns[*joint])));
+            motions[*bone] = motion(turn, shaped.joints[*joint], places[*joint]);
+        }
         motions
     }
 
@@ -72,22 +116,39 @@ fn unit(turn: Turn) -> Turn {
 }
 
 /// First `second`, in the axes that `first` turned.
-fn after(first: Turn, second: Turn) -> Turn {
+pub(crate) fn after(first: Turn, second: Turn) -> Turn {
     let ([ax, ay, az, aw], [bx, by, bz, bw]) = (first, second);
     let (a, b) = (Vec3::new(ax, ay, az), Vec3::new(bx, by, bz));
     let v = b * aw + a * bw + a.cross(b);
     [v.x, v.y, v.z, aw * bw - a.dot(b)]
 }
 
-fn turn([x, y, z, w]: Turn, p: Vec3) -> Vec3 {
+pub(crate) fn turn([x, y, z, w]: Turn, p: Vec3) -> Vec3 {
     let axis = Vec3::new(x, y, z);
     let half = axis.cross(p) * 2.0;
     p + half * w + axis.cross(half)
 }
 
-fn around(axis: Vec3, angle: f64) -> Turn {
+pub(crate) fn around(axis: Vec3, angle: f64) -> Turn {
     let (sin, cos) = (0.5 * angle).sin_cos();
     [axis.x * sin, axis.y * sin, axis.z * sin, cos]
+}
+
+/// The turn that takes another one back.
+pub(crate) fn back([x, y, z, w]: Turn) -> Turn {
+    [-x, -y, -z, w]
+}
+
+/// The shortest turn from one direction to another.
+pub(crate) fn between(from: Vec3, to: Vec3) -> Turn {
+    let axis = from.cross(to);
+    unit([axis.x, axis.y, axis.z, 1.0 + from.dot(to)])
+}
+
+/// The short way, half as far.
+pub(crate) fn half([x, y, z, w]: Turn) -> Turn {
+    let sign = if w < 0.0 { -1.0 } else { 1.0 };
+    unit([x * sign, y * sign, z * sign, w * sign + 1.0])
 }
 
 /// The part of a turn that goes around an axis, as an angle from -pi to pi.

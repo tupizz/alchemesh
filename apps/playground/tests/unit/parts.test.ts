@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople } from "../../../../lib/person.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
 import { type Change, edit, fields } from "../../src/language/change.ts";
@@ -11,6 +12,7 @@ import { describe } from "../../src/language/operations.ts";
 import { add, beside, carry, copy, remove, rename, SHAPES } from "../../src/language/parts.ts";
 
 const session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
+session.people = await loadPeople();
 
 function parts(script: string): string[] {
   const result = session.run(script);
@@ -113,18 +115,24 @@ test("copies of a last line without an end, and of one that shares its line", ()
 });
 
 test("a new shape stands on the ground beside the scene, whole and closed, in any unit", () => {
-  for (const [base, size, x] of [["", 1, 0], [STOOL.replace("#", 'units("mm")\n#'), 20, 70]] as const) {
+  for (const [base, size, x, metre] of [["", 1, 0, 1], [STOOL.replace("#", 'units("mm")\n#'), 20, 70, 1000]] as const) {
     for (const shape of Object.keys(SHAPES) as (keyof typeof SHAPES)[]) {
-      const { script, name } = add(base, shape, { size, at: [x, 0, 0] });
+      const { script, name } = add(base, shape, { size, at: [x, 0, 0] }, metre);
       const result = session.run(script);
       assert.ok(result.ok, script);
       const part = result.parts.find((part) => part.name === name)!;
       assert.ok(part.measures!.watertight, shape);
       const { positions } = result.geometries.find(({ id }) => id === part.geometry)!;
       const of = (axis: number) => positions.filter((_, i) => i % 3 === axis);
+      const [left, right] = [Math.min(...of(0)), Math.max(...of(0))];
+      if (shape === "person") {
+        assert.ok(Math.abs(Math.max(...of(2)) - 1.7 * metre) < 0.007 * metre, "a person is as tall as in life");
+        assert.ok(!base || left > x - size, "and stands beside the small thing, not in it");
+        continue;
+      }
       assert.ok(Math.abs(Math.min(...of(2))) < size * 1e-3, `${shape} stands on the ground`);
-      assert.ok(Math.abs(Math.min(...of(0)) + Math.max(...of(0)) - 2 * x) < size * 0.1, `${shape} is around its place`);
-      assert.ok(Math.max(...of(0)) - Math.min(...of(0)) <= size * 1.6, `${shape} has about that size`);
+      assert.ok(Math.abs(left + right - 2 * x) < size * 0.1, `${shape} is around its place`);
+      assert.ok(right - left <= size * 1.6, `${shape} has about that size`);
     }
   }
 });

@@ -1,5 +1,8 @@
 import { expect, test } from "./playground.ts";
 
+// As somebody who comes for the first time.
+test.use({ startsWithScript: false });
+
 test("the page about privacy opens beside the scene, from the first screen and from where a key goes", async ({ playground, page, context }) => {
   await playground.replaceScript("mine = box(1, 2, 3)");
   await expect(playground.partNames).toHaveText(["mine"]);
@@ -41,8 +44,9 @@ test("someone who only looks around leaves nothing behind and is told to no othe
   expect(await kept()).toEqual({ stored: 0, projects: 0 });
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   // What they make stays with them, as the page about privacy says, and still goes nowhere.
-  await playground.replaceScript("mine = box(1, 2, 3)");
-  await expect(playground.partNames).toHaveText(["mine"]);
+  await page.keyboard.press("Shift+A");
+  await page.getByRole("option", { name: "Add box" }).click();
+  await expect(playground.partNames).toContainText(["box_1"]);
   await expect.poll(kept).toEqual({ stored: 0, projects: 1 });
   expect([...hosts]).toEqual([new URL(page.url()).host]);
   expect(await page.context().cookies()).toEqual([]);

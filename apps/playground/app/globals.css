@@ -14,6 +14,20 @@
   --active: #ffaf29;
   --bad: #ff8a75;
   --warn: #e8bd5a;
+  --bad-back: #3a2523;
+  --bad-text: #ffc4b8;
+  --link: #8db4ee;
+  --placeholder: #949494;
+  --text-off: #8a8a8a;
+  --on-person: #14161a;
+  /* What opens over the page, and its border. */
+  --menu: #1f1f1f;
+  --edge: #101010;
+  --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-dialog: 0 16px 48px rgb(0 0 0 / 0.5);
+  /* What lies on the 3D view, which can be bright. Sentences need the darker one. */
+  --over: rgb(29 29 29 / 0.85);
+  --over-text: rgb(29 29 29 / 0.92);
   --x: #ff3352;
   --y: #8bdc00;
   --z: #2890ff;
@@ -87,11 +101,36 @@ a {
 .studio {
   height: 100dvh;
   display: grid;
-  grid-template: 36px minmax(0, 1fr) var(--chat) / var(--left) minmax(0, 1fr) var(--right);
-  grid-template-areas: "top top top" "code view parts" "chat view parts";
+  grid-template: 36px minmax(0, 1fr) / var(--left) minmax(0, 1fr) var(--right);
+  grid-template-areas: "top top top" "chat view parts";
   gap: 3px;
   padding: 0 3px 3px;
   position: relative;
+}
+
+/* The scene needs the room more than the chat does. */
+@media (max-width: 1200px) {
+  .studio[data-script="false"] {
+    --left: 320px;
+  }
+}
+
+/* An open script has its place over the chat. A closed one waits under it, with a size, so that it opens at once. */
+@media (min-width: 821px) {
+  .studio[data-script="true"] {
+    grid-template: 36px minmax(0, 1fr) var(--chat) / var(--left) minmax(0, 1fr) var(--right);
+    grid-template-areas: "top top top" "code view parts" "chat view parts";
+  }
+
+  .studio[data-script="false"] > .code {
+    grid-area: chat;
+    visibility: hidden;
+  }
+
+  .studio[data-script="false"] > .divider.y,
+  .studio[data-script="true"] .said {
+    display: none;
+  }
 }
 
 .area {
@@ -119,7 +158,8 @@ h1 {
   letter-spacing: -0.005em;
 }
 
-header > .project {
+header > .project,
+header > .script-button {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -135,6 +175,15 @@ header > .project span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+header > .script-button {
+  flex: none;
+  margin-left: 2px;
+}
+
+header > .script-button[aria-pressed="true"] {
+  background: var(--area);
 }
 
 .not-kept {
@@ -237,11 +286,11 @@ header > .project span {
   inset: 34px 42px auto auto;
   min-width: 196px;
   padding: 4px;
-  border: 1px solid #101010;
+  border: 1px solid var(--edge);
   border-radius: 6px;
-  background: #1f1f1f;
+  background: var(--menu);
   color: var(--text);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: var(--shadow-menu);
 }
 
 #formats button {
@@ -280,7 +329,7 @@ small {
   height: 24px;
   border-radius: 12px;
   background: var(--person, var(--widget));
-  color: #14161a;
+  color: var(--on-person);
   font-size: 10px;
   font-weight: 700;
   position: relative;
@@ -318,11 +367,11 @@ small {
   inset: 38px 8px auto auto;
   width: min(264px, calc(100vw - 16px));
   padding: 8px;
-  border: 1px solid #101010;
+  border: 1px solid var(--edge);
   border-radius: 10px;
-  background: #1f1f1f;
+  background: var(--menu);
   color: var(--text);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  box-shadow: var(--shadow-menu);
 }
 
 #invite > p {
@@ -347,7 +396,7 @@ small {
 
 #invite [data-asks="true"] {
   background: #5a2a24;
-  color: #ffc4b8;
+  color: var(--bad-text);
 }
 
 .link-row {
@@ -470,7 +519,7 @@ h2 {
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--person);
-  color: #14161a;
+  color: var(--on-person);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -485,7 +534,7 @@ h2 {
   overflow: hidden;
   padding: 0 8px;
   border-radius: 5px;
-  background: rgb(29 29 29 / 0.85);
+  background: var(--over);
   line-height: 26px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -525,7 +574,7 @@ h2 {
   min-height: 32px;
   padding: 3px 12px;
   border-radius: 8px;
-  background: rgb(29 29 29 / 0.92);
+  background: var(--over-text);
   animation: appear 0.2s;
 }
 
@@ -541,6 +590,25 @@ h2 {
   padding: 0 10px;
   border-radius: 5px;
   background: var(--widget);
+}
+
+.waits.said {
+  text-wrap: balance;
+}
+
+.said[role="alert"] {
+  background: var(--bad-back);
+  color: var(--bad-text);
+}
+
+.said[role="alert"] button {
+  color: var(--text);
+}
+
+.said > .icon {
+  width: 26px;
+  padding: 0;
+  background: none;
 }
 
 .waits button::after {
@@ -561,7 +629,7 @@ h2 {
   height: 36px;
   padding: 0 14px 0 4px;
   border-radius: 8px;
-  background: rgb(29 29 29 / 0.92);
+  background: var(--over-text);
 }
 
 .time button {
@@ -771,7 +839,7 @@ h2 {
   --step: calc(100% + 1px);
   display: flex;
   border-radius: 5px;
-  background: rgb(29 29 29 / 0.85);
+  background: var(--over);
   padding: 2px;
   gap: 1px;
   position: relative;
@@ -996,8 +1064,8 @@ h2 {
   max-height: 96px;
   overflow: auto;
   padding: 8px 12px;
-  background: #3a2523;
-  color: #ffc4b8;
+  background: var(--bad-back);
+  color: var(--bad-text);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -1028,9 +1096,13 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
   gap: 6px;
   padding: 12px 12px 4px;
+}
+
+/* At the bottom, and still within reach of the scroll bar when there is no room. */
+.start > :first-child {
+  margin-top: auto;
 }
 
 .prompt {
@@ -1039,15 +1111,6 @@ h2 {
   border-radius: 5px;
   background: #3f3f3f;
   text-align: left;
-}
-
-.prompt.demo {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  background: none;
-  color: var(--active);
 }
 
 .scripted {
@@ -1200,7 +1263,7 @@ summary.line > svg:last-child {
 
 .lines del {
   background: rgb(255 138 117 / 0.12);
-  color: #ffc4b8;
+  color: var(--bad-text);
 }
 
 .lines del::before {
@@ -1315,7 +1378,7 @@ summary.line > svg:last-child {
   border-radius: 10px;
   overflow: hidden;
   background: none;
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-dialog);
 }
 
 .large img {
@@ -1355,8 +1418,8 @@ summary.line > svg:last-child {
   gap: 12px;
   padding: 8px 8px 8px 12px;
   border-radius: 5px;
-  background: #3a2523;
-  color: #ffc4b8;
+  background: var(--bad-back);
+  color: var(--bad-text);
 }
 
 .problem > button,
@@ -1404,7 +1467,7 @@ summary.line > svg:last-child {
 }
 
 .composer ::placeholder {
-  color: #949494;
+  color: var(--placeholder);
 }
 
 .controls {
@@ -1468,18 +1531,18 @@ summary.line > svg:last-child {
 .send:disabled,
 .primary:disabled {
   background: #3a3a3a;
-  color: #8a8a8a;
+  color: var(--text-off);
 }
 
 .connect {
   width: min(360px, calc(100vw - 32px));
   margin: auto;
   padding: 0;
-  border: 1px solid #101010;
+  border: 1px solid var(--edge);
   border-radius: 10px;
-  background: #1f1f1f;
+  background: var(--menu);
   color: var(--text);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-dialog);
 }
 
 .projects {
@@ -1634,7 +1697,7 @@ summary.line > svg:last-child {
 }
 
 .way:disabled {
-  color: #8a8a8a;
+  color: var(--text-off);
 }
 
 .connected {
@@ -1693,7 +1756,7 @@ summary.line > svg:last-child {
 }
 
 .privacy a {
-  color: #8db4ee;
+  color: var(--link);
 }
 
 .privacy-link {
@@ -1718,7 +1781,7 @@ summary.line > svg:last-child {
 }
 
 .key a {
-  color: #8db4ee;
+  color: var(--link);
 }
 
 .key input[type="password"] {
@@ -2127,7 +2190,7 @@ kbd {
   width: max-content;
   max-width: min(280px, calc(100vw - 8px));
   padding: 4px 8px;
-  border: 1px solid #101010;
+  border: 1px solid var(--edge);
   border-radius: 5px;
   background: #1a1a1a;
   color: var(--text-quiet);
@@ -2177,11 +2240,11 @@ kbd {
   margin: 12dvh auto auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #101010;
+  border: 1px solid var(--edge);
   border-radius: 10px;
-  background: #1f1f1f;
+  background: var(--menu);
   color: var(--text);
-  box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-dialog);
 }
 
 .palette::backdrop {
@@ -2200,7 +2263,7 @@ kbd {
 }
 
 .palette ::placeholder {
-  color: #949494;
+  color: var(--placeholder);
 }
 
 .palette ul {
@@ -2280,7 +2343,7 @@ kbd {
   padding: 0 5px;
   border-radius: 3px 3px 3px 0;
   background: var(--person);
-  color: #14161a;
+  color: var(--on-person);
   font: 600 10px / 15px var(--font-sans, system-ui), sans-serif;
   white-space: nowrap;
   pointer-events: none;
@@ -2306,12 +2369,8 @@ kbd {
     color: var(--text);
   }
 
-  .prompt:not(.demo):hover {
+  .prompt:hover {
     background: #4b4b4b;
-  }
-
-  .prompt.demo:hover {
-    background: rgb(255 175 41 / 0.1);
   }
 
   .segments button:not([aria-checked="true"]):hover {
@@ -2319,6 +2378,8 @@ kbd {
   }
 
   header > .project:not([aria-disabled="true"]):hover,
+  header > .script-button:hover,
+  .said > .icon:hover,
   .shelf .new:hover {
     background: rgb(255 255 255 / 0.08);
     color: var(--text);
@@ -2386,6 +2447,12 @@ kbd {
   [data-tab="Chat"] .chat,
   [data-tab="Parts"] .parts {
     visibility: visible;
+  }
+
+  /* The script has a tab. */
+  header > .script-button,
+  [data-tab="Script"] .said {
+    display: none;
   }
 
   .tabs {

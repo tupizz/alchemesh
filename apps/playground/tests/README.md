@@ -134,6 +134,10 @@ Written before the code. Each line names the test that covers it.
 | The report cries wolf: about a post in the ground, a part that takes the place of another, or a scene that is taken apart | It stays silent about them | `unit/effects` |
 | With tens of thousands of copies the engine compares only some pairs, and the report says that the rest came apart | It says nothing about what touches | `unit/effects` |
 | The script has an error, and the model takes the measures of the scene before it for new ones | They say that they are of an earlier scene | `e2e/build` |
+| Somebody who does not write code finds code first, and with a keyboard cannot get past it | The chat has the column. The script opens with a click or a key, and stays as the person left it | `e2e/script-aside` |
+| The script is closed, and nobody sees that it has an error | The scene says so, with a way to the line, on a phone too | `e2e/script-aside` |
+| Somebody who only dropped a file reads the engine's own words about its edges | The scene says it in plain words, and the script has the full text | `unit/plain`, `e2e/script-aside` |
+| The engine changes the words of a warning, and the page says nothing any more | A test asks the real engine for each of them | `unit/plain` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
@@ -142,7 +146,12 @@ Written before the code. Each line names the test that covers it.
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
 | Nobody can tell what the model did, or a step that failed looks done | Each step says what changed, opens its lines, and says when it did not work. The thinking stays | `e2e/chat`, `unit/diff` |
 | A part goes along with the message, and the person does not know | The message shows it, and it can be left out | `e2e/chat` |
-| The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/build` |
+| The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/demos` |
+| A demo stops building, says a number that is not true, or changes a part that it says it left alone | Each step of each demo runs in the engine, and each number and each part is compared. The page plays one to its end | `unit/demos`, `e2e/demos` |
+| A slow computer makes a demo longer, or leaves no time to read | Late pieces catch up, and the pauses stay | `unit/replay` |
+| The picture of a demo shows an older scene | It names the script that it shows | `unit/demos` |
+| A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
+| A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
@@ -314,6 +323,7 @@ Written before the code. Each line names the test that covers it.
 | A number of an object on the about page goes to an end where a part gets lost or the engine refuses the script | Every part is there at both ends of every number | `unit/about` |
 | A reader changes an object, and the editor opens the one from before | It opens with the numbers of the reader | `e2e/about` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
+| Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |

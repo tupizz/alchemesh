@@ -10,5 +10,8 @@ repository.workspace = true
 alchemesh-core = { path = "../alchemesh-core" }
 serde_json = "1.0"
 
+[dev-dependencies]
+alchemesh-person = { path = "../alchemesh-person" }
+
 [lints]
 workspace = true

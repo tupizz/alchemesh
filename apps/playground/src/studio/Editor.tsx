@@ -1,10 +1,11 @@
 "use client";
 
-import { type CSSProperties, type PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Material } from "../engine/types.ts";
 import type { Row } from "../language/operations.ts";
 import { keepAwake } from "./awake.ts";
 import { addressOf, start, type Wanted } from "../projects/start.ts";
+import { isScriptKeptOpen } from "./aside.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { Dropping } from "./Dropping.tsx";
@@ -12,14 +13,13 @@ import { press } from "./commands.ts";
 import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
 import { Projects } from "./Projects.tsx";
-import { INITIAL, type State } from "./state.ts";
+import { INITIAL, type Panel, PANELS, type State } from "./state.ts";
 import { Studio } from "./studio.ts";
 import { Tips } from "./Tips.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { VideoPanel } from "./VideoPanel.tsx";
 import { Viewport } from "./Viewport.tsx";
 
-const TABS = ["Chat", "Script", "Parts"] as const;
 const nothing = () => () => {};
 
 /** `engine` is the build that the scenes of this page come from. */
@@ -67,19 +67,25 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
     };
   }, [studio]);
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
-  const [tab, setTab] = useState<(typeof TABS)[number]>("Chat");
+  const [tab, setTab] = useState<Panel>("Chat");
   const root = useRef<HTMLDivElement>(null);
   // The name is written in the list.
   useEffect(() => {
     if (state.renaming) setTab("Parts");
   }, [state.renaming]);
+  useEffect(() => {
+    if (state.turn) setTab(state.turn.to);
+  }, [state.turn]);
+  // Before the scene is there, so that the panels do not move when it comes.
+  const [wasOpen, setWasOpen] = useState(false);
+  useLayoutEffect(() => setWasOpen(isScriptKeptOpen()), []);
 
   return (
-    <div className="studio" ref={root} data-tab={tab}>
+    <div className="studio" ref={root} data-tab={tab} data-script={studio ? state.showsScript : wasOpen}>
       <TopBar studio={studio} state={state} />
       <Viewport studio={studio} state={state} />
-      <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": TABS.indexOf(tab) } as CSSProperties}>
-        {TABS.map((name) => (
+      <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": PANELS.indexOf(tab) } as CSSProperties}>
+        {PANELS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
             {name}
           </button>
@@ -94,9 +100,9 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
       {studio?.shelf && <Projects studio={studio} shelf={studio.shelf} state={state} />}
       {studio && <Tips studio={studio} state={state} />}
       {studio && <Dropping studio={studio} />}
-      <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the script" />
+      <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the chat" />
       <Divider root={root} name="--right" axis="x" min={200} max={420} flip label="Resize the parts" />
-      <Divider root={root} name="--chat" axis="y" min={160} max={640} flip label="Resize the conversation" />
+      <Divider root={root} name="--chat" axis="y" min={160} max={640} flip label="Resize the script" />
     </div>
   );
 }

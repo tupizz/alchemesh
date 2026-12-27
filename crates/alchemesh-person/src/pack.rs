@@ -6,7 +6,7 @@
 use alchemesh_geometry::math::Vec3;
 use alchemesh_raster::{crc32, inflate_raw};
 
-use crate::{Body, Joint, Moves, Twist, MOST_JOINTS};
+use crate::{fold, Body, Joint, Moves, Twist, MOST_JOINTS};
 
 const MAGIC: &[u8] = b"PERSON\x00\x01";
 /// The pack opens to about 2 MB, so a damaged size cannot ask for much memory.
@@ -162,6 +162,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Body, String> {
     quads.extend(both);
     region_of.extend_from_within(..);
     region_of.extend_from_slice(crossing_regions);
+    close(&mut quads, &mut region_of);
 
     let whole = |left: &[Vec3], right: &[Vec3]| Moves(left.iter().copied().chain(sides.iter().map(|side| across(right[*side]))).collect());
     let guesses = guesses(&left, count);
@@ -192,5 +193,32 @@ pub(crate) fn read(file: &[u8]) -> Result<Body, String> {
         expressions.push((format!("{name}_left"), whole(&half, &other)));
         expressions.push((format!("{name}_right"), whole(&other, &half)));
     }
-    Ok(Body { joints, bones, twists, verts, quads, regions, region_of, weights, taller, taller_joints, expressions })
+    let folds = fold::folds(&joints, bones, &twists, &mut weights);
+    let bones = bones + folds.len();
+    Ok(Body { joints, bones, twists, folds, verts, quads, regions, region_of, weights, taller, taller_joints, expressions })
+}
+
+/// Closes the eyes and the mouth, which the model leaves open inside of the head where nobody looks. A part
+/// of a scene is a solid. Each opening gets faces from one of its edges to the opposite one, without new vertices.
+fn close(quads: &mut Vec<[u32; 4]>, region_of: &mut Vec<u8>) {
+    let edges = |quad: &[u32; 4]| [(quad[0], quad[1]), (quad[1], quad[2]), (quad[2], quad[3]), (quad[3], quad[0])];
+    let mut all: Vec<(u32, u32)> = quads.iter().flat_map(edges).collect();
+    all.sort_unstable();
+    // Along the opening, against the edge of the face that is there.
+    let mut open = Vec::new();
+    for (quad, region) in quads.iter().zip(region_of.iter()) {
+        open.extend(edges(quad).into_iter().filter(|(a, b)| all.binary_search(&(*b, *a)).is_err()).map(|(a, b)| (b, a, *region)));
+    }
+    while let Some(&(first, _, region)) = open.iter().min() {
+        let mut ring = vec![first];
+        while let Some(at) = open.iter().position(|(from, ..)| *from == ring[ring.len() - 1]) {
+            ring.push(open.remove(at).1);
+        }
+        ring.pop();
+        for near in 0..(ring.len() / 2).saturating_sub(1) {
+            let far = ring.len() - 1 - near;
+            quads.push([ring[near], ring[near + 1], ring[far - 1], ring[far]]);
+            region_of.push(region);
+        }
+    }
 }

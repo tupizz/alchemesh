@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { loadRig } from "../../../../lib/rig.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Part, RunResult, Scene, Vec3 } from "../../src/engine/types.ts";
@@ -264,4 +265,20 @@ test("another target changes its own words and nothing else, and one that is too
   assert.equal(aimed.script, ARM.replace("(3, 0, 6)", "(5, 0, 10)"));
   assert.ok(aimed.also.includes("fore") && !aimed.also.includes("ball"));
   assert.throws(() => session.aim(ARM, "elbow", [50, 0, 10]), /cannot reach/);
+});
+
+test("a script with a person asks for the body, and then every question about it has an answer", async () => {
+  const script = 'bench = box(1.6, 0.4, 0.42, z0=0)\nana = person(pose="sit", at=(0, 0, 0))';
+  const session = new Session(engine as never);
+  assert.throws(() => session.run(script), (error) => personIn(error) === "person:height=1.7;pose=sit");
+
+  session.people = await loadPeople();
+  const scene = run(script, session);
+  const [low, high] = bounds(scene, part(scene, "ana"));
+  assert.ok(Math.abs(low[2]) < 0.002 && high[2] > 1.2 && high[2] < 1.4);
+
+  // The other scene, where the page tries things, gets its people too.
+  assert.match(session.effects(script.replace("1.6", "2")), /bench/);
+  const wrong = session.run('ana = person(pose="sitting")');
+  assert.ok(!wrong.ok && wrong.line === 1 && /stand, sit/.test(wrong.message));
 });

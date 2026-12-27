@@ -66,6 +66,12 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `tube` | function |  | `points`/`pts`, `r`/`radius`, `segs`/`segments`, `closed`, `scale_end`/`taper`, `scales`, `cap`, `rot`/`rotate`, `at`/`center`, `z0` |
 | `units`, `unit` | function |  | `name`/`unit` |
 
+## `alchemesh spec --topic person`
+
+| Names | Written as | Usage | Keywords |
+|---|---|---|---|
+| `person` | function | `person(pose="stand", height=1.7, smile=0, turn=0, at=)` | `pose`, `height`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
+
 ## `alchemesh spec --topic deform`
 
 | Names | Written as | Usage | Keywords |

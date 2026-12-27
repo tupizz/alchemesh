@@ -19,7 +19,7 @@ use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Pivot, PolyMesh};
+use crate::mesh::{Pivot, PolyMesh, BODY};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
 use crate::ops;
 use crate::primitives;
@@ -142,7 +142,7 @@ impl CachedPart {
 
     fn overlap_check(&self) -> OverlapCheck {
         *self.checks.overlap.get_or_init(|| {
-            if self.inv.components > 1 {
+            if self.inv.components > 1 && !self.mesh.intents.contains(BODY) {
                 crate::boolean::check_overlapping_components(&self.mesh)
             } else {
                 OverlapCheck::Clear
@@ -159,6 +159,9 @@ impl CachedPart {
 
     fn self_ix_check(&self) -> OverlapCheck {
         *self.checks.self_ix.get_or_init(|| {
+            if self.mesh.intents.contains(BODY) {
+                return OverlapCheck::Clear;
+            }
             crate::boolean::check_self_intersections(
                 &self.mesh,
                 crate::boolean::SELF_INTERSECTION_BUDGET,
@@ -2446,6 +2449,10 @@ impl Scene {
                 ),
             });
         }
+        // Its skin can touch itself, so nobody looks for that. Without an answer here, nothing calls it clear.
+        if mesh.intents.contains(BODY) {
+            return Ok((None, None));
+        }
         let overlap = if inv.components > 1 {
             known_checks
                 .0
@@ -3968,7 +3975,7 @@ impl Scene {
                     opts,
                     &mut findings,
                 );
-                if inv.is_valid_solid() {
+                if inv.is_valid_solid() && !first.mesh.intents.contains(BODY) {
                     let overlap = if inv.components > 1 {
                         crate::boolean::check_overlapping_components(&first.mesh)
                     } else {

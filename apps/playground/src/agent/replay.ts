@@ -20,6 +20,8 @@ export interface Pace {
   every: number;
   /** Before a block starts. */
   pause: number;
+  /** After the last words of a turn, for whoever reads them. */
+  rest?: number;
 }
 
 const USAGE = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
@@ -45,7 +47,7 @@ export function* toEvents(answer: Answer, id: string, pace: Pace, usage = USAGE)
     yield { wait: 0, event: { type: "content_block_stop", index } as Timed["event"] };
   }
   const stop_reason = answer.stop ?? (answer.blocks.some((block) => "tool" in block) ? "tool_use" : "end_turn");
-  yield { wait: 0, event: { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage } as Timed["event"] };
+  yield { wait: stop_reason === "end_turn" ? (pace.rest ?? 0) : 0, event: { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage } as Timed["event"] };
   yield { wait: 0, event: { type: "message_stop" } };
 }
 
@@ -55,18 +57,26 @@ function* pieces(text: string, size: number): Generator<string> {
 
 export const toServerSentEvent = (event: { type: string }): string => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 
+/** The chat knows a step by its id, and one conversation can hold many replays. */
+let played = 0;
+
 /** A `fetch` that answers each request with the next answer. */
 export function replay(answers: Answer[], pace: Pace): typeof fetch {
   let next = 0;
   return async (_, init) => {
     const answer = answers[next++];
     const encoder = new TextEncoder();
-    const events = toEvents(answer, `replay_${next}`, pace);
+    const events = toEvents(answer, `replay_${++played}`, pace);
+    // Pieces that a slow page did not draw in time catch up, so its answers take no longer. A pause is for the reader, and stays.
+    let due = performance.now();
     const body = new ReadableStream<Uint8Array>({
       async pull(controller) {
         const { value, done } = events.next();
         if (done) return controller.close();
-        if (value.wait) await new Promise((resolve) => setTimeout(resolve, value.wait));
+        if (value.event.type !== "content_block_delta") due = Math.max(due, performance.now());
+        due += value.wait;
+        const wait = due - performance.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         if (init?.signal?.aborted) return controller.error(init.signal.reason);
         controller.enqueue(encoder.encode(toServerSentEvent(value.event)));
       },

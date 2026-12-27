@@ -15,6 +15,7 @@ members = [
     "crates/alchemesh-server",
     "crates/alchemesh-wasm",
     "crates/alchemesh-rig-wasm",
+    "crates/alchemesh-person-wasm",
     "crates/alchemesh-print",
     "crates/alchemesh-cad",
     "crates/alchemesh-sheet",

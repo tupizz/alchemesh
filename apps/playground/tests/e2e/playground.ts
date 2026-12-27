@@ -29,10 +29,10 @@ export class Playground {
     return this.parts.locator(".name");
   }
   get script() {
-    return this.page.getByRole("region", { name: "Script" }).getByRole("textbox");
+    return this.page.getByRole("region", { name: "Script", exact: true }).getByRole("textbox");
   }
   get scriptError() {
-    return this.page.getByRole("region", { name: "Script" }).getByRole("alert");
+    return this.page.getByRole("region", { name: "Script", exact: true }).getByRole("alert");
   }
   /** What the 3D view says while a scene takes long, or when it has none. */
   get waiting() {
@@ -62,6 +62,11 @@ export class Playground {
   }
 
   async replaceScript(text: string): Promise<void> {
+    if (!(await this.script.isVisible())) {
+      // Until the page is awake, a closed script may still open by itself, and the key would close it.
+      await this.page.locator("[data-command=script][aria-keyshortcuts]").waitFor({ state: "attached" });
+      if (!(await this.script.isVisible())) await this.page.keyboard.press("ControlOrMeta+b");
+    }
     await this.script.click();
     await this.page.keyboard.press("ControlOrMeta+A");
     await this.page.keyboard.insertText(text);
@@ -158,7 +163,27 @@ async function slowDown(context: BrowserContext): Promise<void> {
   for (const page of context.pages()) await slow(page);
 }
 
-export const test = base.extend<{ playground: Playground }, { claude: FakeClaude }>({
+/** Most of these tests read and write the script, so their browsers have it open from an earlier visit. */
+export async function openScript(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => localStorage.setItem("alchemesh.script", "open"));
+}
+
+export const test = base.extend<{ playground: Playground }, { claude: FakeClaude; startsWithScript: boolean }>({
+  startsWithScript: [true, { option: true, scope: "worker" }],
+  browser: [
+    async ({ browser, startsWithScript }, use) => {
+      const newContext = browser.newContext.bind(browser);
+      if (startsWithScript)
+        browser.newContext = async (options) => {
+          const context = await newContext(options);
+          await openScript(context);
+          return context;
+        };
+      await use(browser);
+      browser.newContext = newContext;
+    },
+    { scope: "worker" },
+  ],
   claude: [
     async ({}, use) => {
       const claude = await FakeClaude.start();

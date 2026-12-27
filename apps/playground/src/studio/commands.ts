@@ -125,6 +125,7 @@ const table = {
   "add-cone": shape("cone", "pyramid point"),
   "add-ring": shape("ring", "torus donut round"),
   "add-text": shape("text", "letters words font sign"),
+  "add-person": shape("person", "human figure character body man woman mannequin"),
   duplicate: {
     name: "Duplicate",
     words: "copy clone double again another",
@@ -233,6 +234,14 @@ const table = {
     run: (studio) => studio.clearConversation(),
   },
   connect: { name: "Connect an account", words: "sign in log login key api openrouter anthropic claude chatgpt gpt", blocked: building, run: (studio) => studio.askToConnect("ways") },
+  script: {
+    name: "Script",
+    words: "code editor panel text show hide open close",
+    about: "Shows or hides it",
+    keys: "Mod+B",
+    everywhere: true,
+    run: (studio) => studio.toggleScript(),
+  },
   halt: { name: "Stop the calculation", words: "cancel abort slow long waiting", offered: ({ work }) => work === "calculating", run: (studio) => studio.halt() },
   calculate: { name: "Calculate again", words: "run retry refresh slow anyway", offered: ({ trouble, busy }) => trouble !== null && !busy, run: (studio) => studio.calculate() },
   stop: { name: "Stop the model", words: "cancel abort claude", offered: ({ busy }) => busy, run: (studio) => studio.stop() },

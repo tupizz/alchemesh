@@ -9,6 +9,7 @@ use std::path::Path;
 
 pub mod arguments;
 pub mod edit;
+pub mod people;
 pub mod tools;
 
 /// A scene for a script from someone else: it cannot read this machine's files.

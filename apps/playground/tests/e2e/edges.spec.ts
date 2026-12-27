@@ -124,7 +124,7 @@ test("a width that does not fit changes nothing, and one click takes the one tha
   await expect.poll(() => text(playground)).toMatch(/bevel\(between\(front, top\), [\d.]+, segs=8\)/);
   const first = await text(playground);
   await expect(playground.properties.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Script" })).not.toContainText("clamped");
+  await expect(page.getByRole("region", { name: "Script", exact: true })).not.toContainText("clamped");
   await expect(playground.properties).toContainText("Closed");
   // The step has its own width now, and a wrong one is answered the same way.
   await number(playground, "bevel width").fill("40");

@@ -1,4 +1,5 @@
 /** What the page opens with: a link, a shared scene, or the work of last time. */
+import type { Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
 import { fromHash } from "../studio/share.ts";
@@ -14,10 +15,12 @@ export interface Start {
   project: OpenProject | null;
   shelf: Shelf | null;
   notKept: NotKept | null;
+  /** The demo that plays in it at once. */
+  demo?: Listed;
 }
 
-/** A project by its id, an empty one, or whatever the address and this tab had. */
-export type Wanted = { id: string } | "new" | null;
+/** A project by its id, one for a demo, an empty one, or whatever the address and this tab had. */
+export type Wanted = { id: string } | { demo: Listed } | "new" | null;
 
 /** A tab with this has an empty project that nobody wrote in yet. */
 const NEW = "new";
@@ -59,6 +62,15 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
     remember(NEW);
     return begin({ name: UNTITLED, script: "" });
   }
+  if (wanted && "demo" in wanted) {
+    const { demo } = wanted;
+    const known = (await all()).find((project) => isAsPlayed(project, demo));
+    const again = known && (await OpenProject.open(shelf!, known, engine));
+    // Another tab can have changed it until it let go.
+    if (again && again.script !== known.script) await again.leave();
+    else if (again) return { script: "", project: again, demo };
+    return { ...begin({ name: demo.name, isNamed: true, script: "" }), demo };
+  }
   if (!wanted) {
     const invited = toRoom(location.hash);
     if (invited) {
@@ -85,6 +97,10 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
   const [last] = await all();
   return (last && (await open(last))) || begin(LAMP);
 }
+
+/** Nobody changed, named or shared what the demo made, so the demo can play in it again. */
+const isAsPlayed = ({ demo, script, name, room, conversation }: Project, { id, name: first }: Listed): boolean =>
+  demo?.id === id && demo.script === script && name === first && room === null && !conversation;
 
 /** The address of a project says how to get into its shared scene, and nothing else. */
 export const addressOf = (invited: Key | null): string => location.pathname + (invited ? toHash(invited) : "");

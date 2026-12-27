@@ -63,7 +63,7 @@ export function openStage(frame: HTMLElement): Stage {
   let goal = 0;
   let last = 0;
   const step = (time: number) => {
-    const near = 1 - Math.exp(-HASTE * (last ? Math.min((time - last) / 1000, 0.05) : 1 / 60));
+    const near = 1 - Math.exp(-HASTE * (last ? (time - last) / 1000 : 1 / 60));
     last = time;
     light.intensity += (LIGHT - light.intensity) * near;
     turn += (goal - turn) * near;

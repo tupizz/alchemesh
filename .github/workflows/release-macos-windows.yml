@@ -83,16 +83,18 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp
-          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server
+          # The programs read the body of `person(...)` from the folder beside them.
+          cp -R assets/person "$OUT/"
+          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp person
+          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server person
           shasum -a 256 *.tar.gz | tee "${{ matrix.asset }}.sha256"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe" -DestinationPath "${{ matrix.asset }}.zip"
-          Compress-Archive -Path "$env:OUT/alchemesh-server.exe" -DestinationPath "${{ matrix.server_asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe","assets/person" -DestinationPath "${{ matrix.asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh-server.exe","assets/person" -DestinationPath "${{ matrix.server_asset }}.zip"
           Get-FileHash *.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object "${{ matrix.asset }}.sha256"
 
       - uses: actions/upload-artifact@v4
