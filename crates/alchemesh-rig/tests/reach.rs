@@ -128,3 +128,68 @@ fn coordinates_that_cannot_represent_the_links_are_refused() {
     let far = [1e100; 3];
     assert!(reach(far, [3., 4.], far, ROOT).is_err());
 }
+
+#[test]
+fn a_large_translation_is_fine_when_the_joints_are_representable() {
+    let x = 1e16;
+    check_chain([x, 0., 0.], [4., 4.], [x + 8., 0., 0.], [0., 1., 0.], 0.);
+}
+
+#[test]
+fn rounding_a_straight_arm_to_four_and_two_is_refused() {
+    let x = 1e16;
+    let result = reach([x, 0., 0.], [3., 3.], [x + 6., 0., 0.], [0., 1., 0.]);
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+fn rounding_an_unreachable_wrist_to_the_wrong_gap_is_refused() {
+    let x = 1e16;
+    let result = reach([x, 0., 0.], [3., 4.], [x + 12., 0., 0.], [0., 1., 0.]);
+    assert!(result.is_err(), "{result:?}");
+}
+
+#[test]
+fn the_gap_measures_the_returned_endpoint() {
+    let x = 1e6;
+    let goal = [x + 1., 0., 0.];
+    let arm = reach([x, 0., 0.], [0.1, 0.2], goal, [0., 1., 0.]).expect("small rounding error");
+    assert_eq!(arm.missing, goal[0] - arm.end[0]);
+}
+
+#[test]
+fn the_smallest_diagonal_keeps_its_direction_and_unit_normal() {
+    let tiny = f64::from_bits(1);
+    let goal = [tiny, tiny, 0.];
+    let bend = [0., 1., 0.];
+    let arm = reach(ROOT, [3., 4.], goal, bend).expect("nonzero diagonal");
+    let d = std::f64::consts::FRAC_1_SQRT_2;
+    assert!(near(arm.end, [d, d, 0.]), "{arm:?}");
+    assert!(near(arm.normal, [0., 0., 1.]), "{arm:?}");
+    check_chain(ROOT, [3., 4.], goal, bend, 1.);
+}
+
+#[test]
+fn a_short_link_keeps_its_length_at_either_end() {
+    for short in [1e-8, 1e-18] {
+        for lengths in [[1., short], [short, 1.]] {
+            let arm = reach(ROOT, lengths, [1., 0., 0.], [0., 1., 0.]).expect("right by the long link");
+            // At a distance of one, the short link projects short²/2 along X.
+            assert!((arm.middle[1] / short - 1.).abs() < 1e-12, "{arm:?}");
+            assert!((distance(ROOT, arm.middle) / lengths[0] - 1.).abs() < 1e-12);
+            assert!((distance(arm.middle, arm.end) / lengths[1] - 1.).abs() < 1e-12);
+        }
+    }
+}
+
+#[test]
+fn the_smallest_link_can_fold_on_an_axis_but_not_on_a_diagonal() {
+    let s = f64::from_bits(1);
+    let exact = reach(ROOT, [s, s], ROOT, [0., 1., 0.]).expect("one representable step");
+    assert_eq!(exact.middle, [0., s, 0.]);
+    assert_eq!(exact.end, ROOT);
+
+    // Rounding both coordinates to s would stretch each link by sqrt(2).
+    let diagonal = reach(ROOT, [s, s], ROOT, [1., 1., 0.]);
+    assert!(diagonal.is_err(), "{diagonal:?}");
+}
