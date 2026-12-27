@@ -2,6 +2,7 @@ import { BoxGeometry, type BufferGeometry, Color, ConeGeometry, CylinderGeometry
 
 export type Tool = "move" | "rotate" | "scale";
 export type Axis = 0 | 1 | 2;
+export type Eye = PerspectiveCamera | OrthographicCamera;
 /** An axis, or all of them at once. */
 export type Handle = Axis | "all";
 
@@ -9,6 +10,12 @@ const COLORS = ["#ff3352", "#8bdc00", "#2890ff"];
 const LIT = new Color("#ffffff");
 /** Length of an arrow as a fraction of the height of the view. */
 const SIZE = 0.13;
+
+/** The length in the scene that has the size of a handle on the screen. */
+export function sizeAt(place: Vector3, camera: Eye): number {
+  const height = "isOrthographicCamera" in camera ? camera.top * 2 : 2 * camera.position.distanceTo(place) * Math.tan((camera.fov * Math.PI) / 360);
+  return Math.max(height * SIZE, 1e-9);
+}
 
 /** The handles of the selection. They keep their size on the screen. */
 export class Gizmo extends Group {
@@ -50,10 +57,9 @@ export class Gizmo extends Group {
     return true;
   }
 
-  follow(center: Vector3, camera: PerspectiveCamera | OrthographicCamera): void {
+  follow(center: Vector3, camera: Eye): void {
     this.position.copy(center);
-    const height = "isOrthographicCamera" in camera ? camera.top * 2 : 2 * camera.position.distanceTo(center) * Math.tan((camera.fov * Math.PI) / 360);
-    this.scale.setScalar(Math.max(height * SIZE, 1e-9));
+    this.scale.setScalar(sizeAt(center, camera));
     this.updateMatrixWorld();
   }
 

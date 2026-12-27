@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { loadRig } from "../../../../lib/rig.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Part, RunResult, Scene, Vec3 } from "../../src/engine/types.ts";
 
@@ -109,4 +110,35 @@ test("after an error the scene before it is still there to look at", () => {
   assert.ok(!session.run("a = box(1, 2, 3)\nb = boxx(1)").ok);
   assert.equal(session.check("a"), seen);
   assert.deepEqual(run("a = box(1, 2, 3)", session).geometries, []);
+});
+
+const ARM = `units("m")
+upper = box(0.5, 0.5, 3, at=(0, 0, 8.5))
+fore = box(0.5, 0.5, 4, at=(0, 0, 5))
+glove = box(1, 1, 1)
+gloves = inst(glove, at=[(0, 0, 3), (0, 0, 2)], name="gloves")
+joint("shoulder", "upper", at=(0, 0, 10))
+joint("elbow", ["fore", "gloves"], at=(0, 0, 7))
+reach("elbow", (3, 0, 6), from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))`;
+
+test("what a joint moves is found among the parts and the copies of the scene", async () => {
+  const scene = run(ARM);
+  const { data, places } = scene.rig!;
+  const rig = (await loadRig()).open(data);
+  assert.deepEqual(places.map(({ part, copy }) => `${part} ${copy}`).sort(), ["fore 0", "gloves copies 0", "gloves copies 1", "upper 0"]);
+  places.forEach(({ part: name, copy }, i) => {
+    const drawn = part(scene, name).matrices[copy];
+    drawn.forEach((value, k) => assert.ok(Math.abs(value - rig.matrices[16 * i + k]) < 1e-5, `${name} ${copy}`));
+  });
+  rig.free();
+});
+
+test("a scene without joints has no rig", () => {
+  assert.equal(run("a = box(1, 1, 1)").rig, null);
+});
+
+test("another target changes its own words and nothing else, and one that is too far is refused", () => {
+  const session = new Session(engine as never);
+  assert.equal(session.aim(ARM, "elbow", [5, 0, 10]), ARM.replace("(3, 0, 6)", "(5, 0, 10)"));
+  assert.throws(() => session.aim(ARM, "elbow", [50, 0, 10]), /cannot reach/);
 });

@@ -9,10 +9,11 @@ import { type Answer, replay } from "../agent/replay.ts";
 import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
+import { Joints } from "../engine/joints.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, TOO_LARGE } from "../files/files.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Format, Material, RunResult, ScriptError } from "../engine/types.ts";
+import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
 import { type Change, fields, find, isYUp } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
@@ -128,6 +129,10 @@ export class Studio {
   #files = new Map<string, Uint8Array>();
   /** Resolves when the files that somebody dropped before are in the scene. */
   #taking = Promise.resolve();
+  /** The joints of the scene on the screen. */
+  #rig: Rig | null = null;
+  /** Resolves when the targets that the hand let go of are in the script. */
+  #aiming = Promise.resolve();
   #typing = 0;
   #lateError = 0;
   #latePicture = 0;
@@ -210,6 +215,12 @@ export class Studio {
         if (!motion) return this.cancelChange();
         count("moved");
         this.change(motion, "keep");
+      },
+      aimed: (joint, at) => {
+        this.#underHand = null;
+        this.#set({ gesture: null });
+        count("moved");
+        this.#aiming = this.#aiming.then(() => this.#aim(joint, at));
       },
     });
     // WebGL startup can block the socket's open event past the server's first-message deadline.
@@ -452,6 +463,7 @@ export class Studio {
     const isOwn = canChange && made.at(-1);
     this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
+    this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     this.document.markParts(made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
   }
@@ -571,6 +583,33 @@ export class Studio {
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if (isShape) void this.#run(script);
+  }
+
+  /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
+  async #aim(joint: string, at: Vec3): Promise<void> {
+    try {
+      while (!this.#state.busy && this.#canEdit) {
+        const before = this.document.settled;
+        const script = await this.#engine.aim(before, joint, at);
+        if (this.#disposed) return;
+        // Someone wrote in the meantime, and their words stay.
+        if (this.document.settled !== before) continue;
+        this.#viewer?.follow("nothing");
+        return this.#write(script, this.#state.selection, false);
+      }
+    } catch (error) {
+      if (this.#disposed) return;
+      this.#refuse((error as Error).message);
+    }
+    this.#viewer?.forgetTargets();
+  }
+
+  /** The first scene with a target waits for the code that moves it, and only its handles come later. */
+  #hold(rig: Rig | null): void {
+    this.#rig = rig;
+    const joints = rig && Joints.open(rig);
+    this.#viewer?.hold(joints);
+    if (rig && !joints) void Joints.load().then(() => this.#rig === rig && !this.#disposed && this.#hold(rig), () => {});
   }
 
   cancelChange(): void {
@@ -1318,6 +1357,7 @@ export class Studio {
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
+    this.#hold(scene.rig);
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);

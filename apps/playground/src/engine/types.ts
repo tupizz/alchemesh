@@ -4,6 +4,8 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
+import type { AlchemeshRigData } from "../../../../lib/index";
+
 export type Vec3 = [number, number, number];
 
 /** Colours are linear RGB, as glTF stores them. */
@@ -60,12 +62,26 @@ export interface Part {
   measures: Measures | null;
 }
 
+/** One copy of a part. */
+export interface Place {
+  part: string;
+  copy: number;
+}
+
+/** The joints of a scene that a person can move by hand. */
+export interface Rig {
+  data: AlchemeshRigData;
+  /** What each of the nodes in `data` is in the scene. */
+  places: Place[];
+}
+
 export interface Scene {
   ok: true;
   unit: string;
   parts: Part[];
   /** Only the geometries that the previous scene did not have. */
   geometries: Geometry[];
+  rig: Rig | null;
   warnings: string[];
   /** The engine's own summary, written for agents. */
   report: string;
@@ -102,6 +118,7 @@ export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
+  | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "export"; format: Format };
@@ -110,6 +127,8 @@ export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  /** The script with that target. */
+  aim: string;
   measure: Box;
   give: true;
   export: Uint8Array<ArrayBuffer>;
