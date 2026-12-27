@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Box, Format, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, Vec3, View } from "./types.ts";
+import type { Format, Measured, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, Vec3, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -163,7 +163,7 @@ export class Engine {
   }
 
   /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
-  measure(name: string, bytes: Uint8Array, unit: string): Promise<Box> {
+  measure(name: string, bytes: Uint8Array, unit: string): Promise<Measured> {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);
   }
 

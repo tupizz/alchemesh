@@ -223,6 +223,7 @@ Written before the code. Each line names the test that covers it.
 | A model in millimetres is a thousand times too large, and a logo of 100 points hides the scene | A size that says nothing about the scene is changed to one that does. A size that somebody chose stays | `unit/files` |
 | A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
 | Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
+| A drawing of 100 mm lands in an empty project in millimetres and is half a millimetre wide | It has the size that it says, in any unit. One that says none gets the same one in every unit, which a person can see | `unit/files`, `e2e/drop` |
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
