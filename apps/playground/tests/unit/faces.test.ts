@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Geometry, Vec3 } from "../../src/engine/types.ts";
-import { fields, readsOf, steps } from "../../src/language/change.ts";
+import { another, fields, readsOf, steps } from "../../src/language/change.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
 import { Faces } from "../../src/engine/faces.ts";
 
@@ -119,6 +119,6 @@ lid = box(10, 10, 2) | move(0, 100, 0)
   const made = session.origin(script, "plate", surface.at(find(surface, inHole(15, 0, 3))[0]))!;
   const radius = fields(script, "plate", known, made.step).find(({ variable }) => variable === "r")!;
   assert.equal(radius.value, 3);
-  assert.deepEqual(session.shares(script, "plate", radius.from), ["pin"]);
+  assert.deepEqual(session.shares(script, "plate", radius.from, another(script, radius)), ["pin"]);
   assert.equal(readsOf(script, "plate", "r"), 2);
 });

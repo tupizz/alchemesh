@@ -6,6 +6,8 @@ export interface Table {
   bytes: Uint8Array;
   /** How many the script gets, without the names of the columns. */
   rows: number;
+  /** All of them, with the names of the columns. */
+  lines: string[];
   hasHeader: boolean;
   separator: string;
 }
@@ -21,16 +23,15 @@ const MARK = [0xef, 0xbb, 0xbf];
 /** Fails with why the file is no table. The engine takes any text for one. */
 export function readTable(file: Uint8Array): Table {
   const bytes = MARK.every((byte, i) => file[i] === byte) ? file.slice(MARK.length) : file;
-  // The engine skips the same lines.
-  const lines = textOf(bytes).split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+  const lines = linesOf(textOf(bytes));
   if (!lines.length) throw new Error("it has no rows.");
   const sample = lines.slice(0, SAMPLE).map((line) => line.replace(QUOTED, ""));
   const separator = SEPARATORS.find((one) => sample.every((line) => line.includes(one))) ?? ",";
   refuseCut(lines, separator);
   refuseDecimalComma(lines, separator);
-  const hasNumber = (line?: string) => !!line?.split(separator).some(isNumber);
+  const hasNumber = (line?: string) => !!line && cellsOf(line, separator).some((cell) => typeof cell === "number");
   const hasHeader = !hasNumber(lines[0]) && hasNumber(lines[1]);
-  return { bytes, rows: lines.length - Number(hasHeader), hasHeader, separator };
+  return { bytes, rows: lines.length - Number(hasHeader), lines, hasHeader, separator };
 }
 
 /** The engine cuts at every separator and at every line break, and the cells after it change places. */
@@ -67,10 +68,15 @@ function textOf(bytes: Uint8Array): string {
   throw new Error("it is not text in UTF-8. In a spreadsheet, save it as CSV UTF-8.");
 }
 
-function isNumber(cell: string): boolean {
-  const written = bare(cell);
-  return written !== "" && written === written.trim() && Number.isFinite(Number(written));
-}
+/** The lines that the engine reads. */
+const linesOf = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+
+/** What the engine makes of a line. */
+export const cellsOf = (line: string, separator: string): (number | string)[] =>
+  line.split(separator).map((cell) => {
+    const written = bare(cell);
+    return written !== "" && written === written.trim() && Number.isFinite(Number(written)) ? Number(written) : written;
+  });
 
 /** A table has no shape, so its line changes nothing in the scene. */
 export function writeTable(script: string, name: string, { hasHeader, separator }: Table): { script: string; part: string } {

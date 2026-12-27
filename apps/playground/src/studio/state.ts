@@ -61,8 +61,10 @@ export interface State {
   selected: string | null;
   /** One of them that no statement makes alone, so none of them can be changed by hand. */
   shared: string | null;
-  /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
+  /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** What else changes with a value of a list or of a function, in words. */
+  also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
   piece: ChosenPiece | null;
   /** For a part from a file that does not say which way is up. */
@@ -137,6 +139,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  also: new Map(),
   piece: null,
   isYUp: null,
   hidden: new Set(),

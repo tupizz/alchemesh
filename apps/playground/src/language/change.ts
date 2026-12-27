@@ -3,27 +3,31 @@
  * so every change is a change of the text, as small as a person would make it.
  */
 import type { Vec3 } from "../engine/types.ts";
+import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import type { Operations } from "./operations.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
 
-/** A number in the script that shapes a part. */
+/** A number in the script that shapes a part, or the words that it says. */
 export interface Field {
   step: string;
   label: string;
-  value: number;
+  value: number | string;
   from: number;
   to: number;
   /** The step that it was read from, for the numbers that are deeper in the text. */
   within?: number;
-  /** The variable that has the number, when the step takes it from one. */
+  /** Where the step takes it from, when that is another place: a variable, or an item such as `rows[5][1]`. */
   variable?: string;
+  /** The file that it comes from. Nobody can change it here. */
+  file?: string;
 }
 
 export type Change =
   | { kind: "number"; field: Field; value: number }
+  | { kind: "text"; field: Field; value: string }
   /** sRGB from 0 to 1, as scripts write it. */
   | { kind: "color"; color: Vec3 }
   /** Which way is up in the file that the part comes from. */
@@ -37,6 +41,10 @@ export type Change =
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 const PAINT = new Set(["mat", "material", "color"]);
+/** The operations that write their first argument in the scene. */
+const WRITES = new Set(["text3d", "text"]);
+/** Functions that call each other have no end. */
+const DEEPEST = 8;
 
 /** The last statement that gives the part its shape. */
 export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined => all.findLast(({ name }) => name === part);
@@ -44,6 +52,7 @@ export const makerOf = (script: string, part: string, all = statements(script)):
 /** The new script, or `null` when no statement makes the part. Only the text of `maker` changes. */
 export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
+  if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "color") return paint(script, steps, change.color);
@@ -58,6 +67,10 @@ export function isYUp(script: string, part: string): boolean | null {
   return upOf(load)?.text === "true";
 }
 const upOf = ({ args }: Step) => args.find(({ name }) => name === "yup") ?? (args[1]?.name === null ? args[1] : undefined);
+
+/** The script with another value in this field, to see what goes with it. */
+export const another = (script: string, field: Field): string =>
+  splice(script, field, typeof field.value === "number" ? write(field.value + 1) : quote(`${field.value}.`, script[field.from]));
 
 /** Where the steps of the part are: `shape | step | step` has three. `null` when no statement makes it. */
 export const steps = (script: string, part: string): { from: number; to: number; name: string | null }[] | null =>
@@ -77,47 +90,89 @@ export function readsOf(script: string, part: string, variable: string): number 
 }
 
 /**
- * The numbers that a person can change to shape the part, in the order of the text. `within` asks for
- * one step only, and then for everything in it, such as the radius in `cut(cyl(4, 20))`.
+ * The numbers and the words that a person can change to shape the part, in the order of the text.
+ * `within` asks for one step only, and then for everything in it, such as the radius in `cut(cyl(4, 20))`.
  */
-export function fields(script: string, part: string, operations: Operations, within?: number): Field[] {
-  const variables = new Map<string, Range>();
-  for (const { name, from, to } of statements(script)) {
-    const value = { from: skipSpace(script, script.indexOf("=", from) + 1), to };
-    if (name && NUMBER.test(script.slice(value.from, to))) variables.set(name, value);
-  }
+export function fields(script: string, part: string, operations: Operations, within?: number, tables?: Tables): Field[] {
+  const follower = new Follower(script, tables);
   const found: Field[] = [];
-  const add = (step: string, label: string, { from, to }: Range) => {
-    const text = script.slice(from, to);
-    const variable = variables.get(text);
-    if (variable) {
-      const known = found.length;
-      add(step, text, variable);
-      if (found.length > known) found[known].variable = text;
-    } else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to, ...(within !== undefined && { within }) });
+  const add = (step: string, label: string, written: Written | null) => {
+    if (!written || found.some((field) => (written.file ? field.variable === written.variable : field.from === written.from))) return;
+    const { value, from, to, variable, file } = written;
+    // The name of a variable says more than the place in the call.
+    const name = variable && /^\w+$/.test(variable) && typeof value === "number" ? variable : label;
+    found.push({ step, label: name, value, from, to, ...(within !== undefined && { within }), ...(variable && { variable }), ...(file && { file }) });
   };
-  const read = ({ name, args }: Step) => {
-    if (!name || PAINT.has(name)) return;
+  const said = (step: string, words: Range | undefined, { scope, owner }: Reach) => {
+    const written = words && follower.words(words, scope);
+    if (written) add(step, "text", owner ? { variable: owner, ...written } : written);
+  };
+  const number = (step: string, label: string, range: Range, { scope, isInside }: Reach) => {
+    const written = follower.find(range, scope);
+    // What a function writes itself is the same for all that it makes.
+    if (typeof written?.value === "number" && (!isInside || (written.variable ?? "").includes("[") || isGiven(script, range, scope))) add(step, label, written);
+  };
+  const read = (step: Step, reach: Reach, isPiped: boolean) => {
+    const { name, args } = step;
+    if (reach.depth > DEEPEST) return;
+    if (!name) return follow(step, reach);
+    if (PAINT.has(name)) return;
     const operation = operations.get(name);
+    const places = operation?.places ?? follower.names(name, isPiped);
+    const words = WRITES.has(name) ? wordsOf(args) : undefined;
+    if (words) said(name, words, reach);
     // `align(x, min, 2)` says itself what its number is.
-    const said = name === "align" ? args.slice(0, 2).map(({ text }) => text.replace(/["']/g, "")).join(" ") : null;
+    const against = name === "align" ? args.slice(0, 2).map(({ text }) => text.replace(/["']/g, "")).join(" ") : null;
     args.forEach((argument, i) => {
-      const label = said ?? (argument.name === null ? (operation?.places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
+      if (argument === words) return;
+      const label = against ?? (argument.name === null ? (places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
       const items = tuple(script, argument);
-      const inside = within === undefined ? [] : split(script, argument, "|").map((range) => ({ ...range, ...call(script, range) }));
-      if (inside[0]?.name) inside.forEach(read);
-      else if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
-      else add(name, label, argument);
+      const inside = stagesOf(script, argument);
+      if (inside[0]?.name && within !== undefined) inside.forEach((stage, k) => read(stage, reach, k > 0));
+      else if (inside[0]?.name || inside.length > 1) inside.forEach((stage) => follow(stage, reach));
+      else if (items) items.slice(0, 3).forEach((item, k) => number(name, `${label} ${AXES[k]}`.trim(), item, reach));
+      else {
+        number(name, label, argument, reach);
+        follow({ ...argument, name: null, args: [] }, reach);
+      }
     });
+    const macro = follower.inside(step, reach.scope, isPiped);
+    if (macro) stagesOf(script, macro.body).forEach((stage, k) => read(stage, { scope: macro.scope, isInside: true, owner: `${name}()`, depth: reach.depth + 1 }, k > 0));
+  };
+  /** The words of a shape that the scene does not show on its own, such as the one in `cut(_name)`. */
+  const follow = ({ name, args, from, to }: Step, reach: Reach) => {
+    if (reach.depth > DEEPEST) return;
+    const next = { ...reach, depth: reach.depth + 1 };
+    if (name) {
+      if (WRITES.has(name)) said(name, wordsOf(args), reach);
+      else if (!PAINT.has(name)) args.forEach((argument) => stagesOf(script, argument).forEach((stage) => follow(stage, next)));
+      return;
+    }
+    const text = script.slice(from, to);
+    const range = /^_\w+$/.test(text) && !reach.scope.has(text) ? follower.valueOf(text) : text.startsWith("(") && closing(script, from + 1, to) === to - 1 ? { from: from + 1, to: to - 1 } : null;
+    if (range) stagesOf(script, range).forEach((stage) => follow(stage, text.startsWith("(") ? next : { ...next, scope: OUTSIDE, owner: text }));
   };
   const own = within === undefined ? ownSteps(script, part) : [stepsOf(script, makerOf(script, part))?.[within] ?? []].flat();
-  own.forEach(read);
+  own.forEach((step, i) => read(step, { scope: OUTSIDE, isInside: false, depth: 0 }, i > 0 || !!within));
   return found;
 }
 
+/** From where a step is read: the part itself, or a function that it calls. */
+interface Reach {
+  scope: Scope;
+  isInside: boolean;
+  /** What has the words, when that is not the part itself: `_name`, or `sign()`. */
+  owner?: string;
+  depth: number;
+}
+
+const isGiven = (script: string, { from, to }: Range, scope: Scope) => scope.has(script.slice(from, to));
+const wordsOf = (args: Argument[]) => args.find(({ name }) => name === "text") ?? (args[0]?.name === null ? args[0] : undefined);
+const stagesOf = (script: string, range: Range): Step[] => split(script, range, "|").map((stage) => ({ ...stage, ...call(script, stage) }));
+
 /** Where that number is after somebody else changed the script. `null` when nobody can tell. */
-export function find(script: string, part: string, field: Field, operations: Operations): Field | null {
-  const alike = fields(script, part, operations, field.within).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
+export function find(script: string, part: string, field: Field, operations: Operations, tables?: Tables): Field | null {
+  const alike = fields(script, part, operations, field.within, tables).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
   return alike.length === 1 ? alike[0] : (alike.find(({ from }) => from === field.from) ?? null);
 }
 
@@ -158,12 +213,18 @@ export function earlierOf(script: string, part: string): string | null {
 function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
-  return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
+  return stagesOf(script, value);
 }
 
 // Writing
 
 const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
+
+/** The language has no way to write a quote inside the same quotes. */
+function quote(words: string, mark: string): string {
+  const free = [mark, '"', "'"].find((one) => (one === '"' || one === "'") && !words.includes(one));
+  return free ? `${free}${words}${free}` : `"${words.replaceAll('"', "”")}"`;
+}
 
 /** Short, and without the noise of floating point. */
 function write(value: number): string {
@@ -219,7 +280,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "color" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "color" | "up" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))

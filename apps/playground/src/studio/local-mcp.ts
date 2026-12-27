@@ -11,6 +11,7 @@ export interface Request {
 export function describeProject(state: State, project: string, version: number) {
   const fields = new Map<string, Field | null>();
   for (const field of state.fields ?? []) {
+    if (typeof field.value !== "number" || field.file) continue;
     const name = (field.step + " " + field.label).trim();
     fields.set(name, fields.has(name) ? null : field);
   }

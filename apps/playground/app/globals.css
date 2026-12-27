@@ -1778,6 +1778,11 @@ dd abbr {
   touch-action: pan-y;
 }
 
+.words {
+  text-align: left;
+  cursor: text;
+}
+
 .numbers input[type="checkbox"] {
   display: block;
   width: 14px;

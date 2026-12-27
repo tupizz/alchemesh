@@ -162,8 +162,8 @@ export class Engine {
   }
 
   /** The other parts that change with the number that is written there. */
-  shares(script: string, part: string, from: number): Promise<string[]> {
-    return this.#ask({ kind: "shares", script, part, from }, true);
+  shares(script: string, part: string, from: number, other: string): Promise<string[]> {
+    return this.#ask({ kind: "shares", script, part, from, other }, true);
   }
 
   /** Lets the scripts that come after this use a file. Fails, in words for a person, when the engine does not take it. */

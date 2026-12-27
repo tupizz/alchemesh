@@ -261,6 +261,11 @@ Written before the code. Each line names the test that covers it.
 | The engine starts again after a scene that was too slow, and has none of the files | Each new one gets them all | `e2e/drop` |
 | Who opens a link sees an error of the engine about a file | The page says which file is missing, and the same file dropped there completes the scene | `unit/files`, `e2e/drop` |
 | A friend who can only look is asked for a file, and the page takes none from them | It takes the file that the scene waits for, and no other | `unit/commands`, `e2e/rooms` |
+| Someone wants to change what a sign says, and the panel has only its numbers | The words are a field beside them. The scene changes while they write, and all of it is one step to undo | `unit/words`, `e2e/words` |
+| The number over a bar changes and the bar does not, because the value is in a list | It changes in the list, and the panel says before that the bar goes with it | `unit/words`, `e2e/words` |
+| A field changes something else, because its value was calculated or the script gives it twice | What is not written in one place has no field | `unit/words` |
+| Words with a quote break the script, or an empty text leaves a part that cannot be made | The script gets the other quote, and without words the old ones come back | `unit/words`, `e2e/words` |
+| Someone changes a value that comes from a table, and the next reload has the old one | It is there with the name of its file, and nobody can change it | `unit/words`, `e2e/words` |
 | Someone drops a table, the scene shows nothing, and they think that it is lost | It is a line in the script, in one step to undo, and the page says its name there and how many rows it has | `e2e/drop` |
 | The names of the columns count as the first row, or a table of a spreadsheet is one cell for each line | The page finds the names, the separator and the mark of Excel, and writes the line that reads the numbers | `unit/files` |
 | A picture called `sales.csv` becomes a table of nonsense, because the engine takes any text | What is not text, or has no rows, is refused by its name | `unit/files`, `e2e/drop` |

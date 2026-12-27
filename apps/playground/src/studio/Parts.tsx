@@ -6,6 +6,7 @@ import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
 import { Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
+import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
@@ -69,7 +70,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also} isYUp={piece ? null : state.isYUp} busy={state.busy} />}
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} isYUp={piece ? null : state.isYUp} busy={state.busy} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
@@ -101,8 +102,8 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
   );
 }
 
-/** The numbers that the script gives to the part, under the step that uses them. */
-function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields: Field[]; also?: ReadonlyMap<string, string>; isYUp: boolean | null; busy: boolean }) {
+/** The numbers and the words that the script gives to the part, under the step that uses them. */
+function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields: Field[]; also: ReadonlyMap<string, string>; isYUp: boolean | null; busy: boolean }) {
   // While a number changes, the text behind it moves. The change is about the text before that.
   const taken = useRef<Field | null>(null);
   return (
@@ -118,32 +119,38 @@ function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields
           </dd>
         </div>
       )}
-      {fields.map((field, i) => (
-        <div key={`${i} ${field.label}`} data-first={field.step !== fields[i - 1]?.step}>
-          <dt>
-            {field.step !== fields[i - 1]?.step && <code data-operation={field.step}>{field.step}</code>}
-            {field.label}
-          </dt>
-          <dd>
-            <NumberField
-              label={`${field.step} ${field.label}`}
-              about={also?.has(field.variable ?? "") ? `also-${i}` : undefined}
-              value={field.value}
-              disabled={busy}
-              onStart={() => {
-                taken.current = field;
-              }}
-              onChange={(value, moment) => studio.change({ kind: "number", field: taken.current!, value }, moment)}
-              onCancel={() => studio.cancelChange()}
-            />
-          </dd>
-          {also?.has(field.variable ?? "") && (
-            <dd className="also" id={`also-${i}`}>
-              {also.get(field.variable!)}
+      {fields.map((field, i) => {
+        const more = field.file ? `from ${field.file}` : also.get(field.variable ?? "");
+        const common = {
+          label: `${field.step} ${field.label}`,
+          about: more ? `also-${i}` : undefined,
+          disabled: busy || field.file !== undefined,
+          onStart: () => {
+            taken.current = field;
+          },
+          onCancel: () => studio.cancelChange(),
+        };
+        return (
+          <div key={`${i} ${field.label}`} data-first={field.step !== fields[i - 1]?.step}>
+            <dt>
+              {field.step !== fields[i - 1]?.step && <code data-operation={field.step}>{field.step}</code>}
+              {field.label}
+            </dt>
+            <dd>
+              {typeof field.value === "number" ? (
+                <NumberField {...common} value={field.value} onChange={(value, moment) => studio.change({ kind: "number", field: taken.current!, value }, moment)} />
+              ) : (
+                <TextField {...common} value={field.value} onChange={(value, moment) => studio.change({ kind: "text", field: taken.current!, value }, moment)} />
+              )}
             </dd>
-          )}
-        </div>
-      ))}
+            {more && (
+              <dd className="also" id={`also-${i}`}>
+                {more}
+              </dd>
+            )}
+          </div>
+        );
+      })}
     </dl>
   );
 }

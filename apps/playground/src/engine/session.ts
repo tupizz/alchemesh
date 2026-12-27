@@ -125,11 +125,7 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    if (!this.#bench) {
-      this.#bench = this.#engine.createSession();
-      for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
-    }
-    const bench = this.#bench;
+    const bench = this.#workbench;
     const build = (step: number): Solid | null => {
       const { nodes } = bench.run(`${script.slice(0, all[step].to)}\n`, { strict: false });
       const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
@@ -145,14 +141,27 @@ export class Session {
     }
   }
 
-  /** The other parts that change with the number that is written there. */
-  shares(script: string, part: string, from: number): string[] {
+  /** The other parts that change with the value that is written there. `other` is the script with another one. */
+  shares(script: string, part: string, from: number, other: string): string[] {
     const numbers = this.#live.numbers(script, part);
     const number = numbers.findIndex((one) => one.from === from);
-    if (number < 0) return [];
+    if (number < 0) return this.#differences(script, other).filter((name) => name !== part);
     const { value, whole } = numbers[number];
     try {
       return this.#live.edit(script, part, { number, value: whole ? value + 1 : value * 1.01 || 0.01 }).also;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return [];
+    }
+  }
+
+  /** The parts that are not the same in both scripts. */
+  #differences(script: string, other: string): string[] {
+    const bench = this.#workbench;
+    const seen = (text: string) => new Map(bench.run(text, { strict: false }).nodes.map(({ name, copy_of, mesh, matrix }) => [name, { part: copy_of ?? name, is: `${mesh} ${matrix}` }]));
+    try {
+      const [now, then] = [seen(script), seen(other)];
+      return [...new Set([...now].flatMap(([name, { part, is }]) => (then.get(name)?.is === is ? [] : [part])))];
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return [];
@@ -166,6 +175,14 @@ export class Session {
   /** One scene for all runs: the engine calculates only what changed since the last one. */
   get #live(): AlchemeshSession {
     return (this.#scene ??= this.#engine.createSession());
+  }
+
+  get #workbench(): AlchemeshSession {
+    if (!this.#bench) {
+      this.#bench = this.#engine.createSession();
+      for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
+    }
+    return this.#bench;
   }
 
   #current(): AlchemeshSession {
