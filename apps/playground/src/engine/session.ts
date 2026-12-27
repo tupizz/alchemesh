@@ -4,14 +4,16 @@ import type { AlchemeshPeople } from "../../../../lib/person";
 import { personIn } from "../../../../lib/person.mjs";
 import { kindOf } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { roundAfter, steps } from "../language/change.ts";
+import { another, type Field, roundAfter, steps } from "../language/change.ts";
+import { only } from "../language/shape.ts";
 import { camerasIn, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
+import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Extent, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -206,6 +208,27 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
+  }
+
+  /** How wide, deep and high the part is, and which of these a person can change. `fields` are its numbers. */
+  extent(script: string, part: string, fields: readonly Field[]): Extent | null {
+    const found = extentOf(this.#asked(script, part, fields));
+    if (!found) return null;
+    const { uses, ...extent } = found;
+    // A number that only this part has can still shape the ones that stand on it, and people expect that.
+    const also = uses.map((field) => (field?.variable ? this.shares(script, part, field.from, another(script, field)) : []));
+    return { ...extent, also: also as Extent["also"] };
+  }
+
+  /** The script where this side of the part is that long. `null` when no change does only that. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
+    return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  #asked(script: string, part: string, fields: readonly Field[]) {
+    const build = (text: string) => this.#try(only(text, part), part);
+    const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
+    return { script, part, fields, build, metre: IN_A_METRE[unit] ?? 1 };
   }
 
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */

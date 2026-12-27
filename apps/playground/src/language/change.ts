@@ -44,7 +44,7 @@ const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 /** Where a shape is, by both of its names. */
 const PLACE = new Set(["at", "center"]);
-const PAINT = new Set(["mat", "material", "color"]);
+export const PAINT = new Set(["mat", "material", "color"]);
 /** The operations that write their first argument in the scene. */
 const WRITES = new Set(["text3d", "text"]);
 /** Functions that call each other have no end. */
@@ -223,7 +223,8 @@ export function earlierOf(script: string, part: string): string | null {
   return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
 }
 
-function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
+/** The steps of a statement, with their arguments. */
+export function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return stagesOf(script, value);

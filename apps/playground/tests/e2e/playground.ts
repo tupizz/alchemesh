@@ -165,7 +165,9 @@ async function slowDown(context: BrowserContext): Promise<void> {
 
 /** Most of these tests read and write the script, so their browsers have it open from an earlier visit. */
 export async function openScript(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => localStorage.setItem("alchemesh.script", "open"));
+  await context.addInitScript(() => {
+    for (const what of ["script", "numbers"]) localStorage.setItem(`alchemesh.${what}`, "open");
+  });
 }
 
 export const test = base.extend<{ playground: Playground }, { claude: FakeClaude; startsWithScript: boolean }>({

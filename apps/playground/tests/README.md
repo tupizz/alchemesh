@@ -107,6 +107,12 @@ Written before the code. Each line names the test that covers it.
 | Two fingers zoom, the first one lands on the chosen part, and the part moves | The part goes back, and the camera has both fingers | `e2e/rest` |
 | A copy, or a part on a joint, does not follow the hand, and nobody knows why | The scene turns, and the view says why | `e2e/rest` |
 | Somebody turns the camera under the ground, and "Frame all" shows the scene from below again | It goes back to the corner, and keeps every look from above | `e2e/rest` |
+| Somebody flattens a box by hand, and the panel says that it is 1 high, so 0.2 makes it 0.02 | Color, width, depth and height come first, and they are those of the part. The base stays where it was | `unit/extent`, `e2e/panel` |
+| A wider cylinder becomes an oval, or a new width leaves a scale over the number that the script has | The number of the script changes, and what is round stays round | `unit/extent`, `e2e/panel` |
+| A new width makes an oval of a hole or of a round corner | The part grows by its own number. Without one, the measure is shown and nobody can write in it | `unit/extent`, `e2e/panel` |
+| A part that is turned shows the box around it, and a person gets a width | The measures are those of the part before it was turned, and a person has only a height | `unit/extent`, `e2e/panel` |
+| Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
+| Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |

@@ -14,17 +14,22 @@ interface Props {
   /** The field is about to change. */
   onStart: () => void;
   disabled: boolean;
+  /** What it counts in, inside the field. */
+  unit?: string;
+  /** Zero and less mean nothing here. */
+  isLength?: boolean;
 }
 
 const DRAG_PX = 3;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
-export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled }: Props) {
+export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   /** The last value that this hand gave. It is already there, so it does not run to it. */
   const mine = useRef<number | null>(null);
   const shown = useRunning(value, draft !== null || value === mine.current);
+  const least = (next: number) => tidy(isLength ? Math.max(step, next) : next);
   const change = (next: number, moment: "preview" | "keep") => {
     mine.current = next;
     onChange(next, moment);
@@ -42,7 +47,7 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       if (last === null && Math.abs(travelled) < DRAG_PX) return;
       if (last === null) onStart();
       const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
-      last = tidy(value + by);
+      last = least(value + by);
       setDraft(String(last));
       change(last, "preview");
     };
@@ -67,13 +72,13 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
   const type = () => {
     const typed = draft === null ? Number.NaN : Number(draft.replace(",", "."));
     setDraft(null);
-    if (draft?.trim() && Number.isFinite(typed) && typed !== value) {
+    if (draft?.trim() && Number.isFinite(typed) && typed !== value && !(isLength && typed <= 0)) {
       onStart();
       change(typed, "keep");
     }
   };
 
-  return (
+  const field = (
     <input
       ref={input}
       className="number"
@@ -93,10 +98,18 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
         } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
           onStart();
-          change(tidy(value + (event.key === "ArrowUp" ? step : -step)), "keep");
+          change(least(value + (event.key === "ArrowUp" ? step : -step)), "keep");
         }
       }}
     />
+  );
+  return unit ? (
+    <span className="measure">
+      {field}
+      <abbr>{unit}</abbr>
+    </span>
+  ) : (
+    field
   );
 }
 

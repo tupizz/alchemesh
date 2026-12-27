@@ -1,7 +1,8 @@
 import { WAITS_MS } from "../arrival.ts";
+import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, EdgePlace, Extent, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -173,6 +174,16 @@ export class Engine {
   /** How the script can round this edge and no other. `null` when no step of the part has it. */
   rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
     return this.#ask({ kind: "rounding", script, part, edge }, true);
+  }
+
+  /** How wide, deep and high the part is. `null` when no statement makes it. */
+  extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | null> {
+    return this.#ask({ kind: "extent", script, part, fields }, true);
+  }
+
+  /** The script where this side of the part is that long. `null` when no change does only that. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): Promise<string | null> {
+    return this.#ask({ kind: "resize", script, part, fields, side, length }, true);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */
