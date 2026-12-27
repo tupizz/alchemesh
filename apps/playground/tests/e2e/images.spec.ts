@@ -110,6 +110,21 @@ test("without a pointer, a file that somebody chooses goes on the selected part"
 
 const ASKS = `${WALL}post = box(0.2, 0.2, 3) | box_uv() | mat("oak", texture="oak.png")\n`;
 
+test("whoever downloads a scene without one of its images reads which one is grey in the file", async ({ playground, page }) => {
+  await playground.replaceScript(ASKS);
+  await expect(playground.partNames).toHaveText(["post", "wall"]);
+  const download = async (format: string) => {
+    await page.getByRole("button", { name: "Download" }).click();
+    await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: `.${format}` }).click()]);
+  };
+  const said = playground.notices.filter({ hasText: "The downloaded file does not get" });
+  // This one has no images at all.
+  await download("stl");
+  await expect(said).toHaveCount(0);
+  await download("glb");
+  await expect(said).toHaveText("The downloaded file does not get oak.png. It is grey there. Drop it on this page and download again.");
+});
+
 test("whoever sends a link reads which image stays behind, and whoever opens it sees the scene with grey in its place", async ({ playground, page, browser }) => {
   await playground.replaceScript(ASKS);
   await expect(playground.partNames).toHaveText(["post", "wall"]);

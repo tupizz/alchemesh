@@ -72,7 +72,12 @@ export class Session {
     }
   }
 
-  run(script: string, start = performance.now()): RunResult {
+  run(script: string): RunResult {
+    return this.#runWith(script, performance.now(), new Set());
+  }
+
+  /** `asked` has the images that already got their grey one in this run. */
+  #runWith(script: string, start: number, asked: Set<string>): RunResult {
     const scene = this.#live;
     try {
       const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
@@ -113,13 +118,14 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
-      const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
+      const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
       const at = { ok: false, line: line ? Number(line) : null } as const;
       if (!missing) return { ...at, message: rest ?? message };
-      if (kindOf(missing) === "image") {
+      if (kindOf(missing) === "image" && !asked.has(missing)) {
+        asked.add(missing);
         this.#grey.add(missing);
         for (const session of [scene, this.#bench]) session?.insertAsset(missing, GREY);
-        return this.run(script, start);
+        return this.#runWith(script, start, asked);
       }
       if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
       return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };

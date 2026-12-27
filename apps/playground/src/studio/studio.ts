@@ -1261,10 +1261,10 @@ export class Studio {
   }
 
   /** A link and a shared scene only have the script. */
-  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys(), then = "They can drop the same file on their page."): void {
     const used = missingFrom(this.document.settled, new Map());
     const names = [...files].filter((name) => used.includes(name));
-    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const text = `${who} ${names.join(", ")}. ${then}`;
     const isSaid = this.#state.log.some((entry) => entry.kind === "notice" && entry.text === text);
     if (names.length && !isSaid) this.#log({ kind: "notice", text });
   }
@@ -1281,7 +1281,10 @@ export class Studio {
   }
 
   async download(format: Format): Promise<boolean> {
+    const { absent } = this.#state;
     save(new Blob([await this.#engine.export(format)]), format);
+    // The other formats have no images.
+    if (format === "glb") this.#noteFiles("The downloaded file does not get", absent, "It is grey there. Drop it on this page and download again.");
     count("downloaded");
     return true;
   }
