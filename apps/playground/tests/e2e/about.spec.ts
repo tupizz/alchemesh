@@ -101,19 +101,34 @@ const drawSlowly = async (page: Page) => {
   });
   await countDraws(page);
 };
-/** Counts the pictures from the first one until nothing moves. */
-const picturesOfMove = (page: Page) =>
-  page.evaluate(async () => {
+/**
+ * Counts the pictures of a move, from the first one until nothing moves.
+ * The page counts before the move starts: a computer that draws slowly can end the move while the test still asks for the count.
+ */
+const picturesOf = async (page: Page, move: () => Promise<void>): Promise<number> => {
+  await page.evaluate(() => {
     const drawn = () => (globalThis as unknown as { draws: number }).draws;
-    let pictures = 0;
-    for (let still = 0; !pictures || still < 5; ) {
-      const before = drawn();
-      await new Promise(requestAnimationFrame);
-      if (drawn() === before) still++;
-      else [still, pictures] = [0, pictures + 1];
-    }
-    return pictures;
+    const start = performance.now();
+    let last = drawn();
+    let [pictures, still] = [0, 0];
+    const count = new Promise<number | null>((resolve) => {
+      const look = () => {
+        const now = drawn();
+        if (now === last) still++;
+        else [last, still, pictures] = [now, 0, pictures + 1];
+        if (pictures && still === 5) resolve(pictures);
+        else if (!pictures && performance.now() - start > 15_000) resolve(null);
+        else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    Object.assign(globalThis, { count });
   });
+  await move();
+  const pictures = await page.evaluate(() => (globalThis as unknown as { count: Promise<number | null> }).count);
+  if (pictures === null) throw new Error("The page drew nothing in the 15 seconds after the count started, so the move did not reach it.");
+  return pictures;
+};
 
 test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
   await drawSlowly(page);
@@ -122,10 +137,8 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
   // The stage of the next section draws too, until its first object is there.
   await page.locator('[data-shows="flange"]').waitFor();
   await page.waitForTimeout(1500);
-  const pictures = picturesOfMove(page);
-  await page.mouse.move(500, 720);
   // Two seconds.
-  expect(await pictures).toBeLessThanOrEqual(8);
+  expect(await picturesOf(page, () => page.mouse.move(500, 720))).toBeLessThanOrEqual(8);
 });
 
 /** As in a browser that has it off. */
@@ -197,9 +210,7 @@ test.describe("an object in the hands of the reader", () => {
     const box = (await stage(page).locator("canvas").boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    const pictures = picturesOfMove(page);
-    await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2);
-    expect(await pictures).toBeLessThanOrEqual(8);
+    expect(await picturesOf(page, () => page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2))).toBeLessThanOrEqual(8);
   });
 
   test("the keys change a number, and stop at its ends", async ({ page }) => {
