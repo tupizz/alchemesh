@@ -3,7 +3,7 @@ import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
-import { arm, FORE_AFTER, FORE_BEFORE, Front, isFore } from "./arm.ts";
+import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
 import { drop, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
@@ -534,22 +534,25 @@ for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_
   });
 }
 
-test("a friend writes while a target is in the hand, and both changes stay", async ({ browser, claude }) => {
+for (const [what, script, parts, first] of [
+  ["", arm(), ["floor", "fore", "upper"], 'reach("elbow", (3, 0, 6)'],
+  [" with a crate", armWithCrate(), WITH_CRATE, "goal = (3, 0, 6)"],
+] as const) test(`a friend writes while a target${what} is in the hand, and both changes stay`, async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await Guest.arrive(browser, "/");
   await ana.parts.first().waitFor();
-  const front = await Front.open(ana, ana.page, arm());
+  const front = await Front.open(ana, ana.page, script, [...parts]);
   await front.handleIsAt([3, 6]);
   const bo = await Guest.arrive(browser, await ana.invite());
   await ana.page.keyboard.press("Escape");
-  await expect(bo.partNames).toHaveText(["floor", "fore", "upper"]);
+  await expect(bo.partNames).toHaveText([...parts]);
 
   await front.point([3, 6]);
   await ana.page.mouse.down();
   await front.point([5, 10]);
   await expect.poll(() => front.is(FORE_AFTER, isFore)).toBe(true);
   await bo.writeAtEndOf("tall = 10", "\nball = sphere(0.3, at=(8, 0, 3))");
-  await expect(ana.partNames).toHaveText(["ball", "floor", "fore", "upper"]);
+  await expect(ana.partNames).toHaveText(["ball", ...parts]);
   await expect.poll(() => front.is(FORE_AFTER, isFore)).toBe(true);
   await ana.page.mouse.up();
 
@@ -557,9 +560,10 @@ test("a friend writes while a target is in the hand, and both changes stay", asy
   await same(ana, bo);
   await expect(ana.script).toContainText("ball = sphere(0.3, at=(8, 0, 3))");
   await ana.undo.click();
-  await expect(bo.script).toContainText('reach("elbow", (3, 0, 6)');
+  await expect(bo.script).toContainText(first);
   await expect(bo.script).toContainText("ball = sphere(0.3, at=(8, 0, 3))");
   await expect.poll(() => front.is(FORE_BEFORE, isFore)).toBe(true);
+  if (parts === WITH_CRATE) await expect.poll(() => front.is([5, 6], isCrate)).toBe(true);
 });
 
 test("someone who can only look has no handle on a target", async ({ browser, claude }) => {

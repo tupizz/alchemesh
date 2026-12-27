@@ -139,6 +139,8 @@ test("a scene without joints has no rig", () => {
 
 test("another target changes its own words and nothing else, and one that is too far is refused", () => {
   const session = new Session(engine as never);
-  assert.equal(session.aim(ARM, "elbow", [5, 0, 10]), ARM.replace("(3, 0, 6)", "(5, 0, 10)"));
+  const aimed = session.aim(ARM, "elbow", [5, 0, 10]);
+  assert.equal(aimed.script, ARM.replace("(3, 0, 6)", "(5, 0, 10)"));
+  assert.ok(aimed.also.includes("fore") && !aimed.also.includes("ball"));
   assert.throws(() => session.aim(ARM, "elbow", [50, 0, 10]), /cannot reach/);
 });

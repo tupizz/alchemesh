@@ -1,7 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import type { Box, Format, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
+import type { Aimed, Box, Format, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -99,8 +99,8 @@ export class Session {
   }
 
   /** Only the words of the target change, and nothing on the screen does. */
-  aim(script: string, joint: string, target: Vec3): string {
-    return this.#live.edit(script, joint, { target }).script;
+  aim(script: string, joint: string, target: Vec3): Aimed {
+    return this.#live.edit(script, joint, { target });
   }
 
   export(format: Format): Uint8Array<ArrayBuffer> {

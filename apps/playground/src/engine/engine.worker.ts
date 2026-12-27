@@ -32,7 +32,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || "min" in value) return [];
+  if (typeof value !== "object" || "min" in value || "also" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
   return value.geometries.flatMap((geometry) =>

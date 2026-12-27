@@ -15,6 +15,12 @@ joint("elbow", "fore", at=(0, 0, tall - 3))
 reach("elbow", ${target}, from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0)${more})
 `;
 
+/** The same arm, and a red crate that is always 2 to the right of its hand. */
+export const armWithCrate = (steps = "") => `goal = (3, 0, 6)
+crate = box(1, 1, 1, at=(goal[0] + 2, goal[1], goal[2]))${steps} | color(0.9, 0, 0)
+${arm("goal")}`;
+export const WITH_CRATE = ["crate", "floor", "fore", "upper"];
+
 /** The middle of the forearm for the first target, and for (5, 10), from the two triangles that the bones make. */
 export const FORE_BEFORE: Place = [1.08, 6.56];
 export const FORE_AFTER: Place = [3.4, 8.8];
@@ -23,6 +29,7 @@ export const UPPER_AFTER: Place = [0.9, 8.8];
 const isFloor = (r: number, g: number, b: number) => r > 110 && g > 80 && b < g / 2;
 export const isUpper = (r: number, g: number, b: number) => b > 70 && r < b / 2 && g < b * 0.7;
 export const isFore = (r: number, g: number, b: number) => g > 50 && r < g * 0.6 && b < g * 0.75;
+export const isCrate = (r: number, g: number, b: number) => r > 80 && g < r / 3 && b < r / 3;
 /** It gets lighter under the pointer. */
 const isHandle = (r: number, g: number, b: number) => r > 220 && b > 160 && r - g > 45;
 
@@ -44,14 +51,14 @@ export class Front {
     this.#scale = (Math.max(...columns) + 1 - this.#left) / 10;
   }
 
-  static async open(playground: Playground, page: Page, script: string): Promise<Front> {
+  static async open(playground: Playground, page: Page, script: string, parts?: string[]): Promise<Front> {
     await playground.replaceScript(script);
-    return Front.see(playground, page);
+    return Front.see(playground, page, parts);
   }
 
   /** The scene is already there, or on its way. */
-  static async see(playground: Playground, page: Page): Promise<Front> {
-    await expect(playground.partNames).toHaveText(["floor", "fore", "upper"]);
+  static async see(playground: Playground, page: Page, parts = ["floor", "fore", "upper"]): Promise<Front> {
+    await expect(playground.partNames).toHaveText(parts);
     await page.keyboard.press("Escape");
     const { x, y, height } = await playground.middle();
     await page.mouse.click(x, y + height * 0.48);
