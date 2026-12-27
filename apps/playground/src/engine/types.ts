@@ -108,6 +108,20 @@ export interface ScriptError {
   trouble?: Trouble;
 }
 
+/** A place on the surface of a part, and the way that the surface looks there. */
+export interface Spot {
+  at: Vec3;
+  normal: Vec3;
+}
+
+/** The step that made a face. */
+export interface Origin {
+  /** Its place in `shape | step | step` */
+  step: number;
+  /** How many places the step makes alike, as a `cut` with a list of points does. */
+  alike: number;
+}
+
 export type RunResult = Scene | ScriptError;
 
 /** What a model gets when it looks. */
@@ -126,6 +140,8 @@ export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
+  | { kind: "origin"; script: string; part: string; spot: Spot }
+  | { kind: "shares"; script: string; part: string; from: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
@@ -143,6 +159,9 @@ export interface Replies {
   look: Picture;
   check: string;
   aim: Aimed;
+  origin: Origin | null;
+  /** The other parts that change with a number. */
+  shares: string[];
   measure: Measured;
   give: true;
   export: Uint8Array<ArrayBuffer>;

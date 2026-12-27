@@ -15,6 +15,10 @@ export interface Field {
   value: number;
   from: number;
   to: number;
+  /** The step that it was read from, for the numbers that are deeper in the text. */
+  within?: number;
+  /** The variable that has the number, when the step takes it from one. */
+  variable?: string;
 }
 
 export type Change =
@@ -68,8 +72,28 @@ export function isYUp(script: string, part: string): boolean | null {
 }
 const upOf = ({ args }: Step) => args.find(({ name }) => name === "yup") ?? (args[1]?.name === null ? args[1] : undefined);
 
-/** The numbers that a person can change to shape the part, in the order of the text. */
-export function fields(script: string, part: string, operations: Operations): Field[] {
+/** Where the steps of the part are: `shape | step | step` has three. `null` when no statement makes it. */
+export const steps = (script: string, part: string): { from: number; to: number; name: string | null }[] | null =>
+  stepsOf(script, makerOf(script, part))?.map(({ from, to, name }) => ({ from, to, name })) ?? null;
+
+/** The text of one step without its numbers, which is what stays when a person changes one. */
+export function patternOf(script: string, part: string, step: number): string | null {
+  const at = steps(script, part)?.[step];
+  return at ? script.slice(at.from, at.to).replace(/(?<![\w.])-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g, "0").replace(/\s+/g, " ") : null;
+}
+
+/** How often the statement of the part reads a variable. */
+export function readsOf(script: string, part: string, variable: string): number {
+  const maker = makerOf(script, part);
+  const text = maker ? script.slice(maker.from, maker.to).replace(/#[^\n]*|"[^"]*"|'[^']*'/g, "") : "";
+  return text.match(new RegExp(`(?<![\\w.])${variable}(?!\\w|\\s*=[^=])`, "g"))?.length ?? 0;
+}
+
+/**
+ * The numbers that a person can change to shape the part, in the order of the text. `within` asks for
+ * one step only, and then for everything in it, such as the radius in `cut(cyl(4, 20))`.
+ */
+export function fields(script: string, part: string, operations: Operations, within?: number): Field[] {
   const variables = new Map<string, Range>();
   for (const { name, from, to } of statements(script)) {
     const value = { from: skipSpace(script, script.indexOf("=", from) + 1), to };
@@ -79,27 +103,34 @@ export function fields(script: string, part: string, operations: Operations): Fi
   const add = (step: string, label: string, { from, to }: Range) => {
     const text = script.slice(from, to);
     const variable = variables.get(text);
-    if (variable) add(step, text, variable);
-    else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to });
+    if (variable) {
+      const known = found.length;
+      add(step, text, variable);
+      if (found.length > known) found[known].variable = text;
+    } else if (NUMBER.test(text) && !found.some((field) => field.from === from)) found.push({ step, label, value: Number(text), from, to, ...(within !== undefined && { within }) });
   };
-  for (const { name, args } of ownSteps(script, part)) {
-    if (!name || PAINT.has(name)) continue;
+  const read = ({ name, args }: Step) => {
+    if (!name || PAINT.has(name)) return;
     const operation = operations.get(name);
     // `align(x, min, 2)` says itself what its number is.
     const said = name === "align" ? args.slice(0, 2).map(({ text }) => text.replace(/["']/g, "")).join(" ") : null;
     args.forEach((argument, i) => {
       const label = said ?? (argument.name === null ? (operation?.places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
       const items = tuple(script, argument);
-      if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
+      const inside = within === undefined ? [] : split(script, argument, "|").map((range) => ({ ...range, ...call(script, range) }));
+      if (inside[0]?.name) inside.forEach(read);
+      else if (items) items.slice(0, 3).forEach((item, k) => add(name, `${label} ${AXES[k]}`.trim(), item));
       else add(name, label, argument);
     });
-  }
+  };
+  const own = within === undefined ? ownSteps(script, part) : [stepsOf(script, makerOf(script, part))?.[within] ?? []].flat();
+  own.forEach(read);
   return found;
 }
 
 /** Where that number is after somebody else changed the script. `null` when nobody can tell. */
 export function find(script: string, part: string, field: Field, operations: Operations): Field | null {
-  const alike = fields(script, part, operations).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
+  const alike = fields(script, part, operations, field.within).filter(({ step, label, value }) => step === field.step && label === field.label && value === field.value);
   return alike.length === 1 ? alike[0] : (alike.find(({ from }) => from === field.from) ?? null);
 }
 

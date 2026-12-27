@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Aimed, Format, Measured, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, Vec3, View } from "./types.ts";
+import type { Aimed, Format, Measured, Origin, Picture, Replies, Reply, Request, RunResult, ScriptError, Spot, Trouble, Vec3, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -149,6 +149,21 @@ export class Engine {
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */
   aim(script: string, joint: string, target: Vec3): Promise<Aimed> {
     return this.#ask({ kind: "aim", script, joint, target }, true);
+  }
+
+  /** The step that made the face with this spot. `null` when no step of the part has it, or when somebody asks for another face first. */
+  origin(script: string, part: string, spot: Spot): Promise<Origin | null> {
+    this.#queue = this.#queue.filter((job) => {
+      if (job.request?.kind !== "origin") return true;
+      job.resolve(null as never);
+      return false;
+    });
+    return this.#ask({ kind: "origin", script, part, spot }, true);
+  }
+
+  /** The other parts that change with the number that is written there. */
+  shares(script: string, part: string, from: number): Promise<string[]> {
+    return this.#ask({ kind: "shares", script, part, from }, true);
   }
 
   /** Lets the scripts that come after this use a file. Fails, in words for a person, when the engine does not take it. */
