@@ -17,7 +17,7 @@ test("the page about privacy opens beside the scene, from the first screen and f
   expect(await first.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await first.close();
 
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
   await expect(playground.connect.getByRole("link", { name: "Privacy" })).toBeVisible();
   await page.getByRole("button", { name: "Anthropic API key" }).click();
   await expect(playground.connect.getByRole("link", { name: "Privacy" })).toBeVisible();

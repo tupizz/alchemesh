@@ -12,11 +12,22 @@
 
 .demos ul {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(120px, 100%), 1fr));
+  grid-template-columns: repeat(3, 1fr);
   gap: 12px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* With room above it, the first one is large and the others share the row below. */
+@container (max-aspect-ratio: 13 / 25) {
+  .demos ul {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .demos li:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .demos button {

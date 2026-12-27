@@ -1091,6 +1091,7 @@ h2 {
 
 .start {
   flex: 1;
+  container-type: size;
   min-height: 0;
   overflow: auto;
   display: flex;
@@ -1103,6 +1104,10 @@ h2 {
 /* At the bottom, and still within reach of the scroll bar when there is no room. */
 .start > :first-child {
   margin-top: auto;
+}
+
+.start > .demos {
+  margin-bottom: 8px;
 }
 
 .prompt {
@@ -1769,7 +1774,7 @@ summary.line > svg:last-child {
 }
 
 .start > .privacy-link {
-  margin-left: 6px;
+  margin-left: -6px;
 }
 
 .sheet > .privacy-link {

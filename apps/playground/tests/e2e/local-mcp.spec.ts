@@ -57,7 +57,7 @@ test("the paired journal records observed editor versions without guessing sync 
     await mcp.call("inspect", {}, true);
     await playground.open();
     await playground.work(mug, "handle");
-    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
     const file = join(root, readdirSync(root).find(name => name.endsWith(".alchemesh-link"))!);
     const ticket = readFileSync(file, "utf8").split(":")[1];
     const [chooser] = await Promise.all([
@@ -113,7 +113,7 @@ for (const first of ["editor", "MCP"]) {
       await title.press("Enter");
       await expect(page.getByRole("listitem", { name: "Mug and spoon" })).toBeVisible();
       await page.keyboard.press("Escape");
-      await button("Connect").click();
+      await button("Connect Claude or GPT").click();
       const connect = button("Connect project to MCP");
       await expect(connect).toBeVisible({ timeout: 3000 });
       await mcp.call("inspect", {}, true);

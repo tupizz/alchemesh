@@ -56,12 +56,12 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
         <Log studio={studio} state={state} />
       ) : (
         <div className="start">
+          {!state.room && <Demos play={(demo) => studio?.play(demo)} />}
           {PROMPTS.map((prompt) => (
             <button key={prompt} type="button" className="prompt" onClick={() => send(prompt)}>
               {prompt}
             </button>
           ))}
-          {!state.room && <Demos play={(demo) => studio?.play(demo)} />}
           <PrivacyLink />
         </div>
       )}
@@ -108,7 +108,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
             </>
           ) : (
             <button type="button" className="quiet" disabled={state.busy || !studio} onClick={() => studio?.askToConnect("ways")}>
-              Connect
+              Connect Claude or GPT
             </button>
           )}
           {state.linked && <button type="button" className="quiet" aria-label="Disconnect MCP" onClick={() => studio?.disconnectMcp()}>MCP ×</button>}
