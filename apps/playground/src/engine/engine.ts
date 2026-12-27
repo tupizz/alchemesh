@@ -157,6 +157,11 @@ export class Engine {
     this.#files.set(name, bytes);
   }
 
+  /** The files that a project has already, before anything else is asked. The worker gets them when it starts. */
+  bring(files: ReadonlyMap<string, Uint8Array>): void {
+    this.#files = new Map(files);
+  }
+
   /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit: string): Promise<Box> {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);

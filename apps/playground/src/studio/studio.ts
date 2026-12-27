@@ -11,6 +11,7 @@ import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, TOO_LARGE } from "../files/files.ts";
+import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
@@ -127,6 +128,8 @@ export class Studio {
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
+  /** What each project of this page can load. */
+  readonly kept: KeptFiles;
   /** Resolves when the files that somebody dropped before are in the scene. */
   #taking = Promise.resolve();
   /** The joints of the scene on the screen. */
@@ -145,6 +148,7 @@ export class Studio {
   constructor({ script, problem, invited, project, shelf, notKept }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
     this.shelf = shelf;
+    this.kept = before?.kept ?? new KeptFiles();
     this.#go = go;
     this.#rows = rows;
     this.#connection = before ? before.#connection : keptConnection();
@@ -169,6 +173,7 @@ export class Studio {
     this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept });
     if (project) {
       this.#use(project);
+      this.#engine.bring(this.#files);
       const resume = !before && !invited && returning(project.state.id);
       if (resume) {
         if (resume.selected) this.#choose([resume.selected], false);
@@ -238,6 +243,7 @@ export class Studio {
     clearTimeout(this.#typing);
     clearTimeout(this.#lateError);
     clearTimeout(this.#latePicture);
+    this.#forgetUnkept();
     void this.#project?.leave();
     this.#engine.dispose();
     this.#viewer?.dispose();
@@ -299,10 +305,13 @@ export class Studio {
   }
 
   #use(project: OpenProject): void {
+    this.#forgetUnkept();
     this.#project = project;
+    this.#files = this.kept.open(project.state.id, this.#files);
     project.said = () => this.#set({ project: project.state, notKept: project.notKept });
     project.parted = (name) => {
       this.disconnectMcp();
+      this.#files = this.kept.open(project.state.id, this.#files);
       this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
     };
     project.said();
@@ -311,6 +320,11 @@ export class Studio {
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
     for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
     this.#noteSpoken();
+  }
+
+  /** Nobody can open a project again that is not in the list. */
+  #forgetUnkept(): void {
+    if (this.#project && !this.#project.isKept) this.kept.forget(this.#project.state.id);
   }
 
   /** The browser kept this page for its back button. Another one may have gone on with the project. */

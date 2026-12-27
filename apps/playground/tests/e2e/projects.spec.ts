@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
+import { drop } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -432,6 +433,78 @@ test("a deleted project comes back with Undo, and the open one can go too", asyn
   await expect(playground.partNames).toHaveText(["stool"]);
   await projects.open();
   await projects.expectNames("Stool");
+});
+
+/** A plate of 100 by `depth`, always under the same name. */
+const logo = (depth: number) => ({ name: "logo.svg", body: `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="${depth}mm" viewBox="0 0 100 ${depth}"><path d="M0 0H100V${depth}H0Z"/></svg>` });
+
+/** Two projects, "Wide" and "Narrow". Each one got a file of its own, and both files are called logo.svg. */
+async function twoLogos(playground: Playground, page: Page): Promise<Projects> {
+  const projects = new Projects(page);
+  for (const [name, depth] of [["Wide", 80], ["Narrow", 20]] as const) {
+    await projects.open();
+    await projects.list.getByRole("button", { name: "New project" }).click();
+    await expect(playground.script).toHaveText("");
+    await playground.replaceScript('units("mm")\n');
+    await drop(page, logo(depth));
+    await expect(playground.partNames).toHaveText(["logo"]);
+    await projects.open();
+    await projects.names.first().fill(name);
+    await projects.names.first().press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(projects.list).toBeHidden();
+  }
+  return projects;
+}
+
+async function expectLogo(playground: Playground, depth: number): Promise<void> {
+  await expect(playground.partNames).toHaveText(["logo"]);
+  await playground.parts.getByRole("button", { name: "logo", exact: true }).click();
+  await expect(playground.properties).toContainText(`100 × ${depth} × 1`);
+  await expect(playground.scriptError).toBeHidden();
+}
+
+async function go(projects: Projects, name: string): Promise<void> {
+  await projects.open();
+  await projects.card(name).getByRole("button", { name: "Open" }).click();
+  await expect(projects.list).toBeHidden();
+}
+
+test("each project comes back with its own files, also when they have the same name", async ({ playground, page }) => {
+  const projects = await twoLogos(playground, page);
+  await go(projects, "Wide");
+  await expectLogo(playground, 80);
+  await go(projects, "Narrow");
+  await expectLogo(playground, 20);
+
+  // The other file of that name is still not this one, and Undo and Redo know both.
+  await go(projects, "Wide");
+  await expectLogo(playground, 80);
+  await drop(page, logo(50));
+  await expect(playground.script).toContainText('load("logo-2.svg")');
+  await expect(playground.partNames).toHaveText(["logo", "logo_2"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expectLogo(playground, 80);
+  await page.getByRole("button", { name: "Redo" }).click();
+  await expect(playground.partNames).toHaveText(["logo", "logo_2"]);
+  await expect(playground.scriptError).toBeHidden();
+  await go(projects, "Narrow");
+  await expectLogo(playground, 20);
+});
+
+test("a copy of a project has its files, and a deleted one gets them back with Undo", async ({ playground, page }) => {
+  const projects = await twoLogos(playground, page);
+  await projects.open();
+  for (const name of ["Narrow", "Wide"]) await projects.card(name).getByRole("button", { name: "Duplicate" }).click();
+  await projects.card("Wide copy").waitFor();
+  await projects.card("Wide").getByRole("button", { name: "Delete" }).click();
+  await projects.list.getByRole("button", { name: "Undo" }).click();
+  await projects.card("Wide").getByRole("button", { name: "Open" }).click();
+  await expectLogo(playground, 80);
+  await go(projects, "Wide copy");
+  await expectLogo(playground, 80);
+  await go(projects, "Narrow copy");
+  await expectLogo(playground, 20);
 });
 
 test("the link of someone else does not touch the work of before, and becomes a project when it changes", async ({ playground, page, context }) => {
