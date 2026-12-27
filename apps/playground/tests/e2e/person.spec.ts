@@ -11,8 +11,8 @@ test("a person comes from the menu, and only then does the page get the body", a
   await expect(playground.partNames).toHaveText(["bench"]);
   expect(files).toEqual([]);
 
-  await page.getByRole("button", { name: "Add a shape" }).click();
-  await page.getByRole("option", { name: "Add person" }).click();
+  await page.getByRole("region", { name: "3D view" }).getByRole("button", { name: "Add a shape" }).click();
+  await page.getByRole("group", { name: "Add a shape" }).getByRole("button", { name: "Person" }).click();
   await expect(playground.script).toContainText("person_1 = person(at=(");
   await expect(playground.partNames).toHaveText(["bench", "person_1"]);
   await expect(playground.properties).toContainText("Closed");

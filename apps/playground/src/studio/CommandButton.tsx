@@ -11,7 +11,7 @@ interface Props {
   /** Says how the last use went, in the place of the name. */
   label?: string;
   role?: "menuitem";
-  /** The menu that it closes */
+  /** The menu that it opens or closes. */
   popoverTarget?: string;
   /** For what stays on until the next click. */
   isPressed?: boolean;

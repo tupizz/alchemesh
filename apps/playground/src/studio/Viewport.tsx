@@ -2,9 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Frame, Material, Move, Pause, Perspective, Play, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Frame, Material, Move, Pause, Perspective, Play, Plus, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Said } from "./Said.tsx";
 import { Segments } from "./Segments.tsx";
+import { Shapes } from "./Shapes.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 import { VideoProgress } from "./VideoPanel.tsx";
@@ -52,6 +53,12 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
       )}
       <Waiting studio={studio} state={state} />
       {!isFilmed && <Said studio={studio} state={state} />}
+      {!isFilmed && (
+        <CommandButton id="add" studio={studio} state={state} className="add" popoverTarget="shapes">
+          <Plus />
+        </CommandButton>
+      )}
+      <Shapes studio={studio} />
       {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
