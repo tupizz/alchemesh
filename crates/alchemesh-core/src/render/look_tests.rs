@@ -162,7 +162,7 @@ fn box_with(texture: Texture, uvs: bool) -> PolyMesh {
     let material = Material { base_color_tex: Some(texture), ..matter([1.0; 4], 0.0, 0.9) };
     let mut mesh = painted(make_box(1.0, 1.0, 1.0, 0), material);
     for i in 0..mesh.faces.len() {
-        let of = |&v: &usize| [mesh.verts[v].x as f32 + 0.5, 0.5 - mesh.verts[v].z as f32];
+        let of = |&v: &usize| [mesh.verts[v].x as f32 + 0.5, mesh.verts[v].z as f32 + 0.5];
         mesh.faces[i].uvs = if uvs { mesh.faces[i].verts.iter().map(of).collect() } else { Vec::new() };
     }
     mesh
@@ -211,7 +211,7 @@ fn an_image_keeps_its_perspective() {
         let face = mesh.add_face(vec![0, 1, 2, 3], 0, None);
         // The left half of the upper row is red and the right half is green, from y = 1 to y = 5.
         let u = ((nearest - 1.0) / 4.0) as f32;
-        mesh.faces[face].uvs = vec![[u, 0.25], [u, 0.25], [1.0, 0.25], [1.0, 0.25]];
+        mesh.faces[face].uvs = vec![[u, 0.75], [u, 0.75], [1.0, 0.75], [1.0, 0.75]];
         painted(mesh, Material { base_color_tex: Some(four_squares()), ..matter([1.0; 4], 0.0, 0.9) })
     };
     // The second wall starts behind the eye, so the near plane cuts it.
