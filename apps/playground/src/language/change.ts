@@ -4,6 +4,7 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import type { Operations } from "./operations.ts";
+import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
 export type Axis = 0 | 1 | 2;
@@ -31,21 +32,7 @@ export type Change =
   | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
   | { kind: "scale"; by: Vec3; around: Vec3 };
 
-interface Range {
-  from: number;
-  to: number;
-}
-interface Argument extends Range {
-  name: string | null;
-  text: string;
-}
-/** One stage of `shape | step | step`. */
-interface Step extends Range {
-  name: string | null;
-  args: Argument[];
-}
 
-const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** A comment, a string, the start of a call, or a bracket. */
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
@@ -172,78 +159,6 @@ function stepsOf(script: string, statement: Statement | undefined): Step[] | nul
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return split(script, value, "|").map((range) => ({ ...range, ...call(script, range) }));
-}
-
-function call(script: string, { from, to }: Range): Pick<Step, "name" | "args"> {
-  const [head, name] = /^([A-Za-z_]\w*)\s*\(/.exec(script.slice(from, to)) ?? [];
-  if (!head) return { name: null, args: [] };
-  const inside = { from: from + head.length, to: to - 1 };
-  // `f(a) + g(b)` starts and ends like a call but is not one.
-  if (script[to - 1] !== ")" || closing(script, inside.from, to) !== to - 1) return { name: null, args: [] };
-  const args = split(script, inside, ",").map((range): Argument => {
-    const [prefix, key] = /^([A-Za-z_]\w*)\s*=(?!=)\s*/.exec(script.slice(range.from, range.to)) ?? [""];
-    const start = range.from + prefix.length;
-    return { name: key ?? null, from: start, to: range.to, text: script.slice(start, range.to) };
-  });
-  return { name, args };
-}
-
-function tuple(script: string, { from, to }: Range): Range[] | null {
-  if (script[from] !== "(" || closing(script, from + 1, to) !== to - 1) return null;
-  const items = split(script, { from: from + 1, to: to - 1 }, ",");
-  return items.length > 1 ? items : null;
-}
-
-/**
- * Calls `visit` for each character that is outside brackets and comments. A bracket counts, a
- * string counts as one character, and `depth` is -1 at the bracket that closes the range.
- */
-function walk(script: string, { from, to }: Range, visit: (at: number, char: string, depth: number) => boolean | void): void {
-  let depth = 0;
-  for (let i = from; i < to; i++) {
-    const c = script[i];
-    if (c === "#") {
-      while (i + 1 < to && script[i + 1] !== "\n") i++;
-      continue;
-    }
-    if (c === '"' || c === "'") while (++i < to && script[i] !== c);
-    if (")]}".includes(c)) depth--;
-    if (depth <= 0 && visit(i, c, depth)) return;
-    if ("([{".includes(c)) depth++;
-  }
-}
-
-/** The pieces between separators, without the spaces and comments around them. */
-function split(script: string, range: Range, separator: string): Range[] {
-  const pieces: Range[] = [];
-  let { from } = range;
-  let to = from;
-  const close = () => {
-    const start = skipSpace(script, from);
-    if (start < to) pieces.push({ from: start, to });
-  };
-  walk(script, range, (at, c) => {
-    if (c === separator) {
-      close();
-      from = to = at + 1;
-    } else if (!/\s/.test(c)) to = at + 1;
-  });
-  close();
-  return pieces;
-}
-
-function closing(script: string, from: number, to: number): number {
-  let found = -1;
-  walk(script, { from, to }, (at, _, depth) => {
-    if (depth === 0) return false;
-    found = at;
-    return true;
-  });
-  return found;
-}
-
-function skipSpace(script: string, from: number): number {
-  return from + (/^(?:\s|#[^\n]*(?:\n|$))*/.exec(script.slice(from))?.[0].length ?? 0);
 }
 
 // Writing
