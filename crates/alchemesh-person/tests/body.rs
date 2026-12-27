@@ -103,7 +103,7 @@ fn a_person_looks_at_the_front_view_with_the_left_hand_on_the_right_of_the_pictu
 }
 
 #[test]
-fn the_two_sides_are_mirror_images_and_the_skin_is_closed() {
+fn the_two_sides_are_mirror_images_and_every_surface_is_closed() {
     let body = body();
     let shaped = body.shape(&Shape::default()).expect("a body");
     let key = |p: Vec3| (p * 1e6).to_array().map(|c| c.round() as i64);
@@ -123,10 +123,8 @@ fn the_two_sides_are_mirror_images_and_the_skin_is_closed() {
         volume += (a.dot(b.cross(c)) + a.dot(c.cross(d))) / 6.0;
     }
     assert!(sides.values().all(|times| *times == 1), "a face looks the other way than the one beside it");
-    let skin = |at: usize| ["skin", "top", "trousers", "shoes"].contains(&body.region(at));
-    let open = (0..body.quads().len()).filter(|at| skin(*at)).flat_map(|at| (0..4).map(move |k| (at, k)));
-    let open = open.filter(|(at, k)| !sides.contains_key(&(body.quads()[*at][(k + 1) % 4], body.quads()[*at][*k]))).count();
-    assert_eq!(open, 0, "open edges in the skin");
+    let open = sides.keys().filter(|(a, b)| !sides.contains_key(&(*b, *a))).count();
+    assert_eq!(open, 0, "open edges");
     assert!((0.05..0.10).contains(&volume), "an adult has 50 to 100 litres, and this one {volume} m3");
 }
 
@@ -318,4 +316,39 @@ fn a_damaged_pack_is_refused() {
         bad[at] ^= 0x10;
         assert!(Body::read(&bad).is_err(), "byte {at} was changed and nobody noticed");
     }
+}
+
+/// The vertices of an answer, in a standing person.
+fn answered(body: &Body, asked: &str) -> Vec<Vec3> {
+    let answer = body.answer(asked);
+    let word = |at: usize| [answer[at], answer[at + 1], answer[at + 2], answer[at + 3]];
+    let regions = u32::from_le_bytes(word(16));
+    let start = (0..regions).fold(20, |at, _| at + 1 + usize::from(answer[at]));
+    let place = |at: usize| Vec3::from_array([0, 4, 8].map(|side| f64::from(f32::from_le_bytes(word(start + 12 * at + side)))));
+    (0..u32::from_le_bytes(word(8)) as usize).map(place).collect()
+}
+
+/// The body as Google has it frowns a little, and it is the first face that anybody sees.
+#[test]
+fn a_person_at_rest_looks_friendly_and_an_expression_replaces_that() {
+    let body = Body::read(PACK).expect("the pack of the repository");
+    let drawn = |face: &[(&str, f64)]| {
+        let shape = Shape { face: face.iter().map(|(name, share)| ((*name).into(), *share)).collect(), ..Shape::default() };
+        let shaped = body.shape(&shape).expect("a body");
+        let verts = body.bend(&shaped, &body.motions(&shaped, &Pose::named(&body, "stand").expect("a pose")));
+        let floor = verts.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        verts.into_iter().map(|p| p - Vec3::new(0.0, 0.0, floor)).collect::<Vec<_>>()
+    };
+    let (plain, smiling) = (drawn(&[]), drawn(&[("smile", 1.0)]));
+    let asked = answered(&body, "height=1.7;pose=stand");
+
+    // The corners of the mouth are what a smile lifts most.
+    let mut corners: Vec<usize> = (0..plain.len()).collect();
+    corners.sort_by(|a, b| (smiling[*b].z - plain[*b].z).total_cmp(&(smiling[*a].z - plain[*a].z)));
+    let lift = |to: &[Vec3]| corners[..100].iter().map(|at| to[*at].z - plain[*at].z).sum::<f64>() / 100.0;
+    assert!((0.15..0.7).contains(&(lift(&asked) / lift(&smiling))), "{} of a smile", lift(&asked) / lift(&smiling));
+    assert!(asked.iter().zip(&plain).all(|(p, q)| p.z > 1.4 || (*p - *q).len() < 1e-5), "only the face changes");
+
+    let whole = answered(&body, "height=1.7;pose=stand;smile=1");
+    assert!(whole.iter().zip(&smiling).all(|(p, q)| (*p - *q).len() < 1e-5), "a whole smile is the one that was asked for");
 }

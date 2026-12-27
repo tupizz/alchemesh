@@ -24,6 +24,7 @@ operations! {
     cyl,
     inset,
     mirror,
+    person,
 }
 
 /// What an operation can ask besides its arguments. It cannot reach the parts of the scene: what an
@@ -46,6 +47,16 @@ impl<'a> Work<'a> {
     /// How many faces a part may have, or 0 for no limit.
     pub(crate) fn max_faces(&self) -> usize {
         self.scene.max_faces_per_part
+    }
+
+    /// A file that the host makes, by the name that says what is in it.
+    pub(crate) fn made(&self, name: &str) -> Result<impl std::ops::Deref<Target = Vec<u8>>, String> {
+        self.scene.made(name)
+    }
+
+    /// How long a metre is in the unit of the script.
+    pub(crate) fn metre(&self) -> f64 {
+        1.0 / self.scene.unit.meters_per_unit()
     }
 
     /// How many sides a circle gets, and the most that it may have. `chord_tol()` can ask for more than

@@ -47,9 +47,9 @@ jobs:
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build WASM and run npm smoke tests
-        run: npm run build:wasm && npm run build:rig && npm test
+        run: npm run build:wasm && npm run build:rig && npm run build:person && npm test
       - name: Check WASM size budget
-        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm --person assets/person/person.bin
+        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm --person-wasm wasm/alchemesh-person.wasm --person assets/person/person.bin
 
   playground:
     name: Playground

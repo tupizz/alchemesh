@@ -7,9 +7,11 @@
 //! Lengths are metres. A person stands on z = 0, with the hips above the origin, and looks along -y, so
 //! that the front view shows the face. Their left hand is at +x.
 
+mod answer;
 mod bend;
 mod fold;
 mod pack;
+mod poses;
 mod shape;
 
 pub use bend::{Pose, Side};
@@ -74,6 +76,11 @@ impl Body {
     #[must_use]
     pub fn joints(&self) -> &[Joint] {
         &self.joints
+    }
+
+    /// The place of a joint in [`Body::joints`]. The names are those of the pack, which has them all.
+    pub(crate) fn joint(&self, name: &str) -> usize {
+        self.joints.iter().position(|joint| joint.name == name).expect("a joint of the pack")
     }
 
     /// The names of the expressions, for [`Shape::face`].

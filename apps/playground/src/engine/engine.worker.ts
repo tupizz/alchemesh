@@ -1,4 +1,5 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
@@ -42,6 +43,23 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
   }
 }
 
+/** The body of a person comes with the first script that has one. */
+async function answerWithPeople(on: Session, request: Request): Promise<Replies[keyof Replies]> {
+  try {
+    return await answer(on, request);
+  } catch (error) {
+    if (on.people || !personIn(error)) throw error;
+    try {
+      on.people = await persist(() => loadPeople());
+    } catch {
+      const message = "The body of a person did not arrive. Check the connection, then change the script to try again.";
+      if (request.kind === "run") return { ok: false, line: null, message };
+      throw new Error(message);
+    }
+    return answer(on, request);
+  }
+}
+
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
   if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value) return [];
@@ -64,7 +82,7 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } 
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
-    const value = await answer(await session, data.request);
+    const value = await answerWithPeople(await session, data.request);
     self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
     return;
   } catch (error) {

@@ -39,10 +39,28 @@ impl Body {
     /// # Errors
     /// Says the range of a number that is outside it, and every expression when a name is wrong.
     pub fn shape(&self, shape: &Shape) -> Result<Shaped, String> {
-        let Shape { height, face } = shape;
+        self.check(shape)?;
+        Ok(self.shaped(shape.height, shape.face.iter().map(|(name, share)| (&**name, *share))))
+    }
+
+    pub(crate) fn check(&self, Shape { height, face }: &Shape) -> Result<(), String> {
         if !(Shape::SHORTEST..=Shape::TALLEST).contains(height) {
             return Err(format!("the height of a person goes from {} to {} m, and this one is {height}", Shape::SHORTEST, Shape::TALLEST));
         }
+        for (name, share) in face {
+            if self.expressions().all(|known| known != name) {
+                let known: Vec<_> = self.expressions().collect();
+                return Err(format!("a person has no expression '{name}'. There are {}", known.join(", ")));
+            }
+            if !(0.0..=1.0).contains(share) {
+                return Err(format!("'{name}' goes from 0 to 1, and this one is {share}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives a body that was checked its height and its face. A share can be below zero here.
+    pub(crate) fn shaped<'a>(&self, height: f64, face: impl Iterator<Item = (&'a str, f64)>) -> Shaped {
         let mut verts = self.verts.clone();
 
         // A person who is 10% taller weighs about 21% more, as their height squared. So half of the growth is
@@ -54,19 +72,14 @@ impl Body {
         let mut joints: Vec<Vec3> = self.joints.iter().zip(&self.taller_joints).map(|(joint, moves)| joint.at + *moves * longer).collect();
 
         for (name, share) in face {
-            let Some((_, moves)) = self.expressions.iter().find(|(known, _)| known == name) else {
-                let known: Vec<_> = self.expressions().collect();
-                return Err(format!("a person has no expression '{name}'. There are {}", known.join(", ")));
-            };
-            if !(0.0..=1.0).contains(share) {
-                return Err(format!("'{name}' goes from 0 to 1, and this one is {share}"));
+            for (_, moves) in self.expressions.iter().filter(|(known, _)| known == name) {
+                moves.add(&mut verts, share);
             }
-            moves.add(&mut verts, *share);
         }
         for p in verts.iter_mut().chain(&mut joints) {
             *p = *p * size;
         }
-        Ok(Shaped { verts, joints })
+        Shaped { verts, joints }
     }
 }
 

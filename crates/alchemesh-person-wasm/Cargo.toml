@@ -1,0 +1,17 @@
+[package]
+name = "alchemesh-person-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The people of a scene in the browser, in a WebAssembly module of their own"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+alchemesh-person = { path = "../alchemesh-person" }
+
+[lints]
+workspace = true

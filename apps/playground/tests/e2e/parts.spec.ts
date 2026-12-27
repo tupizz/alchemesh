@@ -18,7 +18,7 @@ test("a new shape comes from the keyboard, stands beside the scene and is ready 
   await playground.work(TABLE, "vase");
   await page.keyboard.press("Shift+A");
   await expect(page.getByRole("combobox", { name: "Search actions" })).toHaveValue("Add ");
-  await expect(page.getByRole("option")).toHaveText([/Add box/, /Add cylinder/, /Add sphere/, /Add cone/, /Add ring/, /Add text/]);
+  await expect(page.getByRole("option")).toHaveText([/Add box/, /Add cylinder/, /Add sphere/, /Add cone/, /Add ring/, /Add text/, /Add person/]);
   await page.keyboard.type("ball");
   await page.keyboard.press("Enter");
   await expect(playground.script).toContainText("sphere_1 = sphere(");

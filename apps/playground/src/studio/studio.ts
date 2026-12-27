@@ -15,7 +15,7 @@ import type { ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
-import { around, type Dropped, write as lineFor } from "../files/lines.ts";
+import { around, type Dropped, IN_A_METRE, write as lineFor } from "../files/lines.ts";
 import { readTable, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
@@ -741,7 +741,7 @@ export class Studio {
   /** Puts a shape beside the scene. */
   add(shape: Shape): void {
     const scene = this.#viewer?.bounds() ?? null;
-    const { script, name } = add(this.document.settled, shape, beside(scene));
+    const { script, name } = add(this.document.settled, shape, beside(scene), IN_A_METRE[this.#state.unit]);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.#reveal([name]);
     void this.#write(script, [name]);

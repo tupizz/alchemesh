@@ -2,6 +2,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { loadPeople, personIn } from "../lib/person.mjs";
 import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
 let maxImportBytes = 32 * 1024 * 1024;
@@ -59,6 +60,8 @@ export function unsupportedPath(engine, session, paths, scene) {
   }
 }
 
+let people;
+
 /**
  * Evaluate a script that may load files from the current folder and include files beside itself.
  *
@@ -82,10 +85,15 @@ export async function evalWithFiles(engine, session, code, options, { scriptDir 
     await attach(name).catch(() => {}); // the script may never load it
   }
   attached.clear();
+  const run = () => session.eval(code, options);
   for (;;) {
     try {
-      return session.eval(code, options);
+      return people ? people.during(session, run) : run();
     } catch (err) {
+      if (!people && personIn(err)) {
+        people = await loadPeople();
+        continue;
+      }
       const missing = /filesystem import disabled in sandboxed mode; upload '(.*)' in request assets/.exec(err.message);
       if (!missing || attached.has(missing[1])) throw err;
       const included = err.message.includes("include(): ");
