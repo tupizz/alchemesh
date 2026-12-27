@@ -1,4 +1,4 @@
-/** Makes the still pictures of the first screen of /about from its own 3D scene: `node scripts/about-pictures.mjs http://localhost:3000`. */
+/** Makes the still pictures of /about from its own 3D scenes: `node scripts/about-pictures.mjs http://localhost:3000`. */
 import { chromium } from "@playwright/test";
 import sharp from "sharp";
 
@@ -17,10 +17,24 @@ for (const { file, ...screen } of PICTURES) {
   await page.goto(`${base}/about`);
   await page.locator("section[data-live]").waitFor();
   await page.addStyleTag({ content: "section > :not(canvas), nextjs-portal { display: none !important } canvas { transition: none !important }" });
-  const shot = await page.locator("section canvas").screenshot();
-  const { size } = await sharp(shot).webp({ quality: 82 }).toFile(folder + file);
-  console.log(`${file}: ${size} bytes`);
+  await keep(page.locator("section canvas").first(), file);
   await context.close();
+}
+
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+const page = await context.newPage();
+await page.goto(`${base}/about`);
+for (const station of await page.locator("[data-station]").all()) {
+  await station.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const id = await station.getAttribute("data-object-id");
+  await page.locator(`[data-shows="${id}"]`).waitFor();
+  await page.waitForTimeout(300);
+  await keep(page.locator(`[data-shows="${id}"] canvas`), `${id}.webp`);
+}
+
+async function keep(canvas, file) {
+  const { size } = await sharp(await canvas.screenshot()).webp({ quality: 82 }).toFile(folder + file);
+  console.log(`${file}: ${size} bytes`);
 }
 if (!chrome) await browser.close();
 process.exit();

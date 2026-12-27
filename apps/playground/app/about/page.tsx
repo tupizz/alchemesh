@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import styles from "../../src/about/about.module.css";
 import { FirstScreen } from "../../src/about/FirstScreen.tsx";
-import { editorLink } from "../../src/about/scripts.ts";
+import { editorLink, readScript } from "../../src/about/scripts.ts";
+import { STATIONS } from "../../src/about/stations.ts";
 import { TABLE } from "../../src/about/table.ts";
+import { Ways } from "../../src/about/Ways.tsx";
+import { Workshop } from "../../src/about/Workshop.tsx";
 
 export const metadata: Metadata = {
   title: "Alchemesh - 3D models from short scripts",
@@ -13,9 +16,23 @@ export const metadata: Metadata = {
 
 export default async function About() {
   const links = await Promise.all(TABLE.map(({ id }) => editorLink(id)));
+  const scripts = await Promise.all(STATIONS.map(({ id }) => readScript(id)));
   return (
     <main className={styles.page}>
       <FirstScreen links={links} />
+      <Workshop scripts={scripts} />
+      <Ways />
+      <section className={styles.end}>
+        <h2>Start with a sentence or a number.</h2>
+        <a className={styles.go} href="/">
+          Open the editor
+        </a>
+        <footer>
+          <a href="https://github.com/tupizz/alchemesh">Source</a>
+          <a href="https://github.com/tupizz/alchemesh/blob/main/LICENSE">GPL-3.0-or-later</a>
+          <a href="/privacy">Privacy</a>
+        </footer>
+      </section>
     </main>
   );
 }
