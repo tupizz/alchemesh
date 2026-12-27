@@ -1,7 +1,7 @@
 //! The numbers of a statement that a person can change, with the names that the language gives them.
 
 use super::steps::is_by_axis;
-use super::{number, Number};
+use super::{number, variable, Number};
 use crate::arguments::{limits_of, Limits};
 use crate::operations::{self, names_of};
 use crate::syntax::tree::{Call, Expr, ExprKind, Parameter, Script, Span, Statement, StatementKind};
@@ -129,11 +129,7 @@ impl<'a> Finder<'a> {
         if self.local.contains(&name) {
             return None;
         }
-        let before = self.script.statements.iter().filter(|statement| statement.span.start < self.before);
-        let value = before.rev().find_map(|statement| match &statement.kind {
-            StatementKind::Assign { name: assigned, value } if assigned == name => Some(value),
-            _ => None,
-        })?;
+        let (_, value) = variable(self.script, name, self.before)?;
         Some((value.span, number(value)?))
     }
 

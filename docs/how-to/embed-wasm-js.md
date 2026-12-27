@@ -259,6 +259,17 @@ The first name is the joint of the elbow, and `from` is the one of the shoulder.
 `bend` is the side where the elbow goes when the arm is at rest, and it turns with the arm. Leave it out when the arm is already bent at rest.
 Change `tall`, and the hand stays on its target.
 
+Give the hand and what it holds the same variable, and they stay together:
+
+```python
+goal = (3, 0, 6)
+ball = sphere(0.3, at=goal)
+reach("elbow", goal, from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0))
+```
+
+`edit()` then changes the three numbers of `goal`, and `also` names `ball` too. Everything that uses `goal` changes with it, also a size.
+When the target is anything else, such as `(goal[0], 0, 6)`, the new numbers go into the `reach(...)`.
+
 A joint follows one target, from an `aim` or from a `reach`. Another joint can `aim` at the same point, as a head that looks at what the hand takes.
 A script with a target that is too far or too close still works: it gets the nearest pose, with the missing distance in `rig.diagnostics` and in `warnings`.
 `pose()` and `edit()` refuse such a target and leave everything as it was.
