@@ -116,12 +116,12 @@ test.describe("the network falls right after the first scene", () => {
 
   test("the demo says so, and plays when the network is back", async ({ page, claude }) => {
     const playground = new Playground(page);
-    await page.getByRole("button", { name: "Watch a scripted demo" }).click();
+    await page.getByRole("button", { name: "A little toy camper van" }).click();
     await expect(playground.conversation.getByRole("alert")).toContainText("The connection to Alchemesh was lost.");
 
     await page.context().setOffline(false);
     await playground.conversation.getByRole("button", { name: "Try again" }).click();
-    await expect(playground.script).toContainText("base_r");
+    await expect(playground.script).toContainText("wheel_r");
     expect(claude.received).toHaveLength(0);
   });
 });

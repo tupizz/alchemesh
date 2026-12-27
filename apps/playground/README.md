@@ -60,7 +60,7 @@ Without `--editor`, the server keeps its independent scene and normal tools.
 | `src/files` | Turns a file that somebody drops into lines of the script |
 | `src/viewer` | Draws the parts and lets a person pick, move, turn and scale them |
 | `src/agent` | The conversation with a model, its tools, and who can answer |
-| `src/demo` | The first scene and the demo that needs no key |
+| `src/demo` | The first scene, and the demos that need no key |
 | `src/studio` | The state of the page and its panels |
 | `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
@@ -78,6 +78,20 @@ A tip follows anything with `data-command`, or with `data-tip` and a label of it
 
 What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
 An operation without a sentence there has none in its tip.
+
+## Scripted demos
+
+A demo is a list of requests with answers that were written in advance.
+The page plays them through the same code as a live conversation, and the engine builds the scene.
+
+To add one, write a file in `src/demo` as the others are, and a line in `src/demo/demos.ts`.
+Every number in an answer needs a claim in `proof`, which a test gives to the engine.
+Then take its picture, which plays the demo in the built page:
+
+```bash
+npm run build -w apps/playground
+npm run demo-pictures -w apps/playground -- camper-van    # without a name, all of them
+```
 
 ## Projects
 

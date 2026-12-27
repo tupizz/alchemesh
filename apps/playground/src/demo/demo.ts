@@ -1,0 +1,22 @@
+/** What a demo is. The words and the scripts were written in advance; the engine and the pictures are live. */
+import type { Answer } from "../agent/replay.ts";
+
+export interface Reply {
+  answers: Answer[];
+  /** What the answer says in numbers, in the language of the scripts. A test asks the engine for each of them. */
+  proof: string[];
+  /** The only parts that are different after it, for an answer that says so. */
+  changes?: string[];
+}
+
+/** The first request is in the list of demos. */
+export interface Demo {
+  first: Reply;
+  then: (Reply & { ask: string })[];
+}
+
+export const write = (thinking: string, script: string): Answer => ({ blocks: [{ thinking }, { tool: "write_script", input: { script } }] });
+export const edit = (old_text: string, new_text: string): Answer => ({ blocks: [{ tool: "edit_script", input: { old_text, new_text } }] });
+export const look = (view: "quad" | "iso" = "iso"): Answer => ({ blocks: [{ tool: "look", input: { view } }] });
+export const check = (part: string, expect: string[]): Answer => ({ blocks: [{ tool: "check", input: { part, expect } }] });
+export const say = (text: string): Answer => ({ blocks: [{ text }] });

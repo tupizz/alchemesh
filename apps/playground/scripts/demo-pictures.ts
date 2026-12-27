@@ -1,0 +1,59 @@
+/**
+ * Takes the picture of each demo from the page, as a person sees the scene at its end:
+ * `npm run build && npm run demo-pictures`. It also writes down which script each picture shows.
+ */
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chromium } from "@playwright/test";
+import { DEMOS, type Listed } from "../src/demo/demos.ts";
+import { lastScript } from "../src/demo/steps.ts";
+
+const PORT = 4177;
+const FOLDER = new URL("../public/demos/", import.meta.url);
+const only = process.argv.slice(2);
+
+const server = spawn(process.execPath, ["scripts/serve.mjs", "-p", String(PORT)], { cwd: new URL("..", import.meta.url), stdio: "ignore" });
+const browser = await chromium.launch({ channel: "chromium" });
+try {
+  await mkdir(FOLDER, { recursive: true });
+  for (let i = 0; i < 100 && !(await fetch(`http://localhost:${PORT}`).catch(() => null)); i++) await new Promise((later) => setTimeout(later, 200));
+  const taken = JSON.parse(await readFile(new URL("pictures.json", FOLDER), "utf8").catch(() => "{}"));
+  const waiting = DEMOS.filter(({ id }) => !only.length || only.includes(id));
+  const take = async (demo: Listed): Promise<void> => {
+    const page = await browser.newPage({ viewport: { width: 1800, height: 940 } });
+    await page.goto(`http://localhost:${PORT}`);
+    await page.getByRole("button", { name: demo.ask }).click();
+    await page.getByRole("button", { name: "Stop", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Send" }).waitFor({ timeout: 90_000 });
+    await page.getByRole("region", { name: "3D view" }).focus();
+    await page.keyboard.press("Home");
+    await page.waitForTimeout(1000);
+    const shot = await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" });
+    // The browser that draws the page also makes the small file.
+    const small = await page.evaluate(async (png) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0))]));
+      const [width, height] = [480, 360];
+      const scale = Math.min(image.width / width, image.height / height);
+      const canvas = Object.assign(document.createElement("canvas"), { width, height });
+      const paper = canvas.getContext("2d")!;
+      paper.imageSmoothingQuality = "high";
+      paper.drawImage(image, (image.width - width * scale) / 2, (image.height - height * scale) / 2, width * scale, height * scale, 0, 0, width, height);
+      return canvas.toDataURL("image/webp", 0.86).split(",")[1];
+    }, shot.toString("base64"));
+    await writeFile(new URL(`${demo.id}.webp`, FOLDER), Buffer.from(small, "base64"));
+    taken[demo.id] = createHash("sha256").update(lastScript((await demo.load()).demo)).digest("hex").slice(0, 12);
+    console.log(`${demo.id}: ${Math.round((small.length * 0.75) / 1024)} KB`);
+    await page.close();
+  };
+  // Three at a time: more of them would slow each other down.
+  const work = async () => {
+    for (let demo = waiting.shift(); demo; demo = waiting.shift()) await take(demo);
+  };
+  await Promise.all([work(), work(), work()]);
+  const known = Object.fromEntries(DEMOS.map(({ id }) => [id, taken[id]]));
+  await writeFile(new URL("pictures.json", FOLDER), `${JSON.stringify(known, null, 2)}\n`);
+} finally {
+  await browser.close();
+  server.kill();
+}

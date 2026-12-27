@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test 'tests/unit/*.test.ts'",
     "test:e2e": "playwright test",
+    "demo-pictures": "node scripts/demo-pictures.ts",
     "speed": "node tests/speed.ts",
     "visits": "node scripts/visits.ts"
   },

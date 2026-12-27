@@ -891,9 +891,13 @@ h2 {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
   gap: 6px;
   padding: 12px 12px 4px;
+}
+
+/* At the bottom, and still within reach of the scroll bar when there is no room. */
+.start > :first-child {
+  margin-top: auto;
 }
 
 .prompt {
@@ -902,15 +906,6 @@ h2 {
   border-radius: 5px;
   background: #3f3f3f;
   text-align: left;
-}
-
-.prompt.demo {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-  background: none;
-  color: var(--active);
 }
 
 .scripted {
@@ -2140,12 +2135,8 @@ kbd {
     color: var(--text);
   }
 
-  .prompt:not(.demo):hover {
+  .prompt:hover {
     background: #4b4b4b;
-  }
-
-  .prompt.demo:hover {
-    background: rgb(255 175 41 / 0.1);
   }
 
   .segments button:not([aria-checked="true"]):hover {

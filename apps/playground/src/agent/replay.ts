@@ -20,6 +20,8 @@ export interface Pace {
   every: number;
   /** Before a block starts. */
   pause: number;
+  /** After the last words of a turn, for whoever reads them. */
+  rest?: number;
 }
 
 const USAGE = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
@@ -45,7 +47,7 @@ export function* toEvents(answer: Answer, id: string, pace: Pace, usage = USAGE)
     yield { wait: 0, event: { type: "content_block_stop", index } as Timed["event"] };
   }
   const stop_reason = answer.stop ?? (answer.blocks.some((block) => "tool" in block) ? "tool_use" : "end_turn");
-  yield { wait: 0, event: { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage } as Timed["event"] };
+  yield { wait: stop_reason === "end_turn" ? (pace.rest ?? 0) : 0, event: { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage } as Timed["event"] };
   yield { wait: 0, event: { type: "message_stop" } };
 }
 
