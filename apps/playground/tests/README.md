@@ -226,6 +226,8 @@ Written before the code. Each line names the test that covers it.
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
 | The shadow of a large scene has an edge like a cut in paper | It is sharp where a thing stands and soft far from it | `e2e/light` |
+| The soft edge of a shadow has grain, which hides what is under it | It goes from dark to light without a step back | `e2e/light` |
+| The shadows of still things tremble while someone moves another part, because the scene has another size in each frame | They stay as they are | `e2e/light` |
 | Dark things and leaves come out darker and more vivid than in a photo with the same light | They keep their light and their gray | `e2e/light` |
 | The light of the room reaches the inside of a box, a corner or the space under a chair as if nothing were around | It loses the part that something hides, and an open wall keeps all of it | `e2e/light` |
 | A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
