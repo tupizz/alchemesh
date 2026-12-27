@@ -6,24 +6,30 @@ const LABEL = "Scripted demo, not written by Claude";
 /** The words of an answer as the page shows them. */
 const plain = (text: string) => text.replaceAll("`", "");
 
-for (const { id, ask, load } of DEMOS) {
-  test(`${id} plays to its end and asks Anthropic for nothing`, async ({ playground, page, claude }) => {
-    test.setTimeout(120_000);
-    const { demo } = await load();
-    await page.getByRole("button", { name: ask }).click();
+/** The unit test runs every step of every demo. The page plays this one, whose scene is the quickest to draw without a graphics card. */
+const HOLDER = DEMOS.find(({ id }) => id === "bearing-holder")!;
+const SCENE = "seat_r = 11";
+const wrote = (playground: Playground) => expect(playground.conversation).toContainText("Wrote the script", { timeout: 40_000 });
 
-    for (const reply of [{ ask, ...demo.first }, ...demo.then]) {
-      await expect(playground.conversation.locator(".person").filter({ hasText: reply.ask })).toBeVisible({ timeout: 40_000 });
-      const last = reply.answers.at(-1)!.blocks.at(-1)!;
-      await expect(playground.conversation).toContainText(plain("text" in last ? last.text : ""), { timeout: 60_000 });
-    }
-    await expect(playground.send).toBeVisible();
-    await expect(playground.conversation.locator('.step[data-state="failed"]')).toHaveCount(0);
-    await expect(playground.scriptError).toBeHidden();
-    await expect(page.getByText(LABEL)).toBeInViewport();
-    expect(claude.received).toHaveLength(0);
-  });
-}
+test("a demo plays to its end, needs no network once it began, and asks Anthropic for nothing", async ({ playground, page, claude }) => {
+  test.setTimeout(120_000);
+  const { demo } = await HOLDER.load();
+  await page.getByRole("button", { name: HOLDER.ask }).click();
+  await expect(playground.script).toContainText(SCENE);
+  await page.context().setOffline(true);
+
+  for (const reply of [{ ask: HOLDER.ask, ...demo.first }, ...demo.then]) {
+    await expect(playground.conversation.locator(".person").filter({ hasText: reply.ask })).toBeVisible({ timeout: 40_000 });
+    const last = reply.answers.at(-1)!.blocks.at(-1)!;
+    await expect(playground.conversation).toContainText(plain("text" in last ? last.text : ""), { timeout: 40_000 });
+  }
+  await expect(playground.send).toBeVisible();
+  await expect(playground.partNames).toHaveText(["balls", "bearing", "holder", "shaft"]);
+  await expect(playground.conversation.locator('.step[data-state="failed"]')).toHaveCount(0);
+  await expect(playground.scriptError).toBeHidden();
+  await expect(page.getByText(LABEL)).toBeInViewport();
+  expect(claude.received).toHaveLength(0);
+});
 
 test("a visitor who chose no demo got none of them", async ({ playground, page }) => {
   await expect(page.getByRole("button", { name: DEMOS[0].ask })).toBeVisible();
@@ -41,14 +47,14 @@ test("a visitor who chose no demo got none of them", async ({ playground, page }
 });
 
 test("someone who stops a demo goes on by hand, and with a request of their own", async ({ playground, page, claude }) => {
-  await page.getByRole("button", { name: DEMOS[0].ask }).click();
-  await expect(playground.conversation).toContainText("188 mm from bumper to bumper", { timeout: 60_000 });
+  await page.getByRole("button", { name: HOLDER.ask }).click();
+  await wrote(playground);
   await expect(page.getByLabel("Model")).toBeHidden();
   await playground.stop.click();
   await expect(playground.send).toBeVisible();
-  // The next request of the demo would be here by now.
+  // The next answer of the demo would be here by now.
   await page.waitForTimeout(2500);
-  await expect(playground.conversation).not.toContainText("surfboard");
+  await expect(playground.conversation).not.toContainText("The holder is 80 by 28 mm");
 
   await playground.script.click();
   await page.keyboard.press("ControlOrMeta+End");
@@ -60,15 +66,8 @@ test("someone who stops a demo goes on by hand, and with a request of their own"
   await playground.giveKey();
   await expect(playground.conversation).toContainText("It has a flag.");
   await expect(page.getByText(LABEL)).toBeHidden();
-  await expect(playground.conversation).not.toContainText("188 mm");
+  await expect(playground.conversation).not.toContainText("608 bearing");
   expect(JSON.stringify(claude.received[0].body.messages)).toContain("flag = box(2, 2, 60, z0=80)");
-});
-
-test("a demo that began needs no network", async ({ playground, page }) => {
-  await page.getByRole("button", { name: DEMOS[0].ask }).click();
-  await expect(playground.script).toContainText("wheel_r");
-  await page.context().setOffline(true);
-  await expect(playground.conversation).toContainText("stands 4 mm higher", { timeout: 55_000 });
 });
 
 test("the cards can be read and pressed on a phone", async ({ playground, page }) => {
@@ -88,8 +87,7 @@ test("the cards can be read and pressed on a phone", async ({ playground, page }
 });
 
 test.describe("a demo has a project of its own", () => {
-  const [van] = DEMOS;
-  const card = (page: Page) => page.getByRole("button", { name: van.ask });
+  const card = (page: Page) => page.getByRole("button", { name: HOLDER.ask });
   const projects = (page: Page) => page.getByRole("dialog", { name: "Projects" });
   const names = async (page: Page): Promise<string[]> => {
     await page.getByRole("button", { name: /^Projects: / }).click();
@@ -101,7 +99,7 @@ test.describe("a demo has a project of its own", () => {
   /** Until the first scene of the demo is there. */
   const playAndStop = async (playground: Playground, page: Page) => {
     await card(page).click();
-    await expect(playground.conversation).toContainText("188 mm from bumper to bumper", { timeout: 60_000 });
+    await wrote(playground);
     await playground.stop.click();
     await expect(playground.send).toBeVisible();
   };
@@ -122,8 +120,8 @@ test.describe("a demo has a project of its own", () => {
     await expect(playground.partNames.filter({ hasText: "stool" })).toHaveCount(0);
 
     await page.reload();
-    await expect(playground.script).toContainText("wheel_r");
-    expect(await names(page)).toEqual(["Camper van", "Desk lamp"]);
+    await expect(playground.script).toContainText(SCENE);
+    expect(await names(page)).toEqual(["Bearing holder", "Desk lamp"]);
     await page.getByRole("button", { name: /^Projects: / }).click();
     await projects(page).getByRole("listitem", { name: "Desk lamp", exact: true }).getByRole("button", { name: "Open" }).click();
     await expect(playground.partNames).toHaveText(["leg", "stool"]);
@@ -135,7 +133,7 @@ test.describe("a demo has a project of its own", () => {
     await playAndStop(playground, page);
     await forgetTalk(page);
     await playAndStop(playground, page);
-    expect(await names(page)).toEqual(["Camper van"]);
+    expect(await names(page)).toEqual(["Bearing holder"]);
 
     await playground.script.click();
     await page.keyboard.press("ControlOrMeta+End");
@@ -144,6 +142,6 @@ test.describe("a demo has a project of its own", () => {
     await forgetTalk(page);
     await playAndStop(playground, page);
     await expect(playground.script).not.toContainText("flag");
-    expect(await names(page)).toEqual(["Camper van", "Camper van"]);
+    expect(await names(page)).toEqual(["Bearing holder", "Bearing holder"]);
   });
 });

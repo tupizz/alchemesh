@@ -143,7 +143,8 @@ Written before the code. Each line names the test that covers it.
 | Nobody can tell what the model did, or a step that failed looks done | Each step says what changed, opens its lines, and says when it did not work. The thinking stays | `e2e/chat`, `unit/diff` |
 | A part goes along with the message, and the person does not know | The message shows it, and it can be left out | `e2e/chat` |
 | The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/demos` |
-| A demo stops building, says a number that is not true, or changes a part that it says it left alone | Each step runs in the engine, and each number and each part is compared | `unit/demos`, `e2e/demos` |
+| A demo stops building, says a number that is not true, or changes a part that it says it left alone | Each step of each demo runs in the engine, and each number and each part is compared. The page plays one to its end | `unit/demos`, `e2e/demos` |
+| A slow computer makes a demo longer, or leaves no time to read | Late pieces catch up, and the pauses stay | `unit/replay` |
 | The picture of a demo shows an older scene | It names the script that it shows | `unit/demos` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
