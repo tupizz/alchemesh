@@ -1792,9 +1792,13 @@ impl Evaluator<'_> {
                 });
                 return Ok(Val::Bool(true));
             }
-            "joint" | "aim" => {
+            "joint" | "aim" | "reach" => {
                 let given = CallValues { positional: pos, named: kw, ..CallValues::default() };
-                return if name == "aim" { self.aim(&given, &ctx, line) } else { self.joint(&given, &ctx, line) };
+                return match name {
+                    "aim" => self.aim(&given, &ctx, line),
+                    "reach" => self.reach(&given, &ctx, line),
+                    _ => self.joint(&given, &ctx, line),
+                };
             }
             "units" | "unit" => {
                 let name = pos.first().or(kw.get_any(&["unit", "name"]))

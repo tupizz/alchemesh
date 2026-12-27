@@ -37,7 +37,7 @@ pub enum Change {
     Color([f64; 3]),
     /// Another value for one of its [`Session::numbers`].
     Number { index: usize, value: f64 },
-    /// The point that a joint looks at. The name of the part is the one of the joint.
+    /// The point that a joint looks at or reaches. The name of the part is the one of the joint.
     Target([f64; 3]),
     /// Whether only the text can give a joint another target.
     Lock(bool),

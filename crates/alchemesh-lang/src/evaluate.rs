@@ -56,7 +56,7 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) placed_sets: HashSet<String>,
     /// The sets that the current statement placed.
     pub(crate) new_sets: Vec<String>,
-    /// The joints that this script made, and the ones that it gave a target.
+    /// The joints that this script made, and the ones that follow a target of it.
     pub(crate) new_joints: HashSet<String>,
     pub(crate) new_aims: HashSet<String>,
     /// The set that the last value stands for, when that is the value of an `inst(...)` and not a number

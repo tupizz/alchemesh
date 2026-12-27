@@ -12,7 +12,7 @@ fn lamp(height: f64, target: [f64; 3]) -> Rig {
         joints: vec![Joint { name: "head".into(), at: [0., 0., height], limit: 60. }],
         aims: vec![Aim { joint: "head".into(), target, along: [0., 0., -1.], locked: false }],
         nodes: ["shade", "bulb"].map(|name| Node { name: name.into(), joint: 0, rest: REST }).into(),
-        diagnostics: Vec::new(),
+        ..Rig::default()
     }
 }
 

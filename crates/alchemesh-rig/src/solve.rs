@@ -5,7 +5,7 @@ use alchemesh_geometry::math::Vec3;
 
 /// The shortest turn that makes `along` look at the target, as far as the limit of the joint lets it.
 pub(crate) fn aim(joint: &Joint, along: [f64; 3], target: [f64; 3]) -> (Motion, Option<Diagnostic>) {
-    let problem = |code, needed: Option<f64>| Diagnostic { code, joint: joint.name.clone(), needed, limit: needed.map(|_| joint.limit) };
+    let problem = |code, needed: Option<f64>| Diagnostic { needed, limit: needed.map(|_| joint.limit), ..Diagnostic::new(code, &joint.name) };
     let pivot = Vec3::from_array(joint.at);
     let [from, to] = [Vec3::from_array(along).normalized(), (Vec3::from_array(target) - pivot).normalized()];
     if to == Vec3::ZERO {
@@ -35,7 +35,7 @@ pub(crate) fn any_across(direction: Vec3) -> Vec3 {
     direction.cross(least).normalized()
 }
 
-fn around(point: Vec3, axis: Vec3, angle: f64) -> Motion {
+pub(crate) fn around(point: Vec3, axis: Vec3, angle: f64) -> Motion {
     let (sin, cos) = angle.sin_cos();
     let Vec3 { x, y, z } = axis;
     let rest = 1.0 - cos;

@@ -1,8 +1,9 @@
-//! `joint(...)` and `aim(...)`: parts that turn together around a point, and the point they look at.
+//! `joint(...)`, `aim(...)` and `reach(...)`: parts that turn together around a point, the point they look
+//! at, and the point that two of them bend to.
 
 use crate::evaluate::{CallValues, Evaluator};
 use crate::pipeline::Val;
-use alchemesh_core::rig::{Aim, Joint};
+use alchemesh_core::rig::{Aim, Joint, Limb};
 
 impl Evaluator<'_> {
     pub(crate) fn joint(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
@@ -28,13 +29,37 @@ impl Evaluator<'_> {
         let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
         let along = point(given, "along", ctx)?;
         let locked = given.named.get("lock").map_or(Ok(false), |lock| lock.as_bool(ctx))?;
-        if !self.new_aims.insert(joint.to_string()) {
-            return Err(format!("{ctx}: '{joint}' can look at one target, and this script gives it two"));
-        }
+        self.takes_target(joint, ctx)?;
         self.budget.spend(self.scene.joints().len(), line)?;
         let aim = Aim { joint: joint.to_string(), target, along, locked };
         self.scene.add_aim(aim).map_err(|why| self.map_scene_err(ctx, why))?;
         Ok(Val::Bool(true))
+    }
+
+    pub(crate) fn reach(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
+        let joint = text(given, "joint", 0, ctx)?;
+        let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
+        let from = given.named.get("from").ok_or_else(|| format!("{ctx}: missing from=\"the joint of the shoulder\""))?.as_str(ctx)?;
+        let tip = point(given, "tip", ctx)?;
+        let bend = given.named.get("bend").map(|bend| bend.as_vec3(ctx)).transpose()?.map(|bend| bend.to_array());
+        let locked = given.named.get("lock").map_or(Ok(false), |lock| lock.as_bool(ctx))?;
+        // With one joint in both places, the scene says what is wrong.
+        if from != joint {
+            self.takes_target(from, ctx)?;
+        }
+        self.takes_target(joint, ctx)?;
+        self.budget.spend(self.scene.joints().len(), line)?;
+        let limb = Limb { joint: joint.to_string(), from: from.to_string(), target, tip, bend, locked };
+        self.scene.add_limb(limb).map_err(|why| self.map_scene_err(ctx, why))?;
+        Ok(Val::Bool(true))
+    }
+
+    /// A later script can give a joint another target. In the same one, the first would be lost.
+    fn takes_target(&mut self, joint: &str, ctx: &str) -> Result<(), String> {
+        match self.new_aims.insert(joint.to_string()) {
+            true => Ok(()),
+            false => Err(format!("{ctx}: '{joint}' can follow one target, and this script gives it two")),
+        }
     }
 }
 

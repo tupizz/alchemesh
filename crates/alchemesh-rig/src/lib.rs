@@ -7,6 +7,7 @@
 //! A pose depends only on the rig and on the targets, never on the pose before it. That is why an undo,
 //! a file that opens again and a drag that ends in the same point all show the same thing.
 
+mod limb;
 mod live;
 mod reach;
 mod solve;
@@ -38,6 +39,24 @@ pub struct Aim {
     pub locked: bool,
 }
 
+/// Bends two joints, as a shoulder and an elbow, so that a point comes to a target. The bones keep the
+/// lengths that they have at rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Limb {
+    /// The joint that takes the tip there: the elbow
+    pub joint: String,
+    /// The joint that the limb hangs from: the shoulder
+    pub from: String,
+    pub target: [f64; 3],
+    /// The point that goes to the target, where it is at rest
+    pub tip: [f64; 3],
+    /// The side where the elbow goes when the limb is at rest. Without one it is where the elbow already is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bend: Option<[f64; 3]>,
+    #[serde(default)]
+    pub locked: bool,
+}
+
 /// A part or a copy that a joint moves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Node {
@@ -53,6 +72,8 @@ pub struct Node {
 pub struct Rig {
     pub joints: Vec<Joint>,
     pub aims: Vec<Aim>,
+    #[serde(default)]
+    pub limbs: Vec<Limb>,
     pub nodes: Vec<Node>,
     /// What the rig asks for and the pose cannot give
     #[serde(default, skip_deserializing)]
@@ -68,6 +89,10 @@ pub enum Code {
     TargetTooClose,
     /// A hand asked for another target than the locked one.
     Locked,
+    /// The target is too far for the two bones, or too close.
+    OutOfReach,
+    /// The two joints cannot bend at all, and `why` says it.
+    NoPose,
 }
 
 /// Why a joint is not where it was asked to be.
@@ -80,12 +105,23 @@ pub struct Diagnostic {
     pub needed: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<f64>,
+    /// How far from its target the tip stops
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn new(code: Code, joint: &str) -> Self {
+        Self { code, joint: joint.to_string(), needed: None, limit: None, missing: None, why: None }
+    }
 }
 
 /// For the person who reads the answer of the engine.
 impl std::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { code, joint, needed, limit } = self;
+        let Self { code, joint, needed, limit, missing, why } = self;
         match (code, needed, limit) {
             (Code::JointLimit, Some(needed), Some(limit)) => {
                 write!(f, "'{joint}' would have to turn {needed:.1} degrees to reach its target, and its limit is {limit}")
@@ -93,6 +129,17 @@ impl std::fmt::Display for Diagnostic {
             (Code::JointLimit, ..) => write!(f, "the target of '{joint}' is past its limit"),
             (Code::TargetTooClose, ..) => write!(f, "the target of '{joint}' is on the joint itself, so it gives no direction"),
             (Code::Locked, ..) => write!(f, "the target of '{joint}' is locked"),
+            (Code::OutOfReach, ..) => {
+                let missing = missing.unwrap_or_default();
+                // Four digits that say something, in metres and in millimetres.
+                let digits = (3.0 - missing.log10().floor()).clamp(0.0, 12.0) as usize;
+                write!(f, "'{joint}' cannot reach its target, and its tip stops ")?;
+                match missing < 1e6 {
+                    true => write!(f, "{missing:.digits$} away from it"),
+                    false => write!(f, "{missing:.3e} away from it"),
+                }
+            }
+            (Code::NoPose, ..) => write!(f, "'{joint}' cannot reach: {}", why.as_deref().unwrap_or("its bones have no pose")),
         }
     }
 }
@@ -154,16 +201,24 @@ impl Rig {
     /// Whether every number and every name in it can be used.
     pub fn check(&self) -> Result<(), String> {
         self.joints.iter().try_for_each(Joint::check)?;
-        for (at, aim) in self.aims.iter().enumerate() {
+        self.limbs.iter().try_for_each(|limb| limb.places(&self.joints).map(|_| ()))?;
+        let mut taken: Vec<&str> = self.aims.iter().map(|aim| &*aim.joint).collect();
+        for limb in &self.limbs {
+            taken.extend([&*limb.from, &*limb.joint]);
+        }
+        for (at, joint) in taken.iter().enumerate() {
+            if taken[..at].contains(joint) {
+                return Err(format!("'{joint}' can follow one target, and it has two"));
+            }
+        }
+        for aim in &self.aims {
             aim.check()?;
             let joint = &aim.joint;
-            if self.aims[..at].iter().any(|other| other.joint == *joint) {
-                return Err(format!("'{joint}' can look at one target, and it has two"));
-            }
             if !self.joints.iter().any(|known| known.name == *joint) {
                 return Err(format!("there is no joint '{joint}' to aim"));
             }
         }
+        self.limbs.iter().try_for_each(|limb| limb.check(&self.joints))?;
         for Node { name, joint, rest } in &self.nodes {
             finite("place", name, rest)?;
             if *joint >= self.joints.len() {
@@ -173,8 +228,15 @@ impl Rig {
         Ok(())
     }
 
-    /// The motion of each joint, and what each aim could not have. A joint whose target is out of reach
-    /// goes as near as its limit lets it. `targets` has other ones for the first aims, as in [`Live::pose`].
+    /// What a hand can move: the joint that gives a target its name, the target, and whether it is locked.
+    /// First the aims, then the limbs.
+    pub fn targets(&self) -> impl Iterator<Item = (&str, [f64; 3], bool)> {
+        let aims = self.aims.iter().map(|aim| (&*aim.joint, aim.target, aim.locked));
+        aims.chain(self.limbs.iter().map(|limb| (&*limb.joint, limb.target, limb.locked)))
+    }
+
+    /// The motion of each joint, and what each target could not have. A joint whose target is out of reach
+    /// goes as near as it can. `targets` has other ones for the first of [`Rig::targets`], as in [`Live::pose`].
     pub fn motions(&self, targets: &[Option<[f64; 3]>]) -> (Vec<Motion>, Vec<Diagnostic>) {
         let mut diagnostics = Vec::new();
         let motions = self.joints.iter().map(|joint| {
@@ -185,6 +247,16 @@ impl Rig {
             diagnostics.extend(problem);
             motion
         });
-        (motions.collect(), diagnostics)
+        let mut motions: Vec<_> = motions.collect();
+        for (at, limb) in self.limbs.iter().enumerate() {
+            let target = targets.get(self.aims.len() + at).copied().flatten().unwrap_or(limb.target);
+            let posed = limb.places(&self.joints).and_then(|[shoulder, elbow]| {
+                let (pair, problem) = limb.pose(&self.joints[shoulder], &self.joints[elbow], target)?;
+                [motions[shoulder], motions[elbow]] = pair;
+                Ok(problem)
+            });
+            diagnostics.extend(posed.unwrap_or_else(|why| Some(Diagnostic { why: Some(why), ..Diagnostic::new(Code::NoPose, &limb.joint) })));
+        }
+        (motions, diagnostics)
     }
 }

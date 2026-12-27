@@ -14,14 +14,19 @@ pub struct Reach {
     pub missing: f64,
 }
 
-fn length(v: Vec3) -> f64 {
-    v.x.hypot(v.y).hypot(v.z)
+pub(crate) fn length(v: Vec3) -> f64 {
+    let scale = largest(v);
+    if scale == 0.0 { 0.0 } else { (v / scale).len() * scale }
+}
+
+fn largest(v: Vec3) -> f64 {
+    v.x.abs().max(v.y.abs()).max(v.z.abs())
 }
 
 // Scale before normalizing. The length of the smallest diagonal rounds to
 // one subnormal step, but its direction is still exactly as useful as (1, 1, 0).
-fn direction(v: Vec3) -> Vec3 {
-    let scale = v.x.abs().max(v.y.abs()).max(v.z.abs());
+pub(crate) fn direction(v: Vec3) -> Vec3 {
+    let scale = largest(v);
     if scale == 0.0 { Vec3::ZERO } else { (v / scale).normalized() }
 }
 

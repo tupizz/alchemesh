@@ -31,12 +31,12 @@ impl Live {
         &self.matrices
     }
 
-    /// Shows the rig with other targets, one for each of [`Rig::aims`]. `None` is the one of the script,
-    /// and so is every aim after the end of the list.
+    /// Shows the rig with other targets, one for each of [`Rig::targets`]. `None` is the one of the
+    /// script, and so is every one after the end of the list.
     pub fn pose(&mut self, targets: &[Option<[f64; 3]>]) -> Result<(), Vec<Diagnostic>> {
-        let locked = self.rig.aims.iter().zip(targets).filter(|(aim, target)| aim.locked && target.is_some_and(|target| target != aim.target));
+        let locked = self.rig.targets().zip(targets).filter(|((_, now, locked), asked)| *locked && asked.is_some_and(|asked| asked != *now));
         let mut refused: Vec<Diagnostic> =
-            locked.map(|(aim, _)| Diagnostic { code: Code::Locked, joint: aim.joint.clone(), needed: None, limit: None }).collect();
+            locked.map(|((joint, ..), _)| Diagnostic::new(Code::Locked, joint)).collect();
         let (motions, diagnostics) = self.rig.motions(targets);
         refused.extend(diagnostics);
         if !refused.is_empty() {

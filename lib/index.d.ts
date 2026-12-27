@@ -179,6 +179,8 @@ export interface AlchemeshRigData {
   joints: { name: string; at: [number, number, number]; limit: number }[];
   /** What the joints look at. The matrices of `nodes` in the run already do. */
   aims: { joint: string; target: [number, number, number]; along: [number, number, number]; locked: boolean }[];
+  /** Two joints that bend so that `tip` comes to `target`. `joint` is the elbow and `from` is the shoulder. */
+  limbs: { joint: string; from: string; target: [number, number, number]; tip: [number, number, number]; bend?: [number, number, number]; locked: boolean }[];
   /** The parts and copies that a joint moves, with its place in `joints` and their matrix at rest. */
   nodes: { name: string; joint: number; rest: number[] }[];
   /** What the script asks for and the joints cannot give. The scene has the nearest pose. */
@@ -187,11 +189,15 @@ export interface AlchemeshRigData {
 
 /** Why a joint cannot be where it was asked to be. */
 export interface AlchemeshRigDiagnostic {
-  code: "joint_limit" | "target_too_close" | "locked";
+  code: "joint_limit" | "target_too_close" | "locked" | "out_of_reach" | "no_pose";
   joint: string;
   /** The angle that the target asks for, for `joint_limit`. */
   needed?: number;
   limit?: number;
+  /** How far from its target the tip stops, for `out_of_reach`. In the unit of the script. */
+  missing?: number;
+  /** What stops the bones, for `no_pose`. */
+  why?: string;
 }
 
 /** What {@link AlchemeshSession.edit} changes in a part. Lengths are in the unit of the script. */
@@ -204,7 +210,7 @@ export type AlchemeshChange =
   | { color: [number, number, number] }
   /** The place of the number in {@link AlchemeshSession.numbers}. */
   | { number: number; value: number }
-  /** The point that a joint looks at. `part` is the name of the joint. A target out of its reach is an error. */
+  /** The point that a joint looks at or that it reaches. `part` is the name of the joint. A target out of its reach is an error. */
   | { target: [number, number, number] }
   /** Whether the target of a joint stays when a person drags it. `part` is the name of the joint. */
   | { lock: boolean };
