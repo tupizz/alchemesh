@@ -222,6 +222,7 @@ export interface Gift {
 
 /**
  * The first one says whether the engine is there, and what its language is. A file is `lost` when a new
- * worker cannot take it again, and one that is broken by it cannot go on.
+ * worker cannot take it again, and one that is broken by it cannot go on. While a request is
+ * `isFetching`, it waits for the network and not for the engine.
  */
-export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean };

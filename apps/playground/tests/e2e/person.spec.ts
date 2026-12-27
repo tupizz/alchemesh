@@ -34,3 +34,22 @@ test("a page that cannot get the body says so, and keeps the scene", async ({ pl
   await expect(playground.scriptError).toContainText("did not arrive");
   await expect(playground.partNames).toHaveText(["floor"]);
 });
+
+test("a body that takes long to arrive does not count as a slow script", async ({ playground, page }) => {
+  await page.clock.install();
+  let arrives = () => {};
+  const arrival = new Promise<void>((resolve) => (arrives = resolve));
+  await page.route(FILES, async (route) => {
+    await arrival;
+    await route.continue();
+  });
+  const asked = page.waitForRequest(FILES);
+  await playground.replaceScript("ana = person()\n");
+  await page.clock.runFor(1000);
+  await asked;
+  await page.clock.fastForward(60_000);
+  await expect(playground.stopCalculating).toBeVisible();
+  await expect(playground.scriptError).toBeHidden();
+  arrives();
+  await expect(playground.partNames).toHaveText(["ana"]);
+});
