@@ -69,6 +69,7 @@ Written before the code. Each line names the test that covers it.
 | A comment of a friend, above a slow line or at its end, takes the limit of time away from the script that the model just wrote, and the model waits for good | The limit stays while the code of a line of that script is there | `unit/engine`, `e2e/rooms` |
 | On a small phone the buttons of the view lie over the words and their button | The words end before them | `e2e/patience` |
 | A huge part or hundreds of copies | The camera frames it and it can still be turned | `e2e/editor` |
+| A scene has thousands of copies, and the view says that it draws one of each | The count has the triangles of every copy, also of shapes that were there before the change | `unit/session`, `e2e/editor` |
 | The person changed the script by hand before asking | Claude receives the script as it is now | `e2e/build` |
 | The model copies an example that this engine refuses or reads in another way, or tries to open a file that the page does not have | The examples of its instructions run in the engine and give what they say, and nothing in them is about files | `unit/prompt` |
 | The key leaks: into storage without consent, a log, or another site | It never leaves memory unless the box is ticked, and only `api.anthropic.com` can be reached | `e2e/key` |
