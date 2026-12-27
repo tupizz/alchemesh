@@ -113,7 +113,6 @@ test("the numbers of a part have the names that say the most", () => {
       ["cyl", "height", 40],
       ["cyl", "z0", 2],
       ["cyl", "center x", 1],
-      ["cyl", "center z", -3],
       ["cyl", "segments", 48],
       ["bevel", "width", 1.5],
     ],
@@ -150,4 +149,27 @@ test("every change to the first scene still runs", async () => {
 test("two numbers that put a part against something say what they are", () => {
   const labels = fields('a = box(1, 1, 1) | align("x", "min", 2) | align(y, center, 0)', "a", known).filter(({ step }) => step === "align").map(({ label }) => label);
   assert.deepEqual(labels, ["x min", "y center"]);
+});
+
+test("the height of the centre has no field when z0 says where the ground of the shape is", () => {
+  const places = (script: string) => fields(script, "a", known).filter(({ label }) => label.startsWith("center")).map(({ label }) => label);
+  const height = (script: string) => {
+    const result = new Session(engine as never).run(script);
+    assert.ok(result.ok, script);
+    const { matrices, geometry } = result.parts[0];
+    const { positions } = result.geometries.find(({ id }) => id === geometry)!;
+    return Math.min(...positions.filter((_, i) => i % 3 === 2)) + matrices[0][14];
+  };
+  for (const shape of ["box(1, 1, 1", "cyl(1, 2", "cone(1, 0, 2", "sphere(1", "torus(2, 0.5", "arc_tube(rx=2, rz=2, start=0, end=90, r=0.2", 'text3d("T", 1, 0.2']) {
+    const script = (z: number, more: string) => `a = ${shape}, at=(3, 4, ${z})${more})`;
+    // What the engine does with the number is what decides.
+    assert.equal(height(script(0, ", z0=1")), height(script(5, ", z0=1")), shape);
+    assert.equal(places(script(0, ", z0=1")).join(), "center x,center y", shape);
+    assert.notEqual(height(script(0, "")), height(script(5, "")), shape);
+    assert.equal(places(script(0, "")).join(), "center x,center y,center z", shape);
+  }
+  // Here z0 and z1 are how thick it is, and the centre still moves it.
+  const plate = (z: number) => `a = extrude2d([(0, 0), (1, 0), (1, 1)], z0=0, z1=1, at=(0, 0, ${z}))`;
+  assert.notEqual(height(plate(0)), height(plate(5)));
+  assert.ok(places(plate(5)).includes("center z"));
 });
