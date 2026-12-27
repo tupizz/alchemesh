@@ -1,5 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
+import type { AlchemeshPeople } from "../../../../lib/person";
+import { personIn } from "../../../../lib/person.mjs";
 import { kindOf } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { roundAfter, steps } from "../language/change.ts";
@@ -13,9 +15,11 @@ import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, P
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
-const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "limits"];
+const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
 export class Session {
+  /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
+  people: AlchemeshPeople | null = null;
   #engine: AlchemeshEngine;
   #scene: AlchemeshSession | null = null;
   /** Builds a part one step at a time. It keeps what it built, and the scene of the page stays as it is. */
@@ -105,7 +109,7 @@ export class Session {
         ms: performance.now() - start,
       };
     } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) throw error;
+      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
@@ -272,15 +276,25 @@ export class Session {
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */
   get #live(): AlchemeshSession {
-    return (this.#scene ??= this.#engine.createSession());
+    return (this.#scene ??= this.#open());
   }
 
   get #workbench(): AlchemeshSession {
     if (!this.#bench) {
-      this.#bench = this.#engine.createSession();
+      this.#bench = this.#open();
       for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
     }
     return this.#bench;
+  }
+
+  /** A session of the engine where each script gets its people. */
+  #open(): AlchemeshSession {
+    const session = this.#engine.createSession();
+    const { run, edit } = session;
+    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
+    session.run = (...given) => during(() => run.apply(session, given));
+    session.edit = (...given) => during(() => edit.apply(session, given));
+    return session;
   }
 
   #current(): AlchemeshSession {
