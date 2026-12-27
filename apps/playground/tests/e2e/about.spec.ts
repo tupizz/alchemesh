@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 
 const live = (page: Page) => page.locator("section[data-live]");
@@ -49,7 +50,7 @@ test.describe("with a pointer", () => {
     await page.goto("/about");
     await live(page).waitFor();
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "Open the editor" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "Open the editor" }).first()).toBeFocused();
     for (const name of ["Spring", "Mug", "Die", "Duck", "Rook", "Gear", "Flange", "Vase"]) {
       await page.keyboard.press("Tab");
       await expect(object(page, name)).toBeFocused();
@@ -90,8 +91,9 @@ test("with less motion the pointer moves nothing, and a click still moves the li
   expect(await draws(page)).toBe(once);
 });
 
-test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
-  await page.addInitScript(() => {
+/** As in a browser that has it off. */
+const withoutWebGL = (page: Page) =>
+  page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown;
     Object.assign(HTMLCanvasElement.prototype, {
       getContext(this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
@@ -99,14 +101,17 @@ test("without WebGL a picture stands there, and the way to the editor works", as
       },
     });
   });
+
+test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
+  await withoutWebGL(page);
   const said = page.waitForEvent("console", (message) => message.text().includes("stays a picture"));
   await page.goto("/about");
   await said;
   await expect(live(page)).toHaveCount(0);
-  expect(await page.locator("section img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
+  expect(await page.locator("section img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
   // Nobody can say which object a link would open.
   await expect(page.locator("[data-object]:visible")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open the editor" })).toHaveAttribute("href", "/");
+  await expect(page.getByRole("link", { name: "Open the editor" }).first()).toHaveAttribute("href", "/");
 });
 
 test("the editor loads nothing of this page", async ({ page }) => {
@@ -116,4 +121,66 @@ test("the editor loads nothing of this page", async ({ page }) => {
   await page.locator(".cm-content").waitFor();
   await page.waitForLoadState("networkidle");
   expect(asked.filter((path) => path.includes("about"))).toEqual([]);
+});
+
+test.describe("an object in the hands of the reader", () => {
+  const station = (page: Page, title: RegExp) => page.locator("article", { has: page.getByRole("heading", { name: title }) });
+  const stage = (page: Page) => page.locator("[data-shows]");
+  const open = async (page: Page, title: RegExp, id: string) => {
+    await page.goto("/about");
+    await station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator(`[data-shows="${id}"]`).waitFor();
+  };
+
+  test("a number that is dragged changes the part, and the editor opens what the reader made", async ({ page }) => {
+    await open(page, /Drag a number/, "flange");
+    const holes = page.getByRole("slider", { name: "holes" });
+    await expect(holes).toHaveAttribute("aria-valuenow", "8");
+    const before = await stage(page).locator("canvas").screenshot();
+    const box = (await holes.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const now = Number(await holes.getAttribute("aria-valuenow"));
+    expect(now).toBeGreaterThan(9);
+    // What the engine made last is what the script says now.
+    await expect(stage(page)).toHaveAttribute("data-made", new RegExp(`^holes = ${now}$`, "m"));
+    expect((await stage(page).locator("canvas").screenshot()).equals(before)).toBe(false);
+
+    await station(page, /Drag a number/).getByRole("link", { name: "Open in the editor" }).click();
+    await expect(page.locator(".cm-content")).toContainText(`holes = ${now}`);
+  });
+
+  test("the keys change a number, and stop at its ends", async ({ page }) => {
+    await open(page, /One word/, "gear");
+    const teeth = page.getByRole("slider", { name: "teeth" });
+    await teeth.press("ArrowRight");
+    await expect(teeth).toHaveAttribute("aria-valuenow", "25");
+    await teeth.press("Home");
+    await teeth.press("ArrowLeft");
+    await expect(teeth).toHaveAttribute("aria-valuenow", "16");
+    await expect(stage(page)).toHaveAttribute("data-made", /^teeth = 16$/m);
+  });
+
+  test("a file can be saved from the page", async ({ page }) => {
+    await open(page, /Save it/, "mug");
+    for (const [format, start] of [["GLB", "glTF"], ["STEP", "ISO-10303-21"]]) {
+      const arrives = page.waitForEvent("download");
+      await page.getByRole("button", { name: `Download ${format}` }).click();
+      const file = await arrives;
+      expect(file.suggestedFilename()).toBe(`mug.${format.toLowerCase()}`);
+      expect((await readFile(await file.path())).toString("latin1", 0, 40)).toContain(start);
+    }
+  });
+  test("without WebGL every object is a picture, and no button offers what cannot be done", async ({ page }) => {
+    await withoutWebGL(page);
+    await page.goto("/about");
+    await station(page, /Save it/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const picture = page.locator('img[src="/about/mug.webp"]');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
+    await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
+    await expect(station(page, /Save it/).getByRole("link", { name: "Open in the editor" })).toBeVisible();
+  });
 });
