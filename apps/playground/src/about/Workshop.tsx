@@ -28,7 +28,7 @@ export function Workshop({ scripts }: { scripts: string[] }) {
         near.disconnect();
         stage.current = import("./stage.ts").then(({ openStage }) => openStage(frame.current!));
         stage.current.then(
-          (open) => open.show(STATIONS[0].id, STATIONS[0].turn),
+          (open) => open.show(STATIONS[0].id, STATIONS[0].turn, STATIONS[1].id),
           (reason) => {
             console.info("The objects stay pictures:", reason);
             setStill(true);
@@ -56,7 +56,7 @@ export function Workshop({ scripts }: { scripts: string[] }) {
   useEffect(() => {
     const changed = numbers[id];
     void stage.current?.then(async (open) => {
-      open.show(id, turn);
+      open.show(id, turn, STATIONS[now + 1]?.id);
       const trouble = changed && (await open.change(withNumbers(scripts[now], changed)));
       if (trouble) console.info("The engine did not take a number:", trouble);
     }, () => {});
