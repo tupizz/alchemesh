@@ -256,7 +256,7 @@ move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(bas
 mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
 Limits: 4096 stmts, 200k faces/part, "#, limit!(work), " work units, ", limit!(batch), " at/batch, ",
     limit!(macro_depth), r#" macro depth, 256 array (64 overlap); inst() for copies.
-Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) limits"#);
+Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,wave,smile) limits"#);
 
 /// Compact 1-line usage signature for progressive-topic ops, attached inline on errors to save an `inspect(topic=...)` turn.
 pub fn op_usage_hint(name: &str) -> Option<&'static str> {
@@ -264,7 +264,14 @@ pub fn op_usage_hint(name: &str) -> Option<&'static str> {
 }
 
 /// The hand-written text of each topic. The table of operations adds what a text does not show.
-const TOPICS: [(&str, &str); 7] = [
+const TOPICS: [(&str, &str); 8] = [
+        ("person",
+            "Alchemesh-Pipe // People:\n\
+             - `ana = person(pose=\"sit\", height=1.72, smile=0.6, turn=90, at=(1,0,0))` — an adult in plain clothes, one part. `person()` stands, looks to -Y and has the feet on z=0 under `at`. `turn` is degrees to their left. `height` is always metres, 1.45 to 2.05\n\
+             - Poses: stand, sit, crouch, kneel, wave, point, think, cheer, walk, run. In `sit` the seat is at 0.23 of the height\n\
+             - Expressions, 0 to 1 and they add up: smile, surprise, shout, oh, kiss, puff, tongue, frown, grimace, disgust, snarl, squint, scrunch, wink_left, wink_right, mouth_left, mouth_right\n\
+             - Colours: `skin=(r,g,b)`, `top=`, `trousers=`, `shoes=`. To change a person, edit its line: do not write a second one"
+        ),
         ("deform",
             "Alchemesh-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
              - `solidify(t, offset=-1.0, open_top=false)` — true vertex-normal offset shell (safe on concave/curved shapes)\n\
