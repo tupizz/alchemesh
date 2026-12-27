@@ -1,5 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
+import type { ScriptCamera } from "./cameras.ts";
 import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
@@ -196,6 +197,11 @@ export class Engine {
   /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit: string): Promise<Measured> {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);
+  }
+
+  /** The cameras of the scene that the last script made. */
+  cameras(): Promise<ScriptCamera[]> {
+    return this.#ask({ kind: "cameras" });
   }
 
   export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
