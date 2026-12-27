@@ -72,6 +72,7 @@ interface Taken {
   name: string;
   part: string;
   fills: Box;
+  isYUp?: boolean;
 }
 
 export class Studio {
@@ -879,6 +880,8 @@ export class Studio {
     const last = taken.at(-1)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
+    const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
+    if (turned.length) this.#log({ kind: "problem", text: `${turned.join(", ")} came in with Y up, as most files of that program are. If a part lies down, turn off "Y up" on it.`, fix: null });
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
   }
 
@@ -912,7 +915,7 @@ export class Studio {
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
-    return { name, part, fills };
+    return { name, part, fills, isYUp: box.isYUp };
   }
 
   #mayChange(): void {

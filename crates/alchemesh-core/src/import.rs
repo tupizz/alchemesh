@@ -145,6 +145,16 @@ pub(crate) fn detect_obj_yup_header(text: &str) -> Option<bool> {
     None
 }
 
+/// The program that wrote an OBJ, when it puts Y up unless the person changes that. None of them says the axis in the file.
+pub(crate) fn obj_maker_with_y_up(text: &str) -> Option<&'static str> {
+    const MAKERS: [(&str, &str); 2] = [
+        ("# Blender ", "Blender"),
+        ("# This file uses centimeters as units for non-parametric coordinates", "Maya"),
+    ];
+    let first = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    MAKERS.iter().find(|(start, _)| first.starts_with(start)).map(|(_, maker)| *maker)
+}
+
 /// Import a Wavefront `.obj` mesh from bytes (supports `v`, `f`, `v/vt/vn`, negative indices, n-gons).
 pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_obj_bytes_with_opts(bytes, None)
@@ -1351,11 +1361,18 @@ pub struct GlbImportWarnings {
     /// Such as `DAE`. Empty stands for `GLB`.
     format: &'static str,
     kinds: Vec<&'static str>,
+    /// The program whose usual axis is not the one that the file was read with.
+    maker_with_y_up: Option<&'static str>,
 }
 
 impl GlbImportWarnings {
     pub(crate) const fn of(format: &'static str) -> Self {
-        Self { format, kinds: Vec::new() }
+        Self { format, kinds: Vec::new(), maker_with_y_up: None }
+    }
+
+    /// Say that the file was read as Z-up although its program usually puts Y up.
+    pub(crate) fn doubt_axis(&mut self, maker: Option<&'static str>) {
+        self.maker_with_y_up = maker;
     }
 
     pub(crate) fn record(&mut self, kind: &'static str) {
@@ -1397,8 +1414,16 @@ impl GlbImportWarnings {
     /// Format one diagnostic after a successful import.
     pub fn message(&self) -> Option<String> {
         let format = if self.format.is_empty() { "GLB" } else { self.format };
-        (!self.kinds.is_empty())
-            .then(|| format!("{format} features not kept on import: {}", self.kinds.join(", ")))
+        let axis = self.maker_with_y_up.map(|maker| {
+            format!(
+                "{format} read as Z up, and {maker} usually writes Y up. If it lies down, set yup=true \
+                 (convert: --from-up y). yup=false keeps it so"
+            )
+        });
+        let left_out = (!self.kinds.is_empty())
+            .then(|| format!("{format} features not kept on import: {}", self.kinds.join(", ")));
+        let said: Vec<String> = axis.into_iter().chain(left_out).collect();
+        (!said.is_empty()).then(|| said.join(". "))
     }
 }
 

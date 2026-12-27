@@ -26,7 +26,7 @@ use crate::export_opts::{
 };
 use crate::import::{
     Folder,
-    detect_obj_yup_header, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
+    detect_obj_yup_header, obj_maker_with_y_up, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
     GlbImportWarnings,
 };
 use crate::math::Vec3;
@@ -462,8 +462,9 @@ const OBJ: FormatPlugin = FormatPlugin {
     mime: "text/plain; charset=utf-8",
     many_parts: true,
     read: Some(|input| {
-        let header = || detect_obj_yup_header(std::str::from_utf8(input.bytes).ok()?);
-        let yup = input.yup.or_else(header).unwrap_or(false);
+        let text = std::str::from_utf8(input.bytes).unwrap_or_default();
+        let known = input.yup.or_else(|| detect_obj_yup_header(text));
+        let yup = known.unwrap_or(false);
         let parts = if input.split {
             read_obj_parts_with_opts(input.bytes, Some(yup))?
         } else {
@@ -472,6 +473,9 @@ const OBJ: FormatPlugin = FormatPlugin {
         };
         let mut left_out = GlbImportWarnings::of("OBJ");
         obj_left_out(input.bytes, &mut left_out);
+        if known.is_none() {
+            left_out.doubt_axis(obj_maker_with_y_up(text));
+        }
         Ok(Loaded::named(parts, None, yup).without(left_out))
     }),
     write_part: Some(|input| match input.options {

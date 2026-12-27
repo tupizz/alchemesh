@@ -185,6 +185,10 @@ const REQUESTS = {
     request: { code: 'm = load(yup=false, path="cube.obj")', files: { "cube.obj": CUBE } },
     expect: { volumes: { m: 1 } },
   },
+  "an OBJ of Blender is read as Z up, and the answer says how to stand it up": {
+    request: { code: 'm = load("cube.obj")', files: { "cube.obj": `# Blender 5.2.1 LTS\n${CUBE}` } },
+    expect: { volumes: { m: 1 }, warns: "set yup=true" },
+  },
   "a backslash in a file name is not an escape": {
     request: { code: 'm = load("new\\cube.obj")', files: { "new\\cube.obj": CUBE } },
     expect: { volumes: { m: 1 } },

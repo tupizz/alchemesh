@@ -139,7 +139,7 @@ test("a file that arrives while a part is in the hand lands, and the hand keeps 
 test("an OBJ that lies on its back stands up with one key, and that is one step to undo", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await drop(page, { name: "post.obj", body: "# Blender 4.2.1\nv 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  await drop(page, { name: "post.obj", body: "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
   const size = playground.properties.locator("dl div", { hasText: "Size" });
   await expect(size).toContainText("20 × 60 × 20");
   const before = await playground.script.textContent();
@@ -155,6 +155,31 @@ test("an OBJ that lies on its back stands up with one key, and that is one step 
   await expect(up).not.toBeChecked();
   expect(await playground.script.textContent()).toBe(before);
   await expect(playground.partNames).toHaveText(["post", "stool"]);
+});
+
+test("an OBJ of Blender comes in standing, and the page says how to lay it down", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "post.obj", body: "# Blender 5.2.1 LTS\n# www.blender.org\nv 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  const size = playground.properties.locator("dl div", { hasText: "Size" });
+  await expect(size).toContainText("20 × 20 × 60");
+  await expect(playground.script).toContainText('load("post.obj", yup=true)');
+  await expect(playground.conversation.getByRole("alert")).toHaveText([/^post\.obj came in with Y up.*turn off "Y up"/]);
+  await playground.properties.getByRole("checkbox", { name: "Y up" }).press("Space");
+  await expect(size).toContainText("20 × 60 × 20");
+  await expect(playground.script).toContainText('load("post.obj", yup=false)');
+  // The person chose, so nothing asks again.
+  await expect(page.locator(".message.warning")).toHaveCount(0);
+});
+
+test("a saved script with an OBJ of Blender keeps its result, and the page says what the file does not", async ({ playground, page }) => {
+  await playground.replaceScript(`${STOOL}post = load("post.obj") | rotate(90, 0, 0)\n`);
+  await expect(playground.scriptError).toContainText("This page does not have post.obj.");
+  await drop(page, { name: "post.obj", body: "# Blender 5.2.1 LTS\nv 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  await playground.parts.getByRole("button", { name: "post", exact: true }).click();
+  await expect(playground.properties.locator("dl div", { hasText: "Size" })).toContainText("20 × 20 × 60");
+  await expect(playground.script).toContainText('load("post.obj") | rotate(90, 0, 0)');
+  await expect(page.locator(".message.warning")).toContainText("yup=true");
 });
 
 test("a file lands beside a hidden part too, and not in it", async ({ playground, page }) => {

@@ -84,6 +84,11 @@ part = load("part.stl", yup=true)     # the file is Y-up: turn it to Z-up
 part = load("part.usda", yup=false)   # the file is Z-up, whatever it declares
 ```
 
+An `.obj` does not say its axis.
+Blender and Maya usually write it with Y up, so `load()`, `inspect` and `convert` warn about a file of theirs that they read as Z-up.
+Nothing is turned until you say so: `yup=true` stands the part up, and `yup=false` keeps it and ends the warning.
+The playground writes `yup=true` in the line of a new file from these programs.
+
 Versions up to 0.4.8 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
 If a script passes it for one of these formats and also turns the part by hand, remove one of the two.
 

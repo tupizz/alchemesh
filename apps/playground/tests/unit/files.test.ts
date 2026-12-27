@@ -264,7 +264,7 @@ test("a model of a format without a unit keeps a size that fits the scene, and g
 test("an OBJ stands as it is until somebody says which way is up, and then keeps its ground, its place and its size", () => {
   const session = new Session(engine);
   // A post of 1 x 3 x 1. One program wrote its height along Y, and another along Z.
-  const post = (up: "y" | "z") => bytes(`# Blender 4.2.1\nv 0 0 0\nv 1 0 0\n${up === "y" ? "v 0 3 0\nv 0 0 1" : "v 0 -1 0\nv 0 0 3"}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`);
+  const post = (up: "y" | "z") => bytes(`v 0 0 0\nv 1 0 0\n${up === "y" ? "v 0 3 0\nv 0 0 1" : "v 0 -1 0\nv 0 0 3"}\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`);
   const size = ({ min, max }: Box) => max.map((value, i) => Number((value - min[i]).toFixed(3)));
   const scene: Box = { min: [-2, -2, 0.5], max: [2, 4, 3] };
   for (const up of ["y", "z"] as const) {
@@ -364,4 +364,24 @@ test("a script that needs a file from somewhere else says which one, and what to
     assert.deepEqual(session.run(`b = box(1, 1, 1)\n${script}\n`), { ok: false, line: 2, message: `This page does not have ${name}. Drop it, or choose it here.`, file: name });
   }
   assert.deepEqual(session.run('rows = load_csv("sales.csv")\n'), { ok: false, line: 1, message: "This page cannot use sales.csv." });
+});
+
+test("an OBJ of a program that puts Y up stands, and its line says so", () => {
+  const post = "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n";
+  for (const [header, start, height] of [
+    ["# Blender 5.2.1 LTS\n", 'post = load("post.obj", yup=true)', 60],
+    ["# This file uses centimeters as units for non-parametric coordinates.\n", 'post = load("post.obj", yup=true)', 60],
+    ["# Blender 5.2.1 LTS\n# up: Z\n", 'post = load("post.obj")', 20],
+    ["# Created by FreeCAD <https://www.freecad.org>\n", 'post = load("post.obj")', 20],
+    ["", 'post = load("post.obj")', 20],
+  ] as const) {
+    const session = new Session(engine);
+    const file = bytes(header + post);
+    session.give("post.obj", file);
+    const { script, part, fills } = write("", { kind: "model", name: "post.obj", box: session.measure("post.obj", file, "mm") }, null, null, "mm");
+    assert.ok(script.startsWith(`${start} |`), `${header}${script}`);
+    const box = boxOf(session, `units("mm")\n${script}`, part);
+    assert.ok(near(box.max[2] - box.min[2], height, 1e-3), `${header}${box.max[2] - box.min[2]} high`);
+    assert.ok(near(fills.max[2], box.max[2], 1e-3), "the next file finds its place beside it");
+  }
 });

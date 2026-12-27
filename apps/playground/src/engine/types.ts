@@ -49,6 +49,8 @@ export interface Box {
 export interface Measured extends Box {
   /** A drawing that says how large it is on paper. */
   isSized?: boolean;
+  /** An OBJ of a program that usually puts Y up. This is what it fills when it stands. */
+  isYUp?: boolean;
 }
 
 export interface Measures {
