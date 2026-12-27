@@ -7,7 +7,7 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -202,14 +202,22 @@ export class Session {
     }
   }
 
-  /** Whether the engine takes this width for an edge as it is written. */
-  fits(script: string, width: number): boolean {
-    try {
-      return !refusalOf(this.#workbench.run(script, { strict: false }).warnings, width);
-    } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) throw error;
-      return false;
-    }
+  /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
+  width(script: string, part: string, step: number, width: number): WidthAnswer {
+    const all = steps(script, part);
+    const after = (k: number): { words: string[]; isBroken: boolean } => {
+      if (!all?.[k]) return { words: [], isBroken: k >= 0 };
+      try {
+        return { words: this.#workbench.run(`${script.slice(0, all[k].to)}\n`, { strict: false }).warnings, isBroken: false };
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+        return { words: [(error as Error).message], isBroken: true };
+      }
+    };
+    const known = after(step - 1).words;
+    const { words, isBroken } = after(step);
+    const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
+    return { refusal, isTaken: !isBroken && !refusal };
   }
 
   /** The part that a script makes, in the scene. Fails with the words of the engine. */

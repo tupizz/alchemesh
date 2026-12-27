@@ -1,7 +1,8 @@
 /** What the engine says about a width that an edge cannot have, and the widths to try in its place. */
+import type { WidthAnswer } from "./types.ts";
 
 /** `null` when the words are about something else. */
-export function refusalOf(says: readonly string[], width: number): { words: string; others: number[] } | null {
+export function refusalOf(says: readonly string[], width: number): WidthAnswer["refusal"] {
   for (const words of says) {
     if (!words.includes(`width=${width} `) && !words.includes(`width=${width}:`)) continue;
     // The faces end at that room, so a little less is the most that they take.

@@ -87,3 +87,16 @@ test("rounds that run into each other are not one round as wide as the part", ()
   const side: [Vec3, Vec3] = [[-28, -18, -5], [-28, 18, -5]];
   assert.equal(session.rounding(script, "p", { ...place, lines: [...place.lines, side] })!.width, 0);
 });
+
+test("only the step that gives the width answers for it, also the second time that it is asked", () => {
+  const script = `thin = box(60, 40, 2) | bevel(between(front, top), 9)
+p = box(60, 40, 10) | bevel(between(front, right), 9) | bevel(between(left, top), 9)`;
+  const session = new Session(engine as never);
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(session.width(script, "p", 1, 9), { refusal: null, isTaken: true });
+    const { refusal, isTaken } = session.width(script, "p", 2, 9);
+    assert.equal(isTaken, false);
+    assert.equal(refusal!.words, "9 does not fit here");
+    assert.equal(refusal!.others[0], 8.5);
+  }
+});

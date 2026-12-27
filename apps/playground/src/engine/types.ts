@@ -142,6 +142,12 @@ export interface EdgePlace {
 }
 
 /** How the script can round one edge and leave the others. */
+export interface WidthAnswer {
+  /** Why the edge cannot have it, in words for a person, and the widths to try in its place. */
+  refusal: { words: string; others: number[] } | null;
+  isTaken: boolean;
+}
+
 export interface Rounding {
   /** The step to round it after. */
   step: number;
@@ -174,7 +180,7 @@ export type Request =
   | { kind: "effects"; before: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
-  | { kind: "fits"; script: string; width: number }
+  | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -197,7 +203,7 @@ export interface Replies {
   origin: Origin | null;
   rounding: Rounding | null;
   /** The other parts that change with a number. */
-  fits: boolean;
+  width: WidthAnswer;
   shares: string[];
   measure: Measured;
   give: true;

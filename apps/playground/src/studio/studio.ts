@@ -11,7 +11,6 @@ import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
 import { Movement } from "../engine/movement.ts";
-import { refusalOf } from "../engine/refusal.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
@@ -813,7 +812,8 @@ export class Studio {
       if (copies) this.#reveal(copies.names);
       const width = widthIn(change);
       const ran = this.#write(script, copies?.names ?? selection, false);
-      if (width !== null && !copies) void this.#checkWidth(change, width, before, script, ran);
+      const step = change.kind === "round" ? change.step + 1 : field ? (steps(script, selected)?.findIndex(({ from, to }) => from <= field.from && field.from < to) ?? -1) : -1;
+      if (width !== null && step >= 0 && !copies) void this.#checkWidth(change, { part: selected, step, width }, before, script, ran);
       return;
     }
     this.document.preview(script);
@@ -887,25 +887,26 @@ export class Studio {
   }
 
   /** Goes back when the engine does not take this width for an edge, and says which one it takes. */
-  async #checkWidth(change: Change, width: number, before: string, script: string, ran: Promise<RunResult | null>): Promise<void> {
+  async #checkWidth(change: Change, { part, step, width }: { part: string; step: number; width: number }, before: string, script: string, ran: Promise<RunResult | null>): Promise<void> {
     const isStill = () => !this.#disposed && this.document.text === script;
-    const { selected } = this.#state;
     const choice = this.#choices.get(before);
-    const refusal = refusalOf(saidOf(await ran), width);
+    // Most widths fit, and then nothing in the scene talks about this one.
+    if (!saidOf(await ran).some((words) => words.includes(`width=${width}`)) || !isStill()) return;
+    const refusal = (await this.#engine.width(script, part, step, width).catch(() => null))?.refusal;
     if (!refusal || !isStill()) return;
     let other: number | null = null;
     for (const next of refusal.others) {
-      const another = carry(before, [selected!], withWidth(change, next));
-      const does = another !== null && (await this.#engine.fits(another, next).catch(() => false));
+      const another = carry(before, [part], withWidth(change, next));
+      const answer = another !== null && (await this.#engine.width(another, part, step, next).catch(() => null));
       if (!isStill()) return;
-      if (does) {
+      if (answer && answer.isTaken) {
         // The edge may have that width already.
         if (another !== before) other = next;
         break;
       }
     }
     if (!this.document.takeBack()) return;
-    if (choice && this.#state.selected === selected) this.#choices.set(before, (this.#chosen = { ...choice }));
+    if (choice && this.#state.selected === part) this.#choices.set(before, (this.#chosen = { ...choice }));
     this.#keep();
     this.#noteHistory();
     await this.#run(before, false);
