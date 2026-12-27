@@ -3,6 +3,8 @@ import { useRunning } from "./running.ts";
 
 interface Props {
   label: string;
+  /** The id of what else there is to know about it. */
+  about?: string;
   value: number;
   /** Called many times with "preview" while the person drags, and once with "keep". */
   onChange: (value: number, moment: "preview" | "keep") => void;
@@ -15,7 +17,7 @@ interface Props {
 const DRAG_PX = 3;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
-export function NumberField({ label, value, onChange, onCancel, onStart, disabled }: Props) {
+export function NumberField({ label, about, value, onChange, onCancel, onStart, disabled }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const step = stepOf(value);
@@ -76,6 +78,7 @@ export function NumberField({ label, value, onChange, onCancel, onStart, disable
       className="number"
       inputMode="decimal"
       aria-label={label}
+      aria-describedby={about}
       disabled={disabled}
       value={draft ?? String(tidy(shown))}
       onPointerDown={drag}

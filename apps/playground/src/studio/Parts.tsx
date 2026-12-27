@@ -13,6 +13,8 @@ import type { Studio } from "./studio.ts";
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
   const chosen = new Set(state.selection);
+  // A face that no number shapes leaves those of the whole part.
+  const piece = state.piece?.fields.length ? state.piece : null;
   const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <div className="parts">
@@ -52,6 +54,13 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
             <h2>
               {selected.name}
               {chosen.size > 1 && <span className="more">+{chosen.size - 1}</span>}
+              {piece && " "}
+              {piece && (
+                <span className="more from">
+                  {piece.step && <code data-operation={piece.step}>{piece.step}</code>}
+                  {piece.alike > 1 && ` in ${piece.alike} places`}
+                </span>
+              )}
             </h2>
             <CommandButton id="duplicate" studio={studio} state={state} className="icon">
               <Duplicate />
@@ -60,7 +69,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={state.fields} isYUp={state.isYUp} busy={state.busy} />}
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also} isYUp={piece ? null : state.isYUp} busy={state.busy} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
@@ -93,7 +102,7 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
 }
 
 /** The numbers that the script gives to the part, under the step that uses them. */
-function Numbers({ studio, fields, isYUp, busy }: { studio: Studio; fields: Field[]; isYUp: boolean | null; busy: boolean }) {
+function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields: Field[]; also?: ReadonlyMap<string, string>; isYUp: boolean | null; busy: boolean }) {
   // While a number changes, the text behind it moves. The change is about the text before that.
   const taken = useRef<Field | null>(null);
   return (
@@ -118,6 +127,7 @@ function Numbers({ studio, fields, isYUp, busy }: { studio: Studio; fields: Fiel
           <dd>
             <NumberField
               label={`${field.step} ${field.label}`}
+              about={also?.has(field.variable ?? "") ? `also-${i}` : undefined}
               value={field.value}
               disabled={busy}
               onStart={() => {
@@ -127,6 +137,11 @@ function Numbers({ studio, fields, isYUp, busy }: { studio: Studio; fields: Fiel
               onCancel={() => studio.cancelChange()}
             />
           </dd>
+          {also?.has(field.variable ?? "") && (
+            <dd className="also" id={`also-${i}`}>
+              {also.get(field.variable!)}
+            </dd>
+          )}
         </div>
       ))}
     </dl>

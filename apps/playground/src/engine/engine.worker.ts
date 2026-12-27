@@ -20,6 +20,10 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.check(request.part);
     case "aim":
       return on.aim(request.script, request.joint, request.target);
+    case "origin":
+      return on.origin(request.script, request.part, request.spot);
+    case "shares":
+      return on.shares(request.script, request.part, request.from);
     case "measure":
       return on.measure(request.name, request.bytes, request.unit);
     case "give":
@@ -32,7 +36,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || "min" in value || "also" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
   return value.geometries.flatMap((geometry) =>

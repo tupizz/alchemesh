@@ -30,6 +30,18 @@ export interface Scene {
   parts: string[];
 }
 
+/** What made a face of the selected part. */
+export interface ChosenPiece {
+  /** The step of the script. `null` when the part starts from something that is not a call. */
+  step: string | null;
+  /** How many places that step makes alike. */
+  alike: number;
+  /** The numbers of the step. */
+  fields: Field[];
+  /** What else changes with a variable, in words. */
+  also: ReadonlyMap<string, string>;
+}
+
 export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
@@ -51,6 +63,8 @@ export interface State {
   shared: string | null;
   /** The numbers of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** The face of the selected part that the numbers are about. `null` for the whole part. */
+  piece: ChosenPiece | null;
   /** For a part from a file that does not say which way is up. */
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
@@ -123,6 +137,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  piece: null,
   isYUp: null,
   hidden: new Set(),
   shading: "material",

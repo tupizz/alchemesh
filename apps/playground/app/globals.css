@@ -1742,6 +1742,30 @@ dd abbr {
   margin-top: 6px;
 }
 
+/* A space in the text comes before it. */
+.more.from {
+  margin-left: 2px;
+}
+
+.more code {
+  font: 11px var(--font-mono), monospace;
+  color: var(--code-call);
+}
+
+.numbers div:has(.also) {
+  height: auto;
+  grid-template-rows: 24px auto;
+  row-gap: 0;
+}
+
+.numbers .also {
+  grid-column: 1 / -1;
+  padding: 0 8px 4px 0;
+  white-space: normal;
+  text-align: right;
+  color: var(--text-quiet);
+}
+
 .number {
   width: 100%;
   height: 20px;

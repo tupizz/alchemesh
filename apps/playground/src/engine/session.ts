@@ -1,7 +1,9 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import type { Aimed, Box, Format, Measured, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
+import { steps } from "../language/change.ts";
+import { originOf, type Solid } from "./origin.ts";
+import type { Aimed, Box, Format, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -10,6 +12,10 @@ const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "limits"]
 export class Session {
   #engine: AlchemeshEngine;
   #scene: AlchemeshSession | null = null;
+  /** Builds a part one step at a time. It keeps what it built, and the scene of the page stays as it is. */
+  #bench: AlchemeshSession | null = null;
+  /** What scripts can load. */
+  #files = new Map<string, Uint8Array>();
   /** The geometries that the interface already has. */
   #known = new Set<string>();
 
@@ -20,6 +26,8 @@ export class Session {
   /** Lets scripts use a file. */
   give(name: string, bytes: Uint8Array): void {
     this.#live.insertAsset(name, bytes);
+    this.#bench?.insertAsset(name, bytes);
+    this.#files.set(name, bytes);
   }
 
   /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
@@ -113,6 +121,44 @@ export class Session {
     return this.#live.edit(script, joint, { target });
   }
 
+  /** The step of the part that made the face with this spot. */
+  origin(script: string, part: string, spot: Spot): Origin | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    if (!this.#bench) {
+      this.#bench = this.#engine.createSession();
+      for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
+    }
+    const bench = this.#bench;
+    const build = (step: number): Solid | null => {
+      const { nodes } = bench.run(`${script.slice(0, all[step].to)}\n`, { strict: false });
+      const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+      if (!node) return null;
+      const { positions, indices } = bench.mesh(node.mesh);
+      return { positions: placed(positions, node.matrix), indices };
+    };
+    try {
+      return originOf(all.length, build, spot, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** The other parts that change with the number that is written there. */
+  shares(script: string, part: string, from: number): string[] {
+    const numbers = this.#live.numbers(script, part);
+    const number = numbers.findIndex((one) => one.from === from);
+    if (number < 0) return [];
+    const { value, whole } = numbers[number];
+    try {
+      return this.#live.edit(script, part, { number, value: whole ? value + 1 : value * 1.01 || 0.01 }).also;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return [];
+    }
+  }
+
   export(format: Format): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#current().exportSceneBytes(format));
   }
@@ -126,6 +172,15 @@ export class Session {
     if (!this.#scene) throw new Error("There is no scene yet.");
     return this.#scene;
   }
+}
+
+function placed(positions: Float32Array, m: readonly number[]): Float32Array {
+  const moved = new Float32Array(positions.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
+    for (let k = 0; k < 3; k++) moved[i + k] = m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12];
+  }
+  return moved;
 }
 
 function measures(part: AlchemeshObservation["parts"][string]): Measures {

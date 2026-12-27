@@ -1,0 +1,145 @@
+/** The faces of a part, as a person sees them: a flat side, the wall of a hole, a round. */
+import type { Geometry } from "./types.ts";
+
+/** Two triangles that turn less than this are one flat side. */
+const FLAT = Math.cos((0.5 * Math.PI) / 180);
+/** Two flat sides that turn more than this meet in an edge. */
+const SMOOTH = Math.cos((40 * Math.PI) / 180);
+/** The strips of one round are equally wide, and the side that it ends in is not. */
+const ALIKE = 1.6;
+
+export class Faces {
+  readonly count: number;
+  /** The face of each triangle. */
+  #faces: Uint32Array;
+  #neighbours: Set<number>[];
+
+  constructor({ positions, indices }: Pick<Geometry, "positions" | "indices">) {
+    const total = indices.length / 3;
+    const corners = weld(positions, indices);
+    const normals = new Float64Array(total * 3);
+    const areas = new Float64Array(total);
+    for (let i = 0; i < total; i++) {
+      const [a, b, c] = [0, 1, 2].map((k) => 3 * indices[3 * i + k]);
+      const [ux, uy, uz] = [0, 1, 2].map((k) => positions[b + k] - positions[a + k]);
+      const [vx, vy, vz] = [0, 1, 2].map((k) => positions[c + k] - positions[a + k]);
+      const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      const length = Math.hypot(...normal);
+      areas[i] = length / 2;
+      normal.forEach((value, k) => (normals[3 * i + k] = length ? value / length : 0));
+    }
+    const cos = (a: number, b: number) => normals[3 * a] * normals[3 * b] + normals[3 * a + 1] * normals[3 * b + 1] + normals[3 * a + 2] * normals[3 * b + 2];
+
+    const borders = shared(corners, positions, indices);
+    const flat = new Groups(total);
+    for (const [a, b] of borders) if (cos(a, b) > FLAT) flat.join(a, b);
+    const sizes = new Float64Array(total);
+    areas.forEach((area, i) => (sizes[flat.of(i)] += area));
+
+    // How long two flat sides touch says how wide each of them is there.
+    const touching = new Map<number, { a: number; b: number; one: number; other: number; length: number }>();
+    for (const [one, other, length] of borders) {
+      const [a, b] = [flat.of(one), flat.of(other)].sort((x, y) => x - y);
+      if (a === b) continue;
+      const known = touching.get(a * total + b);
+      if (known) known.length += length;
+      else touching.set(a * total + b, { a, b, one, other, length });
+    }
+    const round = new Groups(total);
+    for (let i = 0; i < total; i++) round.join(i, flat.of(i));
+    for (const { a, b, one, other } of touching.values()) {
+      const [small, large] = [sizes[a], sizes[b]].sort((x, y) => x - y);
+      if (cos(one, other) > SMOOTH && large < small * ALIKE) round.join(a, b);
+    }
+
+    const names = new Map<number, number>();
+    this.#faces = Uint32Array.from({ length: total }, (_, i) => {
+      const root = round.of(i);
+      if (!names.has(root)) names.set(root, names.size);
+      return names.get(root)!;
+    });
+    this.count = names.size;
+    this.#neighbours = Array.from({ length: this.count }, () => new Set());
+    for (const { one, other } of touching.values()) {
+      const [a, b] = [this.#faces[one], this.#faces[other]];
+      if (a === b) continue;
+      this.#neighbours[a].add(b);
+      this.#neighbours[b].add(a);
+    }
+  }
+
+  of(triangle: number): number {
+    return this.#faces[triangle];
+  }
+
+  triangles(face: number): number[] {
+    const found: number[] = [];
+    this.#faces.forEach((one, triangle) => one === face && found.push(triangle));
+    return found;
+  }
+
+  /** How many pieces these faces are, when the ones that touch are one piece. */
+  pieces(faces: ReadonlySet<number>): number {
+    const left = new Set(faces);
+    let count = 0;
+    for (const first of left) {
+      count++;
+      const next = [first];
+      while (next.length) {
+        const face = next.pop()!;
+        if (left.delete(face)) next.push(...this.#neighbours[face]);
+      }
+    }
+    return count;
+  }
+}
+
+/** What belongs together, by one of its members. */
+class Groups {
+  #parents: Uint32Array;
+  constructor(count: number) {
+    this.#parents = Uint32Array.from({ length: count }, (_, i) => i);
+  }
+  of(item: number): number {
+    const parents = this.#parents;
+    while (parents[item] !== item) item = parents[item] = parents[parents[item]];
+    return item;
+  }
+  join(a: number, b: number): void {
+    this.#parents[this.of(a)] = this.of(b);
+  }
+}
+
+/** One number for each place. A corner is in the triangles once for each way that it looks. */
+function weld(positions: Float32Array, indices: Uint32Array): Uint32Array {
+  const places = new Map<string, number>();
+  const names = new Uint32Array(positions.length / 3);
+  for (let i = 0; i < names.length; i++) {
+    const place = `${positions[3 * i]},${positions[3 * i + 1]},${positions[3 * i + 2]}`;
+    let name = places.get(place);
+    if (name === undefined) places.set(place, (name = places.size));
+    names[i] = name;
+  }
+  return indices.map((index) => names[index]);
+}
+
+/** The triangles on both sides of each line, and how long the line is. */
+function shared(corners: Uint32Array, positions: Float32Array, indices: Uint32Array): [number, number, number][] {
+  const open = new Map<number, number>();
+  const found: [number, number, number][] = [];
+  const scale = corners.reduce((most, corner) => Math.max(most, corner), 0) + 1;
+  for (let i = 0; i < corners.length; i++) {
+    const next = i % 3 === 2 ? i - 2 : i + 1;
+    const [a, b] = [corners[i], corners[next]];
+    const key = Math.min(a, b) * scale + Math.max(a, b);
+    const triangle = Math.floor(i / 3);
+    const other = open.get(key);
+    if (other === undefined) {
+      open.set(key, triangle);
+      continue;
+    }
+    const [p, q] = [3 * indices[i], 3 * indices[next]];
+    found.push([other, triangle, Math.hypot(positions[p] - positions[q], positions[p + 1] - positions[q + 1], positions[p + 2] - positions[q + 2])]);
+  }
+  return found;
+}
