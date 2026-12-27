@@ -201,7 +201,8 @@ impl Moments {
     /// Runs the script at every moment. `start` is the scene before it.
     pub(crate) fn play(&mut self, start: &Scene, scene: &mut Scene, work: &mut usize) -> Result<(), String> {
         let mut recorder = Recorder::default();
-        let mut problems: Vec<String> = Vec::new();
+        // The angle and the distance are others at every moment, and it is the same problem.
+        let mut problems = Vec::new();
         for moment in 0..Timeline::moments(self.seconds) {
             self.go_to(moment);
             let when = format!("at {} s", (self.now * 100.0).round() / 100.0);
@@ -221,11 +222,15 @@ impl Moments {
                 format!("{line}'{}' {} {when}. animate() moves, turns and resizes a part. Make its shape with numbers that stay, and put move, rot and scale last", misfit.node, misfit.why)
             })?;
             if !now.joints().is_empty() {
-                for problem in now.joint_problems().iter().map(ToString::to_string) {
-                    if moment > 0 && !problems.contains(&problem) {
+                for problem in now.joint_problems() {
+                    let kind = (problem.code, problem.joint.clone());
+                    if problems.contains(&kind) {
+                        continue;
+                    }
+                    if moment > 0 {
                         scene.push_warning(format!("{when} of the motion: {problem}"));
                     }
-                    problems.push(problem);
+                    problems.push(kind);
                 }
             }
         }

@@ -30,6 +30,16 @@ export class Film {
     return image;
   }
 
+  /** What is on it as the card has it, with the lowest row first. The page goes on while the card draws. */
+  async read(): Promise<Uint8Array> {
+    const { width, height } = this.target;
+    const pixels = new Uint8Array(width * height * 4);
+    // The other way asks a timer when the card is done, and a tab that nobody looks at has slow timers.
+    if (document.hidden) this.#renderer.readRenderTargetPixels(this.target, 0, 0, width, height, pixels);
+    else await this.#renderer.readRenderTargetPixelsAsync(this.target, 0, 0, width, height, pixels);
+    return pixels;
+  }
+
   dispose(): void {
     this.target.dispose();
   }

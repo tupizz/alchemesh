@@ -191,6 +191,8 @@ export class ScriptDocument {
   #history: Extension;
   /** What a gesture that did not end yet will go back to, and the change that leads there. */
   #held: { state: EditorState; back: ChangeSet } | null = null;
+  /** The last text that `write` put here, and how to take it back. */
+  #written: { text: string; past: EditorState; back: ChangeSet } | null = null;
   #lastTurn = 0;
   #lastChange = 0;
 
@@ -289,10 +291,24 @@ export class ScriptDocument {
     if (!this.#held) return false;
     const { state, back } = this.#held;
     this.#held = null;
-    if (!back.empty) this.view.dispatch({ changes: back, annotations: passing.of(true) });
-    const past = state.field(historyField);
-    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => past)]) });
+    this.#goBack(back, state);
     return true;
+  }
+
+  /** Goes back to before the last `write`, which leaves no step to undo or redo. Returns false when the text is another one now. */
+  takeBack(): boolean {
+    if (this.#held || this.text !== this.#written?.text) return false;
+    const { back, past } = this.#written;
+    this.#written = null;
+    this.view.dispatch({ effects: this.#past.reconfigure(EditorState.readOnly.of(true)) });
+    this.#goBack(back, past);
+    return true;
+  }
+
+  #goBack(back: ChangeSet, before: EditorState): void {
+    if (!back.empty) this.view.dispatch({ changes: back, annotations: passing.of(true) });
+    const past = before.field(historyField);
+    this.view.dispatch({ effects: this.#past.reconfigure([this.#history, historyField.init(() => past)]) });
   }
 
   /**
@@ -317,7 +333,9 @@ export class ScriptDocument {
   /** Replaces the text. One `id` is one step to undo. */
   write(text: string, id: number, follow = false): void {
     this.restore();
-    this.#replace(text, [turn.of(id)], follow);
+    const past = this.view.state;
+    const changes = this.#replace(text, [turn.of(id)], follow);
+    this.#written = changes && { text, past, back: changes.invert(past.doc) };
   }
 
   /** Touches only what differs, so that the cursor and the marks stay, and what others write between two changes. */

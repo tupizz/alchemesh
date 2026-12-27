@@ -168,6 +168,8 @@ const table = {
   },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
+  "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
+  "previous-edge": { name: "Previous edge", words: "rim corner line inside part choose back round bevel chamfer", keys: "Shift+E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
   "frame-part": {
     name: "Frame the part",
@@ -216,6 +218,12 @@ const table = {
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
   "download-picture": picture("Download a picture", true, "wallpaper"),
   "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
+  "download-video": {
+    name: "Download a video",
+    words: "save export film movie mp4 h264 clip record render animation motion camera",
+    blocked: ({ parts, hidden, time }) => (!parts.length ? "The scene is empty" : !time ? "Nothing moves in this scene" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
+    run: (studio) => studio.film(),
+  },
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",

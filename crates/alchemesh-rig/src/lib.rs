@@ -23,7 +23,7 @@ pub struct Joint {
     pub name: String,
     /// The point, in the space of the script
     pub at: [f64; 3],
-    /// How far it turns from its rest, in degrees. 180 is any direction.
+    /// How far it turns from its rest, in degrees. 180 is any direction. The rest of a hand goes with its forearm.
     pub limit: f64,
 }
 
@@ -39,6 +39,15 @@ pub struct Aim {
     pub locked: bool,
 }
 
+/// The end of a limb, where it is at rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Tip {
+    At([f64; 3]),
+    /// The joint that is there and holds the hand. It goes along with the limb.
+    Joint(String),
+}
+
 /// Bends two joints, as a shoulder and an elbow, so that a point comes to a target. The bones keep the
 /// lengths that they have at rest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,11 +57,15 @@ pub struct Limb {
     /// The joint that the limb hangs from: the shoulder
     pub from: String,
     pub target: [f64; 3],
-    /// The point that goes to the target, where it is at rest
-    pub tip: [f64; 3],
+    /// What goes to the target
+    pub tip: Tip,
     /// The side where the elbow goes when the limb is at rest. Without one it is where the elbow already is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bend: Option<[f64; 3]>,
+    /// How the hand is turned from its rest, whatever the limb does: degrees around X, then Y, then Z, in the
+    /// scene. Without one it goes with the forearm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<[f64; 3]>,
     #[serde(default)]
     pub locked: bool,
 }
@@ -83,7 +96,7 @@ pub struct Rig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Code {
-    /// The target asks for a larger angle than the joint has.
+    /// The target or the turn of a hand asks for a larger angle than the joint has.
     JointLimit,
     /// The target is on the joint, so it gives no direction.
     TargetTooClose,
@@ -100,7 +113,7 @@ pub enum Code {
 pub struct Diagnostic {
     pub code: Code,
     pub joint: String,
-    /// The angle that the target asks for, in degrees
+    /// The angle that was asked for, in degrees
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needed: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -124,7 +137,7 @@ impl std::fmt::Display for Diagnostic {
         let Self { code, joint, needed, limit, missing, why } = self;
         match (code, needed, limit) {
             (Code::JointLimit, Some(needed), Some(limit)) => {
-                write!(f, "'{joint}' would have to turn {needed:.1} degrees to reach its target, and its limit is {limit}")
+                write!(f, "'{joint}' would have to turn {needed:.1} degrees, and its limit is {limit}")
             }
             (Code::JointLimit, ..) => write!(f, "the target of '{joint}' is past its limit"),
             (Code::TargetTooClose, ..) => write!(f, "the target of '{joint}' is on the joint itself, so it gives no direction"),
@@ -203,9 +216,7 @@ impl Rig {
         self.joints.iter().try_for_each(Joint::check)?;
         self.limbs.iter().try_for_each(|limb| limb.places(&self.joints).map(|_| ()))?;
         let mut taken: Vec<&str> = self.aims.iter().map(|aim| &*aim.joint).collect();
-        for limb in &self.limbs {
-            taken.extend([&*limb.from, &*limb.joint]);
-        }
+        taken.extend(self.limbs.iter().flat_map(Limb::joints));
         for (at, joint) in taken.iter().enumerate() {
             if taken[..at].contains(joint) {
                 return Err(format!("'{joint}' can follow one target, and it has two"));
@@ -250,12 +261,13 @@ impl Rig {
         let mut motions: Vec<_> = motions.collect();
         for (at, limb) in self.limbs.iter().enumerate() {
             let target = targets.get(self.aims.len() + at).copied().flatten().unwrap_or(limb.target);
-            let posed = limb.places(&self.joints).and_then(|[shoulder, elbow]| {
-                let (pair, problem) = limb.pose(&self.joints[shoulder], &self.joints[elbow], target)?;
-                [motions[shoulder], motions[elbow]] = pair;
-                Ok(problem)
-            });
-            diagnostics.extend(posed.unwrap_or_else(|why| Some(Diagnostic { why: Some(why), ..Diagnostic::new(Code::NoPose, &limb.joint) })));
+            match limb.pose(&self.joints, target) {
+                Ok((moved, problems)) => {
+                    moved.into_iter().flatten().for_each(|(joint, motion)| motions[joint] = motion);
+                    diagnostics.extend(problems.into_iter().flatten());
+                }
+                Err(why) => diagnostics.push(Diagnostic { why: Some(why), ..Diagnostic::new(Code::NoPose, &limb.joint) }),
+            }
         }
         (motions, diagnostics)
     }

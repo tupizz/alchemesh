@@ -3,11 +3,12 @@ import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Part, ScriptError, Trouble } from "../engine/types.ts";
+import type { Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
 import type { Shading, Tool } from "../viewer/viewer.ts";
+import type { VideoSetup } from "../video/setup.ts";
 import type { CommandId } from "./commands.ts";
 import type { Box } from "./place.ts";
 import type { Problem } from "./problems.ts";
@@ -32,14 +33,29 @@ export interface Scene {
 
 /** What made a face of the selected part. */
 export interface ChosenPiece {
+  /** Another one is chosen now, and its numbers are on their way. */
+  isOld?: boolean;
   /** The step of the script. `null` when the part starts from something that is not a call. */
   step: string | null;
+  /** Whether it is an edge of the part, and not a face. */
+  isEdge: boolean;
   /** How many places that step makes alike. */
   alike: number;
   /** The numbers of the step. */
   fields: Field[];
   /** What else changes with a variable, in words. */
   also: ReadonlyMap<string, string>;
+  /** How to round the edge that is chosen, or that the face rounds. `null` for other faces. */
+  rounding: Rounding | null;
+}
+
+/** A width that an edge cannot have. */
+export interface Refusal {
+  /** The field that the person changed. */
+  label: string;
+  words: string;
+  /** Gives the edge a width that the engine takes. `null` when it takes none of those near it. */
+  instead: { width: number; take: () => void } | null;
 }
 
 export interface State {
@@ -67,6 +83,8 @@ export interface State {
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
   piece: ChosenPiece | null;
+  /** The last width, when the edge cannot have it. The script has the one of before. */
+  refusal: Refusal | null;
   /** For a part from a file that does not say which way is up. */
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
@@ -74,6 +92,8 @@ export interface State {
   tool: Tool;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
+  /** `null` when nobody makes a video. */
+  video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
   canUndo: boolean;
@@ -123,6 +143,19 @@ export interface State {
   explained: Box | null;
 }
 
+/** The panel that makes a video. */
+export interface VideoState {
+  setup: VideoSetup;
+  /** The names of the cameras of the script. `null` until they are known. */
+  cameras: readonly string[] | null;
+  /** Whether this browser can write such a file. `null` until it says so. */
+  isPossible: boolean | null;
+  /** From 0 to 1 while the video is being made. `null` before. */
+  done: number | null;
+  /** The last try gave no file. */
+  hasFailed: boolean;
+}
+
 export interface Outcome {
   id: CommandId;
   state: "waiting" | "done" | "failed";
@@ -143,11 +176,13 @@ export const INITIAL: State = {
   fields: null,
   also: new Map(),
   piece: null,
+  refusal: null,
   isYUp: null,
   hidden: new Set(),
   shading: "material",
   tool: "move",
   time: null,
+  video: null,
   gesture: null,
   canUndo: false,
   canRedo: false,

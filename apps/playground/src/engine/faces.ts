@@ -8,8 +8,28 @@ const SMOOTH = Math.cos((40 * Math.PI) / 180);
 /** The strips of one round are equally wide, and the side that it ends in is not. */
 const ALIKE = 1.6;
 
+/** Where two faces meet. */
+export interface Edge {
+  /** For an edge that is round already, the sides that it is between. */
+  faces: [number, number];
+  /** The round itself. `null` when the edge is sharp. */
+  round: number | null;
+  /** Both ends of each line of it, as places in the positions of the geometry. */
+  lines: [number, number][];
+}
+
+/** A line that two faces share. */
+interface Border {
+  faces: [number, number];
+  isSharp: boolean;
+  line: [number, number];
+  corners: [number, number];
+  length: number;
+}
+
 export class Faces {
   readonly count: number;
+  #borders: Border[] = [];
   /** The face of each triangle. */
   #faces: Uint32Array;
   #neighbours: Set<number>[];
@@ -59,6 +79,11 @@ export class Faces {
       return names.get(root)!;
     });
     this.count = names.size;
+    for (const [one, other, length, ...ends] of borders) {
+      const faces = [this.#faces[one], this.#faces[other]].sort((x, y) => x - y) as [number, number];
+      if (faces[0] === faces[1]) continue;
+      this.#borders.push({ faces, isSharp: cos(one, other) <= SMOOTH, line: [indices[ends[0]], indices[ends[1]]], corners: [corners[ends[0]], corners[ends[1]]], length });
+    }
     this.#neighbours = Array.from({ length: this.count }, () => new Set());
     for (const { one, other } of touching.values()) {
       const [a, b] = [this.#faces[one], this.#faces[other]];
@@ -76,6 +101,49 @@ export class Faces {
     const found: number[] = [];
     this.#faces.forEach((one, triangle) => one === face && found.push(triangle));
     return found;
+  }
+
+  /** The sharp edges around a face. */
+  around(face: number): Edge[] {
+    const left = new Map<number, Border[]>();
+    for (const border of this.#borders) {
+      if (!border.isSharp || !border.faces.includes(face)) continue;
+      const other = border.faces[0] === face ? border.faces[1] : border.faces[0];
+      left.set(other, [...(left.get(other) ?? []), border]);
+    }
+    // Two faces can meet in several places, as the sides of a slot and the top do.
+    return [...left.values()].flatMap((borders) => {
+      const ends = new Map<number, number>();
+      const groups = new Groups(borders.length);
+      borders.forEach(({ corners }, i) => {
+        for (const corner of corners) {
+          if (ends.has(corner)) groups.join(i, ends.get(corner)!);
+          else ends.set(corner, i);
+        }
+      });
+      const edges = new Map<number, Edge>();
+      borders.forEach(({ faces, line }, i) => {
+        const edge = edges.get(groups.of(i));
+        if (edge) edge.lines.push(line);
+        else edges.set(groups.of(i), { faces, round: null, lines: [line] });
+      });
+      return [...edges.values()];
+    });
+  }
+
+  /** The edge that a face rounds. `null` for a face that does not run smoothly into two others. */
+  roundedBy(face: number): Edge | null {
+    const sides = new Map<number, { length: number; lines: [number, number][] }>();
+    for (const { faces, isSharp, line, length } of this.#borders) {
+      if (isSharp || !faces.includes(face)) continue;
+      const other = faces[0] === face ? faces[1] : faces[0];
+      const side = sides.get(other) ?? { length: 0, lines: [] };
+      side.length += length;
+      side.lines.push(line);
+      sides.set(other, side);
+    }
+    const [one, other] = [...sides].sort(([, a], [, b]) => b.length - a.length);
+    return one && other ? { faces: [one[0], other[0]], round: face, lines: [...one[1].lines, ...other[1].lines] } : null;
   }
 
   /** How many pieces these faces are, when the ones that touch are one piece. */
@@ -123,10 +191,10 @@ function weld(positions: Float32Array, indices: Uint32Array): Uint32Array {
   return indices.map((index) => names[index]);
 }
 
-/** The triangles on both sides of each line, and how long the line is. */
-function shared(corners: Uint32Array, positions: Float32Array, indices: Uint32Array): [number, number, number][] {
+/** The triangles on both sides of each line, how long the line is, and where its ends are in `indices`. */
+function shared(corners: Uint32Array, positions: Float32Array, indices: Uint32Array): [number, number, number, number, number][] {
   const open = new Map<number, number>();
-  const found: [number, number, number][] = [];
+  const found: [number, number, number, number, number][] = [];
   const scale = corners.reduce((most, corner) => Math.max(most, corner), 0) + 1;
   for (let i = 0; i < corners.length; i++) {
     const next = i % 3 === 2 ? i - 2 : i + 1;
@@ -139,7 +207,7 @@ function shared(corners: Uint32Array, positions: Float32Array, indices: Uint32Ar
       continue;
     }
     const [p, q] = [3 * indices[i], 3 * indices[next]];
-    found.push([other, triangle, Math.hypot(positions[p] - positions[q], positions[p + 1] - positions[q + 1], positions[p + 2] - positions[q + 2])]);
+    found.push([other, triangle, Math.hypot(positions[p] - positions[q], positions[p + 1] - positions[q + 1], positions[p + 2] - positions[q + 2]), i, next]);
   }
   return found;
 }
