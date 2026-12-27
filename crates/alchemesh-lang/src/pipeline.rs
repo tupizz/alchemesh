@@ -24,6 +24,7 @@ use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
+use alchemesh_core::uv::ImageFit;
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1002,7 +1003,31 @@ impl Evaluator<'_> {
             ));
         }
         self.warn_name_only_mats();
+        self.warn_lost_images();
         Ok(())
+    }
+
+    /// An image without texture coordinates shows nowhere, and nothing else says so.
+    fn warn_lost_images(&mut self) {
+        let mut lost: Vec<(*const PolyMesh, String)> = Vec::new();
+        for node in self.scene.placed_nodes() {
+            let mesh = node.mesh;
+            if lost.iter().any(|(known, _)| *known == Arc::as_ptr(mesh)) || mesh.materials.iter().all(|m| m.base_color_tex.is_none() && m.emissive_tex.is_none()) {
+                continue;
+            }
+            let is_lost = mesh.faces.iter().any(|face| {
+                face.uvs.len() != face.verts.len()
+                    && mesh.materials.get(usize::from(face.mat_id)).is_some_and(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some())
+            });
+            if is_lost {
+                lost.push((Arc::as_ptr(mesh), node.name.to_owned()));
+            }
+        }
+        for (_, name) in lost {
+            self.scene.push_warning(format!(
+                "'{name}' has an image and no texture coordinates, so the image does not show. Add box_uv(size=width of the image) to it"
+            ));
+        }
     }
 
     /// Only warn when both definitions are used by faces in the final scene.
@@ -4102,8 +4127,31 @@ impl Evaluator<'_> {
                 } else {
                     None
                 };
-                alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                let size = kw.get("size").map(|v| match v {
+                    Val::List(sides) if sides.len() == 2 => Ok([sides[0].as_num(&ctx)?, sides[1].as_num(&ctx)?]),
+                    Val::Num(side) => Ok([*side; 2]),
+                    _ => Err(format!("{ctx}: size is the width of the image, or (width, height)")),
+                }).transpose()?;
+                let faces = match kw.get("faces") {
+                    Some(v) => Some(faces::select(&mesh, v.as_str(&ctx)?, &ctx)?.select(&mesh)),
+                    None => None,
+                };
+                if size.is_none() && (faces.is_none() || rect.is_none()) {
+                    if faces.is_some() {
+                        return Err(format!("{ctx}: faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
+                    }
+                    alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
+                        .map_err(|e| format!("{ctx}: {e}"))?;
+                    return Ok(mesh);
+                }
+                let fit = match (size, rect) {
+                    (Some(size), _) if size.iter().all(|side| side.is_finite() && *side > 0.0) => ImageFit::Size(size),
+                    (Some(_), _) => return Err(format!("{ctx}: size must be more than 0")),
+                    (None, Some(rect)) if rect[2] > rect[0] && rect[3] > rect[1] => ImageFit::Faces(rect),
+                    _ => return Err(format!("{ctx}: rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
+                };
+                let faces = faces.unwrap_or_else(|| (0..mesh.faces.len()).collect());
+                alchemesh_core::uv::box_uv_fit(&mut mesh, fit, &faces);
                 Ok(mesh)
             }
             "offset" => {
