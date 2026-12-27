@@ -75,5 +75,6 @@ Materials and lights keep the ones of the first moment, and the answer warns whe
 
 - A motion takes at most 120 seconds, with 30 moments in each second. A player goes straight between two of them, so a part that turns more than half a turn in one of those moments seems to turn the other way.
 - In the file of a scene that moves, every part has its origin at its center, and turns around it between two moments. `| pivot(...)` chooses another place, and a wheel with an origin away from its axle shakes.
+- The playground plays the motion, and `openMotion()` [plays it in your own page](embed-wasm-js.md#play-a-scene-that-moves).
 - `.glb` and `.gltf` files have the motion. The other formats, the pictures and the measures show the first moment.
 - One scene has one motion. There are no named clips and no skin that bends.
