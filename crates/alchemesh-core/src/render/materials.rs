@@ -52,7 +52,7 @@ impl Images {
                 let known = last.iter().find(|(file, size, _)| *size == side && file == data).cloned();
                 // An image that cannot be read is magenta, which nobody takes for the real one.
                 now.push(known.unwrap_or_else(|| {
-                    let image = Image::read(data, crate::codecs::inflate_zlib, side)
+                    let image = Image::read(data, side)
                         .unwrap_or_else(|_| Image::new(1, 1, vec![[255, 0, 255, 255]], side));
                     (Arc::clone(data), side, Rc::new(image))
                 }));

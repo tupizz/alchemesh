@@ -1,6 +1,6 @@
 //! Images on surfaces: read from a file, made smaller for surfaces far away, and sampled.
 
-use crate::png_read::{self, Inflate};
+use crate::png_read;
 use crate::jpeg;
 use std::sync::OnceLock;
 
@@ -62,16 +62,16 @@ impl Image {
     /// Reading a larger one would take more memory than a preview is worth.
     const MOST_PIXELS: usize = 1 << 25;
 
-    /// Reads a PNG or JPEG file. `inflate` opens the zlib stream of a PNG. An image with more than
+    /// Reads a PNG or JPEG file. An image with more than
     /// `side` pixels on a side is kept at half of its size, or less.
     ///
     /// # Errors
     /// Says what the file is when it is damaged, too large, or of a kind that is not read.
-    pub fn read(file: &[u8], inflate: Inflate, side: usize) -> Result<Self, String> {
+    pub fn read(file: &[u8], side: usize) -> Result<Self, String> {
         let (w, h, rgba) = if file.starts_with(&[0xFF, 0xD8]) {
             jpeg::read(file, Self::MOST_PIXELS)?
         } else {
-            png_read::read(file, inflate, Self::MOST_PIXELS)?
+            png_read::read(file, Self::MOST_PIXELS)?
         };
         Ok(Self::new(w, h, rgba, side))
     }

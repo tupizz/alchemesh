@@ -1,0 +1,195 @@
+.page {
+  height: 100%;
+  overflow: hidden auto;
+  background: #0b0b0c;
+  color: #f2f0ec;
+  font-size: 17px;
+}
+
+.first {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+  container-type: size;
+  /* A finger still scrolls the page, and moves the light from side to side. */
+  touch-action: pan-y;
+}
+
+.first canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* The still picture is wider than the screen, and stands where the 3D picture will stand. */
+.first img {
+  --tall: min(100cqh, 62.5cqw);
+  position: absolute;
+  top: calc(50cqh - var(--tall) / 2);
+  left: calc(75cqw - 1.8 * var(--tall));
+  height: var(--tall);
+  width: calc(2.4 * var(--tall));
+  max-width: none;
+  mask-image: linear-gradient(#000 88%, transparent);
+}
+
+.first canvas {
+  opacity: 0;
+}
+
+.first[data-live] canvas {
+  opacity: 1;
+  transition: opacity 400ms var(--ease-out);
+}
+
+.words {
+  position: absolute;
+  left: max(48px, 50vw - 860px);
+  top: 0;
+  bottom: 0;
+  width: min(600px, 44vw);
+  pointer-events: none;
+}
+
+.brand {
+  position: absolute;
+  top: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.brand svg {
+  width: 24px;
+  fill: none;
+  stroke: var(--active);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+.words h1 {
+  display: block;
+  margin-top: 21.5svh;
+  font-size: clamp(40px, 5.3vw, 88px);
+  font-weight: 600;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.go {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 32px;
+  padding: 0 22px;
+  border-radius: 10px;
+  background: var(--active);
+  color: #1a1206;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  pointer-events: auto;
+  transition: scale 120ms var(--ease-out), background-color 120ms var(--ease-out);
+}
+
+.go:active {
+  scale: 0.97;
+}
+
+.objects {
+  padding: 0;
+  list-style: none;
+}
+
+/* Without the 3D picture nobody can say where the objects are. */
+.first:not([data-live]) .objects {
+  display: none;
+}
+
+.objects a {
+  position: absolute;
+  border-radius: 12px;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.objects span {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: #f2f0ec;
+  color: #141210;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  translate: -50% 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-out), translate 140ms var(--ease-out);
+}
+
+.objects a:is(:focus-visible, [data-lit]) span {
+  translate: -50% 0;
+  opacity: 1;
+}
+
+.page a:focus-visible {
+  outline: 2px solid #ffd6a0;
+  outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .go:hover {
+    background: #ffbe52;
+  }
+
+  .objects a:hover span {
+    translate: -50% 0;
+    opacity: 1;
+  }
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 1) {
+  .words {
+    left: 24px;
+    width: calc(100% - 48px);
+  }
+
+  .first img {
+    top: 0;
+    left: calc(50cqw - 60cqh);
+    height: 100cqh;
+    width: 120cqh;
+  }
+
+  .brand {
+    top: 22px;
+  }
+
+  .words h1 {
+    margin-top: 76px;
+    font-size: clamp(36px, 10.8vw, 76px);
+  }
+
+  .go {
+    margin-top: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .objects span {
+    translate: -50% 0;
+    transition: opacity 140ms;
+  }
+
+  .first[data-live] canvas {
+    transition: none;
+  }
+}

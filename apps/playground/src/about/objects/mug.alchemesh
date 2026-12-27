@@ -1,0 +1,12 @@
+units("mm")
+
+_body = cyl(40, 90, segs=96, z0=6)
+  | shell(4, open_top=true)
+_handle = arc_tube(center=(38, 0, 51),
+    rx=26, rz=28, r=5)
+mug = _body
+  | add(_handle)
+  | mat("glaze", color=(0.15, 0.5, 0.52), roughness=0.2)
+
+coaster = cyl(55, 6, segs=96, z0=0)
+  | mat("cork", color=(0.8, 0.62, 0.42), roughness=0.9)
