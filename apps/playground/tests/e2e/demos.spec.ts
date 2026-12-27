@@ -171,8 +171,6 @@ test.describe("a demo has a project of its own", () => {
 
   test("the address of a demo plays it once, beside the saved work of the visitor", async ({ playground, page, claude }) => {
     test.setTimeout(120_000);
-    const paid: string[] = [];
-    page.on("request", (request) => request.url().includes("/api/") && request.method() === "POST" && paid.push(request.url()));
     await playground.replaceScript("stool = cyl(150, 20)\n");
     await expect(playground.partNames).toHaveText(["stool"]);
     await playground.script.click();
@@ -200,7 +198,6 @@ test.describe("a demo has a project of its own", () => {
     await expect(playground.partNames).toHaveText(["leg", "stool"]);
     await expect(playground.script).toContainText("leg = box(9, 9, 90)");
     expect(claude.received).toHaveLength(0);
-    expect(paid).toEqual([]);
   });
 
   test("a demo that is not there opens the work of last time", async ({ playground, page }) => {
