@@ -217,6 +217,28 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
+## Put people in a scene
+
+The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
+`loadPeople()` gets a module and a file, about 250 KB together, and `during()` gives the engine every person that a script asks for:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadPeople } from "alchemesh/person";
+
+const session = (await loadAlchemesh()).createSession();
+const people = await loadPeople();
+const script = `bench = box(1.6, 0.4, 0.42, z0=0)
+ana = person(pose="sit", smile=0.6, at=(0, 0, 0))`;
+
+const { nodes } = people.during(session, () => session.run(script));
+console.log(nodes.map(({ name }) => name)); // [ 'bench', 'ana' ]
+session.free();
+```
+
+Without it, `run()` fails with an error that `personIn(error)` knows, so a page can wait for the first person before it loads this.
+`during()` works with `eval()` and `edit()` too.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.
