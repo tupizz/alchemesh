@@ -40,6 +40,8 @@ export type Change =
 /** A comment, a string, the start of a call, or a bracket. */
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
+/** Where a shape is, by both of its names. */
+const PLACE = new Set(["at", "center"]);
 const PAINT = new Set(["mat", "material", "color"]);
 /** The operations that write their first argument in the scene. */
 const WRITES = new Set(["text3d", "text"]);
@@ -123,6 +125,8 @@ export function fields(script: string, part: string, operations: Operations, wit
     if (words) said(name, words, reach);
     // `align(x, min, 2)` says itself what its number is.
     const against = name === "align" ? args.slice(0, 2).map(({ text }) => text.replace(/["']/g, "")).join(" ") : null;
+    // `z0` puts the lowest point of a shape at a height, after `at`. Next to `z1` it is where an extrusion starts.
+    const isGrounded = !!operation?.words.has("z0") && !operation.words.has("z1") && args.some((argument) => argument.name === "z0");
     args.forEach((argument, i) => {
       if (argument === words) return;
       const label = against ?? (argument.name === null ? (places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
@@ -130,7 +134,7 @@ export function fields(script: string, part: string, operations: Operations, wit
       const inside = stagesOf(script, argument);
       if (inside[0]?.name && within !== undefined) inside.forEach((stage, k) => read(stage, reach, k > 0));
       else if (inside[0]?.name || inside.length > 1) inside.forEach((stage) => follow(stage, reach));
-      else if (items) items.slice(0, 3).forEach((item, k) => number(name, `${label} ${AXES[k]}`.trim(), item, reach));
+      else if (items) items.slice(0, isGrounded && PLACE.has(argument.name ?? "") ? 2 : 3).forEach((item, k) => number(name, `${label} ${AXES[k]}`.trim(), item, reach));
       else {
         number(name, label, argument, reach);
         follow({ ...argument, name: null, args: [] }, reach);
