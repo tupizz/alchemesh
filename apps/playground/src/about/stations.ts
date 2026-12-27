@@ -17,6 +17,7 @@ export const STATIONS: readonly Station[] = [
   { id: "vase", title: "A formula can be a shape.", numbers: { waves: { min: 0, max: 11 }, twist: { min: -180, max: 180 } }, lines: /^(waves|twist|def (belly|wave)|vase| +for)/, turn: 0 },
   { id: "duck", title: "Round shapes melt into each other.", numbers: { soft: { min: 6, max: 18 } }, lines: /^(soft|_)|^ +at=|smooth_add\(_/, turn: -0.5 },
   { id: "lamp", title: "Move the head. The arm bends to reach it.", numbers: { left: { min: -60, max: 220 }, height: { min: 300, max: 480 } }, lines: /^(left|height|goal|joint\("(sh|el)|reach)|^ +(at|tip)=/, turn: 0.15 },
+  { id: "person", title: "People come with ten poses.", numbers: { pose: { min: 0, max: 9 }, height: { min: 150, max: 200 } }, lines: /^(pose|height|ana|stool)|^ +("|poses)/, turn: 0.35 },
   { id: "mug", title: "Save it for Blender, a 3D printer or CAD.", numbers: {}, lines: /^(_|mug|coaster)|shell|rx=|add/, turn: 0.5, canSave: true },
 ];
 
