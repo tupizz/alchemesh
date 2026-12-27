@@ -250,6 +250,7 @@ Written before the code. Each line names the test that covers it.
 | Someone opens another project while the page still reads their files, and 20 seconds later they land in the closed one | What the closed project still waits for ends there. Neither project changes, and the open one asks for a file of its own | `unit/engine`, `e2e/drop` |
 | Someone opens another project and comes back, and the page asks for every file again, or gives a project the file of another one with the same name | Each project has its own files, also a copy and one that comes back with "Undo" | `e2e/projects` |
 | Someone closes the page with a font in the scene, comes back, and finds no part of it | The files stay in the browser with the project | `e2e/projects` |
+| Someone loads the page again right after a file came in, and the disk did not have it yet | The part comes on the screen when the disk has its file. After three seconds it comes anyway, and the page says which file is not saved | `e2e/projects` |
 | The files of projects that are gone, or that no script names, fill the disk | They go with the project, and when it opens again. What a delete left behind goes when the page opens | `e2e/projects` |
 | The disk of a friend in a shared scene gets a file that they never dropped | The files of the others never arrive. Only what somebody drops on their own page stays in their browser | `e2e/rooms` |
 | The disk has no space for a file | The project is kept, and the page says once that it will ask for the file | `e2e/projects` |
