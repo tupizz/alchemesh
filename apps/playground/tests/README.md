@@ -155,6 +155,8 @@ Written before the code. Each line names the test that covers it.
 | Somebody with saved work opens the address of a demo, and the demo takes its place | The demo has a project of its own, and the work is there with its last edit | `e2e/demos` |
 | A reload plays the demo again over what the person made of it | The address asks for the demo once | `e2e/demos` |
 | An old or wrong name of a demo in the address breaks the editor, or a demo takes the place of a scene that somebody sent | The editor opens as always, and what follows `#` goes first | `e2e/demos` |
+| A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
+| Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |

@@ -1,4 +1,4 @@
-import { DEMOS } from "../demo/demos.ts";
+import { FIRST } from "../demo/demos.ts";
 import { Play } from "../studio/icons.tsx";
 import styles from "./about.module.css";
 
@@ -8,7 +8,7 @@ export function Demos() {
     <section className={styles.demos} aria-labelledby="demos">
       <h2 id="demos">Watch a scripted demo.</h2>
       <ul>
-        {DEMOS.slice(0, 3).map(({ id, ask }) => (
+        {FIRST.map(({ id, ask }) => (
           <li key={id}>
             <a href={`/?demo=${id}`}>
               <span>

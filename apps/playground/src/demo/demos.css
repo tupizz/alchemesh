@@ -30,6 +30,11 @@
   }
 }
 
+.demos .rest {
+  grid-template-columns: repeat(2, 1fr);
+  margin-top: 12px;
+}
+
 .demos button {
   display: block;
   width: 100%;
@@ -37,6 +42,13 @@
   line-height: 1.35;
   text-align: left;
   text-wrap: pretty;
+}
+
+.demos .more {
+  width: auto;
+  min-height: 44px;
+  padding: 0;
+  color: var(--text-quiet);
 }
 
 .demos .still {
@@ -78,6 +90,10 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .demos .more:hover {
+    color: var(--text);
+  }
+
   .demos button:hover .still svg {
     background: #161616;
     color: var(--active);
