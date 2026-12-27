@@ -117,6 +117,9 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
   await drawSlowly(page);
   await page.goto("/about");
   await live(page).waitFor();
+  // The stage of the next section draws too, until its first object is there.
+  await page.locator('[data-shows="flange"]').waitFor();
+  await page.waitForTimeout(1500);
   const pictures = picturesOfMove(page);
   await page.mouse.move(500, 720);
   // Two seconds.
