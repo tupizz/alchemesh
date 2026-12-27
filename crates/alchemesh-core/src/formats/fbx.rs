@@ -10,7 +10,7 @@ use super::{
     MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use super::weld::VertexWeld;
-use crate::codecs::inflate_zlib;
+use alchemesh_raster::inflate_zlib;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
