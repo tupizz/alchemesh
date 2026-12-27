@@ -1471,32 +1471,60 @@ fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
 struct SvgPaint {
     fill: bool,
     stroke: bool,
+    fill_shows: bool,
+    stroke_shows: bool,
+    visible: bool,
+    /// Nothing inside can show itself again.
+    hidden: bool,
 }
 
 impl SvgPaint {
-    const INITIAL: Self = Self { fill: true, stroke: false };
+    const INITIAL: Self = Self { fill: true, stroke: false, fill_shows: true, stroke_shows: true, visible: true, hidden: false };
 
     fn on(self, tag: &XmlTag, has_style_sheet: bool) -> Self {
         // A style sheet can paint this element. Its rules are not read, so the shape stays.
         let css = has_style_sheet && (tag.attr("class").is_some() || tag.attr("id").is_some());
         // Inline declarations take precedence over presentation attributes.
         let style = tag.attr("style").unwrap_or_default();
-        let paints = |name: &str, inherited: bool, initial: bool| {
-            let inline = style.rsplit(';').find_map(|declaration| {
+        let inline = |name: &str| {
+            style.rsplit(';').find_map(|declaration| {
                 let (key, value) = declaration.split_once(':')?;
-                (key.trim().eq_ignore_ascii_case(name) && !value.trim().is_empty()).then(|| value.trim())
-            });
-            match inline.or_else(|| tag.attr(name).map(str::trim).filter(|_| !css)) {
+                let value = value.split('!').next()?.trim();
+                (key.trim().eq_ignore_ascii_case(name) && !value.is_empty()).then_some(value)
+            })
+        };
+        let paints = |name: &str, inherited: bool, initial: bool| {
+            match inline(name).or_else(|| tag.attr(name).map(str::trim).filter(|_| !css)) {
                 None => inherited || (css && initial),
                 Some(v) if v.eq_ignore_ascii_case("inherit") || v.eq_ignore_ascii_case("unset") => inherited,
                 Some(v) if v.eq_ignore_ascii_case("initial") => initial,
-                Some(v) => !v.eq_ignore_ascii_case("none"),
+                Some(v) => !v.eq_ignore_ascii_case("none") && !v.eq_ignore_ascii_case("transparent"),
             }
         };
+        // A style sheet hides things and seldom shows them, so what the element says about that counts.
+        let says = |name: &str| inline(name).or_else(|| tag.attr(name).map(str::trim));
+        let shows = |name: &str| Some(says(name)?.trim_end_matches('%').parse::<f64>().ok()? > 0.0);
+        let visible = says("visibility").and_then(|v| match v.to_ascii_lowercase().as_str() {
+            "hidden" | "collapse" => Some(false),
+            "visible" | "initial" => Some(true),
+            _ => None,
+        });
         Self {
             fill: paints("fill", self.fill, Self::INITIAL.fill),
             stroke: paints("stroke", self.stroke, Self::INITIAL.stroke),
+            fill_shows: shows("fill-opacity").unwrap_or(self.fill_shows),
+            stroke_shows: shows("stroke-opacity").unwrap_or(self.stroke_shows),
+            visible: visible.unwrap_or(self.visible),
+            hidden: self.hidden || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none")) || shows("opacity") == Some(false),
         }
+    }
+
+    fn fills(&self) -> bool {
+        self.fill && self.fill_shows
+    }
+
+    fn strokes(&self) -> bool {
+        self.stroke && self.stroke_shows
     }
 }
 
@@ -1551,14 +1579,17 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             .unwrap_or(SVG_XF_ID);
         let cur_xf = svg_xf_mul(parent_xf, local_xf);
 
-        left_out.seen(local, SVG_LEFT_OUT);
         if matches!(local, "g" | "svg") {
             if !tag.is_self_closing {
                 stack.push((cur_xf, paint));
             }
             continue;
         }
-        if !paint.fill && !paint.stroke {
+        if paint.hidden || !paint.visible {
+            continue;
+        }
+        left_out.seen(local, SVG_LEFT_OUT);
+        if !paint.fills() && !paint.strokes() {
             continue;
         }
         let before = loops.len();
@@ -1667,7 +1698,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             _ => continue,
         }
         // A section export needs its stroked cut paths back as contours.
-        if paint.stroke {
+        if paint.strokes() {
             left_out.record(if loops.len() == before {
                 "strokes without a contour"
             } else {

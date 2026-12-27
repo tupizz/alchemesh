@@ -257,6 +257,7 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV coordinates, lines and points, shapes that the reader does not know, and, in formats that read one material for each part, the other materials.
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
 In an `.svg` they are also texts, shapes repeated with `use`, clips, masks, patterns and markers. A clip does not cut the shape that uses it.
+What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
 In a `.usda` or `.usdz` they are also the variant sets for which the file selects no variant.
 Normals are always computed again, without a warning.
 
