@@ -22,7 +22,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
       <section className="area outliner" aria-label="Parts">
         <div className="heading">
           <h2>Scene</h2>
-          <CommandButton id="add" studio={studio} state={state} className="icon">
+          <CommandButton id="add" studio={studio} state={state} className="icon" popoverTarget="shapes">
             <Plus />
           </CommandButton>
         </div>

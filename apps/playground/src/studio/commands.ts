@@ -118,7 +118,8 @@ const table = {
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
   "add-file": { name: "Import a file", words: "open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
-  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: (studio) => studio.search("Add ") },
+  // Its buttons open the pictures of `Shapes.tsx`. Its key opens the search, for who writes faster than they point.
+  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => studio.search("Add ") },
   "add-box": shape("box", "cube block square"),
   "add-cylinder": shape("cylinder", "tube round column pole"),
   "add-sphere": shape("sphere", "ball round globe"),

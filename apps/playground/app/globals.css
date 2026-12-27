@@ -260,6 +260,7 @@ header > .script-button[aria-pressed="true"] {
 
 /* A menu grows out of its button. */
 #formats,
+#shapes,
 #invite {
   transform-origin: 100% 0;
   opacity: 0;
@@ -267,7 +268,7 @@ header > .script-button[aria-pressed="true"] {
   transition: opacity 120ms var(--ease-exit), scale 120ms var(--ease-exit), display 120ms allow-discrete, overlay 120ms allow-discrete;
 }
 
-:is(#formats, #invite):popover-open {
+:is(#formats, #shapes, #invite):popover-open {
   opacity: 1;
   scale: 1;
   transition-duration: 180ms;
@@ -275,7 +276,7 @@ header > .script-button[aria-pressed="true"] {
 }
 
 @starting-style {
-  :is(#formats, #invite):popover-open {
+  :is(#formats, #shapes, #invite):popover-open {
     opacity: 0;
     scale: 0.96;
   }
@@ -306,6 +307,56 @@ header > .script-button[aria-pressed="true"] {
 
 #formats span::first-letter {
   text-transform: uppercase;
+}
+
+/* Beside the button that opened it, on the side that has room. */
+#shapes {
+  position: fixed;
+  inset: 0;
+  grid-template-columns: repeat(4, 76px);
+  gap: 2px;
+  width: max-content;
+  height: max-content;
+  margin: auto;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--menu);
+  color: var(--text);
+  box-shadow: var(--shadow-menu);
+  transform-origin: 0 0;
+}
+
+#shapes:popover-open {
+  display: grid;
+}
+
+@supports (position-area: bottom) {
+  #shapes {
+    inset: auto;
+    margin: 4px 0;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline;
+  }
+}
+
+#shapes button {
+  display: grid;
+  grid-template-rows: 64px auto;
+  place-items: center;
+  gap: 2px;
+  padding: 4px 4px 7px;
+  border-radius: 5px;
+}
+
+#shapes span::first-letter {
+  text-transform: uppercase;
+}
+
+#shapes svg {
+  width: 28px;
+  height: 28px;
+  color: var(--text-quiet);
 }
 
 small {
@@ -881,9 +932,26 @@ h2 {
   color: #fff;
 }
 
-.tools {
+.viewport > .add {
   position: absolute;
   top: 40px;
+  left: 10px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  background: var(--over);
+  color: var(--text);
+}
+
+.viewport > .add[aria-disabled="true"] {
+  color: var(--text-off);
+}
+
+.tools {
+  position: absolute;
+  top: 80px;
   left: 10px;
   flex-direction: column;
 }
@@ -2414,6 +2482,15 @@ kbd {
     background: var(--select);
   }
 
+  #shapes button:hover {
+    background: rgb(255 255 255 / 0.08);
+  }
+
+  .viewport > .add:not([aria-disabled="true"]):hover {
+    color: #fff;
+    background: var(--widget-hover);
+  }
+
   .number:not(:focus, :disabled):hover {
     background: var(--widget-hover);
   }
@@ -2597,6 +2674,15 @@ kbd {
     padding: 0;
   }
 
+  .viewport > .add {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tools {
+    top: 90px;
+  }
+
   .tools button,
   .tools::before {
     width: 40px;
@@ -2675,6 +2761,7 @@ kbd {
   button:active,
   .swap > *,
   #formats,
+  #shapes,
   #invite {
     scale: none !important;
     filter: none !important;

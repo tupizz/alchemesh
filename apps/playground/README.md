@@ -84,6 +84,14 @@ The script is closed at the first visit, and `Cmd+B` or `Ctrl+B` opens it over t
 This browser remembers that it is open.
 While it is closed, `src/studio/Said.tsx` tells its errors on the scene, and `src/studio/plain.ts` turns the warnings of the engine into words for somebody who does not write code.
 
+A click on "+" opens the shapes of `src/language/parts.ts` as pictures, and `Shift+A` looks for one by its name.
+A new shape needs its line there, its command in `src/studio/commands.ts`, and its picture, which comes from the built page:
+
+```bash
+npm run build -w apps/playground
+npm run shape-pictures -w apps/playground -- ring    # without a name, all of them
+```
+
 ## Scripted demos
 
 A demo is a list of requests with answers that were written in advance.

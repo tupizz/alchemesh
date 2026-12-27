@@ -22,6 +22,11 @@ export const Plus = () => (
     <path d="M8 3v10M3 8h10" />
   </Icon>
 );
+export const File = () => (
+  <Icon>
+    <path d="M9.25 1.75h-5c-.55 0-1 .45-1 1v10.5c0 .55.45 1 1 1h7.5c.55 0 1-.45 1-1v-8ZM9.25 1.75v3.5h3.5M8 12V7.75M6 9.5l2-2 2 2" />
+  </Icon>
+);
 export const Duplicate = () => (
   <Icon>
     <rect x="5.75" y="5.75" width="7.5" height="7.5" rx="1.25" />

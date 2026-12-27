@@ -36,8 +36,8 @@ test("a new shape comes from the keyboard, stands beside the scene and is ready 
 test("a click is enough to start from nothing", async ({ playground, page }) => {
   await playground.replaceScript("# mine\n");
   await expect(playground.parts).toHaveCount(0);
-  await page.getByRole("button", { name: "Add a shape" }).click();
-  await page.getByRole("option", { name: "Add box" }).click();
+  await page.getByRole("region", { name: "3D view" }).getByRole("button", { name: "Add a shape" }).click();
+  await page.getByRole("group", { name: "Add a shape" }).getByRole("button", { name: "Box" }).click();
   await expect(playground.partNames).toHaveText(["box_1"]);
   await expect(playground.properties).toContainText("1 × 1 × 1 m");
   // The camera went to it.
@@ -345,9 +345,8 @@ test.describe("a scene that comes after the script changed again", () => {
 
   test("leaves a new part selected", async ({ playground, page }) => {
     const arrives = await late(playground, page, "cup = cyl(3, 9) | on(top)\n");
-    await page.getByRole("button", { name: "Add a shape" }).click();
-    await page.keyboard.type("box");
-    await page.keyboard.press("Enter");
+    await page.getByRole("region", { name: "3D view" }).getByRole("button", { name: "Add a shape" }).click();
+    await page.getByRole("group", { name: "Add a shape" }).getByRole("button", { name: "Box" }).click();
     await expect(playground.script).toContainText("box_1 = box(");
     await arrives();
     await expect(playground.partNames).toHaveText(["box_1", "cup", "leg", "top", "vase"]);

@@ -137,6 +137,8 @@ Written before the code. Each line names the test that covers it.
 | Somebody who does not write code finds code first, and with a keyboard cannot get past it | The chat has the column. The script opens with a click or a key, and stays as the person left it | `e2e/script-aside` |
 | The script is closed, and nobody sees that it has an error | The scene says so, with a way to the line, on a phone too | `e2e/script-aside` |
 | Somebody who only dropped a file reads the engine's own words about its edges | The scene says it in plain words, and the script has the full text | `unit/plain`, `e2e/script-aside` |
+| Somebody looks for a way to add a part, and the only one is a small button far from the scene, or in another tab on a phone | A "+" on the scene opens the shapes as pictures, for a pointer, a finger and a keyboard | `e2e/shapes` |
+| A new shape has no picture | A test names the command that takes it | `unit/parts` |
 | The engine changes the words of a warning, and the page says nothing any more | A test asks the real engine for each of them | `unit/plain` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |

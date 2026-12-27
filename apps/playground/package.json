@@ -11,6 +11,7 @@
     "test": "node --test 'tests/unit/*.test.ts'",
     "test:e2e": "playwright test",
     "demo-pictures": "node scripts/demo-pictures.ts",
+    "shape-pictures": "node scripts/shape-pictures.ts",
     "speed": "node tests/speed.ts",
     "visits": "node scripts/visits.ts"
   },

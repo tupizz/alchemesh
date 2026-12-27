@@ -312,3 +312,10 @@ test("the copy of one part is never taken for another one that is gone", () => {
     assert.deepEqual(copy(script, parts), { script: "leg = cyl(5, 57)\nleg_2 = cyl(5, 57)\ntop = box(9, 9, 1)\n", names: ["leg_2"] });
   }
 });
+
+test("every shape has the picture that the page shows of it", async () => {
+  for (const shape of Object.keys(SHAPES)) {
+    const picture = await readFile(new URL(`../../public/shapes/${shape}.webp`, import.meta.url)).catch(() => null);
+    assert.ok(picture, `npm run build && npm run shape-pictures -- ${shape}`);
+  }
+});
