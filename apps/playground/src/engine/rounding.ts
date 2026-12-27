@@ -40,12 +40,18 @@ export function roundingOf(
         // `matched 0 edges` says only that the name is a wrong guess.
         const words = (error as Error).message;
         if (words.includes("matched 0 edges")) continue;
-        // The width in the words is that of the trial, which nobody asked for.
-        why ??= words.includes("width=") ? "The engine cannot round this edge" : words.replace(/^.*\bbevel(?:\(\))?: /s, "");
+        why ??= plain(words);
       }
     }
   }
   return { step, name: null, why: why ?? "The script has no name for this edge", width };
+}
+
+/** What the engine says, for a person who does not see the script. */
+function plain(words: string): string {
+  if (words.includes("already round")) return words.includes("other round edges") ? "Another round edge would change with this one" : "This round edge cannot change on its own";
+  // The width in the words is that of the trial, which nobody asked for.
+  return words.includes("width=") ? "The engine cannot round this edge" : words.replace(/^.*\bbevel(?:\(\))?: /s, "");
 }
 
 /** What the engine calls a side that looks this way, the narrowest name first. */
