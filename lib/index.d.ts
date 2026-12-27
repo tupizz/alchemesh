@@ -194,8 +194,19 @@ export interface AlchemeshRigData {
   joints: { name: string; at: [number, number, number]; limit: number }[];
   /** What the joints look at. The matrices of `nodes` in the run already do. */
   aims: { joint: string; target: [number, number, number]; along: [number, number, number]; locked: boolean }[];
-  /** Two joints that bend so that `tip` comes to `target`. `joint` is the elbow and `from` is the shoulder. */
-  limbs: { joint: string; from: string; target: [number, number, number]; tip: [number, number, number]; bend?: [number, number, number]; locked: boolean }[];
+  /**
+   * Two joints that bend so that `tip` comes to `target`. `joint` is the elbow and `from` is the shoulder. `tip` is a
+   * point, or the name of the joint that holds the hand, and `turn` is how the hand is turned from its rest.
+   */
+  limbs: {
+    joint: string;
+    from: string;
+    target: [number, number, number];
+    tip: [number, number, number] | string;
+    bend?: [number, number, number];
+    turn?: [number, number, number];
+    locked: boolean;
+  }[];
   /** The parts and copies that a joint moves, with its place in `joints` and their matrix at rest. */
   nodes: { name: string; joint: number; rest: number[] }[];
   /** What the script asks for and the joints cannot give. The scene has the nearest pose. */
@@ -206,7 +217,7 @@ export interface AlchemeshRigData {
 export interface AlchemeshRigDiagnostic {
   code: "joint_limit" | "target_too_close" | "locked" | "out_of_reach" | "no_pose";
   joint: string;
-  /** The angle that the target asks for, for `joint_limit`. */
+  /** The angle that was asked for, for `joint_limit`. */
   needed?: number;
   limit?: number;
   /** How far from its target the tip stops, for `out_of_reach`. In the unit of the script. */

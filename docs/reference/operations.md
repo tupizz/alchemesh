@@ -153,7 +153,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `joint` | function | `joint("name", ["part", ...], at=(x,y,z), limit=180)` | `name`, `parts`, `at`, `limit` |
 | `light` | function | `light("point"\|"spot"\|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)` | `kind`/`type`, `at`/`pos`, `target`/`look_at`, `color`, `intensity`, `inner_cone`, `outer_cone`, `name` |
 | `pivot` | function or step |  | function: `mode`/`at`<br>step: `mode`/`at` |
-| `reach` | function | `reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z), bend=(x,y,z), lock=false)` | `joint`, `target`, `from`, `tip`, `bend`, `lock` |
+| `reach` | function | `reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z)\|"wrist", bend=(x,y,z), turn=(rx,ry,rz), lock=false)` | `joint`, `target`, `from`, `tip`, `bend`, `turn`, `lock` |
 | `rollback` | function | `rollback("name")` | `name`/`tag` |
 | `section_area` | function |  | `part`/`p`, `z` |
 | `section_loops` | function |  | `part`/`p`, `z` |

@@ -1,38 +1,69 @@
-//! The turns of two joints that bring a point to its target, with both bones as long as they are.
+//! The turns of two joints that bring a point to its target, with both bones as long as they are, and the
+//! turn of the hand at that point.
 
 use crate::reach::{direction, length, reach};
-use crate::solve::around;
-use crate::{finite, Code, Diagnostic, Joint, Limb, Motion};
+use crate::solve::{around, within};
+use crate::{finite, Code, Diagnostic, Joint, Limb, Motion, Tip};
 use alchemesh_geometry::math::Vec3;
 
+/// How the shoulder, the elbow and the hand move, each with its place in the list, and what each target
+/// could not have.
+type Posed = ([Option<(usize, Motion)>; 3], [Option<Diagnostic>; 2]);
+
 impl Limb {
-    /// The two joints by their places in the list, first the one of the shoulder.
-    pub(crate) fn places(&self, joints: &[Joint]) -> Result<[usize; 2], String> {
-        let Self { joint, from, .. } = self;
+    /// The names of the joints that it moves: the shoulder, the elbow and the hand, if a joint holds one.
+    pub fn joints(&self) -> impl Iterator<Item = &str> {
+        [&*self.from, &*self.joint].into_iter().chain(self.hand())
+    }
+
+    fn hand(&self) -> Option<&str> {
+        match &self.tip {
+            Tip::Joint(name) => Some(name),
+            Tip::At(_) => None,
+        }
+    }
+
+    /// The places of the shoulder and the elbow in the list, and the one of the hand.
+    pub(crate) fn places(&self, joints: &[Joint]) -> Result<([usize; 2], Option<usize>), String> {
+        let Self { joint, from, turn, .. } = self;
         if joint == from {
             return Err(format!("a reach bends two joints, and '{joint}' is one"));
         }
-        let place = |name: &String| joints.iter().position(|known| known.name == *name).ok_or_else(|| format!("there is no joint '{name}' to reach with"));
-        Ok([place(from)?, place(joint)?])
+        if let Some(name) = self.hand().filter(|name| name == joint || name == from) {
+            return Err(format!("the tip of a reach is one more joint, and '{name}' already bends in it"));
+        }
+        if turn.is_some() && self.hand().is_none() {
+            return Err(format!("`turn` of '{joint}' turns the joint at the tip, so `tip` has to be its name, as in tip=\"ankle\""));
+        }
+        let place = |name: &str| joints.iter().position(|known| known.name == *name).ok_or_else(|| format!("there is no joint '{name}' to reach with"));
+        Ok(([place(from)?, place(joint)?], self.hand().map(place).transpose()?))
     }
 
     /// Whether these joints can bend to its target or to the nearest place.
     pub fn check(&self, joints: &[Joint]) -> Result<(), String> {
-        let Self { joint, target, tip, bend, .. } = self;
-        finite("target", joint, target).and(finite("tip", joint, tip)).and(finite("bend", joint, &bend.unwrap_or_default()))?;
-        let [shoulder, elbow] = self.places(joints)?;
-        self.pose(&joints[shoulder], &joints[elbow], *target).map(|_| ())
+        let Self { joint, target, tip, bend, turn, .. } = self;
+        finite("target", joint, target).and(finite("bend", joint, &bend.unwrap_or_default())).and(finite("turn", joint, &turn.unwrap_or_default()))?;
+        if let Tip::At(tip) = tip {
+            finite("tip", joint, tip)?;
+        }
+        self.pose(joints, *target).map(|_| ())
     }
 
-    /// How the two joints move, and how far from the target the tip stays.
+    /// How its joints move, and what the pose cannot give.
     ///
     /// The arm swings from its rest to the target by the shortest way, and the side of the elbow goes with
     /// it. So an elbow that goes back when the arm hangs goes down when it reaches forward.
-    pub(crate) fn pose(&self, shoulder: &Joint, elbow: &Joint, target: [f64; 3]) -> Result<([Motion; 2], Option<Diagnostic>), String> {
+    pub(crate) fn pose(&self, joints: &[Joint], target: [f64; 3]) -> Result<Posed, String> {
+        let (places, hand) = self.places(joints)?;
+        let [shoulder, elbow] = places.map(|place| &joints[place]);
+        let tip = match (&self.tip, hand) {
+            (Tip::At(tip), _) => *tip,
+            (_, hand) => hand.map_or([0.0; 3], |hand| joints[hand].at),
+        };
         if let Some(Joint { name, .. }) = [shoulder, elbow].into_iter().find(|joint| joint.limit < 180.0) {
             return Err(format!("'{name}' has a limit, and a reach cannot keep it yet. Take the limit away"));
         }
-        let [root, middle, tip] = [shoulder.at, elbow.at, self.tip].map(Vec3::from_array);
+        let [root, middle, tip] = [shoulder.at, elbow.at, tip].map(Vec3::from_array);
         let bones = [middle - root, tip - middle];
         let lengths = bones.map(length);
         if lengths.contains(&0.0) {
@@ -62,8 +93,15 @@ impl Limb {
         let fore = carry([middle, bones[1], hinge], [bent, end - bent, normal]);
         // A target at the full length of the arm can be a few floating-point steps too far.
         let is_short = found.missing > 1e-9 * (lengths[0] + lengths[1]);
-        let problem = is_short.then(|| Diagnostic { missing: Some(found.missing), ..Diagnostic::new(Code::OutOfReach, &self.joint) });
-        Ok(([upper, fore], problem))
+        let short = is_short.then(|| Diagnostic { missing: Some(found.missing), ..Diagnostic::new(Code::OutOfReach, &self.joint) });
+        let (held, capped) = match (hand, self.turn) {
+            (Some(hand), Some([x, y, z])) => {
+                let (turn, problem) = within(&joints[hand], &fore.turn, &Vec3::euler_xyz_deg_matrix(x, y, z));
+                (Motion { turn, shift: (end - tip.mul_mat3(&turn)).to_array() }, problem)
+            }
+            _ => (fore, None),
+        };
+        Ok(([Some((places[0], upper)), Some((places[1], fore)), hand.map(|hand| (hand, held))], [short, capped]))
     }
 
     /// At rest: the side where the elbow goes, across the arm, and the axis that it bends around.
