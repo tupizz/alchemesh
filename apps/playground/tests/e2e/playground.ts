@@ -29,10 +29,10 @@ export class Playground {
     return this.parts.locator(".name");
   }
   get script() {
-    return this.page.getByRole("region", { name: "Script" }).getByRole("textbox");
+    return this.page.getByRole("region", { name: "Script", exact: true }).getByRole("textbox");
   }
   get scriptError() {
-    return this.page.getByRole("region", { name: "Script" }).getByRole("alert");
+    return this.page.getByRole("region", { name: "Script", exact: true }).getByRole("alert");
   }
   /** What the 3D view says while a scene takes long, or when it has none. */
   get waiting() {

@@ -176,7 +176,7 @@ test.describe("on a phone", () => {
   test.use({ hasTouch: true });
   test("a finger stops it, chooses a moment and plays it again", async ({ playground, page }) => {
     await page.setViewportSize({ width: 390, height: 760 });
-    await page.getByRole("tab", { name: "Script" }).tap();
+    await page.getByRole("tab", { name: "Script", exact: true }).tap();
     await playground.replaceScript(scene());
     await pause(page).tap();
     await expect(play(page)).toBeVisible();
