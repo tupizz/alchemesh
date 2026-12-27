@@ -1,8 +1,9 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
-import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
+import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
 import { steps } from "../language/change.ts";
-import { originOf, type Solid } from "./origin.ts";
+import { compare, factsOf, shorten } from "./check.ts";
+import { originOf, placed, type Solid } from "./origin.ts";
 import type { Aimed, Box, Format, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
@@ -16,6 +17,8 @@ export class Session {
   #bench: AlchemeshSession | null = null;
   /** What scripts can load. */
   #files = new Map<string, Uint8Array>();
+  /** What the scene comes from: the last script that worked, and its parts and copies. */
+  #source: { script: string; nodes: AlchemeshRun["nodes"] } = { script: "", nodes: [] };
   /** The geometries that the interface already has. */
   #known = new Set<string>();
 
@@ -80,6 +83,7 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       this.#known = used;
+      this.#source = { script, nodes };
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
@@ -113,9 +117,22 @@ export class Session {
     return new Uint8Array(this.#current().exportViewPngBytes({ ...(part ? { part } : { scene: true }), view, size }));
   }
 
-  check(part: string): string {
+  /** Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer. */
+  check(part: string | undefined, expected: readonly string[] = [], limitMs = 1000): string {
     const scene = this.#current();
-    return part ? scene.inspectPart(part) : scene.lint().text;
+    const { script, nodes } = this.#source;
+    const subject = { bench: this.#workbench, script };
+    const answers = compare(subject, expected, limitMs);
+    if (part) {
+      // Whether a picture or a file is up to date means nothing here.
+      answers.push(scene.inspectPart(part).replace(/\nsync: .*/, ""));
+      const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+      if (node) {
+        const { positions, indices } = scene.mesh(node.mesh);
+        answers.push(...factsOf(subject, part, { positions: placed(positions, node.matrix), indices }));
+      }
+    } else if (part === "" || !expected.length) answers.push(scene.lint().text);
+    return shorten(answers.join("\n"));
   }
 
   /** Only the words of the target change, and nothing on the screen does. */
@@ -191,15 +208,6 @@ export class Session {
     if (!this.#scene) throw new Error("There is no scene yet.");
     return this.#scene;
   }
-}
-
-function placed(positions: Float32Array, m: readonly number[]): Float32Array {
-  const moved = new Float32Array(positions.length);
-  for (let i = 0; i < positions.length; i += 3) {
-    const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
-    for (let k = 0; k < 3; k++) moved[i + k] = m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12];
-  }
-  return moved;
 }
 
 function measures(part: AlchemeshObservation["parts"][string]): Measures {

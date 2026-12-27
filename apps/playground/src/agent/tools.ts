@@ -28,8 +28,17 @@ export const TOOLS = {
   },
   check: {
     description:
-      "Measure. With a part name: its planes, holes, symmetry and wall thickness. With an empty name: parts that float, collide or barely touch, across the whole scene.",
-    input: z.object({ part: z.string().describe("The name of a part, or an empty string for the scene.") }),
+      "Measure a part (size, holes, flat faces, thinnest walls), or for an empty name what floats, collides or barely touches. `expect` says whether the numbers of a request came true.",
+    input: z.object({
+      part: z.string().optional().describe("The name of a part, or empty for the scene."),
+      expect: z
+        .array(z.string())
+        .max(8)
+        .optional()
+        .describe(
+          "Comparisons in the language, with the names of the script: abs(size_x(lid) - 40) < 0.1, clearance(lid, box) > 0.2, sum([1 if p[2] < 0 else 0 for p in spots]) == 0. Leave a tolerance, except for a count.",
+        ),
+    }),
   },
 } as const;
 

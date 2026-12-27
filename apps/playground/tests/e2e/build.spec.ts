@@ -86,6 +86,48 @@ test("Claude looks at the scene and measures it", async ({ playground, claude })
   expect(JSON.stringify(results[1].content)).toContain("seat");
 });
 
+test("a number that did not come true goes back to Claude, and measuring changes nothing", async ({ playground, page, claude }) => {
+  claude.willAnswer(
+    write(STOOL),
+    { blocks: [{ tool: "check", input: { part: "seat", expect: ["abs(size_x(seat) - 120) < 1", "abs(size_x(seat) - 90) < 1", "size_x(chair) == 90"] } }] },
+    { blocks: [{ tool: "edit_script", input: { old_text: "cyl(45, 6", new_text: "cyl(60, 6" } }] },
+    { blocks: [{ tool: "check", input: { expect: ["abs(size_x(seat) - 120) < 1"] } }] },
+    say("The seat is 120 mm wide."),
+  );
+  await playground.ask("A stool with a seat of 120 mm");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("The seat is 120 mm wide.");
+
+  const heard = claude.received.slice(1).map(({ body }) => JSON.stringify(body.messages.at(-1)!.content));
+  expect(heard[1]).toMatch(/< 1: NO, the left side is 30\.0+ and the right side is 1\.0+/);
+  expect(heard[1]).toMatch(/abs\(size_x\(seat\) - 90\) < 1: yes/);
+  expect(heard[1]).toMatch(/size_x\(chair\) == 90: cannot tell/);
+  expect(heard[1]).toMatch(/walls: thinnest 6 across z at/);
+  expect(heard[3]).toMatch(/< 1: yes/);
+  await expect(playground.script).not.toContainText("assert");
+  await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
+
+  // The two checks are no steps of the history: one undo still takes back the whole turn.
+  await playground.script.click();
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.script).toContainText("Desk lamp");
+});
+
+test("while the script has an error, the measures say that they are of the scene before it", async ({ playground, claude }) => {
+  claude.willAnswer(
+    write(STOOL),
+    { blocks: [{ tool: "edit_script", input: { old_text: "cyl(45, 6", new_text: "cylinder_of_doom(60, 6" } }] },
+    { blocks: [{ tool: "check", input: { part: "seat", expect: ["abs(size_x(seat) - 90) < 1"] } }] },
+    say("The seat is still the old one."),
+  );
+  await playground.ask("A wider seat");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("The seat is still the old one.");
+
+  const heard = JSON.stringify(claude.received.at(-1)!.body.messages.at(-1)!.content);
+  expect(heard).toMatch(/This is an earlier scene: the script as it is now has an error.*< 1: yes/);
+});
+
 test("the demo builds a scene and asks Anthropic for nothing", async ({ playground, page, claude }) => {
   await page.getByRole("button", { name: "Watch a scripted demo" }).click();
 

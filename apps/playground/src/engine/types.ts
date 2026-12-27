@@ -149,7 +149,7 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string }
+  | { kind: "check"; part: string | undefined; expected: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
