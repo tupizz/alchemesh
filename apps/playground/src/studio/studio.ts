@@ -20,7 +20,7 @@ import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor } from "../files/lines.ts";
 import { readTable, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
+import type { Aimed, Box, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
@@ -32,7 +32,7 @@ import type { Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
-import { type Piece, type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { type Mode, nameOf, type Piece, type Shading, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS } from "./commands.ts";
@@ -68,6 +68,8 @@ const OUTCOME_MS = 1800;
 const BREATH_MS = 50;
 /** What goes with a hand is worth showing when it comes ten times in a second. */
 const LEAD_MS = 100;
+/** A person needs more time than a joint, and nothing moves without it. */
+const SLOW_BEND_MS = 400;
 /** The account of the free messages. */
 const TRIAL = "trial";
 const listed = (parts: readonly string[]): string => (parts.length > 3 ? `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more` : parts.join(", "));
@@ -93,6 +95,19 @@ interface Lead {
   /** How many scenes in a row took too long */
   slow: number;
 }
+
+/** A hand, a foot, the hips or the head of a person, while it is in the hand. */
+interface Bending {
+  part: string;
+  limb: Limb;
+  /** The newest place of the hand */
+  at: Vec3;
+  isAsking: boolean;
+  slow: number;
+}
+
+/** The point of a head is between the ears. Its handle is over it, so that the face stays in sight. In metres. */
+const OVER_HEAD = 0.15;
 
 /** The face that the person chose. */
 interface Chosen {
@@ -180,6 +195,9 @@ export class Studio {
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
+  #bending: Bending | null = null;
+  /** The part whose points the handles have. */
+  #posed: string | null = null;
   #chosen: Chosen | null = null;
   /** What was chosen in each script since the last click, for undo and redo. */
   #choices = new Map<string, Chosen>();
@@ -283,9 +301,9 @@ export class Studio {
       dropped: (motion) => {
         // The next gesture can have other parts, and a scene for this one can still come.
         this.#underHand = null;
-        this.#set({ gesture: null });
-        const lead = this.#lead;
-        this.#lead = null;
+        this.#set({ gesture: null, reached: null });
+        const lead = this.#lead ?? this.#bending;
+        this.#lead = this.#bending = null;
         if (lead && this.#ahead !== null) {
           this.#ahead = null;
           return void this.#run(this.document.text);
@@ -306,7 +324,24 @@ export class Studio {
         this.#underHand = this.#lead = null;
         this.#set({ gesture: null });
         count("moved");
-        this.#aiming = this.#aiming.then(() => this.#aim(joint, at));
+        this.#aiming = this.#aiming.then(() => this.#writePoint((script) => this.#engine.aim(script, joint, at)));
+      },
+      posing: (limb, at) => {
+        const part = this.#state.selected;
+        if (!part) return;
+        const taken = (this.#bending ??= { part, limb: limb as Limb, at, isAsking: false, slow: 0 });
+        taken.at = this.#underHandle(limb, at);
+        if (this.#state.gesture === null) this.#set({ gesture: nameOf(limb) });
+        void this.#bend(taken);
+      },
+      posed: (limb, over) => {
+        const { selected: part } = this.#state;
+        const at = this.#underHandle(limb, over);
+        this.#underHand = this.#bending = null;
+        this.#set({ gesture: null, reached: null });
+        if (!part) return;
+        count("moved");
+        this.#aiming = this.#aiming.then(() => this.#writePoint((script) => this.#engine.put(script, part, limb as Limb, at)));
       },
     });
     if (this.#invited) void this.#open(this.#invited);
@@ -602,6 +637,7 @@ export class Studio {
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
     if (isOwn) void this.#noteShared(selected);
+    void this.#findLimbs();
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
@@ -742,7 +778,7 @@ export class Studio {
     this.#viewer?.choosePiece(now);
   }
 
-  use(tool: Tool): void {
+  use(tool: Mode): void {
     this.#set({ tool });
     this.#viewer?.use(tool);
   }
@@ -866,12 +902,12 @@ export class Studio {
     if (isShape) void this.#run(script);
   }
 
-  /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
-  async #aim(joint: string, at: Vec3): Promise<void> {
+  /** Writes a point that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
+  async #writePoint(ask: (script: string) => Promise<Aimed>): Promise<void> {
     try {
       while (!this.#state.busy && this.#canEdit) {
         const before = this.document.settled;
-        const { script } = await this.#engine.aim(before, joint, at);
+        const { script } = await ask(before);
         if (this.#disposed) return;
         // Someone wrote in the meantime, and their words stay.
         if (this.document.settled !== before) continue;
@@ -921,6 +957,54 @@ export class Studio {
       lead.slow = performance.now() - start > LEAD_MS ? lead.slow + 1 : 0;
     }
     lead.isAsking = false;
+  }
+
+  /** Bends the person after the hand, one scene at a time and always for the newest place. The text waits until the hand lets go. */
+  async #bend(taken: Bending): Promise<void> {
+    if (taken.isAsking) return;
+    taken.isAsking = true;
+    await this.#aiming;
+    let asked: Vec3 | null = null;
+    while (this.#bending === taken && taken.at !== asked && taken.slow < 2 && !this.#state.busy && this.#canEdit) {
+      asked = taken.at;
+      const start = performance.now();
+      try {
+        const { script, far } = await this.#engine.put(this.document.settled, taken.part, taken.limb, asked);
+        if (this.#bending !== taken) return;
+        const name = nameOf(taken.limb);
+        this.#set({ gesture: far ? `${name}, out of reach` : name, reached: far ? null : (new RegExp(`\\b${taken.limb}=\\(([^)]*)\\)`).exec(script)?.[1] ?? null) });
+        this.#viewer?.follow("nothing");
+        this.#ahead = script;
+        await this.#run(script);
+      } catch {
+        // Something in the script cannot have this place. The page says what when the hand lets go here.
+      }
+      taken.slow = performance.now() - start > SLOW_BEND_MS ? taken.slow + 1 : 0;
+    }
+    taken.isAsking = false;
+  }
+
+  #underHandle(limb: string, [x, y, z]: Vec3): Vec3 {
+    return [x, y, limb === "head" ? z - OVER_HEAD * IN_A_METRE[this.#state.unit] : z];
+  }
+
+  /** Puts handles on the selected person. Only a script with one asks for them. */
+  async #findLimbs(): Promise<void> {
+    const { selection, selected, shared } = this.#state;
+    const script = this.#drawn;
+    const part = selection.length === 1 && !shared && this.#canEdit && script !== null && /\bperson\s*\(/.test(script) ? selected : null;
+    if (part !== this.#posed) this.#showLimbs(part, null);
+    if (part === null) return;
+    const points = await this.#engine.points(script!, part).catch(() => null);
+    if (!this.#disposed && this.#posed === part && this.#drawn === script) this.#showLimbs(part, points);
+  }
+
+  #showLimbs(part: string | null, points: Points | null): void {
+    this.#posed = part;
+    const over = OVER_HEAD * IN_A_METRE[this.#state.unit];
+    this.#viewer?.holdLimbs(Object.entries(points ?? {}).map(([name, [x, y, z]]) => ({ name, at: [x, y, name === "head" ? z + over : z] })));
+    const canPose = points !== null;
+    if (canPose !== this.#state.canPose) this.#set({ canPose });
   }
 
   /** The first scene with a target waits for the code that moves it, and only its handles come later. */

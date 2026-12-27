@@ -11,7 +11,7 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Format, Limb, Measured, Measures, Origin, Part, Place, Points, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -177,6 +177,21 @@ export class Session {
     return this.#live.edit(script, joint, { target });
   }
 
+  /** `null` for a part that is not a person, and for one who moves. */
+  points(script: string, part: string): Points | null {
+    try {
+      return this.#live.points(script, part);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** The script with a part of a person at a point of the scene, or as near to it as they reach. */
+  put(script: string, part: string, limb: Limb, at: Vec3): Aimed {
+    return this.#live.edit(script, part, { point: limb, at });
+  }
+
   /** The step of the part that made the face with this spot. */
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
@@ -290,10 +305,11 @@ export class Session {
   /** A session of the engine where each script gets its people. */
   #open(): AlchemeshSession {
     const session = this.#engine.createSession();
-    const { run, edit } = session;
+    const { run, edit, points } = session;
     const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
     session.run = (...given) => during(() => run.apply(session, given));
     session.edit = (...given) => during(() => edit.apply(session, given));
+    session.points = (...given) => during(() => points.apply(session, given));
     return session;
   }
 

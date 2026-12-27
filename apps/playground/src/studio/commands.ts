@@ -117,6 +117,13 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
+  pose: {
+    name: "Pose",
+    words: "person body hand foot hips head bend arm leg drag",
+    offered: ({ canPose }) => canPose,
+    blocked: untouchable,
+    run: (studio) => studio.use("pose"),
+  },
   "add-file": { name: "Import a file", words: "open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
   // Its buttons open the pictures of `Shapes.tsx`. Its key opens the search, for who writes faster than they point.
   add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => studio.search("Add ") },

@@ -539,6 +539,22 @@ h2 {
   inset: 0;
 }
 
+.tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--over);
+  line-height: 26px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tag[hidden] {
+  display: none;
+}
+
 .others {
   position: absolute;
   inset: 0;
@@ -2677,6 +2693,11 @@ kbd {
   .viewport > .add {
     width: 44px;
     height: 44px;
+  }
+
+  /* It lies over the feet. */
+  .viewport[data-poses="true"] .view-tools {
+    display: none;
   }
 
   .tools {

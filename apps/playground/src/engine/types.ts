@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshRigData } from "../../../../lib/index";
 import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
@@ -186,17 +186,25 @@ export type Request =
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
+  | { kind: "points"; script: string; part: string }
+  | { kind: "put"; script: string; part: string; limb: Limb; at: Vec3 }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "cameras" }
   | { kind: "export"; format: Format };
 
+/** Where the parts of a person are that a hand can take, in the scene. */
+export type Points = AlchemeshPersonPoints;
+export type Limb = keyof Points;
+
 /** The script with another target. */
 export interface Aimed {
   script: string;
   /** Every part that changes with it */
   also: string[];
+  /** Someone cannot reach so far, and the script has the place where they stop. */
+  far?: true;
 }
 
 export interface Replies {
@@ -205,6 +213,8 @@ export interface Replies {
   check: string;
   effects: string;
   aim: Aimed;
+  points: Points | null;
+  put: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
   width: WidthAnswer;
