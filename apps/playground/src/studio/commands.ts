@@ -125,6 +125,7 @@ const table = {
   "add-cone": shape("cone", "pyramid point"),
   "add-ring": shape("ring", "torus donut round"),
   "add-text": shape("text", "letters words font sign"),
+  "add-person": shape("person", "human figure character body man woman mannequin"),
   duplicate: {
     name: "Duplicate",
     words: "copy clone double again another",

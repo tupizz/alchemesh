@@ -19,7 +19,7 @@ interface Use {
 const LISTS = new Set(["group"]);
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|\d[\w.]*|[A-Za-z_]\w*|->|[=!<>]=|\S/g;
 
-/** Every shape, with the size of its largest side. `at` is where it stands. */
+/** Every shape, with the size of its largest side. `at` is where it stands. A person is as large as in life, and `metre` is how long that is in the script. */
 export const SHAPES = {
   box: (size, [x, y, z]) => `box(${list(size, size, size)}, at=(${list(x, y, z + size / 2)}))`,
   cylinder: (size, [x, y, z]) => `cyl(${list(size / 2, size)}, at=(${list(x, y, z + size / 2)}))`,
@@ -27,7 +27,9 @@ export const SHAPES = {
   cone: (size, [x, y, z]) => `cone(${list(size / 2, 0, size)}, at=(${list(x, y, z + size / 2)}))`,
   ring: (size, [x, y, z]) => `torus(${list(size * 0.4, size * 0.1)}, at=(${list(x, y, z + size * 0.1)}))`,
   text: (size, [x, y, z]) => `text3d("Text", ${list(size * 0.4, size * 0.1)}) | move(${list(x, y, z)})`,
-} satisfies Record<string, (size: number, at: Vec3) => string>;
+  // Half a person is wider than the shapes that stand beside a small thing.
+  person: (size, [x, y, z], metre) => `person(at=(${list(x + Math.max(0, metre * 0.4 - size / 2), y, z)}))`,
+} satisfies Record<string, (size: number, at: Vec3, metre: number) => string>;
 
 export type Shape = keyof typeof SHAPES;
 
@@ -42,10 +44,10 @@ export function beside(scene: { min: Vec3; max: Vec3 } | null): { size: number; 
   return { size, at: [Math.ceil((max[0] + size) / step) * step, Math.round((min[1] + max[1]) / 2 / step) * step, min[2]] };
 }
 
-export function add(script: string, shape: Shape, { size, at }: { size: number; at: Vec3 }): { script: string; name: string } {
+export function add(script: string, shape: Shape, { size, at }: { size: number; at: Vec3 }, metre = 1): { script: string; name: string } {
   const name = free(namesIn(script), `${shape}_1`);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  return { script: `${start}${name} = ${SHAPES[shape](size, at)}\n`, name };
+  return { script: `${start}${name} = ${SHAPES[shape](size, at, metre)}\n`, name };
 }
 
 /** Another part for each of these, in the same place. */

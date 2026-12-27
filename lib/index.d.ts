@@ -345,6 +345,8 @@ export class AlchemeshSession {
   setUnit(unit: AlchemeshUnit | string): string;
   /** Attach an in-memory binary asset (`.glb`, `.obj`, `.stl`) for `load("name")` calls in WASM. */
   insertAsset(name: string, bytes: Uint8Array): string;
+  /** Forget an attached file. The scene keeps what came from it. */
+  removeAsset(name: string): string;
   /** Evaluate a modeling script transactionally and return invariants + diff. */
   eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation;
   /**

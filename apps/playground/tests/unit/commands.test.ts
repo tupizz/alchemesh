@@ -84,6 +84,7 @@ const SEARCHES: [string, CommandId][] = [
   ["ball", "add-sphere"],
   ["donut", "add-ring"],
   ["letters", "add-text"],
+  ["human", "add-person"],
   ["duplicate", "duplicate"],
   ["clone", "duplicate"],
   ["remove", "delete"],
@@ -97,7 +98,7 @@ test("words that no action has find nothing, so that Claude can be asked", () =>
 });
 
 test("the list of shapes has nothing else in it", () => {
-  assert.deepEqual(find("Add ", editing).map(({ id }) => COMMANDS[id].name), ["Add box", "Add cylinder", "Add sphere", "Add cone", "Add ring", "Add text"]);
+  assert.deepEqual(find("Add ", editing).map(({ id }) => COMMANDS[id].name), ["Add box", "Add cylinder", "Add sphere", "Add cone", "Add ring", "Add text", "Add person"]);
   // A word that is not finished can still become another one.
   assert.ok(find("addr", editing).some(({ id }) => id === "share"));
 });

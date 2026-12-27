@@ -311,6 +311,28 @@ pub unsafe extern "C" fn alchemesh_session_insert_asset(
     })
 }
 
+/// Forget an attached file. The scene keeps what came from it.
+///
+/// # Safety
+///
+/// When non-zero, `name_ptr`/`name_len` must be valid for reads.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_remove_asset(id: u32, name_ptr: *const u8, name_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `name_ptr`/`name_len`.
+    let name = match unsafe { read_utf8(name_ptr, name_len) } {
+        Ok(s) => s,
+        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
+    };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(session) = s.sessions.get_mut(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        session.live.remove_asset(&name);
+        s.set_ok_str("OK")
+    })
+}
+
 /// Evaluate script in session; sets result buffer to JSON Observation (or error string).
 /// dialect: 0 = pipe, 1 = compact.
 ///

@@ -51,7 +51,7 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
 4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the nine default crates.
    Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
-   `npm run build:wasm` rewrites `wasm/alchemesh.wasm`, and `npm run build:rig` rewrites `wasm/alchemesh-rig.wasm`. Commit it only if you changed a crate that it contains.
+   `npm run build:wasm` rewrites `wasm/alchemesh.wasm`, `npm run build:rig` rewrites `wasm/alchemesh-rig.wasm`, and `npm run build:person` rewrites `wasm/alchemesh-person.wasm`. Commit it only if you changed a crate that it contains.
 5. Answer the questions in [How to review a change](docs/how-to/review-a-change.md) that match your diff.
 6. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
 
@@ -66,6 +66,7 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 | Each static Linux program of a release | 4.9 MB on x86_64, 4.3 MB on arm64 |
 | WebAssembly module after `wasm-opt` | 3.2 MB |
 | WebAssembly module for joints, which a page loads at the first drag | 120 KB |
+| WebAssembly module for people, which a page loads with its first person | 120 KB |
 | Body of a person, which a page loads with its first person | 600 KB |
 | MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
 
