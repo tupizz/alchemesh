@@ -5,9 +5,13 @@
 //! so the engine shows the same pose when the script has the new target.
 //!
 //! `lib/rig.mjs` is the only caller. It writes the targets and reads the matrices in the memory of the
-//! module, so a frame copies and parses nothing.
+//! module, so a frame copies and parses nothing. Everything else crosses as a list of numbers, see
+//! [`numbers`]: reading and writing JSON would take almost half of the module.
 
-use alchemesh_rig::{Live, Rig};
+mod numbers;
+
+use alchemesh_rig::Live;
+use numbers::Told;
 use std::cell::RefCell;
 
 struct Open {
@@ -22,10 +26,10 @@ struct State {
     last: u32,
     /// A page has a few open at a time
     rigs: Vec<Open>,
-    /// The text that JavaScript sends
-    question: Vec<u8>,
+    /// What JavaScript sends
+    question: Vec<f64>,
     /// Why the last call did not do what it was asked
-    answer: String,
+    answer: Told,
 }
 
 impl State {
@@ -42,23 +46,22 @@ fn with<T>(run: impl FnOnce(&mut State) -> T) -> T {
     STATE.with(|state| run(&mut state.borrow_mut()))
 }
 
-/// Where to write a text of `len` bytes for [`rig_open`].
+/// Where to write `len` numbers for [`rig_open`].
 #[no_mangle]
-pub extern "C" fn rig_question(len: usize) -> *mut u8 {
+pub extern "C" fn rig_question(len: usize) -> *mut f64 {
     with(|state| {
-        state.question = vec![0; len];
+        state.question = vec![0.0; len];
         state.question.as_mut_ptr()
     })
 }
 
-/// Opens the rig of the question, the `rig` of a run in JSON. 0 is a rig that cannot be, and the answer
-/// says why.
+/// Opens the rig of the question, as [`numbers::rig`] reads it. 0 is a rig that cannot be, and the
+/// answer is the text that says why.
 #[no_mangle]
 pub extern "C" fn rig_open() -> u32 {
     with(|state| {
         let question = std::mem::take(&mut state.question);
-        let live = serde_json::from_slice::<Rig>(&question).map_err(|error| error.to_string()).and_then(Live::new);
-        match live {
+        match numbers::rig(&question).ok_or_else(|| "the rig is cut short".to_string()).and_then(Live::new) {
             Ok(live) => {
                 state.last += 1;
                 let targets = vec![f64::NAN; 3 * live.rig().targets().count()];
@@ -66,7 +69,7 @@ pub extern "C" fn rig_open() -> u32 {
                 state.last
             }
             Err(error) => {
-                state.answer = error;
+                state.answer = Told::default().text(&error);
                 0
             }
         }
@@ -86,7 +89,7 @@ pub extern "C" fn rig_matrices(id: u32) -> *const f32 {
 }
 
 /// Moves a rig to its targets. 0 is a pose that cannot be: the matrices stay, and the answer has the
-/// diagnostics in JSON.
+/// diagnostics, one after the other.
 #[no_mangle]
 pub extern "C" fn rig_pose(id: u32) -> u32 {
     with(|state| {
@@ -95,7 +98,7 @@ pub extern "C" fn rig_pose(id: u32) -> u32 {
         match open.live.pose(&targets) {
             Ok(()) => 1,
             Err(diagnostics) => {
-                state.answer = serde_json::to_string(&diagnostics).unwrap_or_default();
+                state.answer = diagnostics.iter().fold(Told::default(), Told::diagnostic);
                 0
             }
         }
@@ -103,13 +106,13 @@ pub extern "C" fn rig_pose(id: u32) -> u32 {
 }
 
 #[no_mangle]
-pub extern "C" fn rig_answer() -> *const u8 {
-    with(|state| state.answer.as_ptr())
+pub extern "C" fn rig_answer() -> *const f64 {
+    with(|state| state.answer.0.as_ptr())
 }
 
 #[no_mangle]
 pub extern "C" fn rig_answer_len() -> usize {
-    with(|state| state.answer.len())
+    with(|state| state.answer.0.len())
 }
 
 #[no_mangle]

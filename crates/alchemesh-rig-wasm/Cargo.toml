@@ -12,7 +12,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 alchemesh-rig = { path = "../alchemesh-rig" }
-serde_json = "1"
 
 [lints]
 workspace = true
