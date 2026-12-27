@@ -212,5 +212,40 @@ for (const scale of [1, 0.001, 25.4]) {
 assert.throws(() => rigs.open({ joints: [], aims: [{ joint: "head", target: [0, 0, 0], along: [0, 0, 1] }], nodes: [] }), /no joint 'head'/);
 assert.equal("rig" in session.run("a = box(1, 1, 1)"), false);
 
+// What a page gives the module comes back as it was, and a mistake in it moves nothing out of its place.
+{
+  const rest = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const names = ["cúpula", "灯 \u{1f4a1}", "tab\there", ""];
+  const given = (change = {}) => ({
+    joints: [{ name: "pivô 🔩", at: [0, 0, 2], limit: 60 }],
+    aims: [{ joint: "pivô 🔩", target: [1, 0, 2 - Math.sqrt(3)], along: [0, 0, -1] }],
+    nodes: names.map((name) => ({ name, joint: 0, rest })),
+    ...change,
+  });
+  const rig = rigs.open(given());
+  assert.deepEqual(rig.nodes, names);
+  near(at([...rig.matrices.subarray(48, 64)], [0, 0, 1]), [0.5, 0, 2 - Math.sqrt(3) / 2], 1e-6, "the last node");
+  const { diagnostics } = rig.pose({ "pivô 🔩": [1, 0, 2] });
+  assert.deepEqual(Object.keys(diagnostics[0]), ["code", "joint", "needed", "limit"]);
+  assert.equal(diagnostics[0].joint, "pivô 🔩");
+  near([diagnostics[0].needed], [90], 1e-9, "needed");
+  rig.free();
+
+  const [joint] = given().joints;
+  const [aim] = given().aims;
+  const node = (change) => ({ nodes: [{ name: "shade", joint: 0, rest, ...change }] });
+  for (const wrong of [
+    { joints: [{ ...joint, at: [0, 0] }] },
+    { joints: [{ ...joint, at: [0, 0, 2, 0] }] },
+    { joints: [{ ...joint, limit: undefined }] },
+    { aims: [{ ...aim, target: [1, 0, NaN] }] },
+    { aims: [{ ...aim, along: undefined }] },
+    node({ joint: 1 }),
+    node({ joint: -1 }),
+    node({ joint: 0.5 }),
+    node({ rest: rest.slice(1) }),
+  ]) assert.throws(() => rigs.open(given(wrong)), JSON.stringify(wrong));
+}
+
 session.free();
 console.log("npm_rig: ok");
