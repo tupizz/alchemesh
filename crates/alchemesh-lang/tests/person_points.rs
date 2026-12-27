@@ -85,7 +85,8 @@ fn a_wrong_point_says_what_is_right() {
     for (script, wants) in [
         ("ana = person(left_hand=[(0, 0, 1), (0, 0, 2)])", "one point"),
         ("ana = person(left_hnd=(0, 0, 1))", "left_hand"),
-        ("ana = person(left_hand=(0, -0.3, 1), moves=[(\"wave\", 1)])", "moves"),
+        ("ana = person(left_hand=(0, -0.3, 1), moves=[(\"wave\", 1)])", "Take out left_hand= to keep the moves, or moves= to keep the pose"),
+        ("ana = person(moves=[(\"wave\", 1)], head=(0, 0, 1.4), hips=(0, 0, 0.6))", "Take out hips= and head= to keep the moves, or moves= to keep the pose"),
     ] {
         let error = run(script).map(|_| ()).expect_err("an error");
         assert!(error.contains(wants), "{script}: {error}");

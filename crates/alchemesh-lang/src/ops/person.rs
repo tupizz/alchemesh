@@ -101,8 +101,9 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
     if given.get::<String>("pose") != "stand" {
         return Err("a person starts to move from pose=\"stand\". Leave the pose out".to_string());
     }
-    if let Some(part) = POINTS.iter().find(|part| !given.get::<Vec<Vec3>>(part).is_empty()) {
-        return Err(format!("someone with moves= takes no point for a part. Leave {part}= out"));
+    let points: Vec<_> = POINTS.iter().filter(|part| !given.get::<Vec<Vec3>>(part).is_empty()).map(|part| format!("{part}=")).collect();
+    if !points.is_empty() {
+        return Err(format!("someone who moves takes no point for a part. Take out {} to keep the moves, or moves= to keep the pose", points.join(" and ")));
     }
     if given.get::<Vec3>("rot") != Vec3::ZERO {
         return Err("someone who moves takes turn= for the way that they look first, and not rot=".to_string());
