@@ -1,4 +1,5 @@
 import { DEMOS, FIRST } from "../../src/demo/demos.ts";
+import { toLink } from "../../src/studio/share.ts";
 import type { Page } from "@playwright/test";
 import { expect, type Playground, test } from "./playground.ts";
 
@@ -166,5 +167,54 @@ test.describe("a demo has a project of its own", () => {
     await playAndStop(playground, page);
     await expect(playground.script).not.toContainText("flag");
     expect(await names(page)).toEqual(["Bearing holder", "Bearing holder"]);
+  });
+
+  test("the address of a demo plays it once, beside the saved work of the visitor", async ({ playground, page, claude }) => {
+    test.setTimeout(120_000);
+    await playground.replaceScript("stool = cyl(150, 20)\n");
+    await expect(playground.partNames).toHaveText(["stool"]);
+    await playground.script.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText("leg = box(9, 9, 90)\n");
+
+    await page.goto(`/?demo=${HOLDER.id}`);
+    await wrote(playground);
+    await expect(page.getByText(LABEL)).toBeInViewport();
+    await expect(page).toHaveURL(/\/$/);
+    await playground.stop.click();
+    await expect(playground.send).toBeVisible();
+    await playground.script.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText("\nflag = box(2, 2, 60, z0=80)\n");
+    await expect(playground.partNames.filter({ hasText: "flag" })).toBeVisible();
+
+    await page.reload();
+    await expect(playground.partNames.filter({ hasText: "flag" })).toBeVisible();
+    await expect(playground.send).toBeVisible();
+    await expect(page.getByText(LABEL)).toBeHidden();
+    expect(await names(page)).toEqual(["Bearing holder", "Desk lamp"]);
+    await page.getByRole("button", { name: /^Projects: / }).click();
+    await projects(page).getByRole("listitem", { name: "Desk lamp", exact: true }).getByRole("button", { name: "Open" }).click();
+    await expect(playground.partNames).toHaveText(["leg", "stool"]);
+    await expect(playground.script).toContainText("leg = box(9, 9, 90)");
+    expect(claude.received).toHaveLength(0);
+  });
+
+  test("a demo that is not there opens the work of last time", async ({ playground, page }) => {
+    await playground.replaceScript("stool = cyl(150, 20)\n");
+    await expect(playground.partNames).toHaveText(["stool"]);
+    for (const name of ["no-such-demo", "", "constructor"]) {
+      await page.goto(`/?demo=${name}`);
+      await expect(playground.partNames).toHaveText(["stool"]);
+      await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
+      await expect(page.getByText(LABEL)).toBeHidden();
+    }
+    expect(await names(page)).toEqual(["Desk lamp"]);
+  });
+
+  test("a link with a scene shows that scene, whatever else its address says", async ({ playground, page }) => {
+    await page.goto(await toLink("shelf = box(80, 20, 3)\n", `/?demo=${HOLDER.id}`));
+    await expect(playground.partNames).toHaveText(["shelf"]);
+    await expect(page.getByText(LABEL)).toBeHidden();
   });
 });
