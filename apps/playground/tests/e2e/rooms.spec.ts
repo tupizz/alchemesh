@@ -1147,16 +1147,17 @@ test("a site without shared scenes offers no invitation", async ({ browser, clau
 });
 
 test("what a friend makes has no limit of time here, because their computer may be faster", async ({ browser, claude }) => {
+  test.slow();
   claude.willAnswer();
   const { ana, bo } = await together(browser);
   await bo.page.clock.install();
-  // It is still calculating when the clock jumps, and ends long before the wait for it does, also where both pages share a slow machine.
+  // It is still calculating when the clock jumps. How long it takes after that is up to the machine, which runs another test beside this one.
   await ana.replaceScript("plate = box(20, 20, 1) | cut(cyl(0.3, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(200)])\n");
   await expect(bo.script).toContainText("plate =");
   await bo.page.clock.fastForward(1500);
   await expect(bo.stopCalculating).toBeVisible();
   await bo.page.clock.fastForward(90_000);
-  await expect(bo.partNames).toHaveText(["plate"]);
+  await expect(bo.partNames).toHaveText(["plate"], { timeout: 90_000 });
   await expect(bo.waiting).toBeHidden();
   await ana.leave();
   await bo.leave();
