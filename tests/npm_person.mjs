@@ -1,6 +1,7 @@
 // People in a scene of the npm package: the engine asks for a body, and the small module makes it.
 import assert from "node:assert/strict";
 import { loadAlchemesh } from "alchemesh";
+import { openPerson } from "alchemesh/motion";
 import { loadPeople, personIn } from "alchemesh/person";
 
 const [engine, people] = await Promise.all([loadAlchemesh(), loadPeople()]);
@@ -27,6 +28,28 @@ const run = (script) => people.during(session, () => session.run(script));
 {
   for (let i = 0; i <= 30; i++) run(`ana = person(smile=${i / 30})`);
   assert.match(session.eval("ana = person(smile=1)").text, /ana/);
+}
+
+// Someone who walks to a point of the scene is there at the end, and stands on the floor all the way.
+{
+  const { motion, nodes } = run('units("m")\nana = person(at=(1, 0, 0), turn=90, moves=[("walk", (1, -2, 0)), ("wave", 1)])\nleo = person()');
+  assert.equal(motion.people.length, 1);
+  const [data] = motion.people;
+  assert.equal(nodes.find(({ mesh }) => mesh === data.mesh).name, "ana");
+  const person = openPerson(data, session.mesh(data.mesh));
+  const { matrix } = nodes.find(({ name }) => name === "ana");
+  for (const [second, x, y] of [[0, 1, 0], [motion.seconds, 1, -2]]) {
+    person.at(second);
+    const [min, max] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (let i = 0; i < person.positions.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const value = matrix[k] * person.positions[i] + matrix[k + 4] * person.positions[i + 1] + matrix[k + 8] * person.positions[i + 2] + matrix[k + 12];
+        [min[k], max[k]] = [Math.min(min[k], value), Math.max(max[k], value)];
+      }
+    }
+    assert.ok(Math.abs((min[0] + max[0]) / 2 - x) < 0.12 && Math.abs((min[1] + max[1]) / 2 - y) < 0.12, `${second}: ${min} ${max}`);
+    assert.ok(Math.abs(min[2]) < 0.005 && Math.abs(max[2] - 1.7) < 0.02, `${second}: ${min} ${max}`);
+  }
 }
 
 // A mistake is an error of the script, with its line.

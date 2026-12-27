@@ -239,6 +239,31 @@ session.free();
 Without it, `run()` fails with an error that `personIn(error)` knows, so a page can wait for the first person before it loads this.
 `during()` works with `eval()` and `edit()` too.
 
+Someone with [`moves`](animate-a-scene.md#make-a-person-walk-and-wave) is in `motion.people`, and `openPerson()` bends their skin:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { openPerson } from "alchemesh/motion";
+import { loadPeople } from "alchemesh/person";
+
+const session = (await loadAlchemesh()).createSession();
+const people = await loadPeople();
+const script = `units("m")
+ana = person(moves=[("walk", (2, 0, 0)), ("wave", 2)])`;
+
+const { motion } = people.during(session, () => session.run(script));
+const [data] = motion.people;
+const ana = openPerson(data, session.mesh(data.mesh));
+
+// In every frame, with the seconds since the start
+ana.at(1.5 % motion.seconds);
+console.log(ana.positions.length === ana.normals.length); // true
+session.free();
+```
+
+Draw `ana.positions` and `ana.normals` in place of the ones of the mesh, with the same `indices`, and send them to the graphics card again after each `at()`.
+The matrix of the node says where the person is, as for every other part.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.

@@ -89,6 +89,32 @@ The `limit` of the ankle is how far the foot turns from its shin.
 Past it the foot stops at the limit, the ankle stays on the target, and the answer says so with the second.
 Keep `turn` well inside 180 degrees from the shin: there the shortest way changes sides, and a foot at its limit jumps to the other side.
 
+## Make a person walk and wave
+
+A person has moves of their own, one after the other:
+
+```sh
+cat > door.alchemesh <<'ALCHEMESH'
+units("m")
+door = box(0.9, 0.05, 2.05, at=(3, 0, 0), z0=0)
+ana = person(moves=[("walk", (2.2, -0.3, 0)), ("turn", -90), ("stop", 0.5), ("wave", 2)])
+ALCHEMESH
+
+alchemesh eval --scene --out door.glb door.alchemesh
+```
+
+- `("walk", (x, y, z))` goes to a point of the scene. They turn to it first, and take steps for their height.
+- `("turn", degrees)` turns on the spot, to their left. Below zero it is to their right.
+- `("stop", seconds)` stands, and `("wave", seconds)` waves with the right hand.
+- The first move starts at `at`, where `turn` says that they look. They stand between two moves, so `pose` does not go with `moves`.
+- Each person who moves has a line of their own. `height`, the expressions and the colours work as for someone who stands still.
+- The playground plays the scene in a loop. End with a walk back to the start when nobody should jump there.
+
+`| move(...)` after the person carries all of it, for someone who walks on a ship.
+A cut or an `add` to the person makes another shape: they then stand still, and the answer says so.
+
+The file has a skin with bones, so another program can go on with it.
+
 ## Keep the shape of each part
 
 A part can move, turn and change its size.
@@ -110,4 +136,4 @@ Materials and lights keep the ones of the first moment, and the answer warns whe
 - In the playground, the handle of a joint shows only at the start of the motion, with the time stopped. In a shared scene each person has their own time.
 - The playground also writes the motion as a video: **Download**, then **Video**. The script's camera can film it.
 - `.glb` and `.gltf` files have the motion. The other formats, the pictures of the command line and the measures show the first moment.
-- One scene has one motion. There are no named clips and no skin that bends.
+- One scene has one motion. There are no named clips. Only the skin of a person bends.
