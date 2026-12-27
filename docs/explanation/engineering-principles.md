@@ -101,6 +101,8 @@ flowchart TB
   M --> S["alchemesh-surface: subdivision, remeshing, UV"]
   C --> R["alchemesh-raster: pixels, PNG"]
   C --> J["alchemesh-rig: joints and poses"]
+  P["alchemesh-person: a body and its bends"] --> J
+  P --> R
   S --> G["alchemesh-geometry: meshes, booleans, checks"]
   R --> G
   J --> G

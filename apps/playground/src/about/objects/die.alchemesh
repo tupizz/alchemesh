@@ -1,0 +1,14 @@
+units("mm")
+s = 8
+_two = [(-1, 1), (1, -1)]
+_three = _two + [(0, 0)]
+_four = _two + [(1, 1), (-1, -1)]
+_dot = sphere(4.4, segs=32)
+die = box(36, 36, 36, z0=0)
+  | bevel(all, 5, segs=6)
+  | cut(_dot, at=[(0, 0, 38)])
+  | cut(_dot, at=[(s*x, -20, 18 + s*z) for (x, z) in _two])
+  | cut(_dot, at=[(20, s*x, 18 + s*z) for (x, z) in _three])
+  | cut(_dot, at=[(-20, s*x, 18 + s*z) for (x, z) in _four])
+  | cut(_dot, at=[(s*x, 20, 18 + s*z) for (x, z) in _four + [(0, 0)]])
+  | mat("red", color=(0.82, 0.07, 0.06), roughness=0.25)

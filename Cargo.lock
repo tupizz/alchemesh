@@ -106,6 +106,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-person"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-raster",
+ "alchemesh-rig",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "alchemesh-print"
 version = "0.4.2"
 dependencies = [

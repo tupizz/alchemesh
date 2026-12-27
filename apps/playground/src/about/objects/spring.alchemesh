@@ -1,0 +1,3 @@
+units("mm")
+spring = tube([(15*cos(2*pi*i/32), 15*sin(2*pi*i/32), 3 + 54*i/224) for i in range(225)], r=2.6, segs=20)
+  | mat("steel", color=(0.75, 0.76, 0.78), metallic=1, roughness=0.22)
