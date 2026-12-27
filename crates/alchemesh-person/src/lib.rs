@@ -10,11 +10,14 @@
 mod answer;
 mod bend;
 mod fold;
+mod moves;
+mod number;
 mod pack;
 mod poses;
 mod shape;
 
 pub use bend::{Pose, Side};
+pub use moves::Move;
 pub use shape::{Shape, Shaped};
 
 use alchemesh_geometry::math::Vec3;
@@ -69,7 +72,7 @@ impl Body {
     /// # Errors
     /// Says that the file is not a pack, or is damaged.
     pub fn read(file: &[u8]) -> Result<Self, String> {
-        pack::read(file)
+        Ok(pack::read(file)?)
     }
 
     /// The joints that a pose can turn. The ones of the left side start with `left_`.

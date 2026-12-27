@@ -2,6 +2,7 @@
 
 use alchemesh_geometry::math::Vec3;
 
+use crate::number::write;
 use crate::{Body, Moves};
 
 /// What makes one person different from another.
@@ -45,7 +46,7 @@ impl Body {
 
     pub(crate) fn check(&self, Shape { height, face }: &Shape) -> Result<(), String> {
         if !(Shape::SHORTEST..=Shape::TALLEST).contains(height) {
-            return Err(format!("the height of a person goes from {} to {} m, and this one is {height}", Shape::SHORTEST, Shape::TALLEST));
+            return Err(format!("the height of a person goes from {} to {} m, and this one is {}", write(Shape::SHORTEST), write(Shape::TALLEST), write(*height)));
         }
         for (name, share) in face {
             if self.expressions().all(|known| known != name) {
@@ -53,7 +54,7 @@ impl Body {
                 return Err(format!("a person has no expression '{name}'. There are {}", known.join(", ")));
             }
             if !(0.0..=1.0).contains(share) {
-                return Err(format!("'{name}' goes from 0 to 1, and this one is {share}"));
+                return Err(format!("'{name}' goes from 0 to 1, and this one is {}", write(*share)));
             }
         }
         Ok(())
