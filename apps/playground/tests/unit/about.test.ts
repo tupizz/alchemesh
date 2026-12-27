@@ -27,7 +27,8 @@ for (const { id, numbers } of STATIONS) {
     const names = Object.keys(numbers);
     for (let ends = 0; ends < 2 ** names.length; ends++) {
       const chosen = Object.fromEntries(names.map((name, i) => [name, (ends >> i) & 1 ? numbers[name].max : numbers[name].min]));
-      assert.deepEqual(parts(withNumbers(script, chosen)), whole, JSON.stringify(chosen));
+      const now = parts(withNumbers(script, chosen));
+      assert.deepEqual(whole.filter((name) => !now.includes(name)), [], JSON.stringify(chosen));
     }
   });
 }

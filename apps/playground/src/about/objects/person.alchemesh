@@ -9,5 +9,8 @@ ana = person(
     poses[pose], height=height/100,
     skin=(0.62, 0.40, 0.28),
     top=(0.93, 0.42, 0.10),
-    trousers=(0.12, 0.14, 0.18),
+    trousers=(0.36, 0.50, 0.68),
     shoes=(0.85, 0.83, 0.78))
+_seat = cyl(0.17, height/370 - 0.06, z0=0)
+    | color(0.80, 0.62, 0.40)
+stool = _seat if pose == 9 else []
