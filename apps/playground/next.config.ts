@@ -15,6 +15,7 @@ const policy = [
   "worker-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
+  "media-src 'self'",
   "font-src 'self'",
   "manifest-src 'self'",
   "base-uri 'none'",
