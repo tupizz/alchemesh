@@ -338,3 +338,17 @@ test.describe("the films", () => {
     await expect.poll(() => time(page)).toBeGreaterThan(0.2);
   });
 });
+
+test("a card of the about page plays its demo in the editor", async ({ page }) => {
+  await page.goto("/about");
+  const cards = page.getByRole("region", { name: "Watch a scripted demo." }).getByRole("link");
+  await expect(cards).toHaveCount(3);
+  for (const card of await cards.all()) {
+    await card.scrollIntoViewIfNeeded();
+    await expect.poll(() => card.locator("img").evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBeGreaterThan(0);
+  }
+  const ask = (await cards.first().textContent())!;
+  await cards.first().click();
+  await expect(page.getByText("Scripted demo, not written by Claude")).toBeVisible();
+  await expect(page.getByRole("log").locator(".person").first()).toHaveText(ask);
+});
