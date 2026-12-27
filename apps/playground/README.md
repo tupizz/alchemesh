@@ -96,7 +96,10 @@ Someone who only looks leaves nothing behind.
 
 A model, a drawing or a font that somebody drops on the page becomes a line of the script, beside the scene.
 The engine reads the file in the page, and no server gets it.
-The page has it until it is closed or loaded again.
+The page has it until it is closed or loaded again, and each project has its own.
+A copy of a project gets the files too.
+The projects that are not open keep up to 256 MB of files together.
+Over that, the ones that were open longest ago ask for their files again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
 
 ## The free trial

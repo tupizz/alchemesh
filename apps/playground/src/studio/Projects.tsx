@@ -49,6 +49,8 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
       dialog.current?.close();
       setCards((before) => {
         forget(before);
+        // "Undo" ends with the list.
+        for (const { project, removed } of before ?? []) if (removed) studio.kept.forget(project.id);
         return null;
       });
       setProblem(null);
@@ -72,7 +74,9 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     if (isOpen(project)) studio.project!.keep(change);
     else await attempt(shelf.rename(project.id, name));
   };
-  const duplicate = async (project: Project) => (await attempt(shelf.duplicate(project.id))) && read();
+  const duplicate = async ({ id }: Project) => {
+    if (await attempt(shelf.duplicate(id).then((copy) => copy && studio.kept.copy(id, copy)))) await read();
+  };
   const remove = async ({ id }: Project) => {
     if (await isElsewhere(id, state.project?.id)) return read();
     if (id === state.project?.id) studio.project!.drop();

@@ -160,14 +160,15 @@ export class Shelf {
     });
   }
 
-  /** Another project with the script that the disk has now. */
-  async duplicate(id: string): Promise<void> {
+  /** Another project with the script that the disk has now. Resolves with its id, or with `null` when the first one is gone. */
+  async duplicate(id: string): Promise<string | null> {
     const project = await this.read(id);
-    if (!project) return;
+    if (!project) return null;
     const picture = await this.picture(id);
     const copy = { ...copyOf(project), room: null, changed: Date.now() };
     await this.write({ project: copy, change: {} });
     if (picture) await this.paint(copy.id, picture, copy.script);
+    return copy.id;
   }
 
   async rename(id: string, name: string): Promise<void> {
