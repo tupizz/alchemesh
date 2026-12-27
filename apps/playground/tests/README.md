@@ -308,6 +308,7 @@ Written before the code. Each line names the test that covers it.
 | The lamp of the about page answers only a mouse | A finger lights an object first and opens it with the next tap. The focus lights it too | `e2e/about` |
 | Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
+| The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 
 `node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.

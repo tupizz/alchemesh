@@ -3,7 +3,7 @@ import {
   Box3, Color, Fog, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PointLight, Quaternion, Raycaster, Scene, SpotLight,
   Vector2, Vector3, WebGLRenderer,
 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { loadGlb } from "./glb.ts";
 import { around, contact, dress, soften, spot } from "./light.ts";
 import { LAMP, NARROW, TABLE } from "./table.ts";
 
@@ -42,9 +42,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
 }
 
 async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
-  const loader = new GLTFLoader();
-  const load = async (id: string) => (await loader.loadAsync(`/about/objects/${id}.glb`)).scene;
-  const [lamp, ...bodies] = await Promise.all([LAMP, ...TABLE].map(({ id }) => load(id)));
+  const [lamp, ...bodies] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
 
   Object.assign(renderer, { toneMapping: NeutralToneMapping, toneMappingExposure: 1 });
   renderer.shadowMap.enabled = true;
