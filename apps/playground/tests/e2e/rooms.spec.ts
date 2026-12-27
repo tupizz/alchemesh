@@ -508,8 +508,6 @@ for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_
 
     // A part with the name that the copy had, in another color.
     await bea.page.keyboard.type(`red_2 = box(2, 2, 2)${paint("g", "0, 0.6, 0")} | move(20, 0, 0)\n`);
-    await expect(ana.partNames).toContainText(["red_2"]);
-    await ana.cameraStops();
     const places = async () => {
       const picture = await Picture.take(ana.page);
       const at = (channel: number) => Array.from({ length: picture.width }, (_, column) => column).filter((column) => {
@@ -518,6 +516,12 @@ for (const [what, key, name] of [["part", "g", "red"], ["copy", "Shift+D", "red_
       });
       return { red: at(0), green: at(1) };
     };
+    // The name is there before the line ends, and what the script says until then is another scene.
+    await expect.poll(async () => {
+      const { red, green } = await places();
+      return green.length > 5 && green[0] > red.at(-1)!;
+    }, "the part of the friend is on the right of the one in the hand").toBe(true);
+    await ana.cameraStops();
     const before = await places();
     await ana.page.keyboard.press("Enter");
     await expect(ana.script).toContainText("move(10, 0, 0)");

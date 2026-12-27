@@ -142,9 +142,14 @@ export class Engine {
     return this.#ask({ kind: "look", view, part, size }, true);
   }
 
-  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. */
-  check(part?: string, expected: readonly string[] = []): Promise<string> {
-    return this.#ask({ kind: "check", part, expected }, true);
+  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. `before` is the script from before a change. */
+  check(part?: string, expected: readonly string[] = [], before = ""): Promise<string> {
+    return this.#ask({ kind: "check", part, expected, before }, true);
+  }
+
+  /** What is other than in the scene of the script `before`, in words for a model. Empty when there is nothing to say. */
+  effects(before: string): Promise<string> {
+    return this.#ask({ kind: "effects", before }, true);
   }
 
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */

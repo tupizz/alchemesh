@@ -170,7 +170,8 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string | undefined; expected: readonly string[] }
+  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
+  | { kind: "effects"; before: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "fits"; script: string; width: number }
@@ -191,6 +192,7 @@ export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  effects: string;
   aim: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
