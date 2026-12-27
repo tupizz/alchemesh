@@ -2071,6 +2071,13 @@ impl Evaluator<'_> {
                 FaceSelector::parse_simple(b).map_err(|e| format!("{ctx}: {e}"))?;
                 return Ok(Val::Str(format!("between:{a},{b}")));
             }
+            "seam" => {
+                let face = kw.get("face").or(pos.first())
+                    .ok_or_else(|| format!("{ctx}: missing the face (e.g. seam(top))"))?
+                    .as_str(&ctx)?;
+                FaceSelector::parse_simple(face).map_err(|e| format!("{ctx}: {e}"))?;
+                return Ok(Val::Str(format!("seam:{face}")));
+            }
             "slope" => {
                 let min_deg = kw.get_any(&["min", "min_deg"]).or(pos.first())
                     .ok_or_else(|| format!("{ctx}: missing min_deg (e.g. slope(55, 90))"))?

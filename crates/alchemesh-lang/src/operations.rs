@@ -439,6 +439,7 @@ const IN_PIPELINE: &[Operation] = &[
 
     // Selectors
     call(&["between"], args(2, &["a", "b"])),
+    call(&["seam"], args(1, &["face"])).usage("seam(face), such as bevel(seam(top), 1) for one rim of the last cut"),
     call(&["slope"], args(2, &["min min_deg", "max max_deg"]))
         .topic("uv").usage("slope(min_deg, max_deg)"),
 

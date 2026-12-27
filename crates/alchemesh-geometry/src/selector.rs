@@ -49,6 +49,8 @@ pub enum EdgeSelector {
     },
     /// Edges along the intersection seam introduced by the most recent modeling/boolean operation.
     Seam,
+    /// The seam where it lies on a face that was there before the last operation.
+    SeamOn(FaceSelector),
     Boundary,
     OnFaces(FaceSelector),
     Between(FaceSelector, FaceSelector),
@@ -274,6 +276,8 @@ impl EdgeSelector {
                         FaceSelector::parse_simple(a_str)?,
                         FaceSelector::parse_simple(b_str)?,
                     ))
+                } else if let Some(face) = s.strip_prefix("seam:") {
+                    Ok(Self::SeamOn(FaceSelector::parse_simple(face)?))
                 } else if let Some(rest) = s.strip_prefix("on:") {
                     Ok(Self::OnFaces(FaceSelector::parse_simple(rest)?))
                 } else if let Some(inner) = s.strip_prefix("on(").and_then(|r| r.strip_suffix(')'))
@@ -281,7 +285,7 @@ impl EdgeSelector {
                     Ok(Self::OnFaces(FaceSelector::parse_simple(inner)?))
                 } else {
                     Err(format!(
-                        "unknown edge selector '{s}' (valid: all, vertical, horizontal, top_rim, bottom_rim, outer_rim, sharp, sharp:<deg>, seam, between:<a>,<b>, on:<face>, boundary)"
+                        "unknown edge selector '{s}' (valid: all, vertical, horizontal, top_rim, bottom_rim, outer_rim, sharp, sharp:<deg>, seam, seam:<face>, between:<a>,<b>, on:<face>, boundary)"
                     ))
                 }
             }
@@ -383,14 +387,20 @@ impl EdgeSelector {
                     false
                 }
             }
-            Self::Seam => {
+            Self::Seam | Self::SeamOn(_) => {
                 if faces.len() == 2 {
                     let Some(mop) = seam_op else {
                         return false;
                     };
                     let f0_is_new = mesh.faces[faces[0]].op_id == mop;
                     let f1_is_new = mesh.faces[faces[1]].op_id == mop;
+                    let old = if f0_is_new { faces[1] } else { faces[0] };
+                    let on_face = match self {
+                        Self::SeamOn(face) => face.matches(mesh, old, bmin, bmax),
+                        _ => true,
+                    };
                     f0_is_new != f1_is_new
+                        && on_face
                         && mesh.dihedral_angle(faces[0], faces[1]).to_degrees() >= 2.0
                 } else {
                     false
