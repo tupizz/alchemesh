@@ -52,6 +52,23 @@ const run = (script) => people.during(session, () => session.run(script));
   }
 }
 
+// A page drags a hand of someone who stands elsewhere: the place is of the scene, and the script gets it from the person.
+{
+  const script = 'units("cm")\nana = person(turn=90, at=(100, 0, 0))';
+  const points = (text) => people.during(session, () => session.points(text, "ana"));
+  const drag = (text, at) => people.during(session, () => session.edit(text, "ana", { point: "left_hand", at }));
+  // At rest their left hand is to their left, which is now the far side.
+  assert.ok(points(script).left_hand[1] > 15 && Object.keys(points(script)).length === 6);
+  const near = drag(script, [140, 30, 110]);
+  assert.match(near.script, /left_hand=\(0\.3, -0\.4, 1\.1\)/);
+  assert.equal(near.far, undefined);
+  points(near.script).left_hand.forEach((value, k) => assert.ok(Math.abs(value - [140, 30, 110][k]) < 1));
+  const far = drag(near.script, [400, 30, 110]);
+  assert.equal(far.far, true);
+  assert.ok(points(far.script).left_hand[0] < 200);
+  assert.throws(() => people.during(session, () => session.points("ana = box(1, 1, 1)", "ana")), /not a person/);
+}
+
 // A mistake is an error of the script, with its line.
 assert.throws(() => run('\nana = person(pose="sitting")'), /line 2: .*'sitting'.*stand, sit/);
 await assert.rejects(loadPeople({ body: new Uint8Array(100) }), /person/);

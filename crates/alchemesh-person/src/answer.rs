@@ -4,8 +4,9 @@
 //! the host answers with [`Body::answer`]: the same in a page, in the npm package and in the programs.
 //!
 //! The answer is `PERSON`, a zero, the version, three counts (vertices, faces, regions) and then the
-//! names of the regions, each with its length in one byte, the parts that could not have their point (how many
-//! in one byte, and for each its name and how far it is as `f32`), the vertices as three `f32`, the faces as four
+//! names of the regions, each with its length in one byte, the parts that have a point (how many in one byte, none
+//! for someone who moves, and for each its name, where it is as three `f32` and how far it is from where it
+//! should be), the vertices as three `f32`, the faces as four
 //! `u32` and the region of each face in one byte. A question that has no answer gets the reason as text.
 //!
 //! With `moves=walk 2 -1,stop 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
@@ -28,7 +29,7 @@ const MOST_SECONDS: f64 = 120.0;
 /// Nobody walks faster, in metres each second.
 const FASTEST: f64 = 2.0;
 
-const START: &[u8] = b"PERSON\0\x02";
+const START: &[u8] = b"PERSON\0\x03";
 
 impl Body {
     /// The mesh of a person, or the text that says why there is none.
@@ -79,10 +80,14 @@ impl Body {
         }
         self.put_down(&shaped, &mut pose);
         let missed = self.bring(&shaped, &mut pose, &points);
-        Ok(self.written(&missed, &self.bend(&shaped, &self.motions(&shaped, &pose))))
+        let parts = Part::ALL.map(|part| {
+            let far = missed.iter().find(|(there, _)| *there == part).map_or(0.0, |(_, far)| *far);
+            (part, self.point(&shaped, &pose, part), far)
+        });
+        Ok(self.written(&parts, &self.bend(&shaped, &self.motions(&shaped, &pose))))
     }
 
-    fn written(&self, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
+    fn written(&self, parts: &[(Part, Vec3, f64)], verts: &[Vec3]) -> Vec<u8> {
         let mut out = START.to_vec();
         for count in [verts.len(), self.quads.len(), self.regions.len()] {
             out.extend((count as u32).to_le_bytes());
@@ -90,10 +95,10 @@ impl Body {
         for region in &self.regions {
             write_name(region, &mut out);
         }
-        out.push(missed.len() as u8);
-        for (part, far) in missed {
+        out.push(parts.len() as u8);
+        for (part, at, far) in parts {
             write_name(part.name(), &mut out);
-            out.extend(number(*far));
+            out.extend([at.x, at.y, at.z, *far].into_iter().flat_map(number));
         }
         out.extend(verts.iter().flat_map(|p| p.to_array()).flat_map(number));
         out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));

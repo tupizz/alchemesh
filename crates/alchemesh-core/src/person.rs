@@ -43,26 +43,27 @@ fn word(bytes: &[u8]) -> u32 {
 struct Head<'a> {
     left: Reader<'a>,
     regions: Vec<&'a str>,
-    missed: Vec<(&'a str, f64)>,
+    /// Where each part is that has a point, and how far that is from where it should be
+    parts: Vec<(&'a str, Vec3, f64)>,
     verts: Vec<Vec3>,
     faces: usize,
 }
 
 impl<'a> Head<'a> {
     fn read(answer: &'a [u8]) -> Option<Self> {
-        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x02")?);
+        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x03")?);
         let (verts, faces, regions) = (left.count()?, left.count()?, left.count()?);
         let regions = (0..regions).map(|_| left.name()).collect::<Option<_>>()?;
         let parts = left.take(1)?[0];
-        let missed = (0..parts).map(|_| Some((left.name()?, f64::from(f32::from_bits(word(left.take(4)?)))))).collect::<Option<_>>()?;
+        let parts = (0..parts).map(|_| Some((left.name()?, left.points(1)?[0], f64::from(f32::from_bits(word(left.take(4)?)))))).collect::<Option<_>>()?;
         let verts = left.points(verts)?;
-        Some(Self { left, regions, missed, verts, faces })
+        Some(Self { left, regions, parts, verts, faces })
     }
 }
 
 /// The parts of a person that could not have their point, and how many metres they are from it.
 pub fn missed(answer: &[u8]) -> Vec<(&str, f64)> {
-    Head::read(answer).map_or_else(Vec::new, |head| head.missed)
+    Head::read(answer).map_or_else(Vec::new, |head| head.parts.into_iter().filter(|(.., far)| *far > 0.0).map(|(part, _, far)| (part, far)).collect())
 }
 
 /// The mesh of a person in metres, each region with a material of its name. `None` when it is cut short.
@@ -177,12 +178,7 @@ impl Skin {
 
     /// Where this body is in the space of a mesh that was made from it. `None` when the shape is another one.
     pub fn place_in(&self, mesh: &PolyMesh) -> Option<Trs> {
-        if mesh.verts.len() != self.verts.len() {
-            return None;
-        }
-        let mut own = mesh.clone();
-        own.verts.clone_from(&self.verts);
-        Some(solve_trs_between(&own, select_canonical_frame(&own), mesh)?.0)
+        place_in(&self.verts, mesh)
     }
 
     /// The mesh before any pose, or at another time. `mesh` is the first moment and has the body at `place`.
@@ -227,6 +223,56 @@ fn blend(motions: &[Motion], follows: &[u8; 8]) -> Motion {
         }
     }
     all
+}
+
+fn place_in(body: &[Vec3], mesh: &PolyMesh) -> Option<Trs> {
+    if mesh.verts.len() != body.len() {
+        return None;
+    }
+    let mut own = mesh.clone();
+    own.verts = body.to_vec();
+    Some(solve_trs_between(&own, select_canonical_frame(&own), mesh)?.0)
+}
+
+/// Someone who stands still, and the parts of them that a script can bring to a point.
+pub struct Standing {
+    /// From the axes of the person, in metres, to the scene
+    place: Trs,
+    parts: Vec<(String, Vec3, f64)>,
+}
+
+impl Standing {
+    /// `files` is the scene that has what the host made.
+    ///
+    /// # Errors
+    /// Says why this part has no points. Asks the host for a person, as [`crate::Scene::made`] does.
+    pub fn read(mesh: &PolyMesh, name: &str, files: &crate::Scene) -> Result<Self, String> {
+        let other = || format!("'{name}' is not a person, or has another shape than person() gave it. Give the other shapes a name of their own");
+        let asked = mesh.intents.iter().find(|intent| intent.starts_with(PERSON)).ok_or_else(other)?;
+        if asked.contains(";moves=") {
+            return Err(format!("'{name}' has moves=, and someone who moves takes no point for a part"));
+        }
+        let answer = files.made(asked)?;
+        let Head { parts, verts, .. } = Head::read(&answer).ok_or("the body is cut short")?;
+        let place = place_in(&verts, mesh).ok_or_else(other)?;
+        Ok(Self { place, parts: parts.into_iter().map(|(part, at, far)| (part.to_string(), at, far)).collect() })
+    }
+
+    /// Where each part is in the scene.
+    pub fn points(&self) -> Vec<(String, [f64; 3])> {
+        self.parts.iter().map(|(part, at, _)| (part.clone(), self.place.apply_point(*at).to_array())).collect()
+    }
+
+    /// Where a part is for the person, and whether it is as near to its point as it can be and not there.
+    pub fn own(&self, part: &str) -> Option<(Vec3, bool)> {
+        self.parts.iter().find(|(name, ..)| name == part).map(|(_, at, far)| (*at, *far > 0.0))
+    }
+
+    /// A point of the scene, for the person.
+    pub fn from_scene(&self, at: [f64; 3]) -> Option<Vec3> {
+        let home = back(&Motion { turn: self.place.linear_mat3(), shift: self.place.translation })?;
+        Some(Vec3::from_array(at).mul_mat3(&home.turn) + Vec3::from_array(home.shift))
+    }
 }
 
 /// The people of a scene who move, by what was asked for each of them.

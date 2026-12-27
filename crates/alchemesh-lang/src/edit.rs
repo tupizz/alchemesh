@@ -10,6 +10,7 @@
 
 mod aim;
 mod numbers;
+mod person;
 mod steps;
 mod text;
 
@@ -42,6 +43,8 @@ pub enum Change {
     Target([f64; 3]),
     /// Whether only the text can give a joint another target.
     Lock(bool),
+    /// Where a person has a hand, a foot, the hips or the head, by the name of its argument in `person(...)`.
+    Point { part: String, at: [f64; 3] },
 }
 
 /// A script with one part changed.
@@ -51,6 +54,8 @@ pub struct Edited {
     /// The other parts and copies that look different or are in another place now, because the script
     /// makes them from this part or from the same variable.
     pub also: Vec<String>,
+    /// Someone cannot reach so far. The script has the place where they stop.
+    pub is_far: bool,
 }
 
 /// A number that a person can change to shape a part.
@@ -190,6 +195,9 @@ impl Session {
         if let Change::Target(_) | Change::Lock(_) = change {
             return self.edit_aim(script, part, change);
         }
+        if let Change::Point { part: limb, at } = change {
+            return self.edit_point(script, part, limb, *at);
+        }
         let before = self.run_what_works(script)?;
         let Target { statement, value, set } = before.target_of(script, part)?;
         let own_error = before.broken.iter().find(|(start, _)| *start == statement.span.start);
@@ -207,7 +215,7 @@ impl Session {
             None => Ok(steps.painted(color, over_corners)),
         };
         let edits = match change {
-            Change::Target(_) | Change::Lock(_) => Vec::new(),
+            Change::Target(_) | Change::Lock(_) | Change::Point { .. } => Vec::new(),
             Change::Move(by) => steps.moved(*by),
             Change::Rotate { degrees, around } => steps.turned(*degrees, *around)?,
             Change::Scale { factors, around } => steps.scaled(*factors, *around)?,
@@ -225,7 +233,7 @@ impl Session {
             }
         };
         if edits.is_empty() {
-            return Ok(Edited { script: script.to_string(), also: Vec::new() });
+            return Ok(Edited { script: script.to_string(), also: Vec::new(), is_far: false });
         }
         let mut changed = apply(script, edits)?;
         let mut after = self.run_changed(&changed, &before, statement, part)?;
@@ -251,7 +259,7 @@ impl Session {
             return Err(remade(&before.tree, statement, part));
         }
         also.retain(|name| !is_it(name));
-        Ok(Edited { script: changed, also })
+        Ok(Edited { script: changed, also, is_far: false })
     }
 
     /// The numbers that shape a part or a set of copies, in the order of the text.
@@ -315,7 +323,7 @@ fn check(change: &Change) -> Result<(), String> {
         Change::Color(color) if color.iter().all(|channel| (0.0..=1.0).contains(channel)) => Ok(()),
         Change::Color(_) => Err("a colour is three numbers from 0 to 1".to_string()),
         Change::Number { value, .. } => finite(&[*value]),
-        Change::Target(target) => finite(target),
+        Change::Target(at) | Change::Point { at, .. } => finite(at),
         Change::Lock(_) => Ok(()),
     }
 }
