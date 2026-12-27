@@ -66,6 +66,8 @@ test.describe("on a phone", () => {
     await page.goto("/about");
     await live(page).waitFor();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // Nobody could read a terminal of this width.
+    await expect(page.locator('video[src="/about/terminal.mp4"]')).toBeHidden();
     await object(page, "Rook").tap();
     await expect(object(page, "Rook").locator("span")).toHaveCSS("opacity", "1");
     expect(new URL(page.url()).pathname).toBe("/about");
@@ -222,5 +224,38 @@ test.describe("an object in the hands of the reader", () => {
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
     await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
     await expect(station(page, /Save it/).getByRole("link", { name: "Open in the editor" })).toBeVisible();
+  });
+});
+
+test.describe("the films", () => {
+  const film = (page: Page) => page.locator("figure", { has: page.locator('video[src="/about/editor.mp4"]') });
+  const time = (page: Page) => film(page).locator("video").evaluate((video: HTMLVideoElement) => video.currentTime);
+
+  test("a film comes when it is in sight, and stays stopped for somebody who stopped it", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto("/about");
+    await live(page).waitFor();
+    expect(asked.filter((path) => path.endsWith(".mp4"))).toEqual([]);
+
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect.poll(() => time(page)).toBeGreaterThan(0.2);
+    await film(page).getByRole("button", { name: "Pause" }).click();
+    await expect(film(page).getByRole("button", { name: "Play" })).toBeVisible();
+    const stopped = await time(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    expect(await time(page)).toBe(stopped);
+  });
+
+  test("with less motion a film waits for its button", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/about");
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    expect(await time(page)).toBe(0);
+    await film(page).getByRole("button", { name: "Play" }).click();
+    await expect.poll(() => time(page)).toBeGreaterThan(0.2);
   });
 });

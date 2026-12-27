@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import styles from "../../src/about/about.module.css";
+import { Film } from "../../src/about/Film.tsx";
 import { FirstScreen } from "../../src/about/FirstScreen.tsx";
 import { editorLink, readScript } from "../../src/about/scripts.ts";
 import { STATIONS } from "../../src/about/stations.ts";
@@ -21,7 +22,9 @@ export default async function About() {
     <main className={styles.page}>
       <FirstScreen links={links} />
       <Workshop scripts={scripts} />
+      <Film name="editor" about="In the editor, the script of a steel flange. Its holes change from 8 to 12 and its collar grows, then the part is selected and turned." />
       <Ways />
+      <Film isWide name="terminal" about="In a terminal, a mug is made from its script and drawn. Its height changes from 90 to 140, and the same command draws the taller mug." />
       <section className={styles.end}>
         <h2>Start with a sentence or a number.</h2>
         <a className={styles.go} href="/">
