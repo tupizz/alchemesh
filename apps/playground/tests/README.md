@@ -308,6 +308,15 @@ Written before the code. Each line names the test that covers it.
 | The lines of a wireframe or of the floor almost go away in a saved picture, or a part that still grows is too small in it | The lines are as thick as on the screen, and every part has its full size | `e2e/save` |
 | A picture without background has a halo, or its glass is a gray sheet on the next picture | The scene is drawn before black and before white, and the difference says how much each point lets through. On white, coloured glass has its colour | `unit/cutout`, `e2e/save` |
 | The graphics card gives up on a picture of this size, or has no room for it, and an empty or a black one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
+| A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
+| The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
+| The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
+| The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
+| The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
+| Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
+| Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
+| The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
+| The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
 
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 
