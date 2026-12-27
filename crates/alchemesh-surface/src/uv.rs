@@ -3544,14 +3544,21 @@ pub fn box_uv_project_ex(
             };
             if !dom_along_grain {
                 is_grain_face = true;
+                // Across the grain, and the side that the face looks to
+                let (across, along, out) = match g {
+                    'x' if az >= ay => (1, 0, norm.z),
+                    'x' => (2, 0, norm.y),
+                    'y' if az >= ax => (0, 1, norm.z),
+                    'y' => (2, 1, norm.x),
+                    _ if ax >= ay => (1, 2, norm.x),
+                    _ => (0, 2, norm.y),
+                };
+                // Without this, half of the faces show the image in a mirror.
+                let right = if (along == (across + 1) % 3) == (out >= 0.0) { scale } else { -scale };
                 for &vi in &f.verts {
                     let p = verts[vi];
-                    let (u_c, v_c) = match g {
-                        'x' => (if az >= ay { p.y } else { p.z }, p.x),
-                        'y' => (if az >= ax { p.x } else { p.z }, p.y),
-                        _ => (if ax >= ay { p.y } else { p.x }, p.z),
-                    };
-                    raw_uvs.push((u_c * scale, v_c * scale));
+                    let p = [p.x, p.y, p.z];
+                    raw_uvs.push((p[across] * right, p[along] * scale));
                 }
             }
         }
