@@ -881,11 +881,11 @@ pub struct PolyMesh {
     manifold_cert: Option<u128>,
 }
 
-/// The quad that two triangles sharing an edge came from, with the corner of each vertex. `None`
-/// when they disagree on the texture at that edge or the quad would not be convex.
 /// The intent of a body, whose skin touches itself when it bends and which has eyes and teeth inside.
 pub const BODY: &str = "body";
 
+/// The quad that two triangles sharing an edge came from, with the corner of each vertex. `None`
+/// when they disagree on the texture at that edge or the quad would not be convex.
 #[doc(hidden)]
 pub fn merge_glb_quad_tris(
     verts: &[Vec3],
