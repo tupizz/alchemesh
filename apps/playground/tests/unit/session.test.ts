@@ -62,6 +62,19 @@ test("copies are one part with many places, and lights are left out", () => {
   assert.deepEqual(bounds(scene, part(scene, "bar copies"), 1), [[19, -1, -2], [21, 1, 2]]);
 });
 
+test("the triangles of a part are the ones on the screen, with each of its copies", () => {
+  const session = new Session(engine as never);
+  // A box has six sides of two triangles.
+  const alone = "a = box(1, 1, 1)\n";
+  const row = `${alone}row = inst(box(2, 2, 2), at=[(5, 0, 0), (10, 0, 0), (15, 0, 0)])\n`;
+  const count = (script: string) => run(script, session).parts.map(({ name, triangles }) => [name, triangles]);
+  assert.deepEqual(count(alone), [["a", 12]]);
+  const [, copies] = count(row);
+  assert.equal(copies[1], 3 * 12);
+  // The shapes are the ones of the last run, and only another place is new.
+  assert.deepEqual(count(row.replace("(15, 0, 0)", "(15, 0, 0), (20, 0, 0)")), [["a", 12], [copies[0], 4 * 12]]);
+});
+
 test("a part with two materials keeps both, each on its own triangles", () => {
   const scene = run(
     'a = box(1, 1, 1) | mat("red", color=(1, 0, 0)) | add(box(1, 1, 1, at=(3, 0, 0)) | mat("blue", color=(0, 0, 1), alpha=0.5))',
