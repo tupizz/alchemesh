@@ -34,6 +34,17 @@ test("a demo plays to its end, needs no network once it began, and asks Anthropi
   expect(claude.received).toHaveLength(0);
 });
 
+test("the drawing of a demo stays in its project", async ({ playground, page }) => {
+  await page.getByRole("button", { name: "A round shop sign from corner-cafe.svg" }).click();
+  await wrote(playground);
+  await playground.stop.click();
+  const parts = ["board", "logo", "rim"];
+  await expect(playground.partNames).toHaveText(parts);
+  await page.reload();
+  await expect(playground.partNames).toHaveText(parts);
+  await expect(playground.scriptError).toBeHidden();
+});
+
 test("a visitor who chose no demo got none of them", async ({ playground, page }) => {
   await expect(page.getByRole("button", { name: VAN.ask })).toBeVisible();
   const holds = (words: string) =>
