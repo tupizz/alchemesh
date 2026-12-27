@@ -8,6 +8,9 @@ import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
+// Each test opens two or three pages, and a machine without a graphics card can need half a minute for one.
+test.describe.configure({ timeout: 180_000 });
+
 const TABLE = 'units("mm")\ntop = box(120, 80, 6, at=(0, 0, 60))\nleg = cyl(5, 57)\n';
 
 const SMALL = { width: 900, height: 500 };
@@ -1154,7 +1157,6 @@ test("a site without shared scenes offers no invitation", async ({ browser, clau
 });
 
 test("what a friend makes has no limit of time here, because their computer may be faster", async ({ browser, claude }) => {
-  test.slow();
   claude.willAnswer();
   const { ana, bo } = await together(browser);
   await bo.page.clock.install();
