@@ -631,23 +631,62 @@ pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
     Ok(read_dxf(bytes, depth, &mut GlbImportWarnings::default())?.1)
 }
 
+/// Layer names can use the writer's local encoding. Skip their bytes, never a malformed coordinate.
+fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    if bytes.starts_with(b"AutoCAD Binary DXF") {
+        return Err("Binary DXF is unsupported. Please save it again as ASCII DXF.".into());
+    }
+
+    let mut lines = bytes.split(|&b| b == b'\n').enumerate();
+    let mut pairs = Vec::new();
+    let mut layer_record = false;
+    while let Some((i, line)) = lines.next() {
+        let line = line.trim_ascii();
+        if line.is_empty() {
+            continue;
+        }
+        let code = std::str::from_utf8(line)
+            .ok()
+            .and_then(|s| s.parse::<i32>().ok())
+            .ok_or_else(|| format!("Invalid DXF group code on line {}", i + 1))?;
+        let (_, raw) = lines.next().ok_or_else(|| format!("Missing DXF value for group {code} on line {}", i + 1))?;
+        if raw.iter().any(|&b| b.is_ascii_control() && !matches!(b, b'\t' | b'\r')) {
+            return Err(format!("DXF contains control bytes on line {}. Please save it again as ASCII DXF.", i + 2));
+        }
+        // Group 8 names the layer of an entity. Group 2 names the layer in its table record.
+        if code == 8 || (layer_record && code == 2) {
+            continue;
+        }
+        let value = std::str::from_utf8(raw)
+            .map_err(|_| format!("Invalid DXF text on line {}", i + 2))?
+            .trim();
+        if code == 0 {
+            // DOS programs add Ctrl-Z after the end, and some disks pad it with zeros.
+            if value.eq_ignore_ascii_case("EOF") {
+                break;
+            }
+            layer_record = value.eq_ignore_ascii_case("LAYER");
+        }
+        let valid = match code {
+            10..=59 => value.parse::<f64>().is_ok_and(f64::is_finite),
+            70 | 90 => value.parse::<i32>().is_ok(),
+            _ => true,
+        };
+        if !valid {
+            return Err(format!("Invalid DXF number in group {code} on line {}", i + 2));
+        }
+        pairs.push((code, value));
+    }
+    Ok(pairs)
+}
+
 /// [`read_dxf_extruded`], which also gives the unit that the file declares and says what it leaves out.
 pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DXF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
-    let text = std::str::from_utf8(bytes).map_err(|e| format!("DXF invalid UTF-8: {e}"))?;
-    let lines: Vec<&str> = text.lines().map(str::trim).collect();
-    let mut pairs: Vec<(i32, &str)> = Vec::with_capacity(lines.len() / 2);
-    let mut i = 0usize;
-    while i + 1 < lines.len() {
-        if let Ok(code) = lines[i].parse::<i32>() {
-            pairs.push((code, lines[i + 1]));
-            i += 2;
-        } else {
-            i += 1;
-        }
-    }
+    let pairs = dxf_pairs(bytes)?;
 
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut open_segs: Vec<((f64, f64), (f64, f64))> = Vec::new();

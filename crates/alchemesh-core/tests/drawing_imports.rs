@@ -54,6 +54,62 @@ fn a_dxf_without_a_unit_comes_in_with_its_numbers() {
     }
 }
 
+/// The layer is named twice, in the table (group 2) and on the rectangle (group 8).
+#[test]
+fn a_dxf_layer_name_does_not_change_the_contour() {
+    let drawing = dxf("9\n$ACADVER\n1\nAC1015\n9\n$DWGCODEPAGE\n3\nANSI_1252\n")
+        .replace("2\nENTITIES", concat!(
+            "2\nTABLES\n0\nTABLE\n2\nLAYER\n0\nLAYER\n2\nParedes @\n",
+            "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES"
+        ))
+        .replace("LWPOLYLINE\n", "LWPOLYLINE\n8\nParedes @\n")
+        .replace('\n', "\r\n");
+    let names: [(&str, &[u8]); 4] = [
+        ("Térreo in UTF-8", "Térreo".as_bytes()),
+        ("Térreo in Windows-1252", b"T\xe9rreo"),
+        ("Дом in Windows-1251", b"\xc4\xee\xec"),
+        ("墙 in GBK", b"\xc7\xbd"),
+    ];
+    for (letters, name) in names {
+        let file = drawing.as_bytes().split(|&c| c == b'@').collect::<Vec<_>>().join(name);
+        let mut scene = Scene::new();
+        scene.insert_asset("plan.dxf", file);
+
+        let plan = scene.load_asset_mesh("plan.dxf").unwrap_or_else(|error| panic!("{letters}: {error}"));
+        let mesh = MeshInvariants::compute(&plan);
+        assert_eq!(mesh.size, [2.0, 1.0, 1.0], "{letters}");
+        assert!(mesh.watertight && (mesh.volume - 2.0).abs() < 1e-6, "{letters}");
+    }
+}
+
+#[test]
+fn a_binary_dxf_is_refused_with_what_to_do() {
+    let mut scene = Scene::new();
+    scene.insert_asset("plan.dxf", b"AutoCAD Binary DXF\r\n\x1a\0\0SECTION\0\x02ENTITIES\0\xff\xfe\x80".to_vec());
+    let error = scene.load_asset_mesh("plan.dxf").expect_err("no drawing");
+    assert!(error.contains("save it again as ASCII DXF"), "{error}");
+}
+
+#[test]
+fn a_corrupt_dxf_must_not_silently_lose_a_corner() {
+    let drawing = dxf("");
+    let (before, after) = drawing.split_once("10\n2\n").unwrap();
+    for bad in [b"10\n2q\n".as_slice(), b"10\nNaN\n", b"10\n2\xe9\n", b"8\nA\0B\n10\n2\n"] {
+        let mut scene = Scene::new();
+        scene.insert_asset("plan.dxf", [before.as_bytes(), bad, after.as_bytes()].concat());
+        assert!(scene.load_asset_mesh("plan.dxf").is_err(), "{bad:?}");
+    }
+}
+
+/// DOS programs close the file with Ctrl-Z, and some disks pad it with zeros.
+#[test]
+fn what_follows_the_end_of_a_dxf_is_not_read() {
+    for rest in ["\u{1a}", "\0\0\0", "saved by a plotter\n"] {
+        let mesh = load("plan.dxf", &format!("{}{rest}", dxf("")));
+        assert_eq!(mesh.size, [2.0, 1.0, 1.0], "{rest:?}");
+    }
+}
+
 /// A rectangle of 20 x 10 in the units of the drawing.
 fn svg(root: &str) -> String {
     format!("<svg xmlns=\"http://www.w3.org/2000/svg\" {root}><rect x=\"5\" y=\"5\" width=\"20\" height=\"10\"/></svg>")
