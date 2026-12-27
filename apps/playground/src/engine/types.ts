@@ -131,12 +131,18 @@ export type Request =
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "export"; format: Format };
 
+/** The script with another target. */
+export interface Aimed {
+  script: string;
+  /** Every part that changes with it */
+  also: string[];
+}
+
 export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
-  /** The script with that target. */
-  aim: string;
+  aim: Aimed;
   measure: Measured;
   give: true;
   export: Uint8Array<ArrayBuffer>;

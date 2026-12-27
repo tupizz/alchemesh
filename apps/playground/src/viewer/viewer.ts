@@ -56,6 +56,8 @@ export interface ViewerEvents {
   grabbed: (motion: Motion | null, words: string) => void;
   /** The gesture ended. `null` means that the person took it back. */
   dropped: (motion: Motion | null) => void;
+  /** The target of a joint is in the hand. `at` is `null` when the joint cannot get there. */
+  aiming: (joint: string, at: Vec3 | null, words: string) => void;
   /** The person let go of the target of a joint in another place. */
   aimed: (joint: string, at: Vec3) => void;
   /** The place in the scene under the pointer. `null` when the pointer is somewhere else. */
@@ -139,6 +141,8 @@ export class Viewer {
   #joints: Joints | null = null;
   /** Where the hand put targets since the scene came. */
   #aimed = new Map<string, Vec3>();
+  /** The scene has the target that is in the hand, from a moment ago. */
+  #isAhead = false;
   #canAim = false;
   #overlay = new ThreeScene();
   #materials = new Materials();
@@ -240,12 +244,14 @@ export class Viewer {
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
   }
 
-  /** The joints of the parts that `show` brings next. They are of this view from here on. */
-  hold(joints: Joints | null): void {
+  /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
+  hold(joints: Joints | null, isAhead = false): void {
     this.#joints?.free();
     this.#joints = joints;
-    this.#aimed.clear();
+    this.#isAhead = isAhead;
+    if (!isAhead) this.#aimed.clear();
     this.#targets.show(joints?.targets ?? []);
+    for (const [joint, at] of this.#aimed) this.#targets.move(joint, at);
     this.#draw();
   }
 
@@ -581,7 +587,7 @@ export class Viewer {
     if (grab.lead) {
       const isThere = this.#aim(grab.lead, grab.motion);
       const words = describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit, grab.lead.joint);
-      return this.#events.grabbed(null, isThere ? words : `${words}, out of reach`);
+      return this.#events.aiming(grab.lead.joint, isThere ? this.#aimed.get(grab.lead.joint)! : null, words);
     }
     this.#carryTo(grab.motion);
     this.#shadowIsOld = true;
@@ -626,6 +632,8 @@ export class Viewer {
 
   /** A gesture can start before the scene of the one before it is here. It goes on in the new scene. */
   #keepHold(): void {
+    // The hand went on since that scene was asked for.
+    if (this.#isAhead) return void this.#pose();
     if (!this.#grab) return;
     const { lead } = this.#grab;
     if (lead) {
@@ -658,7 +666,9 @@ export class Viewer {
       this.#draw();
       return this.#events.aimed(joint, at);
     }
-    if (earlier) this.#aimed.set(joint, earlier);
+    // The joints of a scene that is ahead have the target of the hand.
+    const back = earlier ?? (this.#isAhead ? from : null);
+    if (back) this.#aimed.set(joint, back);
     else this.#aimed.delete(joint);
     this.#targets.move(joint, from);
     this.#pose();

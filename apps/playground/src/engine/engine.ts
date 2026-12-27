@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Format, Measured, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, Vec3, View } from "./types.ts";
+import type { Aimed, Format, Measured, Picture, Replies, Reply, Request, RunResult, ScriptError, Trouble, Vec3, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -147,7 +147,7 @@ export class Engine {
   }
 
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */
-  aim(script: string, joint: string, target: Vec3): Promise<string> {
+  aim(script: string, joint: string, target: Vec3): Promise<Aimed> {
     return this.#ask({ kind: "aim", script, joint, target }, true);
   }
 

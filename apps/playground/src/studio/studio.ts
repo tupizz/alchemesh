@@ -56,6 +56,8 @@ const PICTURE_MS = 1500;
 const OUTCOME_MS = 1800;
 /** The browser draws at least one frame in it. */
 const BREATH_MS = 50;
+/** What goes with a hand is worth showing when it comes ten times in a second. */
+const LEAD_MS = 100;
 /** The account of the free messages. */
 const TRIAL = "trial";
 const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
@@ -65,6 +67,20 @@ function save(file: Blob, ending: string): void {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** The target of a joint, while it is in the hand. */
+interface Lead {
+  joint: string;
+  /** The last place that the joint reached */
+  at: Vec3 | null;
+  words: string;
+  isFar: boolean;
+  /** What goes with it, apart from what the joints move */
+  others: string[];
+  isAsking: boolean;
+  /** How many scenes in a row took too long */
+  slow: number;
 }
 
 /** A file that is in the script now, with the part that it became. */
@@ -135,6 +151,9 @@ export class Studio {
   #taking = Promise.resolve();
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
+  #lead: Lead | null = null;
+  /** The script with the target that is in the hand, which is not in the text yet. */
+  #ahead: string | null = null;
   /** Resolves when the targets that the hand let go of are in the script. */
   #aiming = Promise.resolve();
   #typing = 0;
@@ -218,12 +237,26 @@ export class Studio {
         // The next gesture can have other parts, and a scene for this one can still come.
         this.#underHand = null;
         this.#set({ gesture: null });
+        const lead = this.#lead;
+        this.#lead = null;
+        if (lead && this.#ahead !== null) {
+          this.#ahead = null;
+          return void this.#run(this.document.text);
+        }
         if (!motion) return this.cancelChange();
         count("moved");
         this.change(motion, "keep");
       },
+      aiming: (joint, at, words) => {
+        const lead = (this.#lead ??= { joint, at, words, isFar: false, others: [], isAsking: false, slow: 0 });
+        lead.at = at ?? lead.at;
+        lead.words = words;
+        lead.isFar = at === null;
+        this.#sayLead(lead);
+        if (at) void this.#takeAlong(lead);
+      },
       aimed: (joint, at) => {
-        this.#underHand = null;
+        this.#underHand = this.#lead = null;
         this.#set({ gesture: null });
         count("moved");
         this.#aiming = this.#aiming.then(() => this.#aim(joint, at));
@@ -605,11 +638,12 @@ export class Studio {
     try {
       while (!this.#state.busy && this.#canEdit) {
         const before = this.document.settled;
-        const script = await this.#engine.aim(before, joint, at);
+        const { script } = await this.#engine.aim(before, joint, at);
         if (this.#disposed) return;
         // Someone wrote in the meantime, and their words stay.
         if (this.document.settled !== before) continue;
         this.#viewer?.follow("nothing");
+        this.#ahead = null;
         return this.#write(script, this.#state.selection, false);
       }
     } catch (error) {
@@ -617,14 +651,51 @@ export class Studio {
       this.#refuse((error as Error).message);
     }
     this.#viewer?.forgetTargets();
+    if (this.#ahead !== null) void this.#run(this.document.text);
+    this.#ahead = null;
+  }
+
+  #sayLead({ words, isFar, others }: Lead): void {
+    const more = others.length > 3 ? `${others.slice(0, 2).join(", ")} and ${others.length - 2} more` : others.join(", ");
+    this.#set({ gesture: isFar ? `${words}, out of reach` : more ? `${words}, with ${more}` : words });
+  }
+
+  /**
+   * Shows what shares the point of a target while the hand moves it, one scene at a time and always for
+   * the newest place. The arm does not wait for that. What takes the engine too long comes at the end.
+   */
+  async #takeAlong(lead: Lead): Promise<void> {
+    if (lead.isAsking) return;
+    lead.isAsking = true;
+    await this.#aiming;
+    let asked: Vec3 | null = null;
+    while (this.#lead === lead && lead.at !== asked && lead.slow < 2 && !this.#state.busy && this.#canEdit) {
+      asked = lead.at!;
+      const start = performance.now();
+      try {
+        const { script, also } = await this.#engine.aim(this.document.settled, lead.joint, asked);
+        if (this.#lead !== lead) return;
+        lead.others = also.filter((name) => !this.#rig?.data.nodes.some((node) => node.name === name));
+        this.#sayLead(lead);
+        // Only the joints change with this target, so there is nothing to ask for until the hand lets go.
+        if (also.length && !lead.others.length) return;
+        this.#viewer?.follow("nothing");
+        this.#ahead = script;
+        await this.#run(script);
+      } catch {
+        // Something in the script cannot have this place. The page says what when the hand lets go here.
+      }
+      lead.slow = performance.now() - start > LEAD_MS ? lead.slow + 1 : 0;
+    }
+    lead.isAsking = false;
   }
 
   /** The first scene with a target waits for the code that moves it, and only its handles come later. */
-  #hold(rig: Rig | null): void {
+  #hold(rig: Rig | null, isAhead = false): void {
     this.#rig = rig;
     const joints = rig && Joints.open(rig);
-    this.#viewer?.hold(joints);
-    if (rig && !joints) void Joints.load().then(() => this.#rig === rig && !this.#disposed && this.#hold(rig), () => {});
+    this.#viewer?.hold(joints, isAhead);
+    if (rig && !joints) void Joints.load().then(() => this.#rig === rig && !this.#disposed && this.#hold(rig, isAhead), () => {});
   }
 
   cancelChange(): void {
@@ -1374,7 +1445,7 @@ export class Studio {
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
-    this.#hold(scene.rig);
+    this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand);
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
