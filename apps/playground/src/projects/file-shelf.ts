@@ -1,0 +1,56 @@
+import { openDatabase, whenDone } from "./database.ts";
+
+/** A file as the disk has it. A browser reads the bytes of a `Blob` only when somebody asks for them. */
+export interface KeptFile {
+  project: string;
+  name: string;
+  bytes: Blob;
+}
+
+const FILES = "files";
+
+/**
+ * The files that the scripts of the projects load. They have a database of their own, so that a page
+ * from before them still opens the projects.
+ */
+export class FileShelf {
+  readonly #data: IDBDatabase;
+
+  private constructor(data: IDBDatabase) {
+    this.#data = data;
+  }
+
+  static async open(): Promise<FileShelf> {
+    return new FileShelf(await openDatabase("alchemesh.files", 1, (data) => data.createObjectStore(FILES, { keyPath: ["project", "name"] })));
+  }
+
+  read(project: string): Promise<KeptFile[]> {
+    return this.#do("readonly", (files) => files.getAll(allOf(project)));
+  }
+
+  /** The projects that have a file here. */
+  async owners(): Promise<Set<string>> {
+    const keys = await this.#do("readonly", (files) => files.getAllKeys());
+    return new Set((keys as [string, string][]).map(([project]) => project));
+  }
+
+  async write(files: readonly KeptFile[]): Promise<void> {
+    if (files.length) await this.#do("readwrite", (store) => files.map((file) => store.put(file)).at(-1)!);
+  }
+
+  async remove(project: string, name?: string): Promise<void> {
+    await this.#do("readwrite", (files) => files.delete(name === undefined ? allOf(project) : [project, name]));
+  }
+
+  async copy(from: string, to: string): Promise<void> {
+    await this.write((await this.read(from)).map((file) => ({ ...file, project: to })));
+  }
+
+  async #do<T>(mode: IDBTransactionMode, work: (files: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+    const transaction = this.#data.transaction(FILES, mode);
+    return whenDone(transaction, work(transaction.objectStore(FILES)));
+  }
+}
+
+/** An array comes after every text. */
+const allOf = (project: string) => IDBKeyRange.bound([project], [project, []]);

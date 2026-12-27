@@ -253,15 +253,14 @@ test("an existing script gets all 33 drawings back even after the engine stops",
   await expect(playground.scriptError).toBeHidden();
 });
 
-test("a dropped part is there after a reload, which asks for its file", async ({ playground, page }) => {
+test("a dropped part is there after a reload, with its file", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
   await drop(page, { name: "logo.svg", body: LOGO });
   await expect(playground.partNames).toHaveText(["logo", "stool"]);
   await page.reload();
-  await expect(playground.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
-  await drop(page, { name: "logo.svg", body: LOGO });
   await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await expect(playground.scriptError).toBeHidden();
 });
 
 test("what no script can use says why, and changes nothing", async ({ playground, page }) => {

@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
-import { drop, LOGO } from "./dropping.ts";
+import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
@@ -793,6 +793,7 @@ test("a friend is asked for the file of the scene, also one who can only look, a
   const cy = await Guest.arrive(browser, link);
   for (const guest of [bo, cy]) {
     await expect(guest.scriptError).toContainText("This page does not have logo.svg. Drop it, or choose it here.");
+    expect(await filesOnDisk(guest.page)).toEqual([]);
     if (guest === bo) await drop(guest.page, { name: "logo.svg", body: LOGO });
     else {
       // Without a mouse, or on a phone.
@@ -809,6 +810,9 @@ test("a friend is asked for the file of the scene, also one who can only look, a
   await drop(cy.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
   await expect(cy.partNames).toHaveText(["leg", "logo", "top"]);
   expect(await ana.text).toBe(before);
+  // Only who dropped it on their own page, and has the project, keeps it.
+  await expect.poll(() => filesOnDisk(ana.page)).toEqual(["logo.svg"]);
+  expect(await filesOnDisk(cy.page)).toEqual([]);
   await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 

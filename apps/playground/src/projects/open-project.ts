@@ -49,16 +49,24 @@ export class OpenProject {
   #saving: Promise<void> | null = null;
   #notKept: NotKept | null = null;
   #release = () => {};
+  /** What its script can load. Whoever has it open puts more in it. */
+  files: ReadonlyMap<string, Uint8Array>;
+  /** The files that the disk has, or has no space for. */
+  #filed: Map<string, Uint8Array>;
   /** Hears when the name changed, or whether the last change is on the disk. */
   said: () => void = () => {};
   /** Hears the new name when another page took this project, and the work of this one goes on in a copy. */
   parted: (name: string) => void = () => {};
+  /** Hears which file the disk did not take. */
+  unfiled: (name: string, why: NotKept) => void = () => {};
 
-  private constructor(shelf: Shelf, project: Project, engine: string, isKept: boolean) {
+  private constructor(shelf: Shelf, project: Project, engine: string, isKept: boolean, files: ReadonlyMap<string, Uint8Array>) {
     this.#shelf = shelf;
     this.#engine = engine;
     this.#project = { ...project, writer: crypto.randomUUID() };
     this.#isKept = isKept;
+    this.files = files;
+    this.#filed = new Map(isKept ? files : []);
     addEventListener("pagehide", this.#leaveRest);
   }
 
@@ -71,7 +79,8 @@ export class OpenProject {
       release?.();
       return null;
     }
-    const open = new OpenProject(shelf, project, engine, true);
+    await shelf.tidy(project).catch(() => {});
+    const open = new OpenProject(shelf, project, engine, true, await shelf.files(project));
     open.#release = release;
     open.#painted = project.script;
     remember(project.id);
@@ -79,9 +88,9 @@ export class OpenProject {
   }
 
   /** Nobody else knows it, so it needs no lock until it is kept. */
-  static start(shelf: Shelf, first: Pick<Project, "name" | "script"> & Partial<Project>, engine: string): OpenProject {
+  static start(shelf: Shelf, first: Pick<Project, "name" | "script"> & Partial<Project>, engine: string, files: ReadonlyMap<string, Uint8Array> = new Map()): OpenProject {
     const project = { isNamed: false, room: null, ...first, engine, id: crypto.randomUUID(), changed: Date.now(), version: 0, writer: "" };
-    return new OpenProject(shelf, project, engine, false);
+    return new OpenProject(shelf, project, engine, false, files);
   }
 
   get isKept(): boolean {
@@ -129,6 +138,11 @@ export class OpenProject {
       remember(this.#project.id);
     }
     this.#save();
+  }
+
+  /** There is a new file. One of a scene that nobody changed yet waits for the first change. */
+  keepFiles(): void {
+    if (this.#isKept) this.#save();
   }
 
   /** The page learned something about it, which is no reason to keep it. */
@@ -240,6 +254,23 @@ export class OpenProject {
     }
     if (!this.#notKept) this.#shelf.forget(this.#project.writer);
     if (this.#notKept !== before) this.said();
+    if (this.#notKept) return;
+    const next = this.#nextFile();
+    if (!next) return;
+    await this.#file(...next);
+    return this.#write();
+  }
+
+  /** The disk only gets what the script names. Undo can bring a name back. */
+  #nextFile(): [string, Uint8Array] | undefined {
+    if (!this.#isKept) return undefined;
+    return [...this.files].find(([name, bytes]) => this.#filed.get(name) !== bytes && this.#project.script.includes(name));
+  }
+
+  async #file(name: string, bytes: Uint8Array): Promise<void> {
+    // Also when it fails. To try again at each letter that somebody writes would take most of the time.
+    this.#filed.set(name, bytes);
+    await this.#shelf.fill(this.#project.id, name, bytes).catch((error) => this.unfiled(name, whyNotKept(error)));
   }
 
   /** Another page wrote this project or deleted it. What this one has goes on as a project of its own. */
@@ -248,6 +279,7 @@ export class OpenProject {
     this.#project = copyOf(this.#project);
     this.#unsaved = { script: this.#project.script };
     this.#painted = null;
+    this.#filed.clear();
     void this.#hold();
     remember(this.#project.id);
     this.said();

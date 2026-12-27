@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { drop, emptyIn } from "./dropping.ts";
+import { drop, emptyIn, filesOnDisk } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -505,6 +505,110 @@ test("a copy of a project has its files, and a deleted one gets them back with U
   await expectLogo(playground, 80);
   await go(projects, "Narrow copy");
   await expectLogo(playground, 20);
+});
+
+test("the files of each project are still there after a reload, and after the browser was closed", async ({ playground, page, context }) => {
+  await twoLogos(playground, page);
+  await page.reload();
+  await expectLogo(playground, 20);
+  await page.close();
+
+  const next = await tab(context);
+  await expectLogo(next.playground, 20);
+  await go(next.projects, "Wide");
+  await expectLogo(next.playground, 80);
+  // One more, and a part that is made by hand after it.
+  await drop(next.page, logo(50));
+  await expect(next.playground.partNames).toHaveText(["logo", "logo_2"]);
+  await next.page.reload();
+  await expect(next.playground.partNames).toHaveText(["logo", "logo_2"]);
+  await expect(next.playground.scriptError).toBeHidden();
+  // The page before this one opens the projects with this number, and fails with a higher one.
+  await next.page.evaluate(() => new Promise((resolve, reject) => Object.assign(indexedDB.open("alchemesh", 1), { onsuccess: resolve, onerror: reject })));
+});
+
+test("a second tab gets a copy with the files, and takes none from the first", async ({ playground, page, context }) => {
+  await twoLogos(playground, page);
+  await expect.poll(() => filesOnDisk(page)).toHaveLength(2);
+  const second = await tab(context);
+  await go(second.projects, "Wide");
+  await expectLogo(second.playground, 80);
+  // The first tab goes on with "Narrow", which the second one cannot open.
+  await page.reload();
+  await expectLogo(playground, 20);
+});
+
+test("on the disk, a copy has files of its own, and a deleted project leaves none", async ({ playground, page, context }) => {
+  const projects = await twoLogos(playground, page);
+  await projects.open();
+  await projects.card("Wide").getByRole("button", { name: "Duplicate" }).click();
+  await projects.card("Wide copy").waitFor();
+  await projects.card("Wide").getByRole("button", { name: "Delete" }).click();
+  await projects.list.getByRole("button", { name: "Undo" }).click();
+  await projects.card("Wide").waitFor();
+  await page.close();
+
+  const next = await tab(context);
+  for (const name of ["Wide copy", "Wide"]) {
+    await go(next.projects, name);
+    await expectLogo(next.playground, 80);
+  }
+  await next.projects.open();
+  expect(await filesOnDisk(next.page)).toHaveLength(3);
+  for (const name of ["Wide", "Wide copy", "Narrow"]) await next.projects.card(name).getByRole("button", { name: "Delete" }).click();
+  await expect(next.projects.list.getByRole("button", { name: "Undo" })).toHaveCount(3);
+  await expect.poll(() => filesOnDisk(next.page)).toEqual([]);
+});
+
+test("a file that the script does not name any more leaves the disk when the project opens again", async ({ playground, page }) => {
+  await twoLogos(playground, page);
+  await expect.poll(() => filesOnDisk(page)).toHaveLength(2);
+  await make(playground, STOOL, "stool");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await expect.poll(() => filesOnDisk(page)).toEqual(["logo.svg"]);
+});
+
+test("a file of a project that is gone leaves the disk when the page opens", async ({ playground, page }) => {
+  await twoLogos(playground, page);
+  await expect.poll(() => filesOnDisk(page)).toHaveLength(2);
+  // As when the browser closed between the project and its files.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const opening = indexedDB.open("alchemesh.files");
+        opening.onsuccess = () => {
+          const writing = opening.result.transaction("files", "readwrite");
+          writing.objectStore("files").put({ project: "gone", name: "lost.svg", bytes: new Blob(["lost"]) });
+          writing.oncomplete = () => (opening.result.close(), resolve());
+        };
+      }),
+  );
+  expect(await filesOnDisk(page)).toContain("lost.svg");
+  await page.reload();
+  await expectLogo(playground, 20);
+  await expect.poll(() => filesOnDisk(page)).toEqual(["logo.svg", "logo.svg"]);
+});
+
+test("without space for a file the project is kept, and the page says that it will ask for the file", async ({ context }) => {
+  await context.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+      if (this.name === "files") throw new DOMException("full", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  const { page, playground } = await tab(context);
+  await make(playground, STOOL, "stool");
+  await drop(page, logo(20));
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await expect(playground.conversation.getByRole("alert")).toHaveText(["This browser has no space for logo.svg. After a reload the page asks for it again."]);
+  await expect(page.getByRole("status", { name: "Project" })).toHaveText("");
+  // Once is enough.
+  await make(playground, `${STOOL}logo = load("logo.svg")\nleg = cyl(20, 400)\n`, "leg", "logo", "stool");
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
+  await page.reload();
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg.");
 });
 
 test("the link of someone else does not touch the work of before, and becomes a project when it changes", async ({ playground, page, context }) => {
