@@ -207,7 +207,7 @@ test("a tolerance tells a round number from one that is only near it", () => {
 });
 
 test("when the time is over, the first comparison has its answer and the others say that they have none", () => {
-  const [first, second, third] = measured().check(undefined, ["size_x(plate) == 1", "size_y(plate) == 40", "size_z(plate) == 8"], 0).split("\n");
+  const [first, second, third] = measured().check(undefined, ["size_x(plate) == 1", "size_y(plate) == 40", "size_z(plate) == 8"], undefined, 0).split("\n");
   assert.match(first, /: NO, /);
   for (const other of [second, third]) assert.match(other, /: not measured, /);
 });
