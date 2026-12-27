@@ -119,3 +119,10 @@ test("an upright edge gets another width after all of them were rounded, and so 
     assert.ok(Math.abs(is - wanted) < 0.05 * Math.abs(wanted), `${width}: ${is}, not ${wanted}`);
   }
 });
+
+test("a round edge that shares its name with another one says so without the words of the script", () => {
+  const script = "p = extrude2d([(-40, -30), (40, -30), (40, 0), (0, 0), (0, 30), (-40, 30)], 0, 36) | bevel(all, 3, segs=4)";
+  const { name: none, why } = name(script, ([x, y, z]) => (near(x, 40) || near(x, 37)) && y > -28 && y < -2 && z > 30);
+  assert.equal(none, null);
+  assert.equal(why, "Another round edge would change with this one");
+});
