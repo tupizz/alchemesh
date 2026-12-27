@@ -1,11 +1,11 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Measured, Vec3 } from "../engine/types.ts";
 import { free, namesIn, toName } from "../language/names.ts";
-import { hasUnit, type Kind, saysUp } from "./files.ts";
+import { hasUnit, saysUp, type ShapeKind } from "./files.ts";
 
 /** A file, and what is known about what it holds. */
 export interface Dropped {
-  kind: Kind;
+  kind: ShapeKind;
   name: string;
   box: Measured;
 }

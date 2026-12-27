@@ -266,12 +266,15 @@ test("a dropped part is there after a reload, with its file", async ({ playgroun
 test("what no script can use says why, and changes nothing", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await drop(page, { name: "notes.txt", body: "hello" }, { name: "broken.glb", body: "hello" }, { name: "people.csv", body: "Name\nAna\nBo\n" });
+  await drop(page, { name: "notes.txt", body: "hello" }, { name: "broken.glb", body: "hello" }, { name: "people.csv", body: Buffer.from([0x89, 0x50, 0, 0xff]) }, { name: "none.csv", body: "" }, { name: "vendas.csv", body: "mes;valor\nJan;23,5\n" }, { name: "places.csv", body: '"Rio, RJ",7\n' });
   const alerts = playground.conversation.getByRole("alert");
-  await expect(alerts).toHaveCount(3);
+  await expect(alerts).toHaveCount(6);
   await expect(alerts.nth(0)).toContainText("notes.txt: drop a model");
   await expect(alerts.nth(1)).toContainText("broken.glb: ");
-  await expect(alerts.nth(2)).toContainText("people.csv: drop a model");
+  await expect(alerts.nth(2)).toContainText("people.csv: it is not text in UTF-8");
+  await expect(alerts.nth(3)).toContainText("none.csv: it has no rows");
+  await expect(alerts.nth(4)).toContainText("vendas.csv: 23,5 has a decimal comma");
+  await expect(alerts.nth(5)).toContainText('places.csv: "Rio, RJ" has its separator inside quotes');
   await expect(playground.script).toHaveText(STOOL.trim());
 });
 
@@ -385,4 +388,46 @@ test("files that are still being read when the person opens another project go n
   await page.clock.runFor(3000);
   await expect(playground.script).toHaveText('sign = load("logo.svg")');
   expect((await saved()).map(({ script }) => script).toSorted()).toEqual(['sign = load("logo.svg")\n', STOOL]);
+});
+
+const MONTHS = "month,value\nJan,23\nFeb,19\nMar,27\n";
+const CHART = `rows = load_csv("months.csv", header=true)
+bar_1 = box(1, 1, rows[0][1], z0=0)
+bar_2 = box(1, 1, rows[1][1], z0=0) | move(2, 0, 0)
+bar_3 = box(1, 1, rows[2][1], z0=0) | move(4, 0, 0)
+`;
+const BARS = ["bar_1", "bar_2", "bar_3"];
+
+test("a script that reads a table asks for it, and has it after a reload", async ({ playground, page }) => {
+  await playground.replaceScript(CHART);
+  await expect(playground.scriptError).toContainText("This page does not have months.csv. Drop it, or choose it here.");
+  await drop(page, { name: "months.csv", body: Buffer.from([0x89, 0x50, 0, 0xff]) });
+  await expect(playground.conversation.getByRole("alert")).toContainText("months.csv: it is not text in UTF-8");
+  await drop(page, { name: "months.csv", body: MONTHS });
+  await expect(playground.partNames).toHaveText(BARS);
+  await expect(playground.script).toHaveText(CHART.replaceAll("\n", ""));
+  await expect(playground.notices).toHaveCount(0);
+  await page.reload();
+  await expect(playground.partNames).toHaveText(BARS);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a table that nobody asked for becomes a line, and the page says so, because the scene shows nothing", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  // The drawing is still selected when a table comes after it.
+  await drop(page, { name: "logo.svg", body: LOGO }, { name: "months.csv", body: MONTHS });
+  await expect(playground.script).toContainText('months = load_csv("months.csv", header=true)');
+  await expect(playground.notices).toHaveText("months.csv is in the script as months, with 3 rows.");
+  await expect(playground.partNames).toHaveText(["logo", "stool"]);
+  await expect(playground.properties).toContainText("logo");
+  await playground.middle().then(({ x, y }) => page.mouse.move(x, y));
+  await page.keyboard.press("ControlOrMeta+Z");
+  await expect(playground.script).not.toContainText("load_csv");
+  await expect(playground.script).toContainText("logo.svg");
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(playground.script).toContainText("load_csv");
+  await expect(playground.scriptError).toBeHidden();
+  await page.getByRole("button", { name: "Copy link" }).click();
+  await expect(playground.notices.last()).toContainText("Who opens the link does not get logo.svg, months.csv.");
 });

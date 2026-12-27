@@ -10,9 +10,10 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
-import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, TOO_LARGE } from "../files/files.ts";
+import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
+import { readTable, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
 import { type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
@@ -91,11 +92,11 @@ interface Chosen {
   made: { step: number; pattern: string } | null;
 }
 
-/** A file that is in the script now, with the part that it became. */
+/** A file that is in the script now, with the part that it became. A table fills nothing. */
 interface Taken {
   name: string;
   part: string;
-  fills: Box;
+  fills: Box | null;
   isYUp?: boolean;
 }
 
@@ -1051,7 +1052,7 @@ export class Studio {
       isShown = true;
     }
     const result = isShown ? null : await this.#runKept();
-    const last = taken.at(-1)?.part;
+    const last = taken.findLast(({ fills }) => fills)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
@@ -1072,30 +1073,61 @@ export class Studio {
     else this.#log({ kind: "problem", text, fix: null });
   }
 
-  /** Writes a file that is new in the script, beside the scene and those `before` it. Fails with why it cannot be used. */
+  /** Writes a file that is new in the script, and gives nothing for one that the script waits for. Fails with why it cannot be used. */
   async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
     const kind = kindOf(file.name);
-    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF) or a font (TTF).");
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), a font (TTF) or a table (CSV).");
     if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const wanted = missingFrom(this.document.settled, this.#files);
-    const name = nameFor(file.name, bytes, this.#files, wanted);
+    return kind === "table" ? this.#takeTable(file.name, bytes) : this.#takeShape(kind, file.name, bytes, like, before);
+  }
+
+  /** Beside the scene and those `before` it. */
+  async #takeShape(kind: ShapeKind, called: string, bytes: Uint8Array, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+    const { name, isWanted } = this.#nameFor(called, bytes);
     // Fails when the engine cannot read it, before it has the name of the right file.
     const box = await this.#engine.measure(name, bytes, this.#state.unit);
-    const isWanted = wanted.includes(name);
+    if (!(await this.#isNew(name, bytes, isWanted))) return null;
+    const scene = around([this.#viewer?.bounds() ?? [], before.flatMap(({ fills }) => fills ?? [])].flat());
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like, this.#state.unit);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#add(script);
+    return { name, part, fills, isYUp: box.isYUp };
+  }
+
+  /** The scene shows nothing of a table, so the page says that it is there. */
+  async #takeTable(called: string, file: Uint8Array): Promise<Taken | null> {
+    const table = readTable(file);
+    const { name, isWanted } = this.#nameFor(called, table.bytes);
+    if (!(await this.#isNew(name, table.bytes, isWanted))) return null;
+    const { script, part } = writeTable(this.document.settled, name, table);
+    this.#add(script);
+    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${table.rows} ${table.rows === 1 ? "row" : "rows"}.` });
+    return { name, part, fills: null };
+  }
+
+  #nameFor(called: string, bytes: Uint8Array): { name: string; isWanted: boolean } {
+    const wanted = missingFrom(this.document.settled, this.#files);
+    const name = nameFor(called, bytes, this.#files, wanted);
+    return { name, isWanted: wanted.includes(name) };
+  }
+
+  /** Gives it to the engine. Resolves with whether it still needs a line in the script. */
+  async #isNew(name: string, bytes: Uint8Array, isWanted: boolean): Promise<boolean> {
     if (!isWanted) this.#mayChange();
     await this.#give(name, bytes);
     // The script came from somewhere else, and this is the file that it waits for.
-    if (isWanted) return null;
+    if (isWanted) return false;
     // The model or someone else can have started in the meantime.
     this.#mayChange();
-    const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
-    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like, this.#state.unit);
-    this.#viewer?.follow(scene ? "changes" : "scene");
+    return true;
+  }
+
+  /** One file is one step to undo. */
+  #add(script: string): void {
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
-    return { name, part, fills, isYUp: box.isYUp };
   }
 
   #mayChange(): void {

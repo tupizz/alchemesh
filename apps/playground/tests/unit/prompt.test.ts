@@ -65,10 +65,11 @@ test("every call that the text cites runs as it is written", async () => {
   for (const known of ['units("mm")', "align_z0(0)", "range(6)"]) assert.ok(cited.has(known), known);
   const before = "i = 1\nr = 35\nm = box(1, 1, 1)\ndef oak(m) = m\n";
   const from = async (path: string) => new Uint8Array(await readFile(new URL(`../../../../${path}`, import.meta.url)));
-  // The text says that the page has these two.
+  // The text says that the page has these three.
   const page = new Session(engine);
   page.give("chair.glb", await from("assets/launch/01_steel_flange.glb"));
   page.give("Inter.ttf", await from("node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"));
+  page.give("sales.csv", new TextEncoder().encode("month,value\nJan,23\n"));
   for (const call of cited) {
     // As a line, as a value, and as a step.
     const places = [`${call}\n${before}`, `${before}x = ${call}`, `${before}a = box(1, 1, 1) | ${call}`];
@@ -102,7 +103,8 @@ test("nothing is said about files and programs that the page does not have", () 
 test("the model knows what a dropped file is in the script, and only the ways to use it that this page has", () => {
   assert.match(guide, /load\("[^"]+"\)/);
   assert.match(guide, /dropped/);
-  assert.doesNotMatch(prompt, /load_csv|load_json|load_scene|include\(/);
+  assert.match(guide, /load_csv\("[^"]+"/);
+  assert.doesNotMatch(prompt, /load_json|load_scene|include\(/);
 });
 
 test("every other operation of the reference stays, with the help for parts that people print", () => {
@@ -110,6 +112,6 @@ test("every other operation of the reference stays, with the help for parts that
   assert.ok(operations.size > 100, String(operations.size));
   const lost = [...operations].filter((name) => !new RegExp(`\\b${name}\\(`).test(prompt));
   // A decal only means something to the program that opens the file.
-  assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load_csv", "load_json", "load_scene", "load_solid"]);
+  assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load_json", "load_scene", "load_solid"]);
   for (const macro of ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"]) assert.match(prompt, new RegExp(`^def ${macro}\\(`, "m"));
 });
