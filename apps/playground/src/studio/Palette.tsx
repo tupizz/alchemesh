@@ -17,24 +17,26 @@ interface Row {
 export function Palette({ studio, state, asked }: { studio: Studio; state: State; asked: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
+  // By its name, because an action can become possible while the list is open.
+  const [chosen, setChosen] = useState<Row["id"] | null>(null);
   const { searching } = state;
 
   useEffect(() => {
     if (searching !== null) dialog.current?.showModal();
     else dialog.current?.close();
     setQuery(searching ?? "");
-    setAt(0);
+    setChosen(null);
   }, [searching]);
-  useEffect(() => {
-    dialog.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
-  }, [at]);
 
   const close = () => studio.search(null);
   const found = searching !== null ? find(query, state) : [];
   const rows: Row[] = found.map(({ id, blocked }) => ({ id, name: COMMANDS[id].name, keys: COMMANDS[id].keys, note: blocked, blocked: blocked !== null }));
   const text = query.trim();
   if (text && !rows.length && canAsk(state)) rows.push({ id: "ask", name: "Ask the model", note: text, blocked: false });
+  const at = Math.max(0, rows.findIndex(({ id }) => id === chosen));
+  useEffect(() => {
+    dialog.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [at]);
 
   const choose = (row: Row | undefined) => {
     if (!row || row.blocked) return;
@@ -48,7 +50,7 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
   const press = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    if (step && rows.length) setAt((at + step + rows.length) % rows.length);
+    if (step && rows.length) setChosen(rows[(at + step + rows.length) % rows.length].id);
     else if (event.key === "Enter") choose(rows[at]);
     else return;
     event.preventDefault();
@@ -71,13 +73,13 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setAt(0);
+              setChosen(null);
             }}
             onKeyDown={press}
           />
           <ul id="actions" role="listbox" aria-label="Actions">
             {rows.map((row, i) => (
-              <li key={row.id} id={`action-${row.id}`} role="option" aria-selected={i === at} aria-disabled={row.blocked} onPointerMove={() => setAt(i)} onClick={() => choose(row)}>
+              <li key={row.id} id={`action-${row.id}`} role="option" aria-selected={i === at} aria-disabled={row.blocked} onPointerMove={() => setChosen(row.id)} onClick={() => choose(row)}>
                 <span>{row.name}</span>
                 {row.note ? <small>{row.note}</small> : row.keys && <Keys keys={row.keys} />}
               </li>

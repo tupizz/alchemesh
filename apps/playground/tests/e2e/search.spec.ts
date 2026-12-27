@@ -62,6 +62,29 @@ test("it opens while the person writes, moves with the arrows, and gives the cur
   await expect(playground.script).toBeFocused();
 });
 
+test("an action that becomes possible while the list is open does not take the place of the chosen one", async ({ playground, page }) => {
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/api/rooms", async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  await page.reload();
+  await playground.parts.first().waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  const chosen = page.getByRole("option", { selected: true });
+  await expect(chosen).toHaveCount(1);
+  await page.keyboard.press("ArrowUp");
+  await expect(chosen).toHaveText("Privacy");
+  const invite = page.getByRole("option", { name: /^Invite/ });
+  await expect(invite).toHaveCount(0);
+  answer.resolve();
+  await expect(invite).toHaveCount(1);
+  await expect(chosen).toHaveText("Privacy");
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("ArrowUp");
+  await expect(chosen).toHaveText("Alchemesh on GitHub");
+});
+
 test("a control under a resting pointer does not open its tip when the search closes", async ({ playground, page }) => {
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
   await page.getByRole("radio", { name: "Rotate" }).click();

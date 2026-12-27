@@ -193,6 +193,7 @@ Written before the code. Each line names the test that covers it.
 | A tip says something about the language that the engine does not do | Names, arguments and sentences come from its reference. A reference with another form stops the build | `unit/operations`, `e2e/tips` |
 | The same action has another name or key in the button, the tip and the search | They read one table | `unit/commands` |
 | A person does not know the name of an action | Common words find it, and words that no action has go to the model | `unit/commands`, `e2e/search` |
+| An action becomes possible while the search is open, and Enter runs another one than the person chose | The choice stays on its action, wherever the list puts it | `e2e/search` |
 | An action cannot be done now, and nothing happens | Its button and the search say why | `unit/commands`, `e2e/tips`, `e2e/search` |
 | A shortcut takes a key from the person who writes | Only the search and the explanation work there | `unit/commands`, `e2e/hands` |
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
