@@ -2,7 +2,8 @@ import type { Size } from "../agent/size.ts";
 
 /**
  * The longest conversation that the free trial takes. With the instructions, it stays under the
- * 100,000 tokens where the price is five times as high: a byte is never less than its tokens.
+ * 100,000 tokens where the price is five times as high. Each byte here counts as a token, the most
+ * that it can be, and the instructions count at the rate measured in `trial.ts`.
  */
 export const LIMITS: Size = { text: 55_000, images: 5, bytes: 180_000 };
 

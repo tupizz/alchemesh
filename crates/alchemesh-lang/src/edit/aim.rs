@@ -46,7 +46,7 @@ impl Session {
         };
         let changed = apply(script, vec![edit])?;
         let after = self.run_changed(&changed, &before, statement, joint)?;
-        if let (Change::Target(_), Some(problem)) = (change, after.joint_problems().iter().find(|problem| problem.joint == joint)) {
+        if let (Change::Target(_), Some(problem)) = (change, after.problem_of(joint)) {
             return Err(problem.to_string());
         }
         Ok(Edited { script: changed, also: changed_nodes(&before.scene, &after) })

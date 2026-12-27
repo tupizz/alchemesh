@@ -2,7 +2,8 @@
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
 import { steps } from "../language/change.ts";
-import { compare, factsOf, shorten } from "./check.ts";
+import { compare, factsOf, markHeld, shorten } from "./check.ts";
+import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import type { Aimed, Box, Format, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
 
@@ -19,6 +20,8 @@ export class Session {
   #files = new Map<string, Uint8Array>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
   #source: { script: string; nodes: AlchemeshRun["nodes"] } = { script: "", nodes: [] };
+  /** The scene that the last question about a change was about. */
+  #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has. */
   #known = new Set<string>();
 
@@ -93,7 +96,8 @@ export class Session {
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
         warnings,
-        report: text,
+        // The engine compares with an empty scene, so each part would be new.
+        report: text.replace(/\ndiff: .*/, ""),
         ms: performance.now() - start,
       };
     } catch (error) {
@@ -117,12 +121,18 @@ export class Session {
     return new Uint8Array(this.#current().exportViewPngBytes({ ...(part ? { part } : { scene: true }), view, size }));
   }
 
-  /** Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer. */
-  check(part: string | undefined, expected: readonly string[] = [], limitMs = 1000): string {
+  /**
+   * Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer.
+   * With the script of the scene `before` a change, it says what was already true there.
+   */
+  check(part: string | undefined, expected: readonly string[] = [], before = "", limitMs = 1000): string {
+    const start = performance.now();
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const subject = { bench: this.#workbench, script };
-    const answers = compare(subject, expected, limitMs);
+    let answers = compare(subject, expected, limitMs);
+    const left = limitMs - (performance.now() - start);
+    if (before && before !== script && left > 0) answers = markHeld(answers, { ...subject, script: before }, expected, left);
     if (part) {
       // Whether a picture or a file is up to date means nothing here.
       answers.push(scene.inspectPart(part).replace(/\nsync: .*/, ""));
@@ -133,6 +143,25 @@ export class Session {
       }
     } else if (part === "" || !expected.length) answers.push(scene.lint().text);
     return shorten(answers.join("\n"));
+  }
+
+  /** What the last scene that worked has other than the one of the script `before`, and what that did to the parts around it. */
+  effects(before: string): string {
+    const scene = this.#current();
+    const { script, nodes } = this.#source;
+    if (!before.trim() || before === script) return "";
+    const bench = this.#workbench;
+    if (this.#earlier?.script !== before) {
+      let shot: Shot | null = null;
+      try {
+        const { nodes } = bench.run(before, { strict: false });
+        shot = shotOf(bench, nodes, () => bench.run(before, { strict: false }));
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+      }
+      this.#earlier = { script: before, shot };
+    }
+    return this.#earlier.shot ? effectsOf(this.#earlier.shot, shotOf(scene, nodes)) : "";
   }
 
   /** Only the words of the target change, and nothing on the screen does. */

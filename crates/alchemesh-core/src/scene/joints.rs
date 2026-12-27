@@ -92,7 +92,7 @@ impl Scene {
     /// Bends two joints so that a point comes to a target. What the two followed before is replaced.
     pub fn add_limb(&mut self, limb: Limb) -> Result<(), SceneError> {
         limb.check(&self.meta.joints.joints).map_err(SceneError::OpFailed)?;
-        self.meta.joints.free(&[&limb.from, &limb.joint]);
+        self.meta.joints.free(&limb.joints().collect::<Vec<_>>());
         self.meta.joints.limbs.push(limb);
         self.revision += 1;
         Ok(())
@@ -107,6 +107,13 @@ impl Scene {
         let rig = self.meta.joints.rig();
         let found = rig.targets().find(|(name, ..)| *name == joint);
         found.map(|(_, target, locked)| (target, locked))
+    }
+
+    /// What the target of a joint asks for and the pose cannot give, also at the hand of a limb.
+    pub fn problem_of(&self, joint: &str) -> Option<Diagnostic> {
+        let limb = self.meta.joints.limbs.iter().find(|limb| limb.joint == joint);
+        let is_its_own = |problem: &Diagnostic| problem.joint == joint || limb.is_some_and(|limb| limb.joints().any(|own| own == problem.joint));
+        self.joint_problems().into_iter().find(is_its_own)
     }
 
     pub(crate) fn pose(&self) -> Pose<'_> {
@@ -157,6 +164,6 @@ impl Joints {
     /// Forgets the targets of these joints. A limb goes as a whole.
     fn free(&mut self, joints: &[&str]) {
         self.aims.retain(|aim| !joints.contains(&&*aim.joint));
-        self.limbs.retain(|limb| !joints.contains(&&*limb.joint) && !joints.contains(&&*limb.from));
+        self.limbs.retain(|limb| !limb.joints().any(|joint| joints.contains(&joint)));
     }
 }

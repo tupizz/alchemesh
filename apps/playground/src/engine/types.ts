@@ -149,7 +149,8 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string | undefined; expected: readonly string[] }
+  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
+  | { kind: "effects"; before: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
@@ -168,6 +169,7 @@ export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  effects: string;
   aim: Aimed;
   origin: Origin | null;
   /** The other parts that change with a number. */

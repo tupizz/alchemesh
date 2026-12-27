@@ -4,7 +4,7 @@
 //! A list starts with how many it has, and a text is a list of its bytes in UTF-8. A joint is its place in
 //! the list of joints. What is not there is NaN.
 
-use alchemesh_rig::{Aim, Code, Diagnostic, Joint, Limb, Node, Rig};
+use alchemesh_rig::{Aim, Code, Diagnostic, Joint, Limb, Node, Rig, Tip};
 
 struct Numbers<'a>(std::slice::Iter<'a, f64>);
 
@@ -20,8 +20,12 @@ pub(crate) fn rig(numbers: &[f64]) -> Option<Rig> {
             from: named(from.place()?),
             locked: from.one()? == 1.0,
             target: from.some()?,
-            tip: from.some()?,
-            bend: from.some().map(|bend| (!bend[0].is_nan()).then_some(bend))?,
+            tip: match from.one()? {
+                1.0 => Tip::Joint(named(from.place()?)),
+                _ => Tip::At(from.some()?),
+            },
+            bend: from.maybe()?,
+            turn: from.maybe()?,
         })
     })?;
     let nodes = from.list(|from| Some(Node { name: from.text()?, joint: from.place()?, rest: from.some()? }))?;
@@ -39,6 +43,10 @@ impl Numbers<'_> {
             *number = self.one()?;
         }
         Some(found)
+    }
+
+    fn maybe(&mut self) -> Option<Option<[f64; 3]>> {
+        self.some().map(|numbers: [f64; 3]| (!numbers[0].is_nan()).then_some(numbers))
     }
 
     /// A number that is no place at all is past the end of every list.
