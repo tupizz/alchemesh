@@ -631,7 +631,13 @@ pub fn read_dxf_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
     Ok(read_dxf(bytes, depth, &mut GlbImportWarnings::default())?.1)
 }
 
-/// Layer names can use the writer's local encoding. Skip their bytes, never a malformed coordinate.
+/// The groups that hold words of the person who drew: labels, comments and names of layers, blocks, styles and line types.
+fn is_dxf_label(code: i32) -> bool {
+    matches!(code, 1..=9 | 100..=102 | 300..=309 | 410..=419 | 430..=439 | 470..=479 | 999..=1009)
+}
+
+/// Old programs write labels in the encoding of their country. The shape does not use them, so a label
+/// that is not UTF-8 is left out whole: replacing its letters could make two names equal.
 fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     if bytes.starts_with(b"AutoCAD Binary DXF") {
@@ -640,7 +646,6 @@ fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
 
     let mut lines = bytes.split(|&b| b == b'\n').enumerate();
     let mut pairs = Vec::new();
-    let mut layer_record = false;
     while let Some((i, line)) = lines.next() {
         let line = line.trim_ascii();
         if line.is_empty() {
@@ -654,19 +659,14 @@ fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
         if raw.iter().any(|&b| b.is_ascii_control() && !matches!(b, b'\t' | b'\r')) {
             return Err(format!("DXF contains control bytes on line {}. Please save it again as ASCII DXF.", i + 2));
         }
-        // Group 8 names the layer of an entity. Group 2 names the layer in its table record.
-        if code == 8 || (layer_record && code == 2) {
-            continue;
-        }
-        let value = std::str::from_utf8(raw)
-            .map_err(|_| format!("Invalid DXF text on line {}", i + 2))?
-            .trim();
-        if code == 0 {
-            // DOS programs add Ctrl-Z after the end, and some disks pad it with zeros.
-            if value.eq_ignore_ascii_case("EOF") {
-                break;
-            }
-            layer_record = value.eq_ignore_ascii_case("LAYER");
+        let value = match std::str::from_utf8(raw) {
+            Ok(value) => value.trim(),
+            Err(_) if is_dxf_label(code) => continue,
+            Err(_) => return Err(format!("Invalid DXF text in group {code} on line {}", i + 2)),
+        };
+        // DOS programs add Ctrl-Z after the end, and some disks pad it with zeros.
+        if code == 0 && value.eq_ignore_ascii_case("EOF") {
+            break;
         }
         let valid = match code {
             10..=59 => value.parse::<f64>().is_ok_and(f64::is_finite),
