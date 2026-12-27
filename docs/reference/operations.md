@@ -53,6 +53,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `revolve` | function |  | `profile`/`points`/`pts`, `segs`/`segments`, `rot`/`rotate`, `at`/`center`, `z0` |
 | `rot`, `rotate` | step |  |  |
 | `scale` | step |  |  |
+| `seam` | function | `seam(face), such as bevel(seam(top), 1) for one rim of the last cut` | `face` |
 | `section` | function |  | `part`/`p`, `z` |
 | `sheet` | function |  | `rows`/`grid`/`points`/`pts`, `thickness`/`t`/`wall`, `wrap_u`/`closed`, `open`, `rot`/`rotate`, `at`/`center`, `z0` |
 | `shell` | step |  | `t`/`thickness`/`wall`, `open_top` |

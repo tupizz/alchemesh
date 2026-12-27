@@ -137,8 +137,11 @@ Mesh origins and animation are not preserved.
 
 | Selector kind | Built-in selectors |
 | --- | --- |
-| Edge selectors (`bevel`) | `vertical`, `horizontal`, `top_rim`, `bottom_rim`, `outer_rim` (outer boundary rims only), `sharp`, `sharp:<deg>`, `seam`, `between(a, b)` (e.g. `between(top, sides)` to include hole rims), `on(face)`, `boundary`, `all` |
+| Edge selectors (`bevel`) | `vertical`, `horizontal`, `top_rim`, `bottom_rim`, `outer_rim` (outer boundary rims only), `sharp`, `sharp:<deg>`, `seam`, `seam(face)` (the rim that the last cut left on that face), `between(a, b)` (e.g. `between(top, sides)` to include hole rims), `on(face)`, `boundary`, `all` |
 | Face selectors (`extrude`, `inset`, `imprint`, `grid_on`, `scatter`, `mat`, `color`, `vcolor`, `unwrap`) | `top`, `bottom`, `front`, `back`, `left`, `right`, `sides`, `all`, a tag, or a position such as `"z>0.5"` |
+
+`bevel(between(a, b), width)` on an edge that a bevel already rounded gives that edge the new width, and the edges around it keep theirs.
+When a cut or another part goes through the round, it is an error: give the width before that step.
 
 A face selector that matches nothing is an error, with the closest name that the part has.
 `extrude` keeps the tags and the material of the faces that it moves, out or in.

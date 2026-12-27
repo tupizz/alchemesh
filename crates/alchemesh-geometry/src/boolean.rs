@@ -2029,7 +2029,6 @@ struct SavedSplice {
     kept_len: usize,
     kept_to_orig_v: Option<Vec<usize>>,
     removed_patch: Vec<(usize, Face)>,
-    kept_op_ids: Vec<u32>,
     saved_attrs: Vec<SavedFaceAttr>,
     materials: Vec<crate::mesh::Material>,
     surfaces: Vec<crate::analytic::AnalyticSurface>,
@@ -2059,7 +2058,6 @@ impl SavedSplice {
                         *vi = inv_v[*vi];
                     }
                 }
-                f.op_id = self.kept_op_ids[ki];
                 if let Some((_, uvs)) = attr_it.next_if(|(aki, _)| *aki == ki) {
                     f.uvs = uvs.clone();
                 }
@@ -2474,7 +2472,7 @@ impl LocalPatch {
         })
     }
 
-    fn finish_splice_borrowed(&self, a: &PolyMesh, prep: PreparedSplice, op_id: u32) -> PolyMesh {
+    fn finish_splice_borrowed(&self, a: &PolyMesh, prep: PreparedSplice) -> PolyMesh {
         let mut out = prep.shell;
         out.verts.reserve_exact(a.verts.len() + prep.new_world_verts.len());
         out.verts.extend_from_slice(&a.verts);
@@ -2482,8 +2480,7 @@ impl LocalPatch {
         out.faces.reserve_exact(self.keep.len() + prep.patch_faces.len());
         for &fi in &self.keep {
             let mut f = a.faces[fi].clone();
-            // Same attributes a global boolean gives every surviving face of A: its colors, and no UVs.
-            f.op_id = op_id;
+            // Same attributes a global boolean gives every surviving face of A: its colors and its operation, and no UVs.
             f.uvs.clear();
             out.faces.push(f);
         }
@@ -2499,7 +2496,6 @@ impl LocalPatch {
         &self,
         a: &mut PolyMesh,
         prep: PreparedSplice,
-        op_id: u32,
     ) -> (PolyMesh, Vec<u128>, SavedSplice) {
         let old_sigs: Vec<u128> = self.patch.iter().map(|&fi| face_geom_signature(a, fi)).collect();
         let orig_nv = a.verts.len();
@@ -2510,7 +2506,6 @@ impl LocalPatch {
         out.verts = verts;
 
         let kept_len = self.keep.len();
-        let mut kept_op_ids = Vec::with_capacity(kept_len);
         let mut removed_patch = Vec::with_capacity(self.patch.len());
         let mut saved_attrs: Vec<SavedFaceAttr> = Vec::new();
         let mut a_faces = std::mem::take(&mut a.faces);
@@ -2522,11 +2517,9 @@ impl LocalPatch {
                     a_faces.swap(ki, fi);
                 }
                 let f = &mut a_faces[ki];
-                kept_op_ids.push(f.op_id);
                 if !f.uvs.is_empty() {
                     saved_attrs.push((ki, std::mem::take(&mut f.uvs)));
                 }
-                f.op_id = op_id;
                 ki += 1;
             } else {
                 let f = std::mem::replace(&mut a_faces[fi], Face::new(SmallVec::new(), 0, 0));
@@ -2576,7 +2569,6 @@ impl LocalPatch {
             kept_len,
             kept_to_orig_v,
             removed_patch,
-            kept_op_ids,
             saved_attrs,
             materials,
             surfaces,
@@ -6423,7 +6415,7 @@ fn boolean_op_at_scale(
                 let kept = lp.keep.len();
                 return Ok(match a_op {
                     OperandA::Owned(a_mut) => {
-                        let (r, old_sigs, saved) = lp.finish_splice_owned(a_mut, ps, op_id);
+                        let (r, old_sigs, saved) = lp.finish_splice_owned(a_mut, ps);
                         (
                             r,
                             Provenance {
@@ -6437,7 +6429,7 @@ fn boolean_op_at_scale(
                         )
                     }
                     OperandA::Borrowed(a_ref) => {
-                        let r = lp.finish_splice_borrowed(a_ref, ps, op_id);
+                        let r = lp.finish_splice_borrowed(a_ref, ps);
                         (
                             r,
                             Provenance {
@@ -6561,7 +6553,7 @@ fn boolean_op_at_scale(
             perturb_tool(b_ref, k, &mut bp, norm);
             if let Ok((lp, ps)) = local_attempt(a, &bp) {
                 let kept = lp.keep.len();
-                let r = lp.finish_splice_borrowed(a, ps, op_id);
+                let r = lp.finish_splice_borrowed(a, ps);
                 let mut prov = Provenance {
                     kept_prefix: kept,
                     rebuilt_from: lp.patch,

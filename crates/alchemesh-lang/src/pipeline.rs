@@ -2056,20 +2056,17 @@ impl Evaluator<'_> {
                 self.new_sets.push(inst_name);
                 return Ok(Val::Num(added as f64));
             }
-            "between" => {
-                let a = kw.get("a").or(pos.first())
-                    .ok_or_else(|| {
-                        format!("{ctx}: missing first face selector (e.g. between(top, sides))")
-                    })?
-                    .as_str(&ctx)?;
-                let b = kw.get("b").or(pos.get(1))
-                    .ok_or_else(|| {
-                        format!("{ctx}: missing second face selector (e.g. between(top, sides))")
-                    })?
-                    .as_str(&ctx)?;
-                FaceSelector::parse_simple(a).map_err(|e| format!("{ctx}: {e}"))?;
-                FaceSelector::parse_simple(b).map_err(|e| format!("{ctx}: {e}"))?;
-                return Ok(Val::Str(format!("between:{a},{b}")));
+            "between" | "seam" => {
+                let keys: &[&str] = if name == "seam" { &["face"] } else { &["a", "b"] };
+                let mut faces = Vec::new();
+                for (i, key) in keys.iter().enumerate() {
+                    let face = kw.get(*key).or(pos.get(i))
+                        .ok_or_else(|| format!("{ctx}: missing face selector '{key}' (e.g. between(top, sides), seam(top))"))?
+                        .as_str(&ctx)?;
+                    FaceSelector::parse_simple(face).map_err(|e| format!("{ctx}: {e}"))?;
+                    faces.push(face);
+                }
+                return Ok(Val::Str(format!("{name}:{}", faces.join(","))));
             }
             "slope" => {
                 let min_deg = kw.get_any(&["min", "min_deg"]).or(pos.first())

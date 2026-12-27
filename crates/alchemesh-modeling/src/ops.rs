@@ -1084,6 +1084,13 @@ fn bevel_edges_unchecked(
         }
     };
 
+    if let (EdgeSelector::Between(a, b), false) = (sel, custom_shape) {
+        let again = crate::round_again::round_again(mesh, (a, b), &edges, width, segments, op_id);
+        if let Some(out) = again.map_err(|e| format!("bevel: {e}"))? {
+            return Ok((out, join_warnings(warnings)));
+        }
+    }
+
     // Specialized exact path 1: Vertical edges of a Z-prism/box (with or without holes)
     if matches!(sel, EdgeSelector::Vertical) {
         if let Some((filleted, clamped_w)) =
