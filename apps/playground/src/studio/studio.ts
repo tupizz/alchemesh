@@ -25,9 +25,8 @@ import { add, beside, carry, copy as copyParts, remove, rename, type Shape } fro
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
-import type { Played } from "../projects/shelf.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Remembered, Shelf } from "../projects/shelf.ts";
+import type { Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
