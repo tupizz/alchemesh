@@ -257,7 +257,6 @@ export interface AlchemeshNumber {
   to: number;
 }
 
-/** Colours are linear RGB, as glTF stores them. Images are only in the exported files. */
 /** An image of a material. `session.image(id)` gives its file. */
 export interface AlchemeshMeshImage {
   /** Made from its content. */
@@ -266,6 +265,7 @@ export interface AlchemeshMeshImage {
   wrap: [number, number];
 }
 
+/** Colours are linear RGB, as glTF stores them. */
 export interface AlchemeshMeshMaterial {
   name: string;
   color: [number, number, number];
