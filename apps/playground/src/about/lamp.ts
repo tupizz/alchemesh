@@ -13,6 +13,8 @@ const LIMIT = (75 * Math.PI) / 180;
 const HEAD = ["wrist", "shade", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
+/** While nobody moves the lamp goes from object to object. In milliseconds: until the first one, and at each. */
+const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
 interface Thing {
   body: Group;
@@ -183,10 +185,11 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   };
 
   let last = 0;
+  let haste = HASTE;
   const step = (time: number) => {
     const passed = last ? (time - last) / 1000 : 1 / 60;
     last = time;
-    now.lerp(goal, 1 - Math.exp(-HASTE * passed));
+    now.lerp(goal, 1 - Math.exp(-haste * passed));
     if (now.distanceTo(goal) < 0.0004) {
       now.copy(goal);
       renderer.setAnimationLoop(null);
@@ -215,6 +218,31 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   const spotOf = ({ body }: Thing) => new Vector3(body.position.x, 0, body.position.z);
 
   const heard = { signal, passive: true };
+  /** Lights an object, which then says what a click does. */
+  const show = (thing: Thing) => {
+    for (const { link } of things) delete link.dataset.lit;
+    thing.link.dataset.lit = "";
+    lookAt(spotOf(thing));
+  };
+  let next = 0;
+  const goRound = () => {
+    const seen = things.filter(({ body }) => body.visible);
+    if (!isStill.matches && !document.hidden) show(seen[next++ % seen.length]);
+    timer = setTimeout(goRound, ROUND.stay);
+  };
+  let timer = setTimeout(() => {
+    haste = ROUND.haste;
+    goRound();
+  }, ROUND.wait);
+  const endRound = ({ target }: Event) => {
+    clearTimeout(timer);
+    if (haste === HASTE) return;
+    haste = HASTE;
+    // A tap on what says "Open" has to open.
+    for (const { link } of things) if (!link.contains(target as Node)) delete link.dataset.lit;
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer));
+  for (const kind of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(kind, endRound, { ...heard, once: true, capture: true });
   // With less motion the light only goes where somebody asks: to a tap, a click or the focus.
   screen.addEventListener("pointermove", (event) => (isStill.matches ? undefined : lookAt(under(event))), heard);
   screen.addEventListener("pointerdown", (event) => lookAt(under(event)), heard);
@@ -225,9 +253,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     link.addEventListener("click", (event) => {
       if ((event as PointerEvent).pointerType !== "touch" || link.dataset.lit !== undefined) return;
       event.preventDefault();
-      for (const other of things) delete other.link.dataset.lit;
-      link.dataset.lit = "";
-      lookAt(spotOf(thing));
+      show(thing);
     }, { signal });
   }
   const size = new ResizeObserver(() => {
@@ -260,5 +286,6 @@ function cover(link: HTMLElement, body: Group, camera: PerspectiveCamera, width:
     ys.push(((1 - seen.y) / 2) * height);
   }
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  link.style.setProperty("--left", `${left}px`);
   Object.assign(link.style, { left: `${left}px`, top: `${top}px`, width: `${Math.max(...xs) - left}px`, height: `${Math.max(...ys) - top}px` });
 }
