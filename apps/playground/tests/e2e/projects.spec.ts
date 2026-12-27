@@ -233,7 +233,7 @@ test.describe("two tabs and one project", () => {
     const other = await withoutLock(playground, page, context);
     const mine = `${CHAIR}leg = cyl(2, 5, at=(40, 0, 0))\n`;
     await make(playground, mine, "chair", "leg");
-    await expect(playground.conversation).toContainText("Another tab changed this project. What you have here is now “Desk lamp copy”.");
+    await expect(playground.notices).toContainText("Another tab changed this project. What you have here is now “Desk lamp copy”.");
     await expect.poll(async () => (await kept(page)).map(({ script }) => script).toSorted()).toEqual([WORK, mine].toSorted());
     await page.reload();
     await expect(playground.partNames).toHaveText(["chair", "leg"]);

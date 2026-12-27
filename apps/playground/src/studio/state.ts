@@ -20,6 +20,8 @@ export type Entry =
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  /** What the person should know, when nothing went wrong. */
+  | { id: string; kind: "notice"; text: string }
   | ({ id: string; kind: "problem" } & Problem);
 
 /** What a step can change. */

@@ -787,7 +787,7 @@ test("a friend is asked for the file of the scene, also one who can only look, a
   await ana.page.keyboard.press("Escape");
   await drop(ana.page, { name: "logo.svg", body: LOGO });
   await expect(ana.partNames).toHaveText(["leg", "logo", "top"]);
-  await expect(ana.conversation.getByRole("alert")).toContainText("The others in this scene do not have logo.svg.");
+  await expect(ana.notices).toContainText("The others in this scene do not have logo.svg.");
   const before = await ana.text;
 
   const cy = await Guest.arrive(browser, link);
@@ -804,7 +804,7 @@ test("a friend is asked for the file of the scene, also one who can only look, a
     }
     await expect(guest.partNames).toHaveText(["leg", "logo", "top"]);
     await expect(guest.scriptError).toBeHidden();
-    await expect(guest.conversation.getByRole("alert")).toHaveCount(0);
+    await expect(guest.conversation.getByRole("alert").or(guest.notices)).toHaveCount(0);
   }
   await drop(cy.page, { name: "sales.csv", body: "Sales\n1\n2\n" });
   await expect(cy.partNames).toHaveText(["leg", "logo", "top"]);
