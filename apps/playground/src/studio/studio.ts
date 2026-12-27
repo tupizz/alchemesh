@@ -978,7 +978,7 @@ export class Studio {
     // The model or someone else can have started in the meantime.
     this.#mayChange();
     const scene = around([this.#viewer?.bounds() ?? [], before.map(({ fills }) => fills)].flat());
-    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like);
+    const { script, part, fills } = lineFor(this.document.settled, { kind, name, box }, scene, like, this.#state.unit);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.document.write(script, ++this.#turn);
     this.#keep();

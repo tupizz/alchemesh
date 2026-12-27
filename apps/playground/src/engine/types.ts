@@ -45,6 +45,12 @@ export interface Box {
   max: Vec3;
 }
 
+/** What a file fills. */
+export interface Measured extends Box {
+  /** A drawing that says how large it is on paper. */
+  isSized?: boolean;
+}
+
 export interface Measures {
   size: Vec3;
   volume: number;
@@ -135,7 +141,7 @@ export interface Replies {
   look: Picture;
   check: string;
   aim: Aimed;
-  measure: Box;
+  measure: Measured;
   give: true;
   export: Uint8Array<ArrayBuffer>;
 }

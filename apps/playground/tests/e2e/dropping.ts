@@ -1,6 +1,6 @@
 /** Files in the hand of a person, over the page. */
 import type { Page } from "@playwright/test";
-import { expect } from "./playground.ts";
+import { expect, type Playground } from "./playground.ts";
 
 export const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill-rule="evenodd" d="M10 10H90V50H10Z M30 20V40H70V20Z"/></svg>';
 
@@ -24,6 +24,14 @@ export async function hold(page: Page, ...files: Given[]): Promise<() => Promise
   // The browser leaves the page to show a file that nobody took.
   expect(await say("dragover")).toBe(false);
   return async () => expect(await say("drop")).toBe(false);
+}
+
+/** Leaves only the unit in the script. The part that goes away tells that the empty scene with this unit is there. */
+export async function emptyIn(playground: Playground, unit: string): Promise<void> {
+  await playground.replaceScript(`units("${unit}")\ngone = box(1, 1, 1)\n`);
+  await expect(playground.partNames).toHaveText(["gone"]);
+  await playground.replaceScript(`units("${unit}")\n`);
+  await expect(playground.parts).toHaveCount(0);
 }
 
 export const drop = async (page: Page, ...files: Given[]) => (await hold(page, ...files))();

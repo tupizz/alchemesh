@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { drop } from "./dropping.ts";
+import { drop, emptyIn } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -445,7 +445,7 @@ async function twoLogos(playground: Playground, page: Page): Promise<Projects> {
     await projects.open();
     await projects.list.getByRole("button", { name: "New project" }).click();
     await expect(playground.script).toHaveText("");
-    await playground.replaceScript('units("mm")\n');
+    await emptyIn(playground, "mm");
     await drop(page, logo(depth));
     await expect(playground.partNames).toHaveText(["logo"]);
     await projects.open();

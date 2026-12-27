@@ -1,5 +1,5 @@
 /** Writes the lines that put a file in the scene, as a person would. */
-import type { Box, Vec3 } from "../engine/types.ts";
+import type { Box, Measured, Vec3 } from "../engine/types.ts";
 import { free, namesIn, toName } from "../language/names.ts";
 import { hasUnit, type Kind, saysUp } from "./files.ts";
 
@@ -7,7 +7,7 @@ import { hasUnit, type Kind, saysUp } from "./files.ts";
 export interface Dropped {
   kind: Kind;
   name: string;
-  box: Box;
+  box: Measured;
 }
 
 /** A size that somebody chose is not changed. In a file without a unit, one further than this from the scene is nobody's choice. */
@@ -17,30 +17,37 @@ const LARGE = 3;
 const FAR = 1000;
 /** What a file fills when its own size says nothing. */
 const SHARE = 0.5;
+/** How many of each unit of a script are in a metre. */
+const IN_A_METRE: Record<string, number> = { m: 1, cm: 100, mm: 1000, um: 1e6, in: 1 / 0.0254, ft: 1 / 0.3048 };
 
-/** `like` is the scene that gives the file its size: for one of many, the scene before the first of them. */
-export function write(script: string, file: Dropped, scene: Box | null, like = scene): { script: string; part: string; fills: Box } {
+/**
+ * `like` is the scene that gives the file its size: for one of many, the scene before the first of
+ * them. Without one, a file that says no size gets one in metres, so that `unit` changes nothing.
+ */
+export function write(script: string, file: Dropped, scene: Box | null, like = scene, unit = "m"): { script: string; part: string; fills: Box } {
   // The scene does not show a name that starts with `_`.
   const part = free(namesIn(script), toName(file.name.replace(/\.[^.]+$/, "")) || file.kind);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  const { text, factor } = shape(part, file, scene, like);
+  const { text, factor } = shape(part, file, scene, like, unit);
   return { script: `${start}${text}\n`, part, fills: placed(file.box, factor, scene) };
 }
 
-function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, like: Box | null): { text: string; factor: number } {
+function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, like: Box | null, unit: string): { text: string; factor: number } {
   const size = largest(box);
   const room = like ? largest(like) : 1;
+  const metre = like ? 1 : (IN_A_METRE[unit] ?? 1);
   if (kind === "font") {
     // It was measured with letters of 1.
-    const height = round((room * SHARE) / size);
-    const thickness = round(height / 5);
+    const letters = round((room * SHARE) / size);
+    const [height, thickness] = [letters * metre, round(letters / 5) * metre];
     const low = (box.min[2] / (box.max[2] - box.min[2])) * (thickness / height);
     return { text: `${part} = text3d("Text", ${text(height)}, ${text(thickness)}, "${name}")${move({ min: [box.min[0], box.min[1], low], max: box.max }, height, scene)}`, factor: height };
   }
   const [small, large] = hasUnit(name) ? [1 / FAR, FAR] : [SMALL, LARGE];
-  // Beside nothing, a model is as large as it says.
-  const isLost = (like !== null || kind === "drawing") && (size > room * large || size < room * small);
-  const factor = isLost ? round((room * SHARE) / size) : 1;
+  // Beside nothing, a file is as large as it says, and the numbers of a drawing that says nothing are metres.
+  const isGuess = !like && kind === "drawing" && !box.isSized;
+  const isLost = (like !== null || isGuess) && (size > room * large || size < room * small);
+  const factor = (isLost ? round((room * SHARE) / size) : 1) * (isGuess ? metre : 1);
   if (!Number(text(factor))) throw new Error("its size is too far from the size of this scene.");
   return { text: `${part} = load("${name}")${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`, factor };
 }
