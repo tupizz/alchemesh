@@ -18,6 +18,9 @@ const TRIAL = {
 // Never an old server: it would serve the page of an earlier build.
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
+/** Rooms, files and videos take almost half of the time of all tests. A shard counts tests and not seconds, so these have their own. */
+const LONG = ["rooms.spec.ts", "save.spec.ts", "video.spec.ts"];
+
 /** Runs against the production build, because the security policy only exists there. */
 export default defineConfig({
   testDir: "tests/e2e",
@@ -31,7 +34,8 @@ export default defineConfig({
   use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
   // CI runs each project in its own shards. A new file is part of "page" without a change here.
   projects: [
-    { name: "page", testIgnore: "undo.spec.ts" },
+    { name: "page", testIgnore: ["undo.spec.ts", ...LONG] },
+    { name: "long", testMatch: LONG },
     // Dozens of steps each, which a machine without a graphics card draws one by one.
     { name: "undo", testMatch: "undo.spec.ts", timeout: 180_000 },
   ],

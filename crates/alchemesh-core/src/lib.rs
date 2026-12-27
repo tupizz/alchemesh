@@ -16,6 +16,7 @@ pub mod convert;
 pub mod env;
 pub mod export;
 mod export_motion;
+mod export_skin;
 pub mod export_opts;
 pub(crate) mod formats;
 pub mod fs_roots;
@@ -24,6 +25,7 @@ pub mod instancing;
 pub mod made;
 #[doc(hidden)]
 pub mod op_cache;
+pub mod person;
 pub mod render;
 pub mod scene;
 pub mod screen;

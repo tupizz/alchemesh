@@ -16,6 +16,9 @@ const CRASH = "crash";
 const FRAGILE = "fragile";
 /** Makes the lines after it quick, as a smaller number does. */
 const FEW = "few 0";
+/** Needs a download of its own, the first time in each worker. */
+const PERSON = "person";
+const BODY_MS = 45_000;
 const NO_SCENE = "There is no scene.";
 
 /** Every promise that can go on has gone on. */
@@ -62,6 +65,7 @@ function calculate(script: string, known: Set<string>): { ms: number; end: "scen
     const time = code.split(" ")[1];
     const result = `${isQuick} ${code}`;
     if (!code || known.has(result)) continue;
+    if (time === PERSON) continue;
     if (time === BROKEN) return { ms, end: "error" };
     if (time === CRASH || (time === FRAGILE && FakeWorker.made.has(code))) return { ms, end: "crash" };
     if (time === FOREVER && !isQuick) return { ms, end: "never" };
@@ -86,6 +90,7 @@ class FakeWorker {
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
   scene: string | null = null;
+  hasBody = false;
   readonly known = new Set<string>();
   readonly #timers = new Set<number>();
 
@@ -123,6 +128,16 @@ class FakeWorker {
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
     FakeWorker.sent.push(script);
+    if (!script.includes(PERSON) || this.hasBody) return this.#run(script, say);
+    this.onmessage({ data: { id, isFetching: true } });
+    this.#later(BODY_MS, () => {
+      this.hasBody = true;
+      this.onmessage({ data: { id, isFetching: false } });
+      this.#run(script, say);
+    });
+  }
+
+  #run(script: string, say: (value: unknown) => void): void {
     const { ms, end } = calculate(script, this.known);
     for (const [code] of script.matchAll(/\w+ fragile/g)) if (this.known.has(`false ${code}`)) FakeWorker.made.add(code);
     if (end === "never") return this.#later(1e12, () => {});
@@ -255,7 +270,7 @@ before(() => {
 /** What people and models do. */
 function steps(page: Page, roll: (sides: number) => number): [string, () => void | Promise<void>][] {
   const one = <T,>(...choices: T[]): T => choices[roll(choices.length)];
-  const line = () => `${one(..."abcdef")} ${one<number | string>(10, 3000, 8000, 13_000, FOREVER, FOREVER, FRAGILE)}`;
+  const line = () => `${one(..."abcdef")} ${one<number | string>(10, 3000, 8000, 13_000, FOREVER, FOREVER, FRAGILE, PERSON)}`;
   const lines = () => page.script.split("\n");
   const add = (text: string, at = roll(lines().length + 1)) => lines().toSpliced(at, 0, text).join("\n");
   let slow = ["a 13000", "b 13000"];
@@ -606,4 +621,32 @@ test("an engine whose project was closed answers nobody, however late they ask",
   assert.equal(during.said, undefined);
   for (const { said } of after) assert.equal(said, undefined);
   assert.equal([...FakeWorker.alive].length, 0, "and there is no worker for them");
+});
+
+test("the time that a download takes does not count for the script", async () => {
+  const engine = new Engine(() => {});
+  const person = hear(engine.run(`ana ${PERSON}\nbox 15000`, NEW));
+  await later(BODY_MS + 16_000);
+  assert.equal(person.said?.ok, true);
+  engine.dispose();
+});
+
+test("a script that is slow after its download is stopped", async () => {
+  const engine = new Engine(() => {});
+  const slow = hear(engine.run(`ana ${PERSON}\nslow ${FOREVER}`, NEW));
+  await later(BODY_MS + 19_000);
+  assert.equal(slow.said, undefined);
+  await later(2000);
+  assert.equal((slow.said as unknown as { trouble?: string }).trouble, "slow");
+  engine.dispose();
+});
+
+test("somebody who types during a download does not start it again", async () => {
+  const engine = new Engine(() => {});
+  void engine.run(`ana ${PERSON}`, NEW);
+  await later(5000);
+  const typed = hear(engine.run(`ana ${PERSON}\nbox 10`, NEW));
+  await later(BODY_MS);
+  assert.equal(typed.said?.ok, true);
+  engine.dispose();
 });

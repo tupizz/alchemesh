@@ -9,6 +9,7 @@ use crate::instancing::{mat3_mul, select_canonical_frame, solve_trs_between, Sce
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
+use crate::person::People;
 use crate::rig::Motion;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -25,6 +26,7 @@ pub struct Timeline {
     pub seconds: f64,
     /// The cameras at every moment, or nothing when they stand still
     pub cameras: Vec<Vec<SceneCamera>>,
+    pub(crate) people: People,
 }
 
 impl Timeline {
@@ -61,29 +63,34 @@ fn between(from: &Trs, to: &Trs, part: f64, origin: Vec3) -> Trs {
         return *from;
     }
     let mix = |a: [f64; 3], b: [f64; 3]| std::array::from_fn(|i| a[i] + (b[i] - a[i]) * part);
-    let dot: f64 = from.rotation.iter().zip(to.rotation).map(|(a, b)| a * b).sum();
+    let mut now = Trs { translation: [0.0; 3], rotation: slerp(from.rotation, to.rotation, part), scale: mix(from.scale, to.scale) };
+    let place = Vec3::from_array(mix(from.apply_point(origin).to_array(), to.apply_point(origin).to_array()));
+    now.translation = (place - now.apply_point(origin)).to_array();
+    now
+}
+
+/// The turn at a part of the short way between two, around one axis.
+pub(crate) fn slerp(from: [f64; 4], to: [f64; 4], part: f64) -> [f64; 4] {
+    let dot: f64 = from.iter().zip(to).map(|(a, b)| a * b).sum();
     let angle = dot.abs().min(1.0).acos();
     let (a, b) = match angle < 1e-6 {
         true => (1.0 - part, part),
         false => (((1.0 - part) * angle).sin() / angle.sin(), (part * angle).sin() / angle.sin()),
     };
     let b = b.copysign(dot);
-    let turn: [f64; 4] = std::array::from_fn(|i| a * from.rotation[i] + b * to.rotation[i]);
+    let turn: [f64; 4] = std::array::from_fn(|i| a * from[i] + b * to[i]);
     let length = turn.iter().map(|side| side * side).sum::<f64>().sqrt();
-    let mut now = Trs { translation: [0.0; 3], rotation: turn.map(|side| side / length), scale: mix(from.scale, to.scale) };
-    let place = Vec3::from_array(mix(from.apply_point(origin).to_array(), to.apply_point(origin).to_array()));
-    now.translation = (place - now.apply_point(origin)).to_array();
-    now
+    turn.map(|side| side / length)
 }
 
 /// First `inner`, and then `outer`. The turn of these can also change the size.
-fn after(outer: &Motion, inner: &Motion) -> Motion {
+pub(crate) fn after(outer: &Motion, inner: &Motion) -> Motion {
     let shift = Vec3::from_array(inner.shift).mul_mat3(&outer.turn) + Vec3::from_array(outer.shift);
     Motion { turn: mat3_mul(&outer.turn, &inner.turn), shift: shift.to_array() }
 }
 
 /// What takes everything back. `None` when it has no size.
-fn back(motion: &Motion) -> Option<Motion> {
+pub(crate) fn back(motion: &Motion) -> Option<Motion> {
     let [a, b, c] = motion.turn.map(Vec3::from_array);
     let size = a.dot(b.cross(c));
     if size.abs() < 1e-18 {
@@ -305,7 +312,7 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cameras: new.cameras };
+        let mut timeline = Timeline { seconds, cameras: new.cameras, people: People::new() };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
@@ -319,18 +326,60 @@ impl Scene {
         self.meta.timeline = moves.then(|| Arc::new(timeline));
     }
 
+    /// Whether someone in it does something.
+    pub fn has_people(&self) -> bool {
+        self.timeline().is_some_and(|timeline| !timeline.people.is_empty())
+    }
+
+    pub(crate) fn set_people(&mut self, people: People) {
+        if people.is_empty() && self.timeline().is_none_or(|timeline| timeline.people.is_empty()) {
+            return;
+        }
+        let mut timeline = self.timeline().cloned().unwrap_or_default();
+        let longest = people.iter().map(|(_, skin)| skin.moments() - 1).max().unwrap_or(0);
+        timeline.seconds = timeline.seconds.max(longest as f64 / MOMENTS_PER_SECOND);
+        timeline.people = people;
+        let moves = !timeline.people.is_empty() || !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
+        self.meta.timeline = moves.then(|| Arc::new(timeline));
+    }
+
+    /// The same scene with everybody as they are at a time.
+    fn with_people_at(&self, timeline: &Timeline, seconds: f64) -> Cow<'_, Self> {
+        if timeline.people.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut scene = self.clone();
+        let now = |mesh: &PolyMesh| timeline.person(mesh).map(|(skin, place)| skin.mesh_at(mesh, &place, Some(seconds)));
+        for part in scene.parts.values_mut() {
+            let Some(mesh) = now(&part.mesh) else { continue };
+            let inv = MeshInvariants::compute(&mesh);
+            let bent = CachedPart::new(Arc::new(mesh), inv, part.certs, None, None);
+            *part = Arc::new(CachedPart { track: part.track.clone(), ..bent });
+        }
+        for copy in scene.instances.values_mut().flat_map(Arc::make_mut) {
+            if let Some(mesh) = now(&copy.mesh) {
+                copy.mesh = Arc::new(mesh);
+            }
+        }
+        Cow::Owned(scene)
+    }
+
     /// What the answer to a script says about the movement.
     pub fn motion_text(&self) -> Option<String> {
         const SHOWN: usize = 6;
         let timeline = self.timeline()?;
         let (mut count, mut names, mut farthest) = (0, String::new(), (0.0, ""));
         for (node, track) in self.nodes_in_time() {
-            let Some(track) = track else { continue };
+            let is_person = timeline.person(node.mesh).is_some();
+            if track.is_none() && !is_person {
+                continue;
+            }
             count += 1;
             if count <= SHOWN {
                 names += if count > 1 { ", " } else { "" };
                 names += node.name;
             }
+            let Some(track) = track else { continue };
             let bounds = node.mesh.aabb();
             let last = on(track, usize::MAX);
             for point in [bounds.min, bounds.max, (bounds.min + bounds.max) * 0.5] {
@@ -357,8 +406,11 @@ impl Scene {
 
     /// The scene as it is seen at a time, with every joint and every movement in the meshes.
     pub fn at(&self, seconds: f64) -> Cow<'_, Self> {
-        let mut scene = self.posed();
-        let Some(timeline) = self.timeline() else { return scene };
+        let Some(timeline) = self.timeline() else { return self.posed() };
+        let mut scene = match self.with_people_at(timeline, seconds) {
+            Cow::Borrowed(scene) => scene.posed(),
+            Cow::Owned(scene) => Cow::Owned(scene.posed().into_owned()),
+        };
         let (before, after, part) = timeline.around(seconds);
         let now = |track: Track, origin: Vec3| between(on(&track, before), on(&track, after), part, origin);
         let settings = self.settings_of_file();

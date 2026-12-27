@@ -172,7 +172,7 @@ export interface AlchemeshRun extends AlchemeshObservation {
   nodes: AlchemeshNode[];
   /** Only for a script with a `joint(...)`. `loadRig` of `alchemesh/rig` moves it without another run. */
   rig?: AlchemeshRigData;
-  /** Only for a script with an `animate(...)` that moves something. `openMotion` of `alchemesh/motion` plays it. */
+  /** Only for a script with an `animate(...)` that moves something, or with a person who does. `openMotion` of `alchemesh/motion` plays it. */
   motion?: AlchemeshMotionData;
 }
 
@@ -187,6 +187,21 @@ export interface AlchemeshMotionData {
    * place in the run.
    */
   places: Float32Array;
+  /** The people whose skin moves. The matrices of their nodes say where the whole of them is. */
+  people?: AlchemeshPersonData[];
+}
+
+/** Someone who moves. `openPerson` of `alchemesh/motion` bends the skin. */
+export interface AlchemeshPersonData {
+  /** The name of the mesh, which is as they are at the start. */
+  mesh: string;
+  bones: number;
+  /**
+   * Twelve numbers that take the body to the mesh, row by row. Then for each bone the one that carries it, or -1, and
+   * its place before any pose. Then, 30 times in each second, the place of the first bone and a quaternion for each
+   * bone, which turns it from the one that carries it.
+   */
+  numbers: Float32Array;
 }
 
 /** The joints of a scene. Points are in the space and in the unit of the script, and angles in degrees. */
@@ -287,6 +302,8 @@ export interface AlchemeshMesh {
   /** Linear RGBA for each vertex, or `null` when no vertex has a colour of its own. */
   colors: Float32Array | null;
   indices: Uint32Array;
+  /** For someone who moves: the four bones that each vertex follows, and then how much, in parts of 255. */
+  follows: Uint8Array | null;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: AlchemeshMeshMaterial[];

@@ -1,5 +1,5 @@
 /** The scene as a video shows it. What a person sees before is drawn by the same code as the file. */
-import { type Box3, type BufferGeometry, Color, InstancedMesh, type OrthographicCamera, type PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
+import { type Box3, type BufferGeometry, Color, InstancedMesh, type InterleavedBufferAttribute, type OrthographicCamera, type PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
@@ -9,6 +9,7 @@ import type { Backdrops } from "./lighting/backdrops.ts";
 import type { Environment } from "./lighting/environment.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import type { Size } from "./shot.ts";
+import { endsOf } from "./skin.ts";
 
 export interface Actor extends Body {
   name: string;
@@ -20,14 +21,17 @@ export class Stage {
   readonly #actors: Map<string, Actor>;
   readonly #movement: Movement | null;
   readonly box: Box3;
+  /** Puts the skin of the people where it is at a second. The view has the same ones. */
+  readonly #bend: (second: number) => void;
   #second = NaN;
 
   /** `box` has all the places of the parts, so the light stays still while they move. */
-  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, actors: Actor[], movement: Movement | null, box: Box3) {
+  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, actors: Actor[], movement: Movement | null, box: Box3, bend: (second: number) => void) {
     this.#lighting = new Lighting(renderer, this.#scene, backdrops, environment);
     this.#actors = new Map(actors.map((actor) => [actor.name, actor]));
     this.#movement = movement;
     this.box = box;
+    this.#bend = bend;
     for (const { group } of actors) this.#scene.add(group);
   }
 
@@ -45,6 +49,7 @@ export class Stage {
 
   /** `picture` is the place of the video when the drawing is larger, as in the 3D view. */
   draw(camera: PerspectiveCamera | OrthographicCamera, picture: (Size & { left: number; top: number; whole: Size }) | null = null, isInHurry = false): void {
+    this.#bend(this.#second);
     const distance = camera.position.distanceTo(this.box.getCenter(new Vector3()));
     const { background } = this.#scene;
     if (!picture || !background || background instanceof Color || !("repeat" in background)) return this.#lighting.draw(camera, distance, isInHurry);
@@ -81,7 +86,7 @@ export class Edges {
   }
 
   of(edges: BufferGeometry): LineSegments2 {
-    const shape = this.#shapes.get(edges) ?? new LineSegmentsGeometry().setPositions(edges.getAttribute("position").array as Float32Array);
+    const shape = this.#shapes.get(edges) ?? new LineSegmentsGeometry().setPositions(endsOf(edges));
     this.#shapes.set(edges, shape);
     const lines = new LineSegments2(shape, this.#material);
     // three.js takes the size of the screen here, also for a drawing that has another one.
@@ -90,6 +95,16 @@ export class Edges {
       this.#material.uniformsNeedUpdate = true;
     };
     return lines;
+  }
+
+  /** Takes the lines of the people along with their skin. */
+  follow(): void {
+    for (const [edges, shape] of this.#shapes) {
+      if (!edges.getIndex()) continue;
+      const { data } = shape.getAttribute("instanceStart") as InterleavedBufferAttribute;
+      data.array.set(endsOf(edges));
+      data.needsUpdate = true;
+    }
   }
 
   dispose(): void {

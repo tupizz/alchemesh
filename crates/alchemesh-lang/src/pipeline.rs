@@ -5405,9 +5405,18 @@ pub(crate) fn eval_pipe_inner(
     let mut spent = evaluator.budget.spent();
     let result = result.map_err(|message| evaluator.invariant_err.take().unwrap_or(crate::LangError::Message(message)));
     drop(evaluator);
+    let moments = moments.filter(|moments| moments.seconds > 0.0);
+    let runs = moments.is_some();
     let result = result.and_then(|()| match &start {
-        Some(start) => give_motion(start, scene, moments.filter(|moments| moments.seconds > 0.0), &mut spent).map_err(crate::LangError::Message),
+        Some(start) => give_motion(start, scene, moments, &mut spent).map_err(crate::LangError::Message),
         None => Ok(()),
+    });
+    let result = result.and_then(|()| {
+        scene.gather_people().map_err(crate::LangError::Message)?;
+        if let Some(text) = scene.motion_text().filter(|_| runs || scene.has_people()) {
+            scene.push_note(text);
+        }
+        Ok(())
     });
     *work += spent;
     result
@@ -5420,9 +5429,8 @@ fn give_motion(start: &Scene, scene: &mut Scene, moments: Option<Moments>, work:
         return Ok(());
     };
     moments.play(start, scene, work)?;
-    match scene.motion_text() {
-        Some(text) => scene.push_note(text),
-        None => scene.push_warning("animate() changes nothing that moves, so the scene is still"),
+    if scene.timeline().is_none() {
+        scene.push_warning("animate() changes nothing that moves, so the scene is still");
     }
     Ok(())
 }

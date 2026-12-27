@@ -44,11 +44,12 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
 }
 
 /** The body of a person comes with the first script that has one. */
-async function answerWithPeople(on: Session, request: Request): Promise<Replies[keyof Replies]> {
+async function answerWithPeople(on: Session, { id, request }: { id: number; request: Request }): Promise<Replies[keyof Replies]> {
   try {
     return await answer(on, request);
   } catch (error) {
     if (on.people || !personIn(error)) throw error;
+    self.postMessage({ id, isFetching: true } satisfies Reply);
     try {
       on.people = await persist(() => loadPeople());
     } catch {
@@ -56,6 +57,7 @@ async function answerWithPeople(on: Session, request: Request): Promise<Replies[
       if (request.kind === "run") return { ok: false, line: null, message };
       throw new Error(message);
     }
+    self.postMessage({ id, isFetching: false } satisfies Reply);
     return answer(on, request);
   }
 }
@@ -65,8 +67,9 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
-  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors }) => [positions, normals, indices, colors]);
-  return [...arrays, value.moving?.data.places].flatMap((array) => (array ? [array.buffer] : []));
+  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, follows }) => [positions, normals, indices, colors, follows]);
+  const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
+  return [...arrays, ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
 }
 
 /** Each worker gets the files of the last one. Nobody waits for that, so it only says what went wrong. */
@@ -82,7 +85,7 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } 
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
-    const value = await answerWithPeople(await session, data.request);
+    const value = await answerWithPeople(await session, data);
     self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
     return;
   } catch (error) {
