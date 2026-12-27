@@ -1,10 +1,10 @@
-import { type Box3, CustomBlending, Mesh, OneFactor, PlaneGeometry, ShaderChunk, ShadowMaterial, Vector3, Vector4, ZeroFactor } from "three";
+import { type Box3, CustomBlending, Mesh, OneFactor, PlaneGeometry, ShadowMaterial, Vector3, Vector4, ZeroFactor } from "three";
+import { smoothShadow } from "./shadow.ts";
 
 /** The sun of a lamp and a soft box, 6 degrees wide. */
 const WIDTH = Math.tan((6 * Math.PI) / 180) / 2;
-const SAMPLES = 24;
-/** The outermost samples. Where they agree there is no edge near, and they are enough. */
-const FIRST = 8;
+/** The circle of the samples has the same size everywhere where things stand, and grows away from them. */
+const SPREAD = "radius += length( max( max( uStands.xy - vPlace, vPlace - uStands.zw ), 0.0 ) ) * uSoftens * texelSize;";
 
 /**
  * Only the shadow that the sun leaves under a scene. Where there is none, people see the background,
@@ -28,7 +28,7 @@ export class Floor extends Mesh<PlaneGeometry, ShadowMaterial> {
         .replace("void main() {", "varying vec2 vPlace;\nvoid main() {\nvPlace = ( modelMatrix * vec4( position, 1.0 ) ).xy;");
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <shadowmap_pars_fragment>",
-        `varying vec2 vPlace;\nuniform vec4 uStands;\nuniform float uSoftens;\n${softer(ShaderChunk.shadowmap_pars_fragment)}`,
+        `varying vec2 vPlace;\nuniform vec4 uStands;\nuniform float uSoftens;\n${smoothShadow(SPREAD)}`,
       );
     };
   }
@@ -48,28 +48,4 @@ export class Floor extends Mesh<PlaneGeometry, ShadowMaterial> {
     this.geometry.dispose();
     this.material.dispose();
   }
-}
-
-/** three.js takes 5 samples in a circle that has the same size everywhere. That stays where things stand. */
-function softer(chunk: string): string {
-  const five = /shadow = \(\s*(?:texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( \d, 5, phi \) \* radius, shadowCoord\.z \) \)[\s+]*){5}\) \* 0\.2;/;
-  if (!five.test(chunk)) throw new Error("three.js draws its shadows in another way now.");
-  const sample = `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, ${SAMPLES}, phi ) * radius, shadowCoord.z ) )`;
-  return chunk.replace(
-    five,
-    (sharp) => /* glsl */ `vec2 away = max( max( uStands.xy - vPlace, vPlace - uStands.zw ), 0.0 );
-      if ( away == vec2( 0.0 ) ) {
-        ${sharp}
-      } else {
-        radius += length( away ) * uSoftens * texelSize;
-        shadow = 0.0;
-        for ( int i = ${SAMPLES - FIRST}; i < ${SAMPLES}; i ++ ) shadow += ${sample};
-        if ( shadow == 0.0 || shadow == ${FIRST}.0 ) {
-          shadow /= ${FIRST}.0;
-        } else {
-          for ( int i = 0; i < ${SAMPLES - FIRST}; i ++ ) shadow += ${sample};
-          shadow /= ${SAMPLES}.0;
-        }
-      }`,
-  );
 }

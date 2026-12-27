@@ -28,6 +28,7 @@ import {
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { isGlass } from "../glass.ts";
+import { smoothShadow } from "./shadow.ts";
 
 /** As parts of the size of the scene. The two were chosen against Cycles. */
 const REACH = 0.4;
@@ -40,11 +41,12 @@ const NEAR = 0.01;
 /** What the materials read. Only one picture is drawn at a time. */
 const shared = { uOcclusion: { value: null as WebGLRenderTarget["texture"] | null }, uFrame: { value: new Vector2(1, 1) }, uIsOccluded: { value: false } };
 
-/** Lets a material lose the light of the room where the room is hidden. The sun has its own shadows. */
+/** Lets a material lose the light of the room where the room is hidden, and gives it a smooth shadow of the sun. */
 export function occlude(material: Material): void {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
     shader.fragmentShader = shader.fragmentShader
+      .replace("#include <shadowmap_pars_fragment>", smoothShadow())
       .replace("void main() {", "uniform sampler2D uOcclusion;\nuniform vec2 uFrame;\nuniform bool uIsOccluded;\nvoid main() {")
       .replace(
         "#include <aomap_fragment>",

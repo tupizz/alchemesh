@@ -3,6 +3,7 @@ import {
   Box3,
   type Color,
   DirectionalLight,
+  Matrix4,
   type OrthographicCamera,
   type PerspectiveCamera,
   type Scene,
@@ -37,7 +38,7 @@ export class Lighting {
     scene.environmentRotation.set(Math.PI / 2, 0, 0);
     this.#sun.castShadow = true;
     this.#sun.shadow.mapSize.set(2048, 2048);
-    this.#sun.shadow.radius = 4;
+    this.#sun.shadow.radius = 3;
     // It draws every part once more, so it waits for `fit`.
     this.#sun.shadow.autoUpdate = false;
     scene.add(this.#sun, this.#sun.target, this.#grid, this.#contact, this.#floor);
@@ -66,11 +67,14 @@ export class Lighting {
     this.#sun.target.position.copy(center);
     const towards = new Vector3(...sun.towards).normalize();
     this.#sun.position.copy(center).addScaledVector(towards, radius * 3);
-    this.#floor.fit(box, towards, this.#sun.shadow.mapSize.x / (radius * 2));
+    // Only as wide as the sun sees the scene, so that no part of the map is empty.
+    const seen = box.clone().translate(center.clone().negate()).applyMatrix4(new Matrix4().lookAt(towards, new Vector3(), this.#sun.up).invert()).max;
+    const half = Math.max(seen.x, seen.y) * 1.01;
+    this.#floor.fit(box, towards, this.#sun.shadow.mapSize.x / (half * 2));
     const { shadow } = this.#sun;
     shadow.normalBias = radius * 0.0015;
     shadow.bias = -0.0004;
-    Object.assign(shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: radius, far: radius * 6 });
+    Object.assign(shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: radius, far: radius * 6 });
     shadow.camera.updateProjectionMatrix();
     shadow.needsUpdate = true;
   }

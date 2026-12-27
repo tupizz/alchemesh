@@ -65,6 +65,23 @@ test("a shadow is sharp where a thing stands, and soft far from it", async ({ pl
   expect(edge(0.25)).toBeGreaterThan(edge(0.39) + 5);
 });
 
+test("the edge of a shadow goes from dark to light without grain", async ({ playground, page }) => {
+  // The sun leaves the shadow of the pole over the middle of the slab.
+  const chalk = 'mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)';
+  await show(playground, `units("mm")\nslab = box(400, 400, 10, z0=-10) | ${chalk}\npole = box(20, 20, 100, z0=0, at=(-30, -45, 0)) | ${chalk}\n`, "slab");
+  await playground.fit("7");
+  for (let i = 0; i < 16; i++) await page.mouse.wheel(0, -200);
+  await playground.cameraStops();
+  const picture = await Picture.take(page);
+  const back = [0.45, 0.5, 0.55].map((y) => {
+    const row = Array.from({ length: Math.round(picture.width * 0.45) }, (_, i) => picture.light(0.5 + i / picture.width, y, 1));
+    expect(Math.max(...row)).toBeGreaterThan(row[0] * 1.2);
+    return row.slice(1).reduce((sum, light, i) => sum + Math.max(0, row[i] - light), 0);
+  });
+  // With grain it is more than 100, and what is left are the steps between two colours.
+  expect(back.reduce((sum, value) => sum + value)).toBeLessThan(40);
+});
+
 test("dark green keeps its gray, as in a photo", async ({ playground, page }) => {
   await show(playground, 'units("mm")\nhedge = box(40, 40, 60, z0=0) | mat("leaf", color=(0.08, 0.13, 0.04), roughness=0.9)\n', "hedge");
   await playground.fit("1");
