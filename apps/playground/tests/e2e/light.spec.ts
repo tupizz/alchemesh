@@ -332,18 +332,7 @@ test("the floor cannot be selected or downloaded", async ({ playground, page }) 
   expect(extensionsUsed).not.toContain("KHR_lights_punctual");
 });
 
-test("the page draws nothing while nothing changes", async ({ playground, page }) => {
+test("the page draws nothing while nothing changes", async ({ playground }) => {
   await playground.cameraStops();
-  const frames = await page.evaluate(async () => {
-    const { requestAnimationFrame } = window;
-    let asked = 0;
-    window.requestAnimationFrame = (draw) => {
-      asked++;
-      return requestAnimationFrame(draw);
-    };
-    await new Promise((later) => setTimeout(later, 1000));
-    window.requestAnimationFrame = requestAnimationFrame;
-    return asked;
-  });
-  expect(frames).toBe(0);
+  expect(await playground.framesInASecond()).toBe(0);
 });

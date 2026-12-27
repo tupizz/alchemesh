@@ -91,6 +91,21 @@ export class Playground {
     await this.page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
   }
 
+  /** How many frames the page asks for. */
+  framesInASecond(): Promise<number> {
+    return this.page.evaluate(async () => {
+      const { requestAnimationFrame } = window;
+      let asked = 0;
+      window.requestAnimationFrame = (draw) => {
+        asked++;
+        return requestAnimationFrame(draw);
+      };
+      await new Promise((later) => setTimeout(later, 1000));
+      window.requestAnimationFrame = requestAnimationFrame;
+      return asked;
+    });
+  }
+
   /** From here on time passes only with `page.clock.runFor`, so a slow machine sees what a fast one does. */
   async stopClock(): Promise<void> {
     await this.page.clock.install();

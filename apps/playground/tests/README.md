@@ -110,6 +110,8 @@ Written before the code. Each line names the test that covers it.
 | The code that moves joints gets lost on the way | It is asked for again, and the handles come later | `e2e/reach` |
 | A scene that moves stands still on the page, and nobody hears that it moves | It plays, and a bar at the foot of the view has the time. A still scene has no bar | `e2e/play` |
 | A page plays for a person who asked the system for less motion | It waits at the start until they play it | `e2e/play` |
+| A page that shows a still scene, or one that is stopped, keeps drawing and empties the battery | It draws nothing until something changes | `e2e/play` |
+| Someone without a mouse cannot stop it or choose a moment | The button and the bar work with a finger and with the keys | `e2e/play` |
 | Someone stops at a moment to look at it, changes a number, and is back at the start. Or the script has an error for a moment, and the motion is gone | The time stays, also while the last scene that worked is on the screen | `e2e/play` |
 | A part that moves runs out of the hand that takes it | The motion waits while something is in the hand, and goes on after. The part is where it was let go, at that moment | `e2e/play` |
 | The picture between two moments is not the one of the script, or a wheel shakes on its axle | Every corner is where the script with that number has it | `npm_motion` |
