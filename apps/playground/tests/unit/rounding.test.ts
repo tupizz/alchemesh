@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { type Edge, Faces } from "../../src/engine/faces.ts";
 import { Session } from "../../src/engine/session.ts";
-import type { EdgePlace, Geometry, Rounding, Vec3 } from "../../src/engine/types.ts";
+import type { EdgePlace, Geometry, Rounding, Spot, Vec3 } from "../../src/engine/types.ts";
 import { edit } from "../../src/language/change.ts";
 
 const engine = await loadAlchemesh();
 
-/** The edge of the part `p` that goes through these places. */
-function edgeOf(script: string, isIt: (at: Vec3) => boolean): { session: Session; place: EdgePlace } {
+/** Every edge of the part `p`, the round ones too. */
+function edgesOf(script: string): { session: Session; places: EdgePlace[] } {
   const session = new Session(engine as never);
   const scene = session.run(script);
   assert.ok(scene.ok, "message" in scene ? scene.message : "");
@@ -19,8 +19,6 @@ function edgeOf(script: string, isIt: (at: Vec3) => boolean): { session: Session
   const faces = new Faces(geometry);
   const point = (i: number) => [...geometry.positions.subarray(3 * i, 3 * i + 3)] as Vec3;
   const all: Edge[] = Array.from({ length: faces.count }, (_, face) => [...faces.around(face), faces.roundedBy(face)]).flat().filter((edge) => edge !== null);
-  const edge = all.find(({ lines }) => lines.every((line) => line.every((i) => isIt(point(i)))));
-  assert.ok(edge, "no edge there");
   const spot = (face: number) => {
     const [triangle] = faces.triangles(face);
     const [a, b, c] = [0, 1, 2].map((k) => point(geometry.indices[3 * triangle + k]));
@@ -28,11 +26,18 @@ function edgeOf(script: string, isIt: (at: Vec3) => boolean): { session: Session
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     return { at: a.map((value, k) => (value + b[k] + c[k]) / 3) as Vec3, normal: n.map((value) => value / Math.hypot(...n)) as Vec3 };
   };
-  const place: EdgePlace = {
+  const places = all.map((edge): EdgePlace => ({
     sides: [spot(edge.faces[0]), spot(edge.faces[1])],
     round: edge.round === null ? null : spot(edge.round),
     lines: edge.lines.map(([a, b]) => [point(a), point(b)]),
-  };
+  }));
+  return { session, places };
+}
+/** The edge that goes through these places. */
+function edgeOf(script: string, isIt: (at: Vec3) => boolean): { session: Session; place: EdgePlace } {
+  const { session, places } = edgesOf(script);
+  const place = places.find(({ lines }) => lines.flat().every(isIt));
+  assert.ok(place, "no edge there");
   return { session, place };
 }
 /** What the script calls that edge. */
@@ -80,6 +85,17 @@ test("a round edge is still the edge between its two sides, with the width that 
   assert.ok(near(width, 0.045), `${width}`);
 });
 
+test("each of the twelve round edges of a box has a name of its own and the width that it has", () => {
+  const script = "p = box(60, 40, 10) | bevel(all, 2, segs=3)";
+  const { session, places } = edgesOf(script);
+  // A round has a side of the box on each hand. A side and a corner have rounds there.
+  const isFlat = ({ normal }: Spot) => normal.some((value) => Math.abs(value) > 0.9999);
+  const found = places.filter(({ round, sides }) => round && sides.every(isFlat)).map((place) => session.rounding(script, "p", place)!);
+  assert.equal(found.length, 12);
+  assert.equal(new Set(found.map((one) => one.name)).size, 12);
+  for (const { name, width } of found) assert.ok(name && near(width, 2), `${name} ${width}`);
+});
+
 test("rounds that run into each other are not one round as wide as the part", () => {
   const script = "p = box(60, 40, 10) | bevel(all, 2, segs=3)";
   const { session, place } = edgeOf(script, ([, y, z]) => y < -17 && z < -2);
@@ -99,4 +115,30 @@ p = box(60, 40, 10) | bevel(between(front, right), 9) | bevel(between(left, top)
     assert.equal(refusal!.words, "9 does not fit here");
     assert.equal(refusal!.others[0], 8.5);
   }
+});
+
+test("an upright edge gets another width after all of them were rounded, and so does the width offered in place of one that is too large", () => {
+  const script = "p = box(60, 40, 10) | bevel(vertical, 3, segs=8)";
+  const { session, place } = edgeOf(script, ([x, y]) => (near(x, 27) && near(y, -20)) || (near(x, 30) && near(y, -17)));
+  const found = session.rounding(script, "p", place)!;
+  assert.equal(found.name, "between(front, right)");
+  const wide = (width: number) => edit(script, "p", { kind: "round", ...found, name: found.name!, width, isRound: true })!;
+  const { refusal } = session.width(wide(45), "p", found.step + 1, 45);
+  const other = refusal!.others.find((width) => session.width(wide(width), "p", found.step + 1, width).isTaken)!;
+  // The other edge of the front has 3 of the 60, and the one of the right side 3 of the 40.
+  assert.ok(other > 30 && other < 37, `${other}`);
+  const volume = (text: string) => engine.createSession().eval(text).parts.p.volume;
+  // What a round of width w leaves out of the corner, 10 high.
+  const gone = (width: number) => (1 - Math.PI / 4) * width ** 2 * 10;
+  for (const width of [1, other]) {
+    const [is, wanted] = [volume(wide(width)) - volume(script), gone(3) - gone(width)];
+    assert.ok(Math.abs(is - wanted) < 0.05 * Math.abs(wanted), `${width}: ${is}, not ${wanted}`);
+  }
+});
+
+test("a round edge that shares its name with another one says so without the words of the script", () => {
+  const script = "p = extrude2d([(-40, -30), (40, -30), (40, 0), (0, 0), (0, 30), (-40, 30)], 0, 36) | bevel(all, 3, segs=4)";
+  const { name: none, why } = name(script, ([x, y, z]) => (near(x, 40) || near(x, 37)) && y > -28 && y < -2 && z > 30);
+  assert.equal(none, null);
+  assert.equal(why, "Another round edge would change with this one");
 });

@@ -246,3 +246,62 @@ fn a_hole_that_ends_under_the_corner_is_refused_and_one_farther_in_stays() {
     let less = part(&script("")).1.volume - part(&hole(0.0)).1.volume;
     assert!((less / (PI * 16.0 * 105.0) - 1.0).abs() < 0.01, "{less}");
 }
+
+/// Where the name means something else than one round, a second bevel on top of the first is not what anybody asked for.
+#[test]
+fn a_name_that_does_not_fit_the_round_is_refused_with_the_way_out() {
+    let cases = [
+        ("box(80, 60, 40.2) | bevel(all, 1.79, segs=6)", "rot(28.67, -38.85, 31.62)", "bevel(between(front, top), 1.22, segs=6)"),
+        ("box(80, 60, 16.66) | bevel(all, 4.775, segs=1)", "rot(38.57, 20.54, -28.72)", "bevel(between(front, top), 1.068, segs=8)"),
+        ("box(80, 60, 43.67) | bevel(all, 1.962, segs=1)", "rot(38.02, -21.87, -46.37) | cut(cyl(8, 200))", "bevel(between(back, right), 0.9199, segs=1)"),
+        ("box(80, 60, 40) | bevel(all, 3, segs=4)", "cut(cyl(8, 60))", "bevel(between(front, top), 1, segs=4)"),
+    ];
+    for (body, step, one) in cases {
+        let error = run(&format!("p = {body} | {step} | {one}")).map(|_| ()).expect_err(body);
+        assert!(error.contains("already round") && error.contains("before"), "{error}");
+        // What the error says to do.
+        part(&format!("p = {body} | {one} | {step}"));
+    }
+    let bracket = "extrude2d([(-40,-30), (40,-30), (40,0), (0,0), (0,30), (-40,30)], 0";
+    for shape in [
+        format!("{bracket}, 36) | bevel(all, 3, segs=1) | bevel(between(back, right), 1, segs=1)"),
+        format!("{bracket}, 46.48) | bevel(all, 4.984, segs=1) | bevel(between(right, top), 3.429, segs=1)"),
+    ] {
+        let error = run(&format!("p = {shape}")).map(|_| ()).expect_err(&shape);
+        assert!(error.contains("already round") && error.contains("other round edges"), "{error}");
+    }
+}
+
+/// A sharp edge between two rounds is no round.
+#[test]
+fn a_sharp_edge_that_ends_in_rounds_still_gets_the_usual_bevel() {
+    let old = "p = box(80, 60, 40) | bevel(vertical, 5, segs=4)";
+    let less = part(old).1.volume - part(&format!("{old} | bevel(between(front, top), 0.5)")).1.volume;
+    // The front edge is 70 long, and the pieces of the rounds at its ends that look to the front count too.
+    assert!(less > 0.125 * 70.0 && less < 0.125 * 80.0, "{less}");
+}
+
+/// `bevel(vertical)` makes the whole part again from its outline, and the flat faces have to stay flat faces.
+#[test]
+fn one_upright_edge_gets_its_width_after_all_of_them_were_rounded() {
+    for (hole, less) in [("", 0.0), (" | cut(cyl(8, 60, segs=32))", 32.0 * 32.0 * (PI / 16.0).sin() * 30.0)] {
+        for (old, new, segs) in [(3.0, 1.0, 1.0), (3.0, 1.0, 4.0), (3.0, 5.0, 4.0), (6.0, 2.5, 8.0)] {
+            for turn in ["", " | rot(0, 0, 25)"] {
+                let script = format!("p = box(80, 60, 30){turn} | bevel(vertical, {old}, segs={segs}){hole} | bevel(between(front, right), {new}, segs={segs})");
+                let gone = 30.0 * (3.0 * left_over(old, segs) + left_over(new, segs));
+                let off = part(&script).1.volume - (80.0 * 60.0 * 30.0 - less - gone);
+                // The corners of the new round are not at even steps, which changes less than 0.1 of these 144,000.
+                assert!(off.abs() < 0.1, "{script}: {off}");
+            }
+        }
+    }
+}
+
+/// Whoever names the chamfer itself wants its border.
+#[test]
+fn the_border_of_a_chamfer_can_have_its_own_bevel() {
+    let old = "p = box(80, 60, 40) | bevel(top_rim, 5, segs=1)";
+    let less = part(old).1.volume - part(&format!("{old} | bevel(between(\"bevel\", top), 0.5, segs=4)")).1.volume;
+    // The border is 2 x (70 + 50) long.
+    assert!(less > 1.0 && less < 0.125 * 240.0, "{less}");
+}
