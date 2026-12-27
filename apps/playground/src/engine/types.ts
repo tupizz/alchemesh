@@ -141,7 +141,7 @@ export type Request =
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
-  | { kind: "shares"; script: string; part: string; from: number }
+  | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }

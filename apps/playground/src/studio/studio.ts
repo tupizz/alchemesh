@@ -16,7 +16,7 @@ import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { readTable, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
-import { type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -92,6 +92,9 @@ interface Chosen {
   made: { step: number; pattern: string } | null;
 }
 
+/** Whether it is a variable, and not an item of a list. */
+const isName = (written: string) => /^\w+$/.test(written);
+
 /** A file that is in the script now, with the part that it became. A table fills nothing. */
 interface Taken {
   name: string;
@@ -154,6 +157,7 @@ export class Studio {
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
+  #lines = new WeakMap<Uint8Array, readonly string[]>();
   /** What each project of this page can load. */
   readonly kept: KeptFiles;
   /** Resolves when the files that somebody dropped before are in the scene. */
@@ -531,7 +535,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -540,6 +544,48 @@ export class Studio {
     if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
+    if (isOwn) void this.#noteShared(selected);
+  }
+
+  #fieldsOf(part: string, within?: number): Field[] {
+    return fields(this.document.text, part, this.#operations, within, this.#tables);
+  }
+
+  /** The rows of the tables that this page has. A file never changes, so each is read once. */
+  get #tables(): Map<string, readonly string[]> {
+    const tables = new Map<string, readonly string[]>();
+    for (const [name, bytes] of this.#files) {
+      if (kindOf(name) !== "table") continue;
+      if (!this.#lines.has(bytes)) this.#lines.set(bytes, readTable(bytes).lines);
+      tables.set(name, this.#lines.get(bytes)!);
+    }
+    return tables;
+  }
+
+  /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
+  async #noteShared(part: string): Promise<void> {
+    const script = this.document.text;
+    // While a value is in the hand, the words stay as they are.
+    if (script !== this.document.settled || !this.#isCurrent) return;
+    const far = this.#state.fields!.filter(({ variable, value, file }) => variable && !file && (typeof value === "string" || !isName(variable)));
+    const also = await this.#goesWith(part, far, () => !this.#disposed && this.#state.selected === part && this.document.text === script);
+    if (also && (also.size || this.#state.also.size)) this.#set({ also });
+  }
+
+  /** In words, for each variable, and `null` when that is no longer the question. */
+  async #goesWith(part: string, among: readonly Field[], isStill: () => boolean): Promise<Map<string, string> | null> {
+    const script = this.document.text;
+    const also = new Map<string, string>();
+    for (const field of among) {
+      const { variable, from } = field;
+      if (!variable || also.has(variable)) continue;
+      const others = await this.#engine.shares(script, part, from, another(script, field)).catch(() => []);
+      if (!isStill()) return null;
+      const places = isName(variable) ? readsOf(script, part, variable) : 1;
+      const words = [places > 1 ? `in ${places} places` : "", others.length ? `with ${listed(others)}` : ""].filter(Boolean).join(", ");
+      if (words) also.set(variable, words);
+    }
+    return also;
   }
 
   // A face of the selected part
@@ -572,7 +618,7 @@ export class Studio {
 
   #fieldsOfPiece(): Field[] {
     const { piece, made } = this.#chosen!;
-    return fields(this.document.text, piece.part, this.#operations, made!.step);
+    return this.#fieldsOf(piece.part, made!.step);
   }
 
   /**
@@ -594,16 +640,9 @@ export class Studio {
     if (!origin || pattern === null || (made && pattern !== made.pattern)) return this.leave();
     chosen.made = { step: origin.step, pattern };
     const own = this.#fieldsOfPiece();
-    const also = new Map<string, string>();
     // What goes with a number is there before anybody can change it.
-    for (const { variable, from } of own) {
-      if (!variable || also.has(variable)) continue;
-      const others = await this.#engine.shares(script, part, from).catch(() => []);
-      if (!isStill()) return;
-      const places = readsOf(script, part, variable);
-      const words = [places > 1 ? `in ${places} places` : "", others.length ? `with ${listed(others)}` : ""].filter(Boolean).join(", ");
-      if (words) also.set(variable, words);
-    }
+    const also = await this.#goesWith(part, own.filter(({ file }) => !file), isStill);
+    if (!also) return;
     const step = this.#stepOfPiece();
     this.#set({ piece: { step: step?.name ?? null, alike: origin.alike, fields: own, also } });
     if (step) this.document.markParts([step], !made);
@@ -715,7 +754,8 @@ export class Studio {
     const { selection, selected, hidden, busy } = this.#state;
     if (!selected || busy || !this.#canEdit) return;
     this.#viewer?.follow("nothing");
-    const isShape = change.kind === "number" || change.kind === "color";
+    const isValue = change.kind === "number" || change.kind === "text";
+    const isShape = isValue || change.kind === "color";
     const { settled } = this.document;
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
@@ -723,7 +763,7 @@ export class Studio {
     // The panel is about the part that has the name now, and that is not the copy.
     if (copies && isShape && copies.names.at(-1) !== selected) return this.cancelChange();
     const before = copies?.script ?? settled;
-    const field = change.kind === "number" && find(before, selected, change.field, this.#operations);
+    const field = isValue && find(before, selected, change.field, this.#operations, this.#tables);
     if (field === null) return this.cancelChange();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
     const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);

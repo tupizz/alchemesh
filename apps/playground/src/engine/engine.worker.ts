@@ -23,7 +23,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "origin":
       return on.origin(request.script, request.part, request.spot);
     case "shares":
-      return on.shares(request.script, request.part, request.from);
+      return on.shares(request.script, request.part, request.from, request.other);
     case "measure":
       return on.measure(request.name, request.bytes, request.unit);
     case "give":
