@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { systemPrompt } from "../../src/agent/prompt.ts";
+import { TOOLS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
@@ -88,6 +89,26 @@ test("a tilted leg, and three of them in a list, stand on the floor when they en
   }
 });
 
+test("the shapes that the text says stand around z=0 do, and the way to put them on it works for each", () => {
+  const [, names, bottom] = /^- (.*) have their middle at z=0.*?(z0=0)/m.exec(guide) ?? assert.fail("the text does not say where a shape starts");
+  const calls: Record<string, string> = { box: "box(4, 4, 6", cyl: "cyl(2, 6", cone: "cone(3, 2, 6" };
+  assert.deepEqual(names.match(/\w+/g)!.filter((word) => word !== "and"), Object.keys(calls));
+  const heights = (script: string) => run(script).geometries[0].positions.filter((_, i) => i % 3 === 2);
+  for (const call of Object.values(calls)) {
+    const middle = heights(`a = ${call})`);
+    assert.deepEqual([Math.min(...middle), Math.max(...middle)], [-3, 3], call);
+    assert.equal(Math.min(...heights(`a = ${call}, ${bottom})`)), 0, call);
+  }
+});
+
+test("the comparisons that the text of the tool cites can be made as they are written", () => {
+  const words = TOOLS.check.input.shape.expect.description!;
+  const page = new Session(engine);
+  assert.ok(page.run('units("mm")\nlid = box(40, 40, 3, z0=10)\nbox = box(40, 40, 9, z0=0)\nspots = [(0, 0, 1), (0, 0, 2)]').ok);
+  const cited = /names of the script: (.*)\. Leave/.exec(words)![1].split(/, (?=\w+\()/);
+  assert.deepEqual(page.check(undefined, cited).split("\n").map((line) => line.split(": ").at(-1)), ["yes", "yes", "yes"], cited.join(" | "));
+});
+
 test("the words that stop a plain object from being decorated come before the ones that ask for detail", () => {
   const [guard, detail] = [guide.indexOf("add nothing"), guide.indexOf("toy")];
   assert.ok(guard > 0 && detail > guard, `${guard} ${detail}`);
@@ -105,6 +126,13 @@ test("the model knows what a dropped file is in the script, and only the ways to
   assert.match(guide, /dropped/);
   assert.match(guide, /load_csv\("[^"]+"/);
   assert.doesNotMatch(prompt, /load_json|load_scene|include\(/);
+});
+
+test("each limit that is only said once is one of the engine", () => {
+  const [, copies, places] = /, (\d+) at\/batch, \d+ macro depth, (\d+) array/.exec(prompt) ?? assert.fail("a limit is missing");
+  const row = (count: number) => `a = box(1, 1, 1) | array(${count}, (2, 0, 0))`;
+  const holes = (count: number) => `a = box(2000, 4, 1) | cut(box(1, 1, 2), at=[(3 * i - 900, 0, 0) for i in range(${count})])`;
+  assert.deepEqual([row(+places), row(+places + 1), holes(+copies), holes(+copies + 1)].map((script) => session.run(script).ok), [true, false, true, false]);
 });
 
 test("every other operation of the reference stays, with the help for parts that people print", () => {
