@@ -9,6 +9,8 @@ use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
 use crate::live::{Kind, Memory};
+use crate::moments::Moments;
+use alchemesh_core::scene::Recorder;
 use crate::operations::{self, names_of, Operation, Run};
 use crate::ops::Work;
 use crate::pipe_expr;
@@ -1080,7 +1082,9 @@ impl Evaluator<'_> {
         known: Option<&PlacedPart>,
     ) -> Result<Arc<PolyMesh>, String> {
         let ctx = format!("line {line}");
-        match known {
+        let given = self.plays().then(|| Arc::clone(&mesh));
+        let moved = self.checked_elsewhere(&mesh);
+        match known.or(moved.as_ref()) {
             Some(part) => self.scene.place_part(name, part),
             None => self.scene.set_part_with_checks(name, Arc::unwrap_or_clone(mesh), certs, checks).map(drop),
         }
@@ -1097,7 +1101,11 @@ impl Evaluator<'_> {
             std::mem::take(&mut self.consumed_reads),
             std::mem::take(&mut self.refined_reads),
         );
-        self.scene.get_part(name).map(Arc::clone).map_err(|e| format!("{ctx}: {e}"))
+        let now = self.scene.get_part(name).map(Arc::clone).map_err(|e| format!("{ctx}: {e}"))?;
+        if let Some(given) = given {
+            self.became_part(name, &given, &now);
+        }
+        Ok(now)
     }
 
     pub(crate) fn hull_of_list(&mut self, items: &Val, ctx: &str) -> Result<Val, String> {
@@ -1791,6 +1799,10 @@ impl Evaluator<'_> {
                     outer_cone_deg,
                 });
                 return Ok(Val::Bool(true));
+            }
+            "animate" => {
+                self.saw_scene();
+                return self.animate(&CallValues { positional: pos, named: kw, ..CallValues::default() }, &ctx);
             }
             "joint" | "aim" | "reach" => {
                 let given = CallValues { positional: pos, named: kw, ..CallValues::default() };
@@ -5385,9 +5397,35 @@ pub(crate) fn eval_pipe_inner(
     work: &mut usize,
     memory: Option<&mut Memory>,
 ) -> Result<(), crate::LangError> {
+    // An included script can also have it.
+    let can_move = src.contains("animate") || src.contains("include");
+    let start = (can_move || scene.timeline().is_some()).then(|| scene.clone());
     let mut evaluator = Evaluator::new(scene, memory);
     evaluator.script = Arc::new(read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?);
+    let mut moments = can_move.then(|| Moments::of(Arc::clone(&evaluator.script)));
+    evaluator.moments = moments.as_mut();
     let result = evaluator.run();
-    *work += evaluator.budget.spent();
-    result.map_err(|message| evaluator.invariant_err.take().unwrap_or(crate::LangError::Message(message)))
+    let mut spent = evaluator.budget.spent();
+    let result = result.map_err(|message| evaluator.invariant_err.take().unwrap_or(crate::LangError::Message(message)));
+    drop(evaluator);
+    let result = result.and_then(|()| match &start {
+        Some(start) => give_motion(start, scene, moments.filter(|moments| moments.seconds > 0.0), &mut spent).map_err(crate::LangError::Message),
+        None => Ok(()),
+    });
+    *work += spent;
+    result
+}
+
+/// Gives the scene the movement of the script that made it from `start`.
+fn give_motion(start: &Scene, scene: &mut Scene, moments: Option<Moments>, work: &mut usize) -> Result<(), String> {
+    let Some(mut moments) = moments else {
+        scene.set_motion(start, 0.0, Recorder::default());
+        return Ok(());
+    };
+    moments.play(start, scene, work)?;
+    match scene.motion_text() {
+        Some(text) => scene.push_note(text),
+        None => scene.push_warning("animate() changes nothing that moves, so the scene is still"),
+    }
+    Ok(())
 }

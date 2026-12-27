@@ -1,0 +1,503 @@
+//! `animate(...)`: a script that is a formula of time, calculated at each moment.
+//!
+//! The scene is the first moment, and it is calculated as any other. After it, the script runs once for each
+//! moment, only to see where everything goes. A statement that does not depend on time is not calculated
+//! again. A part that moves keeps its mesh: `move` and `rot` write down which mesh they placed and where, and
+//! an operation on the same mesh gives back the result that it had.
+
+use crate::evaluate::{CallValues, Evaluator};
+use crate::pipeline::{CachedChecks, PipeVal, Val};
+use crate::placement::Placement;
+use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
+use alchemesh_core::instancing::mat3_mul;
+use alchemesh_core::math::Vec3;
+use alchemesh_core::rig::Motion;
+use alchemesh_core::scene::{second, Copies, Origin, Recorder, SceneMark, Timeline};
+use alchemesh_core::{PlacedPart, PolyMesh, Scene};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// Two minutes are 3600 moments.
+const MAX_SECONDS: f64 = 120.0;
+
+/// A mesh that an operation made.
+#[derive(Clone)]
+struct Made {
+    mesh: Arc<PolyMesh>,
+    certs: Option<(bool, bool)>,
+    checks: CachedChecks,
+    /// The mesh that was placed, which is `mesh` when nothing placed it, and how it went from there
+    origin: Origin,
+    /// Whether it only turned and shifted
+    is_rigid: bool,
+    /// What it was made from. A key has their addresses, so they stay as long as it does.
+    _inputs: Arc<[Arc<PolyMesh>]>,
+    /// The last moment that used it
+    moment: usize,
+    /// The part that this mesh became, with its checks
+    part: Option<PlacedPart>,
+}
+
+/// What a statement that does not depend on time did.
+#[derive(Default)]
+struct Still {
+    /// The value that it gave to a name
+    given: Option<(String, Val)>,
+    part: Option<PlacedPart>,
+    /// The copies that it placed
+    sets: Vec<(String, Copies)>,
+}
+
+/// How [`Evaluator::at_this_moment`] calculates an operation on a mesh.
+type Calculate<'c> = &'c dyn Fn(&mut Evaluator<'_>, Option<&Arc<PolyMesh>>) -> Result<PipeVal, String>;
+
+#[derive(Default)]
+pub(crate) struct Moments {
+    script: Arc<Script>,
+    /// `None` while the scene itself is calculated
+    moment: Option<usize>,
+    now: f64,
+    /// How long the longest `animate` takes
+    pub(crate) seconds: f64,
+    /// Whether the statement of now depends on time, and the names that do
+    is_moving: bool,
+    moving: HashSet<String>,
+    /// The statement of now, by its place in the script
+    statement: usize,
+    /// What each statement did. `None` for one that depends on time.
+    still: Vec<Option<Still>>,
+    /// By what made it ([`Key`]), and by the address of the mesh alone
+    made: HashMap<Vec<u64>, Made>,
+    /// The line that made each part and each set of copies
+    lines: Vec<(String, usize)>,
+}
+
+fn address(mesh: &Arc<PolyMesh>) -> u64 {
+    Arc::as_ptr(mesh) as u64
+}
+
+/// What an operation is and everything that it gets. Two that are the same give the same mesh.
+#[derive(Default)]
+struct Key {
+    words: Vec<u64>,
+    meshes: Vec<Arc<PolyMesh>>,
+}
+
+impl Key {
+    /// `None` when the result can depend on something else.
+    fn of(name: &str, base: Option<&Arc<PolyMesh>>, given: &CallValues) -> Option<Self> {
+        let mut key = Self::default();
+        key.text(name);
+        if let Some(base) = base {
+            key.mesh(base);
+        }
+        given.positional.iter().try_for_each(|value| key.value(value))?;
+        // In the order of the names, which are few.
+        let mut last = "";
+        while let Some((name, value)) = given.named.iter().filter(|(name, _)| ***name > *last).min_by_key(|(name, _)| *name) {
+            key.text(name);
+            key.value(value)?;
+            last = name;
+        }
+        Some(key)
+    }
+
+    fn mesh(&mut self, mesh: &Arc<PolyMesh>) {
+        self.words.extend([6, address(mesh)]);
+        self.meshes.push(Arc::clone(mesh));
+    }
+
+    fn text(&mut self, text: &str) {
+        self.words.push(text.len() as u64);
+        self.words.extend(text.bytes().map(u64::from));
+    }
+
+    fn value(&mut self, value: &Val) -> Option<()> {
+        match value {
+            Val::Num(number) => self.words.extend([1, number.to_bits()]),
+            Val::Bool(holds) => self.words.extend([2, u64::from(*holds)]),
+            Val::Str(text) => {
+                self.words.push(3);
+                self.text(text);
+            }
+            Val::BareAxis(axis) => {
+                self.words.push(4);
+                self.text(axis);
+            }
+            Val::List(items) => {
+                self.words.extend([5, items.len() as u64]);
+                items.iter().try_for_each(|item| self.value(item))?;
+            }
+            Val::Mesh(mesh) => self.mesh(mesh),
+            // The names in its body can mean something else at another moment.
+            Val::Lambda(_) => return None,
+        }
+        Some(())
+    }
+}
+
+/// Whether a step gives a mesh a colour or smooth edges.
+fn paints(name: &str) -> bool {
+    matches!(name, "mat" | "smooth" | "flat" | "color")
+}
+
+/// Whether a step gives the same result for a mesh at its first place, moved there after it.
+pub(crate) fn takes_a_place(name: &str) -> bool {
+    paints(name) || matches!(name, "move" | "translate" | "rot" | "rotate")
+}
+
+/// Where a mesh goes when it is placed again.
+fn then(place: &Motion, next: Placement) -> Motion {
+    let turn = match next {
+        Placement::Move(by) => return Motion { shift: (Vec3::from_array(place.shift) + by).to_array(), ..*place },
+        Placement::Turn(degrees) => Vec3::euler_xyz_deg_matrix(degrees.x, degrees.y, degrees.z),
+        Placement::Size(size) => [[size.x, 0.0, 0.0], [0.0, size.y, 0.0], [0.0, 0.0, size.z]],
+    };
+    Motion { turn: mat3_mul(&turn, &place.turn), shift: Vec3::from_array(place.shift).mul_mat3(&turn).to_array() }
+}
+
+impl Moments {
+    pub(crate) fn of(script: Arc<Script>) -> Self {
+        Self { script, ..Self::default() }
+    }
+
+    fn origin(&self, mesh: &Arc<PolyMesh>) -> (Origin, bool) {
+        match self.made.get(&[address(mesh)][..]) {
+            Some(made) => (made.origin.clone(), made.is_rigid),
+            None => ((Arc::clone(mesh), Motion::REST), true),
+        }
+    }
+
+    fn still_at(&mut self, statement: usize) -> &mut Still {
+        if self.still.len() <= statement {
+            self.still.resize_with(statement + 1, || None);
+        }
+        self.still[statement].get_or_insert_with(Still::default)
+    }
+
+    fn keep(&mut self, key: Vec<u64>, made: Made) -> PipeVal {
+        let result = (Val::Mesh(Arc::clone(&made.mesh)), made.certs, made.checks);
+        self.at_mesh(&made);
+        self.made.insert(key, made);
+        result
+    }
+
+    /// The entry of a mesh, which this moment uses. `made` says what it is when nobody knew it.
+    fn at_mesh(&mut self, made: &Made) -> &mut Made {
+        let known = self.made.entry(vec![address(&made.mesh)]).or_insert_with(|| made.clone());
+        known.moment = made.moment;
+        known
+    }
+
+    /// Goes to a moment, and forgets the meshes that the last one did not use.
+    fn go_to(&mut self, moment: usize) {
+        self.lines.clear();
+        self.moment = Some(moment);
+        self.now = second(self.seconds, moment);
+        self.moving.clear();
+        self.made.retain(|_, made| made.moment + 1 >= moment);
+    }
+
+    /// Runs the script at every moment. `start` is the scene before it.
+    pub(crate) fn play(&mut self, start: &Scene, scene: &mut Scene, work: &mut usize) -> Result<(), String> {
+        let mut recorder = Recorder::default();
+        let mut problems: Vec<String> = Vec::new();
+        for moment in 0..Timeline::moments(self.seconds) {
+            self.go_to(moment);
+            let when = format!("at {} s", (self.now * 100.0).round() / 100.0);
+            let mut now = start.clone();
+            let mut evaluator = Evaluator::new(&mut now, None);
+            evaluator.script = Arc::clone(&self.script);
+            evaluator.budget.replay(*work);
+            evaluator.moments = Some(&mut *self);
+            let result = evaluator.statements();
+            *work = evaluator.budget.spent();
+            drop(evaluator);
+            result.map_err(|why| format!("{why} ({when} of the motion)"))?;
+            recorder.take(&now, &|mesh| self.origin(mesh).0).map_err(|misfit| {
+                let made = now.set_of_copy(&misfit.node).unwrap_or(&misfit.node);
+                let line = self.lines.iter().rfind(|(name, _)| name == made);
+                let line = line.map_or(String::new(), |(_, line)| format!("line {line}: "));
+                format!("{line}'{}' {} {when}. animate() moves, turns and resizes a part. Make its shape with numbers that stay, and put move, rot and scale last", misfit.node, misfit.why)
+            })?;
+            if !now.joints().is_empty() {
+                for problem in now.joint_problems().iter().map(ToString::to_string) {
+                    if moment > 0 && !problems.contains(&problem) {
+                        scene.push_warning(format!("{when} of the motion: {problem}"));
+                    }
+                    problems.push(problem);
+                }
+            }
+        }
+        for name in &recorder.repainted {
+            scene.push_warning(format!("'{name}' changes its material or its light with time. The motion has the one of the first moment"));
+        }
+        scene.set_motion(start, self.seconds, recorder);
+        Ok(())
+    }
+}
+
+/// How far a change is, from 0 to 1, when `part` of its time went by.
+fn eased(ease: &str, part: f64, ctx: &str) -> Result<f64, String> {
+    Ok(match ease {
+        "linear" => part,
+        "in" => part * part,
+        "out" => part * (2.0 - part),
+        "in_out" => part * part * (3.0 - 2.0 * part),
+        _ => return Err(format!("{ctx}: ease is \"linear\", \"in\", \"out\" or \"in_out\", not \"{ease}\"")),
+    })
+}
+
+fn mix(from: &Val, to: &Val, part: f64, ctx: &str) -> Result<Val, String> {
+    match (from, to) {
+        (Val::Num(from), Val::Num(to)) => Ok(Val::Num(from + (to - from) * part)),
+        (Val::List(_), Val::List(_)) => {
+            let (from, to) = (from.as_vec3(ctx)?, to.as_vec3(ctx)?);
+            Ok(Val::List((from + (to - from) * part).to_array().map(Val::Num).to_vec()))
+        }
+        _ => Err(format!("{ctx}: every value is a number, or every value is a point (x, y, z)")),
+    }
+}
+
+/// The seconds and the values of `keys=[(0, value), (1, value)]`.
+fn read_keys(keys: &Val, ctx: &str) -> Result<Vec<(f64, Val)>, String> {
+    let wrong = || format!("{ctx}: keys needs two or more pairs of a second and a value, such as keys=[(0, 5), (2, 8)]");
+    let Val::List(items) = keys else { return Err(wrong()) };
+    let pair = |item: &Val| match item {
+        Val::List(pair) if pair.len() == 2 => Ok((pair[0].as_num(ctx)?, pair[1].clone())),
+        _ => Err(wrong()),
+    };
+    let keys = items.iter().map(pair).collect::<Result<Vec<_>, _>>()?;
+    if keys.len() < 2 {
+        return Err(wrong());
+    }
+    if keys[0].0 < 0.0 {
+        return Err(format!("{ctx}: the first key is before 0 seconds"));
+    }
+    match keys.is_sorted_by(|a, b| a.0 < b.0) {
+        true => Ok(keys),
+        false => Err(format!("{ctx}: the seconds of the keys are not in order. Each one comes after the one before")),
+    }
+}
+
+impl Evaluator<'_> {
+    /// `animate(from, to, seconds=, ease=)` or `animate(keys=[(second, value), ...], ease=)`
+    pub(crate) fn animate(&mut self, given: &CallValues, ctx: &str) -> Result<Val, String> {
+        let value = |name: &str, at: usize| given.named.get(name).or(given.positional.get(at));
+        let ease = value("ease", 3).map_or(Ok("linear"), |ease| ease.as_str(ctx))?;
+        let keys = match (given.named.get("keys"), value("from", 0), value("to", 1), value("seconds", 2)) {
+            (Some(keys), None, None, None) => read_keys(keys, ctx)?,
+            (Some(_), ..) => return Err(format!("{ctx}: keys already says every value and its second. Leave the others out")),
+            (None, Some(from), Some(to), Some(seconds)) => {
+                let seconds = seconds.as_num(ctx)?;
+                if seconds <= 0.0 {
+                    return Err(format!("{ctx}: seconds is more than 0"));
+                }
+                vec![(0.0, from.clone()), (seconds, to.clone())]
+            }
+            _ => return Err(format!("{ctx}: say animate(from, to, seconds=2), or animate(keys=[(0, value), (2, value)])")),
+        };
+        let last = keys[keys.len() - 1].0;
+        if last > MAX_SECONDS {
+            return Err(format!("{ctx}: a motion takes at most {MAX_SECONDS} seconds"));
+        }
+        let now = self.moments.as_deref_mut().map_or(0.0, |moments| {
+            moments.is_moving = true;
+            moments.seconds = moments.seconds.max(last);
+            moments.now
+        });
+        // Every value is read, so a wrong one is not found later.
+        let mut result = mix(&keys[0].1, &keys[0].1, 0.0, ctx)?;
+        for pair in keys.windows(2) {
+            let [(start, from), (end, to)] = pair else { continue };
+            let part = ((now - start) / (end - start)).clamp(0.0, 1.0);
+            let value = mix(from, to, eased(ease, part, ctx)?, ctx)?;
+            if now >= *start {
+                result = value;
+            }
+        }
+        Ok(result)
+    }
+
+    /// Whether the scene is there, and the script runs only to see where it goes.
+    pub(crate) fn plays(&self) -> bool {
+        self.moments.as_ref().is_some_and(|moments| moments.moment.is_some())
+    }
+
+    /// Calculates an operation, or gives the result that it had. `base` is the mesh that it changes. Nobody
+    /// reads the corners of a result that `is_passed_on`: the next step takes a place too ([`takes_a_place`]).
+    pub(crate) fn at_this_moment(
+        &mut self,
+        name: &str,
+        base: Option<&Arc<PolyMesh>>,
+        given: &CallValues,
+        is_passed_on: bool,
+        calculate: Calculate<'_>,
+    ) -> Result<PipeVal, String> {
+        let Some(mut key) = Key::of(name, base, given) else { return calculate(self, base) };
+        key.words.push(u64::from(is_passed_on));
+        let Some(moments) = self.moments.as_deref_mut() else { return calculate(self, base) };
+        let moment = moments.moment.unwrap_or(0);
+        if let Some(made) = moments.made.get_mut(&key.words) {
+            made.moment = moment;
+            let made = made.clone();
+            return Ok(moments.keep(key.words, made));
+        }
+        let origin = base.map(|base| moments.origin(base));
+        let known = base.and_then(|base| moments.made.get(&[address(base)][..])).map_or((None, (None, None)), |made| (made.certs, made.checks));
+        let inputs: Arc<[_]> = key.meshes.into();
+        let mut made = Made { mesh: Arc::default(), certs: None, checks: (None, None), origin: (Arc::default(), Motion::REST), is_rigid: true, _inputs: inputs, moment, part: None };
+        match origin {
+            // From here on it only takes another place, so its corners are moved once, at the end of the line.
+            Some(((source, place), true)) if takes_a_place(name) && !(paints(name) && base.is_some_and(|base| Arc::ptr_eq(base, &source))) => {
+                if paints(name) {
+                    // A part has the same colours and the same smooth edges wherever it is.
+                    let (value, certs, checks) = self.at_this_moment(name, Some(&source), given, false, calculate)?;
+                    let Val::Mesh(source) = value else { return Ok((value, certs, checks)) };
+                    (made.origin, made.certs, made.checks) = ((source, place), certs, checks);
+                } else {
+                    made.origin = (source, then(&place, Placement::read(name, &given.positional, "")?));
+                    (made.certs, made.checks) = known;
+                }
+                if !is_passed_on {
+                    let (source, place) = &made.origin;
+                    let mut mesh = PolyMesh::clone(source);
+                    mesh.turn(&place.turn);
+                    mesh.translate(Vec3::from_array(place.shift));
+                    made.mesh = Arc::new(mesh);
+                }
+            }
+            origin => {
+                let (value, certs, checks) = calculate(self, base)?;
+                let Val::Mesh(mesh) = value else { return Ok((value, certs, checks)) };
+                (made.origin, made.is_rigid) = match origin.filter(|_| Placement::is_one(name)) {
+                    Some(((source, place), is_rigid)) => {
+                        let next = Placement::read(name, &given.positional, "")?;
+                        ((source, then(&place, next)), is_rigid && !matches!(next, Placement::Size(_)))
+                    }
+                    None => ((Arc::clone(&mesh), Motion::REST), true),
+                };
+                (made.mesh, made.certs, made.checks) = (mesh, certs, checks);
+            }
+        }
+        match self.moments.as_deref_mut() {
+            Some(moments) => Ok(moments.keep(key.words, made)),
+            None => Ok((Val::Mesh(made.mesh), made.certs, made.checks)),
+        }
+    }
+
+    /// The statement of now read a name.
+    pub(crate) fn depends_on(&mut self, name: &str) {
+        if let Some(moments) = self.moments.as_deref_mut() {
+            moments.is_moving |= moments.moving.contains(name);
+        }
+    }
+
+    /// The statement of now read something of the whole scene.
+    pub(crate) fn depends_on_scene(&mut self) {
+        if let Some(moments) = self.moments.as_deref_mut() {
+            moments.is_moving |= !moments.moving.is_empty();
+        }
+    }
+
+    /// Runs a statement that is no `def`, or gives back what it gave when time changes nothing in it.
+    pub(crate) fn statement_in_time(
+        &mut self,
+        index: usize,
+        statement: &Statement,
+        run: &dyn Fn(&mut Self) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let Some(moments) = self.moments.as_deref_mut() else { return run(self) };
+        let line = statement.line;
+        let is_main = Arc::ptr_eq(&moments.script, &self.script);
+        let plays = moments.moment.is_some();
+        if is_main {
+            moments.statement = index;
+            if let Some(Some(still)) = moments.still.get(index).filter(|_| plays) {
+                for (set, copies) in &still.sets {
+                    self.scene.put_copies(set, Arc::clone(copies));
+                }
+                if let Some((name, value)) = &still.given {
+                    if let Some(part) = &still.part {
+                        self.scene.place_part(name, part).map_err(|why| format!("line {line}: {why}"))?;
+                    }
+                    self.vars.insert(name.clone(), value.clone());
+                }
+                return Ok(());
+            }
+        }
+        // An included script has statements inside a statement.
+        let outer = std::mem::replace(&mut moments.is_moving, false);
+        let mark = self.scene.mark();
+        run(self)?;
+        let is_quiet = self.is_quiet(&mark) || self.only_places_copies(statement);
+        let Some(moments) = self.moments.as_deref_mut() else { return Ok(()) };
+        moments.lines.extend(self.new_sets.iter().map(|set| (set.clone(), line)));
+        if !plays && is_main && !moments.is_moving && is_quiet {
+            let sets = self.new_sets.iter().filter_map(|set| Some((set.clone(), self.scene.shared_copies(set)?)));
+            moments.still_at(index).sets = sets.collect();
+        }
+        moments.is_moving |= outer;
+        Ok(())
+    }
+
+    /// Whether a statement is an `inst(...)` that nothing but `move`, `rot` and `scale` comes after.
+    pub(crate) fn only_places_copies(&self, statement: &Statement) -> bool {
+        let (StatementKind::Assign { value, .. } | StatementKind::Expression(value)) = &statement.kind else { return false };
+        let (input, steps) = match &value.kind {
+            ExprKind::Pipe { input, operations } => (&**input, operations.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let is_known = |name: &str| !self.macros.contains_key(name);
+        matches!(&input.kind, ExprKind::Call(call) if call.name == "inst" && is_known("inst"))
+            && steps.iter().all(|step| Placement::is_one(&step.name) && is_known(&step.name))
+    }
+
+    /// Whether everything since `mark` was only a calculation.
+    pub(crate) fn is_quiet(&self, mark: &SceneMark) -> bool {
+        self.moments.is_some() && self.scene.traces_since(mark).is_some()
+    }
+
+    /// Writes down what a statement gave to a name. `is_quiet` when it did nothing else.
+    pub(crate) fn gave(&mut self, line: usize, name: &str, value: &Val, is_quiet: bool) {
+        let Some(moments) = self.moments.as_deref_mut() else { return };
+        moments.lines.push((name.to_string(), line));
+        if moments.is_moving {
+            moments.moving.insert(name.to_string());
+            return;
+        }
+        moments.moving.remove(name);
+        if is_quiet && moments.moment.is_none() && Arc::ptr_eq(&moments.script, &self.script) {
+            let part = if matches!(value, Val::Mesh(_)) { self.scene.placed_part(name) } else { None };
+            *moments.still_at(moments.statement) = Still { given: Some((name.to_string(), value.clone())), part, sets: Vec::new() };
+        }
+    }
+
+    /// The part that a mesh makes, when one from the same mesh was checked at another place.
+    pub(crate) fn checked_elsewhere(&mut self, mesh: &Arc<PolyMesh>) -> Option<PlacedPart> {
+        let moments = self.moments.as_deref_mut()?;
+        let moment = moments.moment?;
+        let ((source, _), is_rigid) = moments.origin(mesh);
+        let known = moments.made.get_mut(&[address(&source)][..]).filter(|_| is_rigid)?;
+        known.moment = moment;
+        Some(known.part.as_ref()?.moved(Arc::clone(mesh)))
+    }
+
+    /// The scene has `now` for the mesh `given`, which can be another one with its faces turned outwards.
+    pub(crate) fn became_part(&mut self, name: &str, given: &Arc<PolyMesh>, now: &Arc<PolyMesh>) {
+        let part = self.scene.placed_part(name);
+        let Some(moments) = self.moments.as_deref_mut() else { return };
+        let turned_out = given.faces.first().map(|face| &face.verts) != now.faces.first().map(|face| &face.verts);
+        let (origin, is_rigid) = moments.origin(given);
+        let moment = moments.moment.unwrap_or(0);
+        let made = |mesh: &Arc<PolyMesh>, origin, is_rigid| {
+            Made { mesh: Arc::clone(mesh), certs: None, checks: (None, None), origin, is_rigid, _inputs: Arc::default(), moment, part: None }
+        };
+        if is_rigid && !turned_out {
+            let source = moments.at_mesh(&made(&origin.0, (Arc::clone(&origin.0), Motion::REST), true));
+            source.part = source.part.take().or(part);
+        }
+        let origin = if turned_out { (Arc::clone(now), Motion::REST) } else { origin };
+        moments.at_mesh(&made(now, origin, is_rigid));
+    }
+}

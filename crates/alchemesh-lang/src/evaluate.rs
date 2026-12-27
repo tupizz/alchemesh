@@ -6,6 +6,7 @@
 use crate::arguments::{check_allowed_kwargs, check_step};
 use crate::budget::{mesh_units, WorkBudget, COPY, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
+use crate::moments::{takes_a_place, Moments};
 use crate::operations;
 use crate::pipe_expr;
 use crate::pipeline::{
@@ -62,6 +63,8 @@ pub(crate) struct Evaluator<'a> {
     /// The set that the last value stands for, when that is the value of an `inst(...)` and not a number
     /// that was calculated with it.
     pub(crate) copies: Option<String>,
+    /// What a script with `animate` needs to be calculated at each moment
+    pub(crate) moments: Option<&'a mut Moments>,
 }
 
 /// A `def` of a script.
@@ -162,6 +165,7 @@ impl<'a> Evaluator<'a> {
             new_joints: HashSet::new(),
             new_aims: HashSet::new(),
             copies: None,
+            moments: None,
             scene,
         }
     }
@@ -186,7 +190,10 @@ impl<'a> Evaluator<'a> {
                      Use list comprehensions, at=[...], inst(), or split across multiple eval calls"
                 ));
             }
-            self.statement(index, statement)?;
+            match statement.kind {
+                StatementKind::Macro { .. } => self.statement(index, statement)?,
+                _ => self.statement_in_time(index, statement, &|this| this.statement(index, statement))?,
+            }
         }
         Ok(())
     }
@@ -226,6 +233,7 @@ impl<'a> Evaluator<'a> {
         if is_reserved_constant(name) {
             return Err(format!("line {line}: cannot assign to built-in constant '{name}'"));
         }
+        let mark = self.moments.is_some().then(|| self.scene.mark());
         self.current_target = Some(name.to_string());
         let (Outcome { value: result, certs, checks, part }, finished) =
             self.remembered(statement, &|this| this.certified(value).map(Outcome::new))?;
@@ -234,6 +242,7 @@ impl<'a> Evaluator<'a> {
                 self.last_stmt_bare_selector = Some((line, name.to_string(), word.to_string()));
             }
         }
+        let is_quiet = mark.is_some_and(|mark| self.is_quiet(&mark) || self.only_places_copies(statement));
         let is_helper = name.starts_with('_');
         let mut is_part = false;
         let stored = match result {
@@ -270,6 +279,7 @@ impl<'a> Evaluator<'a> {
             let part = if is_part { self.scene.placed_part(name) } else { None };
             self.keep(statement, Target::Variable(name), Outcome { value: stored.clone(), certs, checks, part }, finished);
         }
+        self.gave(line, name, &stored, is_quiet);
         self.vars.insert(name.to_string(), stored);
         Ok(())
     }
@@ -426,7 +436,7 @@ impl<'a> Evaluator<'a> {
                     self.place_copies(&set, step)?;
                     self.copies = Some(set);
                 }
-                _ => current = self.step(current, step, head, index == 0)?,
+                _ => current = self.step(current, step, head, index == 0, operations.get(index + 1))?,
             }
         }
         if let Some(name) = head.filter(|name| self.scene.get_part(name).is_ok()) {
@@ -509,7 +519,7 @@ impl<'a> Evaluator<'a> {
     }
 
     /// One `| op(...)`. `head` is the name before the first `|`, when there is only a name there.
-    fn step(&mut self, input: PipeVal, step: &Call, head: Option<&str>, is_first: bool) -> Result<PipeVal, String> {
+    fn step(&mut self, input: PipeVal, step: &Call, head: Option<&str>, is_first: bool, next: Option<&Call>) -> Result<PipeVal, String> {
         let CallValues { positional, named, .. } = self.call_values(step)?;
         self.copies = None;
         let (current, certs, checks) = input;
@@ -548,10 +558,23 @@ impl<'a> Evaluator<'a> {
             None if is_first => (None, NOTHING_KNOWN),
             None => (certs, checks),
         };
-        let (mesh, certs, checks) =
-            self.apply_pipe_op_certified(base, certs, checks, name, positional, named, line, head, Some(step))?;
-        self.budget.spend(mesh_units(&mesh), line)?;
-        Ok((Val::Mesh(Arc::new(mesh)), certs, checks))
+        if !self.plays() {
+            let (mesh, certs, checks) =
+                self.apply_pipe_op_certified(base, certs, checks, name, positional, named, line, head, Some(step))?;
+            self.budget.spend(mesh_units(&mesh), line)?;
+            return Ok((Val::Mesh(Arc::new(mesh)), certs, checks));
+        }
+        let given = CallValues { positional, named, ..CallValues::default() };
+        let before = Arc::clone(&base);
+        let is_passed_on = next.is_some_and(|next| takes_a_place(name) && takes_a_place(&next.name));
+        self.at_this_moment(name, Some(&base), &given, is_passed_on, &|this, base| {
+            let base = Arc::clone(base.unwrap_or(&before));
+            let (pos, kw) = (given.positional.clone(), given.named.clone());
+            let (mesh, certs, checks) =
+                this.apply_pipe_op_certified(base, certs, checks, name, pos, kw, line, head, Some(step))?;
+            this.budget.spend(mesh_units(&mesh), line)?;
+            Ok((Val::Mesh(Arc::new(mesh)), certs, checks))
+        })
     }
 
     fn sum(&mut self, expr: &Expr) -> Result<Val, String> {
@@ -690,7 +713,26 @@ impl<'a> Evaluator<'a> {
             }
         }
         self.copies = None;
-        self.eval_call(&call.name, positional, named, &names, call.line)
+        if !self.plays() || self.macros.contains_key(&call.name) {
+            return self.eval_call(&call.name, positional, named, &names, call.line);
+        }
+        // `move(part, ...)` is the same as `part | move(...)`.
+        let mut given = CallValues { positional, named, names };
+        let is_step = operations::find(&call.name).is_some_and(|known| known.step.is_some());
+        let base = match given.positional.first() {
+            Some(Val::Mesh(mesh)) if is_step => Some(Arc::clone(mesh)),
+            _ => None,
+        };
+        if base.is_some() {
+            given.positional.remove(0);
+        }
+        let result = self.at_this_moment(&call.name, base.as_ref(), &given, false, &|this, base| {
+            let first = base.map(|mesh| Val::Mesh(Arc::clone(mesh)));
+            let positional = first.into_iter().chain(given.positional.iter().cloned()).collect();
+            let value = this.eval_call(&call.name, positional, given.named.clone(), &given.names, call.line)?;
+            Ok((value, None, NOTHING_KNOWN))
+        })?;
+        Ok(result.0)
     }
 
     fn name(&mut self, line: usize, name: &str) -> Result<Val, String> {

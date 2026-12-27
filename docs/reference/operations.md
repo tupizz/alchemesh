@@ -6,7 +6,7 @@ This page is written from the table in `crates/alchemesh-lang/src/operations.rs`
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
 The first name of a row is the one we teach. The others do the same.
-None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `joint`, `reach`.
+None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `animate`, `joint`, `reach`.
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
@@ -142,6 +142,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
 | `aim` | function | `aim("joint", (x,y,z), along=(0,0,-1), lock=false)` | `joint`, `target`, `along`, `lock` |
+| `animate` | function | `animate(from, to, seconds=2, ease="linear"\|"in"\|"out"\|"in_out") or animate(keys=[(0, value), (2, value)])` | `from`, `to`, `seconds`, `ease`, `keys` |
 | `camera` | function | `camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)` | `eye`/`at`/`pos`, `target`/`look_at`, `up`, `fov`/`fov_deg`, `znear`, `zfar`, `name` |
 | `checkpoint` | function | `checkpoint("name")` | `name`/`tag` |
 | `connected` | function | `connected([part], tol=1e-4)` | `part`/`p`, `tol` |

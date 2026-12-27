@@ -477,6 +477,7 @@ fn lines_of_functions(value: &Val, lines: &mut Vec<usize>) {
 impl Evaluator<'_> {
     /// Write down that the statement of now read a name.
     pub(crate) fn saw(&mut self, kind: Kind, name: &str) {
+        self.depends_on(name);
         let Some(memory) = self.memory.as_deref_mut() else { return };
         let Some(mut reading) = memory.reading.take() else { return };
         let is_local = kind == Kind::Variable && memory.local[reading.local_before..].iter().any(|local| local == name);
@@ -508,6 +509,7 @@ impl Evaluator<'_> {
 
     /// Write down that the statement of now read the whole scene.
     pub(crate) fn saw_scene(&mut self) {
+        self.depends_on_scene();
         if let Some(reading) = self.memory.as_deref_mut().and_then(|memory| memory.reading.as_mut()) {
             reading.is_open = true;
         }
@@ -578,6 +580,9 @@ impl Evaluator<'_> {
         if let Some(kept) = self.recall(statement, &place) {
             if let Some(outcome) = kept.outcome.clone() {
                 self.leave(&kept);
+                for read in &kept.reads {
+                    self.depends_on(&read.name);
+                }
                 return Ok((outcome, Some(Finished { kept, can_keep: true })));
             }
             // A function belongs to the script that it was read in, so it is read again.

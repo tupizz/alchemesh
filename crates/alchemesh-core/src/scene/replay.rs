@@ -6,6 +6,7 @@
 
 use super::{CachedPart, KnownChecks, Scene, SceneError, SectionObservation};
 use crate::export_opts::ExportSettings;
+use crate::invariants::MeshInvariants;
 use crate::mesh::PolyMesh;
 use crate::units::Unit;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
@@ -28,7 +29,7 @@ impl PlacedPart {
     /// The same part around `mesh`, which differs only in operation ids.
     #[must_use]
     pub fn with_ids_of(&self, mesh: Arc<PolyMesh>) -> Self {
-        let CachedPart { inv, certs, given, checks, content, mesh: _ } = &*self.0;
+        let CachedPart { inv, certs, given, checks, content, mesh: _, track: _ } = &*self.0;
         Self(Arc::new(CachedPart {
             mesh,
             inv: inv.clone(),
@@ -36,7 +37,17 @@ impl PlacedPart {
             given: *given,
             checks: Arc::clone(checks),
             content: *content,
+            track: None,
         }))
+    }
+
+    /// The same part at another place, where `mesh` is.
+    #[must_use]
+    pub fn moved(&self, mesh: Arc<PolyMesh>) -> Self {
+        let CachedPart { inv, certs, given, .. } = &*self.0;
+        let bounds = mesh.aabb();
+        let inv = MeshInvariants { bbox_min: bounds.min.to_array(), bbox_max: bounds.max.to_array(), size: bounds.size().to_array(), ..inv.clone() };
+        Self(Arc::new(CachedPart { mesh, inv, certs: *certs, given: *given, checks: Arc::default(), content: None, track: None }))
     }
 }
 

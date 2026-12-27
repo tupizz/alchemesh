@@ -285,7 +285,8 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Normals (`NORMAL`) & tangents (`TANGENT`) | Dropped | Recomputed on export | By default, angle-weighted normals smooth edges under 35 degrees. Use `\| smooth(angle)` or `\| flat()` on a part. A standalone `smooth(...)` or `flat()` sets the scene default. Primitives with UVs get tangents, including those with imported UVs. Use `\| unwrap(...)` or `\| tangents(...)` to generate them. |
 | Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans interpolate colors on split faces. Faces from an unpainted part keep their material color. |
 | Cameras & lights (`cameras`, `KHR_lights_punctual`) | Dropped, with a warning | Yes, those of the script | `camera(...)`, `light(...)` and `sun(...)` write them. |
-| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, animations, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](../../ROADMAP.md#where-this-is-going) has them. |
+| Animations of nodes (`animations`) | Dropped, with a warning | Yes, one for the scene | [`animate(...)`](../how-to/animate-a-scene.md) moves parts, copies, joints and cameras. |
+| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](../../ROADMAP.md#where-this-is-going) has them. |
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
