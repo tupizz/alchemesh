@@ -16,6 +16,7 @@ for (const { id, ask, load } of DEMOS) {
   test(`${id}: each step builds, and each number that it says is true`, async () => {
     const { demo } = await load();
     const session = new Session(engine as never);
+    for (const [name, text] of Object.entries(demo.files ?? {})) session.give(name, new TextEncoder().encode(text));
     const materials = new Map<string, unknown>();
     let script = "";
     let before = new Map<string, string>();
