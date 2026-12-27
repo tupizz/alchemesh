@@ -44,7 +44,7 @@
   text-wrap: pretty;
 }
 
-.demos .more {
+.demos .more-demos {
   width: auto;
   min-height: 44px;
   padding: 0;
@@ -90,7 +90,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .demos .more:hover {
+  .demos .more-demos:hover {
     color: var(--text);
   }
 

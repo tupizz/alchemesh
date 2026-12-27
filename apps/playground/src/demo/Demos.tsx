@@ -25,7 +25,7 @@ export function Demos({ play }: { play: (demo: Listed) => void }) {
       {hasMore ? (
         <ul className="rest">{DEMOS.slice(FIRST.length).map(card)}</ul>
       ) : (
-        <button type="button" className="more" onClick={() => setHasMore(true)}>
+        <button type="button" className="more-demos" onClick={() => setHasMore(true)}>
           More demos
         </button>
       )}
