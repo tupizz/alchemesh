@@ -90,6 +90,39 @@ test("with less motion the pointer moves nothing, and a click still moves the li
   expect(await draws(page)).toBe(once);
 });
 
+test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
+  // Four pictures a second, as without a graphics card.
+  await page.addInitScript(() => {
+    const ask = requestAnimationFrame;
+    globalThis.requestAnimationFrame = (draw) =>
+      ask((time) => {
+        const end = performance.now() + 250;
+        while (performance.now() < end);
+        draw(time);
+      });
+  });
+  await countDraws(page);
+  await page.goto("/about");
+  await live(page).waitFor();
+  // From the move of the pointer to the last picture. The first pictures of the page come before.
+  const took = await page.evaluate(async () => {
+    const drawn = () => (globalThis as unknown as { draws: number }).draws;
+    const rest = async () => {
+      let last = performance.now();
+      for (let count = drawn(); performance.now() - last < 1000; await new Promise((resolve) => setTimeout(resolve, 20))) {
+        if (drawn() !== count) [count, last] = [drawn(), performance.now()];
+      }
+      return last;
+    };
+    await rest();
+    const start = performance.now();
+    document.querySelector("section")!.dispatchEvent(new PointerEvent("pointermove", { clientX: 500, clientY: 720 }));
+    return (await rest()) - start;
+  });
+  expect(took).toBeGreaterThan(250);
+  expect(took).toBeLessThan(2500);
+});
+
 test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
   await page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown;
