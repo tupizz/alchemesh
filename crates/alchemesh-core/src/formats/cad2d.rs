@@ -5,12 +5,14 @@
 //! - 2D `.dxf` (`LINE`, `LWPOLYLINE`, `POLYLINE`, `CIRCLE`, `ARC`) → 3D watertight extrude
 //! - 2D `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`) → 3D watertight extrude
 
+use super::stroke2d::{outline, Cap, Join, Pen};
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::primitives::make_extrude_2d;
+use crate::sketch2d::cover_2d;
 use crate::units::Unit;
 use std::f64::consts::PI;
 use std::fmt::Write;
@@ -609,7 +611,6 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("text", "texts"),
     ("image", "images"),
     ("use", "shapes repeated with use"),
-    ("line", "lines"),
     ("clipPath", "clips and masks"),
     ("mask", "clips and masks"),
     ("pattern", "patterns"),
@@ -1104,7 +1105,10 @@ fn sample_svg_arc(
     }
 }
 
-fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
+/// The points of a line, and whether it ends where it starts.
+type SvgLine = (Vec<(f64, f64)>, bool);
+
+fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
     let mut loops = Vec::new();
     let mut cur_loop: Vec<(f64, f64)> = Vec::new();
     let mut cur = (0.0f64, 0.0f64);
@@ -1183,8 +1187,8 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
         match cmd {
             b'M' | b'm' => {
                 if let (Some(x), Some(y)) = (next_num(&mut i), next_num(&mut i)) {
-                    if cur_loop.len() >= 3 {
-                        loops.push(std::mem::take(&mut cur_loop));
+                    if cur_loop.len() >= 2 {
+                        loops.push((std::mem::take(&mut cur_loop), false));
                     } else {
                         cur_loop.clear();
                     }
@@ -1409,10 +1413,8 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
                 cur = start_pt;
                 prev_cubic_ctrl = None;
                 prev_quad_ctrl = None;
-                if cur_loop.len() >= 3 {
-                    loops.push(std::mem::take(&mut cur_loop));
-                } else {
-                    cur_loop.clear();
+                if !cur_loop.is_empty() {
+                    loops.push((std::mem::take(&mut cur_loop), true));
                 }
             }
             _ => {
@@ -1422,8 +1424,8 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<Vec<(f64, f64)>> {
             }
         }
     }
-    if cur_loop.len() >= 3 {
-        loops.push(cur_loop);
+    if cur_loop.len() >= 2 {
+        loops.push((cur_loop, false));
     }
     loops
 }
@@ -1474,12 +1476,23 @@ struct SvgPaint {
     fill_shows: bool,
     stroke_shows: bool,
     visible: bool,
+    pen: Pen,
+    dashed: bool,
     /// Nothing inside can show itself again.
     hidden: bool,
 }
 
 impl SvgPaint {
-    const INITIAL: Self = Self { fill: true, stroke: false, fill_shows: true, stroke_shows: true, visible: true, hidden: false };
+    const INITIAL: Self = Self {
+        fill: true,
+        stroke: false,
+        fill_shows: true,
+        stroke_shows: true,
+        visible: true,
+        pen: Pen { width: 1.0, cap: Cap::Butt, join: Join::Miter },
+        dashed: false,
+        hidden: false,
+    };
 
     fn on(self, tag: &XmlTag, has_style_sheet: bool) -> Self {
         // A style sheet can paint this element. Its rules are not read, so the shape stays.
@@ -1509,12 +1522,30 @@ impl SvgPaint {
             "visible" | "initial" => Some(true),
             _ => None,
         });
+        let mut pen = self.pen;
+        if let Some(width) = says("stroke-width").and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()) {
+            pen.width = width;
+        }
+        match says("stroke-linecap") {
+            Some("butt") => pen.cap = Cap::Butt,
+            Some("round") => pen.cap = Cap::Round,
+            Some("square") => pen.cap = Cap::Square,
+            _ => {}
+        }
+        match says("stroke-linejoin") {
+            Some("round") => pen.join = Join::Round,
+            Some("bevel") => pen.join = Join::Bevel,
+            Some("miter" | "miter-clip" | "arcs") => pen.join = Join::Miter,
+            _ => {}
+        }
         Self {
             fill: paints("fill", self.fill, Self::INITIAL.fill),
             stroke: paints("stroke", self.stroke, Self::INITIAL.stroke),
             fill_shows: shows("fill-opacity").unwrap_or(self.fill_shows),
             stroke_shows: shows("stroke-opacity").unwrap_or(self.stroke_shows),
             visible: visible.unwrap_or(self.visible),
+            pen,
+            dashed: says("stroke-dasharray").map_or(self.dashed, |v| !v.eq_ignore_ascii_case("none")),
             hidden: self.hidden || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none")) || shows("opacity") == Some(false),
         }
     }
@@ -1544,6 +1575,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
     let mut stack = vec![root];
     let has_style_sheet = xml.contains("<style");
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut strokes: Vec<(Vec<SvgLine>, SvgPaint)> = Vec::new();
     // How many elements of `SVG_NOT_DRAWN` are open.
     let mut not_drawn = 0usize;
     let mut page = None;
@@ -1592,7 +1624,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         if !paint.fills() && !paint.strokes() {
             continue;
         }
-        let before = loops.len();
+        let mut lines: Vec<SvgLine> = Vec::new();
         match local {
             "rect" => {
                 let round = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).is_some_and(|r| r > 0.0);
@@ -1616,12 +1648,8 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                     .and_then(|v| v.parse::<f64>().ok())
                     .unwrap_or(0.0);
                 if w > 1e-9 && h > 1e-9 && x.is_finite() && y.is_finite() {
-                    loops.push(vec![
-                        svg_xf_apply(cur_xf, x, y + h),
-                        svg_xf_apply(cur_xf, x + w, y + h),
-                        svg_xf_apply(cur_xf, x + w, y),
-                        svg_xf_apply(cur_xf, x, y),
-                    ]);
+                    let corners = [(x, y + h), (x + w, y + h), (x + w, y), (x, y)];
+                    lines.push((corners.map(|(x, y)| svg_xf_apply(cur_xf, x, y)).to_vec(), true));
                 }
             }
             "circle" => {
@@ -1639,14 +1667,15 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                     .unwrap_or(0.0);
                 if r > 1e-9 && cx.is_finite() && cy.is_finite() {
                     let segs = 32usize;
-                    loops.push(
+                    lines.push((
                         (0..segs)
                             .map(|k| {
                                 let a = 2.0 * PI * (k as f64) / (segs as f64);
                                 svg_xf_apply(cur_xf, cx + r * a.cos(), cy - r * a.sin())
                             })
                             .collect(),
-                    );
+                        true,
+                    ));
                 }
             }
             "ellipse" => {
@@ -1668,14 +1697,15 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                     .unwrap_or(0.0);
                 if rx > 1e-9 && ry > 1e-9 && cx.is_finite() && cy.is_finite() {
                     let segs = 32usize;
-                    loops.push(
+                    lines.push((
                         (0..segs)
                             .map(|k| {
                                 let a = 2.0 * PI * (k as f64) / (segs as f64);
                                 svg_xf_apply(cur_xf, cx + rx * a.cos(), cy - ry * a.sin())
                             })
                             .collect(),
-                    );
+                        true,
+                    ));
                 }
             }
             "polygon" | "polyline" => {
@@ -1685,27 +1715,34 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                         .chunks_exact(2)
                         .map(|c| svg_xf_apply(cur_xf, c[0], c[1]))
                         .collect();
-                    if pts.len() >= 3 {
-                        loops.push(pts);
-                    }
+                    lines.push((pts, local == "polygon"));
                 }
             }
             "path" => {
                 if let Some(d) = tag.attr("d") {
-                    loops.extend(parse_svg_path(d, cur_xf));
+                    lines = parse_svg_path(d, cur_xf);
                 }
+            }
+            "line" => {
+                let at = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let ends = [(at("x1"), at("y1")), (at("x2"), at("y2"))];
+                lines.push((ends.map(|(x, y)| svg_xf_apply(cur_xf, x, y)).to_vec(), false));
             }
             _ => continue,
         }
-        // A section export needs its stroked cut paths back as contours.
-        if paint.strokes() {
-            left_out.record(if loops.len() == before {
-                "strokes without a contour"
-            } else {
-                "stroke width (shapes are imported as closed contours)"
-            });
+        // A fill has nothing to cover between two points.
+        if paint.fills() && lines.iter().any(|(points, _)| points.len() >= 3) {
+            if paint.strokes() {
+                left_out.record("the stroke of filled shapes");
+            }
+            loops.extend(contours(lines));
+        } else if paint.strokes() {
+            let mut paint = paint;
+            paint.pen.width *= (cur_xf[0] * cur_xf[3] - cur_xf[1] * cur_xf[2]).abs().sqrt();
+            strokes.push((lines, paint));
         }
     }
+    let mut loops = with_strokes(loops, strokes, left_out);
     let Some((unit, scale)) = page.flatten() else {
         return Ok((None, extrude_2d_loops(loops, depth)?));
     };
@@ -1713,4 +1750,59 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         (*x, *y) = (*x * scale, *y * scale);
     }
     Ok((Some(unit), extrude_2d_loops(loops, depth)?))
+}
+
+/// What a fill covers.
+fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f64)>> {
+    lines.into_iter().map(|(points, _)| points).filter(|points| points.len() >= 3)
+}
+
+/// A line thinner than this part of the drawing shows where to cut, as in a section that this program
+/// writes, and its contour is the shape. A wider one is ink, as in an icon, and its outline is the shape.
+const THINNEST_INK: f64 = 0.015;
+
+/// Adds what the shapes without a fill draw.
+fn with_strokes(
+    mut loops: Vec<Vec<(f64, f64)>>,
+    strokes: Vec<(Vec<SvgLine>, SvgPaint)>,
+    left_out: &mut GlbImportWarnings,
+) -> Vec<Vec<(f64, f64)>> {
+    let mut low = (f64::INFINITY, f64::INFINITY);
+    let mut high = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let drawn = strokes.iter().flat_map(|(lines, _)| lines).map(|(points, _)| points);
+    for &(x, y) in loops.iter().chain(drawn).flatten() {
+        low = (low.0.min(x), low.1.min(y));
+        high = (high.0.max(x), high.1.max(y));
+    }
+    let thinnest = (high.0 - low.0).max(high.1 - low.1) * THINNEST_INK;
+    let is_ink = |paint: &SvgPaint| paint.pen.width > thinnest;
+    let mut ink = Vec::new();
+    for (lines, paint) in &strokes {
+        if is_ink(paint) {
+            for (points, closed) in lines {
+                ink.extend(outline(points, *closed, paint.pen));
+            }
+            if paint.dashed {
+                left_out.record("dashes (the line is whole)");
+            }
+        }
+    }
+    // More corners than this take longer than a person waits.
+    let is_drawn = ink.iter().map(Vec::len).sum::<usize>() < 12_000;
+    for (lines, paint) in strokes {
+        if is_ink(&paint) && is_drawn {
+            left_out.note("strokes wider than 1.5% of the drawing were read as drawn lines: what their width covers is solid");
+            continue;
+        }
+        left_out.note(if is_ink(&paint) {
+            "has too many strokes to outline: what they enclose is solid, and their width and open lines are left out"
+        } else {
+            "strokes up to 1.5% of the drawing were read as cut lines: what they enclose is solid, and their width and open lines are left out"
+        });
+        loops.extend(contours(lines));
+    }
+    if is_drawn && !ink.is_empty() {
+        return cover_2d(&loops, &ink);
+    }
+    loops
 }

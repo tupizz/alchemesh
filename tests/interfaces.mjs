@@ -185,6 +185,14 @@ const REQUESTS = {
     request: { code: 'm = load(yup=false, path="cube.obj")', files: { "cube.obj": CUBE } },
     expect: { volumes: { m: 1 } },
   },
+  "a wide stroke of an SVG is ink": {
+    request: { code: 'm = load("bar.svg")', files: { "bar.svg": '<svg fill="none" stroke="black" stroke-width="2"><path d="M2 2H22"/></svg>' } },
+    expect: { volumes: { m: 40 }, warns: "read as drawn lines" },
+  },
+  "a thin stroke of an SVG is a cut line": {
+    request: { code: 'm = load("cut.svg")', files: { "cut.svg": '<svg fill="none" stroke="black" stroke-width="0.1"><rect width="20" height="10"/></svg>' } },
+    expect: { volumes: { m: 200 }, warns: "read as cut lines" },
+  },
   "an OBJ of Blender is read as Z up, and the answer says how to stand it up": {
     request: { code: 'm = load("cube.obj")', files: { "cube.obj": `# Blender 5.2.1 LTS\n${CUBE}` } },
     expect: { volumes: { m: 1 }, warns: "set yup=true" },

@@ -473,8 +473,11 @@ const OBJ: FormatPlugin = FormatPlugin {
         };
         let mut left_out = GlbImportWarnings::of("OBJ");
         obj_left_out(input.bytes, &mut left_out);
-        if known.is_none() {
-            left_out.doubt_axis(obj_maker_with_y_up(text));
+        if let (None, Some(maker)) = (known, obj_maker_with_y_up(text)) {
+            left_out.note(&format!(
+                "read as Z up, and {maker} usually writes Y up. If it lies down, set yup=true \
+                 (convert: --from-up y). yup=false keeps it so"
+            ));
         }
         Ok(Loaded::named(parts, None, yup).without(left_out))
     }),

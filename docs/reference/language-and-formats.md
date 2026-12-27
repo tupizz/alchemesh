@@ -246,7 +246,7 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | MagicaVoxel | `.vox` | Yes (`load()`, `inspect`, `convert`) | Yes (`convert` / `--voxel-res 4..=128`) | Voxel units (Z-up) | Pure-Rust RIFF `.vox` v150 importer (exposed-face watertight mesh + palette colors) and solid voxelizer exporter. |
 | AutoCAD DXF (2D ↔ 3D) | `.dxf` | Yes (2D profiles via `--extrude`) | Yes (3D `3DFACE` or 2D `--section <z>`) | Reads `$INSUNITS`; raw model units without it, and on export | Imports 2D `LINE`, `LWPOLYLINE` (with bulge arcs), `POLYLINE`, `CIRCLE`, and `ARC` entities into watertight extruded solids with automatic hole nesting; exports 3D `3DFACE` meshes or 2D `LWPOLYLINE` laser/CNC cross-sections. |
 | STEP AP214 | `.step`, `.stp` | Yes via `alchemesh-cad` (`alchemesh-cad convert` / `import`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges on tagged primitives/booleans, and falls back to watertight planar facets (`PLANE` faces) on untagged, imported, or deformed meshes; supports multi-solid `--scene` / `scene: true`. |
-| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, also inside a `<g>` with a `transform`, with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
+| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<line>`, also inside a `<g>` with a `transform`, with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
 | PDF blueprint | `.pdf` | No | Yes (`--draw`, `--out`, `--scene`, `convert`) | Dimensioned in model units | The `.svg` blueprint on an A4 landscape page, as vectors. |
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
@@ -256,10 +256,16 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 `load()`, `load_scene()`, `load_solid()`, `alchemesh inspect` and `alchemesh convert` give one warning with everything that the file has and the part does not, such as `DAE features not kept on import: cameras, images`.
 The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV coordinates, lines and points, shapes that the reader does not know, and, in formats that read one material for each part, the other materials.
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
-In an `.svg` they are also texts, shapes repeated with `use`, clips, masks, patterns and markers. A clip does not cut the shape that uses it.
+In an `.svg` they are also the stroke of filled shapes, dashes, texts, shapes repeated with `use`, clips, masks, patterns and markers. A clip does not cut the shape that uses it.
 What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
 In a `.usda` or `.usdz` they are also the variant sets for which the file selects no variant.
 Normals are always computed again, without a warning.
+
+A shape with a stroke and no fill can be ink or a line to cut along, and an `.svg` does not say which.
+A stroke wider than 1.5% of the longer side of the drawing is ink: the part is what its width covers, with its ends and corners, as in an icon.
+A thinner one is a cut line: the part is what it encloses, as in a `--section` that Alchemesh writes.
+The warning says which of the two was used.
+The size is that of the shapes, so another scale or `viewBox` changes nothing.
 
 ### What survives a `.glb` import → export round trip
 
