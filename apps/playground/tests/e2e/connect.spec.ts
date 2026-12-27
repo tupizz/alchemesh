@@ -25,7 +25,7 @@ test("a person connects OpenRouter, and the scene and the message are still ther
 
 test("the key of OpenRouter is never stored, and a reload forgets it", async ({ playground, page, claude }) => {
   claude.willAnswer(say("Hello."));
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
   await allow(page);
   await playground.ask("Hello");
   await expect(playground.conversation).toContainText("Hello.");
@@ -33,11 +33,11 @@ test("the key of OpenRouter is never stored, and a reload forgets it", async ({ 
   expect(kept).not.toContain(OPENROUTER_KEY);
 
   await playground.open();
-  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Claude or GPT" })).toBeVisible();
 });
 
 test("a code that belongs to someone else does not connect", async ({ playground, page, claude, context }) => {
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
   await expect(page.getByRole("link", { name: "Continue with OpenRouter" })).toHaveAttribute("href", /state=/);
   const stranger = await context.newPage();
   await stranger.goto("/connected?code=code-1&state=not-ours");
