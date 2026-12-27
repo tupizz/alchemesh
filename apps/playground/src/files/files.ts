@@ -25,7 +25,7 @@ export const TOO_LARGE = `this file has more than ${LARGEST_FILE / 2 ** 20} MB.`
 /** `null` when no script can use it. */
 export const kindOf = (name: string): Kind | null => KINDS.get(endingOf(name) ?? "") ?? null;
 
-/** Whether the file, or the rules of its format, say which way is up. An OBJ of most programs is made with Y up, and nothing in it says so. */
+/** Whether the file, or the rules of its format, say which way is up. An OBJ does not, and the most that it says is which program made it. */
 export const saysUp = (name: string): boolean => endingOf(name) !== "obj";
 
 /** Whether the file says how large the thing in it is. */

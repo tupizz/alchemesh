@@ -24,26 +24,28 @@ export class Session {
 
   /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit = "m"): Measured {
-    const box = this.#boxOf(name, bytes, unit);
+    const { box, warnings } = this.#boxOf(name, bytes, unit);
+    // The engine knows the programs, and turns nothing that the script does not turn.
+    if (warnings.some((warning) => warning.includes("yup=true"))) return { ...this.#boxOf(name, bytes, unit, ", yup=true").box, isYUp: true };
     if (kindOf(name) !== "drawing") return box;
     // Only a size on paper is another number in another unit.
-    const other = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m");
+    const { box: other } = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m");
     return { ...box, isSized: box.max[0] - box.min[0] !== other.max[0] - other.min[0] };
   }
 
-  #boxOf(name: string, bytes: Uint8Array, unit: string): Box {
+  #boxOf(name: string, bytes: Uint8Array, unit: string, options = ""): { box: Box; warnings: string[] } {
     const alone = this.#engine.createSession();
     try {
       alone.insertAsset(name, bytes);
-      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
-      const { nodes } = alone.run(`units("${unit}")\nshape = ${shape}`, { strict: false });
+      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}"${options})`;
+      const { nodes, warnings } = alone.run(`units("${unit}")\nshape = ${shape}`, { strict: false });
       const { positions } = alone.mesh(nodes[0].mesh);
       const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
       positions.forEach((value, i) => {
         box.min[i % 3] = Math.min(box.min[i % 3], value);
         box.max[i % 3] = Math.max(box.max[i % 3], value);
       });
-      return box;
+      return { box, warnings };
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError || !(error instanceof Error)) throw error;
       // Where it happened and how to write the call help nobody who only dropped a file.
