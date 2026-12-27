@@ -57,13 +57,16 @@ function* pieces(text: string, size: number): Generator<string> {
 
 export const toServerSentEvent = (event: { type: string }): string => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
 
+/** The chat knows a step by its id, and one conversation can hold many replays. */
+let played = 0;
+
 /** A `fetch` that answers each request with the next answer. */
 export function replay(answers: Answer[], pace: Pace): typeof fetch {
   let next = 0;
   return async (_, init) => {
     const answer = answers[next++];
     const encoder = new TextEncoder();
-    const events = toEvents(answer, `replay_${next}`, pace);
+    const events = toEvents(answer, `replay_${++played}`, pace);
     // Pieces that a slow page did not draw in time catch up, so its answers take no longer. A pause is for the reader, and stays.
     let due = performance.now();
     const body = new ReadableStream<Uint8Array>({

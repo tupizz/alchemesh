@@ -25,6 +25,8 @@ test("a demo plays to its end, needs no network once it began, and asks Anthropi
   }
   await expect(playground.send).toBeVisible();
   await expect(playground.partNames).toHaveText(["balls", "bearing", "holder", "shaft"]);
+  const steps = [demo.first, ...demo.then].flatMap(({ answers }) => answers.flatMap(({ blocks }) => blocks.filter((block) => "tool" in block)));
+  await expect(playground.conversation.locator(".step")).toHaveCount(steps.length);
   await expect(playground.conversation.locator('.step[data-state="failed"]')).toHaveCount(0);
   await expect(playground.scriptError).toBeHidden();
   await expect(page.getByText(LABEL)).toBeInViewport();

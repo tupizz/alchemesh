@@ -28,3 +28,11 @@ test("a page that is slow to draw keeps the time to read the last words", async 
   const time = (await played(50, t, 1600)) - (await played(50, t));
   assert.ok(time >= 1500, `the rest of 1600 ms took ${time} ms`);
 });
+
+test("two replies in one conversation never give a step the same name", async () => {
+  const step = async () => {
+    const answer = await replay([{ blocks: [{ tool: "look", input: {} }] }], { characters: 1e6, every: 0, pause: 0 })("", {});
+    return (await answer.text()).match(/"id":"(toolu_[^"]+)"/)![1];
+  };
+  assert.notEqual(await step(), await step());
+});
