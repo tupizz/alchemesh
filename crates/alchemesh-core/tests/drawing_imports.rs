@@ -248,6 +248,49 @@ fn a_conversion_uses_the_unit_of_the_drawing_unless_told_otherwise() {
     assert_size(&inches, size, [20.0, 10.0, 5.0]);
 }
 
+#[test]
+fn an_unpainted_svg_frame_does_not_turn_the_icon_into_a_hole() {
+    let frame = r#"<rect width="24" height="24"/>"#;
+    let icon = r#"<rect x="6" y="8" width="12" height="8" fill="blue"/>"#;
+    for file in [
+        format!(r#"<svg><path fill="none" d="M0 0h24v24H0V0z"/>{icon}</svg>"#),
+        format!(r#"<svg fill="none"><g>{frame}{icon}</g></svg>"#),
+        format!(r#"<svg fill="none"><g fill="inherit">{frame}</g><rect style="fill: initial" width="12" height="8"/></svg>"#),
+        format!(r#"<svg><g fill="none" stroke="black"><g stroke="none">{frame}</g></g>{icon}</svg>"#),
+        format!(r#"<svg><g fill="blue" style="fill: none">{frame}{icon}</g></svg>"#),
+        format!(r#"<svg><g fill="none">{frame}</g><rect x="6" y="8" width="12" height="8"/></svg>"#),
+    ] {
+        let mesh = load("icon.svg", &file);
+        assert_size(&file, mesh.size, [12.0, 8.0, 1.0]);
+        assert!((mesh.volume - 96.0).abs() < 1e-6, "{file}");
+        assert_eq!(mesh.genus, 0, "{file}");
+    }
+}
+
+/// The reader does not resolve CSS, so it cannot tell that these shapes are unpainted.
+#[test]
+fn a_shape_that_a_style_sheet_can_paint_is_kept() {
+    for shape in [r#"<rect class="ink" width="12" height="8"/>"#, r#"<g class="ink"><rect width="12" height="8"/></g>"#, r#"<rect id="ink" width="12" height="8"/>"#] {
+        let file = format!(r#"<svg fill="none"><style>.ink, #ink {{ fill: black }}</style>{shape}</svg>"#);
+        assert_size(&file, load("icon.svg", &file).size, [12.0, 8.0, 1.0]);
+    }
+}
+
+#[test]
+fn an_svg_cut_keeps_its_contour_and_reports_the_loss_of_stroke_width() {
+    // A section exported by Alchemesh uses stroked paths with no fill.
+    for paint in [r#"stroke="black""#, r#"stroke="none" style="stroke: black""#] {
+        let file = format!(r#"<svg><g fill="none" {paint} stroke-width="2"><path d="M2 2h20v20H2Z"/></g></svg>"#);
+        let mut scene = Scene::new();
+        scene.unit = Unit::Millimeter;
+        scene.insert_asset("cut.svg", file.into_bytes());
+        let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
+        let mesh = scene.load_asset_mesh_with_warnings("cut.svg", None, &mut warnings).expect("a cut");
+        assert!((MeshInvariants::compute(&mesh).volume - 400.0).abs() < 1e-6);
+        assert!(warnings.message().is_some_and(|message| message.contains("stroke width")));
+    }
+}
+
 /// A plate of 20 x 10 with a round hole of radius 2, and `extra` in front of it or after it.
 fn plate_with_hole(before: &str, after: &str) -> MeshInvariants {
     load(

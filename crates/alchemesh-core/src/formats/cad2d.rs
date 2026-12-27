@@ -605,6 +605,7 @@ const DXF_LEFT_OUT: &LeftOut = &[
 ];
 
 const SVG_LEFT_OUT: &LeftOut = &[
+    ("style", "CSS style sheets"),
     ("text", "texts"),
     ("image", "images"),
     ("use", "shapes repeated with use"),
@@ -1465,6 +1466,40 @@ fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
     [side("width", 2), side("height", 3)].into_iter().flatten().min_by(|a, b| meters(*a).total_cmp(&meters(*b)))
 }
 
+/// An SVG fills shapes in black and draws no stroke unless the drawing says otherwise.
+#[derive(Clone, Copy)]
+struct SvgPaint {
+    fill: bool,
+    stroke: bool,
+}
+
+impl SvgPaint {
+    const INITIAL: Self = Self { fill: true, stroke: false };
+
+    fn on(self, tag: &XmlTag, has_style_sheet: bool) -> Self {
+        // A style sheet can paint this element. Its rules are not read, so the shape stays.
+        let css = has_style_sheet && (tag.attr("class").is_some() || tag.attr("id").is_some());
+        // Inline declarations take precedence over presentation attributes.
+        let style = tag.attr("style").unwrap_or_default();
+        let paints = |name: &str, inherited: bool, initial: bool| {
+            let inline = style.rsplit(';').find_map(|declaration| {
+                let (key, value) = declaration.split_once(':')?;
+                (key.trim().eq_ignore_ascii_case(name) && !value.trim().is_empty()).then(|| value.trim())
+            });
+            match inline.or_else(|| tag.attr(name).map(str::trim).filter(|_| !css)) {
+                None => inherited || (css && initial),
+                Some(v) if v.eq_ignore_ascii_case("inherit") || v.eq_ignore_ascii_case("unset") => inherited,
+                Some(v) if v.eq_ignore_ascii_case("initial") => initial,
+                Some(v) => !v.eq_ignore_ascii_case("none"),
+            }
+        };
+        Self {
+            fill: paints("fill", self.fill, Self::INITIAL.fill),
+            stroke: paints("stroke", self.stroke, Self::INITIAL.stroke),
+        }
+    }
+}
+
 /// Elements with shapes that SVG uses for something else and never draws where they are.
 /// `defs` and `symbol` are not here: without them, a drawing made of `use` would come in empty.
 const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
@@ -1477,7 +1512,9 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("SVG invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
 
-    let mut xf_stack: Vec<SvgXf> = vec![SVG_XF_ID];
+    let root = (SVG_XF_ID, SvgPaint::INITIAL);
+    let mut stack = vec![root];
+    let has_style_sheet = xml.contains("<style");
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
     // How many elements of `SVG_NOT_DRAWN` are open.
     let mut not_drawn = 0usize;
@@ -1501,12 +1538,13 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             page = Some(svg_page_unit(&tag));
         }
         if tag.is_end {
-            if matches!(local, "g" | "svg") && xf_stack.len() > 1 {
-                xf_stack.pop();
+            if matches!(local, "g" | "svg") && stack.len() > 1 {
+                stack.pop();
             }
             continue;
         }
-        let parent_xf = *xf_stack.last().unwrap_or(&SVG_XF_ID);
+        let (parent_xf, parent_paint) = *stack.last().unwrap_or(&root);
+        let paint = parent_paint.on(&tag, has_style_sheet);
         let local_xf = tag
             .attr("transform")
             .map(parse_svg_transform)
@@ -1514,12 +1552,17 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         let cur_xf = svg_xf_mul(parent_xf, local_xf);
 
         left_out.seen(local, SVG_LEFT_OUT);
-        match local {
-            "g" | "svg" => {
-                if !tag.is_self_closing {
-                    xf_stack.push(cur_xf);
-                }
+        if matches!(local, "g" | "svg") {
+            if !tag.is_self_closing {
+                stack.push((cur_xf, paint));
             }
+            continue;
+        }
+        if !paint.fill && !paint.stroke {
+            continue;
+        }
+        let before = loops.len();
+        match local {
             "rect" => {
                 let round = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).is_some_and(|r| r > 0.0);
                 if round("rx") || round("ry") {
@@ -1621,7 +1664,15 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                     loops.extend(parse_svg_path(d, cur_xf));
                 }
             }
-            _ => {}
+            _ => continue,
+        }
+        // A section export needs its stroked cut paths back as contours.
+        if paint.stroke {
+            left_out.record(if loops.len() == before {
+                "strokes without a contour"
+            } else {
+                "stroke width (shapes are imported as closed contours)"
+            });
         }
     }
     let Some((unit, scale)) = page.flatten() else {
