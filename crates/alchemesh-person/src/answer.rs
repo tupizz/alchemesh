@@ -16,7 +16,7 @@
 use alchemesh_geometry::math::Vec3;
 
 use crate::bend::Bone;
-use crate::{number, Body, Move, Pose, Shape, Shaped};
+use crate::{number, Body, Move, Part, Pose, Shape, Shaped};
 
 /// The face of someone at rest: a little of a smile, a smooth forehead and a closed mouth. The body as drawn
 /// frowns. An expression takes its place as it grows.
@@ -41,16 +41,18 @@ impl Body {
         let mut shape = Shape::default();
         let mut pose = "stand";
         let mut moves = Vec::new();
+        let mut points = Vec::new();
         for (name, value) in asked.split(';').filter_map(|pair| pair.split_once('=')) {
             let number = || number::read(value).ok_or_else(|| format!("'{name}' is a number, and this one is '{value}'"));
             match name {
                 "pose" => pose = value,
                 "height" => shape.height = number()?,
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
+                _ if value.contains(' ') => points.push(read_point(name, value)?),
                 _ => shape.face.push((name.to_string(), number()?)),
             }
         }
-        let pose = Pose::named(self, pose)?;
+        let mut pose = Pose::named(self, pose)?;
         self.check(&shape)?;
         let calm = 1.0 - shape.face.iter().map(|(_, share)| *share).fold(0.0, f64::max);
         let asked = shape.face.iter().map(|(name, share)| (&**name, *share));
@@ -74,12 +76,9 @@ impl Body {
             self.write_play(&shaped, &play, &mut out);
             return Ok(out);
         }
-        let mut verts = self.bend(&shaped, &self.motions(&shaped, &pose));
-        let floor = verts.iter().map(|p| p.z).fold(f64::MAX, f64::min);
-        for p in &mut verts {
-            p.z -= floor;
-        }
-        Ok(self.written(&verts))
+        self.put_down(&shaped, &mut pose);
+        self.bring(&shaped, &mut pose, &points);
+        Ok(self.written(&self.bend(&shaped, &self.motions(&shaped, &pose))))
     }
 
     fn written(&self, verts: &[Vec3]) -> Vec<u8> {
@@ -128,6 +127,16 @@ fn number(number: f64) -> [u8; 4] {
 fn write_name(name: &str, out: &mut Vec<u8>) {
     out.push(name.len() as u8);
     out.extend(name.as_bytes());
+}
+
+/// `left_hand=0.3 -0.4 1.1`, in metres and from the place on the floor under the person.
+fn read_point(name: &str, value: &str) -> Result<(Part, Vec3), String> {
+    let part = Part::ALL.into_iter().find(|part| part.name() == name).ok_or_else(|| format!("a person has no point '{name}'"))?;
+    let mut numbers = value.split(' ').map(number::read);
+    match std::array::from_fn(|_| numbers.next().flatten()) {
+        [Some(x), Some(y), Some(z)] => Ok((part, Vec3::new(x, y, z))),
+        _ => Err(format!("'{name}' is a point with three numbers, and this one is '{value}'")),
+    }
 }
 
 /// `walk 2 -1` goes to a point in metres, `turn 90` is in degrees, and the others are in seconds.

@@ -13,11 +13,13 @@ mod fold;
 mod moves;
 mod number;
 mod pack;
+mod points;
 mod poses;
 mod shape;
 
 pub use bend::{Pose, Side};
 pub use moves::Move;
+pub use points::Part;
 pub use shape::{Shape, Shaped};
 
 use alchemesh_geometry::math::Vec3;
