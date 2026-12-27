@@ -39,6 +39,7 @@ Open [alchemesh.dev](https://alchemesh.dev).
 There is nothing to install.
 Change a number in the script and the lamp changes.
 Click a part to move, turn or resize it, and the script changes.
+Click it again to choose a hole or another face, and change the numbers that made it.
 **Download** saves the scene as GLB, 3MF, STL or STEP.
 
 Or type a sentence, and an AI model writes the script.
