@@ -4,6 +4,7 @@ import { FirstScreen } from "../../src/about/FirstScreen.tsx";
 import { editorLink, readScript } from "../../src/about/scripts.ts";
 import { STATIONS } from "../../src/about/stations.ts";
 import { TABLE } from "../../src/about/table.ts";
+import { Ways } from "../../src/about/Ways.tsx";
 import { Workshop } from "../../src/about/Workshop.tsx";
 
 export const metadata: Metadata = {
@@ -20,6 +21,19 @@ export default async function About() {
     <main className={styles.page}>
       <FirstScreen links={links} />
       <Workshop scripts={scripts} />
+      <Ways />
+      <section className={styles.end}>
+        <h2>Start with a sentence or a number.</h2>
+        <a className={styles.go} href="/">
+          Open the editor
+        </a>
+        <footer>
+          <a href="https://github.com/tupizz/alchemesh">Source</a>
+          <a href="https://github.com/tupizz/alchemesh/blob/main/LICENSE">GPL-3.0-or-later</a>
+          <a href="https://github.com/wrong-nebula/sculta">Built on Sculta</a>
+          <a href="/privacy">Privacy</a>
+        </footer>
+      </section>
     </main>
   );
 }
