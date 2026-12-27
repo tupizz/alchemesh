@@ -168,6 +168,8 @@ const table = {
   },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
+  "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
+  "previous-edge": { name: "Previous edge", words: "rim corner line inside part choose back round bevel chamfer", keys: "Shift+E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
   "frame-part": {
     name: "Frame the part",

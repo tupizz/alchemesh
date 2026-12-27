@@ -3,7 +3,7 @@ import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Part, ScriptError, Trouble } from "../engine/types.ts";
+import type { Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
@@ -32,14 +32,20 @@ export interface Scene {
 
 /** What made a face of the selected part. */
 export interface ChosenPiece {
+  /** Another one is chosen now, and its numbers are on their way. */
+  isOld?: boolean;
   /** The step of the script. `null` when the part starts from something that is not a call. */
   step: string | null;
+  /** Whether it is an edge of the part, and not a face. */
+  isEdge: boolean;
   /** How many places that step makes alike. */
   alike: number;
   /** The numbers of the step. */
   fields: Field[];
   /** What else changes with a variable, in words. */
   also: ReadonlyMap<string, string>;
+  /** How to round the edge that is chosen, or that the face rounds. `null` for other faces. */
+  rounding: Rounding | null;
 }
 
 export interface State {

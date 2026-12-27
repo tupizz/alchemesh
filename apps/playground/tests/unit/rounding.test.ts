@@ -1,0 +1,89 @@
+/** From one edge of a part to the name that the script has for it, and to the text that rounds it. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { type Edge, Faces } from "../../src/engine/faces.ts";
+import { Session } from "../../src/engine/session.ts";
+import type { EdgePlace, Geometry, Rounding, Vec3 } from "../../src/engine/types.ts";
+import { edit } from "../../src/language/change.ts";
+
+const engine = await loadAlchemesh();
+
+/** The edge of the part `p` that goes through these places. */
+function edgeOf(script: string, isIt: (at: Vec3) => boolean): { session: Session; place: EdgePlace } {
+  const session = new Session(engine as never);
+  const scene = session.run(script);
+  assert.ok(scene.ok, "message" in scene ? scene.message : "");
+  const part = scene.parts.find(({ name }) => name === "p")!;
+  const geometry = scene.geometries.find(({ id }) => id === part.geometry) as Geometry;
+  const faces = new Faces(geometry);
+  const point = (i: number) => [...geometry.positions.subarray(3 * i, 3 * i + 3)] as Vec3;
+  const all: Edge[] = Array.from({ length: faces.count }, (_, face) => [...faces.around(face), faces.roundedBy(face)]).flat().filter((edge) => edge !== null);
+  const edge = all.find(({ lines }) => lines.every((line) => line.every((i) => isIt(point(i)))));
+  assert.ok(edge, "no edge there");
+  const spot = (face: number) => {
+    const [triangle] = faces.triangles(face);
+    const [a, b, c] = [0, 1, 2].map((k) => point(geometry.indices[3 * triangle + k]));
+    const [u, v] = [b, c].map((p) => p.map((value, k) => value - a[k]));
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    return { at: a.map((value, k) => (value + b[k] + c[k]) / 3) as Vec3, normal: n.map((value) => value / Math.hypot(...n)) as Vec3 };
+  };
+  const place: EdgePlace = {
+    sides: [spot(edge.faces[0]), spot(edge.faces[1])],
+    round: edge.round === null ? null : spot(edge.round),
+    lines: edge.lines.map(([a, b]) => [point(a), point(b)]),
+  };
+  return { session, place };
+}
+/** What the script calls that edge. */
+function name(script: string, isIt: (at: Vec3) => boolean): Rounding {
+  const { session, place } = edgeOf(script, isIt);
+  const found = session.rounding(script, "p", place);
+  assert.ok(found);
+  return found;
+}
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-3;
+const rim = (x: number, y: number, r: number, z: number) => (at: Vec3) => near(at[2], z) && near(Math.hypot(at[0] - x, at[1] - y), r);
+
+test("an edge between two sides has the names of both", () => {
+  assert.deepEqual(name("p = box(60, 40, 10)", ([, y, z]) => near(y, -20) && near(z, 5)), { step: 0, name: "between(front, top)", why: null, width: 0 });
+});
+
+test("the rim of a hole is the seam of its cut, and no other hole is in it", () => {
+  const script = "p = box(60, 40, 10) | cut(cyl(3, 20)) | cut(cyl(5, 20) | move(15, 0, 0)) | cut(cyl(2, 20) | move(-15, 0, 0)) | move(0, 0, 50)";
+  const found = name(script, rim(15, 0, 5, 55));
+  assert.deepEqual(found, { step: 2, name: "seam(top)", why: null, width: 0 });
+  assert.equal(edit(script, "p", { kind: "round", ...found, name: found.name!, width: 1, isRound: false }), script.replace("move(15, 0, 0))", "move(15, 0, 0)) | bevel(seam(top), 1)"));
+});
+
+test("the name is that of the edge where it was made, also when the part turns later", () => {
+  assert.equal(name("p = box(60, 40, 10) | rot(0, 0, 90)", ([x, , z]) => near(x, 20) && near(z, 5)).name, "between(front, top)");
+});
+
+test("one of many holes of the same step says why it has no name", () => {
+  const { name: none, why } = name("p = box(60, 40, 10) | cut(cyl(3, 20), at=[(-15, 0, 0), (15, 0, 0)])", rim(15, 0, 3, 5));
+  assert.equal(none, null);
+  assert.match(why!, /takes other edges too/);
+});
+
+test("a refusal of the engine says nothing about the width of the trial, which nobody asked for", () => {
+  const vase = `def ring(z, w) = [((27 + 3*cos(5*a) - w)*cos(a + z*pi/180), (27 + 3*cos(5*a) - w)*sin(a + z*pi/180)) for a in linspace(0, 2*pi*23/24, 24)]
+p = loft([(0, ring(0, 0)), (90, ring(90, 0))], exact=true) | cut(loft([(z, ring(z, 1.565)) for z in linspace(2, 95, 3)], exact=true))`;
+  const { name: none, why } = name(vase, ([x, y, z]) => near(z, 2) && x > 15 && y > 0);
+  assert.equal(none, null);
+  assert.doesNotMatch(why!, /width|\d/);
+});
+
+test("a round edge is still the edge between its two sides, with the width that it has", () => {
+  const { width, ...found } = name("def rb(x, y, z, r) = box(x, y, z) | bevel(all, r, segs=3)\np = rb(1.755, 0.7, 0.14, 0.045) | move(0, 1.2, 0.3)", ([, y, z]) => y < 0.9 && z > 0.32);
+  assert.deepEqual(found, { step: 0, name: "between(front, top)", why: null });
+  assert.ok(near(width, 0.045), `${width}`);
+});
+
+test("rounds that run into each other are not one round as wide as the part", () => {
+  const script = "p = box(60, 40, 10) | bevel(all, 2, segs=3)";
+  const { session, place } = edgeOf(script, ([, y, z]) => y < -17 && z < -2);
+  assert.ok(near(session.rounding(script, "p", place)!.width, 2));
+  const side: [Vec3, Vec3] = [[-28, -18, -5], [-28, 18, -5]];
+  assert.equal(session.rounding(script, "p", { ...place, lines: [...place.lines, side] })!.width, 0);
+});

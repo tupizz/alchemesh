@@ -1,10 +1,11 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import { steps } from "../language/change.ts";
+import { roundAfter, steps } from "../language/change.ts";
 import { compare, factsOf, shorten } from "./check.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
-import type { Aimed, Box, Format, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
+import { roundingOf } from "./rounding.ts";
+import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -144,20 +145,41 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const bench = this.#workbench;
-    const build = (step: number): Solid | null => {
-      const { nodes } = bench.run(`${script.slice(0, all[step].to)}\n`, { strict: false });
-      const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
-      if (!node) return null;
-      const { positions, indices } = bench.mesh(node.mesh);
-      return { positions: placed(positions, node.matrix), indices };
-    };
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
     try {
       return originOf(all.length, build, spot, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
+  }
+
+  /** How the script can round this edge and leave the others as they are. */
+  rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
+    // What comes after the statement of the part has no say in its shape.
+    const round = (step: number, name: string, width: number) => {
+      const text = roundAfter(script, part, step, name, width, true)!;
+      return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+    };
+    try {
+      return roundingOf(all.length, build, round, edge);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** The part that a script makes, in the scene. Fails with the words of the engine. */
+  #try(script: string, part: string): Solid | null {
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${script}\n`, { strict: false });
+    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+    if (!node) return null;
+    const { positions, indices } = bench.mesh(node.mesh);
+    return { positions: placed(positions, node.matrix), indices };
   }
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */

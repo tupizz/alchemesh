@@ -28,6 +28,8 @@ export interface Field {
 export type Change =
   | { kind: "number"; field: Field; value: number }
   | { kind: "text"; field: Field; value: string }
+  /** One edge, after the step that made it. */
+  | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
   /** sRGB from 0 to 1, as scripts write it. */
   | { kind: "color"; color: Vec3 }
   /** Which way is up in the file that the part comes from. */
@@ -55,6 +57,7 @@ export const makerOf = (script: string, part: string, all = statements(script)):
 export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
+  if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "color") return paint(script, steps, change.color);
@@ -77,6 +80,12 @@ export const another = (script: string, field: Field): string =>
 /** Where the steps of the part are: `shape | step | step` has three. `null` when no statement makes it. */
 export const steps = (script: string, part: string): { from: number; to: number; name: string | null }[] | null =>
   stepsOf(script, makerOf(script, part))?.map(({ from, to, name }) => ({ from, to, name })) ?? null;
+
+/** Rounds an edge, or cuts it flat, right after the step that made it. */
+export function roundAfter(script: string, part: string, step: number, name: string, width: number, isRound: boolean): string | null {
+  const all = stepsOf(script, makerOf(script, part));
+  return all?.[step] ? insert(script, all, step + 1, `bevel(${name}, ${write(width)}${isRound ? ", segs=8" : ""})`) : null;
+}
 
 /** The text of one step without its numbers, which is what stays when a person changes one. */
 export function patternOf(script: string, part: string, step: number): string | null {
@@ -284,7 +293,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "color" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "up" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))

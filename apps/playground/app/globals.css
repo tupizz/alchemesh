@@ -1865,6 +1865,13 @@ dd abbr {
   accent-color: var(--select);
 }
 
+/* An edge without a name of its own. While the engine works, numbers are off for a moment and look the same. */
+.number[aria-describedby="no-name"] {
+  background: #3a3a3a;
+  color: #8a8a8a;
+  cursor: default;
+}
+
 .number:focus {
   background: var(--field);
   cursor: text;

@@ -1,6 +1,6 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Aimed, Format, Measured, Origin, Picture, Replies, Reply, Request, RunResult, ScriptError, Spot, Trouble, Vec3, View } from "./types.ts";
+import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -160,6 +160,11 @@ export class Engine {
       return false;
     });
     return this.#ask({ kind: "origin", script, part, spot }, true);
+  }
+
+  /** How the script can round this edge and no other. `null` when no step of the part has it. */
+  rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
+    return this.#ask({ kind: "rounding", script, part, edge }, true);
   }
 
   /** The other parts that change with the number that is written there. */
