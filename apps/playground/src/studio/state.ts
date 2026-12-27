@@ -14,6 +14,9 @@ import type { Box } from "./place.ts";
 import type { Problem } from "./problems.ts";
 import type { RoomState } from "./together.ts";
 
+export const PANELS = ["Chat", "Script", "Parts"] as const;
+export type Panel = (typeof PANELS)[number];
+
 export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
   | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
@@ -129,6 +132,10 @@ export interface State {
   renaming: string | null;
   /** How the last action went that takes a moment. Its button says so for a while. */
   outcome: Outcome | null;
+  /** The script is open beside the chat. On a phone each panel has a tab, and this says nothing. */
+  showsScript: boolean;
+  /** A panel that something asks for. Each time it is another object. */
+  turn: { to: Panel } | null;
   /** The person asked for the invitation. */
   inviting: boolean;
   /** What is open here. `null` when this browser keeps no projects. */
@@ -204,6 +211,8 @@ export const INITIAL: State = {
   searching: null,
   renaming: null,
   outcome: null,
+  showsScript: false,
+  turn: null,
   inviting: false,
   project: null,
   notKept: null,

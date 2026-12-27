@@ -43,6 +43,7 @@ interface Range {
   from: number;
   to: number;
 }
+const reveal = (at: number) => EditorView.scrollIntoView(at, { y: "nearest", yMargin: 64, xMargin: 16 });
 const setMarks = StateEffect.define<{ error?: number | null; parts?: Range[] }>();
 const errorLine = Decoration.line({ class: "code-error" });
 const partLine = Decoration.line({ class: "code-part" });
@@ -193,6 +194,8 @@ export class ScriptDocument {
   #held: { state: EditorState; back: ChangeSet } | null = null;
   /** The last text that `write` put here, and how to take it back. */
   #written: { text: string; past: EditorState; back: ChangeSet } | null = null;
+  /** Where the last of the marked parts starts. */
+  #marked: number | null = null;
   #lastTurn = 0;
   #lastChange = 0;
 
@@ -365,11 +368,17 @@ export class ScriptDocument {
   }
 
   /** Marks the lines of the selected parts, and can bring the last of them into sight. */
-  markParts(parts: Range[], reveal: boolean): void {
+  markParts(parts: Range[], isRevealed: boolean): void {
     const effects: StateEffect<unknown>[] = [setMarks.of({ parts })];
     const last = parts.at(-1);
-    if (last && reveal) effects.push(EditorView.scrollIntoView(last.from, { y: "nearest", yMargin: 64, xMargin: 16 }));
+    this.#marked = last?.from ?? null;
+    if (last && isRevealed) effects.push(reveal(last.from));
     this.view.dispatch({ effects });
+  }
+
+  /** Brings the last of the marked parts into sight again, after the panel got another size. */
+  revealParts(): void {
+    if (this.#marked !== null) this.view.dispatch({ effects: reveal(Math.min(this.#marked, this.view.state.doc.length)) });
   }
 
   goTo(line: number): void {

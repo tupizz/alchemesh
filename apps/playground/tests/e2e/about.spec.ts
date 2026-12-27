@@ -144,7 +144,7 @@ test("the editor loads nothing of this page", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   await page.goto("/");
-  await page.locator(".cm-content").waitFor();
+  await page.getByRole("region", { name: "Parts" }).getByRole("listitem").first().waitFor();
   await page.waitForLoadState("networkidle");
   expect(asked.filter((path) => path.includes("about"))).toEqual([]);
 });

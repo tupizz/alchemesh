@@ -68,7 +68,7 @@ async function editor(page: Page, address: string): Promise<number> {
   let bytes = 0;
   session.on("Network.loadingFinished", ({ encodedDataLength }) => (bytes += encodedDataLength));
   await page.goto(address);
-  await page.locator(".cm-content").waitFor();
+  await page.getByRole("region", { name: "Parts" }).getByRole("listitem").first().waitFor();
   await page.waitForLoadState("networkidle");
   return bytes;
 }

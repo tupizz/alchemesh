@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { toLink } from "../../src/studio/share.ts";
 import { chromium } from "@playwright/test";
 import type { FakeClaude } from "./fake-claude.ts";
-import { ENDLESS, expect, Playground, test } from "./playground.ts";
+import { ENDLESS, expect, openScript, Playground, test } from "./playground.ts";
 
 /** Takes a few seconds to calculate, so the clock can run ahead in the middle of it, and nothing to draw. */
 const sieve = (name: string, hole: number) => `${name} = box(20, 20, 1) | cut(cyl(${hole}, 3, segs=96), at=[(i % 20 - 9.5, i // 20 - 9.5, 0) for i in range(400)])\n`;
@@ -318,6 +318,7 @@ test("an engine that breaks says so, and the next script gets a new one", async 
   // With little memory the real engine breaks on a scene that is large, and not huge.
   const browser = await chromium.launch({ channel: "chromium", args: ["--js-flags=--wasm-max-mem-pages=600"] });
   const page = await browser.newPage({ baseURL: "http://localhost:4174" });
+  await openScript(page.context());
   const playground = new Playground(page);
   await playground.appear(await linkTo("balls = [sphere(5 + k*0.01, segs=200) | move(k * 12, 0, 0) for k in range(60)]\n"));
   await expect(playground.scriptError).toContainText("The engine stopped on this script");
