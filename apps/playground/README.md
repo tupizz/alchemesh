@@ -80,6 +80,10 @@ A tip follows anything with `data-command`, or with `data-tip` and a label of it
 What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
 An operation without a sentence there has none in its tip.
 
+The script is closed at the first visit, and `Cmd+B` or `Ctrl+B` opens it over the chat.
+This browser remembers that it is open.
+While it is closed, `src/studio/Said.tsx` tells its errors on the scene, and `src/studio/plain.ts` turns the warnings of the engine into words for somebody who does not write code.
+
 ## Scripted demos
 
 A demo is a list of requests with answers that were written in advance.
