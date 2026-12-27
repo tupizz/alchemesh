@@ -70,6 +70,11 @@ jobs:
       - run: npm ci
       - name: Check the types and run the unit tests
         run: npm run typecheck -w apps/playground && npm test -w apps/playground
+      # The site gets less than the repository. This comes last, because it deletes the rest.
+      - name: Build the page with only the files that the site gets
+        run: |
+          git ls-files -z --cached --ignored --exclude-from=.vercelignore | xargs -0 rm
+          npm run build -w apps/playground
 
   playground-browser:
     name: Playground in a browser (${{ matrix.tests }})
