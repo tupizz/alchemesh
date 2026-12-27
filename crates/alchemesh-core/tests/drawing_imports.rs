@@ -324,3 +324,55 @@ fn a_shape_that_svg_never_draws_does_not_become_solid() {
         }
     }
 }
+
+#[test]
+fn a_shape_that_the_drawing_hides_does_not_become_solid() {
+    let icon = r#"<rect x="6" y="8" width="12" height="8"/>"#;
+    let frame = r#"<rect width="24" height="24"/>"#;
+    for hidden in [
+        r#"<rect width="24" height="24" display="none"/>"#.to_string(),
+        r#"<rect width="24" height="24" style="display: none !important"/>"#.to_string(),
+        r#"<rect width="24" height="24" visibility="hidden"/>"#.to_string(),
+        r#"<rect width="24" height="24" style="visibility:collapse"/>"#.to_string(),
+        r#"<rect width="24" height="24" opacity="0"/>"#.to_string(),
+        r#"<rect width="24" height="24" opacity="0%"/>"#.to_string(),
+        r#"<rect width="24" height="24" fill-opacity="0.0"/>"#.to_string(),
+        r#"<rect width="24" height="24" fill="transparent"/>"#.to_string(),
+        r#"<rect width="24" height="24" fill="none" stroke="red" stroke-opacity="0"/>"#.to_string(),
+        // A layer that Inkscape and Illustrator hide. Nothing in it can show itself again.
+        format!(r#"<g style="display:none"><g display="inline">{frame}<text>note</text></g></g>"#),
+        format!(r#"<g opacity="0"><g opacity="1" visibility="visible">{frame}</g></g>"#),
+        format!(r#"<style>.a {{ fill: red }}</style><g class="a" id="guides" display="none">{frame}</g>"#),
+        format!(r#"<g visibility="hidden">{frame}</g>"#),
+    ] {
+        for file in [format!("<svg>{hidden}{icon}</svg>"), format!("<svg>{icon}{hidden}</svg>")] {
+            let mesh = load("icon.svg", &file);
+            assert_size(&file, mesh.size, [12.0, 8.0, 1.0]);
+            assert!((mesh.volume - 96.0).abs() < 1e-6 && mesh.genus == 0, "{file}");
+        }
+    }
+}
+
+#[test]
+fn a_shape_that_is_only_faint_or_shows_itself_again_stays() {
+    for shape in [
+        r#"<rect width="12" height="8" opacity="0.01"/>"#,
+        r#"<g visibility="hidden"><rect width="12" height="8" visibility="visible"/></g>"#,
+        r#"<g fill-opacity="0"><rect width="12" height="8" fill-opacity="1"/></g>"#,
+        r#"<rect width="12" height="8" fill-opacity="0" stroke="black"/>"#,
+        r#"<rect width="12" height="8" display="inline" style="opacity: 1"/>"#,
+        r#"<rect width="12" height="8" display="none" style="display: block"/>"#,
+    ] {
+        let file = format!("<svg>{shape}</svg>");
+        assert_size(&file, load("icon.svg", &file).size, [12.0, 8.0, 1.0]);
+    }
+}
+
+#[test]
+fn what_a_hidden_layer_holds_is_not_reported_as_lost() {
+    let mut scene = Scene::new();
+    scene.insert_asset("a.svg", br#"<svg><g display="none"><text>note</text><image/></g><rect width="12" height="8"/></svg>"#.to_vec());
+    let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
+    scene.load_asset_mesh_with_warnings("a.svg", None, &mut warnings).expect("a plate");
+    assert_eq!(warnings.message(), None);
+}
