@@ -91,6 +91,38 @@ test("with less motion the pointer moves nothing, and a click still moves the li
   expect(await draws(page)).toBe(once);
 });
 
+/** Between two pictures the page sees 15 times the time that passed. With 60 a second, that is as slow as 4. */
+const drawSlowly = async (page: Page) => {
+  await page.addInitScript(() => {
+    const ask = requestAnimationFrame;
+    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * 15));
+  });
+  await countDraws(page);
+};
+/** Counts the pictures from the first one until nothing moves. */
+const picturesOfMove = (page: Page) =>
+  page.evaluate(async () => {
+    const drawn = () => (globalThis as unknown as { draws: number }).draws;
+    let pictures = 0;
+    for (let still = 0; !pictures || still < 5; ) {
+      const before = drawn();
+      await new Promise(requestAnimationFrame);
+      if (drawn() === before) still++;
+      else [still, pictures] = [0, pictures + 1];
+    }
+    return pictures;
+  });
+
+test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
+  await drawSlowly(page);
+  await page.goto("/about");
+  await live(page).waitFor();
+  const pictures = picturesOfMove(page);
+  await page.mouse.move(500, 720);
+  // Two seconds.
+  expect(await pictures).toBeLessThanOrEqual(8);
+});
+
 /** As in a browser that has it off. */
 const withoutWebGL = (page: Page) =>
   page.addInitScript(() => {
@@ -118,7 +150,7 @@ test("the editor loads nothing of this page", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   await page.goto("/");
-  await page.locator(".cm-content").waitFor();
+  await page.getByRole("region", { name: "Parts" }).getByRole("listitem").first().waitFor();
   await page.waitForLoadState("networkidle");
   expect(asked.filter((path) => path.includes("about"))).toEqual([]);
 });
@@ -150,6 +182,19 @@ test.describe("an object in the hands of the reader", () => {
 
     await station(page, /Drag a number/).getByRole("link", { name: "Open in the editor" }).click();
     await expect(page.locator(".cm-content")).toContainText(`holes = ${now}`);
+  });
+
+  test("an object that is turned comes to rest as soon when the computer draws slowly", async ({ page }) => {
+    await drawSlowly(page);
+    await open(page, /Drag a number/, "flange");
+    // The light has come back.
+    await page.waitForTimeout(1500);
+    const box = (await stage(page).locator("canvas").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const pictures = picturesOfMove(page);
+    await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2);
+    expect(await pictures).toBeLessThanOrEqual(8);
   });
 
   test("the keys change a number, and stop at its ends", async ({ page }) => {

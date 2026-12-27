@@ -1,4 +1,5 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
+import { isScriptKeptOpen, keepScriptOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
@@ -44,6 +45,8 @@ import { isLink, toLink } from "./share.ts";
 import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
+/** Where the stylesheet gives each panel a tab. */
+const TABS = "(max-width: 820px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;
@@ -223,7 +226,7 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept, showsScript: isScriptKeptOpen() });
     if (project) {
       this.#use(project);
       this.#engine.bring(this.#files);
@@ -325,6 +328,26 @@ export class Studio {
   }
 
   // Actions
+
+  /** Brings the script into sight, at one of its lines or where the selected parts are. */
+  showScript(line: number | null = null): void {
+    keepScriptOpen(true);
+    this.#set({ showsScript: true, turn: { to: "Script" } });
+    // The panel gets its size with the next frame.
+    requestAnimationFrame(() => {
+      if (this.#disposed) return;
+      if (line) this.document.goTo(line);
+      else this.document.revealParts();
+    });
+  }
+
+  toggleScript(): void {
+    // With tabs, the one of the script only opens.
+    if (!this.#state.showsScript || matchMedia(TABS).matches) return this.showScript();
+    keepScriptOpen(false);
+    this.document.view.contentDOM.blur();
+    this.#set({ showsScript: false });
+  }
 
   /** Does what a button or the search asks for, and keeps how it went. */
   perform(id: CommandId): void {

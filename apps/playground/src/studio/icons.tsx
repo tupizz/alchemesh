@@ -12,6 +12,11 @@ export const Projects = () => (
     <path d="M1.75 12V4c0-.55.45-1 1-1h3.1l1.6 1.75h5.8c.55 0 1 .45 1 1V12c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1Z" />
   </Icon>
 );
+export const Code = () => (
+  <Icon>
+    <path d="M5.25 4.5 1.75 8l3.5 3.5M10.75 4.5l3.5 3.5-3.5 3.5M9.25 3l-2.5 10" />
+  </Icon>
+);
 export const Plus = () => (
   <Icon>
     <path d="M8 3v10M3 8h10" />

@@ -6,7 +6,7 @@
 use alchemesh_geometry::math::Vec3;
 use alchemesh_raster::{crc32, inflate_raw};
 
-use crate::{Body, Joint, Moves, Twist, MOST_JOINTS};
+use crate::{fold, Body, Joint, Moves, Twist, MOST_JOINTS};
 
 const MAGIC: &[u8] = b"PERSON\x00\x01";
 /// The pack opens to about 2 MB, so a damaged size cannot ask for much memory.
@@ -192,5 +192,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Body, String> {
         expressions.push((format!("{name}_left"), whole(&half, &other)));
         expressions.push((format!("{name}_right"), whole(&other, &half)));
     }
-    Ok(Body { joints, bones, twists, verts, quads, regions, region_of, weights, taller, taller_joints, expressions })
+    let folds = fold::folds(&joints, bones, &twists, &mut weights);
+    let bones = bones + folds.len();
+    Ok(Body { joints, bones, twists, folds, verts, quads, regions, region_of, weights, taller, taller_joints, expressions })
 }

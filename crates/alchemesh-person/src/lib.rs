@@ -8,10 +8,11 @@
 //! that the front view shows the face. Their left hand is at +x.
 
 mod bend;
+mod fold;
 mod pack;
 mod shape;
 
-pub use bend::Pose;
+pub use bend::{Pose, Side};
 pub use shape::{Shape, Shaped};
 
 use alchemesh_geometry::math::Vec3;
@@ -49,6 +50,7 @@ pub struct Body {
     joints: Vec<Joint>,
     bones: usize,
     twists: Vec<Twist>,
+    folds: Vec<fold::Fold>,
     verts: Vec<Vec3>,
     quads: Vec<[u32; 4]>,
     regions: Vec<String>,
@@ -92,7 +94,7 @@ impl Body {
     }
 
     /// The bones that a vertex follows and how much, in parts of 255. The first bones are the joints, and
-    /// the ones after them share out the twist of a limb.
+    /// the ones after them share out the twist of a limb or stand in the middle of a fold.
     #[must_use]
     pub fn weights(&self) -> &[[(u8, u8); MOST_JOINTS]] {
         &self.weights

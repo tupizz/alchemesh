@@ -42,7 +42,7 @@ export default function Privacy() {
         <p>
           A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is only kept if you turn on “Remember in this browser” for a project. It then has your last messages and the answers, up to {MOST_SAID.toLocaleString("en")} characters, the parts they were about and a random name for the account they went to. When you come back, they go out with your next message as described above. Turning it off, clearing the conversation or deleting the project takes them out. Links, shared scenes and copies never have them. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
         </p>
-        <p>A scene that you only looked at leaves nothing behind.</p>
+        <p>A scene that you only looked at leaves nothing behind. When you open the script, this browser keeps that it is open, and nothing else about it.</p>
 
         <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or when you open it again and the script does not name the file any more.</p>
 
