@@ -6,6 +6,8 @@ interface Props {
   /** The id of what else there is to know about it. */
   about?: string;
   value: number;
+  /** What one step of the hand adds. Without it, the value says how much. */
+  step?: number;
   /** Called many times with "preview" while the person drags, and once with "keep". */
   onChange: (value: number, moment: "preview" | "keep") => void;
   onCancel: () => void;
@@ -17,10 +19,9 @@ interface Props {
 const DRAG_PX = 3;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
-export function NumberField({ label, about, value, onChange, onCancel, onStart, disabled }: Props) {
+export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const step = stepOf(value);
   /** The last value that this hand gave. It is already there, so it does not run to it. */
   const mine = useRef<number | null>(null);
   const shown = useRunning(value, draft !== null || value === mine.current);
