@@ -77,6 +77,8 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
       return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${entry.seconds} s`}</Fold>;
     case "step":
       return <Step entry={entry} />;
+    case "notice":
+      return <p className="notice">{entry.text}</p>;
     case "problem":
       return (
         <div className="problem" role="alert">

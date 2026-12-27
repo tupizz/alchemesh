@@ -346,7 +346,7 @@ export class Studio {
     project.parted = (name) => {
       this.disconnectMcp();
       this.#files = this.kept.open(project.state.id, this.#files);
-      this.#log({ kind: "problem", text: `Another tab changed this project. What you have here is now “${name}”.`, fix: null });
+      this.#log({ kind: "notice", text: `Another tab changed this project. What you have here is now “${name}”.` });
     };
     project.said();
     if (!project.conversation) return;
@@ -952,7 +952,7 @@ export class Studio {
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
-    if (turned.length) this.#log({ kind: "problem", text: `${turned.join(", ")} came in with Y up, as most files of that program are. If a part lies down, turn off "Y up" on it.`, fix: null });
+    if (turned.length) this.#log({ kind: "notice", text: `${turned.join(", ")} came in with Y up, as most files of that program are. If a part lies down, turn off "Y up" on it.` });
     if (this.#together) this.#noteFiles("The others in this scene do not have", taken.map(({ name }) => name));
   }
 
@@ -1005,8 +1005,8 @@ export class Studio {
     const used = missingFrom(this.document.settled, new Map());
     const names = [...files].filter((name) => used.includes(name));
     const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
-    const isSaid = this.#state.log.some((entry) => entry.kind === "problem" && entry.text === text);
-    if (names.length && !isSaid) this.#log({ kind: "problem", text, fix: null });
+    const isSaid = this.#state.log.some((entry) => entry.kind === "notice" && entry.text === text);
+    if (names.length && !isSaid) this.#log({ kind: "notice", text });
   }
 
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */

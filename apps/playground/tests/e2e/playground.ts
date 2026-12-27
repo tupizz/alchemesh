@@ -47,6 +47,10 @@ export class Playground {
   get conversation() {
     return this.page.getByRole("log");
   }
+  /** What the page only tells. The log itself is read aloud, so these are no alerts. */
+  get notices() {
+    return this.conversation.locator(".notice");
+  }
   get message() {
     return this.page.getByRole("textbox", { name: "Message" });
   }

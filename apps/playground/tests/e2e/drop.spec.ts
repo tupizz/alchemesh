@@ -164,7 +164,8 @@ test("an OBJ of Blender comes in standing, and the page says how to lay it down"
   const size = playground.properties.locator("dl div", { hasText: "Size" });
   await expect(size).toContainText("20 × 20 × 60");
   await expect(playground.script).toContainText('load("post.obj", yup=true)');
-  await expect(playground.conversation.getByRole("alert")).toHaveText([/^post\.obj came in with Y up.*turn off "Y up"/]);
+  await expect(playground.notices).toHaveText([/^post\.obj came in with Y up.*turn off "Y up"/]);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
   await playground.properties.getByRole("checkbox", { name: "Y up" }).press("Space");
   await expect(size).toContainText("20 × 60 × 20");
   await expect(playground.script).toContainText('load("post.obj", yup=false)');
@@ -308,11 +309,12 @@ test("a link has only the script: whoever sends it reads so, and whoever opens i
   await drop(page, { name: "logo.svg", body: LOGO });
   await expect(playground.partNames).toHaveText(["logo"]);
   await page.getByRole("button", { name: "Copy link" }).click();
-  await expect(playground.conversation.getByRole("alert")).toContainText("Who opens the link does not get logo.svg.");
+  await expect(playground.notices).toContainText("Who opens the link does not get logo.svg.");
   await expect(page).toHaveURL(/#s=/);
   // Once is enough.
   await page.getByRole("button", { name: "Copy link" }).click();
-  await expect(playground.conversation.getByRole("alert")).toHaveCount(1);
+  await expect(playground.notices).toHaveCount(1);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
 
   const context = await browser.newContext();
   const theirs = await context.newPage();

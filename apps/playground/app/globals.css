@@ -934,6 +934,12 @@ summary.line > svg:last-child {
   rotate: 90deg;
 }
 
+.notice {
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 .thought {
   margin-top: 6px;
   padding-left: 12px;
