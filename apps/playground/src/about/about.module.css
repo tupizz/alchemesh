@@ -269,6 +269,7 @@
 
 .save {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 28px;
 }
@@ -281,6 +282,13 @@
   color: #f2f0ec;
   font-size: 15px;
   font-weight: 600;
+}
+
+.save p {
+  flex-basis: 100%;
+  margin: 0;
+  color: #ff9d87;
+  font-size: 15px;
 }
 
 .save button[aria-busy="true"] {

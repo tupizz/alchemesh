@@ -80,10 +80,12 @@ export function openStage(frame: HTMLElement): Stage {
   const soft = spot();
   let scale = 1;
   const middle = new Vector3();
-  /** Puts something in metres, with Y up, on the table. `isOther` is for another object, which has a size of its own. */
-  const put = (model: Group, isOther: boolean) => {
+  /** Puts the object, in metres and with Y up, on the table. */
+  const put = (model: Group) => {
     const box = new Box3().setFromObject(model);
-    if (isOther) {
+    // Another object has a size of its own.
+    if (placed !== shown) {
+      placed = shown;
       scale = SIZE / Math.max(...box.getSize(new Vector3()).toArray());
       box.getCenter(middle);
     }
@@ -109,8 +111,14 @@ export function openStage(frame: HTMLElement): Stage {
   const engine = new Engine(() => {});
   /** What the last scene of the engine has. It does not send that again. */
   let known = new Map<string, Geometry>();
-  /** The object on the stage. What comes late for another one is not shown. */
+  /** The object on the stage. */
   let shown = "";
+  /** Counts the changes of object. What comes late for an earlier one is not shown. */
+  let visit = 0;
+  /** Settles when the file of the object is on the stage, or did not arrive. */
+  let arrived = Promise.resolve();
+  /** The object that gave the scale. */
+  let placed = "";
 
   const size = new ResizeObserver(() => {
     const { clientWidth: width, clientHeight: height } = frame;
@@ -152,24 +160,30 @@ export function openStage(frame: HTMLElement): Stage {
       if (shown === id) return;
       shown = id;
       goal = at;
-      void loadGlb(id).then(
+      const mine = ++visit;
+      delete frame.dataset.made;
+      arrived = loadGlb(id).then(
         (model) => {
-          if (shown !== id || stop.signal.aborted) return;
+          if (visit !== mine || stop.signal.aborted) return;
           turn = goal - (isStill.matches ? 0 : 0.5);
           // The light goes out for the change.
           light.intensity = 0;
-          put(model, true);
+          put(model);
           frame.dataset.shows = id;
         },
         (reason) => console.info("An object did not arrive:", reason),
       );
     },
     async change(script) {
-      const id = shown;
+      const mine = visit;
       const made = await run(script);
       if (typeof made === "string") return made;
-      if (made && id === shown && !stop.signal.aborted) {
-        put(model(made, known), false);
+      if (!made) return null;
+      const changed = model(made, known);
+      // The file gives the scale, and may come after the engine is ready.
+      await arrived;
+      if (visit === mine && !stop.signal.aborted) {
+        put(changed);
         frame.dataset.made = script;
       }
       return null;

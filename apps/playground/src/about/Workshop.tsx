@@ -136,14 +136,17 @@ function Handle({ name, value, min, max, change }: { name: string; value: number
 
 function Save({ save, name }: { save: (format: Format) => Promise<Uint8Array<ArrayBuffer>>; name: string }) {
   const [busy, setBusy] = useState<Format | null>(null);
+  const [hasFailed, setFailed] = useState(false);
   const take = async (format: Format) => {
     setBusy(format);
+    setFailed(false);
     try {
       const address = URL.createObjectURL(new Blob([await save(format)]));
       Object.assign(document.createElement("a"), { href: address, download: `${name}.${format}` }).click();
       setTimeout(() => URL.revokeObjectURL(address), 10_000);
     } catch (reason) {
       console.info("The file was not made:", reason);
+      setFailed(true);
     }
     setBusy(null);
   };
@@ -154,6 +157,7 @@ function Save({ save, name }: { save: (format: Format) => Promise<Uint8Array<Arr
           {format.toUpperCase()}
         </button>
       ))}
+      {hasFailed && <p role="alert">The file was not made. Try again.</p>}
     </div>
   );
 }

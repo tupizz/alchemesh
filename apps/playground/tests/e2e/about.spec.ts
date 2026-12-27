@@ -163,6 +163,46 @@ test.describe("an object in the hands of the reader", () => {
     await expect(stage(page)).toHaveAttribute("data-made", /^teeth = 16$/m);
   });
 
+  test("an object that comes back late still has the numbers of the reader", async ({ page }) => {
+    const see = (title: RegExp) => station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const canvas = stage(page).locator("canvas");
+    await open(page, /Drag a number/, "flange");
+    await page.getByRole("slider", { name: "holes" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^holes = 16$/m);
+    // The light and the turn come to rest.
+    await page.waitForTimeout(2000);
+    const mine = await canvas.screenshot();
+    await see(/One word/);
+    await page.locator('[data-shows="gear"]').waitFor();
+
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route("**/objects/flange.glb", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest("**/objects/flange.glb");
+    await see(/Drag a number/);
+    await asked;
+    // The engine is long ready before the file.
+    await page.waitForTimeout(1500);
+    arrive();
+    await page.locator('[data-shows="flange"]').waitFor();
+    await expect.poll(async () => (await canvas.screenshot()).equals(mine), { timeout: 8000 }).toBe(true);
+  });
+
+  test("the page says so when a file could not be made", async ({ page }) => {
+    await page.route("**/*.wasm", (route) => route.abort());
+    await open(page, /Save it/, "mug");
+    await page.getByRole("button", { name: "Download GLB" }).click();
+    await expect(station(page, /Save it/).getByRole("alert")).toHaveText("The file was not made. Try again.");
+    await page.unroute("**/*.wasm");
+    const arrives = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download GLB" }).click();
+    expect((await arrives).suggestedFilename()).toBe("mug.glb");
+    await expect(station(page, /Save it/).getByRole("alert")).toHaveCount(0);
+  });
+
   test("a file can be saved from the page", async ({ page }) => {
     await open(page, /Save it/, "mug");
     for (const [format, start] of [["GLB", "glTF"], ["STEP", "ISO-10303-21"]]) {
