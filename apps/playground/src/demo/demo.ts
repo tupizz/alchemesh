@@ -11,6 +11,10 @@ export interface Reply {
 
 /** The first request is in the list of demos. */
 export interface Demo {
+  /** What the visitor of the demo dropped with the first request: the name of each file, and its text. */
+  files?: Record<string, string>;
+  /** Its card shows the scene at the end, or that of the first request. */
+  card?: "first";
   first: Reply;
   then: (Reply & { ask: string })[];
 }

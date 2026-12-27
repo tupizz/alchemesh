@@ -1623,6 +1623,7 @@ export class Studio {
     let demo: Demo | null = null;
     const first = async () => {
       ({ demo } = await persist(listed.load));
+      for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
