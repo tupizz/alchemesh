@@ -140,6 +140,67 @@ aim("head", (0, 0, 100), along=(0, 0, 1))`;
   near(at(higher.nodes.find(({ name }) => name === "bulb").matrix, [0, 0, 380]), [12, 0, 384], 1e-9, "a higher stem");
 }
 
+// An arm with bones of 3 and 4. The places come from the triangle 3-4-5, in any unit.
+const arm = ({ scale: s = 1, tall = 10, target = "(3, 0, 6)" } = {}) => `s = ${s}
+tall = ${tall}
+upper = box(0.4*s, 0.4*s, 3*s, at=(0, 0, (tall - 1.5)*s))
+fore = box(0.3*s, 0.3*s, 4*s, at=(0, 0, (tall - 5)*s))
+joint("shoulder", "upper", at=(0, 0, tall*s))
+joint("elbow", "fore", at=(0, 0, (tall - 3)*s))
+reach("elbow", ${target}, from="shoulder", tip=(0, 0, (tall - 7)*s), bend=(-1, 0, 0))
+`;
+const bonesAt = (matrix, { scale: s = 1, tall = 10 }, elbow, hand, what) => {
+  const rest = (z) => [0, 0, z * s];
+  const place = (point) => point.map((value) => value * s);
+  for (const [bone, from, to] of [["upper", tall, [0, 0, tall]], ["upper", tall - 3, elbow], ["fore", tall - 3, elbow], ["fore", tall - 7, hand]]) {
+    near(at(matrix(bone), rest(from)), place(to), 2e-6 * s, `${bone} from ${from}, ${what}`);
+  }
+};
+for (const scale of [1, 0.001, 25.4]) {
+  for (const [tall, elbow] of [[10, [-0.84, 0, 7.12]], [2, [3, 0, 2]]]) {
+    const how = { scale, tall, target: `(${3 * scale}, 0, ${6 * scale})` };
+    const script = arm(how);
+    const run = session.run(script);
+    const inRun = ({ nodes }) => (name) => nodes.find((node) => node.name === name).matrix;
+    const rig = rigs.open(run.rig);
+    const inRig = (name) => matrixOf(rig, name);
+    bonesAt(inRun(run), how, elbow, [3, 0, 6], "as the script says");
+    bonesAt(inRig, how, elbow, [3, 0, 6], "as the rig opens");
+
+    const target = [5 * scale, 0, tall * scale];
+    const straightAhead = [[1.8, 0, tall - 2.4], [5, 0, tall]];
+    assert.deepEqual(rig.pose({ elbow: target }), { ok: true, diagnostics: [] });
+    const edited = session.edit(script, "elbow", { target });
+    assert.deepEqual(edited, { script: script.replace(how.target, `(${target.join(", ")})`), also: ["fore", "upper"] });
+    bonesAt(inRig, how, ...straightAhead, "dragged");
+    bonesAt(inRun(session.run(edited.script)), how, ...straightAhead, "saved");
+
+    // Too far: the pose, the text and the scene stay.
+    const last = [...rig.matrices];
+    const far = [10 * scale, 0, tall * scale];
+    const { ok, diagnostics } = rig.pose({ elbow: far });
+    assert.deepEqual([ok, diagnostics[0].code, diagnostics[0].joint], [false, "out_of_reach", "elbow"]);
+    near([diagnostics[0].missing], [3 * scale], 1e-9 * scale, "missing");
+    assert.throws(() => session.edit(edited.script, "elbow", { target: far }), /'elbow' cannot reach/);
+    assert.deepEqual([...rig.matrices], last);
+    rig.free();
+  }
+}
+
+// An agent moves the hand with one statement, hears which parts moved, and undoes it.
+{
+  const editor = engine.createSession();
+  editor.eval(arm() + "post = box(1, 1, 1, at=(-2, 0, 0))");
+  const reach = (target) => `reach("elbow", ${target}, from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))`;
+  const first = editor.exportSceneBytes();
+  assert.match(editor.eval(reach("(5, 0, 10)")).text, /diff: fore: pose changed; upper: pose changed/);
+  assert.match(editor.tx("undo"), /diff: fore: pose changed; upper: pose changed/);
+  assert.deepEqual(editor.exportSceneBytes(), first);
+  const { warnings } = editor.eval(reach("(10, 0, 10)"));
+  assert.ok(warnings.some((warning) => /'elbow'.* 3\.000 away/.test(warning)), warnings.join("\n"));
+  editor.free();
+}
+
 // A rig that is not one, and a scene without joints.
 assert.throws(() => rigs.open({ joints: [], aims: [{ joint: "head", target: [0, 0, 0], along: [0, 0, 1] }], nodes: [] }), /no joint 'head'/);
 assert.equal("rig" in session.run("a = box(1, 1, 1)"), false);

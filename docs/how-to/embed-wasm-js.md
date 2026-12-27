@@ -230,6 +230,40 @@ When a joint cannot reach a target, `pose()` moves nothing and says why, with th
 `edit()` refuses the same targets.
 `{ lock: true }` keeps the target from being dragged, and the joint still follows the model.
 
+### Bring a hand to a target
+
+`reach(...)` bends two joints so that a point arrives at a target. The two bones keep their length:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadRig } from "alchemesh/rig";
+
+const session = (await loadAlchemesh()).createSession();
+let script = `tall = 10
+upper = box(0.4, 0.4, 3, at=(0, 0, tall - 1.5))
+fore = box(0.3, 0.3, 4, at=(0, 0, tall - 5))
+joint("shoulder", "upper", at=(0, 0, tall))
+joint("elbow", "fore", at=(0, 0, tall - 3))
+reach("elbow", (3, 0, 6), from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0))`;
+
+const rig = (await loadRig()).open(session.run(script).rig);
+console.log(rig.pose({ elbow: [5, 0, 10] }).ok); // true
+console.log(rig.pose({ elbow: [10, 0, 10] }).diagnostics); // [ { code: 'out_of_reach', joint: 'elbow', missing: 3 } ]
+
+script = session.edit(script, "elbow", { target: [5, 0, 10] }).script;
+rig.free();
+session.free();
+```
+
+The first name is the joint of the elbow, and `from` is the one of the shoulder. Write the parts in one position, the rest: `tip` is where the hand is then.
+`bend` is the side where the elbow goes when the arm is at rest, and it turns with the arm. Leave it out when the arm is already bent at rest.
+Change `tall`, and the hand stays on its target.
+
+A joint follows one target, from an `aim` or from a `reach`. Another joint can `aim` at the same point, as a head that looks at what the hand takes.
+A script with a target that is too far or too close still works: it gets the nearest pose, with the missing distance in `rig.diagnostics` and in `warnings`.
+`pose()` and `edit()` refuse such a target and leave everything as it was.
+The two joints cannot have a `limit` yet.
+
 ## Put a preview over another image
 
 A preview has a background and the names of its views. `exportViewPngBytes()` can leave both out:

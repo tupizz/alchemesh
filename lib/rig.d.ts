@@ -11,7 +11,8 @@ export interface AlchemeshRig {
    */
   readonly matrices: Float32Array;
   /**
-   * Turn joints to other points. The ones that `targets` does not name look where the script says.
+   * Give joints other targets: the point that an `aim()` looks at, or the one that a `reach()` brings its
+   * tip to. The name is the first argument of either. The ones that `targets` does not name go where the script says.
    * A pose that cannot be moves nothing, and says why.
    */
   pose(targets: Record<string, readonly [number, number, number]>): { ok: boolean; diagnostics: AlchemeshRigDiagnostic[] };
