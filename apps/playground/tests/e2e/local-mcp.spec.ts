@@ -182,34 +182,44 @@ for (const first of ["editor", "MCP"]) {
       if (first === "editor") await page.getByRole("button", { name: /^Undo/ }).click();
       else await mcp.call("tx", { action: "undo", revision: last });
       await check(68, 4, "undo");
-      // The first WebGL context can block the main thread past the five-second socket handshake.
-      // Keep the real page and server clocks running, still inside the 15-second reload window.
+      // The first drawing can block the main thread past the five-second socket handshake, before the page
+      // opens the channel or right after. Keep the real page and server clocks running.
       let delayed = false;
-      if (first === "editor") {
-        await page.route("**/slow-view", async route => {
-          await new Promise(resolve => setTimeout(resolve, 5500));
-          delayed = true;
-          await route.fulfill({ status: 204 });
+      await page.route("**/slow-view", async route => {
+        await new Promise(resolve => setTimeout(resolve, 5500));
+        delayed = true;
+        await route.fulfill({ status: 204 });
+      });
+      await page.addInitScript((isBefore) => {
+        const block = () => {
+          const wait = new XMLHttpRequest();
+          wait.open("GET", "/slow-view", false);
+          wait.send();
+        };
+        const canvas = HTMLCanvasElement.prototype;
+        const { getContext } = canvas;
+        const Socket = window.WebSocket;
+        if (isBefore) canvas.getContext = new Proxy(getContext, {
+          apply(target, element, args) {
+            if (args[0] === "webgl2") {
+              canvas.getContext = getContext;
+              block();
+            }
+            return Reflect.apply(target, element, args);
+          },
         });
-        await page.addInitScript(() => {
-          const canvas = HTMLCanvasElement.prototype;
-          const getContext = canvas.getContext;
-          canvas.getContext = new Proxy(getContext, {
-            apply(target, element, args) {
-              if (args[0] === "webgl2") {
-                canvas.getContext = getContext;
-                const wait = new XMLHttpRequest();
-                wait.open("GET", "/slow-view", false);
-                wait.send();
-              }
-              return Reflect.apply(target, element, args);
-            },
-          });
+        else window.WebSocket = new Proxy(Socket, {
+          construct(target, args) {
+            window.WebSocket = Socket;
+            const socket = Reflect.construct(target, args);
+            block();
+            return socket;
+          },
         });
-      }
+      }, first === "editor");
       await page.reload();
       await expect(disconnect).toBeVisible();
-      if (first === "editor") expect(delayed).toBe(true);
+      expect(delayed).toBe(true);
       const reopened = await check(68, 4, "reopened");
       await mcp.call("export", { paths: ["../escape.glb"] }, true);
       if (first === "editor") {
