@@ -304,7 +304,12 @@ Written before the code. Each line names the test that covers it.
 | The lines of a wireframe or of the floor almost go away in a saved picture, or a part that still grows is too small in it | The lines are as thick as on the screen, and every part has its full size | `e2e/save` |
 | A picture without background has a halo, or its glass is a gray sheet on the next picture | The scene is drawn before black and before white, and the difference says how much each point lets through. On white, coloured glass has its colour | `unit/cutout`, `e2e/save` |
 | The graphics card gives up on a picture of this size, or has no room for it, and an empty or a black one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
+| The about page needs 3D to say what Alchemesh is, and a browser without WebGL shows a dark screen | The words, the way to the editor and a picture of the same table are there before any 3D | `e2e/about` |
+| The lamp of the about page answers only a mouse | A finger lights an object first and opens it with the next tap. The focus lights it too | `e2e/about` |
+| Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
+| The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
 
+`node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 
 The models are simulated in these tests.
