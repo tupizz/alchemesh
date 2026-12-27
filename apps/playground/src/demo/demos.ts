@@ -17,4 +17,5 @@ export const DEMOS: readonly Listed[] = [
   { id: "planetary-gear", name: "Planetary gear", ask: "A planetary gear that turns, 4 to 1", load: () => import("./planetary-gear.ts") },
   { id: "bearing-holder", name: "Bearing holder", ask: "A holder for a 608 bearing, 80 mm long, with two 5.5 mm holes", load: () => import("./bearing-holder.ts") },
   { id: "robot-arm", name: "Robot arm", ask: "A robot arm that reaches for a cup", load: () => import("./robot-arm.ts") },
+  { id: "bar-chart", name: "Bar chart", ask: "A chart of our visitors: Jan 140, Feb 220, Mar 310, Apr 270, May 400", load: () => import("./bar-chart.ts") },
 ];
