@@ -1,7 +1,9 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
+import { IN_A_METRE } from "../files/lines.ts";
 import { roundAfter, steps } from "../language/change.ts";
+import { camerasIn, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
@@ -21,7 +23,7 @@ export class Session {
   /** What scripts can load. */
   #files = new Map<string, Uint8Array>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; nodes: AlchemeshRun["nodes"] } = { script: "", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has. */
@@ -88,7 +90,7 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       this.#known = used;
-      this.#source = { script, nodes };
+      this.#source = { script, unit, nodes };
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
@@ -259,6 +261,13 @@ export class Session {
 
   export(format: Format): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#current().exportSceneBytes(format));
+  }
+
+  /** The cameras of the last scene that worked, as the script has them. */
+  cameras(): ScriptCamera[] {
+    // The file has every mesh, so a script without cameras does not write one.
+    if (!/\bcamera\s*\(/.test(this.#source.script)) return [];
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */

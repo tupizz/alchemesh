@@ -35,6 +35,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "give":
       on.give(request.name, request.bytes);
       return true;
+    case "cameras":
+      return on.cameras();
     case "export":
       return on.export(request.format);
   }
