@@ -1,28 +1,28 @@
 import { type MouseEvent, useRef } from "react";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
-import type { Material, Part } from "../engine/types.ts";
+import type { Material, Part, Rounding } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
 import { Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
-import type { State } from "./state.ts";
+import type { Refusal, State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
   const chosen = new Set(state.selection);
   // A face that no number shapes leaves those of the whole part.
-  const piece = state.piece?.fields.length ? state.piece : null;
+  const piece = state.piece?.fields.length || state.piece?.rounding ? state.piece : null;
   const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <div className="parts">
       <section className="area outliner" aria-label="Parts">
         <div className="heading">
           <h2>Scene</h2>
-          <CommandButton id="add" studio={studio} state={state} className="icon">
+          <CommandButton id="add" studio={studio} state={state} className="icon" popoverTarget="shapes">
             <Plus />
           </CommandButton>
         </div>
@@ -59,6 +59,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               {piece && (
                 <span className="more from">
                   {piece.step && <code data-operation={piece.step}>{piece.step}</code>}
+                  {piece.isEdge && " edge"}
                   {piece.alike > 1 && ` in ${piece.alike} places`}
                 </span>
               )}
@@ -70,7 +71,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} isYUp={piece ? null : state.isYUp} busy={state.busy} />}
+          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
           <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
         </section>
       )}
@@ -103,9 +104,10 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
 }
 
 /** The numbers and the words that the script gives to the part, under the step that uses them. */
-function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields: Field[]; also: ReadonlyMap<string, string>; isYUp: boolean | null; busy: boolean }) {
+function Numbers({ studio, fields, also, rounding, refusal, size, isYUp, busy }: { studio: Studio; fields: Field[]; also: ReadonlyMap<string, string>; rounding: Rounding | null; refusal: Refusal | null; size: number; isYUp: boolean | null; busy: boolean }) {
   // While a number changes, the text behind it moves. The change is about the text before that.
   const taken = useRef<Field | null>(null);
+  const edge = useRef<Rounding | null>(null);
   return (
     <dl className="numbers">
       {isYUp !== null && (
@@ -120,10 +122,12 @@ function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields
         </div>
       )}
       {fields.map((field, i) => {
+        const label = `${field.step} ${field.label}`;
+        const isRefused = refusal?.label === label;
         const more = field.file ? `from ${field.file}` : also.get(field.variable ?? "");
         const common = {
-          label: `${field.step} ${field.label}`,
-          about: more ? `also-${i}` : undefined,
+          label,
+          about: isRefused ? "refusal" : more ? `also-${i}` : undefined,
           disabled: busy || field.file !== undefined,
           onStart: () => {
             taken.current = field;
@@ -148,10 +152,54 @@ function Numbers({ studio, fields, also, isYUp, busy }: { studio: Studio; fields
                 {more}
               </dd>
             )}
+            {isRefused && <Refused refusal={refusal} />}
           </div>
         );
       })}
+      {rounding &&
+        ["Round", "Chamfer"].map((label) => {
+          const isRound = label === "Round";
+          const isRefused = refusal?.label === label;
+          return (
+            <div key={label} data-first={isRound}>
+              <dt>{label}</dt>
+              <dd>
+                <NumberField
+                  label={label}
+                  about={isRefused ? "refusal" : rounding.name ? undefined : "no-name"}
+                  value={isRound ? rounding.width : 0}
+                  step={10 ** Math.floor(Math.log10(size / 100))}
+                  disabled={busy || !rounding.name}
+                  onStart={() => {
+                    edge.current = rounding;
+                  }}
+                  onChange={(width, moment) => studio.change({ kind: "round", step: edge.current!.step, name: edge.current!.name!, width, isRound }, moment)}
+                  onCancel={() => studio.cancelChange()}
+                />
+              </dd>
+              {!isRound && !rounding.name && (
+                <dd className="also" id="no-name">
+                  {rounding.why}
+                </dd>
+              )}
+              {isRefused && <Refused refusal={refusal} />}
+            </div>
+          );
+        })}
     </dl>
+  );
+}
+
+function Refused({ refusal: { words, instead } }: { refusal: Refusal }) {
+  return (
+    <dd className="refused" role="alert">
+      <span id="refusal">{words}</span>
+      {instead && (
+        <button type="button" onClick={instead.take}>
+          Use {instead.width}
+        </button>
+      )}
+    </dd>
   );
 }
 

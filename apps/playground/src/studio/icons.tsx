@@ -12,9 +12,19 @@ export const Projects = () => (
     <path d="M1.75 12V4c0-.55.45-1 1-1h3.1l1.6 1.75h5.8c.55 0 1 .45 1 1V12c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1Z" />
   </Icon>
 );
+export const Code = () => (
+  <Icon>
+    <path d="M5.25 4.5 1.75 8l3.5 3.5M10.75 4.5l3.5 3.5-3.5 3.5M9.25 3l-2.5 10" />
+  </Icon>
+);
 export const Plus = () => (
   <Icon>
     <path d="M8 3v10M3 8h10" />
+  </Icon>
+);
+export const File = () => (
+  <Icon>
+    <path d="M9.25 1.75h-5c-.55 0-1 .45-1 1v10.5c0 .55.45 1 1 1h7.5c.55 0 1-.45 1-1v-8ZM9.25 1.75v3.5h3.5M8 12V7.75M6 9.5l2-2 2 2" />
   </Icon>
 );
 export const Duplicate = () => (

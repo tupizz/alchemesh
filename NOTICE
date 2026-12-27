@@ -53,6 +53,12 @@ Compiled file
   wasm/alchemesh.wasm is built from the source in this repository.
   To build it again, run: npm run build:wasm
 
+Data from other projects
+  assets/person/person.bin is a changed version of GNM Body v4, by Google.
+  https://github.com/google/GNM
+  License: Apache License 2.0, in assets/person/LICENSE
+  assets/person/README.md says what we changed and how to make the file again.
+
 Names
   "Sculta" is the name of the original project. Alchemesh is independent of it
   and is not an official Sculta release. Alchemesh still reads files and

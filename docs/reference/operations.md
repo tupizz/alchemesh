@@ -66,6 +66,12 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `tube` | function |  | `points`/`pts`, `r`/`radius`, `segs`/`segments`, `closed`, `scale_end`/`taper`, `scales`, `cap`, `rot`/`rotate`, `at`/`center`, `z0` |
 | `units`, `unit` | function |  | `name`/`unit` |
 
+## `alchemesh spec --topic person`
+
+| Names | Written as | Usage | Keywords |
+|---|---|---|---|
+| `person` | function | `person(pose="stand", height=1.7, smile=0, moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)` | `pose`, `height`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `moves`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
+
 ## `alchemesh spec --topic deform`
 
 | Names | Written as | Usage | Keywords |
@@ -153,7 +159,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `joint` | function | `joint("name", ["part", ...], at=(x,y,z), limit=180)` | `name`, `parts`, `at`, `limit` |
 | `light` | function | `light("point"\|"spot"\|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)` | `kind`/`type`, `at`/`pos`, `target`/`look_at`, `color`, `intensity`, `inner_cone`, `outer_cone`, `name` |
 | `pivot` | function or step |  | function: `mode`/`at`<br>step: `mode`/`at` |
-| `reach` | function | `reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z), bend=(x,y,z), lock=false)` | `joint`, `target`, `from`, `tip`, `bend`, `lock` |
+| `reach` | function | `reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z)\|"wrist", bend=(x,y,z), turn=(rx,ry,rz), lock=false)` | `joint`, `target`, `from`, `tip`, `bend`, `turn`, `lock` |
 | `rollback` | function | `rollback("name")` | `name`/`tag` |
 | `section_area` | function |  | `part`/`p`, `z` |
 | `section_loops` | function |  | `part`/`p`, `z` |

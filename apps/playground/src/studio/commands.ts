@@ -118,13 +118,15 @@ const table = {
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
   "add-file": { name: "Import a file", words: "open upload insert new model logo svg font image picture texture photo label", blocked: (state) => closed(state, !state.error?.file && !state.absent.length), run: (studio) => studio.pickFiles() },
-  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: (studio) => studio.search("Add ") },
+  // Its buttons open the pictures of `Shapes.tsx`. Its key opens the search, for who writes faster than they point.
+  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => studio.search("Add ") },
   "add-box": shape("box", "cube block square"),
   "add-cylinder": shape("cylinder", "tube round column pole"),
   "add-sphere": shape("sphere", "ball round globe"),
   "add-cone": shape("cone", "pyramid point"),
   "add-ring": shape("ring", "torus donut round"),
   "add-text": shape("text", "letters words font sign"),
+  "add-person": shape("person", "human figure character body man woman mannequin"),
   duplicate: {
     name: "Duplicate",
     words: "copy clone double again another",
@@ -168,6 +170,8 @@ const table = {
   },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
+  "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
+  "previous-edge": { name: "Previous edge", words: "rim corner line inside part choose back round bevel chamfer", keys: "Shift+E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
   "frame-part": {
     name: "Frame the part",
@@ -216,6 +220,12 @@ const table = {
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
   "download-picture": picture("Download a picture", true, "wallpaper"),
   "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
+  "download-video": {
+    name: "Download a video",
+    words: "save export film movie mp4 h264 clip record render animation motion camera",
+    blocked: ({ parts, hidden, time }) => (!parts.length ? "The scene is empty" : !time ? "Nothing moves in this scene" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
+    run: (studio) => studio.film(),
+  },
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",
@@ -225,6 +235,14 @@ const table = {
     run: (studio) => studio.clearConversation(),
   },
   connect: { name: "Connect an account", words: "sign in log login key api openrouter anthropic claude chatgpt gpt", blocked: building, run: (studio) => studio.askToConnect("ways") },
+  script: {
+    name: "Script",
+    words: "code editor panel text show hide open close",
+    about: "Shows or hides it",
+    keys: "Mod+B",
+    everywhere: true,
+    run: (studio) => studio.toggleScript(),
+  },
   halt: { name: "Stop the calculation", words: "cancel abort slow long waiting", offered: ({ work }) => work === "calculating", run: (studio) => studio.halt() },
   calculate: { name: "Calculate again", words: "run retry refresh slow anyway", offered: ({ trouble, busy }) => trouble !== null && !busy, run: (studio) => studio.calculate() },
   stop: { name: "Stop the model", words: "cancel abort claude", offered: ({ busy }) => busy, run: (studio) => studio.stop() },

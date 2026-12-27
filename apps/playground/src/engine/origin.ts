@@ -26,13 +26,25 @@ export function originOf(count: number, build: (step: number) => Solid | null, s
   for (let step = count - 1; step > 0; step--) {
     const before = build(step - 1);
     if (!before) return { step, alike: 1 };
-    const isCarried = sameItems(before.indices, now.indices);
-    if (isCarried) place = spotAt(before, hold);
+    place = carriedBack(before, now, hold, place);
     const held = find(before, place);
     if (!held) return { step, alike: isRepeated(step) ? countPlaces(now, before) : 1 };
     [now, hold] = [before, held];
   }
   return { step: 0, alike: 1 };
+}
+
+/** Where a spot was after an earlier step, before the later ones moved it. */
+export function spotBefore(count: number, build: (step: number) => Solid | null, spot: Spot, step: number): Spot {
+  let place = spot;
+  let now = build(count - 1);
+  for (let k = count - 1; k > step; k--) {
+    const before = build(k - 1);
+    const hold = now && find(now, place);
+    if (now && before && hold) place = carriedBack(before, now, hold, place);
+    now = before;
+  }
+  return place;
 }
 
 /** How many separate places a step changed. */
@@ -44,13 +56,54 @@ function countPlaces(now: Solid, before: Solid): number {
   return faces.pieces(new Set(made.map(([face]) => face)));
 }
 
+/** Where a spot was before a step that moves or bends the part. Another step leaves it where it is. */
+function carriedBack(before: Solid, now: Solid, hold: Hold, spot: Spot): Spot {
+  if (sameItems(before.indices, now.indices)) return spotAt(before, hold);
+  // A moved part can have some of its flat sides cut into other triangles.
+  const back = motionOf(now, before);
+  if (!back) return spot;
+  const [a, b, c] = [0, 1, 2].map((k) => back(corner(now, 3 * hold.triangle + k)));
+  const normal = cross(minus(b, a), minus(c, a));
+  const length = Math.hypot(...normal) || 1;
+  return { at: back(spot.at), normal: normal.map((value) => value / length) as Vec3 };
+}
+
+/** What takes nearly all corners of one solid to those of the other, when they are listed in the same order. */
+function motionOf(from: Solid, to: Solid): ((point: Vec3) => Vec3) | null {
+  const count = from.positions.length / 3;
+  if (to.positions.length !== from.positions.length || count < 4) return null;
+  const at = ({ positions }: Solid, i: number): Vec3 => [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+  const size = from.positions.reduce((most, value) => Math.max(most, Math.abs(value)), 0) + to.positions.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+  // Four corners give the motion, and any of them can be of a side that is cut in another way.
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const [start, second, third, fourth] = [0, 7919, 104729, 1299709].map((step) => (attempt * (step + 31) + (step % 97) * Math.ceil(count / 97)) % count);
+    const o = at(from, start);
+    const [u, v, w] = [second, third, fourth].map((i) => minus(at(from, i), o));
+    const across = cross(u, v);
+    const volume = dot(across, w);
+    if (Math.abs(volume) <= 1e-3 * Math.hypot(...u) * Math.hypot(...v) * Math.hypot(...w)) continue;
+    const goal = at(to, start);
+    const [p, q, r] = [second, third, fourth].map((i) => minus(at(to, i), goal));
+    const [vw, wu] = [cross(v, w), cross(w, u)];
+    const move = (point: Vec3): Vec3 => {
+      const way = minus(point, o);
+      const [x, y, z] = [dot(vw, way), dot(wu, way), dot(across, way)].map((part) => part / volume);
+      return goal.map((value, k) => value + x * p[k] + y * q[k] + z * r[k]) as Vec3;
+    };
+    let same = 0;
+    for (let i = 0; i < count; i++) if (Math.hypot(...minus(move(at(from, i)), at(to, i))) < 2e-5 * size) same++;
+    if (same > 0.8 * count) return move;
+  }
+  return null;
+}
+
 function sameItems(a: Uint32Array, b: Uint32Array): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
 
-const corner = ({ positions, indices }: Solid, at: number): Vec3 => [positions[3 * indices[at]], positions[3 * indices[at] + 1], positions[3 * indices[at] + 2]];
-const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const corner = ({ positions, indices }: Solid, at: number): Vec3 => [positions[3 * indices[at]], positions[3 * indices[at] + 1], positions[3 * indices[at] + 2]];
+export const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function spotAt(solid: Solid, { triangle, weights }: Hold): Spot {
@@ -64,9 +117,8 @@ export function spotAt(solid: Solid, { triangle, weights }: Hold): Spot {
 }
 
 /** The triangle that the spot lies on and that looks the same way. */
-function find(solid: Solid, { at, normal }: Spot): Hold | null {
+export function find(solid: Solid, { at, normal }: Spot, size = 0): Hold | null {
   const { positions, indices } = solid;
-  let size = 0;
   for (const value of positions) size = Math.max(size, Math.abs(value));
   // The corners have the precision of 32 bits.
   const near = size * 2e-6;

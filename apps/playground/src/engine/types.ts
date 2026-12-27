@@ -5,6 +5,7 @@
  * touching a panel or the 3D view.
  */
 import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
 
@@ -56,6 +57,8 @@ export interface Geometry {
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: Material[];
+  /** For someone who moves, the bones that each vertex follows and how much, as `openPerson` takes them. */
+  follows: Uint8Array | null;
 }
 
 /** What something fills, in the unit of the script. */
@@ -155,6 +158,34 @@ export interface Origin {
   alike: number;
 }
 
+/** An edge of a part, in the scene. */
+export interface EdgePlace {
+  /** A place on each of the two sides that it is between. */
+  sides: [Spot, Spot];
+  /** A place on the round, when the edge is round already. */
+  round: Spot | null;
+  lines: [Vec3, Vec3][];
+}
+
+/** Whether an edge can have a width. */
+export interface WidthAnswer {
+  /** Why the edge cannot have it, in words for a person, and the widths to try in its place. */
+  refusal: { words: string; others: number[] } | null;
+  isTaken: boolean;
+}
+
+/** How the script can round one edge and leave the others. */
+export interface Rounding {
+  /** The step to round it after. */
+  step: number;
+  /** What the script calls the edge. `null` when no name takes this edge alone. */
+  name: string | null;
+  /** Why there is no name, for a person. */
+  why: string | null;
+  /** How far the round that is there goes into each side. */
+  width: number;
+}
+
 export type RunResult = Scene | ScriptError;
 
 /** What a model gets when it looks. */
@@ -172,12 +203,16 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string | undefined; expected: readonly string[] }
+  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
+  | { kind: "effects"; before: string }
   | { kind: "origin"; script: string; part: string; spot: Spot }
+  | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
+  | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
+  | { kind: "cameras" }
   | { kind: "export"; format: Format };
 
 /** The script with another target. */
@@ -191,12 +226,16 @@ export interface Replies {
   run: RunResult;
   look: Picture;
   check: string;
+  effects: string;
   aim: Aimed;
   origin: Origin | null;
+  rounding: Rounding | null;
+  width: WidthAnswer;
   /** The other parts that change with a number. */
   shares: string[];
   measure: Measured;
   give: true;
+  cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
 }
 
@@ -208,6 +247,7 @@ export interface Gift {
 
 /**
  * The first one says whether the engine is there, and what its language is. A file is `lost` when a new
- * worker cannot take it again, and one that is broken by it cannot go on.
+ * worker cannot take it again, and one that is broken by it cannot go on. While a request is
+ * `isFetching`, it waits for the network and not for the engine.
  */
-export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string };
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean };

@@ -95,9 +95,13 @@ Written before the code. Each line names the test that covers it.
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
 | The radius of one hole is inside a call, and the panel of the part does not have it | A second click chooses the face, and the panel has the numbers of the step that made it | `e2e/faces`, `unit/faces` |
 | A number shapes other holes or parts too, and the person learns it when they have changed | The panel names them, or says how many places, before the change | `e2e/faces`, `unit/faces` |
-| The second click takes the place of a drag, a handle or the camera | Only a click that does not move chooses a face | `e2e/faces` |
+| The second click takes the place of a drag, a handle or the camera | Only a click that does not move chooses a face, and never one on a handle or on the target of a hand | `e2e/faces` |
 | The scene changes, and the panel is about another face than the one that was chosen | It finds the same face by the step that made it, or goes back to the whole part | `e2e/faces` |
-| Nobody can reach a face without a mouse | F and Shift F go through the faces, and Escape goes back one level | `e2e/faces` |
+| Nobody can reach a face or an edge without a mouse | F goes through the faces and E through the edges, Shift goes the other way, and Escape goes back one level | `e2e/faces`, `e2e/edges` |
+| Somebody rounds one edge, and the script rounds others too | The page tries the name first, and writes it only when it changes that edge alone | `unit/rounding`, `e2e/edges` |
+| Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
+| An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
+| An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
@@ -125,7 +129,17 @@ Written before the code. Each line names the test that covers it.
 | A sharp edge is close to nothing thick, and the model "repairs" it | It is on a line of its own, which says that it is no fault | `unit/session` |
 | A panel with 200 holes fills the conversation, or a very fine part keeps the engine busy | Holes that are alike share a line, the answer has a limit, and what was not measured is named | `unit/session` |
 | Measuring changes the script, the scene or the history | It works on another scene, and one undo still takes back the whole turn | `unit/session`, `e2e/build` |
+| The model compares a number that was right before it changed anything, and says that the request is done | The answer says that it was true before the change too, and does not call that a mistake | `unit/effects`, `e2e/build` |
+| A change puts a part into another one, takes it off what holds it, or sinks it as it grows, and the model does not look | The report of the edit names the two parts. It says nothing when all is well | `unit/effects`, `e2e/build` |
+| The report cries wolf: about a post in the ground, a part that takes the place of another, or a scene that is taken apart | It stays silent about them | `unit/effects` |
+| With tens of thousands of copies the engine compares only some pairs, and the report says that the rest came apart | It says nothing about what touches | `unit/effects` |
 | The script has an error, and the model takes the measures of the scene before it for new ones | They say that they are of an earlier scene | `e2e/build` |
+| Somebody who does not write code finds code first, and with a keyboard cannot get past it | The chat has the column. The script opens with a click or a key, and stays as the person left it | `e2e/script-aside` |
+| The script is closed, and nobody sees that it has an error | The scene says so, with a way to the line, on a phone too | `e2e/script-aside` |
+| Somebody who only dropped a file reads the engine's own words about its edges | The scene says it in plain words, and the script has the full text | `unit/plain`, `e2e/script-aside` |
+| Somebody looks for a way to add a part, and the only one is a small button far from the scene, or in another tab on a phone | A "+" on the scene opens the shapes as pictures, for a pointer, a finger and a keyboard | `e2e/shapes` |
+| A new shape has no picture | A test names the command that takes it | `unit/parts` |
+| The engine changes the words of a warning, and the page says nothing any more | A test asks the real engine for each of them | `unit/plain` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
@@ -134,7 +148,12 @@ Written before the code. Each line names the test that covers it.
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
 | Nobody can tell what the model did, or a step that failed looks done | Each step says what changed, opens its lines, and says when it did not work. The thinking stays | `e2e/chat`, `unit/diff` |
 | A part goes along with the message, and the person does not know | The message shows it, and it can be left out | `e2e/chat` |
-| The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/build` |
+| The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/demos` |
+| A demo stops building, says a number that is not true, or changes a part that it says it left alone | Each step of each demo runs in the engine, and each number and each part is compared. The page plays one to its end | `unit/demos`, `e2e/demos` |
+| A slow computer makes a demo longer, or leaves no time to read | Late pieces catch up, and the pauses stay | `unit/replay` |
+| The picture of a demo shows an older scene | It names the script that it shows | `unit/demos` |
+| A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
+| A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
 | The free trial is open by mistake, or stays open when it cannot count | It is off unless one variable says `on`, and closes when anything is missing | `unit/trial` |
 | Someone uses the trial as a free Claude for something else, or without end | The server chooses the model, the tools and the instructions. Each person, each day and each month have a limit | `unit/trial` |
@@ -233,6 +252,7 @@ Written before the code. Each line names the test that covers it.
 | A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
 | A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
 | A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
+| The last part goes, and its shadow stays on the floor | An empty scene has no shadow | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
 | A scene is small in the middle of the view, because the box around it is mostly empty | The camera goes as near as the shapes allow | `unit/reach`, `e2e/light` |
@@ -305,7 +325,30 @@ Written before the code. Each line names the test that covers it.
 | The lines of a wireframe or of the floor almost go away in a saved picture, or a part that still grows is too small in it | The lines are as thick as on the screen, and every part has its full size | `e2e/save` |
 | A picture without background has a halo, or its glass is a gray sheet on the next picture | The scene is drawn before black and before white, and the difference says how much each point lets through. On white, coloured glass has its colour | `unit/cutout`, `e2e/save` |
 | The graphics card gives up on a picture of this size, or has no room for it, and an empty or a black one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
+| The about page needs 3D to say what Alchemesh is, and a browser without WebGL shows a dark screen | The words, the way to the editor and a picture of the same table are there before any 3D | `e2e/about` |
+| The lamp of the about page answers only a mouse | A finger lights an object first and opens it with the next tap. The focus lights it too | `e2e/about` |
+| Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
+| A number of an object on the about page goes to an end where a part gets lost or the engine refuses the script | Every part is there at both ends of every number | `unit/about` |
+| A reader changes an object, and the editor opens the one from before | It opens with the numbers of the reader | `e2e/about` |
+| Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
+| Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
+| The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
+| Everyone who opens the about page downloads the body of a person | It comes when a pose or the height changes | `e2e/about` |
+| On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
+| The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
+| On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
+| The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
+| The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
+| The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
+| The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
+| Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
+| Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
+| The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
+| The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
 
+`node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
 
 The models are simulated in these tests.

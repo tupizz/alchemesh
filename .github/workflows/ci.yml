@@ -47,9 +47,9 @@ jobs:
       - name: Install Binaryen (wasm-opt)
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build WASM and run npm smoke tests
-        run: npm run build:wasm && npm run build:rig && npm test
+        run: npm run build:wasm && npm run build:rig && npm run build:person && npm test
       - name: Check WASM size budget
-        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm
+        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm --person-wasm wasm/alchemesh-person.wasm --person assets/person/person.bin
 
   playground:
     name: Playground
@@ -70,6 +70,11 @@ jobs:
       - run: npm ci
       - name: Check the types and run the unit tests
         run: npm run typecheck -w apps/playground && npm test -w apps/playground
+      # The site gets less than the repository. This comes last, because it deletes the rest.
+      - name: Build the page with only the files that the site gets
+        run: |
+          git ls-files -z --cached --ignored --exclude-from=.vercelignore | xargs -0 rm
+          npm run build -w apps/playground
 
   playground-browser:
     name: Playground in a browser (${{ matrix.tests }})
@@ -77,7 +82,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [page 1/3, page 2/3, page 3/3, undo 1/2, undo 2/2]
+        tests: [page 1/3, page 2/3, page 3/3, long 1/2, long 2/2, undo 1/1]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -92,6 +97,8 @@ jobs:
           TESTS: ${{ matrix.tests }}
         run: |
           npx playwright install --with-deps --no-shell chromium
+          # It reads the videos back.
+          sudo apt-get install -y --no-install-recommends ffmpeg
           npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
       # The log says which test failed. The trace shows what the page looked like when it did.
       - name: Keep the traces of the tests that failed

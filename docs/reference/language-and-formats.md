@@ -142,6 +142,7 @@ Mesh origins and animation are not preserved.
 
 `bevel(between(a, b), width)` on an edge that a bevel already rounded gives that edge the new width, and the edges around it keep theirs.
 When a cut or another part goes through the round, it is an error: give the width before that step.
+It is also an error when the name takes more than one round edge, or when the part was turned and its flat faces do not look that way anymore.
 
 A face selector that matches nothing is an error, with the closest name that the part has.
 `extrude` keeps the tags and the material of the faces that it moves, out or in.

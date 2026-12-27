@@ -20,7 +20,7 @@ const FAR = 1000;
 /** What a file fills when its own size says nothing. */
 const SHARE = 0.5;
 /** How many of each unit of a script are in a metre. */
-const IN_A_METRE: Record<string, number> = { m: 1, cm: 100, mm: 1000, um: 1e6, in: 1 / 0.0254, ft: 1 / 0.3048 };
+export const IN_A_METRE: Record<string, number> = { m: 1, cm: 100, mm: 1000, um: 1e6, in: 1 / 0.0254, ft: 1 / 0.3048 };
 
 /**
  * `like` is the scene that gives the file its size: for one of many, the scene before the first of

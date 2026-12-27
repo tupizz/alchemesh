@@ -133,7 +133,7 @@ export class OpenProject {
   }
 
   /** The person or the model changed something. */
-  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation">>): void {
+  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation" | "demo">>): void {
     if (!this.#set(change) && !this.#notKept) return;
     // What comes late does not bring it back.
     if (this.#isDropped) return;

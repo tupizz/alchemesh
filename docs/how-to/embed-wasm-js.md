@@ -217,6 +217,53 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
+## Put people in a scene
+
+The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
+`loadPeople()` gets a module and a file, about 250 KB together, and `during()` gives the engine every person that a script asks for:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadPeople } from "alchemesh/person";
+
+const session = (await loadAlchemesh()).createSession();
+const people = await loadPeople();
+const script = `bench = box(1.6, 0.4, 0.42, z0=0)
+ana = person(pose="sit", smile=0.6, at=(0, 0, 0))`;
+
+const { nodes } = people.during(session, () => session.run(script));
+console.log(nodes.map(({ name }) => name)); // [ 'bench', 'ana' ]
+session.free();
+```
+
+Without it, `run()` fails with an error that `personIn(error)` knows, so a page can wait for the first person before it loads this.
+`during()` works with `eval()` and `edit()` too.
+
+Someone with [`moves`](animate-a-scene.md#make-a-person-walk-and-wave) is in `motion.people`, and `openPerson()` bends their skin:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { openPerson } from "alchemesh/motion";
+import { loadPeople } from "alchemesh/person";
+
+const session = (await loadAlchemesh()).createSession();
+const people = await loadPeople();
+const script = `units("m")
+ana = person(moves=[("walk", (2, 0, 0)), ("wave", 2)])`;
+
+const { motion } = people.during(session, () => session.run(script));
+const [data] = motion.people;
+const ana = openPerson(data, session.mesh(data.mesh));
+
+// In every frame, with the seconds since the start
+ana.at(1.5 % motion.seconds);
+console.log(ana.positions.length === ana.normals.length); // true
+session.free();
+```
+
+Draw `ana.positions` and `ana.normals` in place of the ones of the mesh, with the same `indices`, and send them to the graphics card again after each `at()`.
+The matrix of the node says where the person is, as for every other part.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.
@@ -296,6 +343,8 @@ reach("elbow", goal, from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0))
 
 `edit()` then changes the three numbers of `goal`, and `also` names `ball` too. Everything that uses `goal` changes with it, also a size.
 When the target is anything else, such as `(goal[0], 0, 6)`, the new numbers go into the `reach(...)`.
+
+Give the hand a joint of its own and name it in `tip`, and `turn` says how the hand points: `tip="wrist", turn=(0, 0, 0)` keeps it as it was drawn, also while a person drags. [How to keep a foot flat](animate-a-scene.md#keep-a-foot-flat) has the rest.
 
 A joint follows one target, from an `aim` or from a `reach`. Another joint can `aim` at the same point, as a head that looks at what the hand takes.
 A script with a target that is too far or too close still works: it gets the nearest pose, with the missing distance in `rig.diagnostics` and in `warnings`.

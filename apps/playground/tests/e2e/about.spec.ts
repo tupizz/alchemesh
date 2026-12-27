@@ -1,0 +1,340 @@
+import { readFile } from "node:fs/promises";
+import { expect, type Page, test } from "@playwright/test";
+
+const live = (page: Page) => page.locator("section[data-live]");
+const object = (page: Page, name: string) => page.getByRole("link", { name, exact: true });
+
+/** How bright the table is beside an object, from 0 to 255. */
+async function light(page: Page, name: string): Promise<number> {
+  const box = (await object(page, name).boundingBox())!;
+  const picture = await page.screenshot({ clip: { x: box.x + box.width / 2 - 15, y: box.y + box.height + 8, width: 30, height: 10 } });
+  return page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
+  }, [...picture]);
+}
+
+/** Counts what the page draws, before its own code. */
+const countDraws = (page: Page) =>
+  page.addInitScript(() => {
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    Object.assign(globalThis, { draws: 0 });
+    WebGL2RenderingContext.prototype.drawElements = function (...what) {
+      (globalThis as unknown as { draws: number }).draws++;
+      draw.apply(this, what);
+    };
+  });
+const draws = (page: Page) => page.evaluate(() => (globalThis as unknown as { draws: number }).draws);
+
+test.describe("with a pointer", () => {
+  test("the lamp turns to the pointer, and a click opens the object in the editor", async ({ page }) => {
+    const broken: string[] = [];
+    page.on("console", (message) => message.type() === "error" && broken.push(message.text()));
+    await page.goto("/about");
+    await live(page).waitFor();
+    await object(page, "Spring").hover();
+    await expect.poll(() => light(page, "Flange")).toBeLessThan(40);
+    await object(page, "Flange").hover();
+    await expect.poll(() => light(page, "Flange")).toBeGreaterThan(80);
+    expect(broken).toEqual([]);
+
+    await object(page, "Flange").click();
+    await expect(page.locator(".cm-content")).toContainText("flange");
+    expect(new URL(page.url()).pathname).toBe("/");
+  });
+
+  test("the keyboard reaches the editor first and then every object", async ({ page }) => {
+    await page.goto("/about");
+    await live(page).waitFor();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Open the editor" }).first()).toBeFocused();
+    for (const name of ["Spring", "Mug", "Die", "Duck", "Rook", "Gear", "Flange", "Vase"]) {
+      await page.keyboard.press("Tab");
+      await expect(object(page, name)).toBeFocused();
+    }
+    await expect.poll(() => light(page, "Spring")).toBeLessThan(40);
+  });
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the first tap lights an object, and the second one opens it", async ({ page }) => {
+    await page.goto("/about");
+    await live(page).waitFor();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // Nobody could read a terminal of this width.
+    await expect(page.locator('video[src="/about/terminal.mp4"]')).toBeHidden();
+    await object(page, "Rook").tap();
+    await expect(object(page, "Rook").locator("span")).toHaveCSS("opacity", "1");
+    expect(new URL(page.url()).pathname).toBe("/about");
+    await object(page, "Rook").tap();
+    await page.waitForURL((url) => url.pathname === "/" && url.hash.startsWith("#s="));
+  });
+});
+
+test("with less motion the pointer moves nothing, and a click still moves the light at once", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await countDraws(page);
+  await page.goto("/about");
+  await live(page).waitFor();
+  await page.waitForTimeout(500);
+  const before = await draws(page);
+  await page.mouse.move(700, 700, { steps: 5 });
+  await page.waitForTimeout(300);
+  expect(await draws(page)).toBe(before);
+  await page.mouse.down();
+  const once = await draws(page);
+  expect(once).toBeGreaterThan(before);
+  await page.waitForTimeout(300);
+  expect(await draws(page)).toBe(once);
+});
+
+/** Between two pictures the page sees 15 times the time that passed. With 60 a second, that is as slow as 4. */
+const drawSlowly = async (page: Page) => {
+  await page.addInitScript(() => {
+    const ask = requestAnimationFrame;
+    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * 15));
+  });
+  await countDraws(page);
+};
+/** Counts the pictures from the first one until nothing moves. */
+const picturesOfMove = (page: Page) =>
+  page.evaluate(async () => {
+    const drawn = () => (globalThis as unknown as { draws: number }).draws;
+    let pictures = 0;
+    for (let still = 0; !pictures || still < 5; ) {
+      const before = drawn();
+      await new Promise(requestAnimationFrame);
+      if (drawn() === before) still++;
+      else [still, pictures] = [0, pictures + 1];
+    }
+    return pictures;
+  });
+
+test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
+  await drawSlowly(page);
+  await page.goto("/about");
+  await live(page).waitFor();
+  // The stage of the next section draws too, until its first object is there.
+  await page.locator('[data-shows="flange"]').waitFor();
+  await page.waitForTimeout(1500);
+  const pictures = picturesOfMove(page);
+  await page.mouse.move(500, 720);
+  // Two seconds.
+  expect(await pictures).toBeLessThanOrEqual(8);
+});
+
+/** As in a browser that has it off. */
+const withoutWebGL = (page: Page) =>
+  page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) => unknown;
+    Object.assign(HTMLCanvasElement.prototype, {
+      getContext(this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+        return kind.startsWith("webgl") ? null : get.call(this, kind, ...rest);
+      },
+    });
+  });
+
+test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
+  await withoutWebGL(page);
+  const said = page.waitForEvent("console", (message) => message.text().includes("stays a picture"));
+  await page.goto("/about");
+  await said;
+  await expect(live(page)).toHaveCount(0);
+  expect(await page.locator("section img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
+  // Nobody can say which object a link would open.
+  await expect(page.locator("[data-object]:visible")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open the editor" }).first()).toHaveAttribute("href", "/");
+});
+
+test("the editor loads nothing of this page", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await page.goto("/");
+  await page.getByRole("region", { name: "Parts" }).getByRole("listitem").first().waitFor();
+  await page.waitForLoadState("networkidle");
+  expect(asked.filter((path) => path.includes("about"))).toEqual([]);
+});
+
+test.describe("an object in the hands of the reader", () => {
+  const station = (page: Page, title: RegExp) => page.locator("article", { has: page.getByRole("heading", { name: title }) });
+  const stage = (page: Page) => page.locator("[data-shows]");
+  const open = async (page: Page, title: RegExp, id: string) => {
+    await page.goto("/about");
+    await station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator(`[data-shows="${id}"]`).waitFor();
+  };
+
+  test("a number that is dragged changes the part, and the editor opens what the reader made", async ({ page }) => {
+    await open(page, /Drag a number/, "flange");
+    const holes = page.getByRole("slider", { name: "holes" });
+    await expect(holes).toHaveAttribute("aria-valuenow", "8");
+    const before = await stage(page).locator("canvas").screenshot();
+    const box = (await holes.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 100, box.y + box.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const now = Number(await holes.getAttribute("aria-valuenow"));
+    expect(now).toBeGreaterThan(9);
+    // What the engine made last is what the script says now.
+    await expect(stage(page)).toHaveAttribute("data-made", new RegExp(`^holes = ${now}$`, "m"));
+    expect((await stage(page).locator("canvas").screenshot()).equals(before)).toBe(false);
+
+    await station(page, /Drag a number/).getByRole("link", { name: "Open in the editor" }).click();
+    await expect(page.locator(".cm-content")).toContainText(`holes = ${now}`);
+  });
+
+  test("an object that is turned comes to rest as soon when the computer draws slowly", async ({ page }) => {
+    await drawSlowly(page);
+    await open(page, /Drag a number/, "flange");
+    // The light has come back.
+    await page.waitForTimeout(1500);
+    const box = (await stage(page).locator("canvas").boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    const pictures = picturesOfMove(page);
+    await page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2);
+    expect(await pictures).toBeLessThanOrEqual(8);
+  });
+
+  test("the keys change a number, and stop at its ends", async ({ page }) => {
+    await open(page, /One word/, "gear");
+    const teeth = page.getByRole("slider", { name: "teeth" });
+    await teeth.press("ArrowRight");
+    await expect(teeth).toHaveAttribute("aria-valuenow", "25");
+    await teeth.press("Home");
+    await teeth.press("ArrowLeft");
+    await expect(teeth).toHaveAttribute("aria-valuenow", "16");
+    await expect(stage(page)).toHaveAttribute("data-made", /^teeth = 16$/m);
+  });
+
+  test("a person takes another pose, and the body comes only when it is asked for", async ({ page }) => {
+    const bodies: string[] = [];
+    page.on("request", (request) => request.url().includes("person") && bodies.push(new URL(request.url()).pathname));
+    await open(page, /Drag a number/, "flange");
+    expect(bodies).toEqual([]);
+    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator('[data-shows="person"]').waitFor();
+    // The light comes back.
+    await page.waitForTimeout(1500);
+    const canvas = stage(page).locator("canvas");
+    const waving = await canvas.screenshot();
+    await page.getByRole("slider", { name: "pose" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^pose = 9$/m);
+    expect((await canvas.screenshot()).equals(waving)).toBe(false);
+  });
+
+  test("the next object is there already when the network is slow", async ({ page }) => {
+    const arrives = page.waitForResponse("**/objects/person.glb");
+    await open(page, /Move the head/, "lamp");
+    await (await arrives).finished();
+    await page.route("**/objects/person.glb", (route) => route.abort());
+    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator('[data-shows="person"]').waitFor();
+  });
+
+  test("an object that comes back late still has the numbers of the reader", async ({ page }) => {
+    const see = (title: RegExp) => station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const canvas = stage(page).locator("canvas");
+    await open(page, /Drag a number/, "flange");
+    await page.getByRole("slider", { name: "holes" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^holes = 16$/m);
+    // The light and the turn come to rest.
+    await page.waitForTimeout(2000);
+    const mine = await canvas.screenshot();
+    await see(/One word/);
+    await page.locator('[data-shows="gear"]').waitFor();
+
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    await page.route("**/objects/flange.glb", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const asked = page.waitForRequest("**/objects/flange.glb");
+    await see(/Drag a number/);
+    await asked;
+    // The engine is long ready before the file.
+    await page.waitForTimeout(1500);
+    arrive();
+    await page.locator('[data-shows="flange"]').waitFor();
+    await expect.poll(async () => (await canvas.screenshot()).equals(mine), { timeout: 8000 }).toBe(true);
+  });
+
+  test("the page says so when a file could not be made", async ({ page }) => {
+    await page.route("**/*.wasm", (route) => route.abort());
+    await open(page, /Save it/, "mug");
+    await page.getByRole("button", { name: "Download GLB" }).click();
+    await expect(station(page, /Save it/).getByRole("alert")).toHaveText("The file was not made. Try again.");
+    await page.unroute("**/*.wasm");
+    const arrives = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download GLB" }).click();
+    expect((await arrives).suggestedFilename()).toBe("mug.glb");
+    await expect(station(page, /Save it/).getByRole("alert")).toHaveCount(0);
+  });
+
+  test("a file can be saved from the page", async ({ page }) => {
+    await open(page, /Save it/, "mug");
+    for (const [format, start] of [["GLB", "glTF"], ["STEP", "ISO-10303-21"]]) {
+      const arrives = page.waitForEvent("download");
+      await page.getByRole("button", { name: `Download ${format}` }).click();
+      const file = await arrives;
+      expect(file.suggestedFilename()).toBe(`mug.${format.toLowerCase()}`);
+      expect((await readFile(await file.path())).toString("latin1", 0, 40)).toContain(start);
+    }
+  });
+  test("without WebGL every object is a picture, and no button offers what cannot be done", async ({ page }) => {
+    await withoutWebGL(page);
+    await page.goto("/about");
+    await station(page, /Save it/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const picture = page.locator('img[src="/about/mug.webp"]');
+    await expect(picture).toBeVisible();
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
+    await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
+    await expect(station(page, /Save it/).getByRole("link", { name: "Open in the editor" })).toBeVisible();
+  });
+});
+
+test.describe("the films", () => {
+  const film = (page: Page) => page.locator("figure", { has: page.locator('video[src="/about/editor.mp4"]') });
+  const time = (page: Page) => film(page).locator("video").evaluate((video: HTMLVideoElement) => video.currentTime);
+
+  test("a film comes when it is in sight, and stays stopped for somebody who stopped it", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto("/about");
+    await live(page).waitFor();
+    expect(asked.filter((path) => path.endsWith(".mp4"))).toEqual([]);
+
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect.poll(() => time(page)).toBeGreaterThan(0.2);
+    await film(page).getByRole("button", { name: "Pause" }).click();
+    await expect(film(page).getByRole("button", { name: "Play" })).toBeVisible();
+    const stopped = await time(page);
+    await page.evaluate(() => scrollTo(0, 0));
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    expect(await time(page)).toBe(stopped);
+  });
+
+  test("on a phone the words under the film say that the demo is scripted", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/about");
+    await expect(film(page).getByText("Scripted demo, not written by Claude")).toBeVisible();
+  });
+
+  test("with less motion a film waits for its button", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/about");
+    await film(page).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    expect(await time(page)).toBe(0);
+    await film(page).getByRole("button", { name: "Play" }).click();
+    await expect.poll(() => time(page)).toBeGreaterThan(0.2);
+  });
+});

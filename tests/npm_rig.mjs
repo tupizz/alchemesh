@@ -194,6 +194,35 @@ for (const scale of [1, 0.001, 25.4]) {
   assert.deepEqual(edited, { script: goal("(5, 0, 10)"), also: ["ball", "fore", "upper"] });
 }
 
+// A foot with a joint of its own stays flat while a person drags the leg, and stops at the limit of its ankle.
+{
+  const leg = (target) => `thigh = box(0.8, 0.8, 4, at=(0, 0, 7))
+shin = box(0.6, 0.6, 4, at=(0, 0, 3))
+foot = box(2.4, 1, 1, at=(0.7, 0, 0.5))
+joint("hip", "thigh", at=(0, 0, 9))
+joint("knee", "shin", at=(0, 0, 5))
+joint("ankle", "foot", at=(0, 0, 1), limit=60)
+reach("knee", ${target}, from="hip", tip="ankle", bend=(1, 0, 0), turn=(0, 0, 90))
+`;
+  const script = leg("(0, 0, 1.5)");
+  const rig = rigs.open(session.run(script).rig);
+  // The toe is 1.9 before the ankle at rest, and after a turn of 90 degrees around Z it points to Y.
+  const isFlat = (matrix, [x, y, z], what) => {
+    near(at(matrix, [0, 0, 1]), [x, y, z], 2e-6, `the ankle, ${what}`);
+    near(at(matrix, [1.9, 0, 0]), [x, y + 1.9, z - 1], 2e-6, `the toe, ${what}`);
+  };
+  const limited = { ok: false, diagnostics: [{ code: "joint_limit", joint: "ankle", needed: 90, limit: 60 }] };
+  const opened = rigs.open(session.run(script.replace("limit=60", "limit=180")).rig);
+  isFlat(matrixOf(opened, "foot"), [0, 0, 1.5], "opened");
+  assert.deepEqual(opened.pose({ knee: [1, 2, 2] }), { ok: true, diagnostics: [] });
+  isFlat(matrixOf(opened, "foot"), [1, 2, 2], "dragged");
+  isFlat(session.run(leg("(1, 2, 2)").replace("limit=60", "limit=180")).nodes.find(({ name }) => name === "foot").matrix, [1, 2, 2], "saved");
+  const { ok, diagnostics } = rig.pose({ knee: [0, 0, 1] });
+  assert.deepEqual({ ok, diagnostics: diagnostics.map((found) => ({ ...found, needed: Math.round(found.needed) })) }, limited);
+  opened.free();
+  rig.free();
+}
+
 // An agent moves the hand with one statement, hears which parts moved, and undoes it.
 {
   const editor = engine.createSession();

@@ -1,0 +1,145 @@
+//! What a script asks for and what it gets, as text and bytes.
+//!
+//! The engine does not know how a person looks. It asks its host for `height=1.7;pose=sit;smile=0.6`, and
+//! the host answers with [`Body::answer`]: the same in a page, in the npm package and in the programs.
+//!
+//! The answer is `PERSON`, a zero, the version, three counts (vertices, faces, regions) and then the
+//! names of the regions, each with its length in one byte, the vertices as three `f32`, the faces as four
+//! `u32` and the region of each face in one byte. A question that has no answer gets the reason as text.
+//!
+//! With `moves=walk 2 -1,stop 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
+//! how many there are and how many moments, both `u32`. For each bone its name as above, the bone that carries
+//! it in one byte (255 for none) and its place before any pose as three `f32`. For each vertex the four bones
+//! that it follows, and how much, in bytes that add up to 255. For each moment the place of the first bone as
+//! three `f32`, and how each bone turns from the one that carries it, as a quaternion of `f32`.
+
+use alchemesh_geometry::math::Vec3;
+
+use crate::bend::Bone;
+use crate::{number, Body, Move, Pose, Shape, Shaped};
+
+/// The face of someone at rest: a little of a smile, a smooth forehead and a closed mouth. The body as drawn
+/// frowns. An expression takes its place as it grows.
+const CALM: [(&str, f64); 3] = [("smile", 0.3), ("frown", -0.8), ("shout", -0.1)];
+
+/// Two minutes, as for everything else that moves in a scene.
+const MOST_SECONDS: f64 = 120.0;
+/// Nobody walks faster, in metres each second.
+const FASTEST: f64 = 2.0;
+
+const START: &[u8] = b"PERSON\0\x01";
+
+impl Body {
+    /// The mesh of a person, or the text that says why there is none.
+    #[must_use]
+    pub fn answer(&self, asked: &str) -> Vec<u8> {
+        self.person(asked).unwrap_or_else(String::into_bytes)
+    }
+
+    /// The person that `asked` describes, in metres and with the lowest point at z = 0.
+    fn person(&self, asked: &str) -> Result<Vec<u8>, String> {
+        let mut shape = Shape::default();
+        let mut pose = "stand";
+        let mut moves = Vec::new();
+        for (name, value) in asked.split(';').filter_map(|pair| pair.split_once('=')) {
+            let number = || number::read(value).ok_or_else(|| format!("'{name}' is a number, and this one is '{value}'"));
+            match name {
+                "pose" => pose = value,
+                "height" => shape.height = number()?,
+                "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
+                _ => shape.face.push((name.to_string(), number()?)),
+            }
+        }
+        let pose = Pose::named(self, pose)?;
+        self.check(&shape)?;
+        let calm = 1.0 - shape.face.iter().map(|(_, share)| *share).fold(0.0, f64::max);
+        let asked = shape.face.iter().map(|(name, share)| (&**name, *share));
+        let shaped = self.shaped(shape.height, asked.chain(CALM.map(|(name, share)| (name, share * calm))));
+        if !moves.is_empty() {
+            // Someone who walks for hours is refused before all their steps are made.
+            let mut at = Vec3::ZERO;
+            let least = |one: &Move| match one {
+                Move::Stop(seconds) | Move::Wave(seconds) => *seconds,
+                Move::Turn(by) => 0.2 * by.abs(),
+                Move::Walk([x, y]) => {
+                    let to = Vec3::new(*x, *y, 0.0);
+                    (to - std::mem::replace(&mut at, to)).len() / FASTEST
+                }
+            };
+            let play = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { Vec::new() } else { self.play(&shaped, &moves) };
+            if play.is_empty() || play.len() as f64 > MOST_SECONDS * Self::MOMENTS {
+                return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
+            }
+            let mut out = self.written(&self.bend(&shaped, &self.motions(&shaped, &play[0])));
+            self.write_play(&shaped, &play, &mut out);
+            return Ok(out);
+        }
+        let mut verts = self.bend(&shaped, &self.motions(&shaped, &pose));
+        let floor = verts.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        for p in &mut verts {
+            p.z -= floor;
+        }
+        Ok(self.written(&verts))
+    }
+
+    fn written(&self, verts: &[Vec3]) -> Vec<u8> {
+        let mut out = START.to_vec();
+        for count in [verts.len(), self.quads.len(), self.regions.len()] {
+            out.extend((count as u32).to_le_bytes());
+        }
+        for region in &self.regions {
+            write_name(region, &mut out);
+        }
+        out.extend(verts.iter().flat_map(|p| p.to_array()).flat_map(number));
+        out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        out.extend(&self.region_of);
+        out
+    }
+
+    fn write_play(&self, shaped: &Shaped, play: &[Pose], out: &mut Vec<u8>) {
+        let bones = self.bones();
+        for count in [bones.len(), play.len()] {
+            out.extend((count as u32).to_le_bytes());
+        }
+        for (at, Bone { parent, joint }) in bones.iter().enumerate() {
+            let name = &self.joints[*joint].name;
+            match self.joints.get(at) {
+                Some(_) => write_name(name, out),
+                None => write_name(&format!("{name}_{at}"), out),
+            }
+            out.push(parent.map_or(255, |parent| parent as u8));
+            out.extend(shaped.joints[*joint].to_array().into_iter().flat_map(number));
+        }
+        for follows in &self.weights {
+            out.extend(follows.iter().map(|(bone, _)| bone));
+            out.extend(follows.iter().map(|(_, part)| part));
+        }
+        for pose in play {
+            let place = shaped.joints[0] + pose.shift;
+            out.extend(place.to_array().into_iter().chain(self.turns(shaped, pose).into_iter().flatten()).flat_map(number));
+        }
+    }
+}
+
+fn number(number: f64) -> [u8; 4] {
+    (number as f32).to_le_bytes()
+}
+
+fn write_name(name: &str, out: &mut Vec<u8>) {
+    out.push(name.len() as u8);
+    out.extend(name.as_bytes());
+}
+
+/// `walk 2 -1` goes to a point in metres, `turn 90` is in degrees, and the others are in seconds.
+fn read_move(text: &str) -> Result<Move, String> {
+    let mut words = text.split(' ');
+    let name = words.next().unwrap_or_default();
+    let mut number = || words.next().and_then(number::read).ok_or_else(|| format!("'{text}' is not a move with its number"));
+    Ok(match name {
+        "walk" => Move::Walk([number()?, number()?]),
+        "turn" => Move::Turn(number()?.to_radians()),
+        "stop" => Move::Stop(number()?),
+        "wave" => Move::Wave(number()?),
+        _ => return Err(format!("a person has no move '{name}'. There are walk, turn, stop, wave")),
+    })
+}

@@ -304,6 +304,8 @@ pub(crate) struct PackedGlbPrim {
     tangents: Vec<[f32; 4]>,
     pub(crate) colors: Vec<[u16; 4]>,
     pub(crate) indices: Vec<u32>,
+    /// The vertex of the mesh that each position is
+    pub(crate) verts: Vec<u32>,
     tri_surfaces: Vec<Option<crate::analytic::SurfaceRef>>,
     quad_tri_starts: Vec<u32>,
     bmin: [f32; 3],
@@ -778,6 +780,7 @@ fn pack_glb_primitives_with_mode(
         uvs: Vec<[f32; 2]>,
         colors: Vec<[u16; 4]>,
         indices: Vec<u32>,
+        verts: Vec<u32>,
         tri_surfaces: Vec<Option<crate::analytic::SurfaceRef>>,
         quad_tri_starts: Vec<u32>,
         bmin: [f32; 3],
@@ -814,6 +817,7 @@ fn pack_glb_primitives_with_mode(
                     Vec::new()
                 },
                 indices: Vec::with_capacity(n_tris * 3),
+                verts: Vec::with_capacity(v_est),
                 tri_surfaces: if has_surfaces {
                     Vec::with_capacity(n_tris)
                 } else {
@@ -996,6 +1000,7 @@ fn pack_glb_primitives_with_mode(
                         }
                         grp.positions.push(p);
                         grp.normals.push(n);
+                        grp.verts.push(vi as u32);
                         if let Some(uv) = uv_opt {
                             grp.uvs.push(uv);
                         }
@@ -1042,6 +1047,7 @@ fn pack_glb_primitives_with_mode(
                 tangents,
                 colors: g.colors,
                 indices: g.indices,
+                verts: g.verts,
                 tri_surfaces: g.tri_surfaces,
                 quad_tri_starts: g.quad_tri_starts,
                 bmin: g.bmin,

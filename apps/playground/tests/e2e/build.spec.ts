@@ -113,6 +113,53 @@ test("a number that did not come true goes back to Claude, and measuring changes
   await expect(playground.script).toContainText("Desk lamp");
 });
 
+test("Claude hears what its edits did to the parts around, once for each answer, and that a comparison proves nothing", async ({ playground, claude }) => {
+  claude.willAnswer(
+    {
+      blocks: [
+        { tool: "edit_script", input: { old_text: "cyl(45, 6, z0=88)", new_text: "cyl(45, 6, z0=120)" } },
+        { tool: "edit_script", input: { old_text: "cyl(45, 6, z0=120)", new_text: "cyl(60, 6, z0=92)" } },
+      ],
+    },
+    { blocks: [{ tool: "edit_script", input: { old_text: "cyl(60, 6, z0=92)", new_text: "cyl(60, 6, z0=88)" } }, { tool: "check", input: { expect: ["volume(seat) > 0"] } }] },
+    { blocks: [{ tool: "check", input: { expect: ["abs(size_x(seat) - 120) < 1", "volume(seat) > 0"] } }] },
+    say("The seat is 120 mm wide, and it sits on the post."),
+  );
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
+  await playground.ask("A seat of 120 mm");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("and it sits on the post.");
+
+  const heard = claude.received.slice(1).map(({ body }) => body.messages.at(-1)!.content.map(({ content }) => String(content)));
+  // Between the two edits the seat was in the air as well, and that is over.
+  expect(heard[0][0]).not.toContain("Since the message");
+  expect(heard[0][1]).toMatch(/Since the message: changed seat\. All other parts are as they were\..*\n- seat no longer touches post\.$/);
+  expect(heard[1][0]).toMatch(/Since the message: changed seat\. All other parts are as they were\.$/);
+  expect(heard[1][1]).toBe("volume(seat) > 0: yes, as before the change\nAll of this was true before the change too. It shows what stayed, and not that the request came true.");
+  expect(heard[2][0]).toMatch(/< 1: yes\nvolume\(seat\) > 0: yes, as before the change$/);
+});
+
+test("the scene before is the one that the person sent the message about, also after a change by hand", async ({ playground, claude }) => {
+  const check = { blocks: [{ tool: "check", input: { expect: ["abs(size_x(seat) - 120) < 1"] } }] };
+  const edit = (from: string, to: string) => ({ blocks: [{ tool: "edit_script", input: { old_text: from, new_text: to } }] });
+  claude.willAnswer(edit("cyl(45, 6", "cyl(60, 6"), check, say("First."), edit("cyl(6, 80", "cyl(8, 80"), check, say("Second."));
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
+  await playground.ask("A wider seat");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("First.");
+  // Sent at once, before the page draws what the person typed.
+  await playground.replaceScript(STOOL.replace("cyl(45, 6", "cyl(60, 6").replace("cyl(40, 8", "cyl(42, 8"));
+  await playground.ask("A thicker post");
+  await expect(playground.conversation).toContainText("Second.");
+
+  const heard = claude.received.map(({ body }) => String(body.messages.at(-1)!.content.at(-1)!.content));
+  expect(heard[2]).toMatch(/< 1: yes$/);
+  expect(heard[4]).toContain("Since the message: changed post.");
+  expect(heard[5]).toMatch(/< 1: yes, as before the change\n/);
+});
+
 test("while the script has an error, the measures say that they are of the scene before it", async ({ playground, claude }) => {
   claude.willAnswer(
     write(STOOL),
@@ -126,47 +173,6 @@ test("while the script has an error, the measures say that they are of the scene
 
   const heard = JSON.stringify(claude.received.at(-1)!.body.messages.at(-1)!.content);
   expect(heard).toMatch(/This is an earlier scene: the script as it is now has an error.*< 1: yes/);
-});
-
-test("the demo builds a scene and asks Anthropic for nothing", async ({ playground, page, claude }) => {
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
-  await expect(playground.partNames).toHaveText(["base", "collar", "pad", "plate", "post", "saddle"]);
-  expect(claude.received).toHaveLength(0);
-});
-
-test("the demo needs no network once the first scene is there", async ({ playground, page }) => {
-  // The client of the API is the last thing that the page gets, and it gets it when it has nothing else to do.
-  const hasClient = () =>
-    page.evaluate(async () => {
-      const files = performance.getEntriesByType("resource").filter(({ name }) => name.endsWith(".js"));
-      const texts = await Promise.all(files.map(async ({ name }) => (await fetch(name, { cache: "force-cache" })).text()));
-      return texts.some((text) => text.includes("X-Stainless-Retry-Count"));
-    });
-  await expect.poll(hasClient).toBe(true);
-  await page.context().setOffline(true);
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-  await expect(playground.script).toContainText("base_r", { timeout: 10_000 });
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 40_000 });
-});
-
-test("the demo never passes for Claude, and is gone from the conversation when Claude answers", async ({ playground, page, claude }) => {
-  const label = page.getByText("Scripted demo, not written by Claude");
-  await page.getByRole("button", { name: "Watch a scripted demo" }).click();
-  await expect(playground.stop).toBeVisible();
-  await expect(label).toBeInViewport();
-  await expect(page.getByLabel("Model")).toBeHidden();
-  await expect(playground.conversation).toContainText("263 mm tall", { timeout: 50_000 });
-  await expect(playground.send).toBeVisible();
-  await expect(label).toBeInViewport();
-
-  claude.willAnswer(say("It holds one pair."));
-  await playground.ask("How many pairs does it hold?");
-  await playground.giveKey();
-  await expect(playground.conversation).toContainText("It holds one pair.");
-  await expect(label).toBeHidden();
-  await expect(playground.conversation).not.toContainText("263 mm tall");
 });
 
 test("the camera goes with Claude only when a part leaves the view", async ({ playground, page, claude }) => {

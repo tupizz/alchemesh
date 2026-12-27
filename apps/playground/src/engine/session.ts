@@ -1,18 +1,27 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
+import type { AlchemeshPeople } from "../../../../lib/person";
+import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
-import { steps } from "../language/change.ts";
-import { compare, factsOf, shorten } from "./check.ts";
+import { IN_A_METRE } from "../files/lines.ts";
+import { roundAfter, steps } from "../language/change.ts";
+import { camerasIn, type ScriptCamera } from "./cameras.ts";
+import { compare, factsOf, markHeld, shorten } from "./check.ts";
+import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
-import type { Aimed, Box, Format, Geometry, Measured, Measures, Origin, Part, Place, RunResult, Spot, Vec3, View } from "./types.ts";
+import { refusalOf } from "./refusal.ts";
+import { roundingOf } from "./rounding.ts";
+import type { Aimed, Box, EdgePlace, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
 /** One grey point. It takes the place of an image that the page does not have, so that the scene still opens. */
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
-const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "limits"];
+const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
 export class Session {
+  /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
+  people: AlchemeshPeople | null = null;
   #engine: AlchemeshEngine;
   #scene: AlchemeshSession | null = null;
   /** Builds a part one step at a time. It keeps what it built, and the scene of the page stays as it is. */
@@ -22,7 +31,9 @@ export class Session {
   /** The images that a script names and the page does not have. */
   #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; nodes: AlchemeshRun["nodes"] } = { script: "", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
+  /** The scene that the last question about a change was about. */
+  #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has. */
   #known = new Set<string>();
   /** The images of each of them. */
@@ -98,7 +109,7 @@ export class Session {
       for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
       const next = new Set([...images.values()].flat());
       this.#known = used;
-      this.#source = { script, nodes };
+      this.#source = { script, unit, nodes };
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -111,11 +122,12 @@ export class Session {
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
         warnings,
-        report: text,
+        // The engine compares with an empty scene, so each part would be new.
+        report: text.replace(/\ndiff: .*/, ""),
         ms: performance.now() - start,
       };
     } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) throw error;
+      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
@@ -141,12 +153,18 @@ export class Session {
     return new Uint8Array(this.#current().exportViewPngBytes({ ...(part ? { part } : { scene: true }), view, size }));
   }
 
-  /** Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer. */
-  check(part: string | undefined, expected: readonly string[] = [], limitMs = 1000): string {
+  /**
+   * Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer.
+   * With the script of the scene `before` a change, it says what was already true there.
+   */
+  check(part: string | undefined, expected: readonly string[] = [], before = "", limitMs = 1000): string {
+    const start = performance.now();
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const subject = { bench: this.#workbench, script };
-    const answers = compare(subject, expected, limitMs);
+    let answers = compare(subject, expected, limitMs);
+    const left = limitMs - (performance.now() - start);
+    if (before && before !== script && left > 0) answers = markHeld(answers, { ...subject, script: before }, expected, left);
     if (part) {
       // Whether a picture or a file is up to date means nothing here.
       answers.push(scene.inspectPart(part).replace(/\nsync: .*/, ""));
@@ -159,6 +177,25 @@ export class Session {
     return shorten(answers.join("\n"));
   }
 
+  /** What the last scene that worked has other than the one of the script `before`, and what that did to the parts around it. */
+  effects(before: string): string {
+    const scene = this.#current();
+    const { script, nodes } = this.#source;
+    if (!before.trim() || before === script) return "";
+    const bench = this.#workbench;
+    if (this.#earlier?.script !== before) {
+      let shot: Shot | null = null;
+      try {
+        const { nodes } = bench.run(before, { strict: false });
+        shot = shotOf(bench, nodes, () => bench.run(before, { strict: false }));
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+      }
+      this.#earlier = { script: before, shot };
+    }
+    return this.#earlier.shot ? effectsOf(this.#earlier.shot, shotOf(scene, nodes)) : "";
+  }
+
   /** Only the words of the target change, and nothing on the screen does. */
   aim(script: string, joint: string, target: Vec3): Aimed {
     return this.#live.edit(script, joint, { target });
@@ -168,20 +205,59 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const bench = this.#workbench;
-    const build = (step: number): Solid | null => {
-      const { nodes } = bench.run(`${script.slice(0, all[step].to)}\n`, { strict: false });
-      const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
-      if (!node) return null;
-      const { positions, indices } = bench.mesh(node.mesh);
-      return { positions: placed(positions, node.matrix), indices };
-    };
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
     try {
       return originOf(all.length, build, spot, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
+  }
+
+  /** How the script can round this edge and leave the others as they are. */
+  rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
+    // What comes after the statement of the part has no say in its shape.
+    const round = (step: number, name: string, width: number) => {
+      const text = roundAfter(script, part, step, name, width, true)!;
+      return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+    };
+    try {
+      return roundingOf(all.length, build, round, edge);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
+  width(script: string, part: string, step: number, width: number): WidthAnswer {
+    const all = steps(script, part);
+    const after = (k: number): { words: string[]; isBroken: boolean } => {
+      if (!all?.[k]) return { words: [], isBroken: k >= 0 };
+      try {
+        return { words: this.#workbench.run(`${script.slice(0, all[k].to)}\n`, { strict: false }).warnings, isBroken: false };
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+        return { words: [(error as Error).message], isBroken: true };
+      }
+    };
+    const known = after(step - 1).words;
+    const { words, isBroken } = after(step);
+    const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
+    return { refusal, isTaken: !isBroken && !refusal };
+  }
+
+  /** The part that a script makes, in the scene. Fails with the words of the engine. */
+  #try(script: string, part: string): Solid | null {
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${script}\n`, { strict: false });
+    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+    if (!node) return null;
+    const { positions, indices } = bench.mesh(node.mesh);
+    return { positions: placed(positions, node.matrix), indices };
   }
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */
@@ -215,18 +291,35 @@ export class Session {
     return new Uint8Array(this.#current().exportSceneBytes(format));
   }
 
+  /** The cameras of the last scene that worked, as the script has them. */
+  cameras(): ScriptCamera[] {
+    // The file has every mesh, so a script without cameras does not write one.
+    if (!/\bcamera\s*\(/.test(this.#source.script)) return [];
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
+  }
+
   /** One scene for all runs: the engine calculates only what changed since the last one. */
   get #live(): AlchemeshSession {
-    return (this.#scene ??= this.#engine.createSession());
+    return (this.#scene ??= this.#open());
   }
 
   get #workbench(): AlchemeshSession {
     if (!this.#bench) {
-      this.#bench = this.#engine.createSession();
+      this.#bench = this.#open();
       for (const name of this.#grey) this.#bench.insertAsset(name, GREY);
       for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
     }
     return this.#bench;
+  }
+
+  /** A session of the engine where each script gets its people. */
+  #open(): AlchemeshSession {
+    const session = this.#engine.createSession();
+    const { run, edit } = session;
+    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
+    session.run = (...given) => during(() => run.apply(session, given));
+    session.edit = (...given) => during(() => edit.apply(session, given));
+    return session;
   }
 
   #current(): AlchemeshSession {

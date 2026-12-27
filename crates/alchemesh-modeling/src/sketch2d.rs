@@ -525,7 +525,7 @@ fn dist_pt_to_seg_2d(p: Pt2, a: Pt2, b: Pt2) -> f64 {
     (p.0 - qx).hypot(p.1 - qy)
 }
 
-fn min_dist_to_poly_boundary(p: Pt2, poly: &[Pt2]) -> f64 {
+pub(crate) fn min_dist_to_poly_boundary(p: Pt2, poly: &[Pt2]) -> f64 {
     let mut best = f64::INFINITY;
     for i in 0..poly.len() {
         let d = dist_pt_to_seg_2d(p, poly[i], poly[(i + 1) % poly.len()]);

@@ -21,6 +21,7 @@ pub(crate) enum Value {
     Color([f32; 4]),
     Point(Vec3),
     Points(Vec<Vec3>),
+    List(Vec<Val>),
     Part(Arc<PolyMesh>),
     Faces(FaceSelector),
 }
@@ -48,6 +49,7 @@ kinds! {
     Color is [f32; 4],
     Point is Vec3,
     Points is Vec<Vec3>,
+    List is Vec<Val>,
     Part is Arc<PolyMesh>,
     Faces is FaceSelector,
 }
@@ -69,10 +71,12 @@ kinds! {
 /// | `color` | `(1, 0.5, 0)`, and a fourth number for how solid it is | `[f32; 4]` |
 /// | `point` | `(1, 2, 3)` | `Vec3` |
 /// | `points` | one point or a list of them | `Vec<Vec3>` |
+/// | `list` | `[...]`, which the code of the operation reads | `Vec<Val>` |
 /// | `part` | a part | `Arc<PolyMesh>` |
 /// | `faces`, in a step | `top`, a tag or `"z>1"`, which must match a face of the part | `FaceSelector` |
 ///
-/// An argument without a kind is not read here. For a shape, those are `rot`, `at` and `z0`.
+/// An argument without a kind is not read here. For a shape, those are `rot`, `at` and `z0`, which place it
+/// after its code made it, also when the code reads them too.
 pub(crate) struct Given(Vec<(&'static str, Value)>);
 
 impl Given {
@@ -129,7 +133,7 @@ impl Given {
 /// The value that a row gives to an argument: `0.5`, `true`, `(0, 0, 1)` or a word.
 fn default_value(text: &str) -> Val {
     if let Some(items) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) {
-        return Val::List(items.split(", ").map(default_value).collect());
+        return Val::List(items.split(", ").filter(|item| !item.is_empty()).map(default_value).collect());
     }
     match text {
         "true" => Val::Bool(true),
@@ -197,6 +201,10 @@ fn read_value(name: &str, kind: &str, value: &Val, part: Option<&PolyMesh>, ctx:
         "color" => Value::Color(value.as_rgba(ctx)?),
         "point" => Value::Point(value.as_vec3(ctx)?),
         "points" => Value::Points(value.as_vec3_list(ctx)?),
+        "list" => match value {
+            Val::List(items) => Value::List(items.clone()),
+            _ => return Err(format!("{ctx}: {name} is a list")),
+        },
         "part" => Value::Part(Arc::clone(value.as_part(ctx)?)),
         "faces" => match part {
             Some(part) => Value::Faces(faces::select(part, value.as_str(ctx)?, ctx)?),

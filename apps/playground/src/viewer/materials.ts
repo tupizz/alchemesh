@@ -5,6 +5,10 @@ import { Images } from "./images.ts";
 import { occlude } from "./lighting/occlusion.ts";
 
 export type Shading = "wire" | "solid" | "material";
+/** How the outside of a part looks. */
+export type Surface = Exclude<Shading, "wire"> | "clay";
+
+const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, image: null, glow: null };
 
 /** What shows where an image belongs: while it is on its way, and in the shading without images. Linear, as every colour here. */
 const GREY = 0.6;
@@ -39,7 +43,8 @@ export class Materials {
     }
   }
 
-  get(source: Material, shading: Exclude<Shading, "wire">, vertexColors: boolean): ThreeMaterial {
+  get(source: Material, shading: Surface, vertexColors: boolean): ThreeMaterial {
+    if (shading === "clay") return this.get({ ...CLAY, doubleSided: source.doubleSided }, "material", false);
     const key = JSON.stringify([shading, vertexColors, source]);
     let material = this.#made.get(key);
     if (!material) this.#made.set(key, (material = shading === "solid" ? this.#solid(source, vertexColors) : this.#physical(source, vertexColors)));

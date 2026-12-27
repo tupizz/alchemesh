@@ -41,7 +41,7 @@ test("a kept key is there after a reload, until the person removes it", async ({
 
   await page.getByRole("button", { name: "Connection" }).click();
   await page.getByRole("button", { name: "Disconnect Anthropic" }).click();
-  await expect(page.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect Claude or GPT" })).toBeVisible();
   expect(await stored(page)).not.toContain(KEY);
 });
 

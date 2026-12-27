@@ -25,6 +25,7 @@ use crate::ops;
 use crate::primitives;
 use crate::rig::Motion;
 use crate::selector::{EdgeSelector, FaceSelector};
+use crate::export_skin::Performer;
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -38,8 +39,7 @@ mod replay;
 mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
-pub(crate) use timeline::moved_by;
-pub(crate) use timeline::on;
+pub(crate) use timeline::{after, back, moved_by, on, slerp};
 pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
@@ -142,7 +142,7 @@ impl CachedPart {
 
     fn overlap_check(&self) -> OverlapCheck {
         *self.checks.overlap.get_or_init(|| {
-            if self.inv.components > 1 {
+            if self.inv.components > 1 && !self.mesh.is_person() {
                 crate::boolean::check_overlapping_components(&self.mesh)
             } else {
                 OverlapCheck::Clear
@@ -159,12 +159,23 @@ impl CachedPart {
 
     fn self_ix_check(&self) -> OverlapCheck {
         *self.checks.self_ix.get_or_init(|| {
+            if self.mesh.is_person() {
+                return OverlapCheck::Clear;
+            }
             crate::boolean::check_self_intersections(
                 &self.mesh,
                 crate::boolean::SELF_INTERSECTION_BUDGET,
             )
         })
     }
+}
+
+/// The body of someone who moves, as a file has it.
+struct AtRest {
+    skin: Arc<crate::person::Skin>,
+    /// Where the body is in the space of the mesh
+    place: Trs,
+    mesh: Arc<PolyMesh>,
 }
 
 /// Lightweight scene-graph instance sharing an immutable `Arc<PolyMesh>` prototype with a TRS transform.
@@ -1806,10 +1817,14 @@ impl Scene {
         // Each part is written relative to its pivot (its own, else the scene default) and its node
         // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
         let settings = self.settings_of_file();
+        let people = self.people_at_rest(&settings);
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
             .parts
             .values()
-            .map(|entry| crate::export_opts::prepare_part(&entry.mesh, &settings))
+            .map(|entry| match people.get(&Arc::as_ptr(&entry.mesh)) {
+                Some(rest) => (Arc::clone(&rest.mesh), Vec3::ZERO),
+                None => crate::export_opts::prepare_part(&entry.mesh, &settings),
+            })
             .collect();
         let mut nodes: Vec<SceneExportNode<'_>> = Vec::with_capacity(
             self.parts.len() + self.total_instance_count(),
@@ -1827,7 +1842,7 @@ impl Scene {
                 nodes.push(SceneExportNode {
                     name: inst.name.as_str(),
                     group: inst.group.as_deref(),
-                    mesh: &inst.mesh,
+                    mesh: people.get(&Arc::as_ptr(&inst.mesh)).map_or(&inst.mesh, |rest| &rest.mesh),
                     trs: inst.trs,
                 });
             }
@@ -1841,6 +1856,7 @@ impl Scene {
                 .parts
                 .values()
                 .any(|e| e.mesh.pivot.is_some() || !e.mesh.decal_anchors().is_empty())
+            || !people.is_empty()
         {
             opts.deduplicate = false;
         }
@@ -1881,7 +1897,7 @@ impl Scene {
             .collect();
         crate::export_opts::add_glb_provenance_with_decals(&glb, self.unit, &extras, &asset_decals)
             .and_then(|bytes| self.mark_approximate_glb(bytes))
-            .and_then(|bytes| self.add_motion(bytes, opts.yup))
+            .and_then(|bytes| self.add_motion(bytes, opts.yup, &people))
             .map_err(SceneError::OpFailed)
     }
 
@@ -1896,22 +1912,58 @@ impl Scene {
         settings
     }
 
+    /// The bodies of the people who move, before any pose, by the mesh that the scene has of them.
+    fn people_at_rest(&self, settings: &ExportSettings) -> BTreeMap<*const PolyMesh, AtRest> {
+        let mut people = BTreeMap::new();
+        let Some(timeline) = self.timeline() else { return people };
+        for node in self.placed_nodes() {
+            if people.contains_key(&Arc::as_ptr(node.mesh)) {
+                continue;
+            }
+            let Some((skin, place)) = timeline.person(node.mesh) else { continue };
+            let still = ExportSettings { pivot: crate::mesh::Pivot::Origin, ..*settings };
+            let mut mesh = skin.mesh_at(node.mesh, &place, None);
+            mesh.pivot = None;
+            let (mesh, _) = crate::export_opts::prepare_part(&Arc::new(mesh), &still);
+            people.insert(Arc::as_ptr(node.mesh), AtRest { skin: Arc::clone(skin), place, mesh });
+        }
+        people
+    }
+
     /// The same file with the movement of the scene in it.
-    fn add_motion(&self, glb: Vec<u8>, yup: bool) -> Result<Vec<u8>, String> {
+    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         let scale = self.unit.meters_per_unit();
         let groups = self.group_transforms();
+        // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.
+        let with_mesh = |nodes: &[serde_json::Value]| -> Vec<usize> { (0..nodes.len()).filter(|at| nodes[*at].get("mesh").is_some()).collect() };
+        let mut bones = Vec::new();
+        let mut carriers = BTreeMap::new();
+        let mut glb = glb;
+        if !people.is_empty() {
+            let mut performers = Vec::new();
+            crate::export_opts::patch_glb_json(&glb, |root| {
+                let nodes = root["nodes"].as_array().map_or(&[][..], Vec::as_slice);
+                for (at, node) in with_mesh(nodes).into_iter().zip(self.placed_nodes()) {
+                    let Some(AtRest { skin, place, mesh }) = people.get(&Arc::as_ptr(node.mesh)) else { continue };
+                    performers.push(Performer { node: at, skin: Arc::clone(skin), place: *place, world: node.trs, mesh: Arc::clone(mesh) });
+                }
+            })?;
+            let (with_people, nodes) = crate::export_skin::add_people(&glb, &performers, yup, scale, &mut bones)?;
+            glb = with_people;
+            carriers.extend(performers.iter().map(|person| person.node).zip(nodes));
+        }
         crate::export_motion::add_animation(&glb, timeline.seconds, &mut |nodes| {
-            let mut tracks = Vec::new();
-            // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.
-            let with_mesh = nodes.iter().enumerate().filter(|(_, node)| node.get("mesh").is_some());
-            for ((at, file), (node, track)) in with_mesh.zip(self.nodes_in_time()) {
+            let mut tracks = std::mem::take(&mut bones);
+            for (at, (node, track)) in with_mesh(nodes).into_iter().zip(self.nodes_in_time()) {
                 let Some(track) = track else { continue };
-                if file["name"] != node.name {
+                if nodes[at]["name"] != node.name {
                     return Err(format!("the glTF file has no node for '{}'", node.name));
                 }
                 let parent = node.group.and_then(|group| groups.get(group)).copied().unwrap_or(Trs::IDENTITY);
-                let places = crate::export_motion::places(file, track, &parent.to_gltf_space(yup, scale), yup, scale);
+                // The skin of a person goes with the bones, wherever its own node is.
+                let (at, parent) = carriers.get(&at).map_or((at, parent), |carrier| (*carrier, Trs::IDENTITY));
+                let places = crate::export_motion::places(&nodes[at], track, &parent.to_gltf_space(yup, scale), yup, scale);
                 tracks.push((at, places.ok_or_else(|| {
                     format!("'{}' would lean in a glTF file, which has no place for that. Give the same size in every axis", node.name)
                 })?));
@@ -2446,6 +2498,10 @@ impl Scene {
                     inv.components
                 ),
             });
+        }
+        // Its skin can touch itself, so nobody looks for that. Without an answer here, nothing calls it clear.
+        if mesh.is_person() {
+            return Ok((None, None));
         }
         let overlap = if inv.components > 1 {
             known_checks
@@ -3969,7 +4025,7 @@ impl Scene {
                     opts,
                     &mut findings,
                 );
-                if inv.is_valid_solid() {
+                if inv.is_valid_solid() && !first.mesh.is_person() {
                     let overlap = if inv.components > 1 {
                         crate::boolean::check_overlapping_components(&first.mesh)
                     } else {

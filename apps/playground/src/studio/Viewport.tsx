@@ -2,10 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Frame, Material, Move, Pause, Perspective, Play, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Frame, Material, Move, Pause, Perspective, Play, Plus, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Said } from "./Said.tsx";
 import { Segments } from "./Segments.tsx";
+import { Shapes } from "./Shapes.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
+import { VideoProgress } from "./VideoPanel.tsx";
 
 const SHADINGS = [
   { id: "wire", icon: Wire },
@@ -33,9 +36,10 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
     }
   }, [studio]);
 
+  const isFilmed = state.video?.done === null;
   const triangles = state.parts.reduce((sum, part) => sum + (part.measures?.triangles ?? 0), 0);
   return (
-    <section className="viewport area" aria-label="3D view" tabIndex={0}>
+    <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed}>
       <div className="canvas" ref={container} data-ready={state.ready} />
       {state.gesture ? (
         <p className="stats" role="status">
@@ -48,11 +52,19 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </p>
       )}
       <Waiting studio={studio} state={state} />
-      {untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
+      {!isFilmed && <Said studio={studio} state={state} />}
+      {!isFilmed && (
+        <CommandButton id="add" studio={studio} state={state} className="add" popoverTarget="shapes">
+          <Plus />
+        </CommandButton>
+      )}
+      <Shapes studio={studio} />
+      {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>
       {state.time && <TimeBar studio={studio} state={state} length={state.time.length} clock={clock.current} />}
+      {studio && state.video && state.video.done !== null && <VideoProgress studio={studio} done={state.video.done} />}
       <div className="view-side">
         <Compass rotation={rotation} studio={studio} />
         <CommandButton id="frame" studio={studio} state={state} className="round">

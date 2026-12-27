@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople } from "../../../../lib/person.mjs";
+import { STATIONS, withNumbers } from "../../src/about/stations.ts";
+
+const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
+const people = await loadPeople();
+
+/** The names of the parts. Strict refuses a script with a part that is open or empty. */
+function parts(script: string): string[] {
+  const session = engine.createSession();
+  try {
+    const { diff } = people.during(session, () => session.eval(script, { strict: true })) as { diff: string };
+    return [...diff.matchAll(/\+(\w+)/g)].map(([, name]) => name).sort();
+  } finally {
+    session.free();
+  }
+}
+
+for (const { id, numbers } of STATIONS) {
+  test(`the ${id} on the about page keeps every part at both ends of every number`, async () => {
+    const script = await readFile(new URL(`../../src/about/objects/${id}.alchemesh`, import.meta.url), "utf8");
+    const whole = parts(script);
+    assert.ok(whole.length > 0);
+    const names = Object.keys(numbers);
+    for (let ends = 0; ends < 2 ** names.length; ends++) {
+      const chosen = Object.fromEntries(names.map((name, i) => [name, (ends >> i) & 1 ? numbers[name].max : numbers[name].min]));
+      const now = parts(withNumbers(script, chosen));
+      assert.deepEqual(whole.filter((name) => !now.includes(name)), [], JSON.stringify(chosen));
+    }
+  });
+}

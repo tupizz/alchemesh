@@ -1,6 +1,7 @@
 import { WAITS_MS } from "../arrival.ts";
 import { codeOf } from "../language/statements.ts";
-import type { Aimed, Format, Measured, Origin, Picture, Replies, Reply, Request, RunResult, ScriptError, Spot, Trouble, Vec3, View } from "./types.ts";
+import type { ScriptCamera } from "./cameras.ts";
+import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -69,6 +70,8 @@ export class Engine {
   /** A newer script waits for the end of the active one. */
   #isReplaced = false;
   #limit = 0;
+  /** The active request waits for the network, and that time is nobody's fault. */
+  #isFetching = false;
   #notice = 0;
   /** What the person waits for, and what they read. The words come later. */
   #work: Work | null = null;
@@ -142,9 +145,14 @@ export class Engine {
     return this.#ask({ kind: "look", view, part, size }, true);
   }
 
-  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. */
-  check(part?: string, expected: readonly string[] = []): Promise<string> {
-    return this.#ask({ kind: "check", part, expected }, true);
+  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. `before` is the script from before a change. */
+  check(part?: string, expected: readonly string[] = [], before = ""): Promise<string> {
+    return this.#ask({ kind: "check", part, expected, before }, true);
+  }
+
+  /** What is other than in the scene of the script `before`, in words for a model. Empty when there is nothing to say. */
+  effects(before: string): Promise<string> {
+    return this.#ask({ kind: "effects", before }, true);
   }
 
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */
@@ -160,6 +168,16 @@ export class Engine {
       return false;
     });
     return this.#ask({ kind: "origin", script, part, spot }, true);
+  }
+
+  /** How the script can round this edge and no other. `null` when no step of the part has it. */
+  rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
+    return this.#ask({ kind: "rounding", script, part, edge }, true);
+  }
+
+  /** Whether the step can give an edge this width. The scene stays as it is. */
+  width(script: string, part: string, step: number, width: number): Promise<WidthAnswer> {
+    return this.#ask({ kind: "width", script, part, step, width }, true);
   }
 
   /** The other parts that change with the number that is written there. */
@@ -181,6 +199,11 @@ export class Engine {
   /** What the shape in a file fills. Fails, in words for a person, when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit: string): Promise<Measured> {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);
+  }
+
+  /** The cameras of the scene that the last script made. */
+  cameras(): Promise<ScriptCamera[]> {
+    return this.#ask({ kind: "cameras" });
   }
 
   export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
@@ -260,7 +283,16 @@ export class Engine {
   }
 
   #startLimit(): void {
+    if (this.#isFetching) return;
     this.#limit ||= window.setTimeout(() => this.#give("slow"), TIME_LIMIT_MS);
+  }
+
+  /** A request starts again after its download, so its limit does too. */
+  #fetches(isFetching: boolean): void {
+    clearTimeout(this.#limit);
+    this.#limit = 0;
+    this.#isFetching = isFetching;
+    if (this.#hasLimit || this.#isReplaced) this.#startLimit();
   }
 
   #load(): void {
@@ -273,7 +305,9 @@ export class Engine {
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
-      if (data.id === this.#id && this.#active) this.#answered(data);
+      if (data.id !== this.#id || !this.#active) return;
+      if ("isFetching" in data) this.#fetches(data.isFetching);
+      else this.#answered(data);
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -334,7 +368,7 @@ export class Engine {
     this.#next();
   }
 
-  #answered(data: Extract<Reply, { id: number }>): void {
+  #answered(data: Exclude<Extract<Reply, { id: number }>, { isFetching: boolean }>): void {
     if (isRun(this.#active)) {
       // The worker keeps the lines that it finished, so what was slow may be quick now.
       this.#refused = null;
@@ -354,7 +388,7 @@ export class Engine {
   #finish(): Job | null {
     clearTimeout(this.#limit);
     this.#limit = 0;
-    this.#isRestoring = this.#isReplaced = false;
+    this.#isRestoring = this.#isReplaced = this.#isFetching = false;
     const job = this.#active;
     this.#active = null;
     return job;

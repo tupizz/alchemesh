@@ -172,7 +172,7 @@ export interface AlchemeshRun extends AlchemeshObservation {
   nodes: AlchemeshNode[];
   /** Only for a script with a `joint(...)`. `loadRig` of `alchemesh/rig` moves it without another run. */
   rig?: AlchemeshRigData;
-  /** Only for a script with an `animate(...)` that moves something. `openMotion` of `alchemesh/motion` plays it. */
+  /** Only for a script with an `animate(...)` that moves something, or with a person who does. `openMotion` of `alchemesh/motion` plays it. */
   motion?: AlchemeshMotionData;
 }
 
@@ -187,6 +187,21 @@ export interface AlchemeshMotionData {
    * place in the run.
    */
   places: Float32Array;
+  /** The people whose skin moves. The matrices of their nodes say where the whole of them is. */
+  people?: AlchemeshPersonData[];
+}
+
+/** Someone who moves. `openPerson` of `alchemesh/motion` bends the skin. */
+export interface AlchemeshPersonData {
+  /** The name of the mesh, which is as they are at the start. */
+  mesh: string;
+  bones: number;
+  /**
+   * Twelve numbers that take the body to the mesh, row by row. Then for each bone the one that carries it, or -1, and
+   * its place before any pose. Then, 30 times in each second, the place of the first bone and a quaternion for each
+   * bone, which turns it from the one that carries it.
+   */
+  numbers: Float32Array;
 }
 
 /** The joints of a scene. Points are in the space and in the unit of the script, and angles in degrees. */
@@ -194,8 +209,19 @@ export interface AlchemeshRigData {
   joints: { name: string; at: [number, number, number]; limit: number }[];
   /** What the joints look at. The matrices of `nodes` in the run already do. */
   aims: { joint: string; target: [number, number, number]; along: [number, number, number]; locked: boolean }[];
-  /** Two joints that bend so that `tip` comes to `target`. `joint` is the elbow and `from` is the shoulder. */
-  limbs: { joint: string; from: string; target: [number, number, number]; tip: [number, number, number]; bend?: [number, number, number]; locked: boolean }[];
+  /**
+   * Two joints that bend so that `tip` comes to `target`. `joint` is the elbow and `from` is the shoulder. `tip` is a
+   * point, or the name of the joint that holds the hand, and `turn` is how the hand is turned from its rest.
+   */
+  limbs: {
+    joint: string;
+    from: string;
+    target: [number, number, number];
+    tip: [number, number, number] | string;
+    bend?: [number, number, number];
+    turn?: [number, number, number];
+    locked: boolean;
+  }[];
   /** The parts and copies that a joint moves, with its place in `joints` and their matrix at rest. */
   nodes: { name: string; joint: number; rest: number[] }[];
   /** What the script asks for and the joints cannot give. The scene has the nearest pose. */
@@ -206,7 +232,7 @@ export interface AlchemeshRigData {
 export interface AlchemeshRigDiagnostic {
   code: "joint_limit" | "target_too_close" | "locked" | "out_of_reach" | "no_pose";
   joint: string;
-  /** The angle that the target asks for, for `joint_limit`. */
+  /** The angle that was asked for, for `joint_limit`. */
   needed?: number;
   limit?: number;
   /** How far from its target the tip stops, for `out_of_reach`. In the unit of the script. */
@@ -290,6 +316,8 @@ export interface AlchemeshMesh {
   /** Two numbers for each vertex, or `null` when no material has an image. As in glTF, `0, 0` is the upper left corner of the image. */
   uvs: Float32Array | null;
   indices: Uint32Array;
+  /** For someone who moves: the four bones that each vertex follows, and then how much, in parts of 255. */
+  follows: Uint8Array | null;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: AlchemeshMeshMaterial[];
@@ -348,6 +376,8 @@ export class AlchemeshSession {
   setUnit(unit: AlchemeshUnit | string): string;
   /** Attach an in-memory binary asset (`.glb`, `.obj`, `.stl`) for `load("name")` calls in WASM. */
   insertAsset(name: string, bytes: Uint8Array): string;
+  /** Forget an attached file. The scene keeps what came from it. */
+  removeAsset(name: string): string;
   /** Evaluate a modeling script transactionally and return invariants + diff. */
   eval(code: string, opts?: SessionEvalOptions): AlchemeshObservation;
   /**

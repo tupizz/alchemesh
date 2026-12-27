@@ -8,6 +8,7 @@ version = "0.4.8-dev"
 dependencies = [
  "alchemesh-core",
  "alchemesh-lang",
+ "alchemesh-person",
  "serde_json",
 ]
 
@@ -82,6 +83,7 @@ name = "alchemesh-lang"
 version = "0.4.8-dev"
 dependencies = [
  "alchemesh-core",
+ "alchemesh-person",
  "serde_json",
 ]
 
@@ -103,6 +105,24 @@ dependencies = [
  "alchemesh-surface",
  "serde",
  "smallvec",
+]
+
+[[package]]
+name = "alchemesh-person"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-raster",
+ "alchemesh-rig",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "alchemesh-person-wasm"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-person",
 ]
 
 [[package]]

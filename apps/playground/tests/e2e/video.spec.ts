@@ -1,0 +1,262 @@
+/** The video that a person takes to another program. The file is read back with ffmpeg. */
+import type { Page } from "@playwright/test";
+import { Footage, type Frame } from "./footage.ts";
+import { Picture } from "./picture.ts";
+import { expect, type Playground, test } from "./playground.ts";
+
+// Without a graphics card each frame takes a while.
+test.setTimeout(180_000);
+
+/** A red plate that goes from 1 to 9 in front of a camera that looks at 5 from 20 away. The other parts are out of its way. */
+const EYE = 20;
+const FOV = 30;
+const scene = (seconds: number, colour = "0.9, 0, 0", more = "") => `units("m")
+t = animate(0, 1, seconds=${seconds})
+plate = box(1, 0.02, 1, at=(0, 0, 2)) | color(${colour}) | move(1 + 8 * t, 0, 0)
+post = box(0.4, 0.4, 0.4, at=(5, 0, -1)) | color(0, 0.1, 0.9)
+unseen = box(1, 1, 1, at=(5, 0, 5)) | color(0, 0.7, 0)
+camera(eye=(5, ${-EYE}, 2), target=(5, 0, 2), fov=${FOV})
+${more}`;
+const PARTS = ["plate", "post", "unseen"];
+
+const isRed = (r: number, g: number, b: number) => r > 110 && g < r / 2.5 && b < r / 2.5;
+const isGreen = (r: number, g: number, b: number) => g > 70 && r < g * 0.7 && b < g * 0.7;
+const isBlue = (r: number, g: number, b: number) => b > 90 && r < b / 2 && g < b * 0.75;
+const isOutline = (r: number, g: number, b: number) => r > 210 && g > 80 && g < 200 && b < 90;
+
+const panel = (page: Page) => page.getByRole("region", { name: "Video" });
+const make = (page: Page) => panel(page).getByRole("button", { name: "Make video" });
+const progress = (page: Page) => page.getByRole("progressbar", { name: "Video" });
+const choose = (page: Page, name: string) => panel(page).getByRole("radio", { name, exact: true }).click();
+
+async function open(playground: Playground, page: Page, script: string, parts = PARTS): Promise<void> {
+  await playground.replaceScript(script);
+  await expect(playground.partNames).toHaveText(parts);
+  await openPanel(page);
+}
+
+async function openPanel(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Video" }).click();
+  await expect(make(page)).toBeEnabled();
+}
+
+async function save(page: Page, during = async () => {}): Promise<Footage> {
+  const arrives = page.waitForEvent("download", { timeout: 170_000 });
+  await make(page).click();
+  await during();
+  const download = await arrives;
+  expect(download.suggestedFilename()).toBe("alchemesh.mp4");
+  return Footage.open(await download.path());
+}
+
+/** The middle of the plate, in the scene, from where the lens has to put it. Its front is 0.01 before the middle. */
+function placeOf(frame: Frame): number {
+  const columns = frame.find(isRed).map(([column]) => column);
+  expect(columns.length).toBeGreaterThan(1000);
+  const middle = (Math.min(...columns) + Math.max(...columns) + 1) / 2;
+  const point = (2 * (EYE - 0.01) * Math.tan((FOV * Math.PI) / 360)) / frame.height;
+  return 5 + (middle - frame.width / 2) * point;
+}
+
+for (const slowness of [1, 6])
+  test(`every frame has its own moment, on a computer ${slowness === 1 ? "as it is" : "six times as slow"}`, async ({ playground, page }) => {
+    const sent: string[] = [];
+    await playground.replaceScript(scene(1.5));
+    await expect(playground.partNames).toHaveText(PARTS);
+    await page.getByRole("button", { name: "Hide unseen" }).click();
+    await playground.parts.getByRole("button", { name: "plate", exact: true }).click();
+    await openPanel(page);
+    await (await page.context().newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: slowness });
+    page.on("request", (request) => (request.postDataBuffer()?.length ?? 0) > 200 && sent.push(request.url()));
+    const video = await save(page);
+    expect(video.facts).toMatchObject({
+      codec_type: "video",
+      codec_name: "h264",
+      width: "1280",
+      height: "720",
+      pix_fmt: "yuv420p",
+      color_range: "tv",
+      color_space: "bt709",
+      color_primaries: "bt709",
+      color_transfer: "bt709",
+      avg_frame_rate: "24/1",
+      nb_read_frames: "36",
+    });
+    expect(Number(video.facts.duration)).toBeCloseTo(1.5, 3);
+    (await video.seconds()).forEach((second, i) => expect(second).toBeCloseTo(i / 24, 3));
+    const frames = await video.frames();
+    expect(frames.length).toBe(36);
+    // The plate moves 0.22 from each frame to the next, and a point of the video is 0.015.
+    frames.forEach((frame, i) => expect(Math.abs(placeOf(frame) - (1 + (8 * i) / 36)), `frame ${i}`).toBeLessThan(0.03));
+    for (const frame of [frames[0], frames[35]]) {
+      expect(frame.find(isBlue).length).toBeGreaterThan(100);
+      expect(frame.find(isGreen).length).toBe(0);
+      expect(frame.find(isOutline).length).toBe(0);
+    }
+    expect(sent).toEqual([]);
+  });
+
+/** The part of the view that the border marks. */
+async function framed(page: Page): Promise<Picture> {
+  const clip = (await page.locator(".film").boundingBox())!;
+  return Picture.read(await page.screenshot({ clip, style: ".film { visibility: hidden } .canvas ~ * { visibility: hidden }" }));
+}
+
+/** The largest difference in the smooth places. Half a point more or less changes the colour of an edge. */
+function apart(screen: Picture, frame: Frame): number {
+  let [compared, worst] = [0, 0];
+  for (let x = 0.03; x < 0.98; x += 0.02) {
+    for (let y = 0.03; y < 0.98; y += 0.02) {
+      const near = [-3, 0, 3].flatMap((i) => [-3, 0, 3].map((j) => screen.colour(x + i / screen.width, y + j / screen.height, 1)));
+      // Red on gray can be as bright as the gray, so each colour counts by itself.
+      if ([0, 1, 2].some((k) => Math.max(...near.map((point) => point[k])) - Math.min(...near.map((point) => point[k])) > 6)) continue;
+      compared++;
+      const [here, there] = [screen.colour(x, y, 5), frame.colour(x, y, 5)];
+      worst = Math.max(worst, ...here.map((value, k) => Math.abs(value - there[k])));
+    }
+  }
+  expect(compared).toBeGreaterThan(500);
+  return worst;
+}
+
+const VIEWS = [
+  { name: "from the camera of the script", shape: "16:9", look: "As shown", shading: "Material", camera: "camera_0", size: [1280, 720] },
+  { name: "from this view, tall and in clay", shape: "9:16", look: "Clay", shading: "Material", camera: "", size: [720, 1280] },
+  { name: "without the lines of the floor", shape: "1:1", look: "As shown", shading: "Solid", camera: "", size: [720, 720] },
+];
+for (const { name, shape, look, shading, camera, size } of VIEWS)
+  test(`the view shows the picture of the video before: ${name}`, async ({ playground, page }) => {
+    await playground.replaceScript(scene(0.5));
+    await expect(playground.partNames).toHaveText(PARTS);
+    await playground.fit();
+    await page.getByRole("radio", { name: shading }).click();
+    await openPanel(page);
+    await choose(page, shape);
+    await choose(page, look);
+    await panel(page).getByRole("combobox", { name: "Camera" }).selectOption(camera);
+    // The sixth frame of twelve
+    await page.getByRole("slider", { name: "Time" }).fill("0.25");
+    await playground.cameraStops();
+    const screen = await framed(page);
+    expect(Math.abs(screen.width / screen.height - size[0] / size[1])).toBeLessThan(0.01);
+    const video = await save(page);
+    expect([Number(video.facts.width), Number(video.facts.height)]).toEqual(size);
+    const [frame] = await video.frames([6]);
+    expect(apart(screen, frame)).toBeLessThan(8);
+    if (look === "Clay") expect(frame.find((r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) > 50).length).toBe(0);
+    else expect(frame.find(isRed).length).toBeGreaterThan(300);
+    // One gray behind everything: a line of the floor would be another one.
+    if (shading === "Solid") for (const x of [0.02, 0.98]) for (let y = 0.02; y < 1; y += 0.01) expect(Math.abs(frame.colour(x, y, 1)[1] - 59)).toBeLessThan(4);
+  });
+
+test("1080p at 30 frames per second is that", async ({ playground, page }) => {
+  await open(playground, page, scene(0.3));
+  await choose(page, "1080p");
+  await choose(page, "30 fps");
+  await expect(panel(page)).toContainText("1920 × 1080");
+  const { facts } = await save(page);
+  expect(facts).toMatchObject({ width: "1920", height: "1080", avg_frame_rate: "30/1", nb_read_frames: "9" });
+});
+
+test("the page goes on while the video is made, and a change is not in it", async ({ playground, page }) => {
+  await open(playground, page, scene(4));
+  const video = await save(page, async () => {
+    await expect(progress(page)).toBeVisible();
+    await playground.replaceScript('units("m")\nother = box(1, 1, 1) | color(0, 0.7, 0)\n');
+    await expect(playground.partNames).toHaveText(["other"]);
+    await expect(progress(page)).toBeVisible();
+  });
+  expect(video.facts.nb_read_frames).toBe("96");
+  const [first, last] = await video.frames([0, 95]);
+  expect(placeOf(first)).toBeCloseTo(1, 1);
+  expect(placeOf(last)).toBeCloseTo(1 + (8 * 95) / 96, 1);
+  await expect(panel(page)).toBeHidden();
+  await expect(playground.partNames).toHaveText(["other"]);
+});
+
+test("a cancelled video leaves no file, and the next one is whole", async ({ playground, page }) => {
+  await open(playground, page, scene(60));
+  let saved = 0;
+  page.on("download", () => saved++);
+  await make(page).click();
+  await expect.poll(async () => Number(await progress(page).getAttribute("value"))).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(progress(page)).toBeHidden();
+  await playground.replaceScript(scene(0.5));
+  await expect(page.getByRole("group", { name: "Motion" })).toContainText("0.5 s");
+  expect(saved).toBe(0);
+  await openPanel(page);
+  expect((await save(page)).facts.nb_read_frames).toBe("12");
+  expect(saved).toBe(1);
+});
+
+test("a camera that comes into the script, or goes away, is what the panel offers", async ({ playground, page }) => {
+  const camera = panel(page).getByRole("combobox", { name: "Camera" });
+  await open(playground, page, scene(2));
+  await expect(camera).toHaveValue("camera_0");
+  await playground.replaceScript(scene(2, undefined, 'camera(eye=(5, 0, 30), target=(5, 0, 0), up=(0, 1, 0), name="above")\n'));
+  await camera.selectOption("above");
+  await playground.replaceScript(scene(2).replace(/camera\(.*\n/, ""));
+  await expect(camera).toBeHidden();
+  await expect(make(page)).toBeEnabled();
+});
+
+test.describe("a browser without H.264", () => {
+  for (const [name, lose] of [
+    ["has nothing to write a video with", () => void Reflect.deleteProperty(window, "VideoEncoder")],
+    ["writes only other kinds", () => void (VideoEncoder.isConfigSupported = async (config) => ({ supported: false, config }))],
+  ] as const)
+    test(`${name}, and says so before anything starts`, async ({ playground, page }) => {
+      await page.evaluate(lose);
+      await playground.replaceScript(scene(1));
+      await expect(playground.partNames).toHaveText(PARTS);
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Video" }).click();
+      await expect(panel(page).getByRole("alert")).toContainText("cannot make H.264 video");
+      await expect(make(page)).toBeDisabled();
+    });
+});
+
+for (const [name, fail] of [
+  ["an encoder that stops", () => void (VideoEncoder.prototype.encode = () => { throw new DOMException("no", "EncodingError"); })],
+  ["a graphics card that gives up", () => {
+    const card = WebGL2RenderingContext.prototype;
+    const read = card.readPixels;
+    let left = 3;
+    card.readPixels = function (...asked: unknown[]) {
+      if (!left--) this.getExtension("WEBGL_lose_context")?.loseContext();
+      return (read as (...asked: unknown[]) => void).apply(this, asked);
+    };
+  }],
+] as const)
+  test(`${name} saves nothing, and the panel says so`, async ({ playground, page }) => {
+    await open(playground, page, scene(1));
+    let saved = 0;
+    page.on("download", () => saved++);
+    await page.evaluate(fail);
+    await make(page).click();
+    await expect(panel(page).getByRole("alert")).toContainText("could not be made");
+    expect(saved).toBe(0);
+  });
+
+test("a scene that stands still says why it has no video", async ({ playground, page }) => {
+  await playground.replaceScript("a = box(1, 1, 1)\n");
+  await expect(playground.partNames).toHaveText(["a"]);
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Video" })).toHaveAccessibleDescription("Nothing moves in this scene");
+  await page.getByRole("menuitem", { name: "Video" }).click({ force: true });
+  await expect(panel(page)).toBeHidden();
+});
+
+test("on a phone everything of the panel is within reach, and the picture is over it", async ({ playground, page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await page.getByRole("tab", { name: "Script", exact: true }).click();
+  await playground.replaceScript(scene(1));
+  await expect(page.getByRole("slider", { name: "Time" })).toBeVisible();
+  await openPanel(page);
+  await expect(make(page)).toBeInViewport({ ratio: 1 });
+  const [picture, controls] = [(await page.locator(".film").boundingBox())!, (await panel(page).boundingBox())!];
+  expect(picture.y + picture.height).toBeLessThan(controls.y);
+  expect(picture.x).toBeGreaterThanOrEqual(0);
+});

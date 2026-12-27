@@ -11,6 +11,7 @@ use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
 use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
+use crate::person::Skin;
 use crate::rig::{Node, Rig};
 use crate::scene::Scene;
 use serde::Serialize;
@@ -40,6 +41,8 @@ pub struct ScreenMesh {
     /// Where each vertex is in an image, or nothing when no material has one
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+    /// For someone who moves: the bones that each vertex follows, and how much in parts of 255
+    pub follows: Vec<[u8; 8]>,
     pub groups: Vec<ScreenGroup>,
     pub materials: Vec<ScreenMaterial>,
 }
@@ -150,6 +153,27 @@ struct Prepared {
     materials: Vec<ScreenMaterial>,
     pivot: Trs,
     id: String,
+    /// Someone who moves, and where they are in the space of `mesh`
+    person: Option<(Arc<Skin>, Trs)>,
+}
+
+/// The numbers of the people who move, for a player.
+#[derive(Default)]
+pub struct Performance {
+    pub people: Vec<Performer>,
+    pub numbers: Vec<f32>,
+}
+
+/// Someone who moves. The numbers are twelve that take the body to the mesh, row by row, then for each bone
+/// the one that carries it (-1 for none) and its place before any pose, and then for each moment the place of
+/// the first bone and the turn of every one from the bone that carries it, as a quaternion.
+#[derive(Serialize)]
+pub struct Performer {
+    /// The name of the [`ScreenMesh`], which is the first moment
+    pub mesh: String,
+    pub bones: usize,
+    /// Where their numbers begin and how many there are
+    pub numbers: [usize; 2],
 }
 
 /// What the screen shows now. It remembers the names of the meshes that did not change.
@@ -180,7 +204,7 @@ impl Screen {
         };
         let mut nodes = Vec::new();
         for (name, group, mesh) in scene.shown_parts() {
-            let Some(prepared) = self.prepare(&mut before, mesh, false) else { continue };
+            let Some(prepared) = self.prepare(&mut before, scene, mesh, false) else { continue };
             nodes.push(ScreenNode {
                 name: name.to_string(),
                 group: group.map(str::to_string),
@@ -191,7 +215,7 @@ impl Screen {
         }
         for (set, copies) in scene.shown_copies() {
             for copy in copies {
-                let Some(prepared) = self.prepare(&mut before, &copy.mesh, true) else { continue };
+                let Some(prepared) = self.prepare(&mut before, scene, &copy.mesh, true) else { continue };
                 nodes.push(ScreenNode {
                     name: copy.name.clone(),
                     group: copy.group.clone(),
@@ -210,7 +234,8 @@ impl Screen {
     /// The triangles of a mesh of the last scene.
     pub fn mesh(&self, id: &str) -> Option<ScreenMesh> {
         let prepared = self.prepared.values().find(|prepared| prepared.id == id)?;
-        Some(ScreenMesh::new(&prepared.mesh, &prepared.materials))
+        let skin = prepared.person.as_ref().map(|(skin, _)| &**skin);
+        Some(ScreenMesh::new(&prepared.mesh, &prepared.materials, skin))
     }
 
     /// An image of the last scene.
@@ -219,11 +244,23 @@ impl Screen {
         let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
         materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }
+
+    /// The people of the last scene who move.
+    pub fn performance(&self) -> Performance {
+        let mut all = Performance::default();
+        for Prepared { id, person, .. } in self.prepared.values() {
+            let Some((skin, place)) = person.as_ref().filter(|_| all.people.iter().all(|known| known.mesh != *id)) else { continue };
+            let start = all.numbers.len();
+            skin.numbers(place, &mut all.numbers);
+            all.people.push(Performer { mesh: id.clone(), bones: skin.bones.len(), numbers: [start, all.numbers.len() - start] });
+        }
+        all
+    }
 }
 
 impl Screen {
     /// `None` for a mesh without triangles.
-    fn prepare(&mut self, before: &mut HashMap<Key, Prepared>, source: &Arc<PolyMesh>, is_copy: bool) -> Option<&Prepared> {
+    fn prepare(&mut self, before: &mut HashMap<Key, Prepared>, scene: &Scene, source: &Arc<PolyMesh>, is_copy: bool) -> Option<&Prepared> {
         if source.faces.is_empty() || source.verts.is_empty() {
             return None;
         }
@@ -241,7 +278,8 @@ impl Screen {
                     }
                 };
                 let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot }
+                let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person }
             })
         }))
     }
@@ -256,7 +294,7 @@ fn content_id(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> String {
 }
 
 impl ScreenMesh {
-    fn new(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
+    fn new(mesh: &PolyMesh, materials: &[ScreenMaterial], skin: Option<&Skin>) -> Self {
         let mut all = Self::default();
         let primitives = pack_glb_primitives(mesh, false, 1.0);
         let has_colors = primitives.iter().any(|primitive| !primitive.colors.is_empty());
@@ -285,6 +323,9 @@ impl ScreenMesh {
             all.indices.extend(primitive.indices.iter().map(|index| index + first));
             if has_colors {
                 all.colors.extend(primitive.colors.iter().map(|color| color.map(|channel| f32::from(channel) / f32::from(u16::MAX))));
+            }
+            if let Some(skin) = skin {
+                all.follows.extend(primitive.verts.iter().map(|vert| skin.follows[*vert as usize]));
             }
             all.positions.extend(primitive.positions);
             all.normals.extend(primitive.normals);

@@ -1,7 +1,7 @@
 import { FORMATS } from "../engine/types.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
-import { Check, Cross, Download, GitHub, Link, Logo, Projects, Redo, Search, Undo } from "./icons.tsx";
+import { Check, Code, Cross, Download, GitHub, Link, Logo, Projects, Redo, Search, Undo } from "./icons.tsx";
 import { People } from "./People.tsx";
 import type { NotKept } from "../projects/shelf.ts";
 import type { Outcome, State } from "./state.ts";
@@ -27,6 +27,10 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
           <span>{state.project.name}</span>
         </CommandButton>
       )}
+      <CommandButton id="script" studio={studio} state={state} className="script-button" isPressed={state.showsScript}>
+        <Code />
+        <span>Script</span>
+      </CommandButton>
       <p className="not-kept" role="status" aria-label="Project">
         {state.notKept && NOT_KEPT[state.notKept]}
       </p>
@@ -56,6 +60,10 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
               <small>.{format}</small>
             </button>
           ))}
+          <CommandButton id="download-video" studio={studio} state={state} role="menuitem" popoverTarget="formats" label="Video">
+            <span>Video</span>
+            <small>.mp4</small>
+          </CommandButton>
         </div>
         <a className="github" href="https://github.com/tupizz/alchemesh" target="_blank" rel="noreferrer" aria-label={COMMANDS.github.name} data-tip>
           <GitHub />

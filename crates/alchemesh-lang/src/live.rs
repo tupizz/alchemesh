@@ -140,9 +140,21 @@ impl Session {
 
     /// Attach a file for `load("name")`.
     pub fn insert_asset(&mut self, name: impl Into<String>, bytes: Vec<u8>) {
+        let name = name.into();
+        // A result that came from a made file has it all in its text, so it stays.
+        if !alchemesh_core::made::is_made(&name) {
+            self.memory.files += 1;
+        }
         self.shown = None;
         self.start.insert_asset(name, bytes);
-        self.memory.files += 1;
+    }
+
+    /// Forget an attached file. The scene of now keeps what came from it.
+    pub fn remove_asset(&mut self, name: &str) {
+        if self.start.assets.remove(name).is_some() && !alchemesh_core::made::is_made(name) {
+            self.shown = None;
+            self.memory.files += 1;
+        }
     }
 
     /// Change the scene that every run starts from.

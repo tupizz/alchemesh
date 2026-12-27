@@ -3,7 +3,7 @@
 
 use crate::evaluate::{CallValues, Evaluator};
 use crate::pipeline::Val;
-use alchemesh_core::rig::{Aim, Joint, Limb};
+use alchemesh_core::rig::{Aim, Joint, Limb, Tip};
 
 impl Evaluator<'_> {
     pub(crate) fn joint(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
@@ -40,17 +40,20 @@ impl Evaluator<'_> {
         let joint = text(given, "joint", 0, ctx)?;
         let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
         let from = given.named.get("from").ok_or_else(|| format!("{ctx}: missing from=\"the joint of the shoulder\""))?.as_str(ctx)?;
-        let tip = point(given, "tip", ctx)?;
+        let tip = match given.named.get("tip") {
+            Some(Val::Str(name)) => Tip::Joint(name.to_string()),
+            _ => Tip::At(point(given, "tip", ctx)?),
+        };
+        let turn = given.named.get("turn").map(|turn| turn.as_vec3(ctx)).transpose()?.map(|turn| turn.to_array());
         let bend = given.named.get("bend").map(|bend| bend.as_vec3(ctx)).transpose()?.map(|bend| bend.to_array());
         let locked = given.named.get("lock").map_or(Ok(false), |lock| lock.as_bool(ctx))?;
-        // With one joint in both places, the scene says what is wrong.
-        if from != joint {
-            self.takes_target(from, ctx)?;
-        }
-        self.takes_target(joint, ctx)?;
         self.budget.spend(self.scene.joints().len(), line)?;
-        let limb = Limb { joint: joint.to_string(), from: from.to_string(), target, tip, bend, locked };
-        self.scene.add_limb(limb).map_err(|why| self.map_scene_err(ctx, why))?;
+        let limb = Limb { joint: joint.to_string(), from: from.to_string(), target, tip, bend, turn, locked };
+        // First the scene, which says what is wrong with one joint in two places.
+        self.scene.add_limb(limb.clone()).map_err(|why| self.map_scene_err(ctx, why))?;
+        for joint in limb.joints() {
+            self.takes_target(joint, ctx)?;
+        }
         Ok(Val::Bool(true))
     }
 

@@ -1,4 +1,5 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
@@ -17,11 +18,17 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "look":
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
-      return on.check(request.part, request.expected);
+      return on.check(request.part, request.expected, request.before);
+    case "effects":
+      return on.effects(request.before);
     case "aim":
       return on.aim(request.script, request.joint, request.target);
     case "origin":
       return on.origin(request.script, request.part, request.spot);
+    case "rounding":
+      return on.rounding(request.script, request.part, request.edge);
+    case "width":
+      return on.width(request.script, request.part, request.step, request.width);
     case "shares":
       return on.shares(request.script, request.part, request.from, request.other);
     case "measure":
@@ -29,18 +36,40 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "give":
       on.give(request.name, request.bytes);
       return true;
+    case "cameras":
+      return on.cameras();
     case "export":
       return on.export(request.format);
   }
 }
 
+/** The body of a person comes with the first script that has one. */
+async function answerWithPeople(on: Session, { id, request }: { id: number; request: Request }): Promise<Replies[keyof Replies]> {
+  try {
+    return await answer(on, request);
+  } catch (error) {
+    if (on.people || !personIn(error)) throw error;
+    self.postMessage({ id, isFetching: true } satisfies Reply);
+    try {
+      on.people = await persist(() => loadPeople());
+    } catch {
+      const message = "The body of a person did not arrive. Check the connection, then change the script to try again.";
+      if (request.kind === "run") return { ok: false, line: null, message };
+      throw new Error(message);
+    }
+    self.postMessage({ id, isFetching: false } satisfies Reply);
+    return answer(on, request);
+  }
+}
+
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
-  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs }) => [positions, normals, indices, colors, uvs]);
-  return [...arrays, ...value.images.map(({ bytes }) => bytes), value.moving?.data.places].flatMap((array) => (array ? [array.buffer] : []));
+  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);
+  const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
+  return [...arrays, ...value.images.map(({ bytes }) => bytes), ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
 }
 
 /** Each worker gets the files of the last one. Nobody waits for that, so it only says what went wrong. */
@@ -56,7 +85,7 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } 
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
-    const value = await answer(await session, data.request);
+    const value = await answerWithPeople(await session, data);
     self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
     return;
   } catch (error) {

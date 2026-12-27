@@ -60,8 +60,9 @@ Without `--editor`, the server keeps its independent scene and normal tools.
 | `src/files` | Turns a file that somebody drops into lines of the script |
 | `src/viewer` | Draws the parts and lets a person pick, move, turn and scale them |
 | `src/agent` | The conversation with a model, its tools, and who can answer |
-| `src/demo` | The first scene and the demo that needs no key |
+| `src/demo` | The first scene, and the demos that need no key |
 | `src/studio` | The state of the page and its panels |
+| `src/video` | What a person chooses for a video, its colours and its file |
 | `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
 | `src/room` | Shared scenes: what the page and the server say to each other, and both sides of it |
@@ -78,6 +79,32 @@ A tip follows anything with `data-command`, or with `data-tip` and a label of it
 
 What the page says about an operation of the language comes from `docs/reference`, which the build reads, and from the engine.
 An operation without a sentence there has none in its tip.
+
+The script is closed at the first visit, and `Cmd+B` or `Ctrl+B` opens it over the chat.
+This browser remembers that it is open.
+While it is closed, `src/studio/Said.tsx` tells its errors on the scene, and `src/studio/plain.ts` turns the warnings of the engine into words for somebody who does not write code.
+
+A click on "+" opens the shapes of `src/language/parts.ts` as pictures, and `Shift+A` looks for one by its name.
+A new shape needs its line there, its command in `src/studio/commands.ts`, and its picture, which comes from the built page:
+
+```bash
+npm run build -w apps/playground
+npm run shape-pictures -w apps/playground -- ring    # without a name, all of them
+```
+
+## Scripted demos
+
+A demo is a list of requests with answers that were written in advance.
+The page plays them through the same code as a live conversation, and the engine builds the scene.
+
+To add one, write a file in `src/demo` as the others are, and a line in `src/demo/demos.ts`.
+Every number in an answer needs a claim in `proof`, which a test gives to the engine.
+Then take its picture, which plays the demo in the built page:
+
+```bash
+npm run build -w apps/playground
+npm run demo-pictures -w apps/playground -- camper-van    # without a name, all of them
+```
 
 ## Projects
 
@@ -103,6 +130,22 @@ A copy of a project gets the files too.
 The projects that are not open keep up to 256 MB of files together.
 Over that, the ones that were open longest ago ask for their files again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
+
+## Videos
+
+"Download", then "Video", writes a scene with `animate(...)` as an MP4 with H.264, in the browser.
+While the panel is open, the 3D view shows the picture of the video, drawn by the code that draws the file.
+
+- **Every frame is drawn for its own second**, and not taken from the screen, so a slow computer makes the same video.
+  A scene of `s` seconds has `s` times the frames per second, and the last frame comes before the scene starts again.
+- **The camera** is one of the script's, or what the person sees. The page reads those of the script in the GLB of the scene, because a run does not give them.
+  A lens that changes with time stays as it was at the start.
+- **A video has the scene of the click.** The person can change it meanwhile.
+- **The encoder** is the one of the browser ([WebCodecs](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API)). A browser without H.264 says so before anything starts.
+  [Mediabunny](https://mediabunny.dev) (MPL-2.0) writes the file, and loads with the first video.
+- **Another look** is an entry in `src/viewer/looks.ts`, and another shape, size or rate is one in `src/video/setup.ts`.
+
+The whole file is in memory until the browser saves it.
 
 ## The free trial
 
@@ -200,5 +243,7 @@ They skip that part when there is none, except in CI.
 
 `npm run speed -w apps/playground` measures the time from the text to the pixels, on a scene with 300 parts.
 It needs the build and the browser of the lines above, and a graphics card.
+
+The tests of the videos read the files with `ffmpeg` and `ffprobe`, which have to be on the path.
 
 [tests/README.md](tests/README.md) lists what can go wrong and which test covers it.

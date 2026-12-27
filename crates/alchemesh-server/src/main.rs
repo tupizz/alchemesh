@@ -609,6 +609,7 @@ fn send_503(mut s: TcpStream, reason: &'static str) {
 }
 
 fn main() {
+    alchemesh_app::people::invite();
     let cfg = parse_args().unwrap_or_else(|error| {
         eprintln!("ERR: {error}");
         std::process::exit(2);
