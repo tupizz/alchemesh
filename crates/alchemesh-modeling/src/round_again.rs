@@ -199,7 +199,7 @@ pub(crate) fn round_again(
                 continue;
             }
             let plane = Plane::of(mesh, other);
-            let is_end = next < straight && !plane.is(&a, near) && !plane.is(&b, near);
+            let is_end = next < straight && !is_round(&mesh.faces[other]) && !plane.is(&a, near) && !plane.is(&b, near);
             if let Some(i) = sides.iter().position(|side| side.is(&plane, near)) {
                 faces[i].1 |= is_end;
             } else {
@@ -208,6 +208,18 @@ pub(crate) fn round_again(
             }
         }
         next += 1;
+    }
+
+    // A face can also touch the corners at one point only, such as the top over an edge that goes up.
+    for f in 0..mesh.faces.len() {
+        if strips.contains(&f) || !mesh.faces[f].verts.iter().any(|v| strips.iter().any(|&s| mesh.faces[s].verts.contains(v))) {
+            continue;
+        }
+        let plane = Plane::of(mesh, f);
+        if !sides.iter().any(|side| side.is(&plane, near)) {
+            sides.push(plane);
+            faces.push((f, false));
+        }
     }
 
     // In the plane across the edge: where the two faces would meet, and the way into each of them.
@@ -273,10 +285,19 @@ pub(crate) fn round_again(
         for (plane, (_, is_end)) in sides.iter().zip(&faces) {
             planes.push(Plane { at: if *is_end { plane.at } else { plane.at - radius }, ..*plane });
         }
+        // A larger round only takes away, so the corners stay as they are and new flat pieces go between them.
+        let (mut first, mut last) = (from, to);
+        if straight > 1 && width > halves[0].1 + near {
+            for &f in &strips[..straight] {
+                let ends = points_of(mesh, &[f]);
+                last = last.min(reach(&ends, &a, corner, along, f64::MAX));
+                first = first.max(-reach(&ends, &a, corner, -along, f64::MAX));
+            }
+        }
         let down = -(a.normal + b.normal).normalized();
         planes.push(Plane { normal: down, at: down.dot(corner) + (halves[0].1 + halves[1].1 + radius) * 2.0 });
-        planes.push(Plane { normal: along, at: to });
-        planes.push(Plane { normal: -along, at: -from });
+        planes.push(Plane { normal: along, at: last });
+        planes.push(Plane { normal: -along, at: -first });
         let mut reached = Vec::new();
         for center in corners_of(&planes, near) {
             let mut touched = Vec::new();
@@ -296,13 +317,22 @@ pub(crate) fn round_again(
                 }
             }
         }
-        // Seen most when the new width is almost the old one. A fifth more got 64 of 67 such rounds closed.
+        // Seen most when the new width is almost the old one. A fifth more closes nearly all of them.
         let open = || format!("the round does not close with width={width}: use a larger or a smaller width, such as {:.4}", width * 1.2);
         let mut fill = convex_hull_points(&reached, op_id).map_err(|_| open())?;
         // A little more, so that the two share more than a face.
         for (way, old, _) in halves {
             fill = bisect_plane_direct(&fill, way, way.dot(corner) + 1.001 * old, op_id).ok_or_else(open)?;
         }
+        // The ball looks over an end that is not square to the edge.
+        sides.push(Plane { normal: along, at: last });
+        sides.push(Plane { normal: -along, at: -first });
+        for side in &sides {
+            if any_above(&fill.verts, &[*side], near) {
+                fill = bisect_plane_direct(&fill, side.normal, side.at, op_id).ok_or_else(open)?;
+            }
+        }
+        sides.truncate(faces.len());
         paint(&mut fill, mat_id, along);
         for f in 0..fill.faces.len() {
             let plane = Plane::of(&fill, f);

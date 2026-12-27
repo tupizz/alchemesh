@@ -134,6 +134,10 @@ fn after_one_edge_its_neighbours_and_the_same_edge_get_their_widths_too() {
                 let (mesh, _) = part(&script);
                 let (on, off) = slice(&mesh, one);
                 assert!(on >= 7 && off < 0.02 * one, "{script}: {on} corners, and one is {off} away");
+                // The first round goes on to its ends: the second one does not stand out of it.
+                let ball = |p: &&Vec3| p.y < one - 20.0 && p.z > 5.0 - one;
+                let out = mesh.verts.iter().filter(ball).fold(0.0_f64, |out, p| out.max((p.y + 20.0 - one).hypot(p.z - 5.0 + one) - one));
+                assert!(out < 1e-5, "{script}: {out} outside of the first round");
             }
         }
         for two in [0.5, 2.0, 3.0] {
@@ -151,6 +155,49 @@ fn a_round_edge_becomes_a_chamfer_and_a_chamfer_becomes_round() {
     for (first, second) in [("20, segs=6", "10"), ("10", "20, segs=6"), ("20, segs=6", "15"), ("20", "20, segs=8"), ("5, segs=2", "30, segs=8")] {
         let (twice, once) = (ends(first, second), only(second));
         assert!((twice - once).abs() < 1e-3, "{first} and then {second}: {twice}, and alone {once}");
+    }
+}
+
+/// A smaller round has all of the part of before and stays inside the part without rounds. A larger one stays
+/// inside the part of before. Where the sides are not square, the faces at the ends of the edge count too.
+#[test]
+fn the_new_round_stays_between_the_old_one_and_the_sharp_part() {
+    let volume = |shape: &str| run(&format!("p = {shape}")).unwrap_or_else(|e| panic!("{shape}: {e}")).1.volume;
+    let cases: [(f64, f64, f64, u32, &str, f64); 6] = [
+        (28.52, 47.9, 2.847, 6, "front, right", 2.84),
+        (63.07, 58.39, 4.962, 1, "back, right", 4.8628),
+        (28.22, 17.34, 2.678, 1, "front, right", 0.9594),
+        (57.58, 28.09, 3.592, 1, "back, right", 5.593),
+        (56.86, 13.33, 4.407, 6, "back, right", 4.4158),
+        (40.0, 30.0, 4.0, 4, "back, right", 2.0),
+    ];
+    for (x, height, round, segments, edge, width) in cases {
+        let sharp = format!("extrude2d([(-40,-30), ({x},-30), (40,30), (-40,30)], 0, {height})");
+        let old = format!("{sharp} | bevel(all, {round}, segs={segments})");
+        let new = format!("{old} | bevel(between({edge}), {width}, segs={segments})");
+        let (mesh, _) = part(&format!("p = {new}"));
+        let side = Vec3::new(60.0, x - 40.0, 0.0).normalized();
+        let out = mesh.verts.iter().fold(0.0_f64, |out, p| {
+            out.max((*p - Vec3::new(40.0, 30.0, 0.0)).dot(side)).max(p.z - height).max(-p.z).max(p.y.abs() - 30.0).max(-40.0 - p.x)
+        });
+        assert!(out < 1e-5, "{new}: {out} outside of the sharp part");
+        let (inner, outer) = if width < round { (&old, &new) } else { (&new, &old) };
+        let lost = volume(inner) - volume(&format!("({inner}) | intersect({outer})"));
+        // As much as the flat pieces of a round leave out along an edge of at most 105.
+        let facets = 0.6 * round.max(width).powi(2) * 105.0 / f64::from(segments * segments);
+        assert!(lost < facets, "{new}: {lost} of {inner} is not in {outer}");
+    }
+}
+
+/// The corners at the ends of an edge only lose material when its round gets larger, also with other flat pieces.
+#[test]
+fn a_little_larger_round_does_not_fill_the_corners() {
+    let old = "box(80, 60, 40) | bevel(all, 4, segs=6)";
+    let corner = |shape: &str| part(&format!("p = ({shape}) | intersect(box(3.6, 80, 60) | move(38.2, 0, 0))")).1.volume;
+    let before = corner(old);
+    for (width, segments) in [(4.01, 4), (4.04, 8), (4.2, 8)] {
+        let after = corner(&format!("{old} | bevel(between(front, top), {width}, segs={segments})"));
+        assert!(after < before + 1e-6, "{width} with segs={segments}: {} more", after - before);
     }
 }
 
@@ -180,10 +227,10 @@ fn a_round_that_something_cuts_through_is_refused_with_the_way_out() {
 fn a_round_that_does_not_close_is_refused_with_a_width_that_does() {
     let with = |width: &str| {
         run(&format!(
-            "p = extrude2d([(-40,-30), (28.52,-30), (40,30), (-40,30)], 0, 47.9) | bevel(all, 2.847, segs=6) | bevel(between(back, top), {width}, segs=1)"
+            "p = extrude2d([(-40,-30), (29.97,-30), (40,30), (-40,30)], 0, 50.22) | bevel(all, 2.864, segs=6) | bevel(between(back, top), {width}, segs=1)"
         ))
     };
-    let error = with("2.84").unwrap_err();
+    let error = with("2.858").unwrap_err();
     assert!(!error.contains("hull") && !error.contains("manifold"), "{error}");
     let width = error.split("such as ").nth(1).unwrap_or_else(|| panic!("no width to try: {error}")).trim();
     with(width).unwrap_or_else(|e| panic!("{width}: {e}"));
