@@ -6,7 +6,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::Motion;
 
 use crate::fold::Fold;
-use crate::{Body, Shaped, Twist};
+use crate::{Body, Joint, Shaped, Twist};
 
 /// A turn as a quaternion `[x, y, z, w]`, as glTF has it.
 pub(crate) type Turn = [f64; 4];
@@ -31,6 +31,13 @@ impl Side {
             Self::Right => "right",
         }
     }
+}
+
+/// What carries a bone, and the joint that it turns around.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Bone {
+    pub parent: Option<usize>,
+    pub joint: usize,
 }
 
 /// How every joint turns, from the body as drawn.
@@ -68,33 +75,48 @@ impl Body {
     /// then the ones in the middle of a fold.
     #[must_use]
     pub fn motions(&self, shaped: &Shaped, pose: &Pose) -> Vec<Motion> {
-        let mut turned: Vec<Turn> = Vec::with_capacity(self.bones);
-        let mut places: Vec<Vec3> = Vec::with_capacity(self.bones);
-        for (at, joint) in self.joints.iter().enumerate() {
-            let own = unit(pose.turns[at]);
-            let (turn, place) = match joint.parent {
-                Some(parent) => (after(turned[parent], own), places[parent] + turn(turned[parent], shaped.joints[at] - shaped.joints[parent])),
-                None => (own, shaped.joints[at] + pose.shift),
-            };
-            turned.push(turn);
-            places.push(place);
+        let mut gone: Vec<(Turn, Vec3)> = Vec::with_capacity(self.bones);
+        for (Bone { parent, joint }, own) in self.bones().into_iter().zip(self.turns(shaped, pose)) {
+            let at = shaped.joints[joint];
+            gone.push(match parent {
+                Some(parent) => {
+                    let (carried, place) = gone[parent];
+                    (after(carried, own), place + turn(carried, at - shaped.joints[parent]))
+                }
+                None => (own, at + pose.shift),
+            });
         }
-        let mut motions: Vec<Motion> = (0..self.joints.len()).map(|at| motion(turned[at], shaped.joints[at], places[at])).collect();
-        motions.resize(self.bones, Motion::REST);
+        gone.into_iter().zip(self.bones()).map(|((turn, place), Bone { joint, .. })| motion(turn, shaped.joints[joint], place)).collect()
+    }
+
+    /// Every bone. The ones after the joints have a joint for a parent, and nothing else follows them.
+    pub(crate) fn bones(&self) -> Vec<Bone> {
+        let mut bones: Vec<Bone> = self.joints.iter().enumerate().map(|(joint, Joint { parent, .. })| Bone { parent: *parent, joint }).collect();
+        bones.resize(self.bones, Bone { parent: Some(0), joint: 0 });
+        for Twist { bone, follows, .. } in &self.twists {
+            bones[*bone] = Bone { parent: Some(*follows), joint: *follows };
+        }
+        for Fold { bone, joint } in &self.folds {
+            bones[*bone] = Bone { parent: self.joints[*joint].parent, joint: *joint };
+        }
+        bones
+    }
+
+    /// How a pose turns every bone, from the bone that carries it.
+    pub(crate) fn turns(&self, shaped: &Shaped, pose: &Pose) -> Vec<Turn> {
+        let mut turns: Vec<Turn> = pose.turns.iter().map(|own| unit(*own)).collect();
+        turns.resize(self.bones, [0.0, 0.0, 0.0, 1.0]);
         for Twist { bone, follows, twisted, share } in &self.twists {
             let Some(next) = self.joints.iter().position(|joint| joint.parent == Some(*follows)) else { continue };
             let along = (shaped.joints[next] - shaped.joints[*follows]).normalized();
             // The joint of the twist already has all of it, and the one before it has nothing.
             let share = if follows == twisted { share - 1.0 } else { *share };
-            let twist = around(along, share * twist(unit(pose.turns[*twisted]), along));
-            motions[*bone] = motion(after(turned[*follows], twist), shaped.joints[*follows], places[*follows]);
+            turns[*bone] = around(along, share * twist(turns[*twisted], along));
         }
         for Fold { bone, joint } in &self.folds {
-            let Some(parent) = self.joints[*joint].parent else { continue };
-            let turn = after(turned[parent], half(unit(pose.turns[*joint])));
-            motions[*bone] = motion(turn, shaped.joints[*joint], places[*joint]);
+            turns[*bone] = half(turns[*joint]);
         }
-        motions
+        turns
     }
 
     /// Where the vertices go with their bones.
@@ -149,6 +171,14 @@ pub(crate) fn between(from: Vec3, to: Vec3) -> Turn {
 pub(crate) fn half([x, y, z, w]: Turn) -> Turn {
     let sign = if w < 0.0 { -1.0 } else { 1.0 };
     unit([x * sign, y * sign, z * sign, w * sign + 1.0])
+}
+
+/// The turn at a part of the short way from one to another.
+pub(crate) fn mix(from: Turn, to: Turn, part: f64) -> Turn {
+    let way = after(back(from), to);
+    let sign = way[3].signum();
+    let axis = Vec3::new(way[0], way[1], way[2]) * sign;
+    after(from, around(axis.normalized(), 2.0 * part * axis.len().atan2(way[3].abs())))
 }
 
 /// The part of a turn that goes around an axis, as an angle from -pi to pi.

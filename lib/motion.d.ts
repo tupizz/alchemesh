@@ -1,4 +1,4 @@
-import type { AlchemeshMotionData, AlchemeshNode } from "./index.js";
+import type { AlchemeshMesh, AlchemeshMotionData, AlchemeshNode, AlchemeshPersonData } from "./index.js";
 
 /** The motion of one run, at the last second that was asked for. */
 export interface AlchemeshMotion {
@@ -17,3 +17,15 @@ export interface AlchemeshMotion {
 
 /** Open the `motion` of a run, with the `nodes` of the same run. */
 export function openMotion(motion: AlchemeshMotionData, nodes: readonly AlchemeshNode[]): AlchemeshMotion;
+
+/** The skin of someone who moves, at the last second that was asked for. */
+export interface AlchemeshPerson {
+  /** They take the place of the ones in the mesh. `at` changes them in place. The normals are not of length 1. */
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  /** Bends the skin as it is at a second. After the end of the moves it stays as it is there. */
+  at(seconds: number): void;
+}
+
+/** Open one of `motion.people`, with the mesh that it names. */
+export function openPerson(person: AlchemeshPersonData, mesh: Pick<AlchemeshMesh, "positions" | "normals" | "follows">): AlchemeshPerson;

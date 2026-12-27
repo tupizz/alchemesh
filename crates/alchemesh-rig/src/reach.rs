@@ -66,7 +66,8 @@ pub fn reach(root: [f64; 3], [first, second]: [f64; 2], goal: [f64; 3], bend: [f
     };
 
     let near = (first - second).abs();
-    let far = wanted.clamp(near, span);
+    // Not `clamp`: it can print its limits, and that is a tenth of the module of a person.
+    let far = wanted.max(near).min(span);
     let end = if wanted == far { goal } else { root + ahead * far };
 
     // Project the shorter link from its own anchor. Subtracting a nearly

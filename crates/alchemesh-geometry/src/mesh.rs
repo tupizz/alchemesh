@@ -863,7 +863,7 @@ pub struct PolyMesh {
     #[serde(skip)]
     pub placement_count: usize,
     /// Optional author-declared lint intents (`"seated"`, `"reveal"`, `"display"`, `"sheet"`) (#458, #396).
-    /// The mesh of a person also has [`BODY`].
+    /// The mesh of a person also has one that starts with [`PERSON`].
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub intents: BTreeSet<String>,
     next_lineage: LineageId,
@@ -881,11 +881,11 @@ pub struct PolyMesh {
     manifold_cert: Option<u128>,
 }
 
+/// How the intent of a person begins. The rest of it is what the script asked for.
+pub const PERSON: &str = "person:";
+
 /// The quad that two triangles sharing an edge came from, with the corner of each vertex. `None`
 /// when they disagree on the texture at that edge or the quad would not be convex.
-/// The intent of a body, whose skin touches itself when it bends and which has eyes and teeth inside.
-pub const BODY: &str = "body";
-
 #[doc(hidden)]
 pub fn merge_glb_quad_tris(
     verts: &[Vec3],
@@ -2960,6 +2960,11 @@ impl PolyMesh {
     pub fn clear_certs(&mut self) {
         self.si_cert = None;
         self.manifold_cert = None;
+    }
+
+    /// Whether this is a person, whose skin touches itself when it bends and who has eyes and teeth inside.
+    pub fn is_person(&self) -> bool {
+        self.intents.iter().any(|intent| intent.starts_with(PERSON))
     }
 
     /// Record an author-declared lint intent (`"seated"`, `"reveal"`, `"display"`, or `"sheet"`)

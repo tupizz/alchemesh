@@ -70,7 +70,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `person` | function | `person(pose="stand", height=1.7, smile=0, turn=0, at=)` | `pose`, `height`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
+| `person` | function | `person(pose="stand", height=1.7, smile=0, moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)` | `pose`, `height`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `moves`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
 
 ## `alchemesh spec --topic deform`
 

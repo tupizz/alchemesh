@@ -30,6 +30,8 @@ struct WasmState {
     mesh: ScreenMesh,
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
+    /// What the people of that scene do
+    performance: Vec<f32>,
     result_buf: Vec<u8>,
     result_is_err: u32,
 }
@@ -41,6 +43,7 @@ impl WasmState {
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
             motion: Vec::new(),
+            performance: Vec::new(),
             result_buf: Vec::new(),
             result_is_err: 0,
         }
@@ -430,6 +433,7 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
         };
         let mut answer = json!(observation);
         let shown = screen.show(live.scene());
+        let performance = screen.performance();
         answer["nodes"] = json!(shown.nodes);
         if let Some(rig) = shown.rig {
             answer["rig"] = json!(rig);
@@ -437,8 +441,15 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
         answer["unit"] = json!(live.scene().unit.symbol());
         if let Some((seconds, nodes, places)) = live.scene().motion_numbers() {
             answer["motion"] = json!({"seconds": seconds, "nodes": nodes, "places": [places.as_ptr() as usize, places.len()]});
-            // The numbers do not move with the list that holds them.
-            s.motion = places;
+            if !performance.people.is_empty() {
+                let start = performance.numbers.as_ptr() as usize;
+                answer["motion"]["people"] = performance.people.iter().map(|person| {
+                    let [first, count] = person.numbers;
+                    json!({"mesh": person.mesh, "bones": person.bones, "numbers": [start + 4 * first, count]})
+                }).collect();
+            }
+            // The numbers do not move with the lists that hold them.
+            (s.motion, s.performance) = (places, performance.numbers);
         }
         s.set_ok_str(answer.to_string())
     })
@@ -473,6 +484,7 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
             "normals": place(&mesh.normals),
             "colors": (!mesh.colors.is_empty()).then(|| place(&mesh.colors)),
             "indices": [mesh.indices.as_ptr() as usize, mesh.indices.len()],
+            "follows": (!mesh.follows.is_empty()).then(|| place(&mesh.follows)),
             "groups": mesh.groups,
             "materials": mesh.materials,
         });

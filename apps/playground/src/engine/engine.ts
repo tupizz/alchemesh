@@ -70,6 +70,8 @@ export class Engine {
   /** A newer script waits for the end of the active one. */
   #isReplaced = false;
   #limit = 0;
+  /** The active request waits for the network, and that time is nobody's fault. */
+  #isFetching = false;
   #notice = 0;
   /** What the person waits for, and what they read. The words come later. */
   #work: Work | null = null;
@@ -281,7 +283,16 @@ export class Engine {
   }
 
   #startLimit(): void {
+    if (this.#isFetching) return;
     this.#limit ||= window.setTimeout(() => this.#give("slow"), TIME_LIMIT_MS);
+  }
+
+  /** A request starts again after its download, so its limit does too. */
+  #fetches(isFetching: boolean): void {
+    clearTimeout(this.#limit);
+    this.#limit = 0;
+    this.#isFetching = isFetching;
+    if (this.#hasLimit || this.#isReplaced) this.#startLimit();
   }
 
   #load(): void {
@@ -294,7 +305,9 @@ export class Engine {
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
-      if (data.id === this.#id && this.#active) this.#answered(data);
+      if (data.id !== this.#id || !this.#active) return;
+      if ("isFetching" in data) this.#fetches(data.isFetching);
+      else this.#answered(data);
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -355,7 +368,7 @@ export class Engine {
     this.#next();
   }
 
-  #answered(data: Extract<Reply, { id: number }>): void {
+  #answered(data: Exclude<Extract<Reply, { id: number }>, { isFetching: boolean }>): void {
     if (isRun(this.#active)) {
       // The worker keeps the lines that it finished, so what was slow may be quick now.
       this.#refused = null;
@@ -375,7 +388,7 @@ export class Engine {
   #finish(): Job | null {
     clearTimeout(this.#limit);
     this.#limit = 0;
-    this.#isRestoring = this.#isReplaced = false;
+    this.#isRestoring = this.#isReplaced = this.#isFetching = false;
     const job = this.#active;
     this.#active = null;
     return job;

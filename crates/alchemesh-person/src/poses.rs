@@ -154,7 +154,7 @@ impl Pose {
             }
             // The thumb lies over the other fingers when they close.
             let (thumb, palm) = (bone("hand_thumb_2", "hand_thumb_4"), bone("hand_thumb_2", "hand_ring_2"));
-            pose.turns[body.joint(&name("hand_thumb_2"))] = around(thumb.cross(palm).normalized(), others * thumb.dot(palm).acos());
+            pose.turns[body.joint(&name("hand_thumb_2"))] = around(thumb.cross(palm).normalized(), others * thumb.cross(palm).len().atan2(thumb.dot(palm)));
         }
         Ok(pose)
     }
