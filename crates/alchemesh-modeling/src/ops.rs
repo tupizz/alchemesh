@@ -1829,7 +1829,7 @@ fn try_bevel_vertical_prism(
     // vertical cylindrical walls/bores from the source mesh.
     fillet_cyls.extend(collect_z_cylinder_surfaces(mesh));
     tag_matching_curved_surfaces(&mut res, &fillet_cyls);
-    res.tag_all_faces("bevel");
+    tag_new_walls(mesh, &mut res, std::iter::once(&poly).chain(&holes));
     if mesh.materials.len() == 1 {
         res.assign_material(mesh.materials[0].clone(), None);
     } else if mesh.materials.len() > 1 {
@@ -1840,6 +1840,27 @@ fn try_bevel_vertical_prism(
     res.pivot = mesh.pivot;
     res.render_meta = mesh.render_meta.clone();
     Some((res, min_clamped_d))
+}
+
+/// Tag the walls of `dst` that are not on the outline of `src`, the prism that it was made from. The others keep
+/// the tag when they have it from an earlier bevel.
+fn tag_new_walls<'a>(src: &PolyMesh, dst: &mut PolyMesh, outline: impl Iterator<Item = &'a Vec<(f64, f64)>> + Clone) {
+    let near = src.aabb().size().len() * 1e-7;
+    for f in 0..dst.faces.len() {
+        let (normal, middle) = (dst.face_normal(f), dst.face_centroid(f));
+        if normal.z.abs() > 0.5 {
+            continue;
+        }
+        let at = (middle.x, middle.y);
+        let is_new = !outline.clone().any(|ring| crate::sketch2d::min_dist_to_poly_boundary(at, ring) < near);
+        let was_round = |g: usize| {
+            let is_same = || normal.dot(src.face_normal(g)) > 1.0 - 1e-9 && normal.dot(middle - src.face_centroid(g)).abs() < near;
+            src.faces[g].has_tag("bevel") && is_same()
+        };
+        if is_new || (0..src.faces.len()).any(was_round) {
+            dst.faces[f].add_tag("bevel");
+        }
+    }
 }
 
 /// Give every face of `dst` (rebuilt from `src`, e.g. a re-extruded prism) the material of the

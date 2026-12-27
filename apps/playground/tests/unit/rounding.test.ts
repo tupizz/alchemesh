@@ -100,3 +100,22 @@ p = box(60, 40, 10) | bevel(between(front, right), 9) | bevel(between(left, top)
     assert.equal(refusal!.others[0], 8.5);
   }
 });
+
+test("an upright edge gets another width after all of them were rounded, and so does the width offered in place of one that is too large", () => {
+  const script = "p = box(60, 40, 10) | bevel(vertical, 3, segs=8)";
+  const { session, place } = edgeOf(script, ([x, y]) => (near(x, 27) && near(y, -20)) || (near(x, 30) && near(y, -17)));
+  const found = session.rounding(script, "p", place)!;
+  assert.equal(found.name, "between(front, right)");
+  const wide = (width: number) => edit(script, "p", { kind: "round", ...found, name: found.name!, width, isRound: true })!;
+  const { refusal } = session.width(wide(45), "p", found.step + 1, 45);
+  const other = refusal!.others.find((width) => session.width(wide(width), "p", found.step + 1, width).isTaken)!;
+  // The other edge of the front has 3 of the 60, and the one of the right side 3 of the 40.
+  assert.ok(other > 30 && other < 37, `${other}`);
+  const volume = (text: string) => engine.createSession().eval(text).parts.p.volume;
+  // What a round of width w leaves out of the corner, 10 high.
+  const gone = (width: number) => (1 - Math.PI / 4) * width ** 2 * 10;
+  for (const width of [1, other]) {
+    const [is, wanted] = [volume(wide(width)) - volume(script), gone(3) - gone(width)];
+    assert.ok(Math.abs(is - wanted) < 0.05 * Math.abs(wanted), `${width}: ${is}, not ${wanted}`);
+  }
+});

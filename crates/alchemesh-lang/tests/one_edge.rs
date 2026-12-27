@@ -246,3 +246,19 @@ fn a_hole_that_ends_under_the_corner_is_refused_and_one_farther_in_stays() {
     let less = part(&script("")).1.volume - part(&hole(0.0)).1.volume;
     assert!((less / (PI * 16.0 * 105.0) - 1.0).abs() < 0.01, "{less}");
 }
+
+/// `bevel(vertical)` makes the whole part again from its outline, and the flat faces have to stay flat faces.
+#[test]
+fn one_upright_edge_gets_its_width_after_all_of_them_were_rounded() {
+    for (hole, less) in [("", 0.0), (" | cut(cyl(8, 60, segs=32))", 32.0 * 32.0 * (PI / 16.0).sin() * 30.0)] {
+        for (old, new, segs) in [(3.0, 1.0, 1.0), (3.0, 1.0, 4.0), (3.0, 5.0, 4.0), (6.0, 2.5, 8.0)] {
+            for turn in ["", " | rot(0, 0, 25)"] {
+                let script = format!("p = box(80, 60, 30){turn} | bevel(vertical, {old}, segs={segs}){hole} | bevel(between(front, right), {new}, segs={segs})");
+                let gone = 30.0 * (3.0 * left_over(old, segs) + left_over(new, segs));
+                let off = part(&script).1.volume - (80.0 * 60.0 * 30.0 - less - gone);
+                // The corners of the new round are not at even steps, which changes less than 0.1 of these 144,000.
+                assert!(off.abs() < 0.1, "{script}: {off}");
+            }
+        }
+    }
+}
