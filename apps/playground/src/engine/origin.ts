@@ -82,3 +82,13 @@ function find(solid: Solid, { at, normal }: Spot): Hold | null {
   }
   return null;
 }
+
+/** The corners of a mesh, where a matrix puts them. */
+export function placed(positions: Float32Array, m: readonly number[]): Float32Array {
+  const moved = new Float32Array(positions.length);
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = [positions[i], positions[i + 1], positions[i + 2]];
+    for (let k = 0; k < 3; k++) moved[i + k] = m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12];
+  }
+  return moved;
+}

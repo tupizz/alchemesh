@@ -25,7 +25,7 @@ export interface Workspace {
   interrupted: () => void;
   /** An empty name stands for the whole scene. */
   look: (view: View, part: string) => Promise<Sight>;
-  check: (part: string) => Promise<string>;
+  check: (part: string | undefined, expected: readonly string[] | undefined) => Promise<string>;
 }
 
 export type AgentEvent =
@@ -190,8 +190,10 @@ export class Agent {
           const said = words ? [{ type: "text" as const, text: words }] : [];
           return answer([...said, { type: "image", source }], true, picture);
         }
-        case "check":
-          return answer(await unlessStopped(this.#workspace.check((parsed.data as ToolInput<"check">).part), signal), true);
+        case "check": {
+          const { part, expect } = parsed.data as ToolInput<"check">;
+          return answer(await unlessStopped(this.#workspace.check(part, expect), signal), true);
+        }
       }
     } catch (error) {
       return answer(signal.aborted ? "The person stopped this." : error instanceof Error ? error.message : String(error), false);

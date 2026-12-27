@@ -112,6 +112,127 @@ test("after an error the scene before it is still there to look at", () => {
   assert.deepEqual(run("a = box(1, 2, 3)", session).geometries, []);
 });
 
+const PLATE = `units("mm")
+_spots = [(x, 0, 0) for x in [-20, 0, 20]]
+plate = box(60, 40, 8, z0=0) | cut(cyl(4, 20)) | cut(cyl(2.5, 20), at=[(20, 10, 0)])
+tray = box(60, 40, 30, at=(0, 100, 15)) | cut(box(56, 36, 30, at=(0, 100, 17)))
+peg = inst(cyl(1, 3), at=_spots, name="peg")`;
+
+/** A session with the plate, the tray and three pegs. */
+const measured = (script = PLATE) => {
+  const session = new Session(engine as never);
+  run(script, session);
+  return session;
+};
+
+test("a check of a part says how wide its holes are and how thin its walls", () => {
+  const session = measured();
+  const plate = session.check("plate");
+  assert.match(plate, /bore .*\bd=8\.000 .*center=\[0\.000,0\.000,/);
+  assert.match(plate, /bore .*\bd=5\.000 .*center=\[20\.000,10\.000,/);
+  // 60 less 56, and 40 less 36, on two sides. The floor is 2 as well.
+  assert.match(session.check("tray"), /walls: thinnest 2 across /);
+});
+
+test("a cut that is less deep than it was meant to be shows in the thinnest wall", () => {
+  const block = (depth: number) => measured(`units("mm")\nblock = box(60, 60, 10, z0=0) | cut(box(10, 10, 10, z0=${10 - depth}))`).check("block");
+  assert.match(block(2), /walls: thinnest 8 across z at /);
+  assert.match(block(0.5), /walls: thinnest 9\.5 across z at /);
+});
+
+test("the thinnest wall says where it is, and a sharp edge does not pass for one", () => {
+  // A pocket under the top leaves 0.5 between z=9.5 and z=10, from x=10 to x=20.
+  const lip = measured('units("mm")\nblock = box(60, 40, 10, z0=0) | cut(box(10, 10, 4, at=(15, 0, 7.5)))').check("block");
+  const [, x, y, z] = /walls: thinnest 0\.5 across z at \[([^,]+),([^,]+),([^\]]+)\]/.exec(lip)!.map(Number);
+  assert.ok(x > 10 && x < 20 && Math.abs(y) < 5 && Math.abs(z - 9.75) < 0.01, lip);
+  // The slope goes from 10 to nothing. The plate next to it is 8 everywhere.
+  const ramp = measured("ramp = extrude2d([(0, 0), (40, 0), (0, 10)], 0, 30) | add(box(30, 8, 30, at=(-15, 4, 15)))").check("ramp");
+  assert.match(ramp, /walls: thinnest 8 across y at \[-/);
+  assert.match(ramp, /thinner towards a sharp edge, which is no fault by itself: [\d.]+ across y at \[[\d.]+,/);
+});
+
+test("each direction has its thinnest wall, so that a gap between two slots does not hide how deep they are", () => {
+  const slots = measured('units("mm")\nblock = box(60, 60, 10, z0=0) | cut(box(8, 30, 10, z0=6), at=[(-4.5, 0, 0), (4.5, 0, 0)])').check("block");
+  assert.match(slots, /walls: thinnest 1 across x at .*, 6 across z at /);
+});
+
+test("holes that are alike share a line, and a panel full of them says that some are missing", () => {
+  const panel = measured(`units("mm")
+panel = box(300, 200, 5) | cut(cyl(2, 20), at=[(-140 + i % 20 * 14, -70 + i // 20 * 14, 0) for i in range(200)]) | cut(cyl(3, 20), at=[(145, 95, 0)])`).check("panel");
+  assert.match(panel, /cylinders\(201\) \(12 of 201, the others are not listed\)/);
+  assert.equal(panel.match(/\bbore /g)?.length, 2);
+  assert.match(panel, /^ +bore .*d=6\.000 .*center=\[145\.000,95\.000,/m);
+  assert.match(panel, /^ +11 times bore .*d=4\.000 /m);
+  assert.ok(panel.length < 2_500, String(panel.length));
+});
+
+test("no answer is longer than a page, and it says so when something is left out", () => {
+  const script = Array.from({ length: 200 }, (_, i) => `pebble_${i} = box(1, 1, 1, at=(${0.9 * i}, 0, 40))`).join("\n");
+  const answer = measured(script).check("", ["1 == 1"]);
+  assert.ok(answer.length < 4_100, String(answer.length));
+  assert.match(answer, /^1 == 1: yes\n[\s\S]*left out: it is too long/);
+});
+
+test("a very fine part gets its walls at once, and hears that its holes are not measured", () => {
+  const answer = measured("ring = torus(20, 5, segs=96, rings=48) | subsurf(1)").check("ring");
+  assert.match(answer, /walls: thinnest 9\.9\d+ across /);
+  assert.match(answer, /holes and flat faces: not measured, because the part has too many faces/);
+});
+
+test("what should be true is compared with the scene, and what is not comes back with the value it has", () => {
+  const session = measured();
+  const [size, count, away, ...rest] = session.check(undefined, ["size_x(plate) == 60", "sum([1 if p[0] < 0 else 0 for p in _spots]) == 0", "clearance(plate, tray) >= 100"]).split("\n");
+  assert.match(size, /^size_x\(plate\) == 60: yes$/);
+  assert.match(count, /< 0 else 0 for p in _spots\]\) == 0: NO, the left side is 1\.0+ and the right side is 0\.0+$/);
+  // The plate ends at y=20 and the tray starts at y=80.
+  assert.match(away, /: NO, the left side is 60\.0+ and the right side is 100\.0+$/);
+  assert.deepEqual(rest, []);
+});
+
+test("one comparison that cannot be read leaves the others with their answer", () => {
+  const [right, name, sign, open, wrong, last] = measured()
+    .check(undefined, ["size_y(plate) == 40", "size_x(plte) == 60", "size_x(plate) = 60", "size_x(plate == 60", "size_z(plate) == 9", "grounded(plate)"])
+    .split("\n");
+  assert.match(right, /: yes$/);
+  assert.match(name, /^size_x\(plte\) == 60: cannot tell, .*'plte'.*did you mean 'plate'/);
+  for (const mistake of [sign, open]) assert.match(mistake, /: cannot tell, /);
+  assert.match(wrong, /: NO, the left side is 8\.0+ /);
+  assert.match(last, /: yes$/);
+});
+
+test("a tolerance tells a round number from one that is only near it", () => {
+  // The sides of a circle of 32 corners pass at 20 cos(180/32) from the middle, so half of the box is not quite 20 across the flats.
+  const script = "disc = cyl(20, 5, segs=32) | rot(0, 0, 5.625)";
+  assert.deepEqual(measured(script).check(undefined, ["abs(size_x(disc) - 40) < 0.3", "abs(size_x(disc) - 40) < 0.1"]).split("\n").map((line) => line.split(": ")[1].slice(0, 3)), ["yes", "NO,"]);
+});
+
+test("when the time is over, the first comparison has its answer and the others say that they have none", () => {
+  const [first, second, third] = measured().check(undefined, ["size_x(plate) == 1", "size_y(plate) == 40", "size_z(plate) == 8"], 0).split("\n");
+  assert.match(first, /: NO, /);
+  for (const other of [second, third]) assert.match(other, /: not measured, /);
+});
+
+test("a comparison has the limit of work of a script", () => {
+  const answer = measured().check(undefined, ["sum([1 for a in range(9000) for b in range(9000)]) == 0"]);
+  assert.match(answer, /^sum.*: cannot tell, .*work budget/);
+});
+
+test("a check leaves the scene as it was, also when it asks for a change", () => {
+  const session = measured();
+  const before = session.look("iso", "", 64);
+  session.check("plate", ['size_x(plate) == 1\ndel("plate")', "volume(tray) > 0\ntray = box(1, 1, 1)", "1 == 2"]);
+  assert.deepEqual(session.look("iso", "", 64), before);
+  const after = run(PLATE, session);
+  assert.deepEqual(after.parts.map(({ name }) => name), ["peg copies", "plate", "tray"]);
+  assert.deepEqual(after.geometries, []);
+});
+
+test("a check is of the last scene that worked, while the script has an error", () => {
+  const session = measured();
+  assert.ok(!session.run("plate = boxx(1)").ok);
+  assert.match(session.check("plate", ["size_z(plate) == 8"]), /^size_z\(plate\) == 8: yes[\s\S]*bore /);
+});
+
 const ARM = `units("m")
 upper = box(0.5, 0.5, 3, at=(0, 0, 8.5))
 fore = box(0.5, 0.5, 4, at=(0, 0, 5))

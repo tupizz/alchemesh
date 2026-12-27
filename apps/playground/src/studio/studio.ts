@@ -1539,8 +1539,8 @@ export class Studio {
         const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null };
         return look(stage, view, part);
       },
-      check: async (part) => {
-        const findings = await this.#engine.check(part);
+      check: async (part, expected) => {
+        const findings = await this.#engine.check(part, expected);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
     };

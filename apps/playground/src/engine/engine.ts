@@ -142,8 +142,9 @@ export class Engine {
     return this.#ask({ kind: "look", view, part, size }, true);
   }
 
-  check(part = ""): Promise<string> {
-    return this.#ask({ kind: "check", part }, true);
+  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. */
+  check(part?: string, expected: readonly string[] = []): Promise<string> {
+    return this.#ask({ kind: "check", part, expected }, true);
   }
 
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */

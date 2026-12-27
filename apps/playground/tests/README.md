@@ -119,6 +119,13 @@ Written before the code. Each line names the test that covers it.
 | The space bar plays while a person writes a script or presses another button | It plays only when it means nothing else | `e2e/play` |
 | The model says in the chat that a fan turns, and the page shows a still one | What the model writes plays as soon as it is there, with the bar | `e2e/play` |
 | A model looks while the scene plays, and sees some moment in the middle | It sees the first moment, and is told so | `e2e/look` |
+| The model says that a hole has 10 mm, and it checked nothing: the tool that measures only repeats the size of the part | The check of a part has its holes, its flat faces and its thinnest walls with their place | `unit/session` |
+| A number of the request did not come true, and nobody notices | The model writes what should be true, and the engine answers with the value that the scene has | `unit/session`, `e2e/build` |
+| A comparison with a spelling mistake counts as one that is false, and the model corrects a scene that is right | It says that it cannot tell, and why. The others keep their answer | `unit/session` |
+| A sharp edge is close to nothing thick, and the model "repairs" it | It is on a line of its own, which says that it is no fault | `unit/session` |
+| A panel with 200 holes fills the conversation, or a very fine part keeps the engine busy | Holes that are alike share a line, the answer has a limit, and what was not measured is named | `unit/session` |
+| Measuring changes the script, the scene or the history | It works on another scene, and one undo still takes back the whole turn | `unit/session`, `e2e/build` |
+| The script has an error, and the model takes the measures of the scene before it for new ones | They say that they are of an earlier scene | `e2e/build` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
