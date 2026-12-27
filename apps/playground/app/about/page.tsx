@@ -30,7 +30,6 @@ export default async function About() {
         <footer>
           <a href="https://github.com/tupizz/alchemesh">Source</a>
           <a href="https://github.com/tupizz/alchemesh/blob/main/LICENSE">GPL-3.0-or-later</a>
-          <a href="https://github.com/wrong-nebula/sculta">Built on Sculta</a>
           <a href="/privacy">Privacy</a>
         </footer>
       </section>
