@@ -84,6 +84,7 @@ try {
     await page.waitForTimeout(PAUSE_MS);
     return (await runs())[length];
   };
+  await page.getByRole("button", { name: "Script", exact: true }).click();
   const text = page.getByRole("region", { name: "Script" }).getByRole("textbox");
   await text.click();
   await page.keyboard.press("ControlOrMeta+A");
