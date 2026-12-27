@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 /// `{"color": [r, g, b]}` in sRGB from 0 to 1, or `{"number": index, "value": n}`. A turn or a size goes
 /// around the middle of the part, unless it has a point in `around`.
 ///
-/// `{"target": [x, y, z]}` and `{"lock": true}` change the `aim(...)` of a joint, and `part` is its name.
+/// `{"target": [x, y, z]}` and `{"lock": true}` change the `aim(...)` or the `reach(...)` of a
+/// joint, and `part` is its name.
 pub fn edit_script(session: &mut Session, script: &str, part: &str, change: &Value) -> Result<Value, String> {
     let edited = session.edit(script, part, &read_change(change)?)?;
     Ok(json!({ "script": edited.script, "also": edited.also }))

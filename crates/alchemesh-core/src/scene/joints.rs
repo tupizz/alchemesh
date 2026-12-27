@@ -6,7 +6,7 @@
 use super::{CachedPart, Scene, SceneError};
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
-use crate::rig::{Aim, Diagnostic, Joint, Motion, Rig};
+use crate::rig::{Aim, Diagnostic, Joint, Limb, Motion, Rig};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -16,6 +16,7 @@ use std::sync::Arc;
 pub(super) struct Joints {
     joints: Vec<Joint>,
     aims: Vec<Aim>,
+    limbs: Vec<Limb>,
     /// The joint that holds each part or set of copies, by its place in `joints`
     held: BTreeMap<String, usize>,
 }
@@ -70,7 +71,7 @@ impl Scene {
         Ok(())
     }
 
-    /// Turns a joint to a point. Another aim of the same joint is replaced.
+    /// Turns a joint to a point. What the joint followed before is replaced.
     pub fn add_aim(&mut self, aim: Aim) -> Result<(), SceneError> {
         aim.check().map_err(SceneError::OpFailed)?;
         let Joints { joints, aims, .. } = &mut self.meta.joints;
@@ -79,8 +80,20 @@ impl Scene {
         }
         match aims.iter_mut().find(|known| known.joint == aim.joint) {
             Some(known) => *known = aim,
-            None => aims.push(aim),
+            None => {
+                self.meta.joints.free(&[&aim.joint]);
+                self.meta.joints.aims.push(aim);
+            }
         }
+        self.revision += 1;
+        Ok(())
+    }
+
+    /// Bends two joints so that a point comes to a target. What the two followed before is replaced.
+    pub fn add_limb(&mut self, limb: Limb) -> Result<(), SceneError> {
+        limb.check(&self.meta.joints.joints).map_err(SceneError::OpFailed)?;
+        self.meta.joints.free(&[&limb.from, &limb.joint]);
+        self.meta.joints.limbs.push(limb);
         self.revision += 1;
         Ok(())
     }
@@ -89,8 +102,11 @@ impl Scene {
         &self.meta.joints.joints
     }
 
-    pub fn aims(&self) -> &[Aim] {
-        &self.meta.joints.aims
+    /// The target that a joint gives its name to, and whether it is locked.
+    pub fn target_of(&self, joint: &str) -> Option<([f64; 3], bool)> {
+        let rig = self.meta.joints.rig();
+        let found = rig.targets().find(|(name, ..)| *name == joint);
+        found.map(|(_, target, locked)| (target, locked))
     }
 
     pub(crate) fn pose(&self) -> Pose<'_> {
@@ -100,7 +116,7 @@ impl Scene {
         Pose { rig, motions, held: &self.meta.joints.held }
     }
 
-    /// What the aims ask for and the joints cannot give.
+    /// What the targets ask for and the joints cannot give.
     pub fn joint_problems(&self) -> Vec<Diagnostic> {
         self.pose().rig.diagnostics
     }
@@ -134,6 +150,12 @@ impl Scene {
 
 impl Joints {
     fn rig(&self) -> Rig {
-        Rig { joints: self.joints.clone(), aims: self.aims.clone(), ..Rig::default() }
+        Rig { joints: self.joints.clone(), aims: self.aims.clone(), limbs: self.limbs.clone(), ..Rig::default() }
+    }
+
+    /// Forgets the targets of these joints. A limb goes as a whole.
+    fn free(&mut self, joints: &[&str]) {
+        self.aims.retain(|aim| !joints.contains(&&*aim.joint));
+        self.limbs.retain(|limb| !joints.contains(&&*limb.joint) && !joints.contains(&&*limb.from));
     }
 }

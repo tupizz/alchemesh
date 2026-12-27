@@ -6,7 +6,7 @@ This page is written from the table in `crates/alchemesh-lang/src/operations.rs`
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
 The first name of a row is the one we teach. The others do the same.
-None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `joint`.
+None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `joint`, `reach`.
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
@@ -151,6 +151,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `joint` | function | `joint("name", ["part", ...], at=(x,y,z), limit=180)` | `name`, `parts`, `at`, `limit` |
 | `light` | function | `light("point"\|"spot"\|"sun", at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, inner_cone=15, outer_cone=30, name=)` | `kind`/`type`, `at`/`pos`, `target`/`look_at`, `color`, `intensity`, `inner_cone`, `outer_cone`, `name` |
 | `pivot` | function or step |  | function: `mode`/`at`<br>step: `mode`/`at` |
+| `reach` | function | `reach("elbow", (x,y,z), from="shoulder", tip=(x,y,z), bend=(x,y,z), lock=false)` | `joint`, `target`, `from`, `tip`, `bend`, `lock` |
 | `rollback` | function | `rollback("name")` | `name`/`tag` |
 | `section_area` | function |  | `part`/`p`, `z` |
 | `section_loops` | function |  | `part`/`p`, `z` |

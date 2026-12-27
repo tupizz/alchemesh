@@ -9,22 +9,29 @@
 
 use alchemesh_rig::{Live, Rig};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 struct Open {
+    id: u32,
     live: Live,
-    /// Three numbers for each aim. Without a first number, the target is the one of the script.
+    /// Three numbers for each target of the rig. Without a first number, the target is the one of the script.
     targets: Vec<f64>,
 }
 
 #[derive(Default)]
 struct State {
     last: u32,
-    rigs: BTreeMap<u32, Open>,
+    /// A page has a few open at a time
+    rigs: Vec<Open>,
     /// The text that JavaScript sends
     question: Vec<u8>,
     /// Why the last call did not do what it was asked
     answer: String,
+}
+
+impl State {
+    fn rig(&mut self, id: u32) -> Option<&mut Open> {
+        self.rigs.iter_mut().find(|open| open.id == id)
+    }
 }
 
 thread_local! {
@@ -54,8 +61,8 @@ pub extern "C" fn rig_open() -> u32 {
         match live {
             Ok(live) => {
                 state.last += 1;
-                let targets = vec![f64::NAN; 3 * live.rig().aims.len()];
-                state.rigs.insert(state.last, Open { live, targets });
+                let targets = vec![f64::NAN; 3 * live.rig().targets().count()];
+                state.rigs.push(Open { id: state.last, live, targets });
                 state.last
             }
             Err(error) => {
@@ -66,16 +73,16 @@ pub extern "C" fn rig_open() -> u32 {
     })
 }
 
-/// Where the targets of a rig are, three numbers for each aim. The place stays until it closes.
+/// Where the targets of a rig are, three numbers for each one, first the aims and then the limbs. The place stays until it closes.
 #[no_mangle]
 pub extern "C" fn rig_targets(id: u32) -> *mut f64 {
-    with(|state| state.rigs.get_mut(&id).map_or(std::ptr::null_mut(), |open| open.targets.as_mut_ptr()))
+    with(|state| state.rig(id).map_or(std::ptr::null_mut(), |open| open.targets.as_mut_ptr()))
 }
 
 /// Where the matrices of a rig are, 16 numbers for each node. The place stays until it closes.
 #[no_mangle]
 pub extern "C" fn rig_matrices(id: u32) -> *const f32 {
-    with(|state| state.rigs.get(&id).map_or(std::ptr::null(), |open| open.live.matrices().as_ptr().cast()))
+    with(|state| state.rig(id).map_or(std::ptr::null(), |open| open.live.matrices().as_ptr().cast()))
 }
 
 /// Moves a rig to its targets. 0 is a pose that cannot be: the matrices stay, and the answer has the
@@ -83,7 +90,7 @@ pub extern "C" fn rig_matrices(id: u32) -> *const f32 {
 #[no_mangle]
 pub extern "C" fn rig_pose(id: u32) -> u32 {
     with(|state| {
-        let Some(open) = state.rigs.get_mut(&id) else { return 0 };
+        let Some(open) = state.rigs.iter_mut().find(|open| open.id == id) else { return 0 };
         let targets: Vec<_> = open.targets.chunks_exact(3).map(|at| (!at[0].is_nan()).then_some([at[0], at[1], at[2]])).collect();
         match open.live.pose(&targets) {
             Ok(()) => 1,
@@ -107,5 +114,5 @@ pub extern "C" fn rig_answer_len() -> usize {
 
 #[no_mangle]
 pub extern "C" fn rig_close(id: u32) {
-    with(|state| state.rigs.remove(&id));
+    with(|state| state.rigs.retain(|open| open.id != id));
 }

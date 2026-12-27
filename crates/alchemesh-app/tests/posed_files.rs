@@ -46,6 +46,33 @@ fn every_kind_of_file_has_the_bulb_where_the_joint_takes_it() {
     }
 }
 
+/// The bones are 3 and 4, and the hand goes 5 away from the shoulder: the triangle 3-4-5.
+#[test]
+fn a_file_has_the_two_bones_of_an_arm_where_they_meet_and_as_long_as_they_were() {
+    let script = r#"units("mm")
+upper = box(0.4, 0.4, 3, at=(0, 0, 8.5))
+fore = box(0.3, 0.3, 4, at=(0, 0, 5))
+joint("shoulder", "upper", at=(0, 0, 10))
+joint("elbow", "fore", at=(0, 0, 7))
+reach("elbow", (5, 0, 10), from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))
+"#;
+    let options = ConvertOptions { to_unit: Some(Unit::Millimeter), ..ConvertOptions::default() };
+    for (extension, format) in [("glb", Format::Glb), ("stl", Format::Stl)] {
+        // Each bone is a box, so its middle is halfway between its two ends.
+        for (part, middle, size) in [("upper", [0.9, 0., 8.8], [0.4, 0.4, 3.]), ("fore", [3.4, 0., 8.8], [0.3, 0.3, 4.])] {
+            let bytes = export_bytes(&mut scene(script), extension, Selection::Part(Some(part)), &preview()).expect(extension);
+
+            let read = load_scene_from_bytes(&bytes, format, &options).expect(extension);
+
+            let mesh = read.scene.merged_scene_mesh().expect("a mesh");
+            let far = mesh.middle().to_array().iter().zip(middle).map(|(a, b)| (a - b).abs()).fold(0., f64::max);
+            assert!(far < 1e-4, "{extension} of {part}: {:?} is not {middle:?}", mesh.middle());
+            let volume = size.iter().product::<f64>();
+            assert!((mesh.signed_volume() - volume).abs() < 1e-4, "{extension} of {part}: {}", mesh.signed_volume());
+        }
+    }
+}
+
 #[test]
 fn a_file_on_the_disk_and_what_it_says_about_the_part_are_posed_too() {
     let path = std::env::temp_dir().join(format!("alchemesh-posed-{}.stl", std::process::id()));
