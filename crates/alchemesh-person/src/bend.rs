@@ -1,12 +1,28 @@
 //! Takes the joints of a body through a pose, and the skin with them.
 
+use std::f64::consts::PI;
+
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::Motion;
 
+use crate::fold::Fold;
 use crate::{Body, Shaped, Twist};
 
 /// A turn as a quaternion `[x, y, z, w]`, as glTF has it.
 type Turn = [f64; 4];
+
+/// How far an arm goes before its collar bone does, which part of the rest the collar bone takes, and the
+/// most that it turns.
+const FREE_ARM: f64 = 30.0 * PI / 180.0;
+const COLLAR_SHARE: f64 = 1.0 / 3.0;
+const MOST_COLLAR: f64 = 40.0 * PI / 180.0;
+
+/// The person's own left and right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+}
 
 /// How every joint turns, from the body as drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,10 +39,28 @@ impl Pose {
     pub fn rest(body: &Body) -> Self {
         Self { turns: vec![[0.0, 0.0, 0.0, 1.0]; body.joints.len()], shift: Vec3::ZERO }
     }
+
+    /// Turns an arm from the chest. The collar bone takes a third of what is over 30 degrees, as it does
+    /// in people, so that a raised arm brings its shoulder along.
+    pub fn arm(&mut self, body: &Body, side: Side, turn: Turn) {
+        let [collar, arm] = match side {
+            Side::Left => ["left_shoulder", "left_arm"],
+            Side::Right => ["right_shoulder", "right_arm"],
+        }
+        .map(|name| body.joints.iter().position(|joint| joint.name == name).expect("the pack has two arms"));
+        let turn = unit(turn);
+        let axis = Vec3::new(turn[0], turn[1], turn[2]) * turn[3].signum();
+        let angle = 2.0 * axis.len().atan2(turn[3].abs());
+        let share = ((angle - FREE_ARM) * COLLAR_SHARE).clamp(0.0, MOST_COLLAR);
+        let axis = axis.normalized();
+        self.turns[collar] = around(axis, share);
+        self.turns[arm] = after(around(axis, -share), turn);
+    }
 }
 
 impl Body {
-    /// Where a pose takes every bone: first the joints, and then the bones that share out a twist.
+    /// Where a pose takes every bone: first the joints, then the bones that share out a twist, and
+    /// then the ones in the middle of a fold.
     #[must_use]
     pub fn motions(&self, shaped: &Shaped, pose: &Pose) -> Vec<Motion> {
         let mut turned: Vec<Turn> = Vec::with_capacity(self.bones);
@@ -49,6 +83,11 @@ impl Body {
             let share = if follows == twisted { share - 1.0 } else { *share };
             let twist = around(along, share * twist(unit(pose.turns[*twisted]), along));
             motions[*bone] = motion(after(turned[*follows], twist), shaped.joints[*follows], places[*follows]);
+        }
+        for Fold { bone, joint } in &self.folds {
+            let Some(parent) = self.joints[*joint].parent else { continue };
+            let turn = after(turned[parent], half(unit(pose.turns[*joint])));
+            motions[*bone] = motion(turn, shaped.joints[*joint], places[*joint]);
         }
         motions
     }
@@ -88,6 +127,12 @@ fn turn([x, y, z, w]: Turn, p: Vec3) -> Vec3 {
 fn around(axis: Vec3, angle: f64) -> Turn {
     let (sin, cos) = (0.5 * angle).sin_cos();
     [axis.x * sin, axis.y * sin, axis.z * sin, cos]
+}
+
+/// The short way, half as far.
+fn half([x, y, z, w]: Turn) -> Turn {
+    let sign = if w < 0.0 { -1.0 } else { 1.0 };
+    unit([x * sign, y * sign, z * sign, w * sign + 1.0])
 }
 
 /// The part of a turn that goes around an axis, as an angle from -pi to pi.
