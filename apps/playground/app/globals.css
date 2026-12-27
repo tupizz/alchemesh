@@ -1608,7 +1608,7 @@ summary.line > svg:last-child {
 }
 
 .more {
-  margin-left: 2px;
+  margin-left: 6px;
   color: var(--text-quiet);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -1734,6 +1734,11 @@ dd abbr {
 
 .numbers [data-first="true"]:not(:first-child) {
   margin-top: 6px;
+}
+
+/* A space in the text comes before it. */
+.more.from {
+  margin-left: 2px;
 }
 
 .more code {

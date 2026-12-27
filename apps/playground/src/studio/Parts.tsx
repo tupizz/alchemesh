@@ -52,10 +52,11 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
         <section className="area properties" aria-label="Properties">
           <div className="heading">
             <h2>
-              {selected.name}{" "}
+              {selected.name}
               {chosen.size > 1 && <span className="more">+{chosen.size - 1}</span>}
+              {piece && " "}
               {piece && (
-                <span className="more">
+                <span className="more from">
                   {piece.step && <code data-operation={piece.step}>{piece.step}</code>}
                   {piece.alike > 1 && ` in ${piece.alike} places`}
                 </span>
