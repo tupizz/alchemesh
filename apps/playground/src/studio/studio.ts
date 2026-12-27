@@ -15,7 +15,7 @@ import { KeptFiles } from "../files/kept.ts";
 import { around, type Dropped, write as lineFor } from "../files/lines.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
-import { type Change, fields, find, isYUp } from "../language/change.ts";
+import { type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
@@ -26,7 +26,7 @@ import type { Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
-import { type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { type Piece, type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS } from "./commands.ts";
@@ -60,6 +60,7 @@ const BREATH_MS = 50;
 const LEAD_MS = 100;
 /** The account of the free messages. */
 const TRIAL = "trial";
+const listed = (parts: readonly string[]): string => (parts.length > 3 ? `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more` : parts.join(", "));
 const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420 };
 
@@ -81,6 +82,13 @@ interface Lead {
   isAsking: boolean;
   /** How many scenes in a row took too long */
   slow: number;
+}
+
+/** The face that the person chose. */
+interface Chosen {
+  piece: Piece;
+  /** The step that made it, and what that step looks like without its numbers. `null` until the engine finds it. */
+  made: { step: number; pattern: string } | null;
 }
 
 /** A file that is in the script now, with the part that it became. */
@@ -152,6 +160,7 @@ export class Studio {
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
+  #chosen: Chosen | null = null;
   /** The script with the target that is in the hand, which is not in the text yet. */
   #ahead: string | null = null;
   /** Resolves when the targets that the hand let go of are in the script. */
@@ -222,7 +231,10 @@ export class Studio {
 
   open(container: HTMLElement, turned: (rotation: number[]) => void): void {
     this.#viewer = new Viewer(container, {
-      picked: (part, adds) => this.select(part, true, adds),
+      picked: (part, adds, triangle) => {
+        if (adds || part === null || triangle === null) return this.select(part, true, adds);
+        void this.#chooseFace(this.#viewer!.pieceAt(part, triangle));
+      },
       turned: (rotation) => {
         turned(rotation);
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
@@ -482,6 +494,7 @@ export class Studio {
   /** `adds` leaves the other parts selected, and lets go of the one that the panels are about. */
   select(part: string | null, reveal: boolean, adds = false): void {
     const { selection, selected } = this.#state;
+    this.#leavePiece();
     if (!adds) return this.#choose(part ? [part] : [], reveal);
     const rest = selection.filter((name) => name !== part);
     if (part) this.#choose(part === selected ? rest : [...rest, part], reveal);
@@ -490,6 +503,7 @@ export class Studio {
   /** Selects what the list has from the last selected part to this one. */
   selectTo(part: string): void {
     const { parts, selection, selected } = this.#state;
+    this.#leavePiece();
     const names = parts.map(({ name }) => name);
     const [from, to] = [names.indexOf(selected ?? part), names.indexOf(part)];
     const between = names.slice(Math.min(from, to), Math.max(from, to) + 1);
@@ -512,8 +526,90 @@ export class Studio {
     this.#set({ selection, selected, shared, fields: isOwn ? fields(this.document.text, selected, this.#operations) : null, isYUp: isOwn ? isYUp(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
-    this.document.markParts(made.filter((statement) => statement !== null), reveal);
+    if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
+    const step = this.#stepOfPiece();
+    // The text of the step moves with every change, and the numbers in it too.
+    if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
+    this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
+  }
+
+  // A face of the selected part
+
+  /** Lets go of the face, and then of the part. */
+  leave(): void {
+    if (!this.#chosen) return this.select(null, false);
+    this.#leavePiece();
+    this.#choose(this.#state.selection, false);
+  }
+
+  nextFace(by: 1 | -1): void {
+    const piece = this.#viewer?.pieceAfter(this.#state.selected!, this.#chosen?.piece.face ?? null, by);
+    if (piece) void this.#chooseFace(piece);
+  }
+
+  #leavePiece(): void {
+    if (!this.#chosen) return;
+    this.#chosen = null;
+    this.#viewer?.choosePiece(null);
+    this.#set({ piece: null });
+  }
+
+  /** Where the script makes the face. `null` while nobody knows, or when that step is gone. */
+  #stepOfPiece(): { from: number; to: number; name: string | null } | null {
+    const { piece, made } = this.#chosen ?? {};
+    if (!piece || !made || patternOf(this.document.text, piece.part, made.step) !== made.pattern) return null;
+    return steps(this.document.text, piece.part)![made.step];
+  }
+
+  #fieldsOfPiece(): Field[] {
+    const { piece, made } = this.#chosen!;
+    return fields(this.document.text, piece.part, this.#operations, made!.step);
+  }
+
+  /**
+   * Chooses a face. The line around it is there at once, and its numbers come when the engine knows the
+   * step that made it. `made` is the step of the same face in the scene before, and with another one the
+   * whole part is chosen.
+   */
+  async #chooseFace(piece: Piece, made: Chosen["made"] = null): Promise<void> {
+    const script = this.document.text;
+    // The scene of the last change is still on its way.
+    if (!this.#isCurrent) return;
+    const chosen: Chosen = (this.#chosen = { piece, made });
+    this.#viewer?.choosePiece(piece);
+    const isStill = () => this.#chosen === chosen && !this.#disposed && this.document.text === script;
+    const { part, spot } = piece;
+    const origin = await this.#engine.origin(script, part, spot).catch(() => null);
+    if (!isStill()) return;
+    const pattern = origin && patternOf(script, part, origin.step);
+    if (!origin || pattern === null || (made && pattern !== made.pattern)) return this.leave();
+    chosen.made = { step: origin.step, pattern };
+    const own = this.#fieldsOfPiece();
+    const also = new Map<string, string>();
+    // What goes with a number is there before anybody can change it.
+    for (const { variable, from } of own) {
+      if (!variable || also.has(variable)) continue;
+      const others = await this.#engine.shares(script, part, from).catch(() => []);
+      if (!isStill()) return;
+      const places = readsOf(script, part, variable);
+      const words = [places > 1 ? `in ${places} places` : "", others.length ? `with ${listed(others)}` : ""].filter(Boolean).join(", ");
+      if (words) also.set(variable, words);
+    }
+    const step = this.#stepOfPiece();
+    this.#set({ piece: { step: step?.name ?? null, alike: origin.alike, fields: own, also } });
+    if (step) this.document.markParts([step], !made);
+  }
+
+  /** The scene has another shape. The face is where it looks most like the one of before. */
+  #followPiece(script: string): void {
+    const { piece, made } = this.#chosen ?? {};
+    const now = piece && this.#viewer?.pieceLike(piece);
+    if (!now) return this.#leavePiece();
+    // While a number is in the hand, only the line has to follow.
+    if (script === this.document.text && script === this.document.settled) return void this.#chooseFace(now, made);
+    this.#chosen!.piece = now;
+    this.#viewer?.choosePiece(now);
   }
 
   use(tool: Tool): void {
@@ -656,7 +752,7 @@ export class Studio {
   }
 
   #sayLead({ words, isFar, others }: Lead): void {
-    const more = others.length > 3 ? `${others.slice(0, 2).join(", ")} and ${others.length - 2} more` : others.join(", ");
+    const more = listed(others);
     this.#set({ gesture: isFar ? `${words}, out of reach` : more ? `${words}, with ${more}` : words });
   }
 
@@ -1459,6 +1555,7 @@ export class Studio {
     // The scene from before a new part can come after it, and the part is still on its way.
     const isLate = script !== this.document.text;
     this.#choose(selection.filter((part) => names.has(part) || (isLate && this.#statementOf(part))), false);
+    if (this.#chosen) this.#followPiece(script);
   }
 
   async #askForRooms(): Promise<void> {

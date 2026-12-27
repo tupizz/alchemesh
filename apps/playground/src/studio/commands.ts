@@ -48,6 +48,13 @@ export function closed(state: State, changes = true): string | null {
 /** Why the selection cannot be changed by hand. */
 export const untouchable = (state: State): string | null => closed(state) ?? unselected(state) ?? sharedLine(state.shared);
 
+/** Why nobody can choose a face of the selection. */
+const closedFaces = (state: State): string | null => {
+  const { selection, selected, hidden, parts } = state;
+  const why = untouchable(state) ?? (selection.length > 1 ? "Select one part only" : hidden.has(selected!) ? "The part is hidden" : null);
+  return why ?? (parts.find(({ name }) => name === selected)?.matrices.length === 1 ? null : "The part has copies");
+};
+
 const tool = (id: Tool, name: string, keys: string, words: string): Command => ({
   name,
   words,
@@ -149,7 +156,9 @@ const table = {
     blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
     run: (studio) => studio.selectAll(),
   },
-  deselect: { name: "Deselect", words: "nothing none clear selection", keys: "Escape", blocked: ({ selected }) => (selected ? null : "No part is selected"), run: (studio) => studio.select(null, false) },
+  deselect: { name: "Deselect", words: "nothing none clear selection", keys: "Escape", blocked: ({ selected }) => (selected ? null : "No part is selected"), run: (studio) => studio.leave() },
+  "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
+  "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
   "frame-part": {
     name: "Frame the part",

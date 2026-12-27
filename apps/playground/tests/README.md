@@ -93,6 +93,11 @@ Written before the code. Each line names the test that covers it.
 | A click right after `Escape` does nothing on a slow machine, because the handles are still in the picture | It selects the part | `e2e/parts` |
 | A slip of the hand loses the selection of many parts | A click beside the parts with Shift changes nothing | `e2e/parts` |
 | The person changes their mind in the middle of a gesture | The text is what it was, and there is nothing to undo | `e2e/hands` |
+| The radius of one hole is inside a call, and the panel of the part does not have it | A second click chooses the face, and the panel has the numbers of the step that made it | `e2e/faces`, `unit/faces` |
+| A number shapes other holes or parts too, and the person learns it when they have changed | The panel names them, or says how many places, before the change | `e2e/faces`, `unit/faces` |
+| The second click takes the place of a drag, a handle or the camera | Only a click that does not move chooses a face | `e2e/faces` |
+| The scene changes, and the panel is about another face than the one that was chosen | It finds the same face by the step that made it, or goes back to the whole part | `e2e/faces` |
+| Nobody can reach a face without a mouse | F and Shift F go through the faces, and Escape goes back one level | `e2e/faces` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |

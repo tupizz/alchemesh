@@ -1608,7 +1608,7 @@ summary.line > svg:last-child {
 }
 
 .more {
-  margin-left: 6px;
+  margin-left: 2px;
   color: var(--text-quiet);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -1734,6 +1734,25 @@ dd abbr {
 
 .numbers [data-first="true"]:not(:first-child) {
   margin-top: 6px;
+}
+
+.more code {
+  font: 11px var(--font-mono), monospace;
+  color: var(--code-call);
+}
+
+.numbers div:has(.also) {
+  height: auto;
+  grid-template-rows: 24px auto;
+  row-gap: 0;
+}
+
+.numbers .also {
+  grid-column: 1 / -1;
+  padding: 0 8px 4px 0;
+  white-space: normal;
+  text-align: right;
+  color: var(--text-quiet);
 }
 
 .number {
