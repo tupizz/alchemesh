@@ -41,15 +41,19 @@ import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
+import { type Piece, Pieces } from "./piece.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import type { Solid } from "./reach.ts";
 import { Targets } from "./targets.ts";
 
-export type { Motion, Other, Pose, Shading, Tool, ViewName };
+export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 
 export interface ViewerEvents {
-  /** A click on a part, or on nothing. `adds` leaves the rest of the selection as it is. */
-  picked: (part: string | null, adds: boolean) => void;
+  /**
+   * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `triangle`
+   * is where the click was on a part that shows its faces.
+   */
+  picked: (part: string | null, adds: boolean, triangle: number | null) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
   /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
@@ -76,6 +80,10 @@ const THROUGH_GLASS = 0.5;
 const SELECTION = "#ffaf29";
 /** The selected parts that the panels are not about. */
 const REST_OF_SELECTION = "#e0661f";
+/** How much of the line around the face under the pointer is seen. */
+const HOVERED = 0.55;
+/** Finding the faces of a part with more triangles than this stops the page long enough to notice. A click still does it. */
+const MOST_TO_HOVER = 40_000;
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -98,6 +106,24 @@ interface Shape {
   source: Geometry;
   mesh: BufferGeometry;
   edges: BufferGeometry | null;
+  /** Its faces, once somebody looked for one. */
+  pieces: Pieces | null;
+}
+
+/** A face with a line around it. */
+interface Mark {
+  part: string;
+  face: number;
+  /** The geometry that has the face. */
+  pieces: Pieces;
+  mesh: Mesh;
+}
+
+interface Hit {
+  name: string;
+  distance: number;
+  point: Vector3;
+  triangle: number;
 }
 
 interface Shown {
@@ -153,6 +179,9 @@ export class Viewer {
   /** The last one is the one that the panels are about. */
   #selection: readonly string[] = [];
   #movable = false;
+  /** The face that the panels are about, and the one under the pointer. */
+  #chosen: Mark | null = null;
+  #hovered: Mark | null = null;
   #tool: Tool = "move";
   #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
@@ -194,7 +223,10 @@ export class Viewer {
         this.#draw();
         events.steered();
       },
-      clicked: (x, y, adds) => events.picked(this.#pick(x, y), adds),
+      clicked: (x, y, adds) => {
+        const hit = this.#hit(this.#rayAt(x, y));
+        events.picked(hit?.name ?? null, adds, hit && hit.name === this.#opened ? hit.triangle : null);
+      },
     });
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
@@ -213,7 +245,7 @@ export class Viewer {
     this.#isPosed = false;
     for (const source of geometries) {
       this.#drop(source.id);
-      this.#shapes.set(source.id, { source, mesh: toBuffer(source), edges: null });
+      this.#shapes.set(source.id, { source, mesh: toBuffer(source), edges: null, pieces: null });
     }
     const now = performance.now();
     const before = this.#shown;
@@ -274,7 +306,29 @@ export class Viewer {
     if (this.#grab && !this.#grab.lead && !sameNames(parts, this.#selection)) this.#release(false);
     this.#selection = parts;
     this.#movable = movable;
+    if (this.#hovered?.part !== this.#opened) this.#hovered = this.#mark(this.#hovered, null);
     this.#refresh();
+  }
+
+  /** The face with a triangle that a click found. */
+  pieceAt(part: string, triangle: number): Piece {
+    return this.#piecesOf(part)!.at(part, this.#placeOf(part), triangle);
+  }
+
+  /** The face that comes after another one, or before it. */
+  pieceAfter(part: string, face: number | null, by: 1 | -1): Piece | null {
+    return this.#piecesOf(part)?.next(part, this.#placeOf(part), face, by) ?? null;
+  }
+
+  /** The face of this scene that looks most like one of another scene. */
+  pieceLike({ part, look }: Piece): Piece | null {
+    return this.#piecesOf(part)?.like(part, this.#placeOf(part), look) ?? null;
+  }
+
+  /** Draws a line around the face that the panels are about. */
+  choosePiece(piece: Piece | null): void {
+    this.#chosen = this.#mark(this.#chosen, piece && { part: piece.part, face: piece.face });
+    this.#draw();
   }
 
   use(tool: Tool): void {
@@ -441,6 +495,8 @@ export class Viewer {
 
   dispose(): void {
     this.#stop();
+    this.#mark(this.#chosen, null);
+    this.#mark(this.#hovered, null);
     cancelAnimationFrame(this.#frame);
     clearTimeout(this.#calm);
     clearTimeout(this.#pointing);
@@ -520,12 +576,16 @@ export class Viewer {
       last = event;
       this.#pointing ||= window.setTimeout(() => {
         this.#pointing = 0;
-        this.#events.pointed(this.#placeAt(last.clientX, last.clientY));
+        const ray = this.#rayAt(last.clientX, last.clientY);
+        const hit = this.#hit(ray);
+        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit);
+        this.#events.pointed(this.#placeAt(ray, hit));
       }, POINT_MS);
     };
     const left = () => {
       clearTimeout(this.#pointing);
       this.#pointing = 0;
+      this.#hover(null);
       this.#events.pointed(null);
     };
     const move = (event: PointerEvent) => {
@@ -577,6 +637,7 @@ export class Viewer {
     const center = lead ? new Vector3(...lead.from) : this.#center;
     const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
     this.#grab = { hand, motion: null, pointer, coarse: false, lead };
+    this.#hover(null);
     if (pointer === null) this.#carry(false);
   }
 
@@ -803,25 +864,53 @@ export class Viewer {
     return this.#canAim ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
   }
 
-  #pick(clientX: number, clientY: number): string | null {
-    return this.#hit(this.#rayAt(clientX, clientY))?.name ?? null;
+  /** The part whose faces a click finds: the only selected one, when a person can change it. */
+  get #opened(): string | null {
+    const [shown, other] = this.#handled;
+    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 ? shown.part.name : null;
+  }
+
+  #piecesOf(part: string): Pieces | null {
+    const shape = this.#shapes.get(this.#shown.get(part)?.part.geometry ?? "");
+    return shape ? (shape.pieces ??= new Pieces(shape.source)) : null;
+  }
+
+  /** Where the script puts the part. */
+  #placeOf(part: string): Matrix4 {
+    return new Matrix4().fromArray(this.#shown.get(part)!.part.matrices[0]);
+  }
+
+  /** Puts a line around a face instead of the last one. */
+  #mark(last: Mark | null, next: { part: string; face: number } | null): Mark | null {
+    const pieces = next && this.#piecesOf(next.part);
+    if (last && next && last.pieces === pieces && last.part === next.part && last.face === next.face) return last;
+    last?.mesh.geometry.dispose();
+    return next && pieces ? { ...next, pieces, mesh: pieces.mesh(next.face) } : null;
+  }
+
+  /** The face under the pointer has a line around it before the click. A slow card draws nothing that nobody asked for. */
+  #hover(hit: Hit | null): void {
+    const before = this.#hovered;
+    const isOpen = hit !== null && hit.name === this.#opened && !this.#grab && !this.#isSlow;
+    const shape = isOpen ? this.#shapes.get(this.#shown.get(hit.name)!.part.geometry)! : null;
+    const isShown = shape && (shape.pieces || shape.source.indices.length / 3 <= MOST_TO_HOVER);
+    this.#hovered = this.#mark(before, isShown ? this.pieceAt(hit!.name, hit!.triangle) : null);
+    if (this.#hovered !== before) this.#draw();
   }
 
   /** The nearest part that the ray meets. */
-  #hit(ray: Raycaster): { name: string; distance: number; point: Vector3 } | null {
-    let nearest: { name: string; distance: number; point: Vector3 } | null = null;
+  #hit(ray: Raycaster): Hit | null {
+    let nearest: Hit | null = null;
     for (const [name, { group }] of this.#shown) {
       const solid = group.visible && solidOf(group);
       const hit = solid && ray.intersectObject(solid, false)[0];
-      if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point };
+      if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point, triangle: hit.faceIndex! };
     }
     return nearest;
   }
 
   /** On the surface of a part, or beside the scene when there is none. */
-  #placeAt(clientX: number, clientY: number): [number, number, number] {
-    const ray = this.#rayAt(clientX, clientY);
-    const hit = this.#hit(ray);
+  #placeAt(ray: Raycaster, hit: Hit | null): [number, number, number] {
     if (hit) return hit.point.toArray();
     const camera = this.#camera.active;
     const back = camera.getWorldDirection(new Vector3()).negate();
@@ -906,7 +995,9 @@ export class Viewer {
     this.#lighting.draw(camera, this.#camera.distance, isInHurry);
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
-    this.#drawOutline(this.#selection.slice(-1), SELECTION, camera);
+    this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
+    if (this.#hovered?.face !== this.#chosen?.face) this.#drawMark(this.#hovered, HOVERED, camera);
+    this.#drawMark(this.#chosen, 1, camera);
     this.#drawHandles(camera);
     this.#events.turned(new Matrix4().makeRotationFromQuaternion(new Quaternion().copy(camera.quaternion).invert()).toArray());
     if (moving || this.#isPointing) this.#draw();
@@ -921,6 +1012,20 @@ export class Viewer {
     for (const solid of solids) solid.layers.enable(OUTLINED);
     this.#outline.draw(this.#renderer, this.#scene, camera, color);
     for (const solid of solids) solid.layers.disable(OUTLINED);
+  }
+
+  /** The face is in the scene only for its line, so no picture has it. */
+  #drawMark(mark: Mark | null, strength: number, camera: TurntableCamera["active"]): void {
+    const shown = mark && this.#shown.get(mark.part);
+    // A new scene can come before somebody looks for the face in it.
+    if (!shown?.group.visible || this.#shapes.get(shown.part.geometry)?.pieces !== mark!.pieces) return;
+    const { mesh } = mark!;
+    shown.group.updateMatrix();
+    mesh.matrix.multiplyMatrices(shown.group.matrix, shown.places[0]);
+    mesh.matrixWorldNeedsUpdate = true;
+    this.#scene.add(mesh);
+    this.#outline.draw(this.#renderer, this.#scene, camera, SELECTION, strength);
+    this.#scene.remove(mesh);
   }
 
   #drawHandles(camera: TurntableCamera["active"]): void {
