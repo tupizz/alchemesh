@@ -49,7 +49,7 @@ jobs:
       - name: Build WASM and run npm smoke tests
         run: npm run build:wasm && npm run build:rig && npm test
       - name: Check WASM size budget
-        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm
+        run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm --person assets/person/person.bin
 
   playground:
     name: Playground
