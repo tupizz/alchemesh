@@ -89,16 +89,18 @@ test("a round edge is an edge too: the keyboard finds it, and it gets another wi
 slab = box(60, 40, 10) | bevel(all, 2, segs=3)
 `;
   await playground.work(script, "slab");
-  // It has twelve edges. Each one has a name, and the one after the last is the first again.
-  const seen = new Set<string>();
-  for (let i = 0; i < 13; i++) {
+  // It has twelve edges, so the 13th is the first again. A shorter way around would come back at the fifth or the seventh.
+  const names = new Map<number, string>();
+  for (let edge = 1; edge <= 13; edge++) {
     await page.keyboard.press("e");
     await expect(number(playground, "Round")).toHaveValue("2");
     await expect(number(playground, "Round")).toBeEnabled();
+    // Without a graphics card a new width takes seconds, so these four stand for all.
+    if (![1, 5, 7, 13].includes(edge)) continue;
     await number(playground, "Round").fill("1.5");
     await page.keyboard.press("Enter");
     await expect.poll(() => text(playground)).toContain(", 1.5, segs=8)");
-    seen.add((await text(playground)).match(/between\(.*?\)/)![0]);
+    names.set(edge, (await text(playground)).match(/between\(.*?\)/)![0]);
     await expect(playground.properties).toContainText("Closed");
     // The step of this edge alone has its width.
     await expect(number(playground, "bevel width")).toHaveValue("1.5");
@@ -108,7 +110,9 @@ slab = box(60, 40, 10) | bevel(all, 2, segs=3)
     await expect(page.getByRole("region", { name: "3D view" })).toContainText("156 triangles");
     await expect(number(playground, "Round")).toHaveValue("2");
   }
-  expect(seen.size).toBe(12);
+  expect(names.get(13)).toBe(names.get(1));
+  expect(names.get(5)).not.toBe(names.get(1));
+  expect(names.get(7)).not.toBe(names.get(1));
 });
 
 test("a width that does not fit changes nothing, and one click takes the one that does", async ({ playground, page }) => {
