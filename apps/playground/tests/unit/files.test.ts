@@ -29,6 +29,9 @@ function boxOf(session: Session, script: string, name: string): Box {
   const of = (axis: number) => [...positions].filter((_, i) => i % 3 === axis);
   return { min: [0, 1, 2].map((axis) => Math.min(...of(axis))) as Vec3, max: [0, 1, 2].map((axis) => Math.max(...of(axis))) as Vec3 };
 }
+/** A closed square, in the unit with this code. */
+const dxf = (side: number, unit: number) =>
+  bytes(["0", "SECTION", "2", "HEADER", "9", "$INSUNITS", "70", unit, "0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", "0", "LWPOLYLINE", "8", "0", "90", 4, "70", 1, ...[[0, 0], [side, 0], [side, side], [0, side]].flatMap(([x, y]) => ["10", x, "20", y]), "0", "ENDSEC", "0", "EOF", ""].join("\n"));
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 test("a file is known by its name, in any case, and the others are refused", () => {
@@ -182,6 +185,46 @@ test("a logo without a size gets one that fits the scene, and stands beside it o
   assert.ok(logo.min[0] > LAMP.max[0] && logo.min[0] < LAMP.max[0] + 0.3, "beside the scene");
   assert.ok(near(logo.min[2], 0, 1e-4), "on the ground");
   assert.ok(near((logo.min[1] + logo.max[1]) / 2, 0, 0.05), "in line with the scene");
+});
+
+/** How many of a unit are in a metre, by its definition. */
+const IN_A_METRE = { m: 1, cm: 100, mm: 1000, um: 1e6, in: 1 / 0.0254, ft: 1 / 0.3048 };
+/** How wide something is in metres, when a person drops it in a project with these units and nothing else. */
+function widthInEmpty(unit: keyof typeof IN_A_METRE | null, name: string, content: Uint8Array): number {
+  const session = new Session(engine);
+  session.give(name, content);
+  const [head, said] = [unit ? `units("${unit}")\n` : "", unit ?? "m"];
+  const file = { kind: kindOf(name)!, name, box: session.measure(name, content, said) };
+  const { script, part } = write(head, file, null, null, said);
+  const { min, max } = boxOf(session, script, part);
+  assert.ok(near(min[0], -max[0], (max[0] - min[0]) * 1e-3) && near(min[2], 0, (max[0] - min[0]) * 1e-3), `in the middle and on the ground: ${script}`);
+  return (max[0] - min[0]) / IN_A_METRE[said];
+}
+const UNITS = [null, "m", "cm", "mm", "um", "in", "ft"] as const;
+const plate = (size: string) => bytes(`<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 100 80"><path d="M0 0H100V80H0Z"/></svg>`);
+
+test("a drawing with a size of its own has it in an empty project, in any unit", () => {
+  const drawings: [string, Uint8Array, number][] = [
+    ["mm.svg", plate('width="100mm" height="80mm"'), 0.1],
+    ["cm.svg", plate('width="10cm" height="8cm"'), 0.1],
+    ["inch.svg", plate('width="4in" height="3.2in"'), 0.1016],
+    // Smaller than a coin, and larger than a house.
+    ["small.svg", plate('width="8mm" height="6.4mm"'), 0.008],
+    ["large.svg", plate('width="2000cm" height="1600cm"'), 20],
+    // 4 is the code of the format for millimetres.
+    ["plan.dxf", dxf(100, 4), 0.1],
+  ];
+  for (const [name, content, metres] of drawings) for (const unit of UNITS) assert.ok(near(widthInEmpty(unit, name, content), metres, metres * 1e-3), `${name} in ${unit}: ${widthInEmpty(unit, name, content)} m`);
+});
+
+test("a drawing or a font without a size gets the same one in an empty project, whatever its unit", async () => {
+  const font = new Uint8Array(await readFile(new URL("../../../../node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf", import.meta.url)));
+  for (const [name, content] of [["icon.svg", LOGO], ["pixels.svg", plate('width="640" height="512"')], ["two.svg", bytes('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H2V1H0Z"/></svg>')], ["plan.dxf", dxf(5000, 0)], ["Geist.ttf", font]] as const) {
+    const widths = UNITS.map((unit) => widthInEmpty(unit, name, content));
+    // A person sees it beside what they add next, which is about a metre.
+    assert.ok(widths[0] >= 0.1 && widths[0] <= 3, `${name}: ${widths[0]} m`);
+    for (const [i, width] of widths.entries()) assert.ok(near(width, widths[0], widths[0] * 1e-3), `${name} in ${UNITS[i]}: ${width} m and not ${widths[0]} m`);
+  }
 });
 
 test("a model that knows its size keeps it, in any unit", () => {

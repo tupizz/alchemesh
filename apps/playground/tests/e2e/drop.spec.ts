@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { drop, hold, LOGO } from "./dropping.ts";
+import { drop, emptyIn, hold, LOGO } from "./dropping.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 
 const LAUNCH = new URL("../../../../assets/launch/", import.meta.url);
@@ -31,6 +31,18 @@ test("two drawings become parts, one after the other, and each is one step to un
   await expect(playground.partNames).toHaveText(["stool"]);
   await page.keyboard.press("ControlOrMeta+Shift+Z");
   await expect(playground.partNames).toHaveText(["logo", "stool"]);
+});
+
+test("a drawing in an empty project has its own size, or one that a person can see", async ({ playground, page }) => {
+  const card = LOGO.replace("<svg ", '<svg width="100mm" height="100mm" ');
+  for (const [unit, own, given] of [["mm", "80 × 40 × 1 mm", "400 × 200 × 5 mm"], ["m", "0.08 × 0.04 × 0.001 m", "0.4 × 0.2 × 0.005 m"]]) {
+    for (const [body, size] of [[card, own], [LOGO, given]]) {
+      await emptyIn(playground, unit);
+      await drop(page, { name: "logo.svg", body });
+      await expect(playground.partNames).toHaveText([/^logo/]);
+      await expect(playground.properties).toContainText(size);
+    }
+  }
 });
 
 test("two different files with one name, right after each other, both stay", async ({ playground, page }) => {

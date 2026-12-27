@@ -95,6 +95,8 @@ Someone who only looks leaves nothing behind.
 ## Files
 
 A model, a drawing or a font that somebody drops on the page becomes a line of the script, beside the scene.
+A drawing that says how large it is on paper has that size in an empty project.
+One that does not say it gets a size that a person can see, about half a metre, and so does a font.
 The engine reads the file in the page, and no server gets it.
 The page has it until it is closed or loaded again, and each project has its own.
 A copy of a project gets the files too.

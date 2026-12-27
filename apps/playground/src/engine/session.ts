@@ -1,7 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshSession } from "../../../../lib/index";
 import { kindOf } from "../files/files.ts";
-import type { Box, Format, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
+import type { Box, Format, Measured, Measures, Part, Place, RunResult, Vec3, View } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -23,7 +23,15 @@ export class Session {
   }
 
   /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
-  measure(name: string, bytes: Uint8Array, unit = "m"): Box {
+  measure(name: string, bytes: Uint8Array, unit = "m"): Measured {
+    const box = this.#boxOf(name, bytes, unit);
+    if (kindOf(name) !== "drawing") return box;
+    // Only a size on paper is another number in another unit.
+    const other = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m");
+    return { ...box, isSized: box.max[0] - box.min[0] !== other.max[0] - other.min[0] };
+  }
+
+  #boxOf(name: string, bytes: Uint8Array, unit: string): Box {
     const alone = this.#engine.createSession();
     try {
       alone.insertAsset(name, bytes);
