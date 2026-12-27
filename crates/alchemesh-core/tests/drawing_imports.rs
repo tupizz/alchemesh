@@ -82,6 +82,55 @@ fn a_dxf_layer_name_does_not_change_the_contour() {
     }
 }
 
+/// `drawing` with each character in one byte, as programs before AutoCAD 2007 write it in Portuguese.
+fn windows_1252(drawing: &str) -> Vec<u8> {
+    drawing.chars().map(|c| u8::try_from(u32::from(c)).expect("a letter of Windows-1252")).collect()
+}
+
+/// A plan with a label, a note, a line type and two blocks whose names differ in one accent.
+fn labelled_plan() -> String {
+    let insert = |name| format!("0\nINSERT\n8\n0\n2\n{name}\n10\n0\n20\n0\n");
+    let labels = format!(
+        "0\nTEXT\n10\n0\n20\n0\n40\n1\n1\nTérreo\n7\nPadrão\n0\nMTEXT\n10\n0\n20\n0\n3\nPavimento térreo\n1\nSaída\n{}{}",
+        insert("Porção"),
+        insert("Porçao")
+    );
+    let block = |name| format!("0\nBLOCK\n8\n0\n2\n{name}\n10\n0\n20\n0\n0\nCIRCLE\n10\n50\n20\n50\n40\n9\n0\nENDBLK\n");
+    dxf("999\nVersão de março\n")
+        .replace("0\nSECTION\n2\nENTITIES\n", &format!("0\nSECTION\n2\nBLOCKS\n{}{}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{labels}", block("Porção"), block("Porçao")))
+        .replace("LWPOLYLINE\n", "LWPOLYLINE\n6\nTraço\n1000\nObservação\n")
+}
+
+#[test]
+fn the_encoding_of_the_labels_does_not_change_what_a_dxf_plan_gives() {
+    let read = |file: Vec<u8>| {
+        let mut scene = Scene::new();
+        scene.insert_asset("plan.dxf", file);
+        let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
+        let plan = scene.load_asset_mesh_with_warnings("plan.dxf", None, &mut warnings).unwrap_or_else(|error| panic!("{error}"));
+        (MeshInvariants::compute(&plan), warnings.message().expect("labels and blocks are left out"))
+    };
+    let (old, old_warning) = read(windows_1252(&labelled_plan()));
+    let (new, new_warning) = read(labelled_plan().into_bytes());
+
+    assert_eq!(old.size, [2.0, 1.0, 1.0]);
+    assert!((old.volume - 2.0).abs() < 1e-6);
+    assert_eq!((old.size, old.volume, old_warning), (new.size, new.volume, new_warning));
+}
+
+/// The kind of an entity and the numbers decide the shape, so a letter that cannot be read there is damage.
+#[test]
+fn an_unreadable_letter_outside_a_label_is_refused() {
+    let plan = labelled_plan();
+    for (good, bad) in [("0\nLWPOLYLINE", "0\nLWPOLYLINé"), ("70\n1\n", "70\n1é\n"), ("10\n2\n", "1é\n2\n"), ("20\n1\n", "20\né\n")] {
+        let file = plan.replacen(good, bad, 1);
+        assert_ne!(file, plan, "{good:?}");
+        let mut scene = Scene::new();
+        scene.insert_asset("plan.dxf", windows_1252(&file));
+        assert!(scene.load_asset_mesh("plan.dxf").is_err(), "{bad:?}");
+    }
+}
+
 #[test]
 fn a_binary_dxf_is_refused_with_what_to_do() {
     let mut scene = Scene::new();
