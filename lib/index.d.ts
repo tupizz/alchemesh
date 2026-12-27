@@ -172,6 +172,17 @@ export interface AlchemeshRun extends AlchemeshObservation {
   nodes: AlchemeshNode[];
   /** Only for a script with a `joint(...)`. `loadRig` of `alchemesh/rig` moves it without another run. */
   rig?: AlchemeshRigData;
+  /** Only for a script with an `animate(...)` that moves something. `openMotion` of `alchemesh/motion` plays it. */
+  motion?: AlchemeshMotionData;
+}
+
+/** How the parts of a scene move. The matrices of `nodes` in the run are the ones of its start. */
+export interface AlchemeshMotionData {
+  seconds: number;
+  /** The names of the parts and copies that move. */
+  nodes: string[];
+  /** Ten numbers for each node, 30 times in each second and once at the end: a shift, a quaternion and a size, from where the run has it. */
+  places: Float32Array;
 }
 
 /** The joints of a scene. Points are in the space and in the unit of the script, and angles in degrees. */

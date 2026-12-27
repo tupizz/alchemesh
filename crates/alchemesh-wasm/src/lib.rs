@@ -28,6 +28,8 @@ struct WasmState {
     sessions: BTreeMap<u32, WasmSession>,
     /// The triangles that JavaScript reads now
     mesh: ScreenMesh,
+    /// Where everything goes in the last scene that moves
+    motion: Vec<f32>,
     result_buf: Vec<u8>,
     result_is_err: u32,
 }
@@ -38,6 +40,7 @@ impl WasmState {
             next_id: 1,
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
+            motion: Vec::new(),
             result_buf: Vec::new(),
             result_is_err: 0,
         }
@@ -410,6 +413,11 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
             answer["rig"] = json!(rig);
         }
         answer["unit"] = json!(live.scene().unit.symbol());
+        if let Some((seconds, nodes, places)) = live.scene().motion_numbers() {
+            answer["motion"] = json!({"seconds": seconds, "nodes": nodes, "places": [places.as_ptr() as usize, places.len()]});
+            // The numbers do not move with the list that holds them.
+            s.motion = places;
+        }
         s.set_ok_str(answer.to_string())
     })
 }

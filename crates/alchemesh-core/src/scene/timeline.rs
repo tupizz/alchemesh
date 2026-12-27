@@ -259,6 +259,22 @@ impl Scene {
         self.placed_nodes().zip(self.parts.values().map(|part| part.track.as_ref()).chain(copies))
     }
 
+    /// The names of the nodes that move, and ten numbers for each at every moment: how it shifts, its turn as a
+    /// quaternion and how large it gets, from where the first moment has it.
+    pub fn motion_numbers(&self) -> Option<(f64, Vec<&str>, Vec<f32>)> {
+        let seconds = self.timeline()?.seconds;
+        let (mut names, mut numbers) = (Vec::new(), Vec::new());
+        for (node, track) in self.nodes_in_time() {
+            let Some(track) = track else { continue };
+            names.push(node.name);
+            for moment in 0..Timeline::moments(seconds) {
+                let Trs { translation, rotation, scale } = on(track, moment);
+                numbers.extend([&translation[..], rotation, scale].into_iter().flatten().map(|number| *number as f32));
+            }
+        }
+        Some((seconds, names, numbers))
+    }
+
     /// Gives the scene the movement of the script that just ran. What an earlier script moves still moves,
     /// when this one did not make it again. `before` is the scene that the script started from.
     pub fn set_motion(&mut self, before: &Self, seconds: f64, new: Recorder) {
