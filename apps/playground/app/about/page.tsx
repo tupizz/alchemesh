@@ -22,7 +22,7 @@ export default async function About() {
     <main className={styles.page}>
       <FirstScreen links={links} />
       <Workshop scripts={scripts} />
-      <Film name="editor" about="In the editor, the script of a steel flange. Its holes change from 8 to 12 and its collar grows, then the part is selected and turned." />
+      <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A toy camper van is made part by part. Then it is painted mint green, and gets a surfboard and bigger wheels." />
       <Ways />
       <Film isWide name="terminal" about="In a terminal, a mug is made from its script and drawn. Its height changes from 90 to 140, and the same command draws the taller mug." />
       <section className={styles.end}>

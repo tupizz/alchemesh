@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./about.module.css";
 
 /** A film without sound. It comes and plays when it is in sight, and waits for a click when somebody wants less motion. */
-export function Film({ name, about, isWide = false }: { name: string; about: string; /** Its words are too small to read on a phone, so it is not there. */ isWide?: boolean }) {
+export function Film({ name, about, note, isWide = false }: { name: string; about: string; /** What the film itself says, for a phone, where that is too small to read. */ note?: string; /** Its words are too small to read on a phone, so it is not there. */ isWide?: boolean }) {
   const film = useRef<HTMLVideoElement>(null);
   /** Someone who stopped it does not want it to start again by itself. */
   const isStopped = useRef(false);
@@ -34,6 +34,7 @@ export function Film({ name, about, isWide = false }: { name: string; about: str
       <button type="button" onClick={press}>
         {isPlaying ? "Pause" : "Play"}
       </button>
+      {note && <figcaption>{note}</figcaption>}
     </figure>
   );
 }

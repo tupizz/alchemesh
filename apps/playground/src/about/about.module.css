@@ -324,6 +324,10 @@
   font-weight: 600;
 }
 
+.film figcaption {
+  display: none;
+}
+
 .ways {
   max-width: 1816px;
   margin: 0 auto;
@@ -504,6 +508,7 @@
   }
 
   .film {
+    margin-top: 40px;
     padding: 0;
   }
 
@@ -516,8 +521,16 @@
   }
 
   .film button {
+    top: calc(100vw * 9 / 16 - 52px);
     right: 12px;
-    bottom: 12px;
+    bottom: auto;
+  }
+
+  .film figcaption {
+    display: block;
+    padding: 12px 24px 0;
+    color: var(--active);
+    font-size: 14px;
   }
 
   .ways,

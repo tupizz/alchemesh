@@ -297,6 +297,12 @@ test.describe("the films", () => {
     expect(await time(page)).toBe(stopped);
   });
 
+  test("on a phone the words under the film say that the demo is scripted", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/about");
+    await expect(film(page).getByText("Scripted demo, not written by Claude")).toBeVisible();
+  });
+
   test("with less motion a film waits for its button", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/about");
