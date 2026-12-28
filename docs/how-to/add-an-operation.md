@@ -94,6 +94,7 @@ operations! {
     cyl,
     inset,
     mirror,
+    person,
     stretch,
 }
 ```

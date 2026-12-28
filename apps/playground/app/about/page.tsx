@@ -29,7 +29,6 @@ export default async function About() {
         <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A café is made part by part, and two people stand at its table and talk. Then a camera films them in three shots, and the gift on the table turns blue." />
         <Assistants />
         <Ways />
-        <Film isWide name="terminal" about="In a terminal, a mug is made from its script and drawn. Its height changes from 90 to 140, and the same command draws the taller mug." />
       </Tour>
     </main>
   );

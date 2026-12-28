@@ -10,7 +10,7 @@ Pure-Rust headless 3D modeling engine. Evaluates `Alchemesh-Pipe` into strict, w
 ## 1. Interface & On-Demand Reference
 
 - **MCP (preferred):** `alchemesh-mcp --root <project-dir>` or `node <clone>/bin/alchemesh-mcp.mjs --root <project-dir>` (`eval`, `inspect`, `tx`, `export`; optional `--log <path>` / `ALCHEMESH_MCP_LOG` JSONL journal; `--root` / `ALCHEMESH_MCP_ROOT` confines file I/O). `tools/list` already embeds the compact `Alchemesh-Pipe` reference. Load advanced topics only when needed: `inspect({ topic: "deform"|"curves"|"uv"|"remesh"|"scene"|"stdlib"|"limits" })` or MCP `resources/read` (`alchemesh://spec/...`).
-- **CLI:** `alchemesh spec`, `alchemesh spec --topic <name>`, `alchemesh spec --gbnf`, `alchemesh lint --json <file>`, `alchemesh ledger <session.jsonl>`, `alchemesh convert <in> -o <out>`, or single-shot:
+- **CLI:** `alchemesh spec`, `alchemesh spec --topic <name>`, `alchemesh spec --gbnf`, `alchemesh lint --json <file>`, `alchemesh ledger <session.jsonl>` and `alchemesh convert <in> -o <out>` (native program only), or single-shot:
   ```bash
   alchemesh eval --strict --critique --scene --out scene.glb --render preview.png --draw blueprint.svg < script.alchemesh
   ```
