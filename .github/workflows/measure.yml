@@ -11,14 +11,14 @@ jobs:
       fail-fast: false
       matrix:
         page: [camera, main]
-        part: [1, 2, 3]
+        part: [1]
     steps:
       - uses: actions/checkout@v4
       - if: matrix.page == 'main'
         run: |
           git fetch -q --depth 1 origin d918a90a71c128fd3fedebce9b36deecf356b811
           git rm -rq apps/playground/src apps/playground/public
-          git checkout FETCH_HEAD -- apps/playground
+          git checkout FETCH_HEAD -- apps/playground/src apps/playground/public
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,5 +27,5 @@ jobs:
       - working-directory: apps/playground
         run: |
           npx playwright install --with-deps firefox
-          npx playwright install --no-shell chromium
-          xvfb-run -a npx playwright test addresses-firefox --project addresses -g "the line of the presentation opens" --repeat-each 12 --trace off --retries 0
+          npx playwright install --with-deps --no-shell chromium
+          node scripts/serve.mjs -p 4397 & sleep 6; xvfb-run -a node diag.mjs
