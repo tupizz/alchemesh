@@ -23,5 +23,5 @@ export const TABLE: readonly Standing[] = [
   { id: "engine", name: "Engine", at: [0.33, -0.28], turn: 0.38, scale: 1.02, narrow: [0.03, -0.2] },
   { id: "arm", name: "Robot arm", at: [0.77, -0.4], turn: Math.PI + 0.42, scale: 0.78, narrow: [0.27, -0.42], still: 3 },
   { id: "van", name: "Camper van", at: [0.46, 0.15], turn: -0.62, scale: 0.86, narrow: [0.13, 0.12] },
-  { id: "walker", name: "Person", at: [0.16, 0.2], turn: 0, scale: 0.08, narrow: [-0.1, 0.17], still: 3.4 },
+  { id: "walker", name: "Person", at: [0.16, 0.23], turn: 0, scale: 0.08, narrow: [-0.1, 0.17], still: 3.4 },
 ];

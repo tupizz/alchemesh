@@ -2,10 +2,10 @@ units("mm")
 
 # The arm bends until the head is there.
 left = 230
-height = 400
+height = 465
 goal = (-left, 0, height)
 
-arm = 230
+arm = 252
 spot = (-170, 60, 0)
 
 def enamel(p) = p | mat("enamel", color=(0.95, 0.42, 0.08), roughness=0.34)

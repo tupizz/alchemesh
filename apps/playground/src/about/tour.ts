@@ -137,12 +137,20 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, signal: AbortSi
 
   const isMoving = () => !isStill.matches && !pace.isStuck;
 
+  /** The camera walks along with somebody who walks. */
+  const shotOf = (i: number): Shot => {
+    const shot = shots[i];
+    const { spot, body } = machines.find(({ standing }) => standing.id === STATIONS[i - 1].id)!;
+    const gone = spot.sub(body.position).setY(0);
+    return { ...shot, eye: shot.eye.clone().add(gone), at: shot.at.clone().add(gone), look: shot.look.clone().add(gone) };
+  };
+
   const draw = () => {
     const part = Math.min(Math.floor(at), shots.length - 1);
     const way = travel(at - part);
     const table = { ...shots[0], look: now };
-    const from = part ? shots[part] : table;
-    const shot = way ? between(from, shots[part + 1], way) : from;
+    const from = part ? shotOf(part) : table;
+    const shot = way ? between(from, shotOf(part + 1), way) : from;
     // The opening: dark, then the lamp, then the machines.
     const on = MathUtils.smoothstep(since, ...OPENING.lamp);
     const back = 1 - MathUtils.smootherstep(since, ...OPENING.camera);

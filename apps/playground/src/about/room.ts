@@ -6,7 +6,8 @@ import {
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { smoothShadow } from "../viewer/lighting/shadow.ts";
 
-export const DARK = "#0b0b0c";
+/** What the tone of the film makes of the dark of the page. */
+export const DARK = "#000";
 
 /** The same every time, so the still picture and the scene are one. */
 function dice(seed: number): () => number {
@@ -80,7 +81,7 @@ export function table(scene: Scene): Table {
       // Wood that was oiled: soft, and more of it the lower somebody looks.
       .replace("#include <opaque_fragment>", `
         vec2 at = vSeen.xy / vSeen.w; vec3 glow = vec3(0.);
-        for (int i = 0; i < 9; i++) { float a = float(i) * 2.4; glow += min(textureLod(seen, at + vec2(cos(a), sin(a) * 2.) * sqrt(float(i) / 9.) * .007, 2.6).rgb, vec3(1.)); }
+        for (int i = 0; i < 9; i++) { float a = float(i) * 2.4; glow += min(textureLod(seen, at + vec2(cos(a), sin(a) * 2.) * sqrt(float(i) / 9.) * .007, 2.6).rgb, vec3(.35)); }
         float low = 1. - clamp(dot(normalize(vViewPosition), normal), 0., 1.);
         outgoingLight += glow / 9. * much * (0.05 + 0.4 * pow(low, 3.));
         #include <opaque_fragment>`);

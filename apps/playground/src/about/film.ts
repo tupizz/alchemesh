@@ -35,7 +35,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-/** What has this layer too is drawn with the object in focus: its own parts, and the lights. */
+/** The layer of the object in focus, and of the lights. */
 export const ALONE = 1;
 
 export class Film {
@@ -92,8 +92,10 @@ export class Film {
     renderer.clear();
     if (isAlone) {
       scene.background = null;
+      object.traverse((part) => part.layers.enable(ALONE));
       camera.layers.set(ALONE);
       renderer.render(scene, camera);
+      object.traverse((part) => "isLight" in part || part.layers.disable(ALONE));
       camera.layers.set(0);
       scene.background = background;
     }

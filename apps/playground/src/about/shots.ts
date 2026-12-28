@@ -31,10 +31,12 @@ interface Near {
   fill?: number;
 }
 
-const NEAR: Record<string, Near> = {
+const NEAR: Record<string, Near & { onPhone?: Partial<Near> }> = {
   engine: { height: 0.165, turn: 0.12, up: 0.05, far: 0.78, fov: 27, power: 0.42 },
-  clock: { height: 0.115, turn: -0.12, up: 0.05, far: 0.52, fov: 28, power: 1.2, fill: 2 },
-  arm: { height: 0.14, turn: -2.85, up: 0.07, far: 0.95, fov: 25, middle: [-0.13, 0.03], power: 0.42 },
+  // Nearer than where the person walks.
+  clock: { height: 0.115, turn: -0.12, up: 0.04, far: 0.31, fov: 45, power: 1.2, fill: 2, onPhone: { turn: -0.95, far: 0.42, fov: 28 } },
+  // From where the lamp does not stand before the cup.
+  arm: { height: 0.14, turn: -3.61, up: 0.07, far: 0.95, fov: 25, middle: [-0.13, 0.03], power: 0.42, fill: 1.3, onPhone: { turn: -2.56 } },
   walker: { height: 0.07, turn: 0.1, up: 0.04, far: 0.6, fov: 28, power: 0.7, fill: 1.6 },
   van: { height: 0.045, turn: 0.75, up: 0.07, far: 0.5, fov: 27, power: 0.7 },
 };
@@ -46,7 +48,7 @@ const WIDE = 1.6;
 
 /** The whole table. */
 export const whole = (isNarrow: boolean, aspect: number): Shot => ({
-  ...(isNarrow ? { eye: v(0, 0.5, 2), at: v(0, 0.33, 0), fov: 30 } : { eye: v(0, 0.4, 1.9), at: v(0.175, 0.235, 0), fov: sameWidth(24.5, aspect) }),
+  ...(isNarrow ? { eye: v(0, 0.54, 2), at: v(0, 0.36, 0), fov: 30 } : { eye: v(0, 0.4, 1.9), at: v(0.185, 0.25, 0), fov: sameWidth(25.5, aspect) }),
   // Its place is the one of the still picture, also on a very wide screen.
   aside: [isNarrow ? 0 : Math.max(0, 1 - WIDE / aspect) / 4, 0],
   look: isNarrow ? v(-0.02, 0, 0) : v(0.3, 0, 0),
@@ -59,7 +61,7 @@ export const START = v(-0.22, 0.17, 0.85);
 
 export function near(id: string, isNarrow: boolean, aspect: number): Shot {
   const { at: wide, narrow, turn: own } = TABLE.find((one) => one.id === id)!;
-  const { height, turn, up, far, fov, middle = [0, 0], power, fill = 1 } = NEAR[id];
+  const { height, turn, up, far, fov, middle = [0, 0], power, fill = 1 } = { ...NEAR[id], ...(isNarrow && NEAR[id].onPhone) };
   const [x, z] = isNarrow ? narrow : wide;
   const at = v(x + middle[0], height, z + middle[1]);
   const angle = own + turn;

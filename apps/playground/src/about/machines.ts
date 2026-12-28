@@ -62,7 +62,6 @@ export class Machine {
     const bone = model.model.getObjectByProperty("isBone", true) as Bone | undefined;
     const from = bone?.getWorldPosition(new Vector3());
     this.#walk = bone && from ? { bone, from, shadow, ahead: shadow.position.clone().sub(body.worldToLocal(from.clone())) } : null;
-    body.traverse((part) => part.layers.enable(ALONE));
     [body.position.x, body.position.z] = [x, z];
     this.#pose();
   }
@@ -120,6 +119,7 @@ export class Machine {
       light.target.position.set(0.4, 0, side * 0.03);
       const air = headlight();
       air.position.copy(light.position);
+      light.layers.enable(ALONE);
       model.add(light, light.target, air);
       this.#lights.push((bright) => {
         light.intensity = 0.5 * bright;

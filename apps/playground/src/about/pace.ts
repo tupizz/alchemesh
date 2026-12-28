@@ -6,8 +6,8 @@ const STEPS = [
   { each: 0.05, together: 1.2 },
   { each: 0.1, together: 0.8 },
 ];
-/** One or two slow pictures are nothing. */
-const PICTURES = 3;
+/** One slow picture is nothing. */
+const PICTURES = 2;
 /** How long a scene that gave up waits before it tries again, in milliseconds. */
 const REST = 5000;
 

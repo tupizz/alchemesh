@@ -63,7 +63,7 @@
   content: "";
   position: absolute;
   inset: 0 45% 0 0;
-  background: linear-gradient(90deg, #0b0b0ce6, #0b0b0cb8 45%, transparent);
+  background: linear-gradient(90deg, #000, #000000f2 60%, transparent);
   opacity: 0;
   pointer-events: none;
   transition: opacity 400ms var(--ease-out);
@@ -266,7 +266,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  width: 40%;
+  width: 44%;
   pointer-events: auto;
 }
 
