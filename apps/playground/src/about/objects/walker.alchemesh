@@ -15,4 +15,5 @@ ana = person(
     moves=[
         ("walk", (1.6, 0, 0)),
         ("turn", -90), ("wave", wave),
-        ("walk", (-1.6, 0, 0)), ("turn", 180)])
+        ("walk", (-1.6, 0, 0)),
+        ("turn", 180)])

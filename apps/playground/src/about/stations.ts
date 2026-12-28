@@ -12,7 +12,7 @@ export interface Station {
 export const STATIONS: readonly Station[] = [
   { id: "engine", title: "Drag a number. The engine follows.", numbers: { cylinders: { min: 3, max: 7 }, throw: { min: 8, max: 20 } }, lines: /^(cylinders|throw|crank =|def (side|up|along|reach))/ },
   { id: "clock", title: "Move an axle. The teeth still meet.", numbers: { to_wheel: { min: 40, max: 80 }, to_escape: { min: 0, max: 40 } }, lines: /^(to_|barrel_(at|to)|wheel_(at|to)|escape_at)|^ {4}(barrel|wheel)_(at|t)\b/ },
-  { id: "arm", title: "Move the cup. The arm follows.", numbers: { cup_x: { min: 240, max: 400 }, cup_y: { min: -200, max: 200 } }, lines: /^(cup_[xy]|far|heading|reach\()|^ +bend/ },
+  { id: "arm", title: "Move the cup. The arm follows.", numbers: { cup_x: { min: 240, max: 400 }, cup_y: { min: -200, max: 200 } }, lines: /^(cup_[xy]|far|heading|reach\()|^ +(tip|bend)/ },
   { id: "walker", title: "Write walk, turn and wave.", numbers: { height: { min: 150, max: 200 }, wave: { min: 1, max: 5 } }, lines: /^(height|wave|ana)|^ +(height|moves|\()/ },
   { id: "van", title: "Give it bigger wheels. Then download it.", numbers: { wheel_r: { min: 12, max: 19 } }, lines: /^(wheel_r|floor_z|inst)/, canSave: true },
 ];
