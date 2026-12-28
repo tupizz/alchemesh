@@ -101,6 +101,10 @@ try {
     ["cursor", '{"mcpServers": []}'],
     ["codex", '[mcp_servers.alchemesh]\ncommand = "old"\n'],
     ["codex", 'mcp_servers = { other = { command = "other" } }\n'],
+    ["codex", '[mcp_servers]\nalchemesh = { command = "old" }\n'],
+    ["codex", '[ mcp_servers ] # mine\nalchemesh.command = "old"\n'],
+    ["codex", '["mcp_servers"]\n"alchemesh" = { command = "old" }\n'],
+    ["codex", '["mcp_servers"."alchemesh"]\ncommand = "old"\n'],
   ]) {
     const file = fileOf(by(id));
     put(file, text);

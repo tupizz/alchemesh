@@ -3972,12 +3972,13 @@ pub fn make_gear_internal(
     }
     let z = teeth as f64;
     let rp = module * z * 0.5;
-    // Internal gear: tooth tips point inward (ri = rp - 1.0*m), root circle outward (rf = rp + 1.25*m).
-    let r_tip_in = (rp - module).max(0.2 * rp);
-    let r_root_out = rp + 1.25 * module;
-    let r_outer = r_root_out + rim_thickness;
     let alpha = pressure_angle_deg.to_radians();
     let rb = rp * alpha.cos();
+    // Internal gear: tooth tips point inward (ri = rp - 1.0*m), root circle outward (rf = rp + 1.25*m).
+    // The involute starts at the base circle. A tooth that went further in would touch the other gear.
+    let mut r_tip_in = (rp - module).max(rb);
+    let r_root_out = rp + 1.25 * module;
+    let r_outer = r_root_out + rim_thickness;
     let inv_p = alpha.tan() - alpha;
     // Slight positive clearance in internal tooth spaces so a matching external pinion meshes cleanly.
     let half_space_ang = (PI / (2.0 * z)) + (0.04 * module) / (2.0 * rp);
@@ -3985,21 +3986,36 @@ pub fn make_gear_internal(
         if r <= rb { 0.0 } else { let phi = (rb / r).clamp(-1.0, 1.0).acos(); phi.tan() - phi }
     };
 
-    let mut inner_loop: Vec<(f64, f64)> = Vec::with_capacity(teeth * 10);
-    let n_flank = 3usize;
+    // The space between two teeth has the shape of an ordinary tooth, so it narrows outwards.
+    let half_space = |r: f64| -> f64 { half_space_ang + inv_p - inv_at_r(r) };
+    let half_pitch = PI / z;
+    let widest = half_pitch * 0.92;
+    let narrowest = (half_pitch * 0.06).min(0.01);
+    // Shorten the teeth where their two sides would meet before the tip.
+    if half_space(r_tip_in) > widest {
+        let (mut lo, mut hi) = (r_tip_in, rp);
+        for _ in 0..24 {
+            let mid = 0.5 * (lo + hi);
+            if half_space(mid) > widest { lo = mid } else { hi = mid }
+        }
+        r_tip_in = hi;
+    }
+    // As many points as an ordinary gear, so the chords stay within the clearance.
+    let n_flank: usize = if teeth <= 64 { 4 } else { 3 };
+    let flank: Vec<(f64, f64)> = (0..n_flank)
+        .map(|j| {
+            let r = r_tip_in + j as f64 / (n_flank - 1) as f64 * (r_root_out - r_tip_in);
+            (r, half_space(r).max(narrowest))
+        })
+        .collect();
+    let mut inner_loop: Vec<(f64, f64)> = Vec::with_capacity(teeth * 2 * n_flank);
     for k in 0..teeth {
         let tc = 2.0 * PI * (k as f64) / z;
-        for j in 0..n_flank {
-            let t = j as f64 / (n_flank - 1) as f64;
-            let r = r_tip_in + t * (r_root_out - r_tip_in);
-            let ang = (half_space_ang - inv_p + inv_at_r(r)).clamp(0.005, PI / z * 0.92);
+        for &(r, ang) in &flank {
             let (s, c) = (tc - ang).sin_cos();
             inner_loop.push((r * c, r * s));
         }
-        for j in (0..n_flank).rev() {
-            let t = j as f64 / (n_flank - 1) as f64;
-            let r = r_tip_in + t * (r_root_out - r_tip_in);
-            let ang = (half_space_ang - inv_p + inv_at_r(r)).clamp(0.005, PI / z * 0.92);
+        for &(r, ang) in flank.iter().rev() {
             let (s, c) = (tc + ang).sin_cos();
             inner_loop.push((r * c, r * s));
         }

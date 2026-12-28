@@ -50,7 +50,7 @@
       },
       "where": "In a terminal.",
       "works": "The MCP servers in the settings of Cursor include alchemesh, with four tools.",
-      "source": "https://docs.grok.com/build/agents-window/mcp"
+      "source": "https://cursor.com/docs/mcp"
     },
     {
       "id": "vscode",
