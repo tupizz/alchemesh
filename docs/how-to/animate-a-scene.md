@@ -89,7 +89,7 @@ The `limit` of the ankle is how far the foot turns from its shin.
 Past it the foot stops at the limit, the ankle stays on the target, and the answer says so with the second.
 Keep `turn` well inside 180 degrees from the shin: there the shortest way changes sides, and a foot at its limit jumps to the other side.
 
-## Make a person walk and wave
+## Make a person walk, sit down and wave
 
 A person has moves of their own, one after the other:
 
@@ -105,10 +105,42 @@ alchemesh eval --scene --out door.glb door.alchemesh
 
 - `("walk", (x, y, z))` goes to a point of the scene. They turn to it first, and take steps for their height.
 - `("turn", degrees)` turns on the spot, to their left. Below zero it is to their right.
-- `("stop", seconds)` stands, and `("wave", seconds)` waves with the right hand.
-- The first move starts at `at`, where `turn` says that they look. They stand between two moves, so `pose` does not go with `moves`.
+- `("wave", seconds)` waves with the right hand, and `("stop", seconds)` waits.
+- `("sit", seconds)` sits down and stays there for that time.
+  Every other name for `pose=` works the same way, but for `walk` and `wave`, which are the moves above.
+- A person stays in a pose to wait and to wave, and gets up for a walk, a turn or another pose.
+  The last pose stays until the end.
+- The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
 - Each person who moves has a line of their own. `height`, the expressions and the colours work as for someone who stands still.
 - The playground plays the scene in a loop. End with a walk back to the start when nobody should jump there.
+
+To sit down on a chair, a person stops in front of it, turns their back to it and sits.
+Their feet stay there, and the chair goes by their height:
+
+| Height | Top of the seat, 0.23 | Front of the seat, 0.16 behind them | Back of the chair, 0.35 behind them |
+|---|---|---|---|
+| 1.50 m | 0.35 m | 0.24 m | 0.53 m |
+| 1.70 m | 0.39 m | 0.27 m | 0.60 m |
+| 1.90 m | 0.44 m | 0.30 m | 0.67 m |
+
+"Behind them" starts at the point of the walk. Their heels are 0.02 of the height behind it.
+With these numbers nobody goes through the back or the front of the seat while they turn, sit down or get up.
+The top of the seat is for a body without numbers of its own: a wide one sits up to 0.03 lower, and a thin one up to 0.02 higher.
+
+```sh
+cat > chair.alchemesh <<'ALCHEMESH'
+units("m")
+tall = 1.72
+stop = -0.35*tall
+wood = (0.62, 0.4, 0.22)
+seat = box(0.46, 0.19*tall, 0.04, at=(0, -0.095*tall, 0), z0=0.23*tall - 0.04, color=wood)
+back = box(0.46, 0.04, 0.5*tall, at=(0, 0.02, 0), z0=0, color=wood)
+legs = box(0.04, 0.04, 0.23*tall - 0.04, at=[(x, 0.02 - 0.19*tall, 0) for x in [-0.21, 0.21]], z0=0, color=wood)
+leo = person(height=tall, at=(-2, stop - 0.5, 0), moves=[("walk", (0, stop, 0)), ("turn", -90), ("sit", 2), ("walk", (1.5, stop - 0.8, 0))])
+ALCHEMESH
+
+alchemesh eval --scene --out chair.glb chair.alchemesh
+```
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
 A cut or an `add` to the person makes another shape: they then stand still, and the answer says so.
