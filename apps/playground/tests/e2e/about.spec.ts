@@ -154,6 +154,7 @@ test.describe("the opening", () => {
     await expect(editor).toBeInViewport();
     const seen = await seenUntil(4000);
     const last = seen.findLast(({ time }) => time < 4000)!.bright;
+    console.log("SERIES", JSON.stringify(seen.map(({ time, bright }) => [time, Math.round(bright * 10) / 10])));
     expect(seen[0].bright).toBeLessThan(last / 3);
     // Nothing is much brighter than how it ends.
     expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
