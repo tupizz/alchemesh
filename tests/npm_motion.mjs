@@ -101,6 +101,30 @@ for (const first of [2.967, 2.98, 2.9999]) {
   assert.equal(at(3)[12], 6);
 }
 
+// The engine says when each cut is, so it comes at its key and not at the next moment.
+for (const first of [1.3669, 1.37, 1.395, 1.3999]) {
+  const second = first + 0.01;
+  for (const [ease, keys] of [["linear", `(0, 0), (${first}, 0), (${second}, 6), (3, 6)`], ["hold", `(0, 0), (${second}, 6), (3, 6)`]]) {
+    const at = player(`a = box(1, 2, 3) | move(animate(keys=[${keys}], ease="${ease}"), 0, 1)`);
+    for (const [time, x] of [[first, 0], [second - 1e-4, 0], [second + 1e-4, 6]]) assert.ok(Math.abs(at(time)[12] - x) < 1e-5, `${ease}: a cut at ${second} s shows ${at(time)[12]} at ${time} s`);
+  }
+}
+// A move of a twentieth of a second is a move, wherever it starts.
+for (let step = 0; step < 20; step++) {
+  const start = 1 + step / 600;
+  const at = player(`a = box(1, 1, 1) | move(animate(keys=[(0, 0), (${start}, 0), (${start + 0.05}, 6), (3, 6)]), 0, 0)`);
+  const seen = Array.from({ length: 144 }, (_, frame) => at(1 + frame / 1440)[12]);
+  assert.ok(seen.filter((x) => x > 0.5 && x < 5.5).length > 30, `a move from ${start} s jumps`);
+}
+{
+  // What moves through a cut goes on.
+  const at = player("slow = animate(0, 3, seconds=3)\na = box(1, 1, 1) | move(slow + animate(keys=[(0, 0), (1.415, 9)], ease=\"hold\"), 0, 0)");
+  for (const time of FRAMES) assert.ok(Math.abs(at(time)[12] - time - (time < 1.415 ? 0 : 9)) < 1e-4, `${at(time)[12]} at ${time} s`);
+}
+// Only a script with a cut has them.
+for (const script of ["a = box(1, 1, 1) | rot(0, 0, animate(0, 360, seconds=2))", "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), (1.2, 9), (2, 9)]), 0, 0)"]) assert.equal("cuts" in session.run(script).motion, false);
+assert.deepEqual(session.run("a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1.37, 9)], ease=\"hold\"), 0, 0)").motion.cuts.seconds, [1.37]);
+
 // What is only fast goes straight from each moment to the next.
 for (const [what, script] of [
   ["a gear with 14 turns in a second", "a = cyl(1, 0.2) | cut(box(1, 0.2, 1, at=(1, 0, 0))) | rot(0, 0, animate(0, 360 * 14 * 3, seconds=3))"],

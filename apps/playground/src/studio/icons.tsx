@@ -124,12 +124,6 @@ export const Material = () => (
     <path d="M8 2.25a5.75 5.75 0 0 1 0 11.5Z" fill="currentColor" stroke="none" />
   </Icon>
 );
-export const Logo = () => (
-  <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-    <path d="M9 1.5 16 15H2L9 1.5Z" stroke="#ffaf29" strokeWidth="1.6" strokeLinejoin="round" />
-    <path d="M9 1.5 9 10.5M2 15l7-4.5L16 15" stroke="#ffaf29" strokeWidth="1.6" strokeLinejoin="round" />
-  </svg>
-);
 export const GitHub = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
     <path d="M8 .7a7.5 7.5 0 0 0-2.37 14.62c.38.07.51-.16.51-.36v-1.26c-2.09.45-2.53-1-2.53-1-.34-.87-.83-1.1-.83-1.1-.68-.47.05-.46.05-.46.75.05 1.15.77 1.15.77.67 1.15 1.75.82 2.18.62.07-.48.26-.82.48-1-1.67-.19-3.42-.83-3.42-3.71 0-.82.29-1.49.77-2.01-.08-.19-.33-.96.07-1.99 0 0 .63-.2 2.06.77a7.2 7.2 0 0 1 3.76 0c1.43-.97 2.06-.77 2.06-.77.4 1.03.15 1.8.07 1.99.48.52.77 1.19.77 2.01 0 2.89-1.76 3.52-3.43 3.71.27.23.51.69.51 1.39v2.06c0 .2.13.44.51.36A7.5 7.5 0 0 0 8 .7Z" />

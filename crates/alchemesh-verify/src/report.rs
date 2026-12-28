@@ -158,7 +158,7 @@ pub struct Moved<'a> {
 }
 
 /// A name from a file, unable to start a line or to control the terminal.
-pub(crate) fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> String {
     let shown = name.chars().map(|c| match c.is_control() {
         true => c.escape_default().to_string(),
         false => c.to_string(),

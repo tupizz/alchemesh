@@ -1,6 +1,9 @@
 import type { TurntableCamera } from "./camera.ts";
+import { Wheel } from "./wheel.ts";
 
 const CLICK_PX = 4;
+/** Only Safari has them. */
+export const PINCHES = ["gesturestart", "gesturechange", "gestureend"];
 
 interface Events {
   /** The person is about to move the camera. */
@@ -79,23 +82,33 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     if (!pointers.size) events.released();
   };
 
+  const steps = new Wheel(() => ({ isMac: /Mac/.test(navigator.platform), isSafari: "GestureEvent" in window, pixelRatio: devicePixelRatio }));
+  let isCtrlHeld = false;
   const wheel = (event: WheelEvent) => {
     event.preventDefault();
+    const step = steps.read(event, isCtrlHeld);
+    if (!step) return;
     events.taken();
     const height = element.clientHeight;
-    // A mouse wheel moves in whole steps on one axis. A trackpad sends small steps on both.
-    const isMouse = event.deltaMode !== 0 || (event.deltaX === 0 && Math.abs(event.deltaY) >= 80 && !event.ctrlKey);
-    if (event.ctrlKey || isMouse) {
-      const step = event.deltaMode === 0 ? event.deltaY : event.deltaY * 30;
-      camera.zoom(Math.exp(Math.max(-60, Math.min(60, step)) * (event.ctrlKey ? 0.012 : 0.002)));
+    if (step.kind === "zoom") camera.zoom(step.factor);
+    else if (step.kind === "pan") camera.pan(step.dx / height, step.dy / height);
+    else camera.orbit(step.dx, step.dy);
+    events.moved(step.kind !== "orbit");
+  };
+  const key = (event: KeyboardEvent) => (isCtrlHeld = event.ctrlKey);
+  const away = () => (isCtrlHeld = false);
+
+  // Safari says a pinch on a trackpad with events of its own. The fingers on a screen also send them, and are pointers already.
+  let scale = 1;
+  const pinch = (event: Event) => {
+    event.preventDefault();
+    const now = (event as Event & { scale: number }).scale;
+    if (event.type === "gesturechange" && now > 0 && !pointers.size) {
+      events.taken();
+      camera.zoom(scale / now);
       events.moved(true);
-    } else if (event.shiftKey) {
-      camera.pan(-event.deltaX / height, -event.deltaY / height);
-      events.moved(true);
-    } else {
-      camera.orbit(-event.deltaX, -event.deltaY);
-      events.moved(false);
     }
+    scale = event.type === "gesturechange" ? now : 1;
   };
 
   const menu = (event: Event) => event.preventDefault();
@@ -105,6 +118,10 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
   element.addEventListener("pointerup", up);
   element.addEventListener("pointercancel", up);
   element.addEventListener("wheel", wheel, { passive: false });
+  for (const kind of PINCHES) element.addEventListener(kind, pinch, { passive: false });
+  window.addEventListener("keydown", key, true);
+  window.addEventListener("keyup", key, true);
+  window.addEventListener("blur", away);
   element.addEventListener("contextmenu", menu);
   return () => {
     element.removeEventListener("pointerdown", down);
@@ -112,6 +129,10 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     element.removeEventListener("pointerup", up);
     element.removeEventListener("pointercancel", up);
     element.removeEventListener("wheel", wheel);
+    for (const kind of PINCHES) element.removeEventListener(kind, pinch);
+    window.removeEventListener("keydown", key, true);
+    window.removeEventListener("keyup", key, true);
+    window.removeEventListener("blur", away);
     element.removeEventListener("contextmenu", menu);
   };
 }

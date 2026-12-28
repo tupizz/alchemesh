@@ -12,6 +12,7 @@ use crate::mesh::PolyMesh;
 use crate::person::{Deed, People, Things, Verb};
 use crate::rig::Motion;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// How often the places are calculated. Between two of them, a node goes straight.
@@ -20,14 +21,75 @@ pub const MOMENTS_PER_SECOND: f64 = 30.0;
 /// Where every moment takes a node from the first one, in the world. After the last one it waits there.
 pub type Track = Arc<[Trs]>;
 
+/// Two seconds that are closer than this are one instant.
+const NEAR: f64 = 2e-5;
+
+/// A second that a track has a place for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Instant {
+    pub second: f64,
+    /// The second to calculate the scene at
+    pub asked: f64,
+    /// Whether something has just jumped
+    pub is_cut: bool,
+    /// Whether it is one of the moments that every motion has
+    pub is_moment: bool,
+}
+
+/// The seconds of cuts in order, each of them once.
+pub fn in_order(mut cuts: Vec<f64>) -> Vec<f64> {
+    // What jumps at the start is not seen before it.
+    cuts.retain(|cut| *cut > NEAR);
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|next, known| *next - *known < NEAR);
+    cuts
+}
+
+/// The moments of a motion, and for each cut the last second before it and the cut itself.
+pub fn instants(length: f64, cuts: &[f64]) -> Vec<Instant> {
+    let mut all: Vec<_> = (0..Timeline::moments(length)).map(|moment| {
+        let second = second(length, moment);
+        Instant { second, asked: second, is_cut: false, is_moment: true }
+    }).collect();
+    for cut in cuts {
+        let mut at = all.partition_point(|instant| instant.second < cut - NEAR);
+        match all.get_mut(at) {
+            Some(moment) if (moment.second - cut).abs() <= NEAR => (moment.asked, moment.is_cut) = (*cut, true),
+            _ => all.insert(at, Instant { second: *cut, asked: *cut, is_cut: true, is_moment: false }),
+        }
+        // A file has short numbers, so the second before is the closest one that it can say.
+        let before = f64::from(f32::from_bits((all[at].second as f32).to_bits().saturating_sub(1)));
+        all.insert(at, Instant { second: before, asked: cut - 0.5 * NEAR, is_cut: false, is_moment: false });
+        at += 1;
+        debug_assert!(all[at].is_cut);
+    }
+    all
+}
+
+/// What moves, as the numbers that a player goes by.
+pub struct MotionNumbers<'s> {
+    pub seconds: f64,
+    /// The names of what moves
+    pub nodes: Vec<&'s str>,
+    /// Each node has the point of its mesh that goes straight between two moments, and then ten numbers for every
+    /// moment: a shift, a turn as a quaternion and a size, from the first moment.
+    pub places: Vec<f32>,
+    /// For each node, the ten numbers right before each cut and then the ones on it
+    pub cuts: Vec<f32>,
+}
+
 /// The movement of a scene. It starts again when it ends. The parts and the copies have their own tracks.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Timeline {
     pub seconds: f64,
-    /// The cameras at every moment, or nothing when they stand still
+    /// When something jumps, in order. Every track then has a place right before each of them and one on it.
+    pub cuts: Vec<f64>,
+    /// Whether there are moves between two keys that are so quick that the places of the moments look like a cut
+    pub is_quick: bool,
+    /// The cameras at every instant, or nothing when they stand still
     pub cameras: Vec<Vec<SceneCamera>>,
     pub(crate) people: People,
-    taken: Things,
+    pub(crate) taken: Things,
 }
 
 impl Timeline {
@@ -38,15 +100,48 @@ impl Timeline {
         (seconds * MOMENTS_PER_SECOND - 1e-6).ceil() as usize + 1
     }
 
-    /// The two moments around a time, and how far it is from the first to the second.
+    /// What every track has a place for.
+    pub fn instants(&self) -> Vec<Instant> {
+        instants(self.seconds, &self.cuts)
+    }
+
+    /// The two instants around a time, and how far it is from the first to the second.
     fn around(&self, seconds: f64) -> (usize, usize, f64) {
         let seconds = seconds.clamp(0.0, self.seconds);
+        if !self.cuts.is_empty() {
+            return around(&self.instants(), seconds);
+        }
         let last = Self::moments(self.seconds) - 1;
         let before = ((seconds * MOMENTS_PER_SECOND + 1e-9) as usize).min(last);
         let after = (before + 1).min(last);
         let (from, to) = (second(self.seconds, before), second(self.seconds, after));
         (before, after, if to > from { ((seconds - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 })
     }
+}
+
+impl SceneCamera {
+    /// Between two instants the eye and the target go straight.
+    fn on_the_way(&self, to: &Self, part: f64) -> Self {
+        let mix = |a: Vec3, b: Vec3| a + (b - a) * part;
+        Self { eye: mix(self.eye, to.eye), target: mix(self.target, to.target), up: mix(self.up, to.up), ..self.clone() }
+    }
+}
+
+/// The places of `instants` on both sides of a time, and how far it is from the first to the second.
+fn around(instants: &[Instant], seconds: f64) -> (usize, usize, f64) {
+    let after = instants.partition_point(|instant| instant.second <= seconds + 1e-9).min(instants.len() - 1);
+    let before = after.saturating_sub(1);
+    let (from, to) = (instants[before].second, instants[after].second);
+    (before, after, if to > from { ((seconds - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 })
+}
+
+/// The places of a track, which has one for each of `from`, at each of `to`.
+fn again_with<T: Clone>(track: &[T], from: &[Instant], to: &[Instant], mix: impl Fn(&T, &T, f64) -> T) -> Vec<T> {
+    let place = |instant: &Instant| {
+        let (before, after, part) = around(from, instant.second);
+        if part == 0.0 { on(track, before).clone() } else { mix(on(track, before), on(track, after), part) }
+    };
+    to.iter().map(place).collect()
 }
 
 /// What a track has at a moment.
@@ -267,33 +362,38 @@ impl Scene {
         self.placed_nodes().zip(self.parts.values().map(|part| part.track.as_ref()).chain(copies))
     }
 
-    /// What moves, for a player. Each node has the point of its mesh that goes straight between two moments, and
-    /// then ten numbers for every moment: a shift, a turn as a quaternion and a size, from the first moment.
-    pub fn motion_numbers(&self) -> Option<(f64, Vec<&str>, Vec<f32>)> {
-        let seconds = self.timeline()?.seconds;
+    /// What moves, for a player.
+    pub fn motion_numbers(&self) -> Option<MotionNumbers<'_>> {
+        let timeline = self.timeline()?;
+        let (seconds, instants) = (timeline.seconds, timeline.instants());
         let settings = self.settings_of_file();
-        let (mut names, mut numbers) = (Vec::new(), Vec::new());
+        let mut all = MotionNumbers { seconds, nodes: Vec::new(), places: Vec::new(), cuts: Vec::new() };
         for (at, (node, track)) in self.nodes_in_time().enumerate() {
             let Some(track) = track else { continue };
-            names.push(node.name);
+            all.nodes.push(node.name);
             let is_part = at < self.parts.len();
             let origin = if is_part { crate::export_opts::effective_pivot(node.mesh, &settings) } else { Vec3::ZERO };
-            let mut add = |some: &[f64]| numbers.extend(some.iter().map(|number| *number as f32));
-            add(&origin.to_array());
-            for moment in 0..Timeline::moments(seconds) {
-                let now = on(track, moment);
-                add(&now.translation);
-                add(&now.rotation);
-                add(&now.scale);
+            all.places.extend(origin.to_array().map(|number| number as f32));
+            for (at, instant) in instants.iter().enumerate() {
+                let now = on(track, at);
+                let ten = now.translation.iter().chain(&now.rotation).chain(&now.scale).map(|number| *number as f32);
+                if instant.is_moment {
+                    all.places.extend(ten.clone());
+                }
+                if instant.is_cut || !instant.is_moment {
+                    all.cuts.extend(ten);
+                }
             }
         }
-        Some((seconds, names, numbers))
+        Some(all)
     }
 
     /// Gives the scene the movement of the script that just ran. What an earlier script moves still moves,
     /// when this one did not make it again. `before` is the scene that the script started from.
-    pub fn set_motion(&mut self, before: &Self, seconds: f64, new: Recorder) {
+    pub fn set_motion(&mut self, before: &Self, seconds: f64, cuts: Vec<f64>, is_quick: bool, new: Recorder) {
         let moments = new.cameras.len();
+        // The people take their things again after this, with the instants of both motions.
+        self.let_go(before.timeline().map(|old| old.taken.clone()).unwrap_or_default());
         let mut holders = new.holders.into_iter();
         let mut nodes_of = |name: &str| holders.next().filter(|holder| holder.name == name).map_or(Vec::new(), |holder| holder.nodes).into_iter();
         let now = self.clone();
@@ -313,19 +413,50 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cameras: new.cameras, people: People::new(), taken: Things::new() };
+        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, people: People::new(), taken: Things::new() };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
         if let Some(old) = before.timeline() {
-            timeline.taken.clone_from(&old.taken);
             timeline.seconds = seconds.max(old.seconds);
-            if timeline.cameras.is_empty() && before.meta.cameras == self.meta.cameras {
+            timeline.is_quick |= old.is_quick;
+            let keeps_cameras = timeline.cameras.is_empty() && before.meta.cameras == self.meta.cameras;
+            if keeps_cameras {
                 timeline.cameras.clone_from(&old.cameras);
+            }
+            if !(timeline.cuts.is_empty() && old.cuts.is_empty()) {
+                self.join_cuts(before, old, seconds, &mut timeline, keeps_cameras);
             }
         }
         let moves = !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
         self.meta.timeline = moves.then(|| Arc::new(timeline));
+    }
+
+    /// Gives every track a place for the cuts of both motions. `seconds` is how long the new one is, and the
+    /// tracks that are still the ones of `before` go with the instants of `old`.
+    fn join_cuts(&mut self, before: &Self, old: &Timeline, seconds: f64, timeline: &mut Timeline, keeps_cameras: bool) {
+        let known: HashSet<_> = before.nodes_in_time().filter_map(|(_, track)| track.map(|track| track.as_ptr())).collect();
+        let is_old = |track: &Track| known.contains(&track.as_ptr());
+        let (theirs, ours) = (old.instants(), instants(seconds, &timeline.cuts));
+        if keeps_cameras && !old.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some_and(is_old)) {
+            timeline.cuts = in_order([&timeline.cuts[..], &old.cuts].concat());
+        }
+        let all = timeline.instants();
+        let settings = self.settings_of_file();
+        let again = |track: &Track, origin: Vec3| -> Track { again_with(track, if is_old(track) { &theirs } else { &ours }, &all, |a, b, part| between(a, b, part, origin)).into() };
+        for part in self.parts.values_mut() {
+            if let Some(track) = &part.track {
+                let track = again(track, crate::export_opts::effective_pivot(&part.mesh, &settings));
+                Arc::make_mut(part).track = Some(track);
+            }
+        }
+        for copy in self.instances.values_mut().filter(|copies| copies.iter().any(|copy| copy.track.is_some())).flat_map(Arc::make_mut) {
+            copy.track = copy.track.as_ref().map(|track| again(track, Vec3::from_array(copy.trs.translation)));
+        }
+        if !timeline.cameras.is_empty() {
+            let mix = |from: &Vec<SceneCamera>, to: &Vec<SceneCamera>, part: f64| from.iter().zip(to).map(|(from, to)| from.on_the_way(to, part)).collect();
+            timeline.cameras = again_with(&timeline.cameras, if keeps_cameras { &theirs } else { &ours }, &all, mix);
+        }
     }
 
     /// Whether someone in it does something.
@@ -347,8 +478,7 @@ impl Scene {
     }
 
     /// Takes away the tracks that people gave to the things in their hands.
-    pub(crate) fn let_go(&mut self) {
-        let taken = self.timeline().map(|timeline| timeline.taken.clone()).unwrap_or_default();
+    pub(crate) fn let_go(&mut self, taken: Things) {
         for (name, track) in taken {
             if let Some(part) = self.parts.get_mut(&name).filter(|part| part.track.as_ref().is_some_and(|own| Arc::ptr_eq(own, &track))) {
                 Arc::make_mut(part).track = None;
@@ -460,9 +590,9 @@ impl Scene {
         }
         if !timeline.cameras.is_empty() {
             let (from, to) = (on(&timeline.cameras, before), on(&timeline.cameras, after));
-            let mix = |a: Vec3, b: Vec3| a + (b - a) * part;
             for (camera, (from, to)) in moved.meta.cameras.iter_mut().zip(from.iter().zip(to)) {
-                (camera.eye, camera.target, camera.up) = (mix(from.eye, to.eye), mix(from.target, to.target), mix(from.up, to.up));
+                let now = from.on_the_way(to, part);
+                (camera.eye, camera.target, camera.up) = (now.eye, now.target, now.up);
             }
         }
         moved.meta.timeline = None;

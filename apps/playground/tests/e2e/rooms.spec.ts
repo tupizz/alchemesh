@@ -950,7 +950,7 @@ test("every button of the bar is within reach on a phone, with friends in the sc
       if (box) expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
     // Nothing lies over the mark of the site.
-    const [name, first] = [await ana.page.locator("h1 svg").boundingBox(), await buttons.first().boundingBox()];
+    const [name, first] = [await ana.page.locator("h1 img").boundingBox(), await buttons.first().boundingBox()];
     expect(name!.x + name!.width).toBeLessThanOrEqual(first!.x);
   };
   await isInReach();

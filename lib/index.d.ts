@@ -203,6 +203,11 @@ export interface AlchemeshMotionData {
    * place in the run.
    */
   places: Float32Array;
+  /**
+   * The second of each cut, and for each node the ten numbers right before a cut and the ones on it, cut after cut.
+   * Only for a script with a cut, or with a move that is so quick that it looks like one. The list is then empty.
+   */
+  cuts?: { seconds: number[]; places: Float32Array };
   /** The people whose skin moves. The matrices of their nodes say where the whole of them is. */
   people?: AlchemeshPersonData[];
 }

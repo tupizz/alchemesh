@@ -36,10 +36,16 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.bend(request.script, request.part, request.limb, request.at);
     case "origin":
       return on.origin(request.script, request.part, request.spot);
+    case "coat":
+      return on.coat(request.script, request.part, request.spot, TURN_MS);
     case "rounding":
       return on.rounding(request.script, request.part, request.edge);
     case "extent":
       return on.extent(request.script, request.part, request.fields, TURN_MS);
+    case "canPull":
+      return on.canPull(request.script, request.part, request.fields, request.spot, TURN_MS);
+    case "pull":
+      return on.pull(request.script, request.part, request.fields, request.spot, request.by, request.isOnWay);
     case "resize":
       return on.resize(request.script, request.part, request.fields, request.side, request.length);
     case "width":
@@ -79,7 +85,7 @@ async function answerWithPeople(on: Session, { id, request }: { id: number; requ
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value || "matrix" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "by" in value || "refusal" in value || "matrix" in value) return [];
   if ("normals" in value) return [value.positions.buffer, value.normals.buffer];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];

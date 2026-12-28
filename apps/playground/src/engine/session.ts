@@ -5,16 +5,20 @@ import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
+import { TRIAL, trials, tried } from "../language/coat.ts";
 import { only } from "../language/shape.ts";
 import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
-import { originOf, placed, type Solid, spotThrough, unmoved } from "./origin.ts";
+import { isSame, partOf, wordsOf } from "./coat.ts";
+import { Faces } from "./faces.ts";
+import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
+import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, EdgePlace, Extent, Format, Geometry, Limb, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Standing, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Limb, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -37,7 +41,7 @@ export class Session {
   /** The images that a script names and the page does not have. */
   #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"]; knowsCuts: boolean } = { script: "", unit: "m", nodes: [], knowsCuts: false };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has, and the triangles of each. */
@@ -117,7 +121,7 @@ export class Session {
       for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
       this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
-      this.#source = { script, unit, nodes };
+      this.#source = { script, unit, nodes, knowsCuts: motion?.cuts !== undefined };
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -276,7 +280,7 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    const build = kept((step) => this.#alone(script.slice(0, all[step].to), part));
     try {
       const made = spotThrough(this.#unmoved(script, part, build(all.length - 1)), spot);
       return originOf(all.length, build, made, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
@@ -293,15 +297,81 @@ export class Session {
     return unmoved(now, made);
   }
 
+  /**
+   * What the script can call the side with this spot, to paint it and nothing else. It makes the part
+   * several times, and says "later" as `extent` does.
+   */
+  coat(script: string, part: string, spot: Spot, turnMs = Infinity): Coated | "later" | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    const count = all.length;
+    const { once } = this.#asked(script, part, [], turnMs);
+    const build = (step: number) => once(`after ${step}`, () => this.#alone(script.slice(0, all[step].to), part));
+    const facesAfter = (step: number) => once(`faces after ${step}`, () => new Faces(build(step)!));
+    const place = JSON.stringify(spot);
+    try {
+      const now = build(count - 1);
+      const made = once(`made ${place}`, () => spotThrough(this.#unmoved(script, part, now), spot));
+      const hold = now && find(now, made);
+      if (!hold) return null;
+      const sideOf = () => once(`side ${place}`, () => partOf(now, facesAfter(count - 1).triangles(facesAfter(count - 1).of(hold.triangle))));
+      const isIt = (text: string) => {
+        const side = sideOf();
+        return once(`paints ${place} ${text}`, () => {
+          const painted = this.#painted(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+          return painted !== null && isSame(painted, side);
+        });
+      };
+      const wordsAt = (step: number) =>
+        once(`words ${step} ${place}`, () => {
+          const solid = build(step);
+          const hold = solid && find(solid, spotBefore(count, build, made, step));
+          return hold ? wordsOf(solid, hold.triangle, () => facesAfter(step)) : null;
+        });
+      return this.#coated(script, part, () => originOf(count, build, made, () => false)?.step ?? count, wordsAt, isIt);
+    } catch (error) {
+      if (error === LATER) return "later";
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** `wordsAt` gives the words for the side after a step, and `isIt` says whether the trial in a script paints the side and no other. */
+  #coated(script: string, part: string, firstOf: () => number, wordsAt: (step: number) => ReturnType<typeof wordsOf> | null, isIt: (text: string) => boolean): Coated | null {
+    const { own, places } = trials(script, part);
+    for (const one of own) if (isIt(one.text)) return { faces: one.faces, step: one.step };
+    let first: number | undefined;
+    for (const at of places) {
+      // A side has no colour before the step that made it.
+      if (at < places[0] && at <= (first ??= firstOf())) break;
+      const words = wordsAt(at - 1);
+      if (!words) continue;
+      for (const word of [...words.ends.map((end) => `"${end}"`), ...words.sides]) if (isIt(tried(script, part, word, at))) return { faces: word, at };
+    }
+    return null;
+  }
+
+  /** The sides of the part that the material of a trial is on. */
+  #painted(script: string, part: string): Solid | null {
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${only(script, part)}\n`, { strict: false });
+    const solid = solidOf(bench, nodes, part);
+    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+    if (!solid || !node) return null;
+    const { groups, materials } = bench.mesh(node.mesh);
+    const triangles = groups.filter(({ material }) => materials[material].name === TRIAL).flatMap(({ start, count }) => Array.from({ length: count / 3 }, (_, i) => start / 3 + i));
+    return partOf(solid, triangles);
+  }
+
   /** How the script can round this edge and leave the others as they are. */
   rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    const build = kept((step) => this.#alone(script.slice(0, all[step].to), part));
     // What comes after the statement of the part has no say in its shape.
     const round = (step: number, name: string, width: number) => {
       const text = roundAfter(script, part, step, name, width, true)!;
-      return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+      return this.#alone(text.slice(0, steps(text, part)!.at(-1)!.to), part);
     };
     try {
       const back = this.#unmoved(script, part, build(all.length - 1));
@@ -342,6 +412,31 @@ export class Session {
     return resized(this.#asked(script, part, fields), side, length);
   }
 
+  /** Whether a person can pull the side with this spot. It says "later" as `extent` does. */
+  canPull(script: string, part: string, fields: readonly Field[], spot: Spot, turnMs = Infinity): boolean | "later" {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      return canPull(asked, this.#madeSpot(script, part, asked.build(script), spot));
+    } catch (error) {
+      if (error === LATER) return "later";
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return false;
+    }
+  }
+
+  /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. `isOnWay` takes the last place before one that it cannot have. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean): Pulled | null {
+    const asked = this.#asked(script, part, fields);
+    const made = this.#madeSpot(script, part, asked.build(script), spot);
+    if (isOnWay) return pulledTo(asked, made, by);
+    const text = pulled(asked, made, by);
+    return text === null ? null : { script: text, by };
+  }
+
+  #madeSpot(script: string, part: string, made: Solid | null, spot: Spot): Spot {
+    return spotThrough(this.#unmoved(script, part, made), spot);
+  }
+
   /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */
   #answers: { script: string; part: string; known: Map<string, unknown> } | null = null;
 
@@ -349,16 +444,17 @@ export class Session {
     if (this.#answers?.script !== script || this.#answers.part !== part) this.#answers = { script, part, known: new Map() };
     const { known } = this.#answers;
     const start = performance.now();
-    let isFirst = true;
+    // An answer can need others. Each turn keeps at least one, or the question would never end.
+    let isFurther = false;
     const once = <T>(question: string, work: () => T): T => {
       if (known.has(question)) return known.get(question) as T;
-      if (!isFirst && performance.now() - start >= turnMs) throw LATER;
-      isFirst = false;
+      if (isFurther && performance.now() - start >= turnMs) throw LATER;
       const answer = work();
       known.set(question, answer);
+      isFurther = true;
       return answer;
     };
-    const build = (text: string) => this.#try(only(text, part), part);
+    const build = (text: string) => this.#alone(text, part);
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
     return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
   }
@@ -379,6 +475,11 @@ export class Session {
     const { words, isBroken } = after(step);
     const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
     return { refusal, isTaken: !isBroken && !refusal };
+  }
+
+  /** The same without the rest of the scene, which can take seconds. */
+  #alone(script: string, part: string): Solid | null {
+    return this.#try(only(script, part), part);
   }
 
   /** The part that a script makes, in the scene. Fails with the words of the engine. */
@@ -423,7 +524,7 @@ export class Session {
   cameras(): ScriptCamera[] {
     // The file has every mesh, so a script without cameras does not write one.
     if (!hasCamera(this.#source.script)) return [];
-    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit], this.#source.knowsCuts);
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */

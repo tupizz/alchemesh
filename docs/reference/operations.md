@@ -149,7 +149,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
 | `aim` | function | `aim("joint", (x,y,z), along=(0,0,-1), lock=false)` | `joint`, `target`, `along`, `lock` |
-| `animate` | function | `animate(from, to, seconds=2, ease="linear"\|"in"\|"out"\|"in_out") or animate(keys=[(0, value), (2, value)])` | `from`, `to`, `seconds`, `ease`, `keys` |
+| `animate` | function | `animate(from, to, seconds=2, ease="linear"\|"in"\|"out"\|"in_out"\|"hold") or animate(keys=[(0, value), (2, value)])` | `from`, `to`, `seconds`, `ease`, `keys` |
 | `camera` | function | `camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)` | `eye`/`at`/`pos`, `target`/`look_at`, `up`, `fov`/`fov_deg`, `znear`, `zfar`, `name` |
 | `checkpoint` | function | `checkpoint("name")` | `name`/`tag` |
 | `connected` | function | `connected([part], tol=1e-4)` | `part`/`p`, `tol` |
