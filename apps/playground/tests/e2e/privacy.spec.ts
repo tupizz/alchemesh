@@ -45,7 +45,7 @@ test("someone who only looks around leaves nothing behind and is told to no othe
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   // What they make stays with them, as the page about privacy says, and still goes nowhere.
   await page.keyboard.press("Shift+A");
-  await page.getByRole("option", { name: "Add box" }).click();
+  await page.getByRole("group", { name: "Add a shape" }).getByRole("button", { name: "Box" }).click();
   await expect(playground.partNames).toContainText(["box_1"]);
   await expect.poll(kept).toEqual({ stored: 0, projects: 1 });
   expect([...hosts]).toEqual([new URL(page.url()).host]);
