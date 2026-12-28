@@ -101,6 +101,21 @@ test("the line of the ring only turns, however far the hand goes from it", async
   await expect(playground.script).toContainText("block = box(30, 20, 10) | rot(0, 0, 30) | move(0, 0, 5)");
 });
 
+test("the ring is not lit any more when the pointer goes on to the ball", async ({ playground, page }) => {
+  const { middle, ball, radius, angle } = await fromAbove(playground);
+  const line = on(middle, angle + 1, radius);
+  // The dark edge of the line is what a pointer lights up.
+  const near = { x: Math.round(line.x) - 6, y: Math.round(line.y) - 6, width: 12, height: 12 };
+  await page.mouse.move(middle.x, middle.y - radius - 60);
+  await playground.cameraStops();
+  const rest = await page.screenshot({ clip: near });
+  const beside = on(middle, angle + 0.3, radius);
+  await page.mouse.move(beside.x, beside.y);
+  await expect.poll(async () => (await page.screenshot({ clip: near })).equals(rest)).toBe(false);
+  await page.mouse.move(ball.x, ball.y);
+  await expect.poll(async () => (await page.screenshot({ clip: near })).equals(rest)).toBe(true);
+});
+
 test("what a variable turns still turns with it after a pull", async ({ playground, page }) => {
   const script = 'units("mm")\ntilt = 30\nblock = box(30, 20, 10) | rot(0, 0, tilt)\n';
   const { middle, ball, radius, angle } = await fromAbove(playground, script);

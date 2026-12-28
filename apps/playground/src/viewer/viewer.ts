@@ -907,6 +907,8 @@ export class Viewer {
       this.#hover(null);
       this.#isOverSelection = false;
       this.#events.pointed(null);
+      // The ball lies over the picture, so the pointer goes from the ring to it without a move here.
+      if (this.#gizmo.hover(null)) this.#draw();
     };
     const move = (event: PointerEvent) => {
       this.#pointer = at(event);
