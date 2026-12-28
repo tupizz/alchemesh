@@ -179,6 +179,8 @@ export class Studio {
   #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
+  /** The script names a file that is not here, so its scene comes later. */
+  #isWaiting = false;
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
   /** This page opened before the browser gave it the projects. */
@@ -1999,7 +2001,7 @@ export class Studio {
     this.#set({ refusal: null });
     this.#keep();
     this.#isAnother ||= isAll;
-    this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
+    if (isAll || !this.#isWaiting) this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);
@@ -2034,6 +2036,10 @@ export class Studio {
     const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
+    const wasWaiting = this.#isWaiting;
+    this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
+    // Only when it begins, so that a person who moves the camera in the meantime keeps it.
+    if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.follow("scene");
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;

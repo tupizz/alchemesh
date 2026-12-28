@@ -265,6 +265,7 @@ Written before the code. Each line names the test that covers it.
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
 | A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
 | Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
+| The script waits for a file, and when it comes the new scene is outside the view | The camera goes to it. A person who moved the camera in the meantime keeps it | `e2e/editor` |
 | The machine draws few frames, and a movement ends between two of them | The end is the same: the exact number, and the shadow of the place where the part is | `e2e/touch`, `e2e/editor` |
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |

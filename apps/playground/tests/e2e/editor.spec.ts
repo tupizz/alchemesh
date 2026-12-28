@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { ENDLESS, expect, test } from "./playground.ts";
+import { drop } from "./dropping.ts";
+import { ENDLESS, expect, type Playground, test } from "./playground.ts";
 
 test("an error marks its line and the last good scene stays", async ({ playground, page }) => {
   await playground.replaceScript("a = box(1, 1, 1)\nb = bocks(1, 1, 1)\n");
@@ -153,6 +154,61 @@ test("another scene pasted over the whole script is in the view, and so is the o
   await expect(playground.partNames).toContainText(["shade"]);
   await playground.cameraStops();
   expect(await difference(page, lamp, await canvas.screenshot())).toBeLessThan(8);
+});
+
+test.describe("a scene that waits for a file", () => {
+  const TABLE = { name: "sales.csv", body: "shop,value\nRio,24\nRecife,32\n" };
+  const CHART = 'rows = load_csv("sales.csv", header=true)\nfirst = box(900, 700, rows[0][1] * 100, z0=0) | move(-2000, 0, 0)\nsecond = box(900, 700, rows[1][1] * 100, z0=0) | move(2000, 0, 0)\n';
+  /** Whether "Frame all" has nothing left to do. */
+  const isFramed = async (playground: Playground, page: Page) => {
+    await playground.script.hover();
+    await playground.cameraStops();
+    const before = await page.locator("canvas").screenshot();
+    await page.getByRole("button", { name: "Frame all" }).click();
+    await playground.script.hover();
+    await playground.cameraStops();
+    return (await difference(page, before, await page.locator("canvas").screenshot())) < 8;
+  };
+  const started = async (playground: Playground) => {
+    await playground.replaceScript("dot = box(10, 10, 10)\n");
+    await expect(playground.partNames).toHaveText(["dot"]);
+    await playground.cameraStops();
+  };
+  const come = async (playground: Playground, page: Page, ...parts: string[]) => {
+    await expect(playground.scriptError).toContainText("sales.csv");
+    await drop(page, TABLE);
+    await expect(playground.partNames).toHaveText(parts);
+  };
+
+  test("is in the view when the file comes", async ({ playground, page }) => {
+    await started(playground);
+    await playground.replaceScript(CHART);
+    await come(playground, page, "first", "second");
+    expect(await isFramed(playground, page)).toBe(true);
+  });
+
+  test("is in the view too when somebody wrote it below the last one", async ({ playground, page }) => {
+    await started(playground);
+    await playground.script.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText(CHART);
+    await come(playground, page, "dot", "first", "second");
+    expect(await isFramed(playground, page)).toBe(true);
+  });
+
+  test("leaves the camera to a person who moved it while they looked for the file", async ({ playground, page }) => {
+    await started(playground);
+    await playground.replaceScript(CHART);
+    await expect(playground.scriptError).toContainText("sales.csv");
+    const { x, y } = await playground.middle();
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 200);
+    await playground.script.click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.insertText("# the sales of last month\n");
+    await come(playground, page, "first", "second");
+    expect(await isFramed(playground, page)).toBe(false);
+  });
 });
 
 test("a part that arrived in few frames has the shadow of its place", async ({ playground, page }) => {
