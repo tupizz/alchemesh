@@ -103,7 +103,7 @@ claude plugin install alchemesh --marketplace tupizz/alchemesh
 ```
 
 In a terminal.
-It works when `claude mcp list` shows alchemesh as connected.
+It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
 
 #### Claude Desktop
 
@@ -185,7 +185,7 @@ alchemesh setup opencode
 ```
 
 In a terminal.
-It works when `opencode mcp list` shows alchemesh as connected.
+It works when `opencode mcp list` shows alchemesh as connected. The first time, wait some seconds and run it again.
 
 #### A chat in the browser
 

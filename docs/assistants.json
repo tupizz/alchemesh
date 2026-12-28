@@ -10,7 +10,7 @@
         "claude plugin install alchemesh --marketplace {repository}"
       ],
       "where": "In a terminal.",
-      "works": "`claude mcp list` shows alchemesh as connected.",
+      "works": "`claude mcp list` shows alchemesh as connected, in a folder that you trust.",
       "source": "https://code.claude.com/docs/en/plugin-marketplaces"
     },
     {
@@ -109,7 +109,7 @@
         "file": "~/.config/opencode/opencode.json"
       },
       "where": "In a terminal.",
-      "works": "`opencode mcp list` shows alchemesh as connected.",
+      "works": "`opencode mcp list` shows alchemesh as connected. The first time, wait some seconds and run it again.",
       "source": "https://opencode.ai/docs/mcp-servers"
     },
     {
