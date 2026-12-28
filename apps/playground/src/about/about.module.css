@@ -255,6 +255,8 @@
   display: flex;
   align-items: center;
   min-height: 150svh;
+  /* A link to it ends where the camera is at its machine. */
+  scroll-margin-top: -25svh;
   max-width: 1816px;
   margin: 0 auto;
   padding: 0 48px;
@@ -662,6 +664,7 @@
   .tour article {
     display: block;
     min-height: 100svh;
+    scroll-margin-top: 46svh;
     padding: 24px 24px 72px;
   }
 
