@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6, addresses]
+        tests: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, addresses]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -128,13 +128,14 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          # A number, because the name of an artifact cannot have the slash of "1/6".
+          # A number, because the name of an artifact cannot have the slash of "1/7".
           name: playground-browser-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
           path: apps/playground/test-results
           retention-days: 14
 
-  workflow-files:
-    name: Workflow files
+  # Seconds each. A job of its own would take one of the few machines from the browser tests.
+  files:
+    name: Workflow files and local paths
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -144,6 +145,9 @@ jobs:
         with:
           # The syntax and the schema only: findings inside shell scripts are a separate subject.
           args: -color -shellcheck= -pyflakes=
+      - name: Check tracked files for hardcoded local paths
+        if: always()
+        run: python3 scripts/check_local_paths.py
 
   docker-image:
     name: Docker image
@@ -158,14 +162,6 @@ jobs:
           curl -sS --fail --retry 10 --retry-all-errors http://127.0.0.1:8080/v1/eval \
             -d '{"code": "p = box(1, 2, 3)", "format": "glb"}' -o part.glb
           test "$(head -c 4 part.glb)" = glTF
-
-  local-path-guard:
-    name: Local path guard
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check tracked files for hardcoded local paths
-        run: python3 scripts/check_local_paths.py
 
   # A job of its own, so that a program over its budget does not hide the STEP check.
   size-budgets:
