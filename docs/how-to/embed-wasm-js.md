@@ -261,6 +261,8 @@ The matrix of the node says where the person is, as for every other part.
 
 ### Drag a hand of a person
 
+This comes after 0.4.8, so the package on npm does not have it yet.
+
 `points()` says where the hands, the feet, the hips and the head of a person are in the scene, and `{ point, at }` puts one of them somewhere else:
 
 ```js

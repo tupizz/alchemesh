@@ -4,6 +4,8 @@ Alchemesh is a 3D modelling program in Rust that makes models from short scripts
 You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the npm package](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and in the browser at [editor.alchemesh.dev](https://editor.alchemesh.dev).
 The [README](../README.md) has the first part, in one minute.
 
+These pages describe the `main` branch. What says "after 0.4.8" is not in the npm package yet, and comes with its next version.
+
 ```mermaid
 flowchart LR
   subgraph Callers
