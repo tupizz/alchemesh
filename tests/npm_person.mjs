@@ -19,22 +19,22 @@ const run = (script) => people.during(session, () => session.run(script));
 // Somebody without a body, a face or hair of their own is the same to the last bit as before people had them.
 // These sums are of the module, which counts the same on every computer. A native build does not.
 for (const [asked, size, sum] of [
-  ["height=1.7;pose=stand", 1_053_682, 0xf71313a9],
-  ["height=1.7;pose=crouch", 1_053_682, 0xbf3c2ac7],
-  ["height=1.7;pose=kneel", 1_053_682, 0x9a5f9ae2],
-  ["height=1.7;pose=wave", 1_053_682, 0xb39a2b2a],
-  ["height=1.7;pose=point", 1_053_682, 0x06bb4e3c],
-  ["height=1.7;pose=think", 1_053_682, 0xf86e388d],
-  ["height=1.7;pose=cheer", 1_053_682, 0x6a5c9738],
-  ["height=1.7;pose=walk", 1_053_682, 0x97631ed8],
-  ["height=1.7;pose=run", 1_053_682, 0x46045b9d],
+  ["height=1.7;pose=stand", 1_053_682, 0xb66f1c09],
+  ["height=1.7;pose=crouch", 1_053_682, 0xcfd53ef5],
+  ["height=1.7;pose=kneel", 1_053_682, 0x29ff778b],
+  ["height=1.7;pose=wave", 1_053_682, 0x6db159cf],
+  ["height=1.7;pose=point", 1_053_682, 0x06620d27],
+  ["height=1.7;pose=think", 1_053_682, 0xa9e104e1],
+  ["height=1.7;pose=cheer", 1_053_682, 0x788e44f8],
+  ["height=1.7;pose=walk", 1_053_682, 0x9b7a66d4],
+  ["height=1.7;pose=run", 1_053_682, 0x6a68b5c6],
   // The palms of who sits came down to the thighs after that.
-  ["height=1.85;pose=sit;frown=0.6", 1_053_682, 0xc4053256],
-  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_682, 0x0edb1c74],
-  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xb199ad3c],
-  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x9e29db3c],
-  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_362, 0x8f551729],
-  ["height=1.7;pose=stand;moves=take -0.2 -0.34 0.95 0.04 cup,walk 0 -1,put -0.2 -1.34 0.95 0.04", 1_587_133, 0xc214723c],
+  ["height=1.85;pose=sit;frown=0.6", 1_053_682, 0x663cf6d8],
+  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_682, 0x00abf4d3],
+  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0x1f813998],
+  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x5faee0ce],
+  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_362, 0xbf441f54],
+  ["height=1.7;pose=stand;moves=take -0.2 -0.34 0.95 0.04 cup,walk 0 -1,put -0.2 -1.34 0.95 0.04", 1_587_133, 0xe65e04b3],
 ]) {
   const answer = people.make(`person:${asked}`);
   assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);

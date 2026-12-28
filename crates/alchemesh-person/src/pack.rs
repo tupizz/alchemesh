@@ -256,7 +256,7 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let faces = usize::from(from.byte()?);
     let step = from.number()?;
     mixes.extend(from.take(faces * face_parts.len())?.iter().map(|share| f64::from(*share as i8) * step));
-    *folds = fold::folds(joints, bones, twists, weights);
+    *folds = fold::folds(joints, bones, twists, verts, weights);
     let mut bones = bones + folds.len();
     // The skin of a joint that shares out its own twist gets a bone beside it. What the joint carries still goes with the joint.
     for Twist { bone, .. } in twists.iter_mut().filter(|twist| twist.bone < joints.len()) {
