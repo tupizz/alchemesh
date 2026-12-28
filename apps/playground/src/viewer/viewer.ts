@@ -131,9 +131,10 @@ const UNSEEN = 2;
 
 /**
  * What the camera goes after by itself: a scene while it is being built, only the changes that end
- * out of sight, or nothing, because a person is working on what they see.
+ * out of sight, a scene that was whole in the view and would not be any more, or nothing, because a
+ * person is working on what they see.
  */
-export type Following = "scene" | "changes" | "nothing";
+export type Following = "scene" | "changes" | "whole" | "nothing";
 
 interface Shape {
   source: Geometry;
@@ -390,6 +391,7 @@ export class Viewer {
     this.#keepHold();
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
+    else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
   }
 
   /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
@@ -622,6 +624,11 @@ export class Viewer {
 
   follow(what: Following): void {
     this.#following = what;
+  }
+
+  /** The scene comes later. Whoever looks at a detail until then keeps it. */
+  waitForScene(): void {
+    if (this.#following === "nothing") this.#following = "whole";
   }
 
   /**
