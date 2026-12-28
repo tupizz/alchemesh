@@ -197,6 +197,7 @@ Whoever opens it gets the scene of that moment in [the editor](https://editor.al
 
 - **It is a copy.** What you change in the editor does not reach the assistant. To go on from it, paste its script in the conversation.
 - **The address works while the conversation is open.** It is always the same one, and shows the last state of the scene. For a link to keep or to send to somebody, use [`alchemesh eval --editor-link`](../reference/cli.md#eval-options), or the copy button of the editor.
+  A run of one question, such as `claude -p`, ends before you can open the address. Start the server with `--editor-link=full` there.
 - **Your files stay on your computer.** When the scene uses one, a second line names it, as in `drop in the editor: logo.svg`. The link has the name of that file, and neither its content nor its folder.
 - **Some scenes cannot travel**, such as one with an `include()`. The page then says why.
 
