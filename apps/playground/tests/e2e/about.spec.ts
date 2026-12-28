@@ -24,10 +24,13 @@ async function light(page: Page, name: string): Promise<number> {
 const countDraws = (page: Page, hasPixels = true) =>
   page.addInitScript((hasPixels) => {
     const { drawElements, drawArrays } = WebGL2RenderingContext.prototype;
-    const it = Object.assign(globalThis, { draws: 0, hasPixels });
+    const it = Object.assign(globalThis, { draws: 0, hasPixels, asked: null as unknown, drawn: () => {} });
     WebGL2RenderingContext.prototype.drawElements = function (...what) {
       it.draws++;
-      if (it.hasPixels) drawElements.apply(this, what);
+      if (!it.hasPixels) return;
+      drawElements.apply(this, what);
+      // After everything the page draws for this picture, and before the browser takes it away.
+      if (this.canvas === it.asked) queueMicrotask(it.drawn);
     };
     WebGL2RenderingContext.prototype.drawArrays = function (...what) {
       if (it.hasPixels) drawArrays.apply(this, what);
@@ -41,20 +44,22 @@ type Place = { x: number; y: number; width: number; height: number };
 const pointsOf = (page: Page, canvas: string, places: Place[]): Promise<string[]> =>
   page.evaluate(
     async ({ canvas, places }) => {
-      const it = globalThis as unknown as { hasPixels: boolean };
+      const it = globalThis as unknown as { hasPixels: boolean; asked: unknown; drawn(): void };
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d", { willReadFrequently: true })!;
       const seen = document.querySelector<HTMLCanvasElement>(canvas)!;
       const { x, y, width, height } = seen.getBoundingClientRect();
-      // Asked for within a picture, so the next one of the page comes before it.
-      await new Promise(requestAnimationFrame);
-      it.hasPixels = true;
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
+      const had = it.hasPixels;
+      // The page may leave a picture out, so this one is taken when it has drawn, and not after a number of pictures.
+      await new Promise<void>((resolve) => {
+        it.drawn = () => {
+          it.drawn = () => {};
           context.drawImage(seen, x, y, width, height);
           resolve();
-        }),
-      );
-      it.hasPixels = false;
+        };
+        it.asked = seen;
+        it.hasPixels = true;
+      });
+      it.hasPixels = had;
       return places.map((place) => context.getImageData(place.x, place.y, place.width, place.height).data.join());
     },
     { canvas, places },
@@ -448,6 +453,54 @@ test("on another computer every link stays there", async ({ page }) => {
   await page.getByRole("link", { name: "Open the editor" }).first().click();
   await page.waitForURL("/");
 });
+
+/** A busy page hears late what came into sight and what left it, and then everything at once. This one is busy from `isBusy = true` until `hear()`. */
+const hearLate = (page: Page) =>
+  page.addInitScript(() => {
+    const late: (() => void)[] = [];
+    const it = Object.assign(globalThis, { isBusy: false, hear: () => ((it.isBusy = false), late.splice(0).forEach((tell) => tell())) });
+    globalThis.IntersectionObserver = class extends IntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        const kept: IntersectionObserverEntry[] = [];
+        super((seen, self) => {
+          if (!it.isBusy) return callback(seen, self);
+          if (!kept.length) late.push(() => callback(kept.splice(0), self));
+          kept.push(...seen);
+        }, options);
+      }
+    };
+  });
+
+for (const [name, id] of Object.entries({ "the first screen": null, "a machine": "arm" }))
+  test(`${name} goes on after the page was too busy to hear that it was away for a moment`, async ({ page }) => {
+    await hearLate(page);
+    await drawSteadily(page);
+    await countDraws(page, false);
+    await page.goto("/about");
+    await live(page).waitFor();
+    const heading = page.getByRole("heading", id ? { name: /Move the cup/ } : { level: 1 });
+    await heading.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    if (id) await page.locator(`[data-shows="${id}"]`).waitFor();
+    // The light and the turn come to rest.
+    await page.waitForTimeout(3000);
+    await heading.evaluate(async (element) => {
+      const it = globalThis as unknown as { isBusy: boolean; hear(): void };
+      const main = element.closest("main")!;
+      const back = main.scrollTop;
+      const pictures = async () => {
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+      };
+      it.isBusy = true;
+      main.scrollTop = main.scrollHeight;
+      await pictures();
+      main.scrollTop = back;
+      await pictures();
+      it.hear();
+    });
+    await page.waitForTimeout(1000);
+    const before = await draws(page);
+    await expect.poll(() => draws(page), { timeout: 5000 }).toBeGreaterThan(before);
+  });
 
 test("the editor loads nothing of this page", async ({ page }) => {
   const asked: string[] = [];

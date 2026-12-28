@@ -148,7 +148,9 @@ export function openStage(frame: HTMLElement): Stage {
   /** The object that gave the scale. */
   let placed = "";
 
-  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
+  // A busy page hears of several at once, and only the last one is true.
+  const sight = new IntersectionObserver((seen) => {
+    const { isIntersecting } = seen.at(-1)!;
     isSeen = isIntersecting;
     if (isSeen) draw();
   });
