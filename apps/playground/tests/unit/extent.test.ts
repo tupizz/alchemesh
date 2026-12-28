@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import type { AlchemeshEngine } from "../../../../lib/index";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople } from "../../../../lib/person.mjs";
 import { Session } from "../../src/engine/session.ts";
@@ -10,7 +11,8 @@ import { fields } from "../../src/language/change.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
 
 const read = (path: string) => readFile(new URL(`../../../../${path}`, import.meta.url));
-const session = new Session((await loadAlchemesh(await read("wasm/alchemesh.wasm"))) as never);
+const engine = (await loadAlchemesh(await read("wasm/alchemesh.wasm"))) as unknown as AlchemeshEngine;
+const session = new Session(engine);
 session.people = await loadPeople();
 const page = async (name: string) => (await read(`docs/reference/${name}.md`)).toString();
 const OPERATIONS = describe(readRows(await page("operations"), await page("language-and-formats")), session.reference());
@@ -144,18 +146,31 @@ test("the question comes in turns, so something else can go between two tries, a
   near((answer as Extent).size, [20, 20, 40], 0.5);
 });
 
-test("the question is about one part, so the rest of a large scene costs nothing", () => {
-  const heavy = Array.from({ length: 60 }, (_, i) => `p${i} = sphere(1, segs=${100 + i}) | cut(cyl(0.3, 3, segs=${90 + i})) | move(${i * 3}, 0, 0)`).join("\n");
-  const script = `units("mm")\nw = 2\n${heavy}\n_base = box(w, 1, 1)\ngroup("all", ["p1", "p2"])\na = _base | move(0, 9, 0)\n`;
-  const time = (work: () => void) => {
-    const start = performance.now();
-    work();
-    return performance.now() - start;
-  };
-  const scene = time(() => assert.equal(session.run(script).ok, true));
-  const measures = time(() => near(extent(script).size, [2, 1, 1]));
-  assert.match(resize(script, HEIGHT, 3)!, /a = _base \| (?:scale|move)/);
-  assert.ok(measures < scene / 2, `the measures took ${measures.toFixed(0)} ms, and the scene ${scene.toFixed(0)} ms`);
+test("the question is about one part, so the engine never makes the rest of a large scene for it", () => {
+  const made: string[] = [];
+  const counted = new Session(
+    Object.assign(Object.create(engine), {
+      createSession() {
+        const scene = engine.createSession();
+        const { run } = scene;
+        scene.run = (...given) => {
+          const result = run.apply(scene, given);
+          made.push(...result.nodes.map(({ name }) => name));
+          return result;
+        };
+        return scene;
+      },
+    }),
+  );
+  const rest = Array.from({ length: 60 }, (_, i) => `p${i} = sphere(1) | move(${i * 3}, 0, 0)`).join("\n");
+  const script = `units("mm")\nw = 2\n${rest}\n_base = box(w, 1, 1)\ngroup("all", ["p1", "p2"])\na = _base | move(0, 9, 0)\n`;
+  const numbers = fields(script, "a", OPERATIONS);
+  assert.equal(counted.run(script).ok, true);
+  assert.ok(made.length > 60);
+  made.length = 0;
+  near((counted.extent(script, "a", numbers) as Extent).size, [2, 1, 1]);
+  assert.match(counted.resize(script, "a", numbers, HEIGHT, 3)!, /a = _base \| (?:scale|move)/);
+  assert.deepEqual([...new Set(made)], ["a"]);
 });
 
 test("a part with an image has its measures, also while the page does not have the image", () => {
