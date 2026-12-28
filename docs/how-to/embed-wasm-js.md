@@ -212,6 +212,23 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
+A run calculates the whole motion. While a person drags a key, `session.at()` gives only the second that they look at:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+
+const session = (await loadAlchemesh()).createSession();
+const script = (second) => `turn = animate(keys=[(0, 0), (${second}, 90), (4, 0)])
+blade = box(3, 0.4, 0.1) | rot(0, 0, turn)`;
+session.run(script(1));
+
+const { nodes, matrices } = session.at(script(2), 1);
+console.log(nodes, matrices.length); // [ 'blade' ] 16
+session.free();
+```
+
+Put the 16 numbers of a node in front of its matrix in the last run. That scene stays until the next `run()`, which gives the motion of the new script.
+
 ## Put people in a scene
 
 The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
