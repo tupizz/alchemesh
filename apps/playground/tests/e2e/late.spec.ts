@@ -1,5 +1,6 @@
 /** A browser on a busy device can need seconds to give the page its projects. */
 import type { BrowserContext, Page } from "@playwright/test";
+import { toLink } from "../../src/studio/share.ts";
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { answer, openLate } from "./late.ts";
 import { expect, Playground, test } from "./playground.ts";
@@ -63,6 +64,27 @@ test("what somebody makes before the projects come is a project of its own, and 
   await expect(next.playground.partNames).toHaveText(["table"]);
   await expect.poll(() => scripts(next.page)).toEqual([STOOL, TABLE]);
   await expect(status(next.page)).toHaveText("");
+});
+
+test("what somebody made before the projects came gets its picture too", async ({ playground, page, context }) => {
+  await make(playground, STOOL, "stool");
+  await page.close();
+  await openLate(context);
+  const next = await early(context);
+  await make(next.playground, TABLE, "table");
+  // The page takes the picture of a scene that rests, and had no place for it then.
+  await next.page.waitForTimeout(3000);
+  await answer(next.page);
+  await expect(button(next.page)).toBeVisible();
+  // Nobody opens the list here, because that takes a picture too.
+  await next.page.waitForTimeout(4000);
+  await next.page.close();
+  const linked = await early(context, await toLink("cup = cyl(80, 40)\n", "/"));
+  await answer(linked.page);
+  await button(linked.page).click();
+  const made = linked.page.getByRole("dialog", { name: "Projects" }).getByRole("listitem");
+  await expect(made).toHaveCount(2);
+  await expect(made.first().locator("img")).toBeVisible();
 });
 
 test("a page that closes before the projects come leaves its work for the next one", async ({ playground, page, context }) => {

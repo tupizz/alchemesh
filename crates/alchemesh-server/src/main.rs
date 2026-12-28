@@ -115,7 +115,7 @@ struct Config {
 }
 
 fn parse_args() -> Result<Config, String> {
-    let mut bind = alchemesh_core::env::var("BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let mut bind = std::env::var("ALCHEMESH_BIND").unwrap_or_else(|_| "127.0.0.1:8080".into());
     let mut workers = None;
     let mut args = std::env::args().skip(1);
     while let Some(option) = args.next() {
@@ -131,7 +131,7 @@ fn parse_args() -> Result<Config, String> {
         }
     }
     // A container often passes a variable that nobody set as an empty text.
-    let variable = alchemesh_core::env::var("WORKERS").ok().filter(|text| !text.trim().is_empty());
+    let variable = std::env::var("ALCHEMESH_WORKERS").ok().filter(|text| !text.trim().is_empty());
     let workers = match (workers, variable) {
         (Some(workers), _) => workers,
         (None, Some(text)) => parse_worker_count("ALCHEMESH_WORKERS", &text)?,
@@ -209,10 +209,6 @@ impl HttpResponse {
         );
         for (k, v) in &self.headers {
             head.push_str(&format!("{k}: {v}\r\n"));
-            // Clients written for sculta-server read the old name.
-            if let Some(name) = k.strip_prefix("X-Alchemesh-") {
-                head.push_str(&format!("X-Sculta-{name}: {v}\r\n"));
-            }
         }
         head.push_str("\r\n");
         let _ = stream.write_all(head.as_bytes());
@@ -695,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn result_headers_are_sent_under_both_names() {
+    fn an_answer_describes_the_result_in_its_headers() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let mut client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
         let (mut server, _) = listener.accept().expect("accept");
@@ -705,7 +701,7 @@ mod tests {
         let mut reply = Vec::new();
         client.read_to_end(&mut reply).expect("reply");
         let reply = String::from_utf8_lossy(&reply);
-        for header in ["X-Alchemesh-Watertight: true", "X-Sculta-Watertight: true", "X-Sculta-Faces: 6"] {
+        for header in ["X-Alchemesh-Watertight: true", "X-Alchemesh-Faces: 6"] {
             assert!(reply.contains(&format!("\r\n{header}\r\n")), "{header}");
         }
     }
