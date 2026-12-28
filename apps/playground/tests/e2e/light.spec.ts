@@ -68,7 +68,7 @@ test("a shadow is sharp where a thing stands, and soft far from it", async ({ pl
   await show(playground, 'units("mm")\npole = box(12, 12, 160, z0=0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\n', "pole");
   await playground.fit("7");
   // Far enough to see more of it.
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 200);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 200);
   await playground.cameraStops();
   const picture = await Picture.take(page);
   // From above, the shadow goes up and to the right. Its left edge is what is neither lit nor dark.
@@ -86,7 +86,7 @@ test("the edge of a shadow goes from dark to light without grain", async ({ play
   const chalk = 'mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)';
   await show(playground, `units("mm")\nslab = box(400, 400, 10, z0=-10) | ${chalk}\npole = box(20, 20, 100, z0=0, at=(-30, -45, 0)) | ${chalk}\n`, "slab");
   await playground.fit("7");
-  for (let i = 0; i < 16; i++) await page.mouse.wheel(0, -200);
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -200);
   await playground.cameraStops();
   const picture = await Picture.take(page);
   const back = [0.45, 0.5, 0.55].map((y) => {
@@ -322,7 +322,7 @@ test("the shadow goes with a thing that someone moves", async ({ playground, pag
 test("the shadow of a thing in the hand is the one that it has after", async ({ playground, page }) => {
   await playground.work('units("mm")\ncube = box(16, 16, 16, z0=0) | move(20, 0, 0)\npole = box(12, 12, 100, z0=0)\n', "cube");
   await playground.fit("7");
-  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 200);
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, 200);
   const box = (await page.locator("canvas").boundingBox())!;
   await page.mouse.move(box.x + 30, box.y + box.height - 30);
   await page.keyboard.type("gx30");

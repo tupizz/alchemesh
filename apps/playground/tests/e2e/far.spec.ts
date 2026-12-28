@@ -89,9 +89,9 @@ test("someone far away has fewer triangles, and all of them when the camera is n
   await playground.replaceScript(PERSON);
   await look(playground, "ana");
   const total = await shownCount(page);
-  await zoom(playground, 3);
+  await zoom(playground, 2);
   await last(page).toBeLessThan(FEWER);
-  await zoom(playground, -12);
+  await zoom(playground, -8);
   await last(page).toBeGreaterThan(WHOLE);
   expect(await shownCount(page), "the count is of the scene").toBe(total);
   expect(asked).toHaveLength(1);
@@ -104,7 +104,7 @@ test("someone who walks far away has fewer triangles, and a saved picture and a 
   await playground.parts.getByRole("button", { name: "ana", exact: true }).waitFor();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await look(playground, "ana");
-  await zoom(playground, 3);
+  await zoom(playground, 2);
   await last(page).toBeLessThan(FEWER);
 
   // The soft shadow is drawn again only while something moves.

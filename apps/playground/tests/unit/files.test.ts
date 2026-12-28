@@ -219,6 +219,21 @@ test("a drawing with a size of its own has it in an empty project, in any unit",
   for (const [name, content, metres] of drawings) for (const unit of UNITS) assert.ok(near(widthInEmpty(unit, name, content), metres, metres * 1e-3), `${name} in ${unit}: ${widthInEmpty(unit, name, content)} m`);
 });
 
+test("a drawing with a size of its own keeps it beside a part that is much smaller or larger, in any unit", () => {
+  // A plate of 20 mm beside a pin of 6 mm, and a card of 100 mm beside a house of 12 m.
+  for (const [content, metres, room] of [[plate('width="20mm" height="16mm"'), 0.02, 0.006], [plate('width="100mm" height="80mm"'), 0.1, 12]] as const) {
+    for (const unit of ["m", "cm", "mm", "in", "ft"] as const) {
+      const session = new Session(engine);
+      session.give("plate.svg", content);
+      const scene: Box = { min: [0, 0, 0], max: [1, 1, 1].map((side) => side * room * IN_A_METRE[unit]) as Vec3 };
+      const { script, part } = write(`units("${unit}")\n`, { kind: "drawing", name: "plate.svg", box: session.measure("plate.svg", content, unit) }, scene);
+      const { min, max } = boxOf(session, script, part);
+      const width = (max[0] - min[0]) / IN_A_METRE[unit];
+      assert.ok(near(width, metres, metres * 1e-3), `${width} m and not ${metres} m, in ${unit} beside ${room} m`);
+    }
+  }
+});
+
 test("a drawing or a font without a size gets the same one in an empty project, whatever its unit", async () => {
   const font = new Uint8Array(await readFile(new URL("../../../../node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf", import.meta.url)));
   for (const [name, content] of [["icon.svg", LOGO], ["pixels.svg", plate('width="640" height="512"')], ["two.svg", bytes('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H2V1H0Z"/></svg>')], ["plan.dxf", dxf(5000, 0)], ["Geist.ttf", font]] as const) {
@@ -306,7 +321,40 @@ test("a file that the engine cannot read says so before anything is written", ()
   const session = new Session(engine);
   assert.throws(() => session.measure("broken.glb", bytes("nope")), (error: Error) => /^GLB too short$/.test(error.message));
   assert.throws(() => session.measure("broken.ttf", bytes("nope")), /too short to be a TrueType/);
-  assert.throws(() => session.measure("empty.svg", bytes("<svg></svg>")), /no closed/);
+  assert.throws(() => session.measure("empty.svg", bytes("<svg></svg>")), /no shapes/);
+});
+
+type Engine = ConstructorParameters<typeof Session>[0];
+
+test("a dropped file is read once to know what it fills", () => {
+  const plate = (attributes: string) => `<svg ${attributes} xmlns="http://www.w3.org/2000/svg"><!-- ${"a drawing with much in it ".repeat(400)} --><rect x="5" y="5" width="30" height="20"/></svg>`;
+  const lines = (units: string) => `0\nSECTION\n2\nHEADER\n999\n${"much in it ".repeat(400)}\n${units}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n0\n20\n0\n40\n5\n0\nENDSEC\n0\nEOF\n`;
+  const post = `# Blender 5.2.1 LTS\n${"# much in it\n".repeat(400)}v 1 0 0\nv 20 0 0\nv 1 60 0\nv 1 0 7\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
+  for (const [name, body, size, said] of [
+    ["a.svg", plate('viewBox="0 0 40 30"'), [30, 20], { isSized: false, hasColors: false }],
+    ["a.svg", plate('viewBox="0 0 40 30" width="80mm" height="60mm"'), [60, 40], { isSized: true, hasColors: false }],
+    ["a.svg", plate('data-a="x > y" width="2in" height="2in" viewBox="0 0 50.8 50.8"'), [30, 20], { isSized: true, hasColors: false }],
+    ["a.svg", plate('width="40" height="30"'), [30, 20], { isSized: false, hasColors: false }],
+    ["a.dxf", lines(""), [10, 10], { isSized: false, hasColors: false }],
+    ["a.dxf", lines("9\n$INSUNITS\n70\n0\n"), [10, 10], { isSized: false, hasColors: false }],
+    ["a.dxf", lines("9\n$INSUNITS\n70\n5\n"), [100, 100], { isSized: true, hasColors: false }],
+    ["a.obj", post, [19, 7, 60], { isYUp: true }],
+    // Two shapes that cross on a plate open only in their colors, so they are measured in them the first time.
+    ["a.svg", plate('width="40mm" height="30mm" viewBox="0 0 40 30"').replace("</svg>", '<rect x="10" y="8" width="10" height="8" fill="red"/><rect x="15" y="10" width="10" height="8" fill="blue"/></svg>'), [30, 20], { isSized: true, hasColors: true }],
+  ] as const) {
+    let read = 0;
+    const { createSession } = engine as Engine;
+    const counting = { createSession: () => {
+      const session = createSession.call(engine);
+      const { insertAsset } = session;
+      session.insertAsset = (name: string, bytes: Uint8Array) => ((read += bytes.length), insertAsset.call(session, name, bytes));
+      return session;
+    } } as unknown as Engine;
+    const { min, max, ...rest } = new Session(counting).measure(name, bytes(body), "mm");
+    size.forEach((side, axis) => assert.ok(near(max[axis] - min[axis], side, 0.05), `${name}: ${max[axis] - min[axis]} and not ${side}`));
+    assert.deepEqual(rest, said, body.slice(0, 90));
+    assert.ok(read < 1.2 * body.length, `${name}: read ${(read / body.length).toFixed(1)} times`);
+  }
 });
 
 test("measuring a file does not touch the scene", () => {
@@ -385,6 +433,25 @@ test("an OBJ of a program that puts Y up stands, and its line says so", () => {
     const box = boxOf(session, `units("mm")\n${script}`, part);
     assert.ok(near(box.max[2] - box.min[2], height, 1e-3), `${header}${box.max[2] - box.min[2]} high`);
     assert.ok(near(fills.max[2], box.max[2], 1e-3), "the next file finds its place beside it");
+  }
+});
+
+test("a drawing with colors comes in with them, and its line says so", () => {
+  const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">${inside}</svg>`;
+  for (const [what, drawing, call, width] of [
+    ["a white disc over a square", svg('<rect width="20" height="20" fill="#203040"/><circle cx="10" cy="10" r="6" fill="#fff"/>'), 'badge = load("badge.svg", colors=true)', 20],
+    ["shapes that cross, which had no solid", svg('<rect width="20" height="20" fill="#203040"/><rect x="15" y="5" width="25" height="10" fill="red"/>'), 'badge = load("badge.svg", colors=true)', 40],
+    ["a stroke over its fill", svg('<rect x="5" y="5" width="10" height="10" fill="red" stroke="#203040" stroke-width="4"/>'), 'badge = load("badge.svg", colors=true)', 14],
+    ["one color", svg('<path fill-rule="evenodd" d="M0 0h20v20H0z M5 5h9v9H5z"/>'), 'badge = load("badge.svg")', 20],
+    ["a plate with holes", svg('<rect width="20" height="20"/><circle cx="10" cy="10" r="6"/>'), 'badge = load("badge.svg")', 20],
+  ] as const) {
+    const session = new Session(engine);
+    const file = bytes(drawing);
+    session.give("badge.svg", file);
+    const { script, part, fills } = write("", { kind: "drawing", name: "badge.svg", box: session.measure("badge.svg", file, "mm") }, null, null, "mm");
+    assert.equal(script.split(" | ")[0], call, what);
+    const box = boxOf(session, `units("mm")\n${script}`, part);
+    assert.ok(near(box.max[0] - box.min[0], width, 1e-3) && near(fills.max[0] - fills.min[0], width, 1e-3), `${what}: ${box.max[0] - box.min[0]} wide`);
   }
 });
 

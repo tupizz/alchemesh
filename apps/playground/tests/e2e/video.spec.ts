@@ -1,4 +1,5 @@
 /** The video that a person takes to another program. The file is read back with ffmpeg. */
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { Footage, type Frame } from "./footage.ts";
 import { Picture } from "./picture.ts";
@@ -173,6 +174,9 @@ sign = box(0.3, 0.3, 0.3, at=(1.2, 0, 0.5)) | color(0, 0.7, 0) | move(x, 0, 0)
 camera(eye=(x, -4, 0), target=(x, 0, 0), fov=30)
 `;
 
+/** A cut comes with the second one of its two keys. */
+const isInFirst = (seconds: number) => seconds < 0.58 || seconds >= 1.405;
+
 /** How much of the picture each ball fills, from 0 to 1. */
 const balls = (picture: { width: number; height: number; find: Frame["find"] }) => [isRed, isBlue].map((is) => picture.find(is).length / (picture.width * picture.height));
 
@@ -197,12 +201,7 @@ for (const rate of [24, 30])
     await choose(page, `${rate} fps`);
     const frames = await (await save(page)).frames();
     expect(frames.length).toBe(2 * rate);
-    // The engine has 30 moments in a second, so a cut can come one of them away from its keys.
-    const cuts = [0.575, 1.4];
-    frames.forEach((frame, i) => {
-      const isFirst = cuts.some((cut) => Math.abs(i / rate - cut) < 1 / 30) ? balls(frame)[0] > balls(frame)[1] : i / rate < cuts[0] || i / rate > cuts[1];
-      expectOneShot(frame, isFirst, `frame ${i}`, LEFT_BY_ENCODER);
-    });
+    frames.forEach((frame, i) => expectOneShot(frame, isInFirst(i / rate), `frame ${i}`, LEFT_BY_ENCODER));
   });
 
 test("someone who looks through the camera sees no picture between two shots", async ({ playground, page }) => {
@@ -215,9 +214,56 @@ test("someone who looks through the camera sees no picture between two shots", a
   for (const frame of [33, 34, 35, 36, 37, 82, 83, 84, 85, 86]) {
     await page.getByRole("slider", { name: "Time" }).fill(String(frame / 60));
     await playground.cameraStops();
-    const screen = await framed(page);
-    const [red, blue] = balls(screen);
-    expectOneShot(screen, frame === 33 || frame === 86 || (frame !== 37 && frame !== 82 && red > blue), `frame ${frame}`);
+    expectOneShot(await framed(page), isInFirst(frame / 60), `frame ${frame}`);
+  }
+});
+
+test("a camera that holds, at dusk, shows only one plate and its colour in the view, the video and the file", async ({ playground, page }) => {
+  // The camera sees a side that the box without a colour of its own made.
+  const part = (name: string, colour: string, x: number) => `${name} = box(1, 1, 1) | color(${colour}) | intersect(box(3, 0.6, 3)) | move(${x}, 0, 0)\nlight("point", at=(${x + 1}, -3, 1), color=(1, 0.95, 0.9), intensity=25)\n`;
+  const shots = `units("m")
+${part("red", "0.9, 0, 0", 0)}${part("blue", "0, 0.1, 0.9", 6)}x = animate(keys=[(0, 0), (0.57, 6), (1.41, 0), (2, 0)], ease="hold")
+camera(eye=(x, -4, 0), target=(x, 0, 0), fov=30)
+`;
+  // The side is 1 m², where the camera sees 7 m².
+  const expectShot = (picture: Parameters<typeof balls>[0] & { colour: Frame["colour"] }, seconds: number, left = 0) => {
+    const [red, blue] = balls(picture);
+    const [shown, other] = seconds < 0.57 || seconds >= 1.41 ? [red, blue] : [blue, red];
+    expect(shown, `${seconds} s`).toBeGreaterThan(0.13);
+    expect(other, `${seconds} s`).toBeLessThanOrEqual(left);
+    // By day the background is more than 150.
+    expect(Math.max(...picture.colour(0.03, 0.05)), `${seconds} s`).toBeLessThan(80);
+  };
+  await playground.replaceScript(shots);
+  await expect(playground.partNames).toHaveText(["blue", "red"]);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Look through the camera" }).click();
+  for (const seconds of [0.5699, 0.5701, 1.4099, 1.4101]) {
+    await page.getByRole("slider", { name: "Time" }).fill(String(seconds));
+    await playground.cameraStops();
+    expectShot(await framed(page), seconds);
+  }
+
+  await openPanel(page);
+  await choose(page, "24 fps");
+  const frames = await (await save(page)).frames();
+  expect(frames.length).toBe(48);
+  frames.forEach((frame, i) => expectShot(frame, i / 24, LEFT_BY_ENCODER));
+
+  await page.getByRole("button", { name: "Download", exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: ".glb" }).click()]);
+  const glb = await readFile(await download.path());
+  const file = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  expect(file.extensions.KHR_lights_punctual.lights.map(({ type }: { type: string }) => type)).toEqual(["point", "point"]);
+  const [{ samplers }] = file.animations;
+  expect(samplers.map(({ interpolation }: { interpolation: string }) => interpolation)).toEqual(["STEP"]);
+  const { bufferView, count } = file.accessors[samplers[0].input];
+  const start = 28 + glb.readUInt32LE(12) + (file.bufferViews[bufferView].byteOffset ?? 0);
+  expect(Array.from({ length: count }, (_, i) => glb.readFloatLE(start + 4 * i))).toEqual([0, 0.57, 1.41, 2].map(Math.fround));
+  for (const mesh of file.meshes) {
+    const colours = mesh.primitives.map(({ material }: { material: number }) => file.materials[material].pbrMetallicRoughness.baseColorFactor);
+    expect(colours).toEqual([[expect.any(Number), expect.any(Number), expect.any(Number), 1]]);
+    expect(Math.max(...colours[0].slice(0, 3)) - Math.min(...colours[0].slice(0, 3))).toBeGreaterThan(0.5);
   }
 });
 

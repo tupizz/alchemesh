@@ -2,7 +2,7 @@ import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, us
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Camera, Frame, Material, Move, Pause, Perspective, Play, Plus, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Camera, Frame, Material, Move, Pause, Perspective, Play, Plus, Pose, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Said } from "./Said.tsx";
 import { Segments } from "./Segments.tsx";
 import { Shapes } from "./Shapes.tsx";
@@ -22,6 +22,8 @@ const TOOLS = [
   { id: "scale", icon: Scale },
 ] as const;
 
+const PERSON_TOOLS = [...TOOLS, { id: "pose", icon: Pose }] as const;
+
 export function Viewport({ studio, state }: { studio: Studio | null; state: State }) {
   const container = useRef<HTMLDivElement>(null);
   const [rotation, setRotation] = useState<number[] | null>(null);
@@ -36,14 +38,16 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
     }
   }, [studio]);
 
+  const isPosing = state.canPose && state.tool === "pose";
   const isFilmed = state.video?.done === null;
   const triangles = state.parts.reduce((sum, { triangles }) => sum + triangles, 0);
   return (
-    <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed}>
+    <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed} data-poses={isPosing}>
       <div className="canvas" ref={container} data-ready={state.ready} />
       {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
           {state.gesture ?? state.stuck}
+          {state.reached && <span>{state.reached}</span>}
         </p>
       ) : (
         <p className="stats">
@@ -59,7 +63,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </CommandButton>
       )}
       <Shapes studio={studio} />
-      {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} hasWords />}
+      {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...(state.canPose ? PERSON_TOOLS : TOOLS)]} chosen={isPosing || state.tool !== "pose" ? state.tool : "move"} hasWords />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>

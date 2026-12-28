@@ -203,6 +203,11 @@ export interface AlchemeshMotionData {
    * place in the run.
    */
   places: Float32Array;
+  /**
+   * The second of each cut, and for each node the ten numbers right before a cut and the ones on it, cut after cut.
+   * Only for a script with a cut, or with a move that is so quick that it looks like one. The list is then empty.
+   */
+  cuts?: { seconds: number[]; places: Float32Array };
   /** The people whose skin moves. The matrices of their nodes say where the whole of them is. */
   people?: AlchemeshPersonData[];
 }
@@ -270,7 +275,21 @@ export type AlchemeshChange =
   /** The point that a joint looks at or that it reaches. `part` is the name of the joint. A target out of its reach is an error. When the script has the three numbers in a variable, they change there, and `also` names what went with them. */
   | { target: [number, number, number] }
   /** Whether the target of a joint stays when a person drags it. `part` is the name of the joint. */
-  | { lock: boolean };
+  | { lock: boolean }
+  /** Where a person has a hand, a foot, the hips or the head, in the scene. `part` is the name of the person. The script gets the point in centimetres from the person. */
+  | { point: keyof AlchemeshPersonPoints; at: [number, number, number] };
+
+/** Where the parts of a person are in the scene, by the names that `person(...)` has for them. */
+export type AlchemeshPersonPoints = Record<"left_hand" | "right_hand" | "left_foot" | "right_foot" | "hips" | "head", [number, number, number]>;
+
+/** Someone who stands still in a scene. */
+export interface AlchemeshStanding {
+  points: AlchemeshPersonPoints;
+  /** The name that `make()` of `alchemesh/person` takes for their body. */
+  body: string;
+  /** From that body, in metres, to the scene. Column-major. */
+  matrix: number[];
+}
 
 /** What {@link AlchemeshSession.edit} answers. */
 export interface AlchemeshEdit {
@@ -278,6 +297,8 @@ export interface AlchemeshEdit {
   script: string;
   /** The other `nodes` that change too, because the script makes them from this part or variable. */
   also: string[];
+  /** The person cannot reach that `point`. The script has the place where the part stops. */
+  far?: true;
 }
 
 /** A number that shapes a part. */
@@ -416,6 +437,8 @@ export class AlchemeshSession {
   edit(code: string, part: string, change: AlchemeshChange): AlchemeshEdit;
   /** The numbers that shape a part, in the order of the text. */
   numbers(code: string, part: string): AlchemeshNumber[];
+  /** Where a person has the hands, the feet, the hips and the head, for `{ point, at }`. An error says why a part has none, as for someone who moves. */
+  points(code: string, part: string): AlchemeshStanding;
   /** Inspect current scene invariants without mutating state. */
   inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */

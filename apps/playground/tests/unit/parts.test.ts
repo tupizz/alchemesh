@@ -159,7 +159,7 @@ test("new shapes do not take the names of others, and are written as a person wo
   assert.equal(second.script, "box_1 = box(1, 1, 1, at=(0, 0, 0.5))\nbox_2 = box(0.2, 0.2, 0.2, at=(1.2, 0, 0.1))\n");
 });
 
-type Motion = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
+type Motion = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "wear" | "release" }>;
 type Point = [number, number, number];
 
 /** Every corner of a part, where it is in the scene. */
@@ -182,6 +182,7 @@ function moved(point: Point, motion: Motion): Point {
   if (motion.kind === "move") return point.map((value, k) => value + motion.by[k]) as Point;
   const from = point.map((value, k) => value - motion.around[k]);
   if (motion.kind === "scale") return from.map((value, k) => value * motion.by[k] + motion.around[k]) as Point;
+  if (motion.kind === "turn") throw new Error("No case here turns and sizes in one pull");
   const [a, b] = [(motion.axis + 1) % 3, (motion.axis + 2) % 3];
   const [cos, sin] = [Math.cos((motion.degrees * Math.PI) / 180), Math.sin((motion.degrees * Math.PI) / 180)];
   const to = [...from];

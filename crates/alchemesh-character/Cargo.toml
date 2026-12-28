@@ -1,0 +1,19 @@
+[package]
+name = "alchemesh-character"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Animated characters: give a still scene clips, open a GLB with a skin, keep hands and feet on what they touch, and save it again"
+
+[dependencies]
+alchemesh-geometry = { path = "../alchemesh-geometry" }
+alchemesh-rig = { path = "../alchemesh-rig" }
+serde = { version = "1.0", features = ["derive"] }
+# Preserve unedited rest transforms through GLB JSON save and reopen.
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+sha2 = "0.10"
+
+[lints]
+workspace = true

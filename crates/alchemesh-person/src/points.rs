@@ -38,8 +38,8 @@ const MOST_BACK: f64 = 149.0 * PI / 180.0;
 const FRONT: Vec3 = Vec3::new(0.0, -1.0, 0.0);
 /// A pose has its own way to hold an elbow, and this far from it the arm hangs as any other.
 const OWN_WAY: f64 = 0.35;
-/// Closer than this is there, in metres.
-pub(crate) const THERE: f64 = 0.005;
+/// Closer than this is there, in metres. A point that was rounded to centimetres is at most 0.9 cm away.
+pub(crate) const THERE: f64 = 0.01;
 
 /// How a limb likes to bend. `x` is away from the body, for both sides.
 struct Limb {
@@ -153,7 +153,7 @@ impl Body {
         let at = |name: &str| shaped.joints[self.joint(name)];
         let joint = self.joint(if part == Part::Head { "head" } else { part.name() });
         let from = match part {
-            Part::LeftHand | Part::RightHand => (at(&format!("{}_middle_1", part.name())) - shaped.joints[joint]) * 0.6,
+            Part::LeftHand | Part::RightHand => (at(&[part.name(), "_middle_1"].concat()) - shaped.joints[joint]) * 0.6,
             Part::LeftFoot | Part::RightFoot => Vec3::new(0.0, 0.0, lowest(&shaped.verts) - shaped.joints[joint].z),
             Part::Hips => Vec3::ZERO,
             Part::Head => Vec3::new(0.0, 0.0, at("left_eye").z - shaped.joints[joint].z),

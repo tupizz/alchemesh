@@ -1,0 +1,172 @@
+{
+ "motion": {
+  "clips": [
+   {
+    "clip": "Lift the pears",
+    "repeats": false,
+    "contacts": [
+     {
+      "name": "left boot on the ground",
+      "joints": ["thigh_l", "shin_l", "foot_l"],
+      "bend": [0.42, 0, 1],
+      "bend_on": "hips",
+      "point": [0, -0.085, 0.004],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "at": [0.1159, 0, 0],
+         "turn": [0, 0.13053, 0, 0.99144]
+        }
+       }
+      ]
+     },
+     {
+      "name": "right boot on the ground",
+      "joints": ["thigh_r", "shin_r", "foot_r"],
+      "bend": [-0.42, 0, 1],
+      "bend_on": "hips",
+      "point": [0, -0.085, 0.004],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "at": [-0.1159, 0, 0],
+         "turn": [0, -0.13053, 0, 0.99144]
+        }
+       }
+      ]
+     },
+     {
+      "name": "left hand on the handle",
+      "joints": ["upper_arm_l", "forearm_l", "hand_l"],
+      "bend": [0.75, -0.35, -0.6],
+      "bend_on": "chest",
+      "point": [0.0012, -0.0422, 0],
+      "keys": [
+       {
+        "time": 0.92
+       },
+       {
+        "time": 1.31,
+        "hold": {
+         "on": "crate",
+         "at": [0.273, 0.135, -0.034],
+         "turn": [0.36944, 0.12721, 0.29969, -0.87035]
+        }
+       },
+       {
+        "time": 1.5,
+        "hold": {
+         "on": "crate",
+         "at": [0.223, 0.1, -0.022],
+         "turn": [0.36944, 0.12721, 0.29969, -0.87035]
+        }
+       }
+      ]
+     },
+     {
+      "name": "right hand on the handle",
+      "joints": ["upper_arm_r", "forearm_r", "hand_r"],
+      "bend": [-0.75, -0.35, -0.6],
+      "bend_on": "chest",
+      "point": [-0.0012, -0.0422, 0],
+      "keys": [
+       {
+        "time": 0.92
+       },
+       {
+        "time": 1.31,
+        "hold": {
+         "on": "crate",
+         "at": [-0.273, 0.135, -0.034],
+         "turn": [0.36944, -0.12721, -0.29969, -0.87035]
+        }
+       },
+       {
+        "time": 1.5,
+        "hold": {
+         "on": "crate",
+         "at": [-0.223, 0.1, -0.022],
+         "turn": [0.36944, -0.12721, -0.29969, -0.87035]
+        }
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "clip": "Catch a breath",
+    "repeats": true,
+    "contacts": [
+     {
+      "name": "left boot on the ground",
+      "joints": ["thigh_l", "shin_l", "foot_l"],
+      "bend": [0.42, 0, 1],
+      "bend_on": "hips",
+      "point": [0, -0.085, 0.004],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "at": [0.1159, 0, 0],
+         "turn": [0, 0.13053, 0, 0.99144]
+        }
+       }
+      ]
+     },
+     {
+      "name": "right boot on the ground",
+      "joints": ["thigh_r", "shin_r", "foot_r"],
+      "bend": [-0.42, 0, 1],
+      "bend_on": "hips",
+      "point": [0, -0.085, 0.004],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "at": [-0.1159, 0, 0],
+         "turn": [0, -0.13053, 0, 0.99144]
+        }
+       }
+      ]
+     },
+     {
+      "name": "left hand on the handle",
+      "joints": ["upper_arm_l", "forearm_l", "hand_l"],
+      "bend": [0.75, -0.35, -0.6],
+      "bend_on": "chest",
+      "point": [0.0012, -0.0422, 0],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "on": "crate",
+         "at": [0.223, 0.1, -0.022],
+         "turn": [0.36944, 0.12721, 0.29969, -0.87035]
+        }
+       }
+      ]
+     },
+     {
+      "name": "right hand on the handle",
+      "joints": ["upper_arm_r", "forearm_r", "hand_r"],
+      "bend": [-0.75, -0.35, -0.6],
+      "bend_on": "chest",
+      "point": [-0.0012, -0.0422, 0],
+      "keys": [
+       {
+        "time": 0,
+        "hold": {
+         "on": "crate",
+         "at": [-0.223, 0.1, -0.022],
+         "turn": [0.36944, -0.12721, -0.29969, -0.87035]
+        }
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

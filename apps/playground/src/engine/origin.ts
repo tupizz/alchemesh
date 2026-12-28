@@ -1,4 +1,5 @@
 /** Finds the step of the script that made a face, by building the part one step at a time. */
+import { apart } from "./apart.ts";
 import { Faces } from "./faces.ts";
 import type { Origin, Spot, Vec3 } from "./types.ts";
 
@@ -75,6 +76,8 @@ function countPlaces(now: Solid, before: Solid): number {
 
 /** Where a spot was before a step that moves or bends the part. Another step leaves it where it is. */
 function carriedBack(before: Solid, now: Solid, hold: Hold, spot: Spot): Spot {
+  // Paint on some of the faces lists the same triangles in another order.
+  if (isSameSurface(before, now)) return spot;
   if (sameItems(before.indices, now.indices)) return spotAt(before, hold);
   // A moved part can have some of its flat sides cut into other triangles.
   const back = motionOf(now, before);
@@ -114,6 +117,14 @@ function motionOf(from: Solid, to: Solid): ((point: Vec3) => Vec3) | null {
   return null;
 }
 
+function isSameSurface(a: Solid, b: Solid): boolean {
+  if (a.indices.length !== b.indices.length) return false;
+  // Telling most of the others apart takes no time.
+  const sum = ({ positions, indices }: Solid) => indices.reduce((total, i) => total + Math.abs(positions[3 * i]) + 2 * Math.abs(positions[3 * i + 1]) + 3 * Math.abs(positions[3 * i + 2]), 0);
+  const total = sum(a);
+  return Math.abs(total - sum(b)) <= 1e-9 * total && !apart(a, b).indices.length;
+}
+
 function sameItems(a: Uint32Array, b: Uint32Array): boolean {
   return a.length === b.length && a.every((value, i) => value === b[i]);
 }
@@ -121,7 +132,7 @@ function sameItems(a: Uint32Array, b: Uint32Array): boolean {
 export const corner = ({ positions, indices }: Solid, at: number): Vec3 => [positions[3 * indices[at]], positions[3 * indices[at] + 1], positions[3 * indices[at] + 2]];
 export const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 export function spotAt(solid: Solid, { triangle, weights }: Hold): Spot {
   const [a, b, c] = [0, 1, 2].map((k) => corner(solid, 3 * triangle + k));

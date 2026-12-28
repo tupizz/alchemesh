@@ -2,13 +2,16 @@ import { useEffect, useRef } from "react";
 import type { Material, Vec3 } from "../engine/types.ts";
 
 interface Props {
+  label?: string;
   color: Vec3;
   onChange: (color: Vec3, moment: "preview" | "keep") => void;
   disabled: boolean;
+  /** The element that says why it is off. */
+  about?: string;
 }
 
 /** The colour picker of the system. It sends `input` while it moves and `change` when it closes. */
-export function ColorField({ color, onChange, disabled }: Props) {
+export function ColorField({ label = "Color", color, onChange, disabled, about }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const listener = useRef(onChange);
   listener.current = onChange;
@@ -27,7 +30,7 @@ export function ColorField({ color, onChange, disabled }: Props) {
   useEffect(() => {
     input.current!.value = hex;
   }, [hex]);
-  return <input ref={input} type="color" aria-label="Color" defaultValue={hex} disabled={disabled} />;
+  return <input ref={input} type="color" aria-label={label} aria-describedby={about} defaultValue={hex} disabled={disabled} onKeyDown={({ key, currentTarget }) => key === "Escape" && currentTarget.blur()} />;
 }
 
 const toHex = (color: Vec3) => `#${color.map((value) => toSrgb(value).toString(16).padStart(2, "0")).join("")}`;

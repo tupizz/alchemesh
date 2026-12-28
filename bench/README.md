@@ -21,6 +21,7 @@ Independent geometric verification, LLM benchmark harnesses, and archived evalua
 | `csg_bench.py` | CSG wall-time benchmark over `bench/csg/*.alchemesh` (multi-hole plates, sequential milling cuts, boss unions, an agent-style bracket); median of `--reps` runs, every part checked for `WT=ok NM=0 B=0`, optional `--baseline <alchemesh binary>` comparison of time and per-part genus/volume. |
 | `csg_parity.py` | Result parity of two `alchemesh` binaries over every script corpus in the repository (`bench/csg`, `tests/e2e/fixtures`, `examples`, the stress matrices): status, WT/NM/B, genus, volume and bbox per part, plus `.glb` determinism. |
 | `speed_promises.py` | CPU time of the operations that promise to be fast (overlap check on thousands of shells, preview, lexing, cached scene reports, CNC access), with an optional `--baseline-dir`. The test suite has no time limits; measure here before and after a change to one of them. |
+| `compare/compare.py` | The same four parts made by Alchemesh (native and WebAssembly), Manifold, OpenSCAD, CadQuery and Blender, from the start of the program to the STL. Every file is read back and has to be closed, with the volume the part has on paper. Tools that are not installed are left out. |
 
 Run scripts directly from the repository root (e.g. `python3 bench/gate_verify.py`).
 

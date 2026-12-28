@@ -7,6 +7,7 @@ import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WIT
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
+import { Posed, scene } from "./posed.ts";
 
 // Each test opens two or three pages, and a machine without a graphics card can need half a minute for one.
 test.describe.configure({ timeout: 180_000 });
@@ -367,6 +368,73 @@ test("what a friend writes stays when a gesture is taken back", async ({ browser
   await expect(bo.script).not.toContainText("move");
   expect((await ana.text).trim()).toBe(TABLE.replace("60))", '60)) | mat("oak")').trim());
   await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("a friend gets the pose of a person once, when the hand lets go", async ({ browser }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  const script = scene("m", "");
+  const posed = await Posed.open(ana, ana.page, script);
+  const bo = await Guest.arrive(browser, await ana.invite());
+  await ana.page.keyboard.press("Escape");
+  await expect(bo.partNames).toHaveText(["ana", "bar"]);
+  await expect.poll(() => bo.text).toBe(script);
+  await bo.page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const lines = document.querySelector(".cm-content")!;
+    new MutationObserver(() => {
+      const [point] = /left_hand=\([^)]*\)/.exec(lines.textContent!) ?? [];
+      if (point && seen.at(-1) !== point) seen.push(point);
+    }).observe(lines, { childList: true, characterData: true, subtree: true });
+  });
+
+  const from = await posed.handle("Left hand");
+  const to = posed.beside(from, 0.12, 0.35);
+  await posed.point(from);
+  await ana.page.mouse.down();
+  await posed.point(posed.beside(from, 0.05, 0.2));
+  await expect.poll(() => posed.hasHandleAt(from)).toBe(false);
+  await posed.point(to);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  expect(await bo.text).toBe(script);
+  await ana.page.mouse.up();
+  await expect(bo.script).toContainText("left_hand=(");
+  await same(ana, bo);
+  expect(await bo.page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toHaveLength(1);
+  await ana.leave();
+  await bo.leave();
+});
+
+test("what a friend writes in the middle of a drag stays when the hand of a person lets go", async ({ browser }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  const script = scene("m", "");
+  const posed = await Posed.open(ana, ana.page, script);
+  const bo = await Guest.arrive(browser, await ana.invite());
+  await ana.page.keyboard.press("Escape");
+  await expect.poll(() => bo.text).toBe(script);
+  const from = await posed.handle("Left hand");
+  const to = posed.beside(from, 0.12, 0.35);
+  await posed.point(from);
+  await ana.page.mouse.down();
+  await posed.point(posed.beside(from, 0.05, 0.2));
+  await posed.point(to);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+
+  await bo.writeAtEndOf("ana = person(skin=(0, 1, 0)", ' | rot(0, 0, 0)');
+  await bo.writeAtEndOf("bar = box", ' | move(0, 0, 0.02)');
+  await expect(ana.script).toContainText("move(0, 0, 0.02)");
+  // The hand did not move, and the person still has theirs there.
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  await ana.page.mouse.up();
+  await expect(bo.script).toContainText("left_hand=(");
+  await expect(bo.script).toContainText("move(0, 0, 0.02)");
+  await expect(bo.script).toContainText("rot(0, 0, 0)");
+  await same(ana, bo);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
   await ana.leave();
   await bo.leave();
 });
@@ -765,6 +833,28 @@ test("a friend watches Claude build, and can write in the meantime", async ({ br
   await bo.leave();
 });
 
+test("what a friend writes stays when the change of the model does not run", async ({ browser, claude }) => {
+  claude.willAnswer(
+    { blocks: [{ tool: "edit_script", input: { old_text: "leg = cyl(5, 57)\n", new_text: "leg = cylinder_of_doom(5, 57)\nfoot = cyl(9, 3)\n" } }], holdAfter: "foot = cyl(9" },
+    { blocks: [{ text: "Better legs." }] },
+  );
+  const { ana, bo } = await together(browser);
+  await ana.ask("Better legs");
+  await ana.giveKey();
+  await claude.held;
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 9)");
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+
+  claude.resume();
+  await expect(ana.conversation).toContainText("Better legs.");
+  await expect(ana.send).toBeVisible();
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+  await expect(ana.scriptError).toContainText("cylinder_of_doom");
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
 test("a click on a person looks through their eyes, until the camera moves by hand", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
@@ -882,7 +972,7 @@ test("every button of the bar is within reach on a phone, with friends in the sc
       if (box) expect(box.x + box.width).toBeLessThanOrEqual(390);
     }
     // Nothing lies over the mark of the site.
-    const [name, first] = [await ana.page.locator("h1 svg").boundingBox(), await buttons.first().boundingBox()];
+    const [name, first] = [await ana.page.locator("h1 img").boundingBox(), await buttons.first().boundingBox()];
     expect(name!.x + name!.width).toBeLessThanOrEqual(first!.x);
   };
   await isInReach();

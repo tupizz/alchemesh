@@ -59,14 +59,14 @@ impl Body {
 
     pub(crate) fn check(&self, Shape { height, proportions, face, expression, haircut }: &Shape) -> Result<(), String> {
         if !(Shape::SHORTEST..=Shape::TALLEST).contains(height) {
-            return Err(format!("the height of a person goes from {} to {} m, and this one is {}", write(Shape::SHORTEST), write(Shape::TALLEST), write(*height)));
+            return Err(["the height of a person goes from ", &write(Shape::SHORTEST), " to ", &write(Shape::TALLEST), " m, and this one is ", &write(*height)].concat());
         }
         for (name, share) in proportions {
             known("proportion", name, self.proportions())?;
             within(name, *share, -1.0)?;
         }
         if !(0.0..=self.faces() as f64).contains(face) || face.fract() != 0.0 {
-            return Err(format!("the faces of a person are the whole numbers from 0 to {}, and this one is {}", self.faces(), write(*face)));
+            return Err(["the faces of a person are the whole numbers from 0 to ", &write(self.faces() as f64), ", and this one is ", &write(*face)].concat());
         }
         if let Some(name) = haircut {
             known("haircut", name, self.haircuts())?;
@@ -141,11 +141,11 @@ pub(crate) fn known<'a>(kind: &str, name: &str, all: impl Iterator<Item = &'a st
 }
 
 fn known_in(kind: &str, name: &str, all: &[&str]) -> Result<usize, String> {
-    all.iter().position(|known| *known == name).ok_or_else(|| format!("a person has no {kind} '{name}'. There are {}", all.join(", ")))
+    all.iter().position(|known| *known == name).ok_or_else(|| ["a person has no ", kind, " '", name, "'. There are ", &all.join(", ")].concat())
 }
 
 fn within(name: &str, share: f64, least: f64) -> Result<(), String> {
-    if (least..=1.0).contains(&share) { Ok(()) } else { Err(format!("'{name}' goes from {} to 1, and this one is {}", write(least), write(share))) }
+    if (least..=1.0).contains(&share) { Ok(()) } else { Err(["'", name, "' goes from ", &write(least), " to 1, and this one is ", &write(share)].concat()) }
 }
 
 /// Hair lies over an ear and does not have its form, and every face has other ears. The border, where a vertex has

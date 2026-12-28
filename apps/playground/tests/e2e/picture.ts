@@ -89,6 +89,14 @@ export class Picture {
     return found;
   }
 
+  /** Where another picture of the same size has another colour, by more than `least` of 255. */
+  unlike(other: Picture, least = 24): [column: number, row: number][] {
+    const data = this.#data;
+    const found: [number, number][] = [];
+    for (let at = 0; at < data.length; at += 4) if ([0, 1, 2].some((k) => Math.abs(data[at + k] - other.#data[at + k]) > least)) found.push([(at / 4) % this.width, Math.floor(at / 4 / this.width)]);
+    return found;
+  }
+
   /** How solid the least solid point of a small square is. */
   alpha(x: number, y: number, side: number): number {
     const [left, top] = [Math.round(x * this.width - side / 2), Math.round(y * this.height - side / 2)];
@@ -122,5 +130,34 @@ export class Picture {
       }
     }
     return largest;
+  }
+
+  /**
+   * As `apart`, but an outline can lie up to one point away. How solid a point of an outline is goes in steps, so a camera
+   * that is a hundredth of a point away can change a whole row of them.
+   */
+  moved(other: Picture, side: number): number {
+    const beyond = Picture.#blank(this);
+    for (let row = 0; row < this.height; row++) {
+      for (let column = 0; column < this.width; column++) {
+        for (let k = 0; k < 3; k++) {
+          let [least, most] = [255, 0];
+          for (let y = Math.max(0, row - 1); y <= Math.min(this.height - 1, row + 1); y++) {
+            for (let x = Math.max(0, column - 1); x <= Math.min(this.width - 1, column + 1); x++) {
+              const value = other.#data[(y * this.width + x) * 4 + k];
+              least = Math.min(least, value);
+              most = Math.max(most, value);
+            }
+          }
+          const at = (row * this.width + column) * 4 + k;
+          beyond.#data[at] = Math.max(0, least - this.#data[at], this.#data[at] - most);
+        }
+      }
+    }
+    return beyond.apart(Picture.#blank(this), side);
+  }
+
+  static #blank({ width, height }: Picture): Picture {
+    return new Picture(width, height, Buffer.alloc(width * height * 4));
   }
 }

@@ -73,7 +73,7 @@ async function pictures(playground: Playground): Promise<Record<string, Picture>
   }
   const { x, y } = await playground.middle();
   await page.mouse.move(x, y);
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, 100);
   await page.waitForTimeout(1500);
   await time.fill("1.4");
   await take("far away");

@@ -2,10 +2,13 @@
  * Writes what a hand does in the editor into the script. The text stays the only source of truth,
  * so every change is a change of the text, as small as a person would make it.
  */
-import type { Vec3 } from "../engine/types.ts";
+import type { Coated, Vec3 } from "../engine/types.ts";
+import { sized } from "./sized.ts";
+import { coat, isAnywhere, paintsSome } from "./coat.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import type { Operations } from "./operations.ts";
+import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
@@ -31,16 +34,22 @@ export type Change =
   | { kind: "text"; field: Field; value: string }
   /** One edge, after the step that made it. */
   | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
-  /** sRGB from 0 to 1, as scripts write it. */
-  | { kind: "color"; color: Vec3 }
+  /** sRGB from 0 to 1, as scripts write it. `on` is for some sides only, and there `null` gives them the colour of the part again. */
+  | { kind: "color"; color: Vec3; on?: undefined }
+  | { kind: "color"; color: Vec3 | null; on: Coated }
+  /** A colour that a person wears, sRGB too. */
+  | { kind: "wear"; what: Worn; color: Vec3 }
+  /** A hand, a foot, the hips or the head goes back to where the pose has it. */
+  | { kind: "release"; point: string }
   /** How wide the image on the part is. */
   | { kind: "image"; width: number }
   /** Which way is up in the file that the part comes from. */
   | { kind: "up"; isY: boolean }
   | { kind: "move"; by: Vec3 }
   | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
-  | { kind: "scale"; by: Vec3; around: Vec3 };
-
+  | { kind: "scale"; by: Vec3; around: Vec3 }
+  /** Around the vertical, with every side as many times as long. `step` is how fine the place is that it goes to. */
+  | { kind: "turn"; degrees: number; factor: number; around: Vec3; step?: number };
 
 /** A comment, a string, the start of a call, or a bracket. */
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
@@ -64,12 +73,19 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
+  if (change.kind === "turn") {
+    const turned = turnAndSize(script, change, maker);
+    return turned === null || change.factor === 1 ? turned : sized(turned, maker!.from);
+  }
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
-  if (change.kind === "color") return paint(script, steps, change.color);
+  if (change.kind === "wear") return wear(script, steps, change.what, change.color);
+  if (change.kind === "release") return release(script, steps, change.point);
+  if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color) : paint(script, steps, change.color);
   if (change.kind === "up") return stand(script, steps, change.isY);
-  return transform(script, steps, change);
+  const text = transform(script, steps, change);
+  return change.kind === "scale" ? sized(text, maker!.from) : text;
 }
 
 /** Whether the script reads the height of a model along Y. `null` when that is no question: every other file says it. */
@@ -262,10 +278,20 @@ const list = (values: number[]) => values.map(write).join(", ");
 export const paintsAll = ({ name, args }: Step) => !!name && PAINT.has(name) && !facesOf(args);
 export const facesOf = (args: Argument[]) => args.find(({ name }) => name === "faces" || name === "tag");
 
+/** Brings another shape into the part, which has no colour from the steps before it. */
+const JOINS = new Set(["add", "union"]);
+
 function paint(script: string, steps: Step[], color: Vec3): string {
-  const whole = steps.filter(paintsAll);
-  const last = whole.at(-1);
-  if (!last) return insert(script, steps, steps.length, `color(${list(color)})`);
+  const last = steps.findLast(paintsAll);
+  if (last) return recolor(script, last, color);
+  // The sides with a colour of their own keep it.
+  const side = steps.findIndex(paintsSome);
+  const at = side < 1 || steps.slice(side).some(({ name }) => JOINS.has(name ?? "")) ? steps.length : side;
+  return insert(script, steps, at, `color(${list(color)})`);
+}
+
+/** Changes the colour that a step gives. */
+export function recolor(script: string, last: Step, color: Vec3): string {
   if (last.name === "color") {
     const values = last.args.filter(({ name }) => name === null || name === "color");
     if (values.length === 1) return splice(script, values[0], `(${list(color)})`);
@@ -307,21 +333,32 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "turn" | "wear" | "release" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))
     ? (step.args.map(({ text }) => Number(text)) as Vec3)
     : null;
 
+function turnAndSize(script: string, { degrees, factor, around, step }: Extract<Change, { kind: "turn" }>, maker: Statement | undefined): string | null {
+  const steps = stepsOf(script, maker);
+  if (!steps) return null;
+  const parts: Exclude<Transform, { kind: "move" }>[] = [];
+  if (factor !== 1) parts.push({ kind: "scale", by: [factor, factor, factor], around });
+  if (degrees !== 0) parts.push({ kind: "rotate", axis: 2, degrees, around });
+  // The statement is longer after the first one, and starts where it did.
+  return parts.reduce((text, one, i) => transform(text, i ? stepsOf(text, statements(text).find(({ from }) => from === maker!.from))! : steps, one, step), script);
+}
+
 /**
  * The engine turns and scales around the origin of the world. Around another point, that is the
  * same turn followed by a move. The last such pair in the script takes the new one in, so ten
  * gestures leave two steps and not twenty.
  */
-function transform(script: string, steps: Step[], change: Transform): string {
+function transform(script: string, steps: Step[], change: Transform, fine?: number): string {
   let end = steps.length;
-  while (end > 1 && PAINT.has(steps[end - 1].name ?? "")) end--;
+  // After a turn, the words for a side mean another one.
+  while (end > 1 && (paintsAll(steps[end - 1]) || (change.kind === "move" && paintsSome(steps[end - 1]) && isAnywhere(steps[end - 1])))) end--;
   const last = steps[end - 1];
 
   if (change.kind === "move") {
@@ -336,8 +373,14 @@ function transform(script: string, steps: Step[], change: Transform): string {
   const moved = numbers(last, "move");
   const { around } = change;
   const offset = apply(change, around.map((c, i) => (moved?.[i] ?? 0) - c) as Vec3).map((value, i) => value + around[i]) as Vec3;
+  // The height is exact, because a rounded one leaves a gap.
+  if (fine) for (const i of [0, 1]) offset[i] = Math.round(offset[i] / fine) * fine;
 
-  const earlier = steps[end - (moved ? 2 : 1)];
+  let earlier = steps[end - (moved ? 2 : 1)];
+  // A size that is the same on every side does not care whether a turn comes before or after it.
+  const beside = steps[end - (moved ? 3 : 2)];
+  const size = change.kind === "scale" ? change.by : numbers(earlier, "scale");
+  if (numbers(beside, name) && numbers(earlier, change.kind === "scale" ? "rot" : "scale") && size!.every((value) => value === size![0])) earlier = beside;
   const before = numbers(earlier, name);
   const joins = before && (change.kind === "scale" || before.every((value, axis) => axis === change.axis || value === 0));
   const total = joins ? (before.map((value, i) => (change.kind === "scale" ? value * now[i] : value + now[i])) as Vec3) : now;
@@ -360,7 +403,7 @@ function apply(change: Exclude<Transform, { kind: "move" }>, point: Vec3): Vec3 
   return turned;
 }
 
-function remove(script: string, steps: Step[], index: number): string {
+export function remove(script: string, steps: Step[], index: number): string {
   return splice(script, { from: steps[index - 1].to, to: steps[index].to }, "");
 }
 

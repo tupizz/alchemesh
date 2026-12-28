@@ -105,7 +105,7 @@ const table = {
     keys: "Mod+Z",
     repeats: true,
     blocked: (state) => building(state) ?? (state.canUndo ? null : "Nothing to undo"),
-    run: (studio) => studio.document.undo(),
+    run: (studio) => studio.undo(),
   },
   redo: {
     name: "Redo",
@@ -113,11 +113,18 @@ const table = {
     keys: "Mod+Shift+Z",
     repeats: true,
     blocked: (state) => building(state) ?? (state.canRedo ? null : "Nothing to redo"),
-    run: (studio) => studio.document.redo(),
+    run: (studio) => studio.redo(),
   },
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
+  pose: {
+    name: "Pose",
+    words: "person body hand foot hips head bend arm leg drag",
+    offered: ({ canPose }) => canPose,
+    blocked: untouchable,
+    run: (studio) => studio.use("pose"),
+  },
   "add-file": { name: "Import a file", words: "open upload insert new model logo svg font image picture texture photo label", blocked: (state) => closed(state, !state.error?.file && !state.absent.length), run: (studio) => studio.pickFiles() },
   // Its buttons and its key open the pictures of `Shapes.tsx`, which go on to the search when somebody writes.
   add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => void (openShapes() || studio.search("Add ")) },

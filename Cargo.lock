@@ -26,6 +26,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "alchemesh-character"
+version = "0.4.8-dev"
+dependencies = [
+ "alchemesh-geometry",
+ "alchemesh-rig",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "alchemesh-cli"
 version = "0.4.8"
 dependencies = [
@@ -54,6 +65,7 @@ dependencies = [
 name = "alchemesh-edit"
 version = "0.1.0"
 dependencies = [
+ "alchemesh-character",
  "alchemesh-core",
  "alchemesh-verify",
  "serde",

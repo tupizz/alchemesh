@@ -8,7 +8,7 @@ use crate::instancing::{select_canonical_frame, solve_trs_between, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, PERSON};
 use crate::rig::Motion;
-use crate::scene::{after, back, motion_of, on, slerp, Timeline, Track, MOMENTS_PER_SECOND};
+use crate::scene::{after, back, motion_of, on, slerp, Instant, Timeline, Track, MOMENTS_PER_SECOND};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -44,33 +44,36 @@ fn word(bytes: &[u8]) -> u32 {
 struct Head<'a> {
     left: Reader<'a>,
     regions: Vec<&'a str>,
-    missed: Vec<(&'a str, f64)>,
+    /// Where each part is that has a point, and how far that is from where it should be
+    parts: Vec<(&'a str, Vec3, f64)>,
     verts: Vec<Vec3>,
     faces: usize,
 }
 
 impl<'a> Head<'a> {
     fn read(answer: &'a [u8]) -> Option<Self> {
-        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x02")?);
+        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x03")?);
         let (verts, faces, regions) = (left.count()?, left.count()?, left.count()?);
         let regions = (0..regions).map(|_| left.name()).collect::<Option<_>>()?;
         let parts = left.take(1)?[0];
-        let missed = (0..parts).map(|_| Some((left.name()?, f64::from(f32::from_bits(word(left.take(4)?)))))).collect::<Option<_>>()?;
+        let parts = (0..parts).map(|_| Some((left.name()?, left.points(1)?[0], f64::from(f32::from_bits(word(left.take(4)?)))))).collect::<Option<_>>()?;
         let verts = left.points(verts)?;
-        Some(Self { left, regions, missed, verts, faces })
+        Some(Self { left, regions, parts, verts, faces })
     }
 }
 
-/// The parts of a person that could not have their point, and how many metres they are from it. For someone who
-/// moves it is the hand of each point that they reach for, with 0 when it gets there.
+/// The parts of a person that could not have their point, and how many metres they are from it.
 pub fn missed(answer: &[u8]) -> Vec<(&str, f64)> {
-    Head::read(answer).map_or_else(Vec::new, |head| head.missed)
+    Head::read(answer).map_or_else(Vec::new, |head| head.parts.into_iter().filter(|(.., far)| *far > 0.0).map(|(part, _, far)| (part, far)).collect())
 }
 
 /// The mesh of a person in metres, each region with a material of its name. `None` when it is cut short.
 pub fn mesh_of(answer: &[u8], origin: u32) -> Option<PolyMesh> {
     let Head { mut left, regions, verts, faces, .. } = Head::read(answer)?;
     let mut person = PolyMesh::new();
+    // A bent elbow is as round as a straight one, and a small face there counts as much as a large one.
+    person.smooth_angle_deg = Some(180.0);
+    person.weighted_normals = false;
     for name in &regions {
         let color = match *name {
             "irises" => [0.35, 0.4, 0.42, 1.0],
@@ -144,8 +147,8 @@ pub fn deeds(asked: &str, answer: &[u8]) -> Vec<Deed> {
     Skin::read(asked, answer).map_or_else(Vec::new, |skin| skin.deeds)
 }
 
-fn read_deeds(asked: &str, missed: Vec<(&str, f64)>, mut grips: Reader) -> Option<Vec<Deed>> {
-    let mut missed = missed.into_iter();
+fn read_deeds(asked: &str, hands: &[(&str, Vec3, f64)], mut grips: Reader) -> Option<Vec<Deed>> {
+    let mut hands = hands.iter();
     let (mut deeds, mut held) = (Vec::new(), None);
     let moves = asked.split(';').find_map(|pair| pair.strip_prefix("moves=")).unwrap_or_default();
     for one in moves.split(',') {
@@ -160,7 +163,7 @@ fn read_deeds(asked: &str, missed: Vec<(&str, f64)>, mut grips: Reader) -> Optio
         let at = Vec3::new(number()?, number()?, number()?);
         let mut moment = None;
         if verb != Verb::Reach {
-            // The hand is also in what was missed.
+            // The hand is also in the parts.
             moment = grips.take(5).map(|grip| word(&grip[1..]) as usize).filter(|moment| *moment < u32::MAX as usize);
         }
         match verb {
@@ -169,7 +172,7 @@ fn read_deeds(asked: &str, missed: Vec<(&str, f64)>, mut grips: Reader) -> Optio
             Verb::Put if held.is_none() => continue,
             _ => {}
         }
-        let (hand, far) = missed.next()?;
+        let &(hand, _, far) = hands.next()?;
         let thing = if verb == Verb::Reach { None } else { held.clone() };
         deeds.push(Deed { verb, hand: hand.replace('_', " "), far, thing, at, moment });
         // A hand that does not get there takes nothing, and keeps what it has.
@@ -185,7 +188,7 @@ fn read_deeds(asked: &str, missed: Vec<(&str, f64)>, mut grips: Reader) -> Optio
 impl Skin {
     /// `None` for someone who stands still.
     fn read(asked: &str, answer: &[u8]) -> Option<Self> {
-        let Head { mut left, missed, verts, faces, .. } = Head::read(answer)?;
+        let Head { mut left, parts, verts, faces, .. } = Head::read(answer)?;
         left.take(faces.checked_mul(17)?)?;
         let (count, moments) = (left.count()?, left.count()?);
         let mut bones: Vec<Bone> = Vec::with_capacity(count.min(256));
@@ -200,7 +203,7 @@ impl Skin {
         }
         let numbers = left.take(moments.checked_mul(4 * (3 + 4 * count))?)?;
         let moments = numbers.chunks_exact(4).map(|bytes| f32::from_bits(word(bytes))).collect();
-        Some(Self { verts, bones, follows, moments, deeds: read_deeds(asked, missed, left)? })
+        Some(Self { verts, bones, follows, moments, deeds: read_deeds(asked, &parts, left)? })
     }
 
     /// How many numbers a moment has.
@@ -248,12 +251,7 @@ impl Skin {
 
     /// Where this body is in the space of a mesh that was made from it. `None` when the shape is another one.
     pub fn place_in(&self, mesh: &PolyMesh) -> Option<Trs> {
-        if mesh.verts.len() != self.verts.len() {
-            return None;
-        }
-        let mut own = mesh.clone();
-        own.verts.clone_from(&self.verts);
-        Some(solve_trs_between(&own, select_canonical_frame(&own), mesh)?.0)
+        place_in(&self.verts, mesh)
     }
 
     /// The mesh before any pose, or at another time. `mesh` is the first moment and has the body at `place`.
@@ -300,6 +298,58 @@ fn blend(motions: &[Motion], follows: &[u8; 8]) -> Motion {
     all
 }
 
+fn place_in(body: &[Vec3], mesh: &PolyMesh) -> Option<Trs> {
+    if mesh.verts.len() != body.len() {
+        return None;
+    }
+    let mut own = mesh.clone();
+    own.verts = body.to_vec();
+    Some(solve_trs_between(&own, select_canonical_frame(&own), mesh)?.0)
+}
+
+/// Someone who stands still, and the parts of them that a script can bring to a point.
+pub struct Standing {
+    /// What the host was asked for, as [`crate::Scene::made`] has it
+    pub body: String,
+    /// From the axes of the person, in metres, to the scene
+    pub place: Trs,
+    parts: Vec<(String, Vec3, f64)>,
+}
+
+impl Standing {
+    /// `files` is the scene that has what the host made.
+    ///
+    /// # Errors
+    /// Says why this part has no points. Asks the host for a person, as [`crate::Scene::made`] does.
+    pub fn read(mesh: &PolyMesh, name: &str, files: &crate::Scene) -> Result<Self, String> {
+        let other = || format!("'{name}' is not a person, or has another shape than person() gave it. Give the other shapes a name of their own");
+        let asked = mesh.intents.iter().find(|intent| intent.starts_with(PERSON)).ok_or_else(other)?;
+        if asked.contains(";moves=") {
+            return Err(format!("'{name}' has moves=, and someone who moves takes no point for a part"));
+        }
+        let answer = files.made(asked)?;
+        let Head { parts, verts, .. } = Head::read(&answer).ok_or("the body is cut short")?;
+        let place = place_in(&verts, mesh).ok_or_else(other)?;
+        Ok(Self { body: asked.clone(), place, parts: parts.into_iter().map(|(part, at, far)| (part.to_string(), at, far)).collect() })
+    }
+
+    /// Where each part is in the scene.
+    pub fn points(&self) -> Vec<(String, [f64; 3])> {
+        self.parts.iter().map(|(part, at, _)| (part.clone(), self.place.apply_point(*at).to_array())).collect()
+    }
+
+    /// Where a part is for the person, and whether it is as near to its point as it can be and not there.
+    pub fn own(&self, part: &str) -> Option<(Vec3, bool)> {
+        self.parts.iter().find(|(name, ..)| name == part).map(|(_, at, far)| (*at, *far > 0.0))
+    }
+
+    /// A point of the scene, for the person.
+    pub fn from_scene(&self, at: [f64; 3]) -> Option<Vec3> {
+        let home = back(&Motion { turn: self.place.linear_mat3(), shift: self.place.translation })?;
+        Some(Vec3::from_array(at).mul_mat3(&home.turn) + Vec3::from_array(home.shift))
+    }
+}
+
 /// The people of a scene who move, by what was asked for each of them.
 pub(crate) type People = Vec<(String, Arc<Skin>)>;
 
@@ -326,7 +376,8 @@ impl crate::Scene {
     /// # Errors
     /// Asks the host for a person, as [`Self::made`] does.
     pub fn gather_people(&mut self) -> Result<(), String> {
-        self.let_go();
+        let taken = self.timeline().map(|timeline| timeline.taken.clone()).unwrap_or_default();
+        self.let_go(taken);
         let known = self.timeline().map(|timeline| timeline.people.clone()).unwrap_or_default();
         let (mut people, mut still) = (People::new(), Vec::new());
         for node in self.placed_nodes() {
@@ -355,6 +406,7 @@ impl crate::Scene {
     fn things_in_hands(&self) -> Result<(Things, Vec<String>), String> {
         let (mut taken, mut lost) = (Things::new(), Vec::new());
         let Some(timeline) = self.timeline() else { return Ok((taken, lost)) };
+        let instants = timeline.instants();
         let mut owners: Vec<(&str, &str)> = Vec::new();
         for (person, person_track) in self.nodes_in_time() {
             // A copy of someone does the same without the thing.
@@ -362,9 +414,9 @@ impl crate::Scene {
             let mut names: Vec<&str> = skin.deeds.iter().filter(|deed| deed.verb == Verb::Take && deed.moment.is_some()).filter_map(|deed| deed.thing.as_deref()).collect();
             names.sort_unstable();
             names.dedup();
-            let there = |moment: usize| {
+            let there = |at: usize| {
                 let own = after(&motion_of(&person.trs), &motion_of(&place));
-                person_track.map_or_else(|| own, |track| after(&motion_of(on(track, moment)), &own))
+                person_track.map_or_else(|| own, |track| after(&motion_of(on(track, at)), &own))
             };
             for name in names {
                 if let Some((_, other)) = owners.iter().find(|(known, _)| *known == name) {
@@ -387,8 +439,7 @@ impl crate::Scene {
                     continue;
                 }
                 owners.push((name, person.name));
-                let moments = skin.moments().max(person_track.map_or(0, |track| track.len()));
-                taken.push((name.to_string(), skin.track_of(name, middle, moments, &there)));
+                taken.push((name.to_string(), skin.track_of(name, middle, &instants, &there)));
             }
         }
         Ok((taken, lost))
@@ -400,24 +451,24 @@ const SAME_PLACE: f64 = 2e-3;
 
 impl Skin {
     /// How a thing goes with the hands that take it. It stands upright and turns with the hand, as a full cup.
-    /// `middle` is where it is first, and `there` takes the body to the scene at each moment.
-    fn track_of(&self, name: &str, middle: Vec3, moments: usize, there: &dyn Fn(usize) -> Motion) -> Track {
+    /// `middle` is where it is first, and `there` takes the body to the scene at each of the instants.
+    fn track_of(&self, name: &str, middle: Vec3, instants: &[Instant], there: &dyn Fn(usize) -> Motion) -> Track {
         let mut grips = self.deeds.iter().filter(|deed| deed.thing.as_deref() == Some(name)).filter_map(|deed| Some((deed.moment?, deed))).peekable();
         // The middle now, how far it turned, and the hand with where the middle is in it
         let (mut now, mut turned) = (middle, 0.0);
         let mut held: Option<(usize, Vec3, f64)> = None;
-        (0..moments).map(|moment| {
-            let hand = held.map(|(bone, ..)| self.hand(bone, moment, there));
+        instants.iter().enumerate().map(|(at, instant)| {
+            let hand = held.map(|(bone, ..)| self.hand(bone, instant.second, &there(at)));
             if let (Some((_, inside, yaw)), Some((motion, heading))) = (&mut held, &hand) {
                 now = inside.mul_mat3(&motion.turn) + Vec3::from_array(motion.shift);
                 turned += (heading - *yaw + PI).rem_euclid(TAU) - PI;
                 *yaw = *heading;
             }
-            while let Some((_, deed)) = grips.next_if(|(when, _)| *when <= moment) {
+            while let Some((_, deed)) = grips.next_if(|(when, _)| *when as f64 / MOMENTS_PER_SECOND <= instant.second + 1e-9) {
                 held = None;
                 if deed.verb == Verb::Take {
                     let Some(bone) = self.bones.iter().position(|bone| bone.name == deed.hand.replace(' ', "_")) else { continue };
-                    let (motion, heading) = self.hand(bone, moment, there);
+                    let (motion, heading) = self.hand(bone, instant.second, &there(at));
                     held = back(&motion).map(|back| (bone, now.mul_mat3(&back.turn) + Vec3::from_array(back.shift), heading));
                 }
             }
@@ -429,8 +480,8 @@ impl Skin {
     }
 
     /// Where a hand is in the scene, and to which side its fingers point.
-    fn hand(&self, bone: usize, moment: usize, there: &dyn Fn(usize) -> Motion) -> (Motion, f64) {
-        let motion = after(&there(moment), &self.motions(moment as f64 / MOMENTS_PER_SECOND)[bone]);
+    fn hand(&self, bone: usize, seconds: f64, there: &Motion) -> (Motion, f64) {
+        let motion = after(there, &self.motions(seconds)[bone]);
         let knuckle = format!("{}_middle_1", self.bones[bone].name);
         let fingers = self.bones.iter().find(|bone| bone.name == knuckle).map_or(Vec3::ZERO, |knuckle| knuckle.at - self.bones[bone].at);
         let way = fingers.mul_mat3(&motion.turn);

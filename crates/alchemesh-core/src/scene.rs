@@ -40,7 +40,7 @@ mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
-pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -703,7 +703,20 @@ impl Scene {
         yup: Option<bool>,
         warnings: &mut GlbImportWarnings,
     ) -> Result<PolyMesh, String> {
-        let mut loaded = self.read_asset(path_or_key, yup, false)?;
+        self.load_drawing_mesh_with_warnings(path_or_key, yup, None, warnings)
+    }
+
+    /// Like [`Scene::load_asset_mesh_with_warnings`], with a say in how an `.svg` is read. With
+    /// `colors`, each color is in its place and a shape covers what is under it. Without, a shape
+    /// inside another one is its hole. `None` is as without, and reads in colors what fails so.
+    pub fn load_drawing_mesh_with_warnings(
+        &self,
+        path_or_key: &str,
+        yup: Option<bool>,
+        colors: Option<bool>,
+        warnings: &mut GlbImportWarnings,
+    ) -> Result<PolyMesh, String> {
+        let mut loaded = self.read_asset(path_or_key, yup, false, colors)?;
         *warnings = std::mem::take(&mut loaded.warnings);
         loaded.into_mesh()
     }
@@ -725,7 +738,7 @@ impl Scene {
         yup: Option<bool>,
         warnings: &mut GlbImportWarnings,
     ) -> Result<Vec<(String, PolyMesh)>, String> {
-        let loaded = self.read_asset(path_or_key, yup, true)?;
+        let loaded = self.read_asset(path_or_key, yup, true, None)?;
         *warnings = loaded.warnings;
         if loaded.parts.is_empty() {
             return Err("file contained no meshes".into());
@@ -741,6 +754,7 @@ impl Scene {
         path_or_key: &str,
         yup: Option<bool>,
         split: bool,
+        colors: Option<bool>,
     ) -> Result<Loaded, String> {
         let attached = self.attached(path_or_key);
         // An attached asset may have a bare key. It is a GLB then.
@@ -768,7 +782,7 @@ impl Scene {
             }
         };
         let folder = dir.map(|dir| Folder { dir, roots: &roots });
-        let mut loaded = read_format(&bytes, ext, folder, yup, split)?;
+        let mut loaded = read_format(&bytes, ext, folder, yup, split, colors)?;
         if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {
@@ -1953,8 +1967,8 @@ impl Scene {
             glb = with_people;
             carriers.extend(performers.iter().map(|person| person.node).zip(nodes));
         }
-        crate::export_motion::add_animation(&glb, timeline.seconds, &mut |nodes| {
-            let mut tracks = std::mem::take(&mut bones);
+        crate::export_motion::add_animation(&glb, timeline, &mut |nodes| {
+            let mut tracks = crate::export_motion::Tracks { people: std::mem::take(&mut bones), nodes: Vec::new() };
             for (at, (node, track)) in with_mesh(nodes).into_iter().zip(self.nodes_in_time()) {
                 let Some(track) = track else { continue };
                 if nodes[at]["name"] != node.name {
@@ -1964,7 +1978,7 @@ impl Scene {
                 // The skin of a person goes with the bones, wherever its own node is.
                 let (at, parent) = carriers.get(&at).map_or((at, parent), |carrier| (*carrier, Trs::IDENTITY));
                 let places = crate::export_motion::places(&nodes[at], track, &parent.to_gltf_space(yup, scale), yup, scale);
-                tracks.push((at, places.ok_or_else(|| {
+                tracks.nodes.push((at, places.ok_or_else(|| {
                     format!("'{}' would lean in a glTF file, which has no place for that. Give the same size in every axis", node.name)
                 })?));
             }
@@ -1978,7 +1992,7 @@ impl Scene {
                         scale: [1.0; 3],
                     })
                 };
-                tracks.push((at, timeline.cameras.iter().map_while(place).collect()));
+                tracks.nodes.push((at, timeline.cameras.iter().map_while(place).collect()));
             }
             Ok(tracks)
         })

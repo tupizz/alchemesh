@@ -3146,8 +3146,9 @@ impl Evaluator<'_> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
+                let colors = kw.get("colors").map(|v| v.as_bool(&ctx)).transpose()?;
                 let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
-                let mut mesh = self.scene.load_asset_mesh_with_warnings(path_or_key, yup, &mut warnings)
+                let mut mesh = self.scene.load_drawing_mesh_with_warnings(path_or_key, yup, colors, &mut warnings)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 if let Some(w) = warnings.message() {
                     self.scene.push_warning(format!("{ctx}: {w}"));
@@ -3964,6 +3965,8 @@ impl Evaluator<'_> {
             Val::List(items) => mesh_list(items.clone(), &ctx)?,
             v => vec![v.as_mesh(&ctx)?],
         };
+        // Before the union of a list, where a plain part would take the material of its neighbor.
+        give_material(&mut others, &mesh, kind);
         if kind == BoolOp::Intersect && others.len() > 1 {
             let first = others.remove(0);
             let (u, _) = alchemesh_core::boolean::boolean_batch_owned_certified(
@@ -3977,7 +3980,6 @@ impl Evaluator<'_> {
             .map_err(|e| format!("{ctx}: {e}"))?;
             others = vec![u];
         }
-        give_material(&mut others, &mesh, kind);
         let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
@@ -5463,7 +5465,7 @@ pub(crate) fn eval_pipe_inner(
 /// Gives the scene the movement of the script that made it from `start`.
 fn give_motion(start: &Scene, scene: &mut Scene, moments: Option<Moments>, work: &mut usize) -> Result<(), String> {
     let Some(mut moments) = moments else {
-        scene.set_motion(start, 0.0, Recorder::default());
+        scene.set_motion(start, 0.0, Vec::new(), false, Recorder::default());
         return Ok(());
     };
     moments.play(start, scene, work)?;

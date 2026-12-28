@@ -469,7 +469,7 @@ const IN_PIPELINE: &[Operation] = &[
     call(&["sun"], args(4, &["at pos dir", "target", "color: color", "intensity", "name"])).alone()
         .topic("scene").usage("sun(at=(x,y,z), target=(0,0,0), color=(r,g,b), intensity=1, name=)"),
     call(&["animate"], args(4, &["from", "to", "seconds", "ease", "keys"])).alone().yields()
-        .topic("scene").usage(r#"animate(from, to, seconds=2, ease="linear"|"in"|"out"|"in_out") or animate(keys=[(0, value), (2, value)])"#),
+        .topic("scene").usage(r#"animate(from, to, seconds=2, ease="linear"|"in"|"out"|"in_out"|"hold") or animate(keys=[(0, value), (2, value)])"#),
     call(&["joint"], args(2, &["name", "parts", "at", "limit"])).alone().yields()
         .topic("scene").usage(r#"joint("name", ["part", ...], at=(x,y,z), limit=180)"#),
     call(&["aim"], args(2, &["joint", "target", "along", "lock"])).alone().yields()
@@ -488,8 +488,8 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene").usage("undo()"),
 
     // Files
-    call(&["load", "import"], args(3, &["path file", "yup", "union", "rot rotate", "at center", "z0"]))
-        .topic("remesh").usage(r#"load("path.glb|obj|stl", yup=, union=false)"#),
+    call(&["load", "import"], args(3, &["path file", "yup", "union", "colors", "rot rotate", "at center", "z0"]))
+        .topic("remesh").usage(r#"load("path.glb|obj|stl", yup=, union=false, colors=)"#),
     call(&["load_solid"], args(2, &["path", "yup"]))
         .topic("remesh").usage(r#"load_solid("path.glb", yup=)"#),
     call(&["load_scene"], args(2, &["path", "yup", "frames"])).alone()

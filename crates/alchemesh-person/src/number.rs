@@ -22,9 +22,26 @@ pub(crate) fn read(text: &str) -> Option<f64> {
 
 /// Writes a number with three decimals at most.
 pub(crate) fn write(number: f64) -> String {
-    let parts = (number.abs() * 1000.0).round() as u64;
-    let text = format!("{}{}.{:03}", if number < 0.0 { "-" } else { "" }, parts / 1000, parts % 1000);
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+    let mut rest = (number.abs() * 1000.0).round() as u64;
+    let mut text = String::new();
+    // From the last digit to the first one, and zeros at the end of the decimals stay out.
+    for place in 0.. {
+        if place > 3 && rest == 0 {
+            break;
+        }
+        if place == 3 && !text.is_empty() {
+            text.insert(0, '.');
+        }
+        let digit = (rest % 10) as u8;
+        if place > 2 || digit > 0 || !text.is_empty() {
+            text.insert(0, char::from(b'0' + digit));
+        }
+        rest /= 10;
+    }
+    if number < 0.0 {
+        text.insert(0, '-');
+    }
+    text
 }
 
 /// The sine and the cosine. The ones of the standard library are ready for angles of any size, and that is

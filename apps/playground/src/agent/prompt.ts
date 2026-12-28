@@ -51,7 +51,8 @@ Answer in the language of the person. Finish with one or two short sentences abo
 ${reference.replace(ELSEWHERE, "")}`;
 
 export interface Said {
-  who: "person" | "model";
+  /** `page` is what the person read about an answer that did not reach its end. */
+  who: "person" | "model" | "page";
   text: string;
   /** The parts that were selected when the person wrote it. */
   about?: readonly string[];
@@ -59,6 +60,8 @@ export interface Said {
 
 interface UserMessage {
   text: string;
+  /** How the last answer ended, when it did not reach its end. */
+  ending?: string | null;
   /** `null` when it is still as the model last saw it. */
   script: string | null;
   selected: readonly string[];
@@ -77,10 +80,11 @@ export const MOST_SAID = 6_000;
 const MOST_REPORT = 6_000;
 
 /** What a model reads for one message from the person. */
-export function userMessage({ text, script, selected, before = [], said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
+export function userMessage({ text, ending, script, selected, before = [], said = [], hasBegun, report }: UserMessage): Anthropic.TextBlockParam[] {
   const write = (text: string) => ({ type: "text" as const, text });
   const blocks: Anthropic.TextBlockParam[] = [];
   if (said.length) blocks.push(write(`<earlier>\n${latest(said)}\n</earlier>`));
+  if (ending) blocks.push(write(`<page>\nHow your last answer ended, in the words that the person read: ${ending}\n</page>`));
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
   if (selected.length) blocks.push(write(`<selected_part>${selected.join(", ")}</selected_part>`));
   else if (before.length) blocks.push(write(`<selected_before>${before.join(", ")}</selected_before>`));
@@ -92,9 +96,11 @@ export function userMessage({ text, script, selected, before = [], said = [], ha
   return blocks;
 }
 
+const SPEAKERS: Record<Said["who"], string> = { person: "Person", model: "You", page: "Page" };
+
 /** As many of the last things as fit, in order. */
 function latest(said: readonly Said[]): string {
-  const lines = said.map(({ who, text, about = [] }) => `${who === "person" ? "Person" : "You"}${about.length ? ` (${about.join(", ")} selected)` : ""}: ${text}`);
+  const lines = said.map(({ who, text, about = [] }) => `${SPEAKERS[who]}${about.length ? ` (${about.join(", ")} selected)` : ""}: ${text}`);
   while (lines.length > 1 && lines.join("\n").length > MOST_SAID) lines.shift();
   return lines.join("\n").slice(-MOST_SAID);
 }
