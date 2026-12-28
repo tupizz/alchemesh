@@ -59,7 +59,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </CommandButton>
       )}
       <Shapes studio={studio} />
-      {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} />}
+      {!isFilmed && untouchable(state) === null && <Segments label="Tool" className="tools" studio={studio} options={[...TOOLS]} chosen={state.tool} hasWords />}
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>

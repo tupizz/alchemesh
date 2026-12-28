@@ -8,12 +8,14 @@ interface Props {
   studio: Studio | null;
   options: { id: CommandId; icon: () => ReactNode }[];
   chosen: CommandId;
+  /** The icons alone do not say what they do. */
+  hasWords?: boolean;
 }
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
 /** One choice of a few. The mark slides to the new one, and the arrow keys move it. */
-export function Segments({ label, className = "", studio, options, chosen }: Props) {
+export function Segments({ label, className = "", studio, options, chosen, hasWords = false }: Props) {
   const at = options.findIndex(({ id }) => id === chosen);
   const move = (event: KeyboardEvent<HTMLElement>) => {
     const step = STEP[event.key];
@@ -41,6 +43,7 @@ export function Segments({ label, className = "", studio, options, chosen }: Pro
             onClick={() => studio?.perform(id)}
           >
             <Glyph />
+            {hasWords && <span>{name}</span>}
           </button>
         );
       })}

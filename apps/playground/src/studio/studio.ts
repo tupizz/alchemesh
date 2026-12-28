@@ -51,7 +51,7 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type
 import type { RoomHost, Together } from "./together.ts";
 
 /** Where the stylesheet gives each panel a tab. */
-const TABS = "(max-width: 820px)";
+const TABS = "(max-width: 820px), (max-width: 960px) and (max-height: 480px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;

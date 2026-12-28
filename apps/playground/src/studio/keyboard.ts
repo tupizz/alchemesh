@@ -3,6 +3,8 @@ import { type RefObject, useEffect } from "react";
 
 /** A keyboard is higher than this, and the bars of a browser are lower. */
 const LOWEST_KEYBOARD = 120;
+/** A phone on its side has less than this over its keyboard, and one that stands has more. */
+const LOW = 260;
 
 /** Keeps the whole of an element in what the keyboard leaves free. */
 export function useRoomAboveKeyboard(ref: RefObject<HTMLElement | null>): void {
@@ -14,6 +16,7 @@ export function useRoomAboveKeyboard(ref: RefObject<HTMLElement | null>): void {
       // Two fingers on the page also show less of it, and then the person says where to look.
       const isCovered = scale < 1.01 && document.documentElement.clientHeight - height > LOWEST_KEYBOARD;
       Object.assign(ref.current!.style, isCovered ? { height: `${height}px`, top: `${offsetTop}px` } : { height: "", top: "" });
+      ref.current!.toggleAttribute("data-low", scale < 1.01 && height < LOW);
     };
     fit();
     seen.addEventListener("resize", fit);
