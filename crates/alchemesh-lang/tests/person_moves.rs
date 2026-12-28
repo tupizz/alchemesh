@@ -132,11 +132,13 @@ fn the_answer_says_who_moves_and_who_cannot() {
     let text = scene.motion_text().expect("words about the motion");
     assert!(text.contains("2 s") && text.contains("ana"), "{text}");
 
-    let joined = "ana = person(moves=[(\"wave\", 2)]) | add(box(0.2, 0.2, 0.2) | move(2, 0, 0))";
-    let scene = run(joined).expect("a person with a box");
-    let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, joined).expect("the same").warnings;
-    assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{warnings:?}");
-    scene.export_scene_glb_bytes(true).expect("a file");
+    for edit in ["add(box(0.2, 0.2, 0.2) | move(2, 0, 0))", "add(box(0.5, 0.5, 0.1) | move(0, 0, 1))", "cut(box(1, 1, 0.1) | move(0, 0, 1))"] {
+        let other = format!("ana = person(moves=[(\"wave\", 2)]) | {edit}");
+        let scene = run(&other).expect("a person with another shape");
+        let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, &other).expect("the same").warnings;
+        assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{edit}: {warnings:?}");
+        scene.export_scene_glb_bytes(true).expect("a file");
+    }
 }
 
 #[test]
