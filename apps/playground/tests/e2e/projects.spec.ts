@@ -153,6 +153,27 @@ const kept = (page: Page): Promise<{ name: string; script: string }[]> =>
 const CHAIR = "chair = box(10, 10, 10)\n";
 const WORK = `${CHAIR}hour = box(1, 1, 1, at=(20, 0, 0))\n`;
 
+for (const [width, height] of [[1280, 800], [390, 844]])
+  test(`at ${width} by ${height} each project has its picture over its name, whole and in the list`, async ({ playground, page }) => {
+    await make(playground, CHAIR, "chair");
+    await page.setViewportSize({ width, height });
+    const projects = new Projects(page);
+    await projects.open();
+    await projects.names.first().fill("Headphone stand");
+    await projects.names.first().press("Enter");
+    const card = projects.card("Headphone stand");
+    const [list, tile, picture, name] = await Promise.all([projects.list, card, card.getByRole("button", { name: "Open" }), card.getByRole("textbox", { name: "Name" })].map(async (one) => (await one.boundingBox())!));
+    expect(picture.x).toBeCloseTo(tile.x, 0);
+    expect(name.x).toBeCloseTo(picture.x, 0);
+    expect(picture.x + picture.width).toBeLessThanOrEqual(list.x + list.width - 16);
+    expect(await card.getByRole("textbox", { name: "Name" }).evaluate((field) => field.scrollWidth - field.clientWidth)).toBe(0);
+    for (const button of ["Duplicate", "Delete"]) {
+      const { x, width: wide } = (await card.getByRole("button", { name: button }).boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(tile.x);
+      expect(x + wide).toBeLessThanOrEqual(tile.x + tile.width + 1);
+    }
+  });
+
 test.describe("two tabs and one project", () => {
   /** The first tab works on something else, with its list open. The second one opened "Chair" since, and wrote in it. */
   async function elsewhere(playground: Playground, page: Page, context: BrowserContext) {
