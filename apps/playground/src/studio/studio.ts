@@ -1818,13 +1818,9 @@ export class Studio {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
-    this.#asked = this.#drawn;
-    if (this.#typing) {
-      const { text } = this.document;
-      void this.#run(text).then((result) => {
-        if (result?.ok) this.#asked = text;
-      });
-    }
+    // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
+    this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
+    if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
@@ -1947,10 +1943,10 @@ export class Studio {
         return look(stage, view, part);
       },
       check: async (part, expected) => {
-        const findings = await this.#engine.check(part, expected, this.#asked ?? "");
+        const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
-      effects: async () => (this.#asked && this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
+      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
     };
   }
 
@@ -1970,8 +1966,8 @@ export class Studio {
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
-  /** The script of the scene that the person saw when they sent the message. */
-  #asked: string | null = null;
+  /** What the person had when they sent the message: their script, and the one of the last scene in case it does not run. */
+  #asked: readonly string[] = [];
   get #isCurrent(): boolean {
     return this.#drawn === this.document.text;
   }

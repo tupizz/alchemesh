@@ -205,8 +205,8 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
-  | { kind: "effects"; before: string }
+  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
+  | { kind: "effects"; before: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }

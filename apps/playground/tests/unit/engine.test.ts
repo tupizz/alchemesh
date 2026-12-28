@@ -125,6 +125,8 @@ class FakeWorker {
       });
     }
     const say = (value: unknown) => this.onmessage({ data: { id, value } as Reply });
+    // The real one runs the script of the scene before, to know what it was.
+    if (request.kind === "effects" && request.before.some((script) => calculate(script, this.known).end === "never")) return this.#later(1e12, () => {});
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
     FakeWorker.sent.push(script);
@@ -648,5 +650,30 @@ test("somebody who types during a download does not start it again", async () =>
   const typed = hear(engine.run(`ana ${PERSON}\nbox 10`, NEW));
   await later(BODY_MS);
   assert.equal(typed.said?.ok, true);
+  engine.dispose();
+});
+
+test("a script that never ends is no scene to compare with, and at most one question waits for it", async () => {
+  const endless = `slow ${FOREVER}`;
+  const engine = new Engine(() => {});
+  const answers: string[] = [];
+  const ask = (before: string[]) => void engine.effects(before).then((said) => answers.push(said), () => answers.push("no answer"));
+  void engine.run("lamp 10", { isNew: true });
+  await clock.pass(LOADING_MS + 100);
+  // The person wrote it, and a change of the model took its place while it ran.
+  void engine.run(endless, { isNew: true });
+  void engine.run("desk 10", { isNew: true });
+  await clock.pass(LIMIT_MS + LOADING_MS + 100);
+  ask([endless, "lamp 10"]);
+  await clock.pass(500);
+  assert.deepEqual(answers, ["desk 10"]);
+
+  // Another one never had its turn, so nobody knows that yet.
+  const unknown = `slower ${FOREVER}`;
+  ask([unknown, "lamp 10"]);
+  await clock.pass(LIMIT_MS + LOADING_MS + 500);
+  ask([unknown, "lamp 10"]);
+  await clock.pass(LOADING_MS + 500);
+  assert.deepEqual(answers, ["desk 10", "no answer", "desk 10"]);
   engine.dispose();
 });

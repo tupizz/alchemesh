@@ -162,15 +162,16 @@ export class Session {
 
   /**
    * Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer.
-   * With the script of the scene `before` a change, it says what was already true there.
+   * With the scripts that can be the scene `before` a change, it says what was already true there.
    */
-  check(part: string | undefined, expected: readonly string[] = [], before = "", limitMs = 1000): string {
+  check(part: string | undefined, expected: readonly string[] = [], earlier: readonly string[] = [], limitMs = 1000): string {
     const start = performance.now();
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const subject = { bench: this.#workbench, script };
     let answers = compare(subject, expected, limitMs);
     const left = limitMs - (performance.now() - start);
+    const before = this.#firstThatRuns(earlier);
     if (before && before !== script && left > 0) answers = markHeld(answers, { ...subject, script: before }, expected, left);
     if (part) {
       // Whether a picture or a file is up to date means nothing here.
@@ -184,10 +185,26 @@ export class Session {
     return shorten(answers.join("\n"));
   }
 
-  /** What the last scene that worked has other than the one of the script `before`, and what that did to the parts around it. */
-  effects(before: string): string {
+  /** A person can write something, and send a message about it, before anybody knows whether it runs. The last script always does. */
+  #firstThatRuns(scripts: readonly string[]): string {
+    const isGood = (script: string) => {
+      if (script === this.#source.script) return true;
+      try {
+        this.#workbench.run(script, { strict: false });
+        return true;
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+        return false;
+      }
+    };
+    return scripts.slice(0, -1).find(isGood) ?? scripts.at(-1) ?? "";
+  }
+
+  /** What the last scene that worked has other than the one `before`, and what that did to the parts around it. */
+  effects(earlier: readonly string[]): string {
     const scene = this.#current();
     const { script, nodes } = this.#source;
+    const before = this.#firstThatRuns(earlier);
     if (!before.trim() || before === script) return "";
     const bench = this.#workbench;
     if (this.#earlier?.script !== before) {
