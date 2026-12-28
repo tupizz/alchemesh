@@ -30,7 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
+import type { Box, Geometry, Image, Material, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
 import { put, surface } from "./bodies.ts";
@@ -51,11 +51,12 @@ import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
-import { type Piece, Pieces } from "./piece.ts";
+import { isUpright, type Piece, Pieces } from "./piece.ts";
 import { Player } from "./player.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import { Pull, Words } from "./pull.ts";
 import type { Solid } from "./reach.ts";
+import { SideArrow, SidePull } from "./side.ts";
 import { Recording } from "./recording.ts";
 import { frameIn, Shot, type Size, type Source } from "./shot.ts";
 import { type Pointer, rayFrom, Sight } from "./sight.ts";
@@ -116,6 +117,8 @@ const HOVERED = 0.55;
 const MOST_TO_HOVER = 40_000;
 /** A click this near to an edge is about the edge. */
 const EDGE_PX = 8;
+/** The ways to look for it. */
+const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -231,6 +234,9 @@ export class Viewer {
   #pointing = 0;
   #gizmo = new Gizmo();
   #ball: Ball;
+  #sideArrow: SideArrow;
+  /** The middle of the chosen side and the way out of it, when a person can pull it. */
+  #side: { at: Vector3; out: Vector3 } | null = null;
   #words: Words;
   #targets = new Targets();
   #joints: Joints | null = null;
@@ -321,9 +327,11 @@ export class Viewer {
     this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
     this.#overlay.add(this.#gizmo, this.#targets);
     this.#ball = new Ball(container);
+    this.#sideArrow = new SideArrow(container);
     this.#words = new Words(container);
     const stopHands = this.#listen(renderer.domElement);
-    this.#letPull(this.#ball.element, renderer.domElement);
+    this.#letPull(this.#ball.element, renderer.domElement, () => this.#ball.at && this.#turn(true, this.#ball.at));
+    this.#letPull(this.#sideArrow.element, renderer.domElement, () => this.#sideArrow.at && this.#side && new SidePull(this.#sight, this.#side.at, this.#side.out, this.#unit, this.#sideArrow.at, this.#pointer));
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
       taken: () => this.#takeCamera(),
       moved: (reframed) => {
@@ -337,7 +345,7 @@ export class Viewer {
           this.#takeCamera();
           return events.steered();
         }
-        const hit = this.#hit(this.#rayAt(x, y));
+        const hit = this.#aimedAt(x, y, adds);
         events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
@@ -486,6 +494,20 @@ export class Viewer {
     return this.#piecesOf(part)?.sideOf(face) ?? null;
   }
 
+  materialOf({ part, face }: Piece): Material | null {
+    return this.#piecesOf(part)?.materialOf(face) ?? null;
+  }
+
+  /** Which of the six ways the face looks, as the language says it. */
+  wayOf({ part, face }: Piece): string | null {
+    return this.#piecesOf(part)?.wayOf(this.#placeOf(part), face) ?? null;
+  }
+
+  /** Whether the part, in each of its copies, has the side up that is up in the script. */
+  isUpright(part: string): boolean {
+    return this.#shown.get(part)?.part.matrices.every(isUpright) ?? false;
+  }
+
   /** The face at this place of the page, and the edge that is near. */
   #under({ name, triangle }: Hit, clientX: number, clientY: number): { face: number; edge: Edge | null } {
     const { left, top, width, height } = this.#renderer.domElement.getBoundingClientRect();
@@ -514,6 +536,22 @@ export class Viewer {
   /** Draws a line around the face that the panels are about. */
   choosePiece(piece: Piece | null): void {
     this.#chosen = this.#mark(this.#chosen, piece);
+    if (!piece || piece.edge) this.#side = null;
+    else if (this.#side) this.letPullSide(true);
+    this.#draw();
+  }
+
+  /** The side in the hand can go no further than this. */
+  limitPull(by: number): void {
+    if (!(this.#grab?.hand instanceof SidePull)) return;
+    this.#grab.hand.limit(by);
+    this.#carry(this.#grab.coarse);
+  }
+
+  /** Whether the chosen side has an arrow to pull it with. */
+  letPullSide(can: boolean): void {
+    const shown = can && this.#chosen && this.#shown.get(this.#chosen.part);
+    this.#side = shown ? this.#chosen!.pieces.middleOf(shown.places[0], this.#chosen!.face) : null;
     this.#draw();
   }
 
@@ -580,9 +618,9 @@ export class Viewer {
   }
 
   /** Goes where someone else looks from. */
-  goTo(pose: Pose): void {
+  goTo(pose: Pose, animate = this.#moves): void {
     this.#following = "nothing";
-    this.#camera.goTo(pose, this.#moves);
+    this.#camera.goTo(pose, animate);
     this.#draw();
   }
 
@@ -771,6 +809,7 @@ export class Viewer {
     this.#outline.dispose();
     this.#gizmo.dispose();
     this.#ball.dispose();
+    this.#sideArrow.dispose();
     this.#words.dispose();
     this.#targets.dispose();
     this.#joints?.free();
@@ -962,22 +1001,24 @@ export class Viewer {
     };
   }
 
-  /** The ball lies over the picture. What is not a pull of it goes to the picture. */
-  #letPull(ball: HTMLElement, element: HTMLElement): void {
-    ball.addEventListener("pointerdown", (event) => {
+  /** The handle lies over the picture. What is not a pull of it goes to the picture. `take` is what the hand has from there. */
+  #letPull(handle: HTMLElement, element: HTMLElement, take: () => Pull | null): void {
+    handle.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
-      if (event.button !== 0 || !this.#ball.at) return void element.dispatchEvent(new PointerEvent(event.type, event));
+      if (event.button !== 0 || handle.hidden) return void element.dispatchEvent(new PointerEvent(event.type, event));
       event.preventDefault();
-      element.setPointerCapture(event.pointerId);
       const { left, top } = element.getBoundingClientRect();
       this.#pointer = { x: event.clientX - left, y: event.clientY - top };
-      this.#pull(this.#turn(true, this.#ball.at), event.pointerId);
+      const hand = take();
+      if (!hand) return;
+      element.setPointerCapture(event.pointerId);
+      this.#pull(hand, event.pointerId);
     });
-    ball.addEventListener("wheel", (event) => {
+    handle.addEventListener("wheel", (event) => {
       event.preventDefault();
       element.dispatchEvent(new WheelEvent(event.type, event));
     }, { passive: false });
-    ball.addEventListener("contextmenu", (event) => event.preventDefault());
+    handle.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
   /** The hand has a handle with a way of its own, from now until it lets go. */
@@ -1400,6 +1441,20 @@ export class Viewer {
     if (this.#hovered !== before) this.#draw();
   }
 
+  /** What a click there is about. Beside an edge of the part that is chosen it is about that edge, also when another part is behind it. */
+  #aimedAt(x: number, y: number, adds = false): Hit | null {
+    const hit = this.#hit(this.#rayAt(x, y));
+    const open = this.#opened;
+    if (!open || adds || hit?.name === open) return hit;
+    for (const far of [EDGE_PX / 4, EDGE_PX / 2, EDGE_PX]) {
+      for (const [dx, dy] of AROUND) {
+        const beside = this.#hit(this.#rayAt(x + far * dx, y + far * dy));
+        if (beside?.name === open && this.#under(beside, x, y).edge) return beside;
+      }
+    }
+    return hit;
+  }
+
   /** The nearest part that the ray meets, apart from the ones that it goes through. */
   #hit(ray: Raycaster, through?: ReadonlySet<Shown>): Hit | null {
     let nearest: Hit | null = null;
@@ -1589,6 +1644,9 @@ export class Viewer {
     if (this.#gizmo.visible && this.#gizmo.turns && this.#tool === "move") {
       this.#ball.show(this.#sight, this.#center, sizeAt(this.#center, camera), pull?.motion ?? null, pull !== null);
     } else this.#ball.hide();
+    const isPulled = this.#grab?.hand instanceof SidePull;
+    if (this.#side && !this.#filmed && (!this.#grab || isPulled)) this.#sideArrow.show(this.#sight, this.#side.at, this.#side.out, this.#center, sizeAt(this.#side.at, camera), isPulled);
+    else this.#sideArrow.hide();
     this.#targets.visible = this.#aims && this.#targets.children.length > 0 && (!this.#grab || this.#grab.lead !== null);
     if (!this.#gizmo.visible && !this.#targets.visible) return;
     if (this.#gizmo.visible) this.#gizmo.follow(this.#center, camera, pull && turned(pull.motion));
@@ -1662,7 +1720,8 @@ function place(group: Group, motion: Motion | null): void {
   group.position.set(0, 0, 0);
   group.rotation.set(0, 0, 0);
   group.scale.set(1, 1, 1);
-  if (!motion) return;
+  // A pulled side comes with the next scene.
+  if (!motion || motion.kind === "pull") return;
   if (motion.kind === "move") {
     group.position.set(...motion.by);
     return;
@@ -1679,7 +1738,7 @@ const around = (parts: Shown[]): Box3 => parts.reduce((all, { box }) => all.unio
 
 export const sameNames = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((name, i) => name === b[i]);
 
-const moves = (motion: Motion) => (motion.kind === "rotate" || motion.kind === "turn" ? motion.degrees !== 0 || turned(motion).factor !== 1 : motion.by.some((value) => value !== (motion.kind === "move" ? 0 : 1)));
+const moves = (motion: Motion) => motion.kind === "pull" ? motion.by !== 0 : (motion.kind === "rotate" || motion.kind === "turn" ? motion.degrees !== 0 || turned(motion).factor !== 1 : motion.by.some((value) => value !== (motion.kind === "move" ? 0 : 1)));
 
 function toBuffer(source: Geometry): BufferGeometry {
   const geometry = new BufferGeometry();

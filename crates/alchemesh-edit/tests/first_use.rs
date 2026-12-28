@@ -277,7 +277,7 @@ fn list_says_up_front_what_blocks_every_edit() {
         assert!(blocked.contains(reason), "{reason}: {blocked}");
     }
     let text = dir.text(&["list", "--input", "in.glb"]);
-    assert!(text.contains("any edit of this file is refused"), "{text}");
+    assert!(text.contains("--move is refused in this file"), "{text}");
     // What it says has to be true.
     let out = dir.run(&[
         "prepare", "--input", "in.glb", "--output", "out.glb", "--node", "BottleA", "--move",

@@ -160,3 +160,13 @@ test("a round edge that shares its name with another one says so without the wor
   assert.equal(none, null);
   assert.equal(why, "Another round edge would change too. Ask in the chat to change only this edge");
 });
+
+test("an edge keeps its name when a side has a colour of its own", () => {
+  const plain = "p = box(80, 40, 10)";
+  const painted = `${plain} | color(0.8, 0.4, 0.2) | color(1, 1, 1, faces="max_z")`;
+  const namesOf = (script: string) => {
+    const { session, places } = edgesOf(script);
+    return places.map((place) => session.rounding(script, "p", place)?.name).sort();
+  };
+  assert.deepEqual(namesOf(painted), namesOf(plain));
+});

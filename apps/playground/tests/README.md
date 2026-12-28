@@ -107,6 +107,17 @@ Written before the code. Each line names the test that covers it.
 | A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
 | A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
 | The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
+| Somebody paints one side, and another side gets the colour too | The page tries each word that the script has for it, and writes it only when it paints that side and no other. Without one it says so | `unit/coat`, `e2e/coat` |
+| The colour of a side goes to another side after a turn, a new size or a round | It stays on its side, and later turns come after it in the script | `unit/coat`, `e2e/coat` |
+| A colour for the whole part covers the sides that have their own | The sides keep it, and one button gives a side the colour of the part again | `unit/coat`, `e2e/coat` |
+| A person drags through a hundred colours, and Undo goes back through all of them | One Undo takes back the drag | `e2e/coat` |
+| "All facing up" is offered for a side that leans, or for a part that a joint turned | Only a side that looks one of the six ways in the scene has it | `unit/coat` |
+| The panel calls a colour `rgb_0.86_0.45_0.20` | It shows the swatch, with the side that has the colour | `unit/coat`, `e2e/coat` |
+| A click one point inside the rim of a hole chooses the part behind the hole | Near an edge of the chosen part the click is about that edge | `e2e/coat` |
+| The ring makes a box larger, and the panel still has the size of before, so somebody prints it too large | Width, Depth and Height go with the hand. A simple shape gets its real size in its numbers, and no scale | `unit/sized`, `e2e/turn` |
+| Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
+| A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
+| A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -161,6 +172,7 @@ Written before the code. Each line names the test that covers it.
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
+| Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
@@ -377,6 +389,8 @@ Written before the code. Each line names the test that covers it.
 | The link of the person moves all the time, and nobody can open it without a pointer | The keyboard and a screen reader open it on the way | `e2e/about` |
 | The words of the van on the about page lie over its lamps or over the arm | They stand on the free table before it, also while the camera comes | `e2e/about` |
 | The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
+| The lit wood of the about page ends in a hard line, and the next part looks like another page | The dark comes over it row by row, wide and on a phone | `e2e/about` |
+| The about page ends in an empty dark, or at a table that stands still | The last screen shows the table of the first one with its light on, and its machines work. Without WebGL it is the picture | `e2e/about` |
 | On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
 | In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
 | Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |

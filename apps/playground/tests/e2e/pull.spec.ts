@@ -1,0 +1,140 @@
+/** One side of a part goes out or in, by its arrow or by a number, and the rest stays. */
+import { type Page } from "@playwright/test";
+import { expect, type Playground, test } from "./playground.ts";
+
+const CASE = `units("mm")
+case = box(60, 40, 10, z0=0) | cut(cyl(5, 60)) | color(0.86, 0.45, 0.2) | color(1, 1, 1, faces="max_z")
+`;
+const text = async (playground: Playground) => (await playground.script.locator(".cm-line").allTextContents()).join("\n");
+const wanted = (playground: Playground, script: string) => expect.poll(() => text(playground)).toBe(script);
+const field = (playground: Playground) => playground.properties.getByLabel("Pull", { exact: true });
+const arrow = (page: Page) => page.locator(".side-arrow");
+
+/** The case from its front, a little from above, with its upper side chosen. */
+async function open(playground: Playground, script = CASE, part = "case"): Promise<void> {
+  await playground.work(script, part);
+  await playground.fit("7");
+  const { x, y } = await playground.middle();
+  await playground.page.mouse.click(x + 70, y + 45);
+  await expect(field(playground)).toBeVisible();
+  await playground.fit("1");
+}
+
+async function take(page: Page): Promise<{ x: number; y: number }> {
+  const { x, y, width, height } = (await arrow(page).boundingBox())!;
+  const at = { x: x + width / 2, y: y + height / 2 };
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  return at;
+}
+
+test("the arrow of a side takes only that side out, with the number beside the hand, and one undo takes all of it back", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x + 30, y - 90, { steps: 12 });
+  const words = page.locator(".pulled");
+  await expect(words).toHaveText(/^\d+(\.\d+)? mm$/);
+  const by = Number.parseFloat((await words.textContent())!);
+  expect(by).toBeGreaterThan(1);
+  await page.mouse.up();
+  const pulled = CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`);
+  await wanted(playground, pulled);
+  await expect(playground.properties).toContainText(`60 × 40 × ${Number((10 + by).toPrecision(4))} mm`);
+  // The side is still the chosen one, and ready for the next pull.
+  await expect(arrow(page)).toBeVisible();
+  await expect(field(playground)).toHaveValue("0");
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await wanted(playground, CASE);
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await wanted(playground, pulled);
+  await page.reload();
+  await expect(playground.parts.getByRole("button", { name: "case", exact: true })).toBeVisible();
+  await expect.poll(() => text(playground)).toBe(pulled);
+});
+
+test("while a side goes out the panel has its numbers, and it is still chosen after the shape moved along", async ({ playground, page }) => {
+  await playground.work('units("mm")\ncase = box(60, 40, 10)\n', "case");
+  await playground.fit("7");
+  const { x, y } = await playground.middle();
+  await page.mouse.click(x + 70, y + 45);
+  await expect(field(playground)).toBeVisible();
+  await playground.fit("1");
+  const from = await take(page);
+  // The hand goes away from the line of the arrow, and the words stay with the arrow.
+  await page.mouse.move(from.x + 80, from.y - 60, { steps: 8 });
+  const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
+  await expect(field(playground)).toHaveValue(String(by));
+  await expect(playground.properties.getByLabel("box height")).toHaveValue(String(Number((10 + by).toPrecision(6))));
+  await playground.cameraStops();
+  const [words, held] = [(await page.locator(".pulled").boundingBox())!, (await arrow(page).boundingBox())!];
+  expect(Math.abs(words.x + words.width / 2 - held.x - held.width / 2)).toBeLessThan(3);
+  expect(words.y + words.height).toBeLessThanOrEqual(held.y + held.height / 2 - 10);
+  await page.mouse.up();
+  await expect(playground.script).toContainText("at=(0, 0, ");
+  await playground.cameraStops();
+  await expect(field(playground)).toHaveValue("0");
+  await expect(arrow(page)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(playground.script).not.toContainText("at=");
+  await expect(field(playground)).toHaveValue("0");
+  await expect(arrow(page)).toBeVisible();
+});
+
+test("Escape puts the side back while the hand still has it", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x, y - 60, { steps: 6 });
+  await expect.poll(() => text(playground)).not.toBe(CASE);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await wanted(playground, CASE);
+  await expect(page.locator(".pulled")).toBeHidden();
+});
+
+test("a hand that goes too far leaves the side at the last place, and the number says where that is", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x, y + 250, { steps: 10 });
+  await expect(page.locator(".pulled")).toHaveText(/^-9(\.\d+)? mm$/);
+  const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
+  await page.mouse.up();
+  await wanted(playground, CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`));
+});
+
+test("a number pulls the side, and one that is too far says so and changes nothing", async ({ playground, page }) => {
+  await open(playground);
+  await field(playground).fill("5");
+  await page.keyboard.press("Enter");
+  const high = CASE.replace("40, 10", "40, 15");
+  await wanted(playground, high);
+  await expect(field(playground)).toHaveValue("0");
+  await field(playground).fill("-40");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toContainText("The side cannot go there.");
+  expect(await text(playground)).toBe(high);
+  await field(playground).fill("-5");
+  await page.keyboard.press("Enter");
+  await wanted(playground, CASE);
+  await expect(playground.properties.getByRole("alert")).toBeHidden();
+});
+
+test("a side that no number takes out alone has no arrow and no field", async ({ playground, page }) => {
+  await playground.work('units("mm")\nball = sphere(20)\n', "ball");
+  const { x, y } = await playground.middle();
+  await page.mouse.click(x + 60, y + 60);
+  await expect(playground.properties.getByLabel("Color", { exact: true })).toBeVisible();
+  await expect(playground.properties.getByLabel("sphere radius")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(field(playground)).toHaveCount(0);
+  await expect(arrow(page)).toBeHidden();
+});
+
+test("on a phone a finger has room for the arrow", async ({ playground, page }) => {
+  await open(playground);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await playground.cameraStops();
+  await expect(arrow(page)).toBeVisible();
+  const { width, height } = (await arrow(page).boundingBox())!;
+  expect(Math.min(width, height)).toBeGreaterThanOrEqual(43);
+});

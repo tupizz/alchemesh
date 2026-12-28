@@ -21,11 +21,12 @@ import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
+import type { Box, Coated, Format, Material, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { heightOf, isPerson } from "../language/shape.ts";
+import { heightOf, isPerson, straight } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -46,8 +47,8 @@ import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
 import { canWrite } from "../video/support.ts";
-import { isLink, toLink } from "./share.ts";
-import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
+import { isLink, type Seen, toLink } from "./share.ts";
+import { canAsk, type CoatOn, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 /** Where the stylesheet gives each panel a tab. */
@@ -196,11 +197,19 @@ export class Studio {
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
   /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
+  /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. */
+  #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null } | null = null;
   #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
   #chosen: Chosen | null = null;
+  /** The colour of the chosen face and the way that it looks, in the scene where it was found. The next scene has other faces. */
+  #face: { color: Vec3 | null; way: string | null } = { color: null, way: null };
+  /** What a script calls the chosen side alone. It is about that script and no other. */
+  #side: { script: string; coated: Coated | null } | null = null;
+  /** A colour that came before the engine knew where it goes. */
+  #waiting: { color: Vec3 | null; moment: "preview" | "keep" } | null = null;
   /** What was chosen in each script since the last click, for undo and redo. */
   #choices = new Map<string, Chosen>();
   /** The script that rounds the chosen edge, and its new step. The round is a face. */
@@ -215,6 +224,8 @@ export class Studio {
   #latePicture = 0;
   /** The page knows what the operations do. */
   #isTaught = false;
+  /** How whoever made the link saw the scene, until the first one is there. */
+  #seen: Seen | null = null;
   #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
   /** The cameras of the scene, while somebody looks through one or makes a video. */
   #cameras: ScriptCamera[] = [];
@@ -224,8 +235,9 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, seen, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
+    this.#seen = seen;
     this.shelf = shelf;
     this.#wasLate = isLate;
     this.kept = before?.kept ?? new KeptFiles();
@@ -301,7 +313,9 @@ export class Studio {
       },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
-        if (motion) this.change(motion, "preview");
+        if (motion?.kind === "turn" || motion?.kind === "scale") this.#noteSize(motion.kind === "turn" ? [motion.factor, motion.factor, motion.factor] : motion.by);
+        if (motion?.kind === "pull") void this.pull(motion.by, "preview");
+        else if (motion) this.change(motion, "preview");
       },
       dropped: (motion) => {
         // The next gesture can have other parts, and a scene for this one can still come.
@@ -315,7 +329,10 @@ export class Studio {
         }
         if (!motion) return this.cancelChange();
         count("moved");
-        this.change(motion, "keep");
+        // The panel has the new size already, and the script gets it now.
+        this.#sizing = null;
+        if (motion.kind === "pull") void this.pull(motion.by, "keep");
+        else this.change(motion, "keep");
       },
       refuses: () => {
         const held = this.#heldByJoint(this.#state.selection);
@@ -674,6 +691,7 @@ export class Studio {
     // The text of the step moves with every change, and the numbers in it too.
     if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
+    this.#noteCoat();
     this.#together?.show({ selected });
     if (isOwn) {
       void this.#noteShared(selected);
@@ -721,6 +739,18 @@ export class Studio {
     else this.#set({ extent: extent && { ...extent, isReady: true } });
   }
 
+  /** The part in the hand is that many times as large, and the engine only hears of it at the end. */
+  #noteSize(by: Vec3): void {
+    const { extent, selection, selected } = this.#state;
+    const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
+    // The height of a person is in metres of the script, whatever comes after it. A turned part is measured along its own sides.
+    if (!measured || measured.can[0] === null || selection.length !== 1) return;
+    if (by.some((one) => one !== by[0]) && straight(this.document.settled, selected!).isTurned) return;
+    const shown = { ...measured, size: measured.size.map((was, k) => was * by[k]) as Vec3 };
+    this.#sizing = { measured, shown };
+    this.#set({ extent: shown });
+  }
+
   /**
    * Gives one side of the selected part another length. A drag asks faster than the engine answers, so
    * only the newest length counts. The whole gesture is one step to undo.
@@ -748,6 +778,58 @@ export class Studio {
     if (script === null || script === before) return this.cancelChange();
     this.#sizing = null;
     void this.#write(script, this.#state.selection, false);
+  }
+
+  /**
+   * Takes the chosen side out, or in for a number below zero. While the hand goes on, only its newest
+   * place counts, and a side that cannot go there stays at the last place that it could.
+   */
+  async pull(by: number, moment: "preview" | "keep"): Promise<void> {
+    const part = this.#state.selected;
+    if (!part || this.#state.busy || !this.#canEdit) return;
+    const before = this.document.settled;
+    if (this.#pulling?.before !== before || this.#pulling.part !== part) {
+      if (!this.#chosen || !this.#state.piece?.pulls) return;
+      this.#pulling = { before, part, spot: this.#chosen.piece.spot, by: 0, last: null };
+    } else if (moment === "preview" && this.#pulling.by === by) return;
+    const pulling = this.#pulling;
+    pulling.by = by;
+    this.#set({ refusal: null });
+    this.#viewer?.follow("nothing");
+    // A hand can go on past the last place. Somebody who types a number means that one.
+    const isOnWay = moment === "preview" || pulling.last !== null;
+    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, isOnWay).catch(() => null);
+    if (this.#disposed || this.#pulling !== pulling) return;
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy || !this.#chosen?.made || !this.#state.piece) return this.cancelChange();
+    const script = answer?.script ?? null;
+    if (script !== null) pulling.last = script;
+    if (moment === "preview") {
+      // The hand went on, and its next place has its own answer.
+      if (!answer || pulling.by !== by) return;
+      this.document.preview(answer.script);
+      this.#rememberPulled(answer.script, part);
+      this.#set({ piece: { ...this.#state.piece!, fields: this.#fieldsOfPiece(), pulled: answer.by } });
+      pulling.by = answer.by;
+      if (answer.by !== by) this.#viewer?.limitPull(answer.by);
+      return void this.#run(answer.script);
+    }
+    const kept = script ?? pulling.last;
+    if (kept === null || kept === before) {
+      this.cancelChange();
+      if (kept === null) this.#set({ refusal: { label: "Pull", words: "The side cannot go there.", instead: null } });
+      return;
+    }
+    this.#pulling = null;
+    this.#rememberPulled(kept, part);
+    void this.#write(kept, this.#state.selection, false);
+  }
+
+  /** The step that makes the side can get a place, and is still the one of that side. */
+  #rememberPulled(script: string, part: string): void {
+    const { step } = this.#chosen!.made!;
+    const made = { step, pattern: patternOf(script, part, step)! };
+    this.#chosen!.made = made;
+    this.#rounded = { script, made };
   }
 
   /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
@@ -799,8 +881,94 @@ export class Studio {
     if (!this.#chosen) return;
     this.#chosen = null;
     this.#choices.clear();
+    this.#side = this.#waiting = null;
     this.#viewer?.choosePiece(null);
     this.#set({ piece: null, refusal: null });
+    this.#noteCoat();
+  }
+
+  // The colour of what is chosen
+
+  /** The part of the script that a colour for this one goes to. `null` when there is none. */
+  #sourceOf(part: string): string | null {
+    if (part.endsWith(COPIES)) return copiedFrom(this.document.text, part.slice(0, -COPIES.length));
+    return this.#statementOf(part) ? part : null;
+  }
+
+  /** The materials of the part that the panels are about. */
+  get #ownMaterials(): Material[] {
+    const { parts, selected } = this.#state;
+    return this.materials.get(parts.find(({ name }) => name === selected)?.geometry ?? "") ?? [];
+  }
+
+  /** What the colour in the panel is about. `on` is what the person wants it to be about. */
+  #noteCoat(on = this.#state.coat?.on): void {
+    const { selection, selected } = this.#state;
+    const { text } = this.document;
+    const piece = this.#chosen?.piece;
+    const materials = this.#ownMaterials;
+    const sources = selection.map((part) => this.#sourceOf(part));
+    if (!selected || !this.#canEdit || piece?.edge || !materials.length || sources.includes(null)) return this.#set({ coat: null });
+    const faces = piece ? this.#face.way : selection.length > 1 || selected.endsWith(COPIES) ? (selection.every((part) => this.#viewer?.isUpright(part)) ? "top" : null) : null;
+    const steps = faces ? sources.map((source) => coatOf(text, source!, faces)) : [];
+    const own = sources.at(-1)!;
+    if (!piece) {
+      const isFacing = on === "facing" && faces !== null;
+      const step = steps.at(-1) ?? null;
+      const painted = isFacing && step !== null ? materials.find(({ name }) => name === materialOf(text, own, step)) : null;
+      const choices = faces ? ([{ on: "part", name: selection.length > 1 ? "Whole parts" : "Whole part" }, { on: "facing", name: "Facing up" }] as const) : [];
+      return this.#set({ coat: { color: (painted ?? materials[0]).color, on: isFacing ? "facing" : "part", choices: [...choices], can: true, isOwn: isFacing && steps.some((one) => one !== null) } });
+    }
+    // After a change it is still the answer about the script of before, until the next one comes.
+    const side = this.#side?.coated;
+    const isFacing = faces !== null && on === "facing";
+    const words = { top: "up", bottom: "down" }[faces ?? ""] ?? faces;
+    this.#set({
+      coat: {
+        color: this.#face.color ?? materials[0].color,
+        on: isFacing ? "facing" : "side",
+        choices: faces ? [{ on: "side", name: "This side" }, { on: "facing", name: `All facing ${words}` }] : [],
+        can: isFacing ? true : side === undefined ? null : side !== null,
+        isOwn: isFacing ? steps[0] !== null : side?.step !== undefined,
+      },
+    });
+  }
+
+  /** Asks the engine what the script calls the chosen side. `isNew` is for one that was not chosen before. */
+  async #noteSide(piece: Piece, isNew: boolean, isStill: () => boolean): Promise<void> {
+    const script = this.document.text;
+    const coated = await this.#engine.coat(script, piece.part, piece.spot).catch(() => null);
+    if (!isStill()) return;
+    this.#side = { script, coated };
+    const faces = this.#face.way;
+    // It starts with what gives the side its colour now.
+    const isFacing = isNew && this.#state.coat?.on === "side" && faces && coated?.step === undefined && coatOf(script, piece.part, faces) !== null;
+    this.#noteCoat(isFacing ? "facing" : undefined);
+    const waiting = this.#waiting;
+    this.#waiting = null;
+    if (waiting) this.color(waiting.color, waiting.moment);
+  }
+
+  /** What the next colour is for. */
+  colorOn(on: CoatOn): void {
+    this.#noteCoat(on);
+  }
+
+  /** Gives what is chosen a colour. `null` gives a side that of the part again. */
+  color(color: Vec3 | null, moment: "preview" | "keep"): void {
+    const { coat, selected } = this.#state;
+    if (!coat) return;
+    let on: Coated | undefined;
+    if (coat.on === "side") {
+      if (this.#side?.script !== this.document.settled) {
+        this.#waiting = { color, moment };
+        return;
+      }
+      if (!this.#side.coated) return;
+      on = this.#side.coated;
+    } else if (coat.on === "facing") on = { faces: this.#chosen ? this.#face.way! : "top" };
+    if (!selected || (!color && !on)) return;
+    this.change((on ? { kind: "color", color, on } : { kind: "color", color }) as Change, moment);
   }
 
   /** Where the script makes the face. `null` while nobody knows, or when that step is gone. */
@@ -833,6 +1001,9 @@ export class Studio {
     const chosen: Chosen = (this.#chosen = { piece, made });
     this.#viewer?.choosePiece(piece);
     const isStill = () => this.#chosen === chosen && !this.#disposed && this.document.text === script;
+    if (!made) this.#side = this.#waiting = null;
+    this.#face = { color: this.#viewer?.materialOf(piece)?.color ?? null, way: this.#viewer?.wayOf(piece) ?? null };
+    this.#noteCoat(made ? undefined : "side");
     const { part, spot, edge, rounds } = piece;
     const isEdge = edge !== null;
     // An edge is of the last step that made one of its sides.
@@ -856,8 +1027,18 @@ export class Studio {
       const isOwn = rounding?.name ? words.startsWith(`bevel(${rounding.name},`) : /^bevel\((between|seam)\(/.test(words);
       if (isOwn || !rounding?.width) rounding = null;
     }
-    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, rounding } });
+    // The same side again, a little further. The field stays until the new answer.
+    const pulls = made !== null && !isEdge && this.#state.piece?.pulls === true;
+    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, pulls, pulled: 0, rounding } });
     if (step) this.document.markParts([step], !made);
+    // The numbers do not wait for it.
+    if (isEdge) return;
+    await this.#noteSide(piece, !made, isStill);
+    if (!isStill()) return;
+    const can = await this.#engine.canPull(script, part, this.#fieldsOf(part), spot).catch(() => false);
+    if (!isStill() || !this.#state.piece) return;
+    this.#set({ piece: { ...this.#state.piece, pulls: can } });
+    this.#viewer?.letPullSide(can);
   }
 
   /** The scene has another shape. The face is where it looks most like the one of before. */
@@ -976,7 +1157,7 @@ export class Studio {
 
   /**
    * Writes a change of the selected parts into the script. A preview can come many times, and the
-   * whole gesture is one step to undo. A number and a color belong to one part, the last one.
+   * whole gesture is one step to undo. A number belongs to one part, the last one.
    */
   change(change: Change, moment: "preview" | "keep"): void {
     const { selection, selected, hidden, busy } = this.#state;
@@ -995,8 +1176,8 @@ export class Studio {
     const field = isValue && find(before, selected, change.field, this.#operations, this.#tables);
     if (field === null) return this.cancelChange();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
-    const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
-    if (script === null || (change.kind === "round" && script === before)) return this.cancelChange();
+    const script = carry(before, change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
+    if (script === null || ((change.kind === "round" || (change.kind === "color" && !change.color)) && script === before)) return this.cancelChange();
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);
@@ -1009,6 +1190,14 @@ export class Studio {
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if (isShape) void this.#run(script);
+  }
+
+  /** The parts of the script that get a colour, each of them once. */
+  #painted(parts: readonly string[]): string[] {
+    const { selection, selected } = this.#state;
+    // Nobody sees a hidden part, but a person who chose it alone means it.
+    const chosen = selection.length > 1 && parts.length ? parts : [selected!];
+    return [...new Set(chosen.flatMap((part) => this.#sourceOf(part) ?? []))];
   }
 
   /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
@@ -1106,6 +1295,8 @@ export class Studio {
   }
 
   cancelChange(): void {
+    this.#pulling = null;
+    if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
     const sizing = this.#sizing;
     this.#sizing = null;
     // The panel has the last measure of the hand, and goes back to the one of the script.
@@ -1545,7 +1736,9 @@ export class Studio {
 
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
-    const link = toLink(this.document.text, location.href).then((address) => {
+    const { parts, hidden, shading } = this.#state;
+    const seen = { pose: this.#viewer?.pose ?? null, shading, hidden: parts.map(({ name }) => name).filter((name) => hidden.has(name)) };
+    const link = toLink(this.document.text, location.href, seen).then((address) => {
       history.replaceState(null, "", address);
       count("shared");
       return address;
@@ -2075,6 +2268,7 @@ export class Studio {
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
+      this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
       const { about } = this.#agent;
@@ -2089,6 +2283,16 @@ export class Studio {
     this.#set({ trouble });
     if (trouble !== "missing") this.#begin();
     return result;
+  }
+
+  /** The first scene of a link starts as its maker saw it. */
+  #lookAsSeen(names: readonly string[]): void {
+    const seen = this.#seen;
+    this.#seen = null;
+    if (!seen) return;
+    this.shade(seen.shading);
+    this.#hide(new Set(names.filter((name) => seen.hidden.includes(name))));
+    if (seen.pose) this.#viewer?.goTo(seen.pose, false);
   }
 
   /** Plays the motion, or stops it at the second of now. */
