@@ -41,9 +41,9 @@ units("m")
 group("puppet", [], pivot=(0, 0, 0))
 group("puppet/arm", [], pivot=(0, 0, 1))
 group("puppet/arm/forearm", [], pivot=(0.3, 0, 1))
-body = capsule(0.12, 0.7, at=(-0.16, 0, 0.6)) | group("puppet")
-sleeve = tube([(0.02 * i, 0, 1) for i in range(29)], r=0.04) | group("puppet/arm")
-hand = sphere(0.07, at=(0.62, 0, 1)) | pivot("center") | group("puppet/arm/forearm")
+body = capsule(0.12, 0.84, at=(-0.08, 0, 0.54)) | color(0.3, 0.5, 0.6) | group("puppet")
+sleeve = tube([(0.02 * i, 0, 1) for i in range(29)], r=0.04) | color(0.85, 0.45, 0.3) | group("puppet/arm")
+hand = sphere(0.07, at=(0.62, 0, 1)) | color(0.9, 0.75, 0.6) | pivot("center") | group("puppet/arm/forearm")
 ```
 
 `group(path, [], pivot=...)` makes a bone before it has a part of its own.
@@ -261,6 +261,7 @@ What this relies on, and where it ends:
 
 - With `--node`, one translation of one node per run. No rotation, scale or geometry edits.
 - With `--rig`, scenes with a skin, clips or several scenes in one file are refused, and so are bends of a part with shapes, of a mirrored part, and between more than two bones.
+- A clip of `--rig`, and one with holds in `--motion`, can have 600 seconds, and a track of a rig 48,000 keys.
 - With `--motion`, files that have a `matrix` on a node, an uneven scale above other nodes or compressed geometry are refused, and so is an edit of spline keys.
 - For `--node`, everything `alchemesh-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
 - Also refused: parents that flatten the node or have a skewed `matrix`, a node with both a `matrix` and a translation, rotation or scale, and fields given twice.
