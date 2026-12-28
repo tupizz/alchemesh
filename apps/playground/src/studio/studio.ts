@@ -445,7 +445,10 @@ export class Studio {
   /** The browser gave the projects after the page had started, or refused to. This page goes on with what it has. */
   hearShelf(refused: NotKept | null): void {
     if (refused === "newer") this.#set({ notKept: refused });
-    else if (!refused) this.#project?.said();
+    if (refused) return;
+    this.#project?.said();
+    // There was no place for it when the scene came.
+    this.#paintLater();
   }
 
   /** Says something that the person should know. */
@@ -528,8 +531,9 @@ export class Studio {
     const script = this.document.settled;
     const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
+    const isWhole = !this.#state.absent.length;
     const { bytes, type } = await toPicture(photo.canvas);
-    await this.#project.paint(new Blob([bytes], { type }), script);
+    await this.#project.paint(new Blob([bytes], { type }), script, isWhole);
   }
 
   /** Once the scene stays as it is. */
