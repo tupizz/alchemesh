@@ -251,10 +251,9 @@ mod tests {
             }
             pos += 12 + len;
         }
-        // Strip 2-byte zlib header + 4-byte Adler-32 trailer and inflate raw RFC-1951 stream
-        let raw = crate::export_3mf::tests::inflate_rfc1951(&idat[2..idat.len() - 4]);
         let row_bytes = (w as usize) * 3;
         let stride = 1 + row_bytes;
+        let raw = alchemesh_raster::inflate_zlib(&idat, (h as usize) * stride).unwrap();
         assert_eq!(raw.len(), (h as usize) * stride);
         let mut pixels = Vec::with_capacity((w as usize) * (h as usize));
         let mut prev_row = vec![0u8; row_bytes];
