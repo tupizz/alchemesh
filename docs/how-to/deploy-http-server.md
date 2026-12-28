@@ -66,7 +66,7 @@ For **AWS Lambda**:
 - *Python runtime:* bundle the offline kit (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 
-For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: clone this repository and run `node bin/alchemesh.mjs` or `cargo build --release`, or use the static program directly.
+For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: run `npx -y alchemesh`, clone this repository and run `cargo build --release`, or use the static program directly.
 
 ## Evaluate a script and receive a binary mesh or render
 

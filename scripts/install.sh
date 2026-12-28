@@ -5,7 +5,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.sh | sh
 #
 # Env: ALCHEMESH_VERSION=v0.4.8 (default: latest), ALCHEMESH_INSTALL_DIR (default: ~/.local/bin).
-# Windows: use scripts/install.ps1. Anywhere with Node 18+: clone the repository and run `node bin/alchemesh.mjs`.
+# Windows: use scripts/install.ps1. Anywhere with Node 18+: run `npx -y alchemesh`.
 set -eu
 
 REPO="tupizz/alchemesh"
@@ -17,12 +17,12 @@ arch=$(uname -m)
 case "$arch" in
   x86_64|amd64) arch=x86_64 ;;
   arm64|aarch64) arch=aarch64 ;;
-  *) echo "alchemesh: unsupported CPU '$arch'; clone https://github.com/tupizz/alchemesh and run 'node bin/alchemesh.mjs' instead" >&2; exit 1 ;;
+  *) echo "alchemesh: unsupported CPU '$arch'; with Node 18 or newer, run 'npx -y alchemesh' instead" >&2; exit 1 ;;
 esac
 case "$os" in
   Linux) asset="alchemesh-linux-$arch-musl.tar.gz" ;;
   Darwin) asset="alchemesh-macos-$arch.tar.gz" ;;
-  *) echo "alchemesh: unsupported OS '$os'; on Windows run scripts/install.ps1, or clone https://github.com/tupizz/alchemesh and run 'node bin/alchemesh.mjs'" >&2; exit 1 ;;
+  *) echo "alchemesh: unsupported OS '$os'; on Windows run scripts/install.ps1, or with Node 18 or newer run 'npx -y alchemesh'" >&2; exit 1 ;;
 esac
 
 if [ "$VERSION" = latest ]; then

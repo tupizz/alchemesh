@@ -4,7 +4,7 @@
 #   irm https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.ps1 | iex
 #
 # Env: ALCHEMESH_VERSION=v0.4.8 (default: latest), ALCHEMESH_INSTALL_DIR (default: %LOCALAPPDATA%\alchemesh\bin).
-# Anywhere with Node 18+: clone the repository and run `node bin/alchemesh.mjs`.
+# Anywhere with Node 18+: run `npx -y alchemesh`.
 $ErrorActionPreference = "Stop"
 
 $Repo = "tupizz/alchemesh"
