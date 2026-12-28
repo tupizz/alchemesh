@@ -33,8 +33,8 @@ test.describe("each address", () => {
       await page.goto(at.home);
       const links = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
       const ways = [...new Set(links)];
-      // Five machines on the table, and one in each of the five sections.
-      expect(ways.length).toBeGreaterThanOrEqual(10);
+      // The editor, the five machines and the three demos. The section of a machine opens the same script as the table.
+      expect(ways.length).toBeGreaterThanOrEqual(9);
       for (const way of ways.filter((_, i) => i % 3 === part)) {
         const { hash, search } = new URL(way);
         await page.goto(way);
