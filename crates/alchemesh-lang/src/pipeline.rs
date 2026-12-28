@@ -4440,6 +4440,7 @@ impl Evaluator<'_> {
                     transmission: transmission.clamp(0.0, 1.0),
                     ior: ior.clamp(1.0, 3.0),
                     double_sided,
+                    alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
                 };

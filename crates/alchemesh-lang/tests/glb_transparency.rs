@@ -1,0 +1,113 @@
+//! How a material of a GLB treats its alpha stays with it: opaque, blended, or cut out at a level.
+
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
+use serde_json::{json, Value};
+
+fn parts_of(glb: &[u8]) -> (Value, &[u8]) {
+    let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    (serde_json::from_slice(&glb[20..20 + len]).unwrap(), &glb[20 + len..])
+}
+
+/// Two cubes with one material each, which `change` edits in the file.
+fn file(change: impl Fn(usize, &mut Value)) -> Vec<u8> {
+    let mut scene = Scene::new();
+    let script = "a = box(1, 1, 1) | mat(\"leaf\", color=(1, 1, 1))\nb = box(1, 1, 1) | move(3, 0, 0) | mat(\"film\", color=(1, 1, 1))\n";
+    eval_script(&mut scene, Dialect::Pipe, script).unwrap();
+    let glb = scene.export_scene_glb_bytes(true).unwrap();
+    let (mut doc, rest) = parts_of(&glb);
+    for (i, material) in doc["materials"].as_array_mut().unwrap().iter_mut().enumerate() {
+        change(i, material);
+    }
+    let mut text = serde_json::to_vec(&doc).unwrap();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    let mut out = [b"glTF".as_slice(), &2u32.to_le_bytes(), &((20 + text.len() + rest.len()) as u32).to_le_bytes()].concat();
+    out.extend((text.len() as u32).to_le_bytes());
+    out.extend(b"JSON");
+    out.extend(text);
+    out.extend(rest);
+    out
+}
+
+/// The materials of the scene that `script` makes with the file: mode, level and alpha of the colour.
+fn after(script: &str, file: &[u8]) -> Vec<(String, Option<f64>, f64)> {
+    let mut scene = Scene::new();
+    scene.insert_asset("in.glb", file.to_vec());
+    eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    let glb = scene.export_scene_glb_bytes(true).unwrap();
+    let read = |m: &Value| {
+        let mode = m["alphaMode"].as_str().unwrap_or("OPAQUE").to_string();
+        let alpha = m["pbrMetallicRoughness"]["baseColorFactor"][3].as_f64().unwrap_or(1.0);
+        (mode, m["alphaCutoff"].as_f64().map(|level| (level * 1e4).round() / 1e4), alpha)
+    };
+    parts_of(&glb).0["materials"].as_array().unwrap().iter().map(read).collect()
+}
+
+fn with(mode: &str, alpha: f64, level: Option<f64>) -> Vec<u8> {
+    file(|_, material| {
+        material["alphaMode"] = json!(mode);
+        material["pbrMetallicRoughness"]["baseColorFactor"] = json!([1.0, 1.0, 1.0, alpha]);
+        if let Some(level) = level {
+            material["alphaCutoff"] = json!(level);
+        }
+    })
+}
+
+#[test]
+fn each_mode_comes_out_as_it_went_in() {
+    // An opaque material ignores its alpha, and 0.5 is the level of a file that gives none.
+    for (mode, alpha, level, want) in [
+        ("OPAQUE", 0.25, None, ("OPAQUE", None, 1.0)),
+        ("BLEND", 1.0, None, ("BLEND", None, 1.0)),
+        ("BLEND", 0.25, None, ("BLEND", None, 0.25)),
+        ("MASK", 1.0, None, ("MASK", Some(0.5), 1.0)),
+        ("MASK", 0.5, Some(0.3), ("MASK", Some(0.3), 0.5)),
+    ] {
+        let file = with(mode, alpha, level);
+        for script in [
+            "load_scene(\"in.glb\")\n",
+            "p = load(\"in.glb\")\n",
+            "p = load(\"in.glb\") | move(1, 2, 3) | rot(0, 0, 30)\n",
+            "p = load_solid(\"in.glb\") | cut(box(0.2, 0.2, 5))\n",
+        ] {
+            for got in after(script, &file) {
+                assert_eq!((got.0.as_str(), got.1, got.2), want, "{mode} {alpha} {level:?}: {script}");
+            }
+        }
+    }
+}
+
+#[test]
+fn materials_that_only_differ_in_their_alpha_rules_stay_apart() {
+    let file = file(|i, material| {
+        material["name"] = json!("same");
+        material["alphaMode"] = json!("MASK");
+        material["alphaCutoff"] = json!([0.2, 0.8][i % 2]);
+    });
+    let mut levels: Vec<_> = after("load_scene(\"in.glb\")\n", &file).into_iter().map(|(_, level, _)| level).collect();
+    levels.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert_eq!(levels, [Some(0.2), Some(0.8)]);
+}
+
+#[test]
+fn a_material_of_the_script_takes_the_place_of_the_one_of_the_file() {
+    let file = with("MASK", 1.0, Some(0.3));
+    for (step, want) in [("color(1, 0, 0)", ("OPAQUE", 1.0)), ("color(1, 0, 0, alpha=0.5)", ("BLEND", 0.5)), ("mat(\"glass\", alpha=0.25)", ("BLEND", 0.25))] {
+        for (mode, level, alpha) in after(&format!("p = load(\"in.glb\") | {step}\n"), &file) {
+            assert_eq!((mode.as_str(), level, alpha), (want.0, None, want.1), "{step}");
+        }
+    }
+}
+
+#[test]
+fn a_material_in_json_keeps_its_rules_too() {
+    let mut scene = Scene::new();
+    scene.insert_asset("in.glb", with("MASK", 1.0, Some(0.3)));
+    eval_script(&mut scene, Dialect::Pipe, "p = load(\"in.glb\")\n").unwrap();
+    let materials = &scene.get_part("p").unwrap().materials;
+    assert!(!materials.is_empty());
+    for material in materials {
+        let text = serde_json::to_string(material).unwrap();
+        assert_eq!(&serde_json::from_str::<alchemesh_core::Material>(&text).unwrap(), material);
+    }
+}

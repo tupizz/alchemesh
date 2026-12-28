@@ -60,7 +60,7 @@ pub use invariants::{
     LintFinding, LintOptions, LintProfile, LintReport, LintSeverity, MeshInvariants,
 };
 pub use mesh::{
-    DecalAnchor, Face, LineageId, Material, Pivot, PlanarTriangleJoin, PolyMesh, Tag, TangentMode,
+    AlphaRule, DecalAnchor, Face, LineageId, Material, Pivot, PlanarTriangleJoin, PolyMesh, Tag, TangentMode,
     Texture,
 };
 pub use ops::{grid_on_faces, FaceGridOptions};
