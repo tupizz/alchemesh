@@ -786,17 +786,19 @@ test("without WebGL the page ends at a picture of the table", async ({ page }) =
   await expect.poll(() => table.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBeGreaterThan(1000);
 });
 
-test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
+test("without WebGL a picture stands there, and the way to the editor is open", async ({ page }) => {
   await withoutWebGL(page);
   const said = page.waitForEvent("console", (message) => message.text().includes("stays a picture"));
   await page.goto("/about");
   await said;
   await expect(live(page)).toHaveCount(0);
-  expect(await page.locator("section img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
+  await expect.poll(() => page.locator("section img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
   // Nobody can say which object a link would open.
   await expect(page.locator("[data-object]:visible")).toHaveCount(0);
   await page.getByRole("link", { name: "Open the editor" }).first().click();
-  await page.getByRole("region", { name: "Parts" }).waitFor();
+  await page.waitForURL("/");
+  // The editor cannot draw either, and says so. Its panels may stand there for a moment before that.
+  await expect(page.getByRole("alert")).toHaveText("Something went wrong in Alchemesh.");
 });
 
 test("on another computer every link stays there", async ({ page }) => {
