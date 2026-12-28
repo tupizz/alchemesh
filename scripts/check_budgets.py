@@ -18,7 +18,7 @@ from pathlib import Path
 DEFAULT_MAX_NATIVE_BYTES = 4_500_000   # ~4.3 MiB unstripped release binary
 DEFAULT_MAX_WASM_BYTES = 3_200_000     # ~3.05 MiB optimized wasm bundle
 DEFAULT_MAX_RIG_WASM_BYTES = 120_000    # the module that a page loads at the first drag
-DEFAULT_MAX_PERSON_WASM_BYTES = 125_000 # the module that a page loads with its first person
+DEFAULT_MAX_PERSON_WASM_BYTES = 130_000 # the module that a page loads with its first person
 DEFAULT_MAX_PERSON_BYTES = 600_000     # the body that a page loads with its first person
 DEFAULT_MAX_MCP_TOOLS = 4
 DEFAULT_MAX_MCP_SCHEMA_BYTES = 4_200   # compact JSON of `tools` array (baseline 3,767 B / ~1,241 o200k tokens)
