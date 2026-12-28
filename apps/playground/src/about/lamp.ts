@@ -17,7 +17,7 @@ const HASTE = 9;
  * Each picture is work that the rest of the page waits for. When some in a row are slow, the lamp goes everywhere at once for a while.
  * In seconds: from where on a picture is slow, how long they take together, and how long until the lamp tries again. One slow picture alone is nothing.
  */
-const SLOW = { each: 0.05, pictures: 3, together: 0.4, rest: 3 };
+const SLOW = { each: 0.05, pictures: 2, together: 0.4, rest: 3 };
 /** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
 const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
