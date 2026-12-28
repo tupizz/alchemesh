@@ -166,14 +166,13 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let twin_bones = from.take(bones)?;
 
     let (count, inner, crossing) = (from.size()?, from.size()?, from.size()?);
+    let behind = from.planes(4 * inner)?;
     let mut newest = 0;
-    let corners = from.planes(4 * inner)?.into_iter().map(|behind| {
-        let corner = (newest - behind) as u32;
+    let mut left = vec![[0; 4]; inner];
+    for (corner, behind) in left.iter_mut().flatten().zip(behind) {
+        *corner = (newest - behind) as u32;
         newest = newest.max(newest - behind + 1);
-        corner
-    });
-    let corners: Vec<u32> = corners.collect();
-    let left: Vec<[u32; 4]> = corners.chunks_exact(4).map(|quad| [quad[0], quad[1], quad[2], quad[3]]).collect();
+    }
     let mut both = Vec::new();
     for _ in 0..crossing {
         both.push([from.u32()?, from.u32()?, from.u32()?, from.u32()?]);
@@ -203,18 +202,24 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let step = from.number()?;
     let [x, y, z] = from.steps(&guesses)?;
     verts.extend((0..count).map(|at| upright([x[at], y[at], z[at]].map(|whole| f64::from(whole) * step))));
-    verts.extend(sides.iter().map(|side| across(verts[*side])).collect::<Vec<_>>());
+    for side in &sides {
+        verts.push(across(verts[*side]));
+    }
     let whole = |step: f64, left: &[Way], right: &[Way]| Moves { step, ways: both_halves(&sides, left, right) };
 
     let (of, parts) = (from.take(MOST_JOINTS * count)?, from.take(MOST_JOINTS * count)?);
-    let follows = |at: usize| std::array::from_fn(|k| (of[k * count + at], parts[k * count + at]));
-    weights.extend((0..count).map(follows));
-    weights.extend(sides.iter().map(|side| follows(*side).map(|(bone, part)| (twin_bones[usize::from(bone)], part))));
+    weights.extend((0..count).map(|at| std::array::from_fn(|k| (of[k * count + at], parts[k * count + at]))));
+    for side in &sides {
+        weights.push(weights[*side].map(|(bone, part)| (twin_bones[usize::from(bone)], part)));
+    }
 
+    let direction = |from: &mut Reader, step: f64| {
+        let joints = from.points(joints.len())?;
+        let half = from.ways(&guesses)?;
+        Ok::<_, Damage>(Direction { moves: whole(step, &half, &half), joints })
+    };
     let step = from.number()?;
-    let taller_joints = from.points(joints.len())?;
-    let half = from.ways(&guesses)?;
-    *taller = Direction { moves: whole(step, &half, &half), joints: taller_joints };
+    *taller = direction(&mut from, step)?;
 
     for _ in 0..from.byte()? {
         let (name, kind, step) = (from.text()?, from.byte()?, from.number()?);
@@ -224,18 +229,13 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
             continue;
         }
         let other = if kind == 1 { vec![[0; 3]; count] } else { from.ways(&guesses)? };
-        expressions.push((format!("{name}_left"), whole(step, &half, &other)));
-        expressions.push((format!("{name}_right"), whole(step, &other, &half)));
+        expressions.push(([&name, "_left"].concat(), whole(step, &half, &other)));
+        expressions.push(([&name, "_right"].concat(), whole(step, &other, &half)));
     }
 
     let step = from.number()?;
-    let direction = |from: &mut Reader| {
-        let joints = from.points(joints.len())?;
-        let half = from.ways(&guesses)?;
-        Ok::<_, Damage>(Direction { moves: whole(step, &half, &half), joints })
-    };
     for _ in 0..from.byte()? {
-        proportions.push((from.text()?, direction(&mut from)?));
+        proportions.push((from.text()?, direction(&mut from, step)?));
     }
     let step = from.number()?;
     for _ in 0..from.byte()? {
@@ -251,7 +251,7 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         haircuts.push(Haircut { name, moves: whole(step, &half, &half), regions, over_ears });
     }
     for _ in 0..from.byte()? {
-        face_parts.push(direction(&mut from)?);
+        face_parts.push(direction(&mut from, step)?);
     }
     let faces = usize::from(from.byte()?);
     let step = from.number()?;

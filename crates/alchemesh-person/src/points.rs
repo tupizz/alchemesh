@@ -153,7 +153,7 @@ impl Body {
         let at = |name: &str| shaped.joints[self.joint(name)];
         let joint = self.joint(if part == Part::Head { "head" } else { part.name() });
         let from = match part {
-            Part::LeftHand | Part::RightHand => (at(&format!("{}_middle_1", part.name())) - shaped.joints[joint]) * 0.6,
+            Part::LeftHand | Part::RightHand => (at(&[part.name(), "_middle_1"].concat()) - shaped.joints[joint]) * 0.6,
             Part::LeftFoot | Part::RightFoot => Vec3::new(0.0, 0.0, lowest(&shaped.verts) - shaped.joints[joint].z),
             Part::Hips => Vec3::ZERO,
             Part::Head => Vec3::new(0.0, 0.0, at("left_eye").z - shaped.joints[joint].z),
