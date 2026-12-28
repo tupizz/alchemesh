@@ -12,7 +12,7 @@ use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
-use alchemesh_core::scene::{in_order, instants, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
+use alchemesh_core::scene::{in_order, instants, start_and, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -61,6 +61,8 @@ pub(crate) struct Moments {
     /// `None` while the scene itself is calculated
     moment: Option<usize>,
     now: f64,
+    /// The only second that somebody wants to see. `None` for the whole motion.
+    pub(crate) only: Option<f64>,
     /// How long the longest `animate` takes
     pub(crate) seconds: f64,
     /// When a value changes at once
@@ -165,8 +167,8 @@ fn then(place: &Motion, next: Placement) -> Motion {
 }
 
 impl Moments {
-    pub(crate) fn of(script: Arc<Script>) -> Self {
-        Self { script, ..Self::default() }
+    pub(crate) fn of(script: Arc<Script>, only: Option<f64>) -> Self {
+        Self { script, only, ..Self::default() }
     }
 
     fn origin(&self, mesh: &Arc<PolyMesh>) -> (Origin, bool) {
@@ -213,11 +215,12 @@ impl Moments {
 
     /// Runs the script at every moment. `start` is the scene before it.
     pub(crate) fn play(&mut self, start: &Scene, scene: &mut Scene, work: &mut usize) -> Result<(), String> {
-        let mut recorder = Recorder::default();
+        let mut recorder = Recorder::new(self.only);
         // The angle and the distance are others at every moment, and it is the same problem.
         let mut problems = Vec::new();
         let cuts = in_order(std::mem::take(&mut self.cuts));
-        for (moment, instant) in instants(self.seconds, &cuts).iter().enumerate() {
+        let all = self.only.map_or_else(|| instants(self.seconds, &cuts), |second| start_and(second, self.seconds, &cuts));
+        for (moment, instant) in all.iter().enumerate() {
             self.go_to(moment, instant.asked);
             let when = format!("at {} s", (self.now * 100.0).round() / 100.0);
             let mut now = start.clone();
