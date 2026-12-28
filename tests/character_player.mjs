@@ -206,28 +206,34 @@ async function tuck(folder) {
 /** The pieces that Fig is cut into, each with the one that comes after it. */
 const CUTS = [["rump", "waist"], ["waist", "ribs"], ["ribs", "nape"], ["nape", "neck_top"], ["tail_a", "tail_b"], ["tail_b", "tail_c"], ["tail_c", "tail_d"], ["tail_d", "tail_tip"], ...["l", "r"].flatMap((side) => [["ear_top", "ear_mid"], ["ear_mid", "ear_tip"], ["arm", "wrist"], ["haunch", "heel"]].map((pair) => pair.map((name) => `${name}_${side}`)))];
 
+/** The points that two pieces have in common at a cut, while the character is still. */
+async function pairs(file, cuts) {
+  const still = await player(file), key = (p) => p.toArray().map((v) => v.toFixed(5)).join();
+  return cuts.map(([one, other]) => {
+    const places = new Map(still(0, other).map((p, i) => [key(p), i]));
+    const both = still(0, one).map((p, i) => [i, places.get(key(p))]).filter(([, there]) => there !== undefined);
+    assert(both.length >= 12, `${one} and ${other} have no cut in common`);
+    return [one, other, both];
+  });
+}
+
+/** How far these points are from each other at the widest, in millimetres. */
+const gap = (points, cuts, times) => Math.max(...times.flatMap((time) => cuts.flatMap(([one, other, both]) => {
+  const [now, next] = [points(time, one), points(time, other)];
+  return both.map(([i, j]) => now[i].distanceTo(next[j]) * 1000);
+})));
+
 /** The body of Fig is smooth lumps in pieces, and no cut opens. The paws that stand are on the ground, or on the step. */
 async function fig(folder) {
   const file = readFileSync(example(folder, "fig"));
   const { motion: { clips } } = JSON.parse(readFileSync(own("fig", ".motion.json"), "utf8"));
-  const still = await player(file), key = (p) => p.toArray().map((v) => v.toFixed(5)).join();
-  const cuts = CUTS.map(([one, other]) => {
-    const places = new Map(still(0, other).map((p, i) => [key(p), i]));
-    const pairs = still(0, one).map((p, i) => [i, places.get(key(p))]).filter(([, there]) => there !== undefined);
-    assert(pairs.length >= 12, `${one} and ${other} have no cut in common`);
-    return [one, other, pairs];
-  });
+  const cuts = await pairs(file, CUTS);
   let [widest, stands] = [0, 0];
   for (const { clip, contacts } of clips) {
     const points = await player(file, clip);
     const seconds = clip === "Over the step" ? 5.4 : 1.5;
     const times = Array.from({ length: 28 }, (_, i) => (i * seconds) / 28);
-    for (const [one, other, pairs] of cuts) {
-      for (const time of times) {
-        const [now, next] = [points(time, one), points(time, other)];
-        for (const [i, j] of pairs) widest = Math.max(widest, now[i].distanceTo(next[j]) * 1000);
-      }
-    }
+    widest = Math.max(widest, gap(points, cuts, times));
     for (const { name, keys } of contacts) {
       const [side, which] = name.split(" ");
       keys.forEach(({ time, hold, lift }, i) => {
@@ -244,11 +250,45 @@ async function fig(folder) {
   assert(widest < 0.05, `a cut opens by ${widest} mm`);
 }
 
+/** Moss takes the crate by its bars and carries it. Its hands stay on the bars, its boots stay on the ground, and no cut opens. */
+async function moss(folder) {
+  const file = readFileSync(example(folder, "moss")), rest = await player(file);
+  const cuts = await pairs(file, [["throat", "nape"], ["trouser_l", "knee_l"], ["trouser_r", "knee_r"]]);
+  // A bar is 23 mm thick, and its axis goes through the middle of its two halves. The left one has x over zero.
+  const bars = rest(0, "bars"), middle = (points, list) => list.reduce((sum, i) => sum.add(points[i]), new Vector3()).divideScalar(list.length);
+  const half = (side, up) => bars.flatMap((p, i) => (p.x > 0 === (side === "l") && p.y > 0.185 === up ? [i] : []));
+  const soles = Object.fromEntries(["l", "r"].map((side) => [side, rest(0, `sole_${side}`).flatMap((p, i) => (p.y < 1e-5 ? [i] : []))]));
+  let [widest, sunk, off, slid, rises] = [0, 0, 0, 0, 0];
+  for (const [clip, seconds, held] of [["Lift the pears", 5.6, 1.5], ["Catch a breath", 4.4, 0]]) {
+    const points = await player(file, clip), times = Array.from({ length: 28 }, (_, i) => (i * seconds) / 28);
+    widest = Math.max(widest, gap(points, cuts, times));
+    for (const side of ["l", "r"]) {
+      const start = points(0, `sole_${side}`);
+      for (const time of times) {
+        const sole = points(time, `sole_${side}`);
+        slid = Math.max(slid, ...soles[side].map((i) => Math.max(sole[i].distanceTo(start[i]), Math.abs(sole[i].y)) * 1000));
+        if (time < held) continue;
+        const now = points(time, "bars"), [low, high] = [false, true].map((up) => middle(now, half(side, up)));
+        const [center, axis] = [low.clone().add(high).divideScalar(2), high.clone().sub(low).normalize()];
+        rises = Math.max(rises, center.y - 0.185);
+        const near = points(time, `palm_${side}`).map((p) => p.sub(center)).filter((p) => Math.abs(p.dot(axis)) < 0.05).map((p) => p.addScaledVector(axis, -p.dot(axis)).length() * 1000 - 11.5);
+        [sunk, off] = [Math.max(sunk, -Math.min(...near)), Math.max(off, Math.min(...near))];
+      }
+    }
+  }
+  console.log(`Moss in three.js: the crate goes up ${(rises * 1000).toFixed(0)} mm, with the palms between ${sunk.toFixed(2)} mm in and ${off.toFixed(2)} mm off the bars, the soles slide ${slid.toFixed(3)} mm, and 3 cuts open by at most ${widest.toFixed(4)} mm`);
+  assert(rises > 0.3, "the crate has to go up, or this measures nothing");
+  assert(off < 2 && sunk < 1, "the palms do not stay on the bars");
+  assert(slid < 0.1, `a sole slides by ${slid} mm`);
+  assert(widest < 0.05, `a cut opens by ${widest} mm`);
+}
+
 const folder = mkdtempSync(join(tmpdir(), "alchemesh-character-"));
 try {
   await puppet(folder);
   await tuck(folder);
   await fig(folder);
+  await moss(folder);
 
   const [input, motion, output] = ["gate.glb", "gate.json", "gate-2.glb"].map((name) => join(folder, name));
   writeFileSync(input, character());
