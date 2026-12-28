@@ -9,6 +9,9 @@ const EDGE = 0.12;
 /** From the side to the middle of its arrow, in pixels, and what a finger needs around that. */
 const OFF = 30;
 const ROOM = 22;
+/** How far from its place the arrow looks for a free one: out, and in when the view ends before that. */
+const FURTHEST = 400;
+const FURTHEST_IN = 60;
 
 /** A pull of the arrow on a chosen side, straight out or in. */
 export class SidePull extends Pull {
@@ -63,6 +66,8 @@ export class SidePull extends Pull {
 export class SideArrow {
   readonly element = document.createElement("div");
   #at: Pointer | null = null;
+  /** From the side to the arrow. It stays the same while a hand has it. */
+  #off = OFF;
 
   constructor(container: HTMLElement) {
     this.element.className = "side-arrow";
@@ -90,11 +95,15 @@ export class SideArrow {
     const [dx, dy] = [(to.x - from.x) / far, (to.y - from.y) / far];
     const foot = sight.onScreen(middle);
     const tips = [0, 1, 2].map((axis) => sight.onScreen(middle.clone().setComponent(axis, middle.getComponent(axis) + unit * ARROW)));
+    const at = (off: number) => ({ x: from.x + dx * off, y: from.y + dy * off });
     // An arrow of the part can go through the same side. This one is behind its end then.
-    let off = OFF;
-    const at = () => ({ x: from.x + dx * off, y: from.y + dy * off });
-    while (!isHeld && off < 400 && tips.some((tip) => away(at(), foot, tip) < ROOM)) off += 4;
-    this.#at = at();
+    const isClear = (off: number) => !tips.some((tip) => away(at(off), foot, tip) < ROOM);
+    const isInView = (off: number) => Math.min(at(off).x, at(off).y, sight.size.x - at(off).x, sight.size.y - at(off).y) >= ROOM;
+    if (!isHeld) {
+      const free = [...steps(OFF, FURTHEST), ...steps(OFF, -FURTHEST_IN)].filter(isClear);
+      this.#off = free.find(isInView) ?? free[0] ?? OFF;
+    }
+    this.#at = at(this.#off);
     this.element.hidden = false;
     this.element.style.transform = `translate(${this.#at.x}px, ${this.#at.y}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
     this.element.toggleAttribute("data-held", isHeld);
@@ -104,3 +113,6 @@ export class SideArrow {
     this.element.remove();
   }
 }
+
+/** From one number to another, by 4 pixels. */
+const steps = (from: number, to: number) => Array.from({ length: Math.floor(Math.abs(to - from) / 4) + 1 }, (_, i) => from + 4 * i * Math.sign(to - from));
