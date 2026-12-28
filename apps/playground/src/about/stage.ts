@@ -1,10 +1,12 @@
 /** The object in the hands of the reader: the file from the build first, and the engine as soon as a number changes. */
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh, MeshStandardMaterial, NeutralToneMapping, type Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SpotLight, Vector3, WebGLRenderer,
+  Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping, type Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SpotLight, Vector3, WebGLRenderer,
 } from "three";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Geometry, Scene as Made } from "../engine/types.ts";
-import { fetchGlb, readGlb } from "./glb.ts";
+import { Movement } from "../engine/movement.ts";
+import { fetchGlb, type Model, readGlb } from "./glb.ts";
+import { Pace } from "./pace.ts";
 import { around, contact, dress, fade, soften, spot } from "./light.ts";
 
 const DARK = "#0b0b0c";
@@ -13,6 +15,11 @@ const SIZE = 0.27;
 const LIGHT = 4;
 /** How fast the light comes back and the object turns, for each second. */
 const HASTE = 9;
+/** After the last change of a number, how long until the engine makes the motion too. In milliseconds. */
+const REST = 450;
+
+/** What moves in a script of ours starts at 0. */
+const MOTION = /^(\w+) = animate\(.*\)$/gm;
 
 export interface Stage {
   /** Shows an object as its script was written, then gets the file of the next one. */
@@ -53,7 +60,10 @@ export function openStage(frame: HTMLElement): Stage {
   Object.assign(light.shadow, { radius: 4, bias: -0.0006, normalBias: 0.003 });
   light.shadow.camera.near = 0.1;
   const holder = new Group();
-  scene.add(floor, light, light.target, holder);
+  // Low from the side, so that a wheel stands out from the plate behind it.
+  const side = new DirectionalLight("#ffd9a8", 1.6);
+  side.position.set(1.2, 0.3, 0.5);
+  scene.add(floor, light, light.target, side, holder);
 
   const camera = new PerspectiveCamera(26);
   camera.position.set(0, 0.42, 1.12);
@@ -61,15 +71,24 @@ export function openStage(frame: HTMLElement): Stage {
 
   let turn = 0;
   let goal = 0;
-  let last = 0;
+  const pace = new Pace(() => size());
+  /** What moves by itself, and where it is in its motion. */
+  let moving: Model | null = null;
+  let second = 0;
+  let isSeen = true;
   const step = (time: number) => {
-    const near = 1 - Math.exp(-HASTE * (last ? (time - last) / 1000 : 1 / 60));
-    last = time;
+    const passed = pace.passed(time);
+    const near = 1 - Math.exp(-HASTE * passed);
+    const isMoving = moving && !isStill.matches && !pace.isStuck;
+    if (moving && isMoving) moving.at((second += passed) % moving.seconds);
     light.intensity += (LIGHT - light.intensity) * near;
     turn += (goal - turn) * near;
     if (isStill.matches || (Math.abs(goal - turn) < 0.0005 && LIGHT - light.intensity < 0.01)) {
-      [turn, light.intensity, last] = [goal, LIGHT, 0];
-      renderer.setAnimationLoop(null);
+      [turn, light.intensity] = [goal, LIGHT];
+      if (!isMoving || !isSeen) {
+        pace.rest();
+        renderer.setAnimationLoop(null);
+      }
     }
     holder.rotation.y = turn;
     renderer.shadowMap.needsUpdate = true;
@@ -81,7 +100,12 @@ export function openStage(frame: HTMLElement): Stage {
   let scale = 1;
   const middle = new Vector3();
   /** Puts the object, in metres and with Y up, on the table. */
-  const put = (model: Group) => {
+  const put = (made: Model) => {
+    const { model, seconds } = made;
+    // Each one is measured at its start, wherever it is in its motion.
+    if (placed !== shown) second = 0;
+    made.at(0);
+    model.updateMatrixWorld(true);
     const box = new Box3().setFromObject(model);
     // Another object has a size of its own.
     if (placed !== shown) {
@@ -105,6 +129,8 @@ export function openStage(frame: HTMLElement): Stage {
     holder.add(body);
     body.updateWorldMatrix(true, true);
     holder.attach(contact(body, soft));
+    moving = seconds ? made : null;
+    if (seconds) made.at(second % seconds);
     draw();
   };
 
@@ -122,17 +148,23 @@ export function openStage(frame: HTMLElement): Stage {
   /** The object that gave the scale. */
   let placed = "";
 
-  const size = new ResizeObserver(() => {
+  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
+    isSeen = isIntersecting;
+    if (isSeen) draw();
+  });
+  sight.observe(frame);
+  const size = () => {
     const { clientWidth: width, clientHeight: height } = frame;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, pace.isLight ? 1 : 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     // The same width of table on a tall screen.
     camera.fov = (2 * Math.atan(Math.tan((13 * Math.PI) / 180) * Math.max(1, 1.05 / camera.aspect)) * 180) / Math.PI;
     camera.updateProjectionMatrix();
     draw();
-  });
-  size.observe(frame);
+  };
+  const sizes = new ResizeObserver(size);
+  sizes.observe(frame);
 
   let from: number | null = null;
   const heard = { signal: stop.signal };
@@ -142,12 +174,14 @@ export function openStage(frame: HTMLElement): Stage {
   }, heard);
   canvas.addEventListener("pointermove", ({ clientX }) => {
     if (from === null) return;
+    pace.retry();
     goal += (clientX - from) * 0.009;
     from = clientX;
     draw();
   }, heard);
   for (const end of ["pointerup", "pointercancel"] as const) canvas.addEventListener(end, () => (from = null), heard);
 
+  let rest: ReturnType<typeof setTimeout>;
   const run = async (script: string): Promise<Made | string | null> => {
     const made = await engine.run(script, { isNew: true });
     if (made === null) return null;
@@ -164,6 +198,7 @@ export function openStage(frame: HTMLElement): Stage {
       goal = at;
       const mine = ++visit;
       delete frame.dataset.made;
+      clearTimeout(rest);
       const file = ahead?.id === id ? ahead.file.catch(() => fetchGlb(id)) : fetchGlb(id);
       arrived = file.then(readGlb).then(
         (model) => {
@@ -182,18 +217,30 @@ export function openStage(frame: HTMLElement): Stage {
       );
     },
     async change(script) {
+      pace.retry();
       const mine = visit;
-      const made = await run(script);
-      if (typeof made === "string") return made;
-      if (!made) return null;
-      const changed = model(made, known);
-      // The file gives the scale, and may come after the engine is ready.
-      await arrived;
-      if (visit === mine && !stop.signal.aborted) {
-        put(changed);
-        frame.dataset.made = script;
+      clearTimeout(rest);
+      const make = async (now: string) => {
+        const made = await run(now);
+        if (typeof made === "string") return made;
+        if (!made) return null;
+        const changed = model(made, known);
+        // The file gives the scale, and may come after the engine is ready.
+        await arrived;
+        if (visit === mine && !stop.signal.aborted) {
+          put(changed);
+          frame.dataset.made = script;
+        }
+        return null;
+      };
+      // Every moment of a motion takes the engine a while. Under the hand the machine stands at its start, and it goes on when the number rests.
+      const start = script.replace(MOTION, "$1 = 0");
+      const trouble = await make(start);
+      if (start !== script && !trouble && visit === mine && !isStill.matches && !pace.isStuck) {
+        clearTimeout(rest);
+        rest = setTimeout(() => void make(script), REST);
       }
-      return null;
+      return trouble;
     },
     async save(script, format) {
       const made = await run(script);
@@ -202,7 +249,9 @@ export function openStage(frame: HTMLElement): Stage {
     },
     close() {
       stop.abort();
-      size.disconnect();
+      sizes.disconnect();
+      sight.disconnect();
+      clearTimeout(rest);
       engine.dispose();
       renderer.setAnimationLoop(null);
       renderer.dispose();
@@ -211,11 +260,13 @@ export function openStage(frame: HTMLElement): Stage {
 }
 
 /** The scene of the engine, in metres and with Y up. */
-function model({ parts, unit }: Made, geometries: Map<string, Geometry>): Group {
+function model({ parts, unit, moving }: Made, geometries: Map<string, Geometry>): Model {
   const group = new Group();
   group.rotation.x = -Math.PI / 2;
   group.scale.setScalar(unit === "mm" ? 0.001 : 1);
-  for (const { geometry: id, matrices } of parts) {
+  /** The meshes of each copy, by its part and its number. */
+  const copies = new Map<string, Mesh[]>();
+  for (const { name, geometry: id, matrices } of parts) {
     const { positions, normals, indices, colors, groups, materials } = geometries.get(id)!;
     const geometry = new BufferGeometry().setAttribute("position", new BufferAttribute(positions, 3)).setAttribute("normal", new BufferAttribute(normals, 3)).setIndex(new BufferAttribute(indices, 1));
     if (colors) geometry.setAttribute("color", new BufferAttribute(colors, 4));
@@ -224,14 +275,29 @@ function model({ parts, unit }: Made, geometries: Map<string, Geometry>): Group 
       // One mesh for each material, as in the file.
       const piece = geometry.clone().setIndex(new BufferAttribute(indices.slice(start, start + count), 1));
       const look = new MeshStandardMaterial({ color: new Color(...color), metalness: metallic, roughness, emissive: new Color(...emissive), vertexColors: colors !== null });
-      for (const matrix of matrices) {
+      matrices.forEach((matrix, copy) => {
         const mesh = new Mesh(piece, look);
-        new Matrix4().fromArray(matrix).decompose(mesh.position, mesh.quaternion, mesh.scale);
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.fromArray(matrix);
         group.add(mesh);
-      }
+        const key = `${name} ${copy}`;
+        copies.set(key, [...(copies.get(key) ?? []), mesh]);
+      });
     }
   }
-  return new Group().add(group);
+  const movement = moving && new Movement(moving);
+  return {
+    model: new Group().add(group),
+    seconds: movement?.seconds ?? 0,
+    at(second) {
+      for (const { part, copy, matrix } of movement?.at(second) ?? []) {
+        for (const mesh of copies.get(`${part} ${copy}`) ?? []) {
+          mesh.matrix.fromArray(matrix);
+          mesh.matrixWorldNeedsUpdate = true;
+        }
+      }
+    },
+  };
 }
 
 function free(old: Object3D): void {

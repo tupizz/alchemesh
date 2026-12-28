@@ -1,7 +1,8 @@
 import { WAITS_MS } from "../arrival.ts";
+import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, EdgePlace, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, EdgePlace, Extent, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -80,6 +81,8 @@ export class Engine {
   #said: Work | null = null;
   #id = 0;
   #isOver = false;
+  /** The question about the measures of a part that still matters. */
+  #measuring: { script: string } | null = null;
   /** What scripts can load. Each new worker gets them all. */
   #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
@@ -102,6 +105,7 @@ export class Engine {
    */
   run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
     this.#tried = isNew ? script : null;
+    if (this.#measuring?.script !== script) this.#measuring = null;
     if (!isNew) this.#refused = null;
     this.#queue = this.#queue.filter((job) => {
       if (!isRun(job)) return true;
@@ -179,6 +183,24 @@ export class Engine {
   /** How the script can round this edge and no other. `null` when no step of the part has it. */
   rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
     return this.#ask({ kind: "rounding", script, part, edge }, true);
+  }
+
+  /**
+   * How wide, deep and high the part is. `null` when no statement makes it, and "later" when another
+   * script or another question came before the answer.
+   */
+  async extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | "later" | null> {
+    const mine = (this.#measuring = { script });
+    for (;;) {
+      // Each time it waits behind everything that came since.
+      const answer = await this.#ask({ kind: "extent", script, part, fields }, true);
+      if (answer !== "later" || mine !== this.#measuring) return answer;
+    }
+  }
+
+  /** The script where this side of the part is that long. `null` when no change does only that. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): Promise<string | null> {
+    return this.#ask({ kind: "resize", script, part, fields, side, length }, true);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */

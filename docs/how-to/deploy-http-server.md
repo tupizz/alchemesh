@@ -33,7 +33,7 @@ Expected response:
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
 
-The repository [`Dockerfile`](../../Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (about 8 MB on arm64 and 9.5 MB on x86_64) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
+The repository [`Dockerfile`](https://github.com/tupizz/alchemesh/blob/main/Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (about 8 MB on arm64 and 9.5 MB on x86_64) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
 
 ```bash
 docker build -t alchemesh-server .
@@ -53,13 +53,13 @@ docker build --platform linux/amd64 --output dist .
 
 For AWS Lambda Graviton and other `aarch64` machines, write `linux/arm64`.
 
-The offline kit is one file with `alchemesh`, [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py) and `SKILL.md`:
+The offline kit is one file with `alchemesh`, [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py) and `SKILL.md`:
 
 ```bash
 zip -j alchemesh-sandbox-linux-x86_64.zip dist/alchemesh sandbox/alchemesh.py skills/alchemesh/SKILL.md
 ```
 
-[`server-release.yml`](../../.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
+[`server-release.yml`](https://github.com/tupizz/alchemesh/blob/main/.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
 
 For **AWS Lambda**:
 - *Node.js runtime:* [install the package from a clone](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).

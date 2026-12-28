@@ -52,15 +52,27 @@ async function siteIsThisBuild(page: Page, baseURL: string) {
   });
 }
 
-async function sizesOnThePage(page: Page, playground: Playground): Promise<Record<string, number[]>> {
+/** The space that each part takes in the scene, which is what the assistant sees too. The fields of a turned part have its own measures. */
+async function sizesOnThePage(playground: Playground): Promise<Record<string, number[]>> {
   const all: Record<string, number[]> = {};
   for (const name of await playground.partNames.allTextContents()) {
     await playground.parts.getByRole("button", { name, exact: true }).click();
     await expect(playground.properties.getByRole("heading", { name })).toBeVisible();
+    const numbers = playground.properties.getByRole("button", { name: "All numbers" });
+    if ((await numbers.getAttribute("aria-expanded")) === "false") await numbers.click();
     const size = /([\d.,]+) × ([\d.,]+) × ([\d.,]+)/.exec(await playground.properties.innerText())!;
     all[name] = size.slice(1).map((number) => Number(number.replaceAll(",", "")));
   }
   return all;
+}
+
+async function expectFields(playground: Playground, part: string, sides: Record<string, string>) {
+  await playground.parts.getByRole("button", { name: part, exact: true }).click();
+  for (const [side, value] of Object.entries(sides)) {
+    const field = playground.properties.getByRole("textbox", { name: side, exact: true });
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveValue(value);
+  }
 }
 
 test("the address of an assistant opens the mug, and after a change the changed mug", async ({ page, baseURL }, info) => {
@@ -72,9 +84,10 @@ test("the address of an assistant opens the mug, and after a change the changed 
     await playground.appear(first.address);
     await expect(page).toHaveURL(/^https:\/\/editor\.alchemesh\.dev\//);
     await expect(playground.partNames).toHaveText(["body", "handle", "spoon"]);
-    const before = await sizesOnThePage(page, playground);
+    const before = await sizesOnThePage(playground);
     expect(before).toEqual(await mcp.sizes());
     expect(before.body).toEqual([80, 80, 95]);
+    await expectFields(playground, "body", { Width: "80", Depth: "80", Height: "95" });
     await page.screenshot({ path: info.outputPath("mug.png") });
 
     // An edit of what is there, and not the whole script again.
@@ -82,9 +95,10 @@ test("the address of an assistant opens the mug, and after a change the changed 
     expect(second.address).toBe(first.address);
     await playground.appear(second.address);
     await expect(playground.partNames).toHaveText(["body", "handle"]);
-    const after = await sizesOnThePage(page, playground);
+    const after = await sizesOnThePage(playground);
     expect(after).toEqual(await mcp.sizes());
     expect(after.body).toEqual([80, 80, 120]);
+    await expectFields(playground, "body", { Width: "80", Depth: "80", Height: "120" });
     await page.screenshot({ path: info.outputPath("changed-mug.png") });
   } finally {
     await mcp.close();
@@ -108,7 +122,7 @@ test("a scene with a file opens after the person drops the file that the answer 
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), missing.getByRole("button", { name: "Choose file" }).click()]);
     await chooser.setFiles(join(root, "private", "cube.obj"));
     await expect(playground.partNames).toHaveText(["post"]);
-    expect(await sizesOnThePage(page, playground)).toEqual(await mcp.sizes());
+    expect(await sizesOnThePage(playground)).toEqual(await mcp.sizes());
   } finally {
     await mcp.close();
   }

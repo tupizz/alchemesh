@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import math
 import os
@@ -12,6 +13,7 @@ import select
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -25,12 +27,6 @@ E2E_DIR = REPO_ROOT / "tests" / "e2e"
 FIXTURES_DIR = E2E_DIR / "fixtures"
 RESEARCH_DIR = REPO_ROOT / "research"
 CRATES_DIR = REPO_ROOT / "crates"
-
-BASELINE_SIZES = {
-    "alchemesh": 1818160,
-    "alchemesh-mcp": 1775040,
-    "wasm": 786102,
-}
 
 EXPECTED_PRINTER_VOLUMES_MM: dict[str, tuple[float, float, float]] = {
     "bambu_a1_mini": (180.0, 180.0, 180.0),
@@ -53,47 +49,34 @@ EXPECTED_PRINTER_VOLUMES_MM: dict[str, tuple[float, float, float]] = {
     "formlabs_fuse_1p": (165.0, 165.0, 300.0),
 }
 
-EXPECTED_PRINTER_TECH: dict[str, str] = {
-    "bambu_a1_mini": "fdm",
-    "bambu_a1": "fdm",
-    "bambu_p1s": "fdm",
-    "bambu_x1c": "fdm",
-    "bambu_h2d_single": "fdm",
-    "bambu_h2d_dual": "fdm",
-    "prusa_mk4s": "fdm",
-    "prusa_core_one": "fdm",
-    "prusa_xl": "fdm",
-    "voron_24_250": "fdm",
-    "voron_24_300": "fdm",
-    "voron_24_350": "fdm",
-    "creality_k1c": "fdm",
-    "creality_k2_plus": "fdm",
-    "elegoo_mars_5_ultra": "sla",
-    "elegoo_saturn_4_ultra": "sla",
-    "formlabs_form_4": "sla",
-    "formlabs_fuse_1p": "sls",
-}
 
-EXPECTED_MATERIALS: tuple[str, ...] = (
-    "PLA",
-    "PETG",
-    "ABS",
-    "ASA",
-    "TPU",
-    "PA_CF",
-    "RESIN_STD",
-    "RESIN_TOUGH",
-    "SLS_PA12",
-)
+def profiles_in_source(table: str) -> dict[str, str]:
+    """The id of each profile in `PRINTERS`, `MATERIALS` or `HEAT_INSERTS` of profiles.rs, with its technology."""
+    text = (CRATES_DIR / "alchemesh-print" / "src" / "profiles.rs").read_text(encoding="utf-8")
+    body = text.split(f"pub static {table}:", 1)[1].split("\n];", 1)[0]
+    found: dict[str, str] = {}
+    for entry in re.split(r"(?m)^    \w+ \{$", body)[1:]:
+        tech = re.search(r"\btech: Tech::(\w+)", entry)
+        found[re.search(r'\bid: "([^"]+)"', entry)[1]] = tech[1].lower() if tech else ""
+    assert found, f"No profiles found in {table}"
+    return found
 
-EXPECTED_HEAT_INSERTS: tuple[str, ...] = (
-    "M2",
-    "M2.5",
-    "M3_voron",
-    "M3_std",
-    "M4",
-    "M5",
-)
+
+@functools.lru_cache(maxsize=None)
+def bench_run(number: int) -> str:
+    """The JSON of run `number` of bench_efficiency.py. Tests that ask for the same run share it."""
+    script = require_research_file("scripts/bench_efficiency.py")
+    env = {
+        "ALCHEMESH_BIN": str(find_alchemesh_bin()),
+        "ALCHEMESH_MCP_BIN": str(find_alchemesh_mcp_bin()),
+        "ALCHEMESH_PRINT_BIN": str(require_alchemesh_print()),
+    }
+    proc = run_cmd(
+        [sys.executable, str(script), "--runs", "3", "--rag-runs", "3", "--json"], timeout=300.0, env=env
+    )
+    assert proc.returncode == 0, f"bench_efficiency.py run {number} failed:\n{proc.stdout}\n{proc.stderr}"
+    return proc.stdout
+
 
 _ALCHEMESH_PRINT_BUILT: pathlib.Path | None = None
 
@@ -358,6 +341,12 @@ def verify_alchemesh_fixture(path: pathlib.Path, *, expect_ok: bool = True) -> d
         if proc.returncode == 0:
             raise AssertionError(f"Invalid fixture {path.name} unexpectedly passed alchemesh eval!")
         return {"ok": False, "returncode": proc.returncode, "output": proc.stdout or proc.stderr}
+
+
+def assert_in_budget(option: str, path: pathlib.Path) -> None:
+    """The budget lives in check_budgets.py, which also measures: `option` says what `path` is."""
+    proc = run_cmd([sys.executable, str(REPO_ROOT / "scripts" / "check_budgets.py"), option, str(path)])
+    assert proc.returncode == 0, f"{proc.stdout}{proc.stderr}"
 
 
 def count_o200k_tokens(obj_or_text: Any) -> int:
