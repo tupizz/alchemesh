@@ -40,6 +40,19 @@ test("the button is there only when the script has a camera", async ({ playgroun
   await expect(frame(page)).toBeHidden();
 });
 
+test("a camera that no line of the script uses gives the view back, and takes its button with it", async ({ playground, page }) => {
+  await playground.replaceScript(`${BALL}def shot(x) = camera(eye=(x, -9, 1), target=(0, 0, 0))\n`);
+  await expect(playground.partNames).toHaveText(["ball", "post"]);
+  await through(page).click();
+  await expect(through(page)).toBeHidden();
+  await expect(frame(page)).toBeHidden();
+  await expect(compass(page)).toBeVisible();
+  // It is there as soon as a line uses it.
+  await playground.replaceScript(`${BALL}def shot(x) = camera(eye=(x, -9, 1), target=(0, 0, 0))\nshot(0)\n`);
+  await through(page).click();
+  await expect(frame(page)).toBeVisible();
+});
+
 test("the view moves with the time, and the second click gives the own view back", async ({ playground, page }) => {
   await playground.replaceScript(TOUR);
   await page.getByRole("button", { name: "Pause", exact: true }).click();

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, extname } from "node:path";
 import { loadAlchemesh } from "../lib/index.mjs";
+import { linkOf } from "./editor-link.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
 import { cannotRead, evalWithFiles, limitImports, readAsset, unsupportedPath } from "./local-files.mjs";
 
@@ -14,7 +15,7 @@ const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
 ).version;
 
-const scriptOptions = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--strict|--no-strict] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--scene] [--pivot origin|center|base] [--smooth DEG]";
+const scriptOptions = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--strict|--no-strict] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--scene] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const previewOptions = "[--size PX] [--view quad|front|back|right|left|top|iso]";
 const scriptUsage = `${scriptOptions} [--out|-o FILE] [--render PNG] [--draw SVG] ${previewOptions} [file|-]`;
 const commandUsage = new Map([
@@ -24,7 +25,8 @@ const commandUsage = new Map([
   ["draw", `alchemesh draw ${scriptOptions} (--out|-o|--draw) SVG [--render PNG] ${previewOptions} [file|-]`],
   ["inspect", "alchemesh inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
   ["spec", "alchemesh spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
-  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE] [--max-faces N] [--max-import-bytes N]"],
+  ["mcp", "alchemesh mcp [--root DIR]... [--log FILE] [--max-faces N] [--max-import-bytes N] [--editor-link=local|full|off | --no-editor-link]"],
+  ["setup", "alchemesh setup claude-desktop|codex|cursor|vscode|antigravity|grok|gemini|opencode"],
   ["version", "alchemesh version | alchemesh --version | alchemesh -V"],
 ]);
 
@@ -45,6 +47,7 @@ function printHelp() {
       `  --strict/--no-strict  Enforce watertight manifold geometry and reject perturbed Boolean results (default: --strict)\n` +
       `  --critique            Run deterministic craftsmanship lint & assembly contact checks\n` +
       `  --profile PROFILE     Lint threshold profile: general|mechanical|print (default: general)\n` +
+      `  --editor-link         Print a link that opens a copy of the scene in the online editor\n` +
       `  --json                Emit machine-readable JSON observation to stdout\n\n` +
       `EXAMPLES:\n` +
       `  alchemesh eval --scene --out scene.glb --render preview.png scene.alchemesh\n` +
@@ -126,6 +129,12 @@ async function main() {
   if (!commandUsage.has(cmd)) unknownCommand(cmd);
   if (cmd === "mcp") {
     await import("./alchemesh-mcp.mjs");
+    return;
+  }
+  if (cmd === "setup") {
+    const { setup } = await import("./setup.mjs");
+    if (args.length > 2) usageErr(`unexpected argument '${args[2]}' for 'alchemesh setup'`);
+    process.exitCode = await setup(args[1]).catch((error) => usageErr(error.message));
     return;
   }
 
@@ -248,6 +257,7 @@ async function main() {
   let exportScene = false;
   let pivot = null;
   let smoothDeg = null;
+  let editorLink = false;
   const outPaths = [];
   let renderPath = null;
   let drawPath = null;
@@ -313,6 +323,8 @@ async function main() {
       includeRawBox = true;
     } else if (a === "--json") {
       asJson = true;
+    } else if (a === "--editor-link") {
+      editorLink = true;
     } else if (a === "--scene") {
       exportScene = true;
     } else if (a === "--pivot") {
@@ -424,20 +436,27 @@ async function main() {
       await writeFile(drawPath, svgData);
     }
 
+    // The options of this command are lines of the script there.
+    const inEditor = editorLink && await editorLinkOf(session, dialect, [...(unit === null ? [] : [`units("${unit}")`]), ...exportDefaults, src].join("\n"));
     const lintRep = critique ? session.lint({ includeRawBox, profile: lintProfile }) : null;
     if (isLintCmd) {
       if (asJson) {
-        process.stdout.write(JSON.stringify({ ...lintRep, warnings: obs.warnings, boolean_approximate: obs.boolean_approximate }) + "\n");
+        process.stdout.write(JSON.stringify({ ...lintRep, warnings: obs.warnings, boolean_approximate: obs.boolean_approximate, ...(inEditor && { editor: inEditor }) }) + "\n");
       } else {
         process.stdout.write((lintRep.text ?? "") + "\n");
         for (const warning of obs.warnings ?? []) process.stderr.write(`WARN: ${warning}\n`);
       }
     } else if (asJson) {
-      const payload = lintRep ? { ...obs, lint: lintRep } : obs;
+      const payload = { ...obs, ...(lintRep && { lint: lintRep }), ...(inEditor && { editor: inEditor }) };
       process.stdout.write(JSON.stringify(payload) + "\n");
     } else {
       process.stdout.write(obs.text + "\n");
       if (lintRep?.critique) process.stdout.write(lintRep.critique + "\n");
+    }
+    if (inEditor && !asJson) {
+      if (inEditor.link) process.stdout.write(`editor: ${inEditor.link}\n`);
+      if (inEditor.files?.length) process.stdout.write(`drop in the editor: ${inEditor.files.join(", ")}\n`);
+      if (inEditor.why) process.stderr.write(`NOTE: no editor link for this scene: ${inEditor.why}\n`);
     }
     if (strict && !obs.ok) {
       process.exitCode = 3;
@@ -457,6 +476,11 @@ async function main() {
   } finally {
     session?.free();
   }
+}
+
+async function editorLinkOf(session, dialect, script) {
+  if (!/pipe$/.test(dialect)) return { why: "the editor reads only the pipe dialect" };
+  return linkOf(session, script).catch((error) => ({ why: error.message }));
 }
 
 main().catch((err) => {

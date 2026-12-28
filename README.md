@@ -7,7 +7,7 @@
 Alchemesh is a 3D modelling program in Rust that makes models from short scripts, written by you or by an AI agent.
 It wants to be a Blender on steroids, friendly to developers from day 0.
 
-[Try it in the browser](https://alchemesh.dev), or [make your first part](#your-first-part-in-one-minute).
+[Try it in the browser](https://editor.alchemesh.dev), or [make your first part](#your-first-part-in-one-minute).
 
 ## One sentence, one scene
 
@@ -33,9 +33,9 @@ The score is from two AI judges, who saw only the pictures.
 
 ## Try it in the browser
 
-[![The playground: the script of a desk lamp on the left, the lamp in the middle with its red shade selected, and the parts and numbers of the shade on the right](docs/assets/playground.jpg)](https://alchemesh.dev)
+[![The playground: the script of a desk lamp on the left, the lamp in the middle with its red shade selected, and the parts and numbers of the shade on the right](docs/assets/playground.jpg)](https://editor.alchemesh.dev)
 
-Open [alchemesh.dev](https://alchemesh.dev).
+Open [editor.alchemesh.dev](https://editor.alchemesh.dev).
 There is nothing to install.
 Change a number in the script and the lamp changes.
 Click a part to move, turn or resize it, and the script changes.
@@ -87,7 +87,7 @@ That picture is `mug.png`.
 With `--scene`, `mug.glb` has both parts, the mug and the coaster, and it opens in Blender.
 The command also prints the size of each part, and `WT=ok` when it is a closed solid.
 
-Now change `90` to `140` and run it again, or [open the same script in the playground](https://alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
+Now change `90` to `140` and run it again, or [open the same script in the playground](https://editor.alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
 The [tutorial](docs/tutorials/first-part.md) goes further, with holes, a section and a file for 3D printing.
 
 ### Compile it
@@ -103,17 +103,20 @@ target/release/alchemesh eval mug.alchemesh --scene --render mug.png --view iso 
 ## Give it to your agent
 
 Alchemesh has an MCP server with four tools: run a script, inspect the scene, go back, and export.
-For Claude Code, run this in the folder of your project, with the path of your clone:
+For Claude Code, paste this in a terminal:
+
+<!-- assistants:claude-code -->
 
 ```bash
-claude mcp add alchemesh -- node /path/to/alchemesh/bin/alchemesh-mcp.mjs --root "$PWD"
+claude plugin install alchemesh --marketplace tupizz/alchemesh
 ```
 
-`--root` keeps the server inside that folder.
-`claude mcp list` shows it as connected.
-Then start `claude` there, and ask for a mug on a coaster, saved as `mug.glb`.
+<!-- end of assistants -->
 
-[Other agents](docs/how-to/connect-ai-agents.md) use the same command in their own settings.
+Then start `claude` in your project, and ask for a mug on a coaster, saved as `mug.glb`.
+After each change Claude offers an address that [opens a copy of the scene in the online editor](docs/how-to/connect-ai-agents.md#open-each-change-in-the-online-editor).
+
+[ChatGPT, Codex, Cursor, VS Code, Antigravity, Grok, Gemini CLI and others](docs/how-to/connect-ai-agents.md#paste-one-of-these) have one paste each too.
 An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent-setup.md).
 
 ## What it can do

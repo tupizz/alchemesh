@@ -62,7 +62,7 @@ impl Pose {
     /// Turns an arm from the chest. The collar bone takes a third of what is over 30 degrees, as it does
     /// in people, so that a raised arm brings its shoulder along.
     pub fn arm(&mut self, body: &Body, side: Side, turn: Turn) {
-        let [collar, arm] = ["shoulder", "arm"].map(|part| body.joint(&format!("{}_{part}", side.name())));
+        let [collar, arm] = body.limb(side, ["shoulder", "arm"]);
         let turn = unit(turn);
         let axis = Vec3::new(turn[0], turn[1], turn[2]) * turn[3].signum();
         let angle = 2.0 * axis.len().atan2(turn[3].abs());
@@ -133,6 +133,11 @@ impl Body {
         (0..shaped.verts.len()).map(|v| self.bent(shaped, motions, v)).collect()
     }
 
+    /// Where the vertices are in a pose.
+    pub(crate) fn skin(&self, shaped: &Shaped, pose: &Pose) -> Vec<Vec3> {
+        self.bend(shaped, &self.motions(shaped, pose))
+    }
+
     /// Where one vertex goes with its bones.
     pub(crate) fn bent(&self, shaped: &Shaped, motions: &[Motion], v: usize) -> Vec3 {
         self.weights[v].iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
@@ -140,6 +145,11 @@ impl Body {
             sum + (shaped.verts[v].mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
         })
     }
+}
+
+/// How high the lowest of some points is.
+pub(crate) fn lowest(points: &[Vec3]) -> f64 {
+    points.iter().map(|p| p.z).fold(f64::MAX, f64::min)
 }
 
 fn unit(turn: Turn) -> Turn {
@@ -170,6 +180,7 @@ pub(crate) fn around(axis: Vec3, angle: f64) -> Turn {
 }
 
 /// The turn that takes another one back.
+#[inline(never)]
 pub(crate) fn back([x, y, z, w]: Turn) -> Turn {
     [-x, -y, -z, w]
 }

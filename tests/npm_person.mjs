@@ -65,8 +65,19 @@ for (const [asked, size, sum] of [
   }
 }
 
+// Someone who sits down is as high at the end as someone who only sits, over a seat behind their feet.
+{
+  const { motion } = run('ana = person(moves=[("stop", 0.2), ("sit", 0.5)])');
+  const [data] = motion.people;
+  const person = openPerson(data, session.mesh(data.mesh));
+  const top = (second) => (person.at(second), person.positions.reduce((most, value, i) => (i % 3 === 2 ? Math.max(most, value) : most), 0));
+  const still = run('ana = person(pose="sit")').parts.ana;
+  assert.ok(Math.abs(top(0) - 1.7) < 0.02 && Math.abs(top(motion.seconds) - still.bbox_max[2]) < 0.002, `${top(0)} ${top(motion.seconds)}`);
+}
+
 // A mistake is an error of the script, with its line.
 assert.throws(() => run('\nana = person(pose="sitting")'), /line 2: .*'sitting'.*stand, sit/);
+assert.throws(() => run('\nana = person(moves=("sitting", 1))'), /line 2: .*'sitting'.*sit.*turn/);
 await assert.rejects(loadPeople({ body: new Uint8Array(100) }), /person/);
 session.free();
 console.log("OK: people");

@@ -8,6 +8,9 @@
 //! This crate is compiled for speed, because its running time grows with the number of pixels.
 //! Its items are for the crates above and can change in any version.
 
+// No page compresses anything, so its module stays as small as it is.
+#[cfg(not(target_arch = "wasm32"))]
+mod deflate;
 mod framebuffer;
 mod image;
 mod inflate;
@@ -19,6 +22,8 @@ mod png_read;
 mod shading;
 mod triangle;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use deflate::deflate_raw;
 pub use framebuffer::Framebuffer;
 pub use image::{to_linear, Image, Wrap};
 pub use inflate::{inflate_raw, inflate_zlib};

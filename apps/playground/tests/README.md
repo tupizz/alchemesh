@@ -162,6 +162,8 @@ Written before the code. Each line names the test that covers it.
 | A reload plays the demo again over what the person made of it | The address asks for the demo once | `e2e/demos` |
 | An old or wrong name of a demo in the address breaks the editor, or a demo takes the place of a scene that somebody sent | The editor opens as always, and what follows `#` goes first | `e2e/demos` |
 | A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
+| The film on a card costs a phone data, or moves for who asks for less motion | It comes only for a large card, plays five seconds without sound, and stops | `e2e/demos` |
+| A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
@@ -374,10 +376,31 @@ Written before the code. Each line names the test that covers it.
 | The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
 | The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
 | A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
+| A camera is only in a comment, a text or a function that nothing calls, and the button does nothing. Or a text with `#` before it hides one that is there | The page reads past texts and comments, and what the engine does not have gives the view back | `unit/video`, `e2e/camera` |
 | Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
 | The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
+| A link to a scene, an invitation or a demo at alchemesh.dev, from before the editor had an address of its own, opens the presentation | It opens the same thing in the editor, also when it is pasted into a tab that shows the presentation | `e2e/addresses` |
+| The code of an invitation goes to a server on the way to the editor, or the presentation shows for a moment first | No request has it, and nothing is painted before the editor | `e2e/addresses` |
+| A copy on another computer sends people to alchemesh.dev, or shows the presentation in place of the editor | Only the two names are special. Everywhere else `/` is the editor and every link stays there | `e2e/addresses` |
+| A search finds the editor with a scene of somebody, or the presentation under two addresses | The editor asks not to be listed, and the presentation names its one address | `e2e/addresses` |
+| Someone with projects at alchemesh.dev finds the editor empty | Their projects, files, pictures and conversations are copied at the first visit, with what the last page could not write. The first ones stay | `e2e/addresses` |
+| The key of the person goes along with the projects | It stays where it was, and the person connects again | `e2e/addresses` |
+| The copy runs again, in two tabs, or after it stopped in the middle, and projects are there twice, without a file, or come back after a delete | Each one is there once and whole. One that was deleted stays deleted | `e2e/addresses` |
+| The copy writes over a project that somebody changed at the new address | Both stay: the one from the old address comes as a copy | `e2e/addresses` |
+| The old address does not answer, or this browser keeps nothing | The editor opens as fast as ever | `e2e/addresses` |
+| Another site asks for the projects, or gives the editor projects of its own | It gets no answer, and what it says is not heard | `e2e/addresses` |
+| Safari hides the projects from a frame, and nobody hears of it | The list has a link that brings them, until it was used or put away. Other browsers never show it | `e2e/addresses` |
+| The browser blocks the window that would bring the projects | There is none to block: it is a link, and what it opens closes itself | `e2e/addresses` |
+| Someone opens the presentation and thinks that the projects are gone | A line says that they are here, and opens them in the editor. It is not there for anybody else, and goes away once they are in the editor | `e2e/addresses` |
+| Fifteen people far away have as many triangles as one that fills the view, and a phone cannot turn the view | What is far is drawn with fewer triangles. The count, the clicks, a photo, a video and a file have all of them | `e2e/far` |
+| A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
+| Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
+| Fewer triangles for someone who stands leave the skin when they walk or wave | They stay on the skin in every pose | `unit/far` |
+| The work for the far parts makes a number that somebody drags slower, or goes on for a part that is gone | It waits until the scene is still, and what is not in the scene any more is stopped. A shape is worked out once for all its copies | `unit/far` |
+| The file for that work does not come, or it fails | Every part is drawn whole, and nobody reads an error | `unit/far`, `e2e/far` |
+| Everyone downloads it, also for a scene that is small or near | Only a scene with something heavy and far away asks for it | `e2e/far` |
 
 `node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.

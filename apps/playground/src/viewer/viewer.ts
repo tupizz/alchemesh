@@ -31,9 +31,11 @@ import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
 import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
+import { IN_A_METRE } from "../files/lines.ts";
 import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
+import { dropFew, Far, isFar, withFew } from "./far/far.ts";
 import { Film, toCanvas } from "./film.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, type Footing, Grab, type Motion, rayFrom } from "./grab.ts";
@@ -120,6 +122,10 @@ const CALM_MS = 150;
 /** At how many moments of a motion the parts must be in the view, and how many matrices that may take. */
 const MOMENTS_IN_VIEW = 16;
 const MOST_IN_VIEW = 20_000;
+/** A part with fewer triangles than this, in all its copies, is quick to draw anyway. */
+const HEAVY = 20_000;
+/** What is far away may be this much beside its place, in metres. */
+const FAR_ERROR = 0.001;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
@@ -132,6 +138,8 @@ export type Following = "scene" | "changes" | "nothing";
 interface Shape {
   source: Geometry;
   mesh: BufferGeometry;
+  /** The same corners with fewer triangles, once they are there. */
+  far: BufferGeometry | null;
   edges: BufferGeometry | null;
   /** Its faces, once somebody looked for one. */
   pieces: Pieces | null;
@@ -166,6 +174,8 @@ interface Shown {
   /** Where the copies are drawn, also while a joint moves them. */
   places: Matrix4[];
   box: Box3;
+  /** Fewer triangles look the same from where the camera is. */
+  isFar: boolean;
   arrived: number;
   /** A joint or the time moved it since the scene came. */
   isPosed: boolean;
@@ -228,6 +238,15 @@ export class Viewer {
     this.#isPosed = false;
     this.#draw();
   });
+  #far = new Far(
+    () => new Worker(new URL("./far/far.worker.ts", import.meta.url), { type: "module" }),
+    (id, few) => {
+      const shape = this.#shapes.get(id);
+      if (!shape) return;
+      shape.far = withFew(shape.mesh, few);
+      this.#draw();
+    },
+  );
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -316,13 +335,14 @@ export class Viewer {
   /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
   show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
     if (this.#grab && hand) this.#selection = hand;
+    const isSameUnit = unit === this.#unit;
     this.#unit = unit;
     this.#isPosed = false;
     for (const source of geometries) {
       this.#drop(source.id);
       const mesh = toBuffer(source);
       const person = movement?.person(source.id);
-      this.#shapes.set(source.id, { source, mesh, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
+      this.#shapes.set(source.id, { source, mesh, far: null, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
     }
     const now = performance.now();
     const before = this.#shown;
@@ -347,6 +367,9 @@ export class Viewer {
     for (const gone of before.values()) this.#remove(gone);
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
+    // The same numbers in another unit may lose more, or less.
+    if (!isSameUnit) for (const shape of this.#shapes.values()) this.#dropFar(shape);
+    this.#far.keep(new Set(isSameUnit ? [...used].filter((id) => !geometries.some((geometry) => geometry.id === id)) : []));
     const seen = [...this.#shapes.values()].flatMap(({ source }) => source.materials).flatMap(({ image, glow }) => [image, glow]);
     this.#materials.take(images, new Set(seen.flatMap((one) => one?.id ?? [])));
     this.#movement = movement;
@@ -633,7 +656,7 @@ export class Viewer {
       // Nobody keeps a picture of a part that still grows.
       this.#arrive(Infinity);
       this.#place(performance.now());
-      this.#bend();
+      this.#shade();
       const { active: camera, distance } = this.#camera;
       const images: ImageData[] = [];
       this.#renderer.setRenderTarget(film.target);
@@ -697,6 +720,7 @@ export class Viewer {
     clearTimeout(this.#calm);
     clearTimeout(this.#pointing);
     this.#others.dispose();
+    this.#far.dispose();
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
     this.#materials.dispose();
     this.#outline.dispose();
@@ -1122,7 +1146,7 @@ export class Viewer {
     group.add(mesh);
     this.#scene.add(group);
     shape.mesh.computeBoundingBox();
-    return { part, group, places, box: boxOf(shape, places), arrived, isPosed: false, sweep: null };
+    return { part, group, places, box: boxOf(shape, places), isFar: false, arrived, isPosed: false, sweep: null };
   }
 
   /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
@@ -1156,9 +1180,16 @@ export class Viewer {
 
   #drop(id: string): void {
     const shape = this.#shapes.get(id);
-    shape?.mesh.dispose();
-    shape?.edges?.dispose();
+    if (!shape) return;
+    this.#dropFar(shape);
+    shape.mesh.dispose();
+    shape.edges?.dispose();
     this.#shapes.delete(id);
+  }
+
+  #dropFar(shape: Shape): void {
+    if (shape.far) dropFew(shape.far);
+    shape.far = null;
   }
 
   #refresh(): void {
@@ -1311,16 +1342,48 @@ export class Viewer {
     });
   }
 
-  /** Puts the camera, the parts and the shadows where they are at this moment. Returns true while something moves. */
+  /** Puts the camera and the parts where they are at this moment. Returns true while something moves. */
   #place(now: number): boolean {
     const moving = this.#camera.update(now);
     if (this.#player.tick(now, this.#grab !== null)) this.#showMoment();
     const arriving = this.#arrive(now);
-    if (this.#shadowIsOld && !this.#filmed) {
-      this.#shadowIsOld = false;
-      this.#lighting.fit(this.#filled());
-    }
     return moving || arriving || (this.#player.isPlaying && !this.#grab);
+  }
+
+  /** Puts the shadows and the skin of the people where the parts are. */
+  #shade(): void {
+    this.#bend();
+    if (!this.#shadowIsOld) return;
+    this.#shadowIsOld = false;
+    this.#lighting.fit(this.#filled());
+  }
+
+  /** Gives fewer triangles to what is far away, until the result is called. Only the view has them: a click, a photo, a video and a saved picture meet the whole shape. */
+  #thin(camera: TurntableCamera["active"]): () => void {
+    if (this.#shading === "wire") return () => {};
+    if (this.#grab) this.#far.wait();
+    const { height } = this.#renderer.getDrawingBufferSize(new Vector2());
+    const error = FAR_ERROR * (IN_A_METRE[this.#unit] ?? 1);
+    const thinned: { solid: Mesh; mesh: BufferGeometry }[] = [];
+    for (const shown of this.#shown.values()) {
+      const shape = this.#shapes.get(shown.part.geometry)!;
+      if (!shown.group.visible || (shape.source.indices.length / 3) * shown.places.length < HEAVY) continue;
+      shown.isFar = isFar(camera, height, drawnBox(shown), shown.places, error, shown.isFar);
+      if (!shown.isFar) continue;
+      if (!shape.far) {
+        this.#far.want(shape.source.id, shape.source, error);
+        continue;
+      }
+      const solid = solidOf(shown.group)!;
+      // three.js looks for it in every picture. The skin of someone who moves has another one for each scene.
+      if (!shape.mesh.boundingSphere) shape.mesh.computeBoundingSphere();
+      shape.far.boundingSphere = shape.mesh.boundingSphere;
+      solid.geometry = shape.far;
+      thinned.push({ solid, mesh: shape.mesh });
+    }
+    return () => {
+      for (const { solid, mesh } of thinned) solid.geometry = mesh;
+    };
   }
 
   get #isSlow(): boolean {
@@ -1341,7 +1404,6 @@ export class Viewer {
     clearTimeout(this.#calm);
     const moving = this.#place(now);
     if (this.#filmed) return this.#renderFilmed(this.#filmed, moving, isSlow && moving);
-    this.#bend();
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
@@ -1352,7 +1414,13 @@ export class Viewer {
     this.#view = view;
     this.#isChanging = false;
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
-    this.#lighting.draw(camera, this.#camera.distance, isInHurry);
+    const thick = this.#thin(camera);
+    try {
+      this.#shade();
+      this.#lighting.draw(camera, this.#camera.distance, isInHurry);
+    } finally {
+      thick();
+    }
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
@@ -1445,7 +1513,7 @@ function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boole
 }
 
 /** The surface of a part, which is there in every shading. */
-const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
+const solidOf = (group: Group): Mesh | undefined => group.children.find((child): child is Mesh => child.userData.solid);
 
 const edgesOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.edges() ?? new EdgesGeometry(mesh, 1);
 

@@ -1,6 +1,6 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_app::{export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
+use alchemesh_app::{editor_link, export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
 use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
@@ -29,7 +29,7 @@ pub(crate) fn write_stdout_line(line: &str) -> bool {
     }
 }
 
-const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--pivot origin|center|base] [--smooth DEG]";
+const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const PREVIEW_OPTIONS: &str =
     "[--size PX] [--view quad|front|back|right|left|top|iso] [--mode shaded|section|wire|scale] [--aa]";
 const DRAW_OPTIONS: &str = "[--callouts] [--fit SPEC]";
@@ -97,6 +97,7 @@ fn print_help() {
            --json                Emit machine-readable JSON observation to stdout\n\
            --pivot MODE          glTF node origin for every part: origin|center|base (default: origin)\n\
            --smooth DEG          Default auto-smooth angle for parts that never call smooth()/flat() (0 = flat)\n\
+           --editor-link         Print a link that opens a copy of the scene in the online editor\n\
          \n\
          EXAMPLES:\n\
            alchemesh eval --scene --out scene.glb --render preview.png scene.alchemesh\n\
@@ -623,6 +624,8 @@ fn main() {
     let mut report_disjoint = false;
     let mut as_json = false;
     let mut export_scene = false;
+    let mut wants_link = false;
+    let mut pivot_line = None;
     let mut out_paths: Vec<PathBuf> = Vec::new();
     let mut render_paths: Vec<PathBuf> = Vec::new();
     let mut draw_paths: Vec<PathBuf> = Vec::new();
@@ -906,6 +909,10 @@ fn main() {
                 export_scene = true;
                 i += 1;
             }
+            "--editor-link" => {
+                wants_link = true;
+                i += 1;
+            }
             "--pivot" => {
                 if option_value(&args, i).is_none() {
                     eprintln!("ERR: --pivot requires value (origin|center|base)");
@@ -916,6 +923,7 @@ fn main() {
                         eprintln!("ERR: {e}");
                         process::exit(2);
                     });
+                pivot_line = Some(format!("pivot(\"{}\")", args[i + 1]));
                 i += 2;
             }
             "--smooth" => {
@@ -1131,6 +1139,30 @@ fn main() {
                     fail_output(format!("draw failed: {e}"));
                 }
             }
+            let in_editor = wants_link.then(|| {
+                // The options of this command are lines of the script there.
+                let lines = [
+                    unit.map(|unit| format!("units(\"{}\")", unit.symbol())),
+                    chord_tol.map(|tol| format!("chord_tol({tol})")),
+                    pivot_line,
+                    export_settings.smooth_deg.map(|deg| if deg > 0.0 { format!("smooth({deg})") } else { "flat()".into() }),
+                    Some(src),
+                ];
+                match dialect {
+                    Dialect::Pipe => editor_link::link_of(&scene, &lines.into_iter().flatten().collect::<Vec<_>>().join("\n")),
+                    Dialect::Compact => Err("the editor reads only the pipe dialect".into()),
+                }
+            });
+            let with_editor = |mut value: serde_json::Value| {
+                if let (Some(link), Some(object)) = (&in_editor, value.as_object_mut()) {
+                    let editor = match link {
+                        Ok((link, files)) => serde_json::json!({ "link": link, "files": files }),
+                        Err(why) => serde_json::json!({ "why": why }),
+                    };
+                    object.insert("editor".into(), editor);
+                }
+                value
+            };
             let lint_report = if critique {
                 let mut opts = LintOptions::for_profile(lint_profile);
                 opts.include_raw_box = include_raw_box;
@@ -1152,7 +1184,7 @@ fn main() {
                             serde_json::json!(obs.boolean_approximate),
                         );
                     }
-                    write_stdout_line(&value.to_string());
+                    write_stdout_line(&with_editor(value).to_string());
                 } else {
                     write_stdout_line(&rep.full_text());
                     for warning in &obs.warnings {
@@ -1170,7 +1202,10 @@ fn main() {
                                 .expect("LintReport serialization is infallible"),
                         );
                     }
-                    write_stdout_line(&val.to_string());
+                    write_stdout_line(&with_editor(val).to_string());
+                } else if in_editor.is_some() {
+                    let value = serde_json::to_value(&obs).expect("Observation serialization is infallible");
+                    write_stdout_line(&with_editor(value).to_string());
                 } else {
                     write_stdout_line(
                         &serde_json::to_string(&obs)
@@ -1182,6 +1217,18 @@ fn main() {
                     if let Some(crit) = rep.critique_text() {
                         write_stdout_line(&crit);
                     }
+                }
+            }
+            if !as_json {
+                match &in_editor {
+                    Some(Ok((link, files))) => {
+                        write_stdout_line(&format!("editor: {link}"));
+                        if !files.is_empty() {
+                            write_stdout_line(&format!("drop in the editor: {}", files.join(", ")));
+                        }
+                    }
+                    Some(Err(why)) => eprintln!("NOTE: no editor link for this scene: {why}"),
+                    None => {}
                 }
             }
             if strict && !obs.ok {

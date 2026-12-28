@@ -428,6 +428,16 @@ export class Studio {
     void this.paint().then(() => this.#go(wanted));
   }
 
+  /** Whoever is here looks at the first scene, and did nothing with it. */
+  get isUntouched(): boolean {
+    return !this.#project?.isKept && !this.#state.log.length && !this.#state.busy && !this.#demo && !location.hash;
+  }
+
+  /** Says something that the person should know. */
+  tell(text: string): void {
+    this.#log({ kind: "notice", text });
+  }
+
   /** What the list may change of the project that is open. */
   get project(): OpenProject | null {
     return this.#project;
@@ -1527,6 +1537,8 @@ export class Studio {
     const cameras = await this.#engine.cameras().catch(() => []);
     if (this.#disposed) return;
     this.#cameras = cameras;
+    // Such as one in a function that nothing calls.
+    if (!cameras.length) this.#set({ hasCamera: false, isThroughCamera: false });
     const { video } = this.#state;
     if (!video) return this.#preview();
     const names = cameras.map(({ name }) => name);
@@ -1746,7 +1758,10 @@ export class Studio {
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
-    for (const { ask, answers } of demo!.then) if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+    for (const { ask, answers, camera } of demo!.then) {
+      if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+      if (camera && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.lookThroughCamera(true);
+    }
   }
 
   #newAgent(before?: Before): Agent {

@@ -66,7 +66,7 @@ const ARGUMENTS: &[&str] = &[
 
 pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
     .topic("person")
-    .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)"#)
+    .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=)"#)
     .make(|work, given| {
         let mut asked = format!("person:height={};pose={}", given.get::<f64>("height"), given.get::<String>("pose"));
         for argument in ARGUMENTS.iter().filter_map(|argument| SHARES.iter().find_map(|share| argument.strip_suffix(share))) {
@@ -122,13 +122,13 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
 /// What the script writes as `moves=[("walk", (3, 0, 0)), ("wave", 2)]`, for the host. A point of the scene is
 /// for the host in metres and from the person, who looks along -y there.
 fn moves(given: &Given, metre: f64) -> Result<String, String> {
-    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("stop", 0.5), ("wave", 2)]: a point of the scene, degrees to their left, or seconds"#;
+    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene, degrees to their left, or seconds for a pose, "stop" and "wave""#;
     let moves: Vec<Val> = given.get("moves");
     if moves.is_empty() {
         return Ok(String::new());
     }
     if given.get::<String>("pose") != "stand" {
-        return Err("a person starts to move from pose=\"stand\". Leave the pose out".to_string());
+        return Err("a person starts to move from pose=\"stand\". Leave the pose out, or make it the first of the moves".to_string());
     }
     let points: Vec<_> = POINTS.iter().filter(|part| !given.get::<Vec<Vec3>>(part).is_empty()).map(|part| format!("{part}=")).collect();
     if !points.is_empty() {
@@ -159,11 +159,11 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
                 degrees if degrees.abs() <= 360.0 => format!("turn {}", rounded(degrees)),
                 degrees => return Err(format!("a turn goes from -360 to 360 degrees, and this one is {degrees}")),
             },
-            "stop" | "wave" => match value.as_num(name)? {
+            // The host knows the poses, and says which ones there are when this is none.
+            _ => match value.as_num(name).map_err(|_| format!("\"{name}\" takes seconds, and only \"walk\" goes to a point"))? {
                 seconds if seconds > 0.0 => format!("{name} {}", rounded(seconds)),
                 seconds => return Err(format!("\"{name}\" takes more than 0 seconds, and this one is {seconds}")),
             },
-            _ => return Err(format!("a person has no move \"{name}\". There are walk, turn, stop, wave")),
         });
     }
     Ok(format!(";moves={}", words.join(",")))

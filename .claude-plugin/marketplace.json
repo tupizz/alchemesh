@@ -1,0 +1,7 @@
+{
+  "name": "alchemesh",
+  "owner": { "name": "Tadeu Tupinambá" },
+  "plugins": [
+    { "name": "alchemesh", "source": "./", "description": "Make 3D models from a sentence, and open each change in the online editor." }
+  ]
+}
