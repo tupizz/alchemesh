@@ -1,7 +1,7 @@
 //! A character with its motion and the edits of a person, in the last version that worked.
 
 use crate::bind::{Binding, Bound};
-use crate::contact::Motion;
+use crate::contact::{Motion, Part, Ready};
 use crate::model::{Channel, Clip, Model, Pose, Way, What};
 use crate::place::{between, Turn};
 use serde::{Deserialize, Serialize};
@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 /// The keys that a solved bone gets for each second.
 const RATE: f64 = 30.0;
+/// The moments of each second in which a saved file is measured: eight for each key.
+const LOOKS: f64 = 240.0;
 /// A tenth of a millimetre for a character in metres. Less than that is not a miss.
 const CLOSE: f64 = 1e-4;
 
@@ -17,7 +19,7 @@ const SAME: f64 = 1e-5;
 
 /// One change, as a person says it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     /// Another place for a node, along the axes of its parent: a higher handle, a taller step.
     Move { node: String, by: [f64; 3] },
@@ -67,6 +69,7 @@ impl std::fmt::Display for Problem {
 impl std::error::Error for Problem {}
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Project {
     /// The file it was made with. A motion that nobody opened yet has none.
     #[serde(default)]
@@ -209,6 +212,36 @@ impl Take {
         Self::with(source, motion, edits, file.as_ref())
     }
 
+    /// How far each hand and foot of a saved file is from what it holds, at its worst moment. It looks between
+    /// the keys too, where a player only goes from one to the next.
+    pub fn slips(&self, saved: &[u8]) -> Result<Vec<Missed>, Problem> {
+        let mut model = Model::open(saved)?;
+        if model.nodes.len() != self.solved.nodes.len() {
+            return Err(Problem::Other("the saved file has other nodes".into()));
+        }
+        model.bound.clone_from(&self.free.model.bound);
+        let mut slips = Vec::new();
+        for Part { clip, .. } in &self.free.motion.clips {
+            let ready = self.free.motion.ready(&model, clip)?;
+            let channels = &model.clips[model.clip(clip)?].channels;
+            let whole = model.seconds(clip).unwrap_or(0.0);
+            let mut times: Vec<f64> = (0..=(whole * LOOKS).ceil() as usize).map(|look| (look as f64 / LOOKS).min(whole)).collect();
+            times.extend(ready.iter().flat_map(Ready::key_times).filter(|time| (0.0..=whole).contains(time)));
+            let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
+            for time in times {
+                let pose = model.pose_of(channels, time);
+                for (contact, worst) in ready.iter().zip(&mut worst) {
+                    let Some(missing) = contact.slip(&model, &pose, time) else { continue };
+                    if worst.as_ref().is_none_or(|worst| missing > worst.missing) {
+                        *worst = Some(Missed { clip: clip.clone(), contact: contact.contact.name.clone(), time, missing });
+                    }
+                }
+            }
+            slips.extend(worst.into_iter().flatten());
+        }
+        Ok(slips)
+    }
+
     /// A GLB that plays anywhere, with the edits and the contacts in its keys.
     pub fn save_glb(&self) -> Vec<u8> {
         self.solved.save()
@@ -224,6 +257,13 @@ struct Built {
 fn build(source: &[u8], motion: &Motion, edits: &[Edit], before: Option<&Binding>) -> Result<Built, Problem> {
     let model = Model::open(source)?;
     model.glb.editable()?;
+    let about = &model.json()["asset"]["extras"];
+    if let Some(original) = about["alchemesh"]["edited_from"].as_str() {
+        return Err(Problem::Other(format!("this file was saved from an edit of the one with SHA-256 {original}. Start from that one, with every edit in its project")));
+    }
+    if !about.is_null() && !(about.is_object() && (about["alchemesh"].is_null() || about["alchemesh"].is_object())) {
+        return Err(Problem::Other("asset.extras of the file has no place for the name of its original. Make it an object".into()));
+    }
     let names = motion.names().chain(edits.iter().flat_map(Edit::nodes)).cloned().collect();
     let binding = Binding::new(source, &model, names, before)?;
     let version = || -> Result<Version, Problem> {
@@ -242,6 +282,7 @@ fn build(source: &[u8], motion: &Motion, edits: &[Edit], before: Option<&Binding
         return Err(Problem::OutOfReach(missed));
     }
     solved.model.write_clips();
+    solved.model.glb.change()["asset"]["extras"]["alchemesh"]["edited_from"] = binding.sha256.clone().into();
     Ok(Built { binding, free, solved: solved.model })
 }
 

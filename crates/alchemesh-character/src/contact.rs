@@ -8,11 +8,13 @@ use serde::{Deserialize, Serialize};
 
 /// The contacts of each clip of a character.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Motion {
     pub clips: Vec<Part>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Part {
     pub clip: String,
     /// The end goes on to the start.
@@ -27,6 +29,7 @@ pub struct Part {
 
 /// A body that goes along when a person moves something, so that its legs do not have to do it all.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Carry {
     pub node: String,
     /// What a person moves. The way that the clip itself moves it does not count.
@@ -37,6 +40,7 @@ pub struct Carry {
 
 /// An arm or a leg that keeps its end on something.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Contact {
     pub name: String,
     /// The three bones: shoulder, elbow and hand, or hip, knee and foot
@@ -56,6 +60,7 @@ pub struct Contact {
 
 /// From this time on, the end goes from this hold to the one of the next key.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Key {
     pub time: f64,
     /// Without one the clip moves the arm.
@@ -68,6 +73,7 @@ pub struct Key {
 
 /// A place on a node: the point of the contact goes there, and moves with it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Hold {
     /// Without a node it is a place in the scene.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -80,6 +86,7 @@ pub struct Hold {
 
 /// A foot that rolls: the heel goes up over the ball, or the toes go up over the heel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Roll {
     /// The bone in front of the ball, which stays flat. Only on the way to another place the clip bends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -265,9 +272,7 @@ impl<'a> Ready<'a> {
         let scaled = |point: [f64; 3]| Vec3::from_array([0, 1, 2].map(|k| last.scale[k] * point[k]));
         let mut toe = None;
         if let Some(roll) = &contact.roll {
-            let (from, to, part) = segment(roll.keys.iter().map(|key| key[0]), time);
-            let degrees = roll.keys.get(from).zip(roll.keys.get(to)).map_or(0.0, |(a, b)| a[1] + (b[1] - a[1]) * ease(part));
-            let over = if degrees > 0.0 { roll.ball } else { roll.heel };
+            let (degrees, over) = roll.at(time);
             let flat = goal.turn;
             goal.turn = after(flat, around(roll.across, degrees));
             // The point that it rolls over does not move.
@@ -318,6 +323,38 @@ impl<'a> Ready<'a> {
             pose.nodes[node].turn = unit(after(back(goal.turn), after(turn, own)));
         }
         Ok(found.missing)
+    }
+
+    /// How far the end is from its place in a pose that is already solved. `None` while it goes from one
+    /// place to another, or moves with the clip.
+    pub fn slip(&self, model: &Model, pose: &Pose, time: f64) -> Option<f64> {
+        let (from, to, _) = segment(self.contact.keys.iter().map(|key| key.time), time);
+        let [from_key, to_key] = [from, to].map(|key| &self.contact.keys[key]);
+        if from_key.hold != to_key.hold || from_key.lift.is_some() {
+            return None;
+        }
+        let hold = from_key.hold.as_ref()?;
+        let places = model.places(pose);
+        let (on, end) = (self.holds[from].map_or(Place::ORIGIN, |node| places[node]), places[self.joints[2]]);
+        let mut wanted = Vec3::from_array(on.point(hold.at));
+        let mut stays = self.contact.point;
+        if let Some(roll) = &self.contact.roll {
+            let (degrees, over) = roll.at(time);
+            let flat = hold.turn.map_or_else(|| after(end.turn, back(around(roll.across, degrees))), |turn| after(on.turn, unit(turn)));
+            let arm = Vec3::from_array([0, 1, 2].map(|k| end.scale[k] * (over[k] - self.contact.point[k])));
+            wanted += rotate(flat, arm);
+            stays = over;
+        }
+        Some((Vec3::from_array(end.point(stays)) - wanted).len())
+    }
+}
+
+impl Roll {
+    /// The angle at a time, and the point that the foot rolls over.
+    fn at(&self, time: f64) -> (f64, [f64; 3]) {
+        let (from, to, part) = segment(self.keys.iter().map(|key| key[0]), time);
+        let degrees = self.keys.get(from).zip(self.keys.get(to)).map_or(0.0, |(a, b)| a[1] + (b[1] - a[1]) * ease(part));
+        (degrees, if degrees > 0.0 { self.ball } else { self.heel })
     }
 }
 
