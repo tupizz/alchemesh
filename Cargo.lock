@@ -9,6 +9,7 @@ dependencies = [
  "alchemesh-core",
  "alchemesh-lang",
  "alchemesh-person",
+ "alchemesh-raster",
  "serde_json",
 ]
 
@@ -132,6 +133,7 @@ dependencies = [
  "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
+ "alchemesh-raster",
  "serde",
  "serde_json",
  "thiserror",
