@@ -50,7 +50,7 @@ function give(script: string, step: Step, image: Image): string {
   const { args } = step;
   const word = `texture="${image.file}"`;
   const color = args.find(({ name }) => name === "color");
-  if (color) return splice(script, { from: script.lastIndexOf("color", color.from), to: color.to }, word);
+  if (color) return splice(script, { from: color.start, to: color.to }, word);
   const places = args.filter(({ name }) => name === null);
   const end = { from: step.to - 1, to: step.to - 1 };
   const text = splice(script, end, `${args.length ? ", " : ""}${word}`);
