@@ -362,6 +362,8 @@ Written before the code. Each line names the test that covers it.
 | The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
+| Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |
+| A still picture of the about page shows something else than its scene, and nobody with 3D sees it | The picture is like the scene that it stands for, wide and on a phone, and the first one is dark | `e2e/about` |
 | The about page downloads the same machine for the table and again for its own part | Every file is asked for once, down to the end of the page | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
 | Everyone who opens the about page downloads the engine | It comes when the first number is near | `e2e/about` |

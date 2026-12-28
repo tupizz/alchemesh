@@ -4,17 +4,20 @@ import { expect, type Page, test } from "@playwright/test";
 const live = (page: Page) => page.locator("section[data-live]");
 const object = (page: Page, name: string) => page.getByRole("link", { name: `Open the ${name.toLowerCase()}`, exact: true });
 
-/** How bright the table is beside an object, from 0 to 255. */
-async function light(page: Page, name: string): Promise<number> {
-  const box = (await object(page, name).boundingBox())!;
-  const picture = await page.screenshot({ clip: { x: box.x + box.width / 2 - 15, y: box.y + box.height + 8, width: 30, height: 10 } });
-  return page.evaluate(async (bytes) => {
+/** How bright a picture is, from 0 to 255. */
+const brightness = (page: Page, picture: Buffer): Promise<number> =>
+  page.evaluate(async (bytes) => {
     const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
     const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
     context.drawImage(image, 0, 0);
     const { data } = context.getImageData(0, 0, image.width, image.height);
     return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
   }, [...picture]);
+
+/** How bright the table is beside an object, from 0 to 255. */
+async function light(page: Page, name: string): Promise<number> {
+  const box = (await object(page, name).boundingBox())!;
+  return brightness(page, await page.screenshot({ clip: { x: box.x + box.width / 2 - 15, y: box.y + box.height + 8, width: 30, height: 10 } }));
 }
 
 /**
@@ -161,7 +164,7 @@ test.describe("the opening", () => {
     await page.mouse.wheel(0, 300);
     await expect.poll(() => main.evaluate((main) => main.scrollTop)).toBe(300);
     await main.evaluate((main) => (main.scrollTop = document.querySelector<HTMLElement>("#arm")!.offsetTop));
-    await expect(page.locator('[data-shows="arm"]')).toHaveCount(0);
+    await page.locator("section[data-away]").waitFor();
     await main.evaluate((main) => (main.scrollTop = 0));
     await expect.poll(async () => Math.abs((await box())!.x - before.x) + Math.abs((await box())!.width - before.width)).toBeLessThan(1);
   });
@@ -521,6 +524,54 @@ const withoutWebGL = (page: Page) =>
         return kind.startsWith("webgl") ? null : get.call(this, kind, ...rest);
       },
     });
+  });
+
+/** How far apart two pictures are, from 0 to 255 for each point. */
+const apart = (page: Page, one: Buffer, other: Buffer): Promise<number> =>
+  page.evaluate(
+    async (pictures) => {
+      const [one, other] = await Promise.all(
+        pictures.map(async (bytes) => {
+          const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+          // Small, so an edge that is half a point away does not count.
+          const context = new OffscreenCanvas(64, 40).getContext("2d")!;
+          context.drawImage(image, 0, 0, 64, 40);
+          return context.getImageData(0, 0, 64, 40).data;
+        }),
+      );
+      return one.reduce((sum, value, i) => sum + Math.abs(value - other[i]), 0) / (one.length * 0.75);
+    },
+    [[...one], [...other]],
+  );
+
+for (const [name, viewport] of Object.entries({ "a wide screen": { width: 1280, height: 800 }, "a phone": { width: 390, height: 844 } }))
+  test(`on ${name} the pictures that stand in for the scene show the scene`, async ({ browser, page }) => {
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/about");
+    await live(page).waitFor();
+    // The picture below goes away.
+    await page.waitForTimeout(1000);
+    const scene = await page.screenshot();
+
+    const still = await browser.newPage({ viewport });
+    await withoutWebGL(still);
+    const said = still.waitForEvent("console", (message) => message.text().includes("stays a picture"));
+    await still.goto("/about");
+    await said;
+    await still.waitForTimeout(1000);
+    expect(await apart(page, scene, await still.screenshot())).toBeLessThan(6);
+    await still.close();
+
+    // The one from before the scene is ready is the table in the dark. The objects never come.
+    const early = await browser.newPage({ viewport });
+    await early.route("**/*.glb", () => {});
+    await early.goto("/about");
+    await early.waitForTimeout(1000);
+    const { width, height } = viewport;
+    const clip = { x: width / 2, y: height * 0.45, width: width / 2, height: height * 0.5 };
+    expect(await brightness(early, await early.screenshot({ clip }))).toBeLessThan(25);
+    await early.close();
   });
 
 test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {

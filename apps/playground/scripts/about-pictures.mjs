@@ -13,7 +13,7 @@ const PICTURES = [
   { file: "dark.webp", isDark: true, ...WIDE },
   { file: "dark-narrow.webp", isDark: true, ...NARROW },
 ];
-const ONLY_THE_SCENE = "section > :not(:has(canvas)), nextjs-portal { display: none !important } canvas { transition: none !important } div::after { content: none !important }";
+const ONLY_THE_SCENE = "main > :not(:has(canvas)), section > :not(:has(canvas)), nextjs-portal { display: none !important } canvas { transition: none !important } div::after { content: none !important }";
 
 const browser = chrome ? await chromium.connectOverCDP(chrome) : await chromium.launch();
 for (const { file, isDark, ...screen } of PICTURES) {
