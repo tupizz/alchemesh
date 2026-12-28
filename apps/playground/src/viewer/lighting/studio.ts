@@ -34,12 +34,12 @@ export const studio: Environment = {
   contact: 0.4,
   sun: { towards: [-0.5, -0.75, 1.15], strength: 2.8 },
   // A scene is first seen from -54 degrees, and the sun stands at -124.
-  around: () =>
+  around: (behind = 1) =>
     new Group().add(
       room(),
       sheet(-130, 1, 6, 26, 2.6),
       sheet(-20, 1, 1.4, 26, 1),
-      sheet(70, 1, 2, 26, 2.8),
-      sheet(160, 1, 1.4, 26, 2.8),
+      sheet(70, 1, 2, 26, 2.8 * behind),
+      sheet(160, 1, 1.4, 26, 2.8 * behind),
     ),
 };

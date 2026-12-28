@@ -7,6 +7,7 @@ import type { Movement } from "../engine/movement.ts";
 import { type Body, put } from "./bodies.ts";
 import type { Backdrops } from "./lighting/backdrops.ts";
 import type { Environment } from "./lighting/environment.ts";
+import type { Lamp } from "./lighting/lamps.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import type { Size } from "./shot.ts";
 import { endsOf } from "./skin.ts";
@@ -26,8 +27,8 @@ export class Stage {
   #second = NaN;
 
   /** `box` has all the places of the parts, so the light stays still while they move. */
-  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, actors: Actor[], movement: Movement | null, box: Box3, bend: (second: number) => void) {
-    this.#lighting = new Lighting(renderer, this.#scene, backdrops, environment);
+  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, lamps: readonly Lamp[], actors: Actor[], movement: Movement | null, box: Box3, bend: (second: number) => void) {
+    this.#lighting = new Lighting(renderer, this.#scene, backdrops, environment, lamps);
     this.#actors = new Map(actors.map((actor) => [actor.name, actor]));
     this.#movement = movement;
     this.box = box;

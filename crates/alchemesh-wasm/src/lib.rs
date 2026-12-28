@@ -442,6 +442,22 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
             answer["rig"] = json!(rig);
         }
         answer["unit"] = json!(live.scene().unit.symbol());
+        let lights = live.scene().lights();
+        if !lights.is_empty() {
+            answer["lights"] = lights.iter().map(|light| {
+                let mut one = json!({
+                    "kind": light.kind.as_str(),
+                    "color": light.color,
+                    "intensity": light.intensity,
+                    "at": light.pos.to_array(),
+                    "target": light.target.to_array(),
+                });
+                if light.kind == alchemesh_core::SceneLightKind::Spot {
+                    one["cone"] = json!([light.inner_cone_deg, light.outer_cone_deg]);
+                }
+                one
+            }).collect();
+        }
         if let Some(MotionNumbers { seconds, nodes, places, cuts }) = live.scene().motion_numbers() {
             answer["motion"] = json!({"seconds": seconds, "nodes": nodes, "places": [places.as_ptr() as usize, places.len()]});
             let timeline = live.scene().timeline().expect("a scene that moves");

@@ -395,3 +395,55 @@ test("the page draws nothing while nothing changes", async ({ playground }) => {
   await playground.cameraStops();
   expect(await playground.framesInASecond()).toBe(0);
 });
+
+test.describe("a lamp in the script", () => {
+  const LAMP = 'light("point", at=(0, 0, 90), color=(1, 0.6, 0.2), intensity=0.6)\n';
+  /** Two posts, the second one far from the lamp. */
+  const POSTS = 'units("mm")\nnear = box(20, 20, 60, z0=0) | move(-60, 0, 0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\nfar = box(60, 60, 60, z0=0) | move(500, 300, 0) | mat("chalk")\n';
+  /** From above. In the corner there is only the floor. */
+  const seen = async (playground: Playground, page: Page, script: string) => {
+    await show(playground, script, "near");
+    await playground.fit("7");
+    const picture = await Picture.take(page);
+    return { picture, corner: picture.light(0.03, 0.03) };
+  };
+
+  test("ends the day, and what is far from it can still be read", async ({ playground, page }) => {
+    const day = await seen(playground, page, POSTS);
+    const dusk = await seen(playground, page, POSTS + LAMP);
+    expect(dusk.corner).toBeLessThan(day.corner * 0.5);
+    expect(dusk.corner).toBeGreaterThan(25);
+    const lightest = (picture: Picture) => Math.max(...[0.8, 0.85, 0.9].flatMap((x) => [0.2, 0.25, 0.3, 0.35, 0.4].map((y) => picture.light(x, y))));
+    // The top of the far post beside the floor next to it. It is the side that a room lights least.
+    expect(lightest(dusk.picture)).toBeGreaterThan(dusk.picture.light(0.97, 0.33) + 12);
+    const again = await seen(playground, page, POSTS);
+    expect(Math.abs(again.corner - day.corner)).toBeLessThan(4);
+  });
+
+  test("leaves the day alone in a script with a sun", async ({ playground, page }) => {
+    const day = await seen(playground, page, POSTS);
+    const both = await seen(playground, page, `${POSTS}${LAMP}sun(at=(1, -1, 3), intensity=2)\n`);
+    expect(Math.abs(both.corner - day.corner)).toBeLessThan(4);
+  });
+
+  test("lights the floor in its colour, and a shade over it keeps the light in, unless the shade glows", async ({ playground, page }) => {
+    const POST = 'units("mm")\npost = box(4, 4, 4, z0=0) | move(-100, -100, 0)\nother = box(4, 4, 4, z0=0) | move(100, 100, 0)\n';
+    const lid = (look: string) => `lid = box(60, 60, 4, z0=30) | move(40, 0, 0) | mat("lid", color=(0.5, 0.5, 0.5)${look})\n`;
+    const light = 'light("point", at=(40, 0, 60), color=(1, 0.6, 0.2), intensity=0.3)\n';
+    /** How red the floor is beside the lid, where its shadow falls when it lets no light out. */
+    const warmth = async (script: string) => {
+      await show(playground, script, "post");
+      await playground.fit("7");
+      const picture = await Picture.take(page);
+      // The posts are as far apart as the view is wide, so this is above the lid on the screen.
+      const [red, , blue] = picture.colour(0.66, 0.5 - (0.2 * picture.width) / picture.height);
+      return red - blue;
+    };
+    const open = await warmth(POST + light);
+    expect(open).toBeGreaterThan(25);
+    const shut = await warmth(POST + lid("") + light);
+    const glowing = await warmth(POST + lid(", emissive=(0.3, 0.2, 0.1)") + light);
+    expect(shut).toBeLessThan(open / 3);
+    expect(glowing).toBeGreaterThan(open * 0.7);
+  });
+});
