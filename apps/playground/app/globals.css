@@ -668,6 +668,10 @@ h2 {
   color: var(--text);
 }
 
+.said button:not(:last-child) {
+  margin-right: 0;
+}
+
 .said > .icon {
   width: 26px;
   padding: 0;
@@ -1048,6 +1052,11 @@ h2 {
   background: rgb(29 29 29 / 0.7);
   color: var(--text);
   position: relative;
+}
+
+.round[aria-pressed="true"] {
+  background: var(--select);
+  color: #fff;
 }
 
 .round::after {
@@ -2552,7 +2561,7 @@ kbd {
     color: var(--text);
   }
 
-  .round:hover,
+  .round:not([aria-pressed="true"]):hover,
   .problem > button:hover,
   .way:not(:disabled):hover {
     background: var(--widget-hover);
