@@ -27,10 +27,13 @@ def polar(p, r, a) = (p[0] + r*cos(rad(a)), p[1] + r*sin(rad(a)))
 to_wheel = 60
 to_escape = 20
 barrel_at = (-30, -48)
-barrel_to_wheel = big*(barrel_t + large_pinion_t)/2
+barrel_to_wheel = big/2*(
+    barrel_t + large_pinion_t)
 wheel_to_escape = fine*(wheel_t + pinion_t)/2
-wheel_at = polar(barrel_at, barrel_to_wheel, to_wheel)
-escape_at = polar(wheel_at, wheel_to_escape, to_escape)
+wheel_at = polar(
+    barrel_at, barrel_to_wheel, to_wheel)
+escape_at = polar(
+    wheel_at, wheel_to_escape, to_escape)
 fork_at = polar(escape_at, 30, 120)
 balance_at = polar(fork_at, 36, 120)
 # Drawn lying down, and stood up at the end

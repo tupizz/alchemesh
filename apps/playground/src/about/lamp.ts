@@ -11,7 +11,7 @@ import { LAMP, NARROW, TABLE } from "./table.ts";
 const DARK = "#0b0b0c";
 /** As in the script of the lamp. */
 const LIMIT = (75 * Math.PI) / 180;
-const HEAD = ["wrist", "shade", "socket", "bulb"];
+const HEAD = ["wrist", "shade", "lining", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
 /** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
@@ -131,7 +131,7 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   light.position.copy(rest).multiplyScalar(reach);
   light.target.position.copy(rest);
   const inside = new PointLight("#ffb96b", 0.045, 0.3, 2);
-  inside.position.copy(rest).multiplyScalar(reach + 0.03);
+  inside.position.copy(rest).multiplyScalar(reach);
   head.add(light, light.target, inside);
   const camera = new PerspectiveCamera();
   const pace = new Pace(() => {
@@ -146,7 +146,9 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
     lamp.position.set(...flat(isNarrow ? LAMP.narrow : LAMP.at));
     things.forEach(({ body, link }, i) => {
       const { at, narrow } = TABLE[i];
-      [body.position.x, body.position.z] = isNarrow ? narrow : at;
+      body.visible = !isNarrow || narrow !== undefined;
+      link.hidden = !body.visible;
+      [body.position.x, body.position.z] = (isNarrow && narrow) || at;
       // Where two links meet, the click is for the object in front.
       link.style.setProperty("--front", `${Math.round(100 * (1 + body.position.z))}`);
     });
@@ -266,12 +268,13 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   };
   let next = 0;
   const goRound = () => {
-    if (next === things.length || isRoundOver) {
+    const there = things.filter(({ body }) => body.visible);
+    if (next >= there.length || isRoundOver) {
       haste = HASTE;
       for (const { link } of things) delete link.dataset.lit;
       return lookAt(home());
     }
-    if (!isStill.matches && isSeen && !document.hidden) show(things[next++]);
+    if (!isStill.matches && isSeen && !document.hidden) show(there[next++]);
     timer = setTimeout(goRound, ROUND.stay);
   };
   let timer = setTimeout(() => {

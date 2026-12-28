@@ -1,6 +1,6 @@
 /** The object in the hands of the reader: the file from the build first, and the engine as soon as a number changes. */
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshStandardMaterial, NeutralToneMapping, type Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SpotLight, Vector3, WebGLRenderer,
+  Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight, Group, Mesh, MeshStandardMaterial, NeutralToneMapping, type Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene, SpotLight, Vector3, WebGLRenderer,
 } from "three";
 import { Engine } from "../engine/engine.ts";
 import type { Format, Geometry, Scene as Made } from "../engine/types.ts";
@@ -60,7 +60,10 @@ export function openStage(frame: HTMLElement): Stage {
   Object.assign(light.shadow, { radius: 4, bias: -0.0006, normalBias: 0.003 });
   light.shadow.camera.near = 0.1;
   const holder = new Group();
-  scene.add(floor, light, light.target, holder);
+  // Low from the side, so that a wheel stands out from the plate behind it.
+  const side = new DirectionalLight("#ffd9a8", 1.6);
+  side.position.set(1.2, 0.3, 0.5);
+  scene.add(floor, light, light.target, side, holder);
 
   const camera = new PerspectiveCamera(26);
   camera.position.set(0, 0.42, 1.12);
