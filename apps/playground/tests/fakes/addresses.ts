@@ -74,7 +74,7 @@ export async function openAt(name: BrowserName, page: string): Promise<Addresses
       if (browser) return browser.newContext({ ignoreHTTPSErrors: true, viewport });
       // WebKit keeps no files in a profile that is only in the memory.
       folders.push(mkdtempSync(join(tmpdir(), "alchemesh-webkit-")));
-      return webkit.launchPersistentContext(folders.at(-1)!, { channel: undefined, proxy: { server }, ignoreHTTPSErrors: true, viewport });
+      return webkit.launchPersistentContext(folders.at(-1)!, { ...OWN, proxy: { server }, ignoreHTTPSErrors: true, viewport });
     },
     home: `https://${domain}`,
     editor: `https://editor.${domain}`,
@@ -107,15 +107,19 @@ async function pass(got: IncomingMessage, to: ServerResponse, domain: string): P
   to.writeHead(got.statusCode!, headers).end(locked);
 }
 
+/** The settings of the other tests are for Chromium. WebKit on Linux does not start with an argument that it does not know. */
+const OWN = { channel: undefined, args: [] };
+
 const PARTITION = "ThirdPartyStoragePartitioning";
 
 /**
  * As people have it: what one site keeps cannot be read inside another one. Playwright turns that off in
- * Chromium and in Firefox, and then every test of a frame would pass.
+ * Chromium and in Firefox, and then every test of a frame would pass. Firefox also refuses to draw the
+ * scene on a machine without a graphics card, unless it is told to.
  */
 async function launch(name: Exclude<BrowserName, "webkit">, server: string): Promise<Browser> {
   const proxy = { server };
-  if (name === "firefox") return firefox.launch({ proxy, channel: undefined, firefoxUserPrefs: { "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
+  if (name === "firefox") return firefox.launch({ proxy, ...OWN, firefoxUserPrefs: { "webgl.force-enabled": true, "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
   const first = await chromium.launch({ channel: "chromium" });
   const running = execSync("ps -axww -o command", { encoding: "utf8", maxBuffer: 2 ** 26 });
   await first.close();
