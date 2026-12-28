@@ -39,7 +39,7 @@ async function press(page: Page, context: BrowserContext, mouse: string) {
 }
 
 /** The first worker has a window, and the second one makes the machine as busy as in the tests of the page. */
-const hasWindow = process.env.TEST_PARALLEL_INDEX === "0";
+const hasWindow = process.env.MOUSE === "real" && process.env.TEST_PARALLEL_INDEX === "0";
 const mouse = hasWindow ? process.env.MOUSE! : "tool";
 {
   test("ours", async ({ at, page, context }) => {

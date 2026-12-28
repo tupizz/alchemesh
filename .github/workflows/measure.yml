@@ -6,19 +6,15 @@ jobs:
   about:
     name: ${{ matrix.kind }} ${{ matrix.mouse }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         kind: [ours, plain]
-        mouse: [real, tool]
-        part: [1, 2, 3, 4, 5]
+        mouse: [tool, real]
+        part: [1, 2, 3, 4]
         exclude:
-          - { mouse: tool, part: 3 }
-          - { mouse: tool, part: 4 }
-          - { mouse: tool, part: 5 }
-          - { kind: plain, part: 4 }
-          - { kind: plain, part: 5 }
+          - { kind: plain, mouse: real }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,4 +27,4 @@ jobs:
           npx playwright install --with-deps firefox
           npx playwright install --no-shell chromium
           sudo apt-get install -y xdotool
-          MOUSE=${{ matrix.mouse }} xvfb-run -a -s "-screen 0 1600x1200x24" npx playwright test addresses-probe -g "${{ matrix.kind }}" --project addresses --repeat-each 60 --trace off --retries 0 --workers 2
+          MOUSE=${{ matrix.mouse }} xvfb-run -a -s "-screen 0 1600x1200x24" npx playwright test addresses-probe -g "${{ matrix.kind }}" --project addresses --repeat-each ${{ matrix.mouse == 'real' && 90 || 60 }} --trace off --retries 0 --workers ${{ matrix.mouse == 'real' && 3 || 2 }}
