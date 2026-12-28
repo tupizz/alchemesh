@@ -368,16 +368,19 @@ impl Scene {
     pub fn motion_text(&self) -> Option<String> {
         const SHOWN: usize = 6;
         let timeline = self.timeline()?;
-        let (mut count, mut names, mut farthest) = (0, String::new(), (0.0, ""));
+        let (mut count, mut names, mut reaches, mut farthest) = (0, String::new(), String::new(), (0.0, ""));
         for (node, track) in self.nodes_in_time() {
-            let is_person = timeline.person(node.mesh).is_some();
-            if track.is_none() && !is_person {
+            let person = timeline.person(node.mesh);
+            if track.is_none() && person.is_none() {
                 continue;
             }
             count += 1;
             if count <= SHOWN {
                 names += if count > 1 { ", " } else { "" };
                 names += node.name;
+                if let Some((skin, _)) = person.filter(|(skin, _)| !skin.hands.is_empty()) {
+                    reaches += &format!("; {} reaches with the {}", node.name, skin.hands.join(", then the "));
+                }
             }
             let Some(track) = track else { continue };
             let bounds = node.mesh.aabb();
@@ -398,6 +401,7 @@ impl Scene {
         if !timeline.cameras.is_empty() {
             text += ", the camera moves";
         }
+        text += &reaches;
         if farthest.0 > 0.0 {
             text += &format!("; at the end {} jumps {} back to its start", farthest.1, short(farthest.0));
         }

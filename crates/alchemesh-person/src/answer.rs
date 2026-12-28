@@ -75,17 +75,17 @@ impl Body {
             let least = |one: &Move| match one {
                 Move::Stop(seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) | Move::Pose(_, seconds) => *seconds,
                 Move::Turn(by) => 0.2 * by.abs(),
-                Move::Look(_) => 0.6,
+                Move::Look(_) | Move::Reach(_) => 0.6,
                 Move::Walk([x, y]) => {
                     let to = Vec3::new(*x, *y, 0.0);
                     (to - std::mem::replace(&mut at, to)).len() / FASTEST
                 }
             };
-            let play = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { Vec::new() } else { self.play(&shaped, &moves) };
+            let (play, hands) = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { Default::default() } else { self.act(&shaped, &moves)? };
             if play.is_empty() || play.len() as f64 > MOST_SECONDS * Self::MOMENTS {
                 return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
             }
-            let mut out = self.written(self.haircut(&shape), &[], &self.skin(&shaped, &play[0]));
+            let mut out = self.written(self.haircut(&shape), &hands, &self.skin(&shaped, &play[0]));
             self.write_play(&shaped, &play, &mut out);
             return Ok(out);
         }
@@ -174,13 +174,16 @@ fn read_move(text: &str) -> Result<Move, String> {
     Ok(match name {
         "walk" => Move::Walk([number()?, number()?]),
         "turn" => Move::Turn(number()?.to_radians()),
-        "look" => Move::Look([number()?, number()?, number()?]),
+        "look" | "reach" => {
+            let point = [number()?, number()?, number()?];
+            if name == "look" { Move::Look(point) } else { Move::Reach(point) }
+        }
         "stop" => Move::Stop(number()?),
         "wave" => Move::Wave(number()?),
         "talk" => Move::Talk(number()?),
         "listen" => Move::Listen(number()?),
         _ => {
-            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, stop, talk, listen"))?;
+            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, reach, stop, talk, listen"))?;
             Move::Pose(Pose::names().nth(nth).unwrap_or_default(), number()?)
         }
     })
