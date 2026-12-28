@@ -747,9 +747,8 @@ for (const [name, viewport] of Object.entries({ "a wide screen": { width: 1280, 
     expect(Math.max(...steps)).toBeLessThan(6);
   });
 
-  test(`on ${name} the page ends at the lit table, and its machines work`, async ({ page }) => {
+  test(`on ${name} the page ends at the lit table`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await countDraws(page);
     await page.goto("/about");
     await opened(page);
     const clip = { x: viewport.width / 2, y: viewport.height * 0.45, width: viewport.width / 2, height: viewport.height * 0.4 };
@@ -760,8 +759,19 @@ for (const [name, viewport] of Object.entries({ "a wide screen": { width: 1280, 
     const last = await page.screenshot({ clip });
     expect(await apart(page, first, last)).toBeLessThan(12);
     expect(await brightness(page, last)).toBeGreaterThan((await brightness(page, first)) * 0.8);
-    const drawn = await draws(page);
-    await expect.poll(() => draws(page)).toBeGreaterThan(drawn);
+  });
+
+  test(`on ${name} the machines work at the end of the page`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await drawSteadily(page);
+    await countDraws(page, false);
+    await page.goto("/about");
+    await live(page).waitFor();
+    await page.getByRole("heading", { name: "Use it from your assistant." }).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    const covered = await draws(page);
+    await scroll(page, "end");
+    await expect.poll(() => draws(page)).toBeGreaterThan(covered + 500);
   });
 }
 

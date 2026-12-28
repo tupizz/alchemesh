@@ -823,8 +823,12 @@
   }
 
   .end footer {
-    bottom: 12px;
-    left: 24px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 56px 24px 12px;
+    /* The light of the lamp falls on the wood here. */
+    background: linear-gradient(transparent, #000000c0 50%);
   }
 
   .script {
