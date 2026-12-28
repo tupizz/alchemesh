@@ -721,10 +721,10 @@ fn test_glb_yup_roundtrip_legacy_compat_and_import_fixes() {
     let orig_bb = orig.aabb();
 
     let glb_yup = export_mesh_bytes(&orig, "glb").unwrap();
-    // Verify GLB header JSON stamps sculta_yup:true and stores Y-up coordinates (height 1.0 along glTF Y)
+    // Verify GLB header JSON stamps alchemesh_yup:true and stores Y-up coordinates (height 1.0 along glTF Y)
     let jlen = u32::from_le_bytes([glb_yup[12], glb_yup[13], glb_yup[14], glb_yup[15]]) as usize;
     let gltf: serde_json::Value = serde_json::from_slice(&glb_yup[20..20 + jlen]).unwrap();
-    assert_eq!(gltf["asset"]["extras"]["sculta_yup"].as_bool(), Some(true));
+    assert_eq!(gltf["asset"]["extras"]["alchemesh_yup"].as_bool(), Some(true));
     let acc_min = gltf["accessors"][0]["min"].as_array().unwrap();
     let acc_max = gltf["accessors"][0]["max"].as_array().unwrap();
     let gltf_dy = acc_max[1].as_f64().unwrap() - acc_min[1].as_f64().unwrap();
@@ -759,13 +759,13 @@ fn test_glb_yup_roundtrip_legacy_compat_and_import_fixes() {
         orig_bb.max
     );
 
-    // 2. Explicit yup=false export stamps sculta_yup:false and round-trips without rotating
+    // 2. Explicit yup=false export stamps alchemesh_yup:false and round-trips without rotating
     let glb_zup = write_glb_bytes(&orig, false).unwrap();
     let rt_zup = read_glb_bytes(&glb_zup).unwrap();
     assert!((rt_zup.aabb().min - orig_bb.min).len() < 1e-4);
     assert!((rt_zup.aabb().max - orig_bb.max).len() < 1e-4);
 
-    // Older sculta-core GLBs without extras.sculta_yup stay Z-up on import
+    // Older sculta-core GLBs without extras.alchemesh_yup stay Z-up on import
     let glb_raw_z = write_glb_bytes(&orig, false).unwrap();
     let ljlen =
         u32::from_le_bytes([glb_raw_z[12], glb_raw_z[13], glb_raw_z[14], glb_raw_z[15]]) as usize;
