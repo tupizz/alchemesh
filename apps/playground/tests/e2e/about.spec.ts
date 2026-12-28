@@ -409,7 +409,9 @@ for (const [who, open] of Object.entries({
 /**
  * Gives every title, text, link and button a colour of its own, and looks for it in the picture of the screen: what covers a text may not
  * answer a pointer, and for the browser the text is still visible. The scene is a black sheet here, so nothing waits for its pictures.
+ * The colours are STEP apart, because a computer without a graphics card draws them up to one beside.
  */
+const STEP = 4;
 for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]] as const)
   test(`nothing covers a text or a button on the way down the page, at ${width} by ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
@@ -418,7 +420,7 @@ for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]
     await page.goto("/about");
     await live(page).waitFor();
     await page.addStyleTag({ content: "canvas { background: #000 } li b { display: block; font: inherit } *, ::before, ::after { transition: none !important }" });
-    const names = await page.evaluate(() => {
+    const names = await page.evaluate((STEP) => {
       // The words of a card stand beside its picture, without an element of their own.
       for (const card of document.querySelectorAll("main li > a:has(img)"))
         for (const part of [...card.childNodes]) if (part instanceof Text) part.replaceWith(Object.assign(document.createElement("b"), { textContent: part.data }));
@@ -426,10 +428,11 @@ for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]
       const texts = all.filter((text) => text.checkVisibility() && !all.some((other) => other !== text && other.contains(text)));
       return texts.map((text, i) => {
         text.dataset.mark = String(i);
-        for (const part of [text, ...text.querySelectorAll<HTMLElement>("*")]) part.style.cssText += `; color: rgb(255 0 ${i}) !important; background: ${part === text ? `rgb(255 0 ${i})` : "none"} !important; border-radius: 0 !important`;
+        for (const part of [text, ...text.querySelectorAll<HTMLElement>("*")]) part.style.cssText += `; color: rgb(255 0 ${i * STEP}) !important; background: ${part === text ? `rgb(255 0 ${i * STEP})` : "none"} !important; border-radius: 0 !important`;
         return `${text.localName} "${text.textContent!.trim().slice(0, 40)}"`;
       });
-    });
+    }, STEP);
+    expect(names.length * STEP, "every text has a colour of its own").toBeLessThan(256);
     const seen = new Set<number>();
     const covered = new Set<string>();
     const end = await page.evaluate(() => document.querySelector("main")!.scrollHeight - innerHeight);
@@ -439,7 +442,7 @@ for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]
         return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       }, top);
       const shot = (await page.screenshot()).toString("base64");
-      const found = await page.evaluate(async (shot) => {
+      const found = await page.evaluate(async ({ shot, STEP }) => {
         const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (letter) => letter.charCodeAt(0))]));
         const context = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true })!;
         context.drawImage(image, 0, 0);
@@ -450,12 +453,12 @@ for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]
           const isUnder = innerWidth < 761 && text.closest("article") && y < innerHeight * 0.6;
           if (!text.checkVisibility({ opacityProperty: true }) || isUnder || y < 8 || y > innerHeight - 8) return [];
           const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
-          return [{ mark: Number(text.dataset.mark), isThere: red === 255 && green === 0 && blue === Number(text.dataset.mark) }];
+          return [{ mark: Number(text.dataset.mark), isThere: red >= 254 && green <= 1 && Math.abs(blue - Number(text.dataset.mark) * STEP) <= 1, sees: `${red} ${green} ${blue}` }];
         });
-      }, shot);
-      for (const { mark, isThere } of found) {
+      }, { shot, STEP });
+      for (const { mark, isThere, sees } of found) {
         seen.add(mark);
-        if (!isThere) covered.add(names[mark]);
+        if (!isThere) covered.add(`${names[mark]} is under ${sees}`);
       }
       if (top >= end) break;
     }
