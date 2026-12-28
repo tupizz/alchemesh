@@ -13,7 +13,7 @@ mod report;
 mod single;
 
 pub use outline::{outline, Object, Outline};
-pub use report::{Check, Comparison, FileId, Files, Moved, Report, Source, Status};
+pub use report::{plain, Check, Comparison, FileId, Files, Moved, Report, Source, Status};
 
 use compare::Edit;
 use glb::{Document, V3};

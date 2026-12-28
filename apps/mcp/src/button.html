@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Alchemesh</title>
+<style>
+  :root { color-scheme: light dark }
+  html, body { margin: 0; background: transparent }
+  body { padding: 4px }
+  a {
+    display: inline-block;
+    padding: 0 16px;
+    border-radius: var(--border-radius-md, 8px);
+    background: var(--color-background-inverse, light-dark(#1d1b18, #f2f0ec));
+    color: var(--color-text-inverse, light-dark(#ffffff, #1d1b18));
+    font: 500 14px/40px var(--font-sans, system-ui, sans-serif);
+    text-decoration: none;
+  }
+  a:hover { opacity: .88 }
+  a:focus-visible { outline: 2px solid var(--color-ring-primary, light-dark(#1d1b18, #f2f0ec)); outline-offset: 2px }
+  [hidden] { display: none }
+</style>
+<a hidden target="_blank" rel="noreferrer">Open in the editor</a>
+<script>
+  // The messages of https://modelcontextprotocol.io/extensions/apps, with no library: this is one button.
+  const button = document.querySelector("a");
+  const send = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+
+  function dress({ theme, styles } = {}) {
+    if (theme) document.documentElement.style.colorScheme = theme;
+    for (const [name, value] of Object.entries(styles?.variables ?? {})) if (value) document.documentElement.style.setProperty(name, value);
+  }
+
+  const sayHeight = () => send({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.documentElement.getBoundingClientRect().height) } });
+
+  function show({ _meta, content = [] }) {
+    // A client that gives this page no `_meta` still gives it the text.
+    const inText = content.map(({ text }) => /^editor: (https:\S+)/m.exec(text)?.[1]).find(Boolean);
+    const link = _meta?.["alchemesh/editor"] ?? inText;
+    button.hidden = !link?.startsWith("https://editor.alchemesh.dev/#s=");
+    if (!button.hidden) button.href = link;
+    sayHeight();
+  }
+
+  addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.jsonrpc !== "2.0") return;
+    if (data.id === "hello" && data.result) {
+      dress(data.result.hostContext);
+      send({ method: "ui/notifications/initialized", params: {} });
+      sayHeight();
+    } else if (data.method === "ui/notifications/tool-result") show(data.params);
+    else if (data.method === "ui/notifications/host-context-changed") dress(data.params);
+    else if (data.method === "ping" || data.method === "ui/resource-teardown") send({ id: data.id, result: {} });
+  });
+
+  button.onclick = (event) => {
+    event.preventDefault();
+    send({ id: "open", method: "ui/open-link", params: { url: button.href } });
+  };
+
+  send({ id: "hello", method: "ui/initialize", params: { protocolVersion: "2026-01-26", appInfo: { name: "alchemesh", version: "1" }, appCapabilities: {} } });
+</script>
+</html>

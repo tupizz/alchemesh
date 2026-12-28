@@ -22,6 +22,7 @@ members = [
     "crates/alchemesh-fem",
     "crates/alchemesh-verify",
     "crates/alchemesh-edit",
+    "crates/alchemesh-character",
 ]
 default-members = [
     "crates/alchemesh-geometry",

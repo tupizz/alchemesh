@@ -56,6 +56,37 @@ test("a pointer at rest over the plus shows the shapes, and one click adds one",
   await expect(playground.partNames.filter({ hasText: "box_1" })).toBeVisible();
 });
 
+test("whoever writes and then adds a shape works in the scene from there", async ({ playground, page }) => {
+  await playground.replaceScript('units("mm")\npin = cyl(2, 6)\n');
+  await expect(playground.partNames).toHaveText(["pin"]);
+  const { x, y } = await centre(plus(page));
+  await page.mouse.move(x, y);
+  await expect(shapes(page)).toBeVisible();
+  // Whoever only looks at the shapes and goes away still writes.
+  await page.mouse.move(x + 500, y + 500);
+  await expect(shapes(page)).toBeHidden();
+  await page.keyboard.type("# short");
+  await expect(playground.script).toContainText("# short");
+
+  await page.mouse.move(x, y);
+  await expect(shapes(page)).toBeVisible();
+  await shapes(page).getByRole("button", { name: "Box" }).click();
+  await expect(playground.partNames).toHaveText(["box_1", "pin"]);
+
+  // Each of these keys would be a letter in the script, or take one away.
+  await page.keyboard.press("Shift+A");
+  await expect(shapes(page)).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(playground.partNames).toHaveText(["box_1", "cylinder_1", "pin"]);
+  await page.keyboard.press("g");
+  await expect(page.getByRole("status").filter({ hasText: "Move" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Delete");
+  await expect(playground.partNames).toHaveText(["box_1", "pin"]);
+  await expect(playground.script).toContainText("box_1 = box(");
+  await expect(playground.scriptError).toBeHidden();
+});
+
 test("a pointer that only goes over the plus opens nothing, and one that goes away closes the shapes", async ({ playground: _, page }) => {
   const { x, y } = await centre(plus(page));
   await page.mouse.move(x - 60, y);

@@ -107,6 +107,17 @@ Written before the code. Each line names the test that covers it.
 | A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
 | A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
 | The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
+| Somebody paints one side, and another side gets the colour too | The page tries each word that the script has for it, and writes it only when it paints that side and no other. Without one it says so | `unit/coat`, `e2e/coat` |
+| The colour of a side goes to another side after a turn, a new size or a round | It stays on its side, and later turns come after it in the script | `unit/coat`, `e2e/coat` |
+| A colour for the whole part covers the sides that have their own | The sides keep it, and one button gives a side the colour of the part again | `unit/coat`, `e2e/coat` |
+| A person drags through a hundred colours, and Undo goes back through all of them | One Undo takes back the drag | `e2e/coat` |
+| "All facing up" is offered for a side that leans, or for a part that a joint turned | Only a side that looks one of the six ways in the scene has it | `unit/coat` |
+| The panel calls a colour `rgb_0.86_0.45_0.20` | It shows the swatch, with the side that has the colour | `unit/coat`, `e2e/coat` |
+| A click one point inside the rim of a hole chooses the part behind the hole | Near an edge of the chosen part the click is about that edge | `e2e/coat` |
+| The ring makes a box larger, and the panel still has the size of before, so somebody prints it too large | Width, Depth and Height go with the hand. A simple shape gets its real size in its numbers, and no scale | `unit/sized`, `e2e/turn` |
+| Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
+| A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
+| A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -121,6 +132,7 @@ Written before the code. Each line names the test that covers it.
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
 | Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
+| Undo comes before the engine has answered the gesture, and takes the step before it too, or the answer writes the gesture again | Only the gesture goes back, and a late answer is for nobody. Redo brings back a side that was pulled | `e2e/undo-early` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
 | Someone drags the target of a hand, and the arm waits for the script or leaves a step for every pixel | The arm bends at once. The script changes once, when the hand lets go, and only in the words of the target | `unit/session`, `e2e/reach` |
@@ -161,6 +173,7 @@ Written before the code. Each line names the test that covers it.
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
+| Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
@@ -301,6 +314,7 @@ Written before the code. Each line names the test that covers it.
 | A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
 | Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
 | A drawing of 100 mm lands in an empty project in millimetres and is half a millimetre wide | It has the size that it says, in any unit. One that says none gets the same one in every unit, which a person can see | `unit/files`, `e2e/drop` |
+| A drawing that says 20 mm lands beside a part of 6 mm and comes in ten times smaller | It keeps the size that it says. One that says none still gets a size that fits the scene | `unit/files`, `e2e/drop` |
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
@@ -398,6 +412,10 @@ Written before the code. Each line names the test that covers it.
 | A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
+| The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
+| A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |
+| A page that was open since the mark changed, or a browser that remembers it, asks for the old icon | It gets the new one | `e2e/brand` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
 | The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |

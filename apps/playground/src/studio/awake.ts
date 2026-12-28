@@ -10,7 +10,7 @@ const LAST_MS = 12_000;
 const THERE_MS = 120_000;
 const SIGNS = ["pointerdown", "pointermove", "keydown", "wheel", "visibilitychange"];
 
-const ask = () => fetch("/icon.svg", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(BEAT_MS) }).catch(() => {});
+const ask = () => fetch("/icon.png", { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(BEAT_MS) }).catch(() => {});
 
 export function keepAwake(page: Document = document, beat: () => Promise<unknown> = ask): () => void {
   let seen = Date.now();
