@@ -4,13 +4,12 @@ import styles from "../../src/about/about.module.css";
 import { Assistants } from "../../src/about/Assistants.tsx";
 import { Demos } from "../../src/about/Demos.tsx";
 import { Film } from "../../src/about/Film.tsx";
-import { FirstScreen } from "../../src/about/FirstScreen.tsx";
 import { editorLink, readScript } from "../../src/about/scripts.ts";
 import { STATIONS } from "../../src/about/stations.ts";
 import { TABLE } from "../../src/about/table.ts";
+import { Tour } from "../../src/about/Tour.tsx";
 import { Ways } from "../../src/about/Ways.tsx";
 import { Waiting } from "../../src/handover/Waiting.tsx";
-import { Workshop } from "../../src/about/Workshop.tsx";
 
 export const metadata: Metadata = {
   title: "Alchemesh - 3D models from short scripts",
@@ -25,9 +24,8 @@ export default async function About() {
   return (
     <main className={styles.page}>
       <Waiting />
-      <FirstScreen links={links} />
+      <Tour links={links} scripts={scripts} />
       <Demos />
-      <Workshop scripts={scripts} />
       <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A toy camper van is made part by part. Then it is painted mint green, and gets a surfboard and bigger wheels." />
       <Assistants />
       <Ways />

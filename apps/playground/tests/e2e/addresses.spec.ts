@@ -37,8 +37,8 @@ test.describe("each address", () => {
         ways = [...new Set(links)];
         return ways.length;
       };
-      // The editor, three demos, five machines on the table, and the person with a chair. The links of the sections get their scene when the page is alive.
-      await expect.poll(look).toBe(10);
+      // The editor, three demos and five machines. The sections open the same scripts as the table, and get them when the page is alive.
+      await expect.poll(look).toBe(9);
       for (const way of ways.filter((_, i) => i % 3 === part)) {
         const { hash, search } = new URL(way);
         await page.goto(way);
