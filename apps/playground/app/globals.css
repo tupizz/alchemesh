@@ -1700,6 +1700,7 @@ summary.line > svg:last-child {
 /* The tiles of the list stand in the grid of the first one. */
 .shelf ul {
   display: contents;
+  list-style: none;
 }
 
 .shelf .new,
@@ -1724,6 +1725,7 @@ summary.line > svg:last-child {
   display: grid;
   place-items: center;
   width: 100%;
+  margin: 0;
   aspect-ratio: 4 / 3;
   border-radius: 8px;
   overflow: hidden;
@@ -2775,6 +2777,15 @@ kbd {
   .shelf .icon {
     width: 40px;
     height: 40px;
+  }
+
+  /* Beside two buttons for a finger, a name would have room for five letters. */
+  .shelf .naming {
+    flex-wrap: wrap;
+  }
+
+  .shelf .naming input {
+    flex: 1 0 100%;
   }
 
   .link-row {
