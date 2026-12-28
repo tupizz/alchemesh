@@ -212,7 +212,7 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
-A run calculates the whole motion. While a person drags a key, `session.at()` gives only the second that they look at:
+A run calculates the whole motion. While a person drags a key, `session.at()` (after 0.4.8) gives only the second that they look at:
 
 ```js
 import { loadAlchemesh } from "alchemesh";

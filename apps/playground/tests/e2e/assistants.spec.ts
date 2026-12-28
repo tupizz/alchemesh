@@ -29,6 +29,7 @@ for (const [tab, name, line] of [
     await page.goto("/about");
     await page.getByRole("tab", { name: tab, exact: true }).click();
     const other = page.getByRole("region", { name, exact: true });
+    await expect(other.getByRole("heading", { name })).toBeVisible();
     await expect(other).toContainText("This line needs no Node, but only the one before it opens and saves files on your computer.");
     await other.getByRole("button", { name: "Copy the line with the address" }).click();
     await expect(other.getByRole("button", { name: "Copied the line with the address" })).toBeVisible();

@@ -1,11 +1,11 @@
 "use client";
-import { type KeyboardEvent, useState } from "react";
+import { useState } from "react";
 import setups from "../../../../docs/assistants.json";
 import { type Assistant, pasteOf } from "../../../../docs/assistants.mjs";
-import styles from "./assistants.module.css";
+import { Tabs } from "./Tabs.tsx";
+import styles from "./tabs.module.css";
 
 const ALL: Assistant[] = setups.assistants;
-const STEPS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
 
 /** What to paste, with its button. */
 function Paste({ text, label, what = "" }: { text: string; label: string; what?: string }) {
@@ -30,27 +30,12 @@ export function Assistants() {
   const [now, setNow] = useState(ALL[0]);
   const { remote } = now;
 
-  const move = (event: KeyboardEvent) => {
-    const at = ALL.indexOf(now);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? ALL.length - 1 : event.key in STEPS ? (at + STEPS[event.key] + ALL.length) % ALL.length : at;
-    if (next === at) return;
-    event.preventDefault();
-    setNow(ALL[next]);
-    document.getElementById(`assistant-${ALL[next].id}`)?.focus();
-  };
-
   return (
-    <section className={styles.assistants} aria-labelledby="assistants">
+    <section className={styles.part} aria-labelledby="assistants">
       <h2 id="assistants">Use it from your assistant.</h2>
       <div className={styles.both}>
-        <div className={styles.names} role="tablist" aria-labelledby="assistants" onKeyDown={move}>
-          {ALL.map((one) => (
-            <button key={one.id} id={`assistant-${one.id}`} type="button" role="tab" aria-selected={one === now} aria-controls="assistant" tabIndex={one === now ? 0 : -1} onClick={() => setNow(one)}>
-              {one.name}
-            </button>
-          ))}
-        </div>
-        <div className={styles.one} id="assistant" role="tabpanel" aria-labelledby={`assistant-${now.id}`}>
+        <Tabs all={ALL} now={now} pick={setNow} label="assistants" panelOf={() => "assistant"} />
+        <div className={styles.one} id="assistant" role="tabpanel" aria-labelledby={`assistants-${now.id}`}>
           <Paste key={now.id} text={pasteOf(setups, now)} label="Paste this" />
           <dl>
             <dt>Paste it</dt>
