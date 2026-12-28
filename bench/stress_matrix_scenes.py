@@ -296,7 +296,7 @@ tapered = cyl(0.55, 3.0, segs=24, z0=0) | deform("taper", axis=z, factor=0.45, s
             view="front",
             code="""units("mm")
 _plaque = box(95, 28, 6, z0=0) | bevel(vertical, 3, segs=2)
-_label = text3d("SCULTA 3D", height=12, depth=3.5) | align_z0(5.5)
+_label = text3d("ALCHEMESH", height=12, depth=3.5) | align_z0(5.5)
 badge = _plaque | add(_label) | mat("anodized", color=(0.14, 0.38, 0.62), metallic=0.8, roughness=0.25)""",
             extra_formats=("glb", "stl", "svg", "png"),
         ),
