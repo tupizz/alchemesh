@@ -1,4 +1,5 @@
 /** WebKit hides from a frame what the first address keeps, as Safari does. Whoever comes there needs one click. */
+import { openLate } from "./late.ts";
 import { expect } from "./playground.ts";
 import { bring, editorIn, expectWhole, keepAtHome, keptBy, line, listed, namesOf, presentation, RING, STOOL, test, WALL } from "./two-addresses.ts";
 
@@ -86,4 +87,21 @@ test("a project that another tab gives back late is deleted beside the link, and
   await expect(bring(page)).toHaveCount(0);
   await list.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => namesOf(page)).toEqual(["Brick wall", "Chair", "Ring", "Stool", "Untitled"]);
+});
+
+test("the projects come after the page when the browser is slow, and what somebody made until then is kept too", async ({ at, page, context }) => {
+  await page.goto(at.editor);
+  const playground = await editorIn(page);
+  await playground.replaceScript(STOOL.script);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await openLate(context, 5000);
+  await page.reload();
+  await expect(playground.parts.first()).toBeVisible();
+  await expect(playground.partNames).not.toHaveText(["stool"]);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await page.reload();
+  await expect(playground.parts.first()).toBeVisible();
+  await playground.replaceScript(RING.script);
+  await expect(playground.partNames).toHaveText(["ring"]);
+  await expect.poll(async () => (await keptBy(page))?.map(({ script }) => script).sort()).toEqual([RING.script, STOOL.script]);
 });

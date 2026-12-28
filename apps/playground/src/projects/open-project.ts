@@ -3,7 +3,7 @@ import { copyOf, type NotKept, type Project, type Remembered, type Removed, type
 
 /** The page that reloads gives its project back first, and that takes a moment. */
 const HOLD_MS = 500;
-/** Keeping a file of 30 MB takes a tenth of a second. A disk that needs longer than this may never answer. */
+/** Keeping a file of 30 MB takes a tenth of a second. A browser that needs longer than this may never answer. */
 const SETTLE_MS = 3000;
 const LONGEST_NAME = 40;
 /** What this tab had open. Another tab can have another one. */
@@ -64,6 +64,9 @@ export class OpenProject {
   parted: (name: string) => void = () => {};
   /** Hears which file the disk did not take, or does not have after a while. */
   unfiled: (name: string, why: NotKept | "late") => void = () => {};
+  /** Hears that the browser gave the files after the project. */
+  filled: (files: ReadonlyMap<string, Uint8Array>) => void = () => {};
+  #saysLate = false;
 
   private constructor(shelf: Shelf, project: Project, engine: string, isKept: boolean, files: ReadonlyMap<string, Uint8Array>) {
     this.#shelf = shelf;
@@ -73,6 +76,7 @@ export class OpenProject {
     this.files = files;
     this.#filed = new Map(isKept ? files : []);
     addEventListener("pagehide", this.#leaveRest);
+    if (!shelf.place.isHere) void shelf.place.whole.then(() => this.#isKept && this.#save());
   }
 
   /** `null` when another tab has it. Two pages that keep the same project would undo each other's work. */
@@ -88,6 +92,7 @@ export class OpenProject {
     const open = new OpenProject(shelf, project, engine, true, await shelf.files(project));
     open.#release = release;
     open.#painted = project.script;
+    void open.awaitFiles(project);
     remember(project.id);
     return open;
   }
@@ -96,6 +101,18 @@ export class OpenProject {
   static start(shelf: Shelf, first: Pick<Project, "name" | "script"> & Partial<Project>, engine: string, files: ReadonlyMap<string, Uint8Array> = new Map()): OpenProject {
     const project = { isNamed: false, room: null, ...first, engine, id: crypto.randomUUID(), changed: Date.now(), version: 0, writer: "" };
     return new OpenProject(shelf, project, engine, false, files);
+  }
+
+  /** Takes the files of that project when the browser is late with them. What somebody dropped here in the meantime stays. */
+  async awaitFiles({ id, script }: Project): Promise<void> {
+    if (this.#shelf.place.isHere) return;
+    await this.#shelf.place.whole;
+    const files = await this.#shelf.files({ id, script: script + this.script });
+    const came = [...files].filter(([name]) => !this.files.has(name));
+    if (!came.length) return;
+    if (id === this.#project.id) for (const [name, bytes] of came) this.#filed.set(name, bytes);
+    this.files = new Map([...this.files, ...came]);
+    this.filled(new Map(came));
   }
 
   get isKept(): boolean {
@@ -152,8 +169,9 @@ export class OpenProject {
 
   /** Resolves when the disk has all of it, or did not take it. A disk that does not answer holds nobody up for long. */
   async settled(): Promise<void> {
-    if (!this.#saving) return;
-    const isLate = await Promise.race([this.#saving.then(() => false), new Promise<true>((resolve) => setTimeout(resolve, SETTLE_MS, true))]);
+    if (!this.#saving && !this.#unfiled.length) return;
+    const saved = this.#shelf.place.whole.then(() => this.#saving);
+    const isLate = await Promise.race([saved.then(() => false), new Promise<true>((resolve) => setTimeout(resolve, SETTLE_MS, true))]);
     if (!isLate) return;
     const waiting = this.#unfiled.map(([name]) => name).concat(this.#filing ?? []);
     for (const name of waiting) {
@@ -194,7 +212,7 @@ export class OpenProject {
 
   /** The list would show another scene. */
   get needsPicture(): boolean {
-    return this.#isKept && this.#painted !== this.#project.script;
+    return this.#isKept && this.#shelf.projects.isHere && this.#painted !== this.#project.script;
   }
 
   async paint(picture: Blob, script: string): Promise<void> {
@@ -213,6 +231,8 @@ export class OpenProject {
   async leave(): Promise<void> {
     // The disk may have space again.
     if (this.#notKept) this.#save();
+    // It may never answer. The next page finds this then.
+    if (!this.#shelf.projects.isHere) this.#leaveRest();
     await this.#saving;
     this.#leaveRest();
     removeEventListener("pagehide", this.#leaveRest);
@@ -251,29 +271,38 @@ export class OpenProject {
   /** One write at a time. What changes in the meantime goes with the next one. */
   #save(): void {
     this.#saving ??= this.#write().finally(() => (this.#saving = null));
+    if (this.#shelf.projects.isHere || this.#saysLate) return;
+    this.#saysLate = true;
+    setTimeout(() => this.#shelf.projects.isHere || this.#sayNotKept("lost"), SETTLE_MS);
+  }
+
+  #sayNotKept(why: NotKept | null): void {
+    if (this.#notKept === why) return;
+    this.#notKept = why;
+    this.said();
   }
 
   async #write(): Promise<void> {
-    const before = this.#notKept;
+    let why = this.#notKept;
     while (this.#isKept && Object.keys(this.#unsaved).length) {
       const [project, change] = [this.#project, this.#unsaved];
       try {
         const version = await this.#shelf.write({ project, change });
         // A change that came in the meantime has a value of its own, and is still not on the disk.
         this.#unsaved = Object.fromEntries(Object.entries(this.#unsaved).filter(([name, value]) => change[name as keyof Project] !== value));
-        this.#notKept = null;
+        why = null;
         if (version !== null) this.#project = { ...this.#project, version };
         else if (change.script !== undefined) this.#part();
       } catch (error) {
-        this.#notKept = whyNotKept(error);
+        why = whyNotKept(error);
         break;
       }
     }
-    if (!this.#notKept) this.#shelf.forget(this.#project.writer);
-    if (this.#notKept !== before) this.said();
-    if (this.#notKept) return;
-    const [next] = this.#unfiled;
-    if (!next) return;
+    if (!why) this.#shelf.forget(this.#project.writer);
+    this.#sayNotKept(why);
+    // Files that wait for the browser do not hold up the next script.
+    const [next] = this.#shelf.place.isHere ? this.#unfiled : [];
+    if (why || !next) return;
     await this.#file(...next);
     return this.#write();
   }
