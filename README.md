@@ -112,6 +112,7 @@ claude mcp add alchemesh -- node /path/to/alchemesh/bin/alchemesh-mcp.mjs --root
 `--root` keeps the server inside that folder.
 `claude mcp list` shows it as connected.
 Then start `claude` there, and ask for a mug on a coaster, saved as `mug.glb`.
+After each change Claude offers an address that [opens a copy of the scene in the online editor](docs/how-to/connect-ai-agents.md#open-each-change-in-the-online-editor).
 
 [Other agents](docs/how-to/connect-ai-agents.md) use the same command in their own settings.
 An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent-setup.md).

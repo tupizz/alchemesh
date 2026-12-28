@@ -6,6 +6,7 @@
 //! `Q_3` manifold topology guarantee (`WT=ok NM=0 B=0`), and Newton-Raphson zero-level
 //! surface projection for smooth organic/cast fillets without external dependencies.
 
+use alchemesh_geometry::boolean::merge_materials;
 use alchemesh_geometry::bvh4::Bvh4;
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::{Aabb, Vec3};
@@ -36,6 +37,8 @@ fn aabb_contains(bb: &Aabb, p: Vec3) -> bool {
 
 struct SdfMesh {
     tris: Vec<[Vec3; 3]>,
+    /// The face that each triangle comes from.
+    faces: Vec<u32>,
     tri_aabbs: Vec<Aabb>,
     bvh: Bvh4,
     bounds: Aabb,
@@ -44,6 +47,7 @@ struct SdfMesh {
 impl SdfMesh {
     fn build(mesh: &PolyMesh) -> Result<Self, String> {
         let mut tris = Vec::with_capacity(mesh.faces.len() * 2);
+        let mut faces = Vec::with_capacity(mesh.faces.len() * 2);
         let mut tri_aabbs = Vec::with_capacity(mesh.faces.len() * 2);
         let mut bounds = Aabb::empty();
         for fi in 0..mesh.faces.len() {
@@ -58,6 +62,7 @@ impl SdfMesh {
                 bounds.min = bounds.min.min(ab.min);
                 bounds.max = bounds.max.max(ab.max);
                 tris.push([a, b, c]);
+                faces.push(fi as u32);
                 tri_aabbs.push(ab);
             }
         }
@@ -67,6 +72,7 @@ impl SdfMesh {
         let bvh = Bvh4::build(tri_aabbs.len(), |i| tri_aabbs[i], |i| tri_aabbs[i].center());
         Ok(Self {
             tris,
+            faces,
             tri_aabbs,
             bvh,
             bounds,
@@ -81,6 +87,13 @@ impl SdfMesh {
     /// [`Self::unsigned_dist`] given an upper bound on the answer, which prunes the search. A
     /// bound that turns out too small falls back to the unbounded search.
     fn unsigned_dist_within(&self, p: Vec3, bound: f64) -> f64 {
+        self.nearest_within(p, bound).0
+    }
+
+    /// The distance from `p` to the nearest face, and that face. `bound` works as in
+    /// [`Self::unsigned_dist_within`].
+    fn nearest_within(&self, p: Vec3, bound: f64) -> (f64, usize) {
+        let mut nearest = 0u32;
         let pbb = Aabb { min: p, max: p };
         let start_d2 = bound * bound;
         let mut best_d2 = start_d2;
@@ -99,14 +112,15 @@ impl SdfMesh {
                     let d2 = (q - p).len_sq();
                     if d2 < *cur {
                         *cur = d2;
+                        nearest = ti;
                     }
                 }
                 false
             });
         if best_d2 >= start_d2 && start_d2 < f64::INFINITY {
-            return self.unsigned_dist_within(p, f64::INFINITY);
+            return self.nearest_within(p, f64::INFINITY);
         }
-        best_d2.sqrt()
+        (best_d2.sqrt(), self.faces[nearest as usize] as usize)
     }
 
     /// Exact point-in-solid parity using +X raycast against BVH (jittered to avoid vertex/edge grazes).
@@ -622,9 +636,8 @@ pub fn smooth_boolean(
     };
 
     let mut out = PolyMesh::new();
-    out.materials = a.materials.clone();
-    let b_mat_offset = out.materials.len() as u16;
-    out.materials.extend(b.materials.iter().cloned());
+    let (materials, b_slots) = merge_materials(a, b);
+    out.materials = materials;
     out.smooth_angle_deg = a.smooth_angle_deg;
     out.weighted_normals = a.weighted_normals;
 
@@ -742,18 +755,19 @@ pub fn smooth_boolean(
     }
 
     // 5. Emit Surface Nets dual quads across every interior sign-change grid edge.
-    let has_mats = !out.materials.is_empty();
+    let one_material = out.materials.len() < 2;
     let pick_mat = |verts: &[Vec3], quad: [usize; 4]| -> u16 {
-        if !has_mats {
+        if one_material {
             return 0;
         }
         let c = (verts[quad[0]] + verts[quad[1]] + verts[quad[2]] + verts[quad[3]]) * 0.25;
-        let da = sdf_a.unsigned_dist(c);
-        let db = sdf_b.unsigned_dist(c);
-        if db < da && !b.materials.is_empty() {
-            b_mat_offset
+        let (da, face_a) = sdf_a.nearest_within(c, f64::INFINITY);
+        let (db, face_b) = sdf_b.nearest_within(c, f64::INFINITY);
+        if db < da {
+            b_slots.get(b.faces[face_b].mat_id as usize).copied().unwrap_or(0)
         } else {
-            0
+            let slot = a.faces[face_a].mat_id;
+            if (slot as usize) < a.materials.len() { slot } else { 0 }
         }
     };
 

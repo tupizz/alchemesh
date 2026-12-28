@@ -32,6 +32,8 @@ jobs:
           node-version: 22
       - name: Compare the answers of every interface
         run: node tests/interfaces.mjs target/ci
+      - name: Open the editor links of every interface
+        run: node tests/editor_links.mjs target/ci
 
   wasm-npm-smoke:
     name: WASM & npm smoke
