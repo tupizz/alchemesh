@@ -385,6 +385,7 @@ Written before the code. Each line names the test that covers it.
 | On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |

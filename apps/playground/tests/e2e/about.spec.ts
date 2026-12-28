@@ -689,6 +689,42 @@ test("a reader who goes down the whole page loads every object once", async ({ p
   expect(asked.toSorted()).toEqual(["arm", "clock", "engine", "lamp", "van", "walker"].map((id) => `/about/objects/${id}.glb`));
 });
 
+test("the scene is light from its first picture where the browser says only by a name that it has no graphics card", async ({ browser }) => {
+  const drawnBy = async (name: string) => {
+    const page = await browser.newPage();
+    await drawSteadily(page);
+    await countDraws(page, false);
+    await page.addInitScript((name) => {
+      const { getParameter } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.getParameter = function (what) {
+        // RENDERER, and the one of WEBGL_debug_renderer_info.
+        return what === 0x1f01 || what === 0x9246 ? name : getParameter.call(this, what);
+      };
+      const it = globalThis as unknown as { draws: number };
+      const drawn: number[] = [];
+      Object.assign(globalThis, { drawn });
+      let before = 0;
+      const look = () => {
+        if (document.querySelector("section[data-live]") && it.draws > before) drawn.push(it.draws - before);
+        before = it.draws;
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    }, name);
+    await page.goto("/about");
+    const drawn = () => page.evaluate(() => (globalThis as unknown as { drawn: number[] }).drawn);
+    // The first ones also have what was drawn to get ready.
+    await expect.poll(async () => (await drawn()).length).toBeGreaterThan(5);
+    const each = (await drawn())[4];
+    await page.close();
+    return each;
+  };
+  const whole = await drawnBy("ANGLE (NVIDIA, NVIDIA GeForce RTX 3060, OpenGL 4.6)");
+  // The reflection draws the machines once more.
+  for (const name of ["llvmpipe, or similar", "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device), SwiftShader driver)", "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)"])
+    expect(await drawnBy(name), name).toBeLessThan(whole * 0.8);
+});
+
 /** A busy page hears late what came into sight and what left it, and then everything at once. This one is busy from `isBusy = true` until `hear()`. */
 const hearLate = (page: Page) =>
   page.addInitScript(() => {
