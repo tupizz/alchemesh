@@ -7,10 +7,12 @@ import { DEMOS } from "../../src/demo/demos.ts";
 import { cardScript } from "../../src/demo/steps.ts";
 import { at, type ScriptCamera } from "../../src/engine/cameras.ts";
 import type { Moving } from "../../src/engine/types.ts";
+import { Movement } from "../../src/engine/movement.ts";
 import { Session } from "../../src/engine/session.ts";
 
 type Point = [x: number, y: number, z: number];
 const engine = await loadAlchemesh();
+const people = await loadPeople();
 const HERE: Point = [0, -9, 1];
 const THERE: Point = [6, 5, 3];
 /** The frames that a screen and a video can ask for. */
@@ -59,6 +61,20 @@ test("a cut between two shots that move keeps both moves smooth", () => {
     if (time < 1.36) assert.ok(Math.abs(x - (0.8 * time) / 1.37) < 1e-4, `${x} at ${time} s`);
   }
 });
+
+for (const [first, second] of [[1.37, 1.38], [1.395, 1.405], [1.3995, 1.41], [1.39, 1.4005], [1.4, 1.41]])
+  test(`a camera and a part that jump together from ${first} to ${second} s are in the same shot in every frame`, () => {
+    // The camera also moves within its shots, and the part waits.
+    const jump = `animate(keys=[(0, 0), (${first}, 0), (${second}, 6), (3, 6)])`;
+    const { scene, cameras } = played(`units("m")\nx = ${jump}\nslow = animate(0, 0.3, seconds=3)\nball = sphere(0.5) | move(x, 0, 0)\ncamera(eye=(x + slow, -9, 1), target=(x + slow, 0, 0))\n`);
+    const movement = new Movement(scene.moving!);
+    for (const time of framesOf(3)) {
+      const [{ matrix }] = movement.at(time);
+      const [part, camera] = [matrix[12], at(cameras[0], time).eye[0]];
+      assert.ok(Math.min(Math.abs(part), Math.abs(part - 6)) < 1e-5, `the part is at ${part} at ${time} s`);
+      assert.ok(Math.abs(camera - part) < 0.31, `the camera is at ${camera} and the part at ${part} at ${time} s`);
+    }
+  });
 
 test("a move of a tenth of a second or more is smooth, wherever it starts and with every ease", () => {
   for (const seconds of [0.1, 0.12, 0.15, 0.2, 0.3])
@@ -113,7 +129,6 @@ function* riders({ data }: Moving): Generator<[name: string, rider: Pick<ScriptC
   }
 }
 
-const people = await loadPeople();
 function played(script: string, files: Record<string, string> = {}) {
   const session = new Session(engine as never);
   session.people = people;
@@ -123,12 +138,14 @@ function played(script: string, files: Record<string, string> = {}) {
   return { scene, cameras: session.cameras() };
 }
 
-test("no camera and nothing that moves in a demo is taken for a cut", async () => {
+test("the demos have the cuts that their scripts ask for, and no other", async () => {
   let watched = 0;
   for (const { id, load } of DEMOS) {
     const { demo } = await load();
     const { scene, cameras } = played(cardScript(demo), demo.files);
-    for (const camera of cameras) assert.deepEqual(jumpsIn(camera), [], `${id}: ${camera.name}`);
+    // The conversation is filmed in three shots, and comes back to the first one.
+    const cuts = id === "filmed-talk" ? [4.7, 7.533, 10.867] : [];
+    for (const camera of cameras) assert.deepEqual(jumpsIn(camera).map((second) => Math.round(second * 1000) / 1000), cuts, `${id}: ${camera.name}`);
     for (const [name, rider] of scene.moving ? riders(scene.moving) : []) {
       watched++;
       assert.deepEqual(jumpsIn(rider), [], `${id}: ${name}`);

@@ -2,6 +2,7 @@
  * The cameras of a script. The engine gives them, with their motion, only in the file of the whole scene,
  * which is Y-up and in metres. Here they are as the script has them: Z-up and in its unit.
  */
+import { cutsIn, SAME_MOMENT } from "../../../../lib/cuts.mjs";
 import type { Vec3 } from "./types.ts";
 
 export type Turn = [x: number, y: number, z: number, w: number];
@@ -84,66 +85,36 @@ export function camerasIn(glb: Uint8Array, metres: number): ScriptCamera[] {
 /** One place stands for all of them when only the other half of the camera moves. */
 const pick = (numbers: number[], i: number, width: number): number[] => (numbers.length === width ? numbers : numbers.slice(i * width, (i + 1) * width));
 
-/** The engine has this many moments in a second, so a cut that takes no time fills the way between two of them, or between three with one halfway. */
-const MOMENTS_PER_SECOND = 30;
-/** A cut is this many times as large as what the camera does right before and after it. A move that takes three moments never is. */
-const JUMP = 10;
 /** The file has short numbers. What is smaller than this, as a part of the numbers, can be their rounding. */
 const ROUNDING = 1e-5;
-const SAME_MOMENT = 1e-4;
+const cuts = new WeakMap<ScriptCamera, Int32Array | null>();
 
-/** How far it is to a place from the one before. */
-type Step = (place: number) => number;
-
-const eyeStep = ({ eyes }: ScriptCamera): Step => (place) => {
-  let [far, size] = [0, 0];
-  for (let i = 3 * place; i < 3 * place + 3; i++) {
-    far += (eyes[i] - eyes[i - 3]) ** 2;
-    size += eyes[i] ** 2 + eyes[i - 3] ** 2;
-  }
-  return far > size * ROUNDING ** 2 ? Math.sqrt(far) : 0;
-};
-
-const turnStep = ({ turns }: ScriptCamera): Step => (place) => {
-  // Two opposite quaternions are the same turn.
-  let [far, opposite] = [0, 0];
-  for (let i = 4 * place; i < 4 * place + 4; i++) {
-    far += (turns[i] - turns[i - 4]) ** 2;
-    opposite += (turns[i] + turns[i - 4]) ** 2;
-  }
-  const turn = Math.sqrt(Math.min(far, opposite));
-  return turn > ROUNDING ? turn : 0;
-};
-
-/** Whether every step from one place to another is a jump: right before and right after there is much less. */
-function isCut(seconds: ArrayLike<number>, step: Step, from: number, to: number): boolean {
-  if (from < 0 || to >= seconds.length || seconds[to] - seconds[from] > (to - from) / MOMENTS_PER_SECOND + SAME_MOMENT) return false;
-  const around = Math.max(from > 0 ? step(from) : 0, to + 1 < seconds.length ? step(to + 1) : 0);
-  for (let place = from + 1; place <= to; place++) if (!(step(place) > JUMP * around)) return false;
-  return true;
-}
-
-/** The place that a cut shows at a second between `before` and the next place, or `null` when the camera moves there. */
-function shownByCut(seconds: ArrayLike<number>, steps: Step[], before: number, second: number): number | null {
-  for (const from of [before, before - 1])
-    for (const step of steps) {
-      if (!isCut(seconds, step, from, from + 2)) continue;
-      // One moment is on the way. The next shot starts there, or after it when most of the way comes later.
-      const start = step(from + 2) > 2 * step(from + 1) ? from + 2 : from + 1;
-      return second > seconds[start] - SAME_MOMENT ? from + 2 : from;
-    }
-  if (!steps.some((step) => isCut(seconds, step, before, before + 1))) return null;
-  return second > seconds[before + 1] - SAME_MOMENT ? before + 1 : before;
+/** Which place a cut shows after each one, as for the parts. */
+function cutsOf(camera: ScriptCamera): Int32Array | null {
+  const known = cuts.get(camera);
+  if (known !== undefined) return known;
+  const { seconds, eyes, turns } = camera;
+  const far = (numbers: ArrayLike<number>, width: number, place: number, sign = 1) => Math.hypot(...Array.from({ length: width }, (_, i) => numbers[width * place + i] - sign * numbers[width * (place - 1) + i]));
+  const found = cutsIn(seconds, [
+    (place) => (far(eyes, 3, place) > ROUNDING * far(eyes, 3, place, -1) ? far(eyes, 3, place) : 0),
+    // Two opposite quaternions are the same turn.
+    (place) => {
+      const turn = Math.min(far(turns, 4, place), far(turns, 4, place, -1));
+      return turn > ROUNDING ? turn : 0;
+    },
+  ]);
+  cuts.set(camera, found);
+  return found;
 }
 
 /** Where a camera is at a second. Between two places it goes straight, as the parts do, and a cut shows one of them. */
 export function at(camera: ScriptCamera, second: number): { eye: Vec3; turn: Turn } {
   const { seconds, eyes, turns } = camera;
-  let after = 0;
-  while (after < seconds.length - 1 && seconds[after] < second) after++;
-  let before = Math.max(after - 1, 0);
-  const shown = after > before ? shownByCut(seconds, [eyeStep(camera), turnStep(camera)], before, second) : null;
-  if (shown !== null) before = after = shown;
+  let before = 0;
+  while (before < seconds.length - 1 && seconds[before + 1] <= second + SAME_MOMENT) before++;
+  let after = Math.min(before + 1, seconds.length - 1);
+  const shown = cutsOf(camera)?.[before] ?? -1;
+  if (shown >= 0) before = after = shown;
   const [from, to] = [seconds[before], seconds[after]];
   const part = to > from ? Math.min(Math.max((second - from) / (to - from), 0), 1) : 0;
   const mix = (all: ArrayLike<number>, width: number, sign = 1) => Array.from({ length: width }, (_, i) => all[before * width + i] * (1 - part) + sign * all[after * width + i] * part);

@@ -62,5 +62,62 @@ for (const [second, time] of [[0, 0], [0.5, 0.25], [1, 0.5], [2, 1], [1.21, 0.60
 
 assert.equal("motion" in session.run("a = box(1, 1, 1)"), false);
 assert.equal(session.run("a = box(1, 1, 1) | move(animate(0, 1, seconds=1), 0, 0)").motion.nodes[0], "a");
+// Two keys that are close together are a cut: a frame shows the place before or the one after, and never one between them.
+const FRAMES = [24, 30, 60, 144].flatMap((rate) => Array.from({ length: 3 * rate }, (_, frame) => frame / rate));
+/** Where a run has its only part that moves, at a second. */
+function player(script) {
+  const run = session.run(script);
+  const motion = openMotion(run.motion, run.nodes);
+  return (second) => {
+    motion.at(second);
+    return Array.from(motion.matrices);
+  };
+}
+const apart = (a, b) => Math.max(...a.map((value, i) => Math.abs(value - b[i])));
+
+for (const [first, second] of [[1.37, 1.38], [1.395, 1.405], [1.4, 1.41], [1.3995, 1.4005], [1.3995, 1.41], [1.39, 1.4005], [1.401, 1.434]])
+  for (const [what, before, after, steps] of [
+    ["place", "0", "6", "move(t, 0, 1)"],
+    ["turn", "0", "90", "rot(0, 0, t)"],
+    ["size", "0.001", "1", "scale(t)"],
+    ["place and turn", "0", "90", "rot(0, 0, t) | move(t, 0, 1)"],
+  ]) {
+    const at = player(`t = animate(keys=[(0, ${before}), (${first}, ${before}), (${second}, ${after}), (3, ${after})])\na = box(1, 2, 3) | ${steps}`);
+    const [start, end] = [at(0), at(3)];
+    assert.ok(apart(start, end) > 0.5);
+    for (const time of FRAMES) {
+      const now = at(time);
+      const [here, there] = [apart(now, start), apart(now, end)];
+      assert.ok(Math.min(here, there) < 1e-5, `a cut of the ${what} from ${first} to ${second} s shows ${now} at ${time} s`);
+      if (time <= first - 1 / 30) assert.ok(here < 1e-5, `the ${what} is too early at ${time} s`);
+      if (time >= second + 1 / 30) assert.ok(there < 1e-5, `the ${what} is too late at ${time} s`);
+    }
+  }
+
+// A cut on the last key: until the end it is the place before, and the motion starts again there.
+for (const first of [2.967, 2.98, 2.9999]) {
+  const at = player(`a = box(1, 2, 3) | move(animate(keys=[(0, 0), (${first}, 0), (3, 6)]), 0, 1)`);
+  for (const time of FRAMES) assert.equal(at(time)[12], 0, `a cut from ${first} s to the end shows ${at(time)[12]} at ${time} s`);
+  assert.equal(at(3)[12], 6);
+}
+
+// What is only fast goes straight from each moment to the next.
+for (const [what, script] of [
+  ["a gear with 14 turns in a second", "a = cyl(1, 0.2) | cut(box(1, 0.2, 1, at=(1, 0, 0))) | rot(0, 0, animate(0, 360 * 14 * 3, seconds=3))"],
+  ["a gear that starts and stops", "a = box(3, 1, 1) | rot(0, 0, animate(keys=[(0, 0), (1.01, 0), (2.02, 3600), (3, 3600)]))"],
+  ["a turn that comes to 360 and starts from 0", "a = box(3, 1, 1) | rot(0, 0, animate(keys=[(0, 0), (1.5, 360), (1.501, 0), (3, 360)]))"],
+  ["a turn from -180 to 180", "a = box(3, 1, 1) | rot(0, 0, animate(keys=[(0, 0), (1.5, 180), (1.501, -180), (3, 0)]))"],
+  ["a ball that bounces", "t = animate(0, 3, seconds=3)\na = sphere(0.1) | move(t, 0, 5 * abs(sin(7 * t)))"],
+  ["a ball that falls and bounces lower", "t = animate(0, 3, seconds=3)\nh = max(3 - 4.9 * t * t, 0) + max(1.5 - 4.9 * (t - 1.335) * (t - 1.335), 0)\na = sphere(0.1) | move(0, 0, h)"],
+  ["a hammer that hits in a tenth of a second", "a = box(0.1, 0.1, 2) | rot(animate(keys=[(0, 0), (1.013, 0), (1.113, 80), (3, 0)]), 0, 0)"],
+  ["a part far from the origin", "a = box(1, 1, 1) | rot(0, 0, animate(0, 40, seconds=3)) | move(90000, 40000, 0)"],
+]) {
+  const at = player(script);
+  for (let moment = 0; moment < 90; moment++) {
+    const [before, half, after] = [at(moment / 30), at((moment + 0.5) / 30), at((moment + 1) / 30)];
+    if (apart(before, after) < 1e-3) continue;
+    assert.ok(apart(before, half) > 0 && apart(half, after) > 0, `${what} is taken for a cut at ${moment / 30} s`);
+  }
+}
 session.free();
 console.log("npm motion: ok");
