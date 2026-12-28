@@ -135,6 +135,8 @@ A copy of a project gets the files too.
 The projects that are not open keep up to 256 MB of files together.
 Over that, the ones that were open longest ago ask for their files again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
+Whoever gives a link its file has the scene in their projects from then on, so the page asks once.
+A shared scene still waits for the first change.
 
 ## Videos
 

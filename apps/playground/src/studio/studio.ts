@@ -1777,7 +1777,7 @@ export class Studio {
   /** Gives it to the engine. Resolves with whether it still needs a line in the script. */
   async #isNew(name: string, bytes: Uint8Array, isWanted: boolean): Promise<boolean> {
     if (!isWanted) this.#mayChange();
-    await this.#give(name, bytes);
+    await this.#give(name, bytes, isWanted);
     // The script came from somewhere else, and this is the file that it waits for.
     if (isWanted) return false;
     // The model or someone else can have started in the meantime.
@@ -1798,10 +1798,11 @@ export class Studio {
   }
 
   /** Wait for the engine to accept the file before changing the script. */
-  async #give(name: string, bytes: Uint8Array): Promise<void> {
+  async #give(name: string, bytes: Uint8Array, isWanted = false): Promise<void> {
     await this.#engine.give(name, bytes);
     this.#files.set(name, bytes);
-    this.#project?.keepFiles();
+    // The scene of a link is of whoever opens it. A shared one is of the others, until somebody here changes it.
+    this.#project?.keepFiles(isWanted && !this.#together && !this.#invited);
   }
 
   /** A link and a shared scene only have the script. */

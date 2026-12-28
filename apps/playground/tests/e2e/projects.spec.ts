@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { toLink } from "../../src/studio/share.ts";
-import { drop, emptyIn, filesOnDisk, squares } from "./dropping.ts";
+import { drop, emptyIn, filesOnDisk, LOGO, squares } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -628,6 +628,33 @@ test("the files of each project are still there after a reload, and after the br
   await expect(next.playground.scriptError).toBeHidden();
   // The page before this one opens the projects with this number, and fails with a higher one.
   await next.page.evaluate(() => new Promise((resolve, reject) => Object.assign(indexedDB.open("alchemesh", 1), { onsuccess: resolve, onerror: reject })));
+});
+
+test("a file that a link asks for is asked for once, and stays after a reload", async ({ playground, page, context }) => {
+  const link = await toLink('logo = load("logo.svg")\nbadge = load("badge.svg") | move(0, 200, 0)\n', "/");
+  await playground.appear(link);
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg");
+  // Who only looks keeps nothing.
+  expect(await filesOnDisk(page)).toEqual([]);
+
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expect(playground.scriptError).toContainText("This page does not have badge.svg");
+  await page.reload();
+  await expect(playground.scriptError).toContainText("This page does not have badge.svg");
+  await drop(page, { name: "badge.svg", body: LOGO });
+  await expect(playground.partNames).toHaveText(["badge", "logo"]);
+  // It was no change of the script, so there is nothing to take back.
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["badge", "logo"]);
+  await expect(playground.scriptError).toBeHidden();
+  await page.close();
+  // The same link, on another day.
+  const next = await tab(context, link);
+  await expect(next.playground.partNames).toHaveText(["badge", "logo"]);
+  await next.projects.open();
+  await next.projects.expectNames("Untitled");
 });
 
 test("a second tab gets a copy with the files, and takes none from the first", async ({ playground, page, context }) => {
