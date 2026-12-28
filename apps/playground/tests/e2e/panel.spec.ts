@@ -190,6 +190,31 @@ for (const [name, size] of [["a wide window", null], ["a phone", { width: 390, h
   });
 }
 
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the three measures of a part can be read whole at ${width} by ${height}`, async ({ playground, page }) => {
+    await playground.open();
+    for (const [script, size] of [
+      ['units("m")\na = box(0.9105, 0.5354, 1.724)\n', "0.9105 × 0.5354 × 1.724 m"],
+      ['units("mm")\na = box(1234.5, 1000.25, 0.1234)\n', /^1235 × 1000 × 0.1234 mm$|^1234 × 1000 × 0.1234 mm$/],
+      ['units("mm")\na = box(10, 20, 30)\n', "10 × 20 × 30 mm"],
+    ] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await playground.work(script, "a");
+      await page.setViewportSize({ width, height });
+      if (width < 820) await page.getByRole("tab", { name: "Parts" }).click();
+      if ((await numbers(playground).getAttribute("aria-expanded")) === "false") await numbers(playground).click();
+      const row = playground.properties.locator(".size dd");
+      await expect(row).toHaveText(size);
+      await row.scrollIntoViewIfNeeded();
+      const parts = await row.evaluate((dd) => {
+        const { left, right, top, bottom } = dd.getBoundingClientRect();
+        return [...dd.querySelectorAll("span")].map((one) => one.getBoundingClientRect()).every((one) => one.left >= left && one.right <= right && one.top >= top && one.bottom <= bottom);
+      });
+      expect(parts).toBe(true);
+    }
+  });
+}
+
 test("a part that is chosen again has its measures again", async ({ playground, page }) => {
   await playground.open();
   await playground.work(SLAB, "table");

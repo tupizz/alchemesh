@@ -1,4 +1,4 @@
-import { type MouseEvent, useRef, useState } from "react";
+import { Fragment, type MouseEvent, useRef, useState } from "react";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
@@ -360,9 +360,21 @@ function Measures({ studio, state, part, materials, isPlain }: { studio: Studio 
       {!isPlain && <ImageLine studio={studio} state={state} />}
       {measures && (
         <>
-          <Row name="Size">
-            <Running value={Number(measures.size[0].toPrecision(4))} /> × <Running value={Number(measures.size[1].toPrecision(4))} /> × <Running value={Number(measures.size[2].toPrecision(4))} /> <abbr>{unit}</abbr>
-          </Row>
+          <div className="size">
+            <dt>Size</dt>
+            <dd>
+              {measures.size.map((side, i) => (
+                <Fragment key={SIDES[i]}>
+                  {i > 0 && " "}
+                  <span>
+                    {i > 0 && "× "}
+                    <Running value={Number(side.toPrecision(4))} />
+                    {i === 2 && <abbr> {unit}</abbr>}
+                  </span>
+                </Fragment>
+              ))}
+            </dd>
+          </div>
           <Row name="Volume">
             <Running value={measures.volume} as={short} /> <abbr>{unit}³</abbr>
           </Row>

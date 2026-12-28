@@ -2171,6 +2171,22 @@ dd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Three long numbers take two lines, and each stays whole. */
+dl .size {
+  height: auto;
+  min-height: 24px;
+  align-items: baseline;
+
+  dd {
+    padding: 3px 0;
+    white-space: normal;
+  }
+
+  span {
+    white-space: nowrap;
+  }
+}
+
 dd abbr {
   color: var(--text-quiet);
 }
