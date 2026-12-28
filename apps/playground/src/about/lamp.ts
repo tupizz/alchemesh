@@ -144,9 +144,11 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
     const { clientWidth: width, clientHeight: height } = screen;
     const isNarrow = matchMedia(NARROW).matches;
     lamp.position.set(...flat(isNarrow ? LAMP.narrow : LAMP.at));
-    things.forEach(({ body }, i) => {
+    things.forEach(({ body, link }, i) => {
       const { at, narrow } = TABLE[i];
       [body.position.x, body.position.z] = isNarrow ? narrow : at;
+      // Where two links meet, the click is for the object in front.
+      link.style.setProperty("--front", `${Math.round(100 * (1 + body.position.z))}`);
     });
     renderer.setPixelRatio(Math.min(devicePixelRatio, pace.isLight ? 1 : 2));
     renderer.setSize(width, height, false);

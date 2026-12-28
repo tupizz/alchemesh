@@ -65,7 +65,7 @@ test.describe("with a pointer", () => {
     expect(broken).toEqual([]);
 
     await object(page, "Camper van").click();
-    await expect(page.locator(".cm-content")).toContainText("surfboard");
+    await expect(page.locator(".cm-content")).toContainText("wheel_r = 15");
     expect(new URL(page.url()).pathname).toBe("/");
   });
 
@@ -145,7 +145,7 @@ test.describe("with a pointer", () => {
     await expect(page.locator("[data-object][data-lit]")).toHaveAttribute("data-object", "engine");
     await page.mouse.move(x + 4, y);
     await expect(object(page, "Engine").locator("span")).toHaveCSS("opacity", "1");
-    await page.mouse.move(700, 300);
+    await page.mouse.move(700, 60);
     await expect(object(page, "Engine").locator("span")).toHaveCSS("opacity", "0");
   });
 
@@ -175,8 +175,9 @@ test.describe("with a pointer", () => {
     for (const name of ["Clock", "Engine", "Robot arm", "Camper van", "Person"]) {
       await page.keyboard.press("Tab");
       await expect(object(page, name)).toBeFocused();
+      if (name === "Clock") await expect.poll(() => light(page, "Camper van")).toBeLessThan(40);
+      if (name === "Camper van") await expect.poll(() => light(page, "Camper van")).toBeGreaterThan(80);
     }
-    await expect.poll(() => light(page, "Clock")).toBeLessThan(40);
   });
 });
 
@@ -319,7 +320,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
     const wide = canvas.width / canvas.clientWidth;
     const ends = new Promise<number[]>((resolve) => {
       const look = () => {
-        context.drawImage(canvas, 420 * wide, 780 * wide, 24 * wide, 24 * wide, 0, 0, 8, 8);
+        context.drawImage(canvas, 560 * wide, 700 * wide, 24 * wide, 24 * wide, 0, 0, 8, 8);
         seen.push(context.getImageData(0, 0, 8, 8).data.reduce((sum, value) => sum + value, 0) / 64);
         if (seen.length < 150) requestAnimationFrame(look);
         else resolve(seen);
@@ -328,7 +329,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
     });
     Object.assign(globalThis, { ends });
   });
-  await page.mouse.move(430, 790);
+  await page.mouse.move(560, 690);
   const seen = await page.evaluate(() => (globalThis as unknown as { ends: Promise<number[]> }).ends);
   const [first, last] = [seen[0], seen.at(-1)!];
   expect(last - first).toBeGreaterThan(40);

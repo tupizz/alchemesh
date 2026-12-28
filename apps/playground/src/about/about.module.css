@@ -112,6 +112,7 @@
 
 .objects a {
   position: absolute;
+  z-index: var(--front);
   border-radius: 12px;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
@@ -136,6 +137,11 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 140ms var(--ease-out), translate 140ms var(--ease-out);
+}
+
+/* Above every place on the table, so that a finger gets its button. */
+.objects a[data-lit] {
+  z-index: 200;
 }
 
 .objects a:is(:focus-visible, [data-lit]) span {
