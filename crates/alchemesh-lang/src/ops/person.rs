@@ -122,7 +122,7 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
 /// What the script writes as `moves=[("walk", (3, 0, 0)), ("wave", 2)]`, for the host. A point of the scene is
 /// for the host in metres and from the person, who looks along -y there.
 fn moves(given: &Given, metre: f64) -> Result<String, String> {
-    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene, degrees to their left, or seconds for a pose, "stop" and "wave""#;
+    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene, degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
     let moves: Vec<Val> = given.get("moves");
     if moves.is_empty() {
         return Ok(String::new());

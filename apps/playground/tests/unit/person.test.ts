@@ -59,6 +59,7 @@ const WALK = 'moves=[("walk", (1.2, 0.4, 0)), ("turn", 60), ("wave", 1)]';
 for (const [what, script, metres] of [
   ["who walks, turns and waves", `ana = person(at=(1, 2, 0), turn=90, ${WALK})`, 1],
   ["who sits down and gets up for a walk", 'ana = person(moves=[("sit", 0.1), ("walk", (1, 0, 0))])', 1],
+  ["who talks with a smile and then listens", 'ana = person(smile=0.6, turn=30, moves=[("talk", 1), ("listen", 0.8)])', 1],
   ["who is also carried, in centimetres", `units("cm")\nana = person(moves=[("walk", (90, 0, 0))]) | scale(1.2) | move(animate(0, 40, seconds=2), 5, 0)`, 0.01],
 ] as const) {
   test(`the page and three.js show the same of someone ${what}`, async () => {
@@ -73,6 +74,22 @@ for (const [what, script, metres] of [
     }
   });
 }
+
+test("the mouth of who talks opens on the page as in the file, and closes to the smile that it had", async () => {
+  const scene = run('ana = person(smile=0.6, moves=[("talk", 2)])');
+  const [start, during] = [drawn(scene, "ana", 0, 1), drawn(scene, "ana", 1, 1)];
+  // Up is y in the file. The chin is the point of the head that goes the furthest from its top.
+  const top = start.reduce((most, p, i) => (p.y > start[most].y ? i : most), 0);
+  const gone = (i: number) => during[i].distanceTo(during[top]) - start[i].distanceTo(start[top]);
+  const chin = start.reduce((most, p, i) => (p.y > 1.45 && gone(i) > gone(most) ? i : most), top);
+  const open = (points: Vector3[]) => points[chin].distanceTo(points[top]) - start[chin].distanceTo(start[top]);
+  const seconds = [0.5, 0.7, 0.8, 0.9, 1, 1.1, 1.3, 2];
+  const page = seconds.map((second) => open(drawn(scene, "ana", second, 1)));
+  const file = await Promise.all(seconds.map(async (second) => open(await played("ana", second))));
+  for (const [at, second] of seconds.entries()) assert.ok(Math.abs(page[at] - file[at]) < 1e-4, `second ${second}: ${page[at]} and ${file[at]}`);
+  assert.ok(Math.max(...page) > 0.004, `${page}`);
+  assert.ok(Math.abs(page.at(-1)!) < 1e-5);
+});
 
 test("a person at the start is the mesh of the scene, and a wrong second changes nothing for good", () => {
   const scene = run(`ana = person(${WALK})`);

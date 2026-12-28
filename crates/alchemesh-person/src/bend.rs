@@ -16,6 +16,8 @@ pub(crate) type Turn = [f64; 4];
 /// most that it turns.
 const FREE_ARM: f64 = 30.0 * PI / 180.0;
 const COLLAR_SHARE: f64 = 1.0 / 3.0;
+/// How far the jaw turns for a mouth that is open.
+const OPEN: f64 = 14.0 * PI / 180.0;
 const MOST_COLLAR: f64 = 40.0 * PI / 180.0;
 
 /// The person's own left and right.
@@ -50,13 +52,15 @@ pub struct Pose {
     pub turns: Vec<Turn>,
     /// How far the hips go
     pub shift: Vec3,
+    /// How far the mouth is open, from 0 to 1, for a body [with a jaw](Body::with_jaw)
+    pub mouth: f64,
 }
 
 impl Pose {
     /// The body as drawn.
     #[must_use]
     pub fn rest(body: &Body) -> Self {
-        Self { turns: vec![[0.0, 0.0, 0.0, 1.0]; body.joints.len()], shift: Vec3::ZERO }
+        Self { turns: vec![[0.0, 0.0, 0.0, 1.0]; body.joints.len()], shift: Vec3::ZERO, mouth: 0.0 }
     }
 
     /// Turns an arm from the chest. The collar bone takes a third of what is over 30 degrees, as it does
@@ -78,13 +82,13 @@ impl Body {
     /// then the ones in the middle of a fold.
     #[must_use]
     pub fn motions(&self, shaped: &Shaped, pose: &Pose) -> Vec<Motion> {
-        self.gone(shaped, pose).into_iter().zip(self.bones()).map(|((turn, place), Bone { joint, .. })| motion(turn, shaped.joints[joint], place)).collect()
+        self.gone(shaped, pose).into_iter().zip(self.bones(shaped)).map(|((turn, place), Bone { joint, .. })| motion(turn, shaped.joints[joint], place)).collect()
     }
 
     /// How every bone is turned in a pose, and where it is.
     pub(crate) fn gone(&self, shaped: &Shaped, pose: &Pose) -> Vec<(Turn, Vec3)> {
         let mut gone: Vec<(Turn, Vec3)> = Vec::with_capacity(self.bones);
-        for (Bone { parent, joint }, own) in self.bones().into_iter().zip(self.turns(shaped, pose)) {
+        for (Bone { parent, joint }, own) in self.bones(shaped).into_iter().zip(self.turns(shaped, pose)) {
             let at = shaped.joints[joint];
             gone.push(match parent {
                 Some(parent) => {
@@ -98,7 +102,7 @@ impl Body {
     }
 
     /// Every bone. The ones after the joints have a joint for a parent, and nothing else follows them.
-    pub(crate) fn bones(&self) -> Vec<Bone> {
+    pub(crate) fn bones(&self, shaped: &Shaped) -> Vec<Bone> {
         let mut bones: Vec<Bone> = self.joints.iter().enumerate().map(|(joint, Joint { parent, .. })| Bone { parent: *parent, joint }).collect();
         bones.resize(self.bones, Bone { parent: Some(0), joint: 0 });
         for Twist { bone, follows, .. } in &self.twists {
@@ -106,6 +110,11 @@ impl Body {
         }
         for Fold { bone, joint } in &self.folds {
             bones[*bone] = Bone { parent: self.joints[*joint].parent, joint: *joint };
+        }
+        // The jaw is the last one, and turns around the joint of the head.
+        if shaped.jaw.is_some() {
+            let head = self.joint("head");
+            bones.push(Bone { parent: Some(head), joint: head });
         }
         bones
     }
@@ -124,7 +133,40 @@ impl Body {
         for Fold { bone, joint } in &self.folds {
             turns[*bone] = half(turns[*joint]);
         }
+        if shaped.jaw.is_some() {
+            turns.push(around(Vec3::X, OPEN * pose.mouth));
+        }
         turns
+    }
+
+    /// The same person with a bone for the jaw. A vertex goes with it as far as it does in a shout, and that
+    /// part comes from the head.
+    #[must_use]
+    pub fn with_jaw(&self, mut shaped: Shaped) -> Shaped {
+        let head = self.joint("head");
+        let mut shout = vec![Vec3::ZERO; self.verts.len()];
+        for (_, moves) in self.expressions.iter().filter(|(name, _)| name == "shout") {
+            moves.add(&mut shout, 1.0);
+        }
+        let follows = self.weights.iter().zip(&self.verts).zip(&shout).map(|((follows, at), moved)| {
+            let mut follows = *follows;
+            let way = Vec3::X.cross(*at - self.joints[head].at) * OPEN;
+            let share = (moved.dot(way) / way.dot(way).max(1e-9)).clamp(0.0, 1.0);
+            let of_head = follows.iter().position(|(bone, part)| usize::from(*bone) == head && *part > 0);
+            if let (Some(from), Some(free)) = (of_head, follows.iter().position(|(_, part)| *part == 0)) {
+                let part = (share * f64::from(follows[from].1)).round() as u8;
+                follows[from].1 -= part;
+                follows[free] = (self.bones as u8, part);
+            }
+            follows
+        });
+        shaped.jaw = Some(follows.collect());
+        shaped
+    }
+
+    /// The bones of every vertex of this person.
+    pub(crate) fn follows<'a>(&'a self, shaped: &'a Shaped) -> &'a [crate::Follows] {
+        shaped.jaw.as_ref().unwrap_or(&self.weights)
     }
 
     /// Where the vertices go with their bones.
@@ -140,7 +182,7 @@ impl Body {
 
     /// Where one vertex goes with its bones.
     pub(crate) fn bent(&self, shaped: &Shaped, motions: &[Motion], v: usize) -> Vec3 {
-        self.weights[v].iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
+        self.follows(shaped)[v].iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
             let Motion { turn, shift } = &motions[usize::from(*bone)];
             sum + (shaped.verts[v].mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
         })

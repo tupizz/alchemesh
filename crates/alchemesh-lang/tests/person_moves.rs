@@ -129,7 +129,7 @@ fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
         ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
-        ("moves=[(\"jump\", 2)]", "turn, stop"),
+        ("moves=[(\"jump\", 2)]", "turn, stop, talk, listen"),
         ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
         ("moves=[(\"sit\", 0)]", "more than 0"),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),

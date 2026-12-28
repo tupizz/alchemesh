@@ -65,12 +65,15 @@ impl Body {
         let calm = 1.0 - shape.expression.iter().map(|(_, share)| *share).fold(0.0, f64::max);
         let smile = shape.expression.iter().filter(|(name, _)| name == "smile").map(|(_, share)| share).sum::<f64>();
         let asked = shape.expression.iter().map(|(name, share)| (&**name, *share));
-        let shaped = self.shaped(&shape, asked.chain(CALM.map(|(name, share)| (name, share * calm))).chain([("squint", CHEEKS * smile)]));
+        let mut shaped = self.shaped(&shape, asked.chain(CALM.map(|(name, share)| (name, share * calm))).chain([("squint", CHEEKS * smile)]));
         if !moves.is_empty() {
+            if moves.iter().any(|one| matches!(one, Move::Talk(_))) {
+                shaped = self.with_jaw(shaped);
+            }
             // Someone who walks for hours is refused before all their steps are made.
             let mut at = Vec3::ZERO;
             let least = |one: &Move| match one {
-                Move::Stop(seconds) | Move::Wave(seconds) | Move::Pose(_, seconds) => *seconds,
+                Move::Stop(seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) | Move::Pose(_, seconds) => *seconds,
                 Move::Turn(by) => 0.2 * by.abs(),
                 Move::Walk([x, y]) => {
                     let to = Vec3::new(*x, *y, 0.0);
@@ -119,7 +122,7 @@ impl Body {
     }
 
     fn write_play(&self, shaped: &Shaped, play: &[Pose], out: &mut Vec<u8>) {
-        let bones = self.bones();
+        let bones = self.bones(shaped);
         for count in [bones.len(), play.len()] {
             out.extend((count as u32).to_le_bytes());
         }
@@ -132,7 +135,7 @@ impl Body {
             out.push(parent.map_or(255, |parent| parent as u8));
             out.extend(shaped.joints[*joint].to_array().into_iter().flat_map(number));
         }
-        for follows in &self.weights {
+        for follows in self.follows(shaped) {
             out.extend(follows.iter().map(|(bone, _)| bone));
             out.extend(follows.iter().map(|(_, part)| part));
         }
@@ -172,8 +175,10 @@ fn read_move(text: &str) -> Result<Move, String> {
         "turn" => Move::Turn(number()?.to_radians()),
         "stop" => Move::Stop(number()?),
         "wave" => Move::Wave(number()?),
+        "talk" => Move::Talk(number()?),
+        "listen" => Move::Listen(number()?),
         _ => {
-            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, stop"))?;
+            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, stop, talk, listen"))?;
             Move::Pose(Pose::names().nth(nth).unwrap_or_default(), number()?)
         }
     })

@@ -65,7 +65,7 @@ impl Body {
     /// Opens the arms of a pose as far as a body needs that is wider than the middle one.
     pub(crate) fn make_room(&self, shaped: &Shaped, pose: &mut Pose) {
         let Some(middle) = &shaped.middle else { return };
-        let bones = self.bones();
+        let bones = self.bones(shaped);
         let carried_by = |v: usize, top: usize| {
             let mut joint = Some(bones[usize::from(self.weights[v][0].0)].joint);
             while let Some(at) = joint.filter(|at| *at != top) {

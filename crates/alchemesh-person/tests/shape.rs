@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use alchemesh_geometry::math::Vec3;
-use alchemesh_person::{Body, Shape, Shaped};
+use alchemesh_person::{Body, Move, Shape, Shaped};
 
 static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../../assets/person/person.bin")).expect("the pack"));
 
@@ -364,6 +364,35 @@ fn arms_stay_out_of_a_wider_body_in_every_pose() {
         }
         let bad: Vec<_> = all.iter().filter(|(_, _, deep)| *deep > 0.007).map(|(name, ..)| name).collect();
         assert!(bad.is_empty(), "{bad:?}");
+    });
+}
+
+#[test]
+fn arms_stay_out_of_every_body_in_a_conversation() {
+    let (left, body) = arm_and_body();
+    let first = shaped(&Shape::default()).verts;
+    let across = |v: usize| Vec3::new(-first[v].x, first[v].y, first[v].z);
+    let on_right = |v: usize| (0..first.len()).min_by(|a, b| (first[*a] - across(v)).len().total_cmp(&(first[*b] - across(v)).len()));
+    let right: Vec<usize> = left.iter().filter_map(|v| on_right(*v)).collect();
+    std::thread::scope(|scope| {
+        for shares in std::iter::once(Vec::new()).chain((0..FAR.len()).map(far)) {
+            for (name, first) in [("stand", None), ("sit", Some(Move::Pose("sit", 0.1)))] {
+                let (arms, body, shares) = ([&left, &right], &body, shares.clone());
+                scope.spawn(move || {
+                    let shaped = shaped(&with(&shares));
+                    let moves: Vec<Move> = first.into_iter().chain([Move::Talk(4.0), Move::Listen(1.0)]).collect();
+                    let play = BODY.play(&shaped, &moves);
+                    let from = play.len() - (5.0 * Body::MOMENTS) as usize;
+                    let deep = play[from..].iter().map(|pose| {
+                        let verts = BODY.bend(&shaped, &BODY.motions(&shaped, pose));
+                        arms.map(|arm| sunk(&verts, arm, body)).into_iter().fold(0.0, f64::max)
+                    });
+                    let deep = deep.fold(0.0, f64::max);
+                    println!("conversation, {name} {shares:?}: {:.1} mm", deep * 1e3);
+                    assert!(deep < 0.007, "{name} {shares:?}: an arm is {deep:.4} m in the body");
+                });
+            }
+        }
     });
 }
 

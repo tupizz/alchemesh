@@ -108,7 +108,9 @@ alchemesh eval --scene --out door.glb door.alchemesh
 - `("wave", seconds)` waves with the right hand, and `("stop", seconds)` waits.
 - `("sit", seconds)` sits down and stays there for that time.
   Every other name for `pose=` works the same way, but for `walk` and `wave`, which are the moves above.
-- A person stays in a pose to wait and to wave, and gets up for a walk, a turn or another pose.
+- `("talk", seconds)` opens and closes the mouth and moves the hands, and `("listen", seconds)` leans the head and nods.
+  The mouth does not follow words, and there is no sound.
+- A person stays in a pose to wait, to wave, to talk and to listen, and gets up for a walk, a turn or another pose.
   The last pose stays until the end.
 - The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
 - Each person who moves has a line of their own. `height`, the expressions and the colours work as for someone who stands still.
@@ -140,6 +142,18 @@ leo = person(height=tall, at=(-2, stop, 0), moves=[("walk", (0, stop, 0)), ("tur
 ALCHEMESH
 
 alchemesh eval --scene --out chair.glb chair.alchemesh
+```
+
+For a conversation, turn two people to each other, and let one listen while the other talks:
+
+```sh
+cat > talk.alchemesh <<'ALCHEMESH'
+units("m")
+ana = person(at=(-0.5, 0, 0), turn=90, smile=0.3, hair=(0.2, 0.13, 0.08), haircut="bob", moves=[("talk", 4), ("listen", 4)])
+leo = person(at=(0.5, 0, 0), turn=-90, height=1.8, hair=(0.1, 0.08, 0.07), moves=[("listen", 4), ("talk", 4)])
+ALCHEMESH
+
+alchemesh eval --scene --out talk.glb talk.alchemesh
 ```
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
