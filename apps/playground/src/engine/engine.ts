@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, Coated, EdgePlace, Extent, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Coated, EdgePlace, Extent, Format, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -194,6 +194,21 @@ export class Engine {
       if (mine !== this.#coating) return null;
       if (answer !== "later") return answer;
     }
+  }
+
+  /** Whether a number of the script takes this side out and leaves the rest. It ends as `coat` does, with no. */
+  async canPull(script: string, part: string, fields: readonly Field[], spot: Spot): Promise<boolean> {
+    const mine = (this.#coating = { script });
+    for (;;) {
+      const answer = await this.#ask({ kind: "canPull", script, part, fields, spot }, true);
+      if (mine !== this.#coating) return false;
+      if (answer !== "later") return answer;
+    }
+  }
+
+  /** The script where this side is `by` further out. `null` when no number does only that. `isOnWay` takes the last place before one that it cannot have. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean): Promise<Pulled | null> {
+    return this.#ask({ kind: "pull", script, part, fields, spot, by, isOnWay }, true);
   }
 
   /** How the script can round this edge and no other. `null` when no step of the part has it. */

@@ -16,7 +16,8 @@ export const paintsSome = ({ name, args }: Step) => !!name && (PAINT.has(name) |
 /** The same sides wherever the part is, but not when it is turned. */
 export const isAnywhere = ({ args }: Step) => wordOf(facesOf(args)?.text ?? "") in SPOKEN;
 /** Whether it gives them only a colour. An image is on its face for another reason. */
-const isColor = (step: Step) => paintsSome(step) && step.name !== "box_uv" && !step.args.some(({ name }) => TEXTURES.has(name ?? ""));
+const isColor = (step: Step) => paintsSome(step) && step.name !== "box_uv" && !isImage(step);
+export const isImage = ({ args }: Step): boolean => args.some(({ name }) => TEXTURES.has(name ?? ""));
 
 /** The material that a trial paints with. */
 export const TRIAL = "trial of a side";

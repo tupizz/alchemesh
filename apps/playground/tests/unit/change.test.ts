@@ -87,23 +87,23 @@ test("a part that is placed by an expression can still turn", () => {
   near(corners(turned, "a"), [[7, -1, -1], [13, 1, 1]]);
 });
 
-test("a turn and a size of one pull are two steps, and the part stays where it stands", () => {
+test("a turn of one pull is a step and its size is in the numbers, and the part stays where it stands", () => {
   const pull: Change = { kind: "turn", degrees: 90, factor: 1.5, around: [10, 0, 0] };
   const pulled = change("a = box(2, 6, 2) | move(10, 0, 1)", "a", pull);
   near(corners(pulled, "a"), [[5.5, -1.5, 0], [14.5, 1.5, 3]]);
-  assert.equal(pulled, "a = box(2, 6, 2) | scale(1.5, 1.5, 1.5) | rot(0, 0, 90) | move(10, 0, 1.5)");
+  assert.equal(pulled, "a = box(3, 9, 3) | rot(0, 0, 90) | move(10, 0, 1.5)");
 });
 
 test("ten pulls leave the steps of one", () => {
   const pull = (degrees: number, factor: number): Change => ({ kind: "turn", degrees, factor, around: [10, 0, 0] });
   const pulled = change("a = box(2, 6, 2) | move(10, 0, 0)", "a", pull(30, 2), pull(15, 1), pull(0, 1.5), pull(45, 0.5));
-  assert.equal(pulled, "a = box(2, 6, 2) | scale(1.5, 1.5, 1.5) | rot(0, 0, 90) | move(10, 0, 0)");
+  assert.equal(pulled, "a = box(3, 9, 3) | rot(0, 0, 90) | move(10, 0, 0)");
 });
 
 test("a pull that only turns, or only sizes, writes only that", () => {
   const script = "a = box(2, 6, 2) | move(10, 0, 0)";
   assert.equal(change(script, "a", { kind: "turn", degrees: 90, factor: 1, around: [10, 0, 0] }), "a = box(2, 6, 2) | rot(0, 0, 90) | move(10, 0, 0)");
-  assert.equal(change(script, "a", { kind: "turn", degrees: 0, factor: 2, around: [10, 0, 0] }), "a = box(2, 6, 2) | scale(2, 2, 2) | move(10, 0, 0)");
+  assert.equal(change(script, "a", { kind: "turn", degrees: 0, factor: 2, around: [10, 0, 0] }), "a = box(4, 12, 4) | move(10, 0, 0)");
 });
 
 test("a pull keeps the variables that turn, size and place the part", () => {

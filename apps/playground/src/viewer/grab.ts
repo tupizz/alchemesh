@@ -9,6 +9,8 @@ export type Motion =
   | { kind: "move"; by: Triple }
   | { kind: "rotate"; axis: Axis; degrees: number; around: Triple }
   | { kind: "scale"; by: Triple; around: Triple }
+  /** Only one side of it goes, and the script says how. */
+  | { kind: "pull"; by: number }
   | { kind: "turn"; degrees: number; factor: number; around: Triple; step: number };
 
 /** What stands on things while it moves. */
@@ -170,6 +172,8 @@ export function describe(motion: Motion, axis: Handle, typed: string, unit: stri
     case "turn":
       if (motion.factor === 1) return `Rotate Z ${show(motion.degrees)}°`;
       return motion.degrees === 0 ? `Scale ${show(motion.factor)}` : `Rotate Z ${show(motion.degrees)}°, scale ${show(motion.factor)}`;
+    case "pull":
+      return `Pull ${show(motion.by)} ${unit}`;
     case "scale":
       return `Scale${letter} ${typed || show(axis === "all" ? motion.by[0] : motion.by[axis])}`;
   }
