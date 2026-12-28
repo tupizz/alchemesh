@@ -968,8 +968,8 @@ section(flange, 0.0)
   assert.ok(mcpResponses[2].result.content[0].text.includes("WT=ok"));
   assert.ok(!mcpResponses[2].result.content[0].text.includes("lint["));
   assert.ok(mcpResponses[2].result.content[0].text.includes("scene iso preview"));
-  assert.equal(mcpResponses[2].result.content.length, 2);
-  assert.equal(mcpResponses[2].result.content[1].type, "image");
+  // The text, the picture, and the link to the online editor
+  assert.deepEqual(mcpResponses[2].result.content.map(({ type }) => type), ["text", "image", "text"]);
   assert.ok(mcpResponses[3].result.content[0].text.includes("solidify"));
   // Single-part drill-down omits p0/p1, reports sync status, and includes compiled CAD features
   const partText = mcpResponses[4].result.content[0].text;
