@@ -428,6 +428,16 @@ export class Studio {
     void this.paint().then(() => this.#go(wanted));
   }
 
+  /** Whoever is here looks at the first scene, and did nothing with it. */
+  get isUntouched(): boolean {
+    return !this.#project?.isKept && !this.#state.log.length && !this.#state.busy && !this.#demo && !location.hash;
+  }
+
+  /** Says something that the person should know. */
+  tell(text: string): void {
+    this.#log({ kind: "notice", text });
+  }
+
   /** What the list may change of the project that is open. */
   get project(): OpenProject | null {
     return this.#project;

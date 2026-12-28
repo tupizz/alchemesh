@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
+import { FIRST_LINKS } from "../src/addresses.ts";
 import { FIRST_FILES } from "../src/arrival.ts";
 import "./globals.css";
 
@@ -19,7 +20,8 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <head>
-        {/* scripts/lock-scripts.mjs puts it before the files. */}
+        {/* scripts/lock-scripts.mjs puts them before the files. */}
+        <script id="first-links" dangerouslySetInnerHTML={{ __html: FIRST_LINKS }} />
         <script id="first-files" dangerouslySetInnerHTML={{ __html: FIRST_FILES }} />
       </head>
       <body>{children}</body>

@@ -1,0 +1,64 @@
+/* Over the top of the first screen, where nothing else stands. It takes no space, so nothing moves when it comes. */
+.top {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+
+.waiting {
+  position: absolute;
+  top: 24px;
+  right: max(48px, 50vw - 860px);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 15px;
+}
+
+.waiting p {
+  margin: 0;
+}
+
+.waiting a {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: #f2f0ec1f;
+  color: #f2f0ec;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .waiting a:hover {
+    background: #f2f0ec33;
+  }
+}
+
+/* Beside the name, in two short lines. Both of them answer a finger. */
+@media (max-width: 820px) {
+  .waiting {
+    top: 12px;
+    right: 24px;
+    display: block;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: right;
+  }
+
+  .waiting a {
+    display: block;
+    height: auto;
+    padding: 0;
+    background: none;
+    color: var(--active);
+  }
+
+  .waiting a::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
