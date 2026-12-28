@@ -56,7 +56,7 @@ for (const width of [1440, 1024, 390])
     const [box, above] = [(await film.boundingBox())!, (await commands(page, "Terminal").boundingBox())!];
     expect(box.height).toBeLessThanOrEqual(480);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
-    // Its letters are 28 of 800 points high, and nobody reads less than 11.
+    // The commands in it are 28 of 800 points high, and are never shown at less than 11. What it prints is 24.
     expect((box.width * 28) / 800).toBeGreaterThanOrEqual(11);
     if (width === 1440) expect(box.x).toBeGreaterThan(above.x + above.width);
     else expect(box.y).toBeGreaterThan(above.y + above.height);
