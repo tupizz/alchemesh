@@ -408,7 +408,7 @@ def bucketize_historical_trials(jsonl_path: Path, *, system_spec_tokens: int, ar
         totals.skill_docs += system_spec_tokens
         for idx, t in enumerate(turns):
             code = str(t.get("code") or "")
-            diag = str(t.get("sculta_obs") if "sculta_obs" in t else (t.get("diag_tail") or ""))
+            diag = str(t.get("alchemesh_obs") if "alchemesh_obs" in t else (t.get("diag_tail") or ""))
             code_toks = int(t.get("code_tiktokens") or COUNT_TOKENS(code))
             diag_toks = COUNT_TOKENS(diag)
             is_final_pass = idx == len(turns) - 1
@@ -687,8 +687,8 @@ def cmd_outside_judge(args: argparse.Namespace) -> int:
     tasks = [t for t in TASKS if not wanted or t.id in wanted]
     out_rows: List[Dict[str, Any]] = []
 
-    for arm in ("sculta", "bpy"):
-        sys_prompt = sys_alchemesh if arm == "sculta" else SYSTEM_PROMPT_BPY
+    for arm in ("alchemesh", "bpy"):
+        sys_prompt = sys_alchemesh if arm == "alchemesh" else SYSTEM_PROMPT_BPY
         sys_toks = COUNT_TOKENS(sys_prompt)
         for task in tasks:
             messages = [
@@ -705,7 +705,7 @@ def cmd_outside_judge(args: argparse.Namespace) -> int:
                     api_prompt += int(usage.get("prompt_tokens") or 0)
                     api_comp += int(usage.get("completion_tokens") or 0)
                     out_glb = Path(td) / f"{task.id}_{arm}_t{turn}.glb"
-                    if arm == "sculta":
+                    if arm == "alchemesh":
                         code = extract_code(reply)
                         p = subprocess.run(
                             [str(alchemesh_bin), "eval", "--strict", "--out", str(out_glb)],
