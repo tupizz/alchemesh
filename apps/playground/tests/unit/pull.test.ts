@@ -29,6 +29,17 @@ function corners(script: string): Vec3[] {
 }
 const shared = await loadAlchemesh();
 const engineOf = () => shared as never;
+const volume = (script: string): number => {
+  const run = new Session(engineOf()).run(script);
+  assert.ok(run.ok);
+  const { positions, indices } = run.geometries.find(({ id }) => id === run.parts.find(({ name }) => name === "p")!.geometry)!;
+  let sum = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = [0, 1, 2].map((k) => positions.subarray(3 * indices[i + k], 3 * indices[i + k] + 3));
+    sum += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+  }
+  return sum;
+};
 const range = (script: string) => [0, 1, 2].map((k) => {
   const all = corners(script).map((at) => at[k]);
   return [Math.min(...all), Math.max(...all)].map((value) => Number(value.toFixed(3)));
@@ -101,4 +112,27 @@ test("a hand that goes on past the last place leaves the side there", () => {
   assert.ok(stopped.by < -4.8 && stopped.by > -5, String(stopped.by));
   assert.equal(range(stopped.script)[0][1], Number((30 + stopped.by).toFixed(3)));
   assert.equal(furthest("p = box(60, 40, 24)", RIGHT, 10)!.by, 10);
+});
+
+/** Where a flat face goes around more than one hole, the engine leaves points on it that are no corners. */
+const hole = (x: number, y: number) => `cut(cyl(1.6, 60) | move(${x}, ${y}, 0))`;
+for (const [name, holes] of [
+  ["two holes", [hole(-20, 0), hole(-10, 0)]],
+  ["a plate full of holes", [-24, -12, 0, 12].flatMap((x) => [-12, 0, 12].map((y) => hole(x, y)))],
+  ["two holes and a round edge", [hole(-20, 0), hole(-10, 6), "bevel(top, 2, segs=4)"]],
+] as const) {
+  test(`a side goes out on a part with ${name}, and the holes stay`, () => {
+    const part = (width: number, at = "") => `units("mm")\np = box(${width}, 40, 24, z0=0${at}) | ${holes.join(" | ")}\n`;
+    const now = pull(part(60), RIGHT, 7);
+    assert.equal(now, part(67, ", at=(3.5, 0, 0)"));
+    // 7 mm more of a box without holes. The round edge takes less than 4 square millimetres on each side of it.
+    const more = volume(now!) - volume(part(60));
+    assert.ok(more > 7 * (40 * 24 - 8) && more < 7 * 40 * 24 + 0.5, `${more}`);
+  });
+}
+
+test("a hole that would change its place keeps the side from going out", () => {
+  // The holes hang on the same width as the box, so they would go along.
+  const script = 'units("mm")\nw = 60\np = box(w, 40, 24, z0=0) | cut(cyl(1.6, 60) | move(w / 4, 0, 0)) | cut(cyl(1.6, 60) | move(-w / 4, 6, 0))\n';
+  assert.equal(pull(script, RIGHT, 4), null);
 });

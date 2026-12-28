@@ -3,8 +3,8 @@
  * Plays the characters of `alchemesh-edit` in three.js, and measures them there.
  *
  * The checks inside the program read a file with the code that wrote it. These have another reader and
- * another player. Both examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
- * a rig make, and a hand on a handle that an edit moves.
+ * another player. Two examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
+ * a rig make, and a hand on a handle that an edit moves. The third is the frog of `examples/characters`.
  *
  * node tests/character_player.mjs target/ci      (needs `npm ci`, for three.js)
  */
@@ -13,7 +13,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AnimationMixer, Vector3 } from "three";
+import { fileURLToPath } from "node:url";
+import { AnimationMixer, Raycaster, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const [PROGRAM, ENGINE] = ["alchemesh-edit", "alchemesh"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
@@ -21,6 +22,9 @@ const README = readFileSync(new URL("../crates/alchemesh-edit/README.md", import
 const EXAMPLE = README.match(/```json\n(\{\s*"motion"[^]*?)```/)[1];
 const RIG = README.match(/```json\n(\{\s*"bends"[^]*?)```/)[1];
 const PUPPET = README.match(/```text\n(units[^]*?)```/)[1];
+
+/** How low the hands and feet of Tuck are in the script, and how low the pad under them is. */
+const PAD_BOTTOM = [0, -0.0075];
 
 const CLIP = "Open the gate";
 /** The first point of each mesh is the one to measure: the palm, and the middle of the handle. */
@@ -147,9 +151,54 @@ async function puppet(folder) {
   }
 }
 
+/** Whoever looks at Tuck sees the pupil in an open eye and only clay in a closed one, and its feet are on the pad. */
+async function tuck(folder) {
+  const own = (name) => fileURLToPath(new URL(`../examples/characters/tuck/${name}`, import.meta.url));
+  const [scene, moves, holds] = ["tuck.glb", "tuck-moves.glb", "tuck-holds.glb"].map((name) => join(folder, name));
+  execFileSync(ENGINE, ["eval", "--scene", "--out", scene, own("tuck.alchemesh")], { stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(PROGRAM, ["--input", scene, "--rig", own("tuck.rig.json"), "--output", moves], { stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(PROGRAM, ["--input", moves, "--motion", own("tuck.motion.json"), "--output", holds], { stdio: ["ignore", "ignore", "inherit"] });
+  const { scene: frog, animations } = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(holds)).buffer, "");
+
+  // Open, and closed. The times are when a blink of the clip is at its end.
+  const looks = { "Jump to the far pad": [[1, 3.5], [0.33, 1.68, 2.71, 4.27]], Croak: [[1, 3.5], [0.39, 2.49, 2.71]], "Wave from the pad": [[1.5, 3.6], [0.51, 2.96]] };
+  const head = frog.getObjectByName("head"), ray = new Raycaster();
+  for (const [name, [open, closed]] of Object.entries(looks)) {
+    const mixer = new AnimationMixer(frog);
+    mixer.clipAction(animations.find((clip) => clip.name === name)).play();
+    for (const time of [...open, ...closed]) {
+      mixer.setTime(time);
+      frog.updateMatrixWorld(true);
+      for (const side of ["r", "l"]) {
+        const middle = frog.getObjectByName(`lid_${side}`).getWorldPosition(new Vector3());
+        // What somebody sees who looks at the eye from here, in degrees from the front and up.
+        const seen = (around, up) => {
+          const [a, b] = [around, up].map((degrees) => (degrees * Math.PI) / 180);
+          const from = new Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).transformDirection(head.matrixWorld);
+          ray.set(middle.clone().addScaledVector(from, 0.3), from.negate());
+          return ray.intersectObject(head, true)[0].object.name;
+        };
+        if (open.includes(time)) assert.match(seen(side === "r" ? -17 : 17, 3), /^(pupil|glint)_/, `${name} at ${time} s: the open eye has no pupil`);
+        else for (let around = -90; around <= 90; around += 10) for (const up of [-10, 0, 15, 30, 60]) assert.doesNotMatch(seen(around, up), /^(eye|pupil|glint)_/, `${name} at ${time} s: the closed eye shows from ${around} degrees`);
+      }
+    }
+    mixer.uncacheRoot(frog);
+  }
+
+  const points = await player(readFileSync(holds), "Croak");
+  const low = (time, node) => Math.min(...points(time, node).map((p) => p.y));
+  for (const time of [0, 0.8, 2, 3.3]) for (const part of ["palm", "toe_tips"]) for (const side of ["r", "l"]) {
+    // Both lie on the pad at rest, so they go down as far as it does.
+    const [foot, pad] = [`${part}_${side}`, "far_pad"].map((node) => low(time, node) - PAD_BOTTOM[node.startsWith("far") ? 1 : 0]);
+    assert(Math.abs(foot - pad) < 5e-4, `${part}_${side} is ${1000 * (foot - pad)} mm from the pad at ${time} s`);
+  }
+  console.log("Tuck in three.js: nine blinks close both eyes, and the hands and feet stay on the pad");
+}
+
 const folder = mkdtempSync(join(tmpdir(), "alchemesh-character-"));
 try {
   await puppet(folder);
+  await tuck(folder);
 
   const [input, motion, output] = ["gate.glb", "gate.json", "gate-2.glb"].map((name) => join(folder, name));
   writeFileSync(input, character());

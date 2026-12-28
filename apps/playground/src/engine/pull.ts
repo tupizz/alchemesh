@@ -143,7 +143,13 @@ function isPulled({ script, build }: Asked, after: string, { at, normal }: Spot,
   return goes <= side + near && stays < goes && stays < goes + by;
 }
 
-/** The corners of a part, each of them once. */
+/** Two sides of a part lean this much apart, in radians, or they are one side. */
+const LEAN = 1e-3;
+
+/**
+ * The corners of a part, each of them once. A corner is where three sides or more come together: the
+ * engine leaves points on a flat side too, and on a straight edge, and those can be anywhere.
+ */
 class Places {
   readonly all: Vec3[] = [];
   #cells = new Map<string, Vec3[]>();
@@ -151,21 +157,72 @@ class Places {
 
   constructor({ positions, indices }: Solid, near: number) {
     this.#near = near;
-    for (const i of new Set(indices)) {
-      const place: Vec3 = [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
-      if (this.has(place)) continue;
-      this.all.push(place);
-      const cell = place.map((value) => Math.floor(value / (4 * near))).join();
-      this.#cells.set(cell, [...(this.#cells.get(cell) ?? []), place]);
+    const sides = new Map<Vec3, Side[]>();
+    for (let i = 0; i < indices.length; i += 3) {
+      const places = [0, 1, 2].map((k) => Array.from(positions.subarray(3 * indices[i + k], 3 * indices[i + k] + 3)) as Vec3);
+      const side = sideOf(places, near);
+      for (const place of places) {
+        const known = this.#find(place) ?? this.#add(place);
+        if (!sides.has(known)) sides.set(known, []);
+        if (side) sides.get(known)!.push(side);
+      }
     }
+    this.all = [...sides].flatMap(([place, around]) => (isCorner(around) ? [place] : []));
+    const corners = new Set(this.all);
+    for (const [cell, places] of this.#cells) this.#cells.set(cell, places.filter((place) => corners.has(place)));
+  }
+
+  #add(place: Vec3): Vec3 {
+    const cell = place.map((value) => Math.floor(value / (4 * this.#near))).join();
+    const others = this.#cells.get(cell);
+    if (others) others.push(place);
+    else this.#cells.set(cell, [place]);
+    return place;
   }
 
   has(place: Vec3): boolean {
+    return this.#find(place) !== undefined;
+  }
+
+  #find(place: Vec3): Vec3 | undefined {
     const near = this.#near;
     const [x, y, z] = place.map((value) => [...new Set([-near, near].map((off) => Math.floor((value + off) / (4 * near))))]);
-    return x.some((a) => y.some((b) => z.some((c) => this.#cells.get(`${a},${b},${c}`)?.some((one) => one.every((value, k) => Math.abs(value - place[k]) <= near)))));
+    for (const a of x) for (const b of y) for (const c of z) {
+      const found = this.#cells.get(`${a},${b},${c}`)?.find((one) => one.every((value, k) => Math.abs(value - place[k]) <= near));
+      if (found) return found;
+    }
+    return undefined;
   }
 }
+
+/** The way that a triangle looks, and how far that can be off. */
+interface Side {
+  normal: Vec3;
+  off: number;
+}
+
+/** `null` for a triangle that is only a line. */
+function sideOf([a, b, c]: Vec3[], near: number): Side | null {
+  const less = (p: Vec3, q: Vec3) => p.map((value, k) => value - q[k]) as Vec3;
+  const [u, v] = [less(b, a), less(c, a)];
+  const cross: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  const area = Math.hypot(...cross);
+  const height = area / Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...less(c, b)));
+  return height > near ? { normal: cross.map((value) => value / area) as Vec3, off: near / height } : null;
+}
+
+function isCorner(around: Side[]): boolean {
+  const known: Side[] = [];
+  // The widest triangles know best where their side looks.
+  for (const side of around.toSorted((a, b) => a.off - b.off)) {
+    if (known.every(({ normal, off }) => apart(normal, side.normal) > LEAN + off + side.off)) known.push(side);
+    if (known.length === 3) return true;
+  }
+  return false;
+}
+
+/** The angle between two ways. For small ones it is also exact enough. */
+const apart = (a: Vec3, b: Vec3) => 2 * Math.asin(Math.min(1, Math.hypot(...a.map((value, k) => value - b[k])) / 2));
 
 function along({ positions, indices }: Solid, way: Vec3): [number, number] {
   let [low, high] = [Infinity, -Infinity];
