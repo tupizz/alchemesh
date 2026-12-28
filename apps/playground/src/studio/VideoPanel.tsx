@@ -29,7 +29,7 @@ export function VideoPanel({ studio, state, video }: { studio: Studio; state: St
     <section ref={panel} className="video area" aria-label="Video" onKeyDown={close}>
       <div className="title">
         <h2>Video</h2>
-        <button type="button" className="icon" aria-label="Close" onClick={() => studio.leaveVideo()}>
+        <button type="button" className="icon" aria-label="Close" data-tip data-keys="Escape" onClick={() => studio.leaveVideo()}>
           <Cross />
         </button>
       </div>
