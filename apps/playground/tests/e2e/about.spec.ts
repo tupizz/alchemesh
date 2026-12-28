@@ -548,6 +548,18 @@ test("on another computer every link stays there", async ({ page }) => {
   await page.waitForURL("/");
 });
 
+test("a reader who goes down the whole page loads every object once", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => request.url().endsWith(".glb") && asked.push(new URL(request.url()).pathname));
+  await page.goto("/about");
+  await live(page).waitFor();
+  for (const id of ["engine", "clock", "arm", "walker", "van"]) {
+    await page.locator(`#${id}`).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.locator(`[data-shows="${id}"]`).waitFor();
+  }
+  expect(asked.toSorted()).toEqual(["arm", "clock", "engine", "lamp", "van", "walker"].map((id) => `/about/objects/${id}.glb`));
+});
+
 test("the editor loads nothing of this page", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
