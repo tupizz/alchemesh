@@ -18,11 +18,14 @@ export const MOUSE = [0.1, 0.3, 0.7, 1.3, 2].map((units): Turn => ({ deltaY: (-M
 /** The same with two strong fingers on the trackpad, and their inertia. */
 export const FINGERS = [-1, -4, -20, -60, -95, -120, -118, -90, -40, -10, -2].map((deltaY): Turn => ({ deltaY, wheelDeltaY: -3 * deltaY }));
 
-/** One event in each frame, to what lies at this place of the page. */
+/** One event in each frame, to what lies at this place of the page. They have the times of a real device, also when the page is slow. */
 export const turn = (page: Page, at: { x: number; y: number }, turns: Turn[]) =>
   page.evaluate(async ({ at: { x, y }, turns }) => {
-    for (const turn of turns) {
-      document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent("wheel", { ...turn, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    const start = performance.now();
+    for (const [i, turn] of turns.entries()) {
+      const event = new WheelEvent("wheel", { ...turn, clientX: x, clientY: y, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "timeStamp", { value: start + 16 * i });
+      document.elementFromPoint(x, y)!.dispatchEvent(event);
       await new Promise(requestAnimationFrame);
     }
   }, { at, turns });

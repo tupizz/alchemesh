@@ -30,6 +30,8 @@ const TRACKPAD_RATIOS = [3, 1, 120 / 53];
 const CUT = 1.01;
 /** The inertia of a trackpad has an event in each frame, so a gesture is over after this. */
 const REST_MS = 200;
+/** On a slow page the events of one gesture are further apart. For so long, one that a mouse could send too is still of the trackpad. */
+const TRACKPAD_MS = 1000;
 const PINCH = 0.012;
 /** The most that one event of a pinch counts for. */
 const PINCH_PX = 60;
@@ -44,6 +46,8 @@ export class Wheel {
   readonly #surroundings: () => Surroundings;
   /** What the hand does since it began, or since it changed the device. */
   #gesture: { device: Device; kind: Move["kind"]; last: number } | null = null;
+  /** When the last event came that only a trackpad could send. A mouse that never sends one of its own still gets its turn back. */
+  #trackpadAt = -Infinity;
   /** Less than one step of a fine wheel. */
   #rest = 0;
 
@@ -62,7 +66,9 @@ export class Wheel {
     const isSideways = Math.abs(deltaX) > Math.abs(deltaY);
     const delta = isSideways ? deltaX : deltaY;
     const ticks = -((isSideways ? event.wheelDeltaX : event.wheelDeltaY) ?? 0);
-    const device = ctrlKey && !isCtrlHeld ? "pinch" : (this.#deviceOf(deltaMode, delta, ticks) ?? this.#goesOn ?? "mouse");
+    const known = ctrlKey && !isCtrlHeld ? "pinch" : this.#deviceOf(deltaMode, delta, ticks);
+    if (known) this.#trackpadAt = known === "mouse" ? -Infinity : timeStamp;
+    const device = known ?? (timeStamp - this.#trackpadAt <= TRACKPAD_MS ? "trackpad" : "mouse");
     if (device !== this.#gesture?.device) {
       this.#rest = 0;
       this.#gesture = { device, kind: device !== "trackpad" || ctrlKey ? "zoom" : shiftKey ? "pan" : "orbit", last: timeStamp };
@@ -77,12 +83,6 @@ export class Wheel {
     }
     if (this.#gesture.kind === "zoom") return { kind: "zoom", factor: Math.exp(Math.max(-PINCH_PX, Math.min(PINCH_PX, delta)) * PINCH) };
     return { kind: this.#gesture.kind, dx: -deltaX, dy: -deltaY };
-  }
-
-  /** The device of the gesture that an event of either belongs to. */
-  get #goesOn(): Device | null {
-    if (!this.#gesture) return null;
-    return this.#gesture.device === "mouse" ? "mouse" : "trackpad";
   }
 
   /** Null when a mouse and a trackpad could both have sent it. */

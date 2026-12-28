@@ -113,7 +113,28 @@ test("an event that both could send belongs to what the hand already does, and a
   const both = macPad(0, 40);
   assert.deepEqual(kinds(send(MAC, [macPad(0, 12), both, macPad(0, 41)])), ["orbit"]);
   assert.deepEqual(kinds(send(MAC, [macMouse(0.7), both])), ["zoom"]);
-  assert.deepEqual(send(MAC, [macPad(0, 12), { ...both, after: 1000 }]).map((move) => move?.kind), ["orbit", "zoom"]);
+  assert.deepEqual(send(MAC, [macPad(0, 12), { ...both, after: 1100 }]).map((move) => move?.kind), ["orbit", "zoom"]);
+});
+
+test("strong fingers never zoom on a slow page, where the events of one gesture are far apart", () => {
+  // Both devices could send 40, 80 and 120 px: they are one, two and three steps of a wheel.
+  const strong = [4, 60, 40, 95, 80, 118, 120, 90, 40, 10, 2];
+  for (const [where, pad] of [[MAC, macPad], [SAFARI, macPad], [PC, macPad], [PC, pcPad]] as const)
+    for (const after of [300, 450, 600])
+      for (const way of [-1, 1]) {
+        const events = strong.map((delta) => ({ ...pad(0, way * delta), after }));
+        assert.deepEqual(kinds(send(where, events)), ["orbit"], `${after} ms apart`);
+        assert.deepEqual(kinds(send(where, events.map((event) => ({ ...event, shiftKey: true })))), ["pan"], `${after} ms apart, with Shift`);
+      }
+});
+
+test("a mouse whose steps a trackpad could send too zooms again a second after the trackpad, also while it goes on turning", () => {
+  const spin = Array.from({ length: 30 }, () => ({ ...macMouse(1), after: 100 }));
+  const moves = send(MAC, [macPad(0, 12), ...spin]).map((move) => move?.kind);
+  assert.equal(moves.lastIndexOf("orbit"), 10);
+  assert.equal(moves.indexOf("zoom"), 11);
+  // A step that only a mouse can make says at once that the hand is there.
+  assert.deepEqual(send(MAC, [macPad(0, 12), macMouse(0.3), macMouse(1)]).map((move) => move?.kind), ["orbit", "zoom", "zoom"]);
 });
 
 test("Shift turns the wheel of a mouse on its side, and it zooms all the same", () => {
