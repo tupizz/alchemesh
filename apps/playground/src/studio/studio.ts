@@ -25,7 +25,7 @@ import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from ".
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
+import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
@@ -37,7 +37,7 @@ import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Piece, type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
-import { closed, type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { COPIES, EARLIER, look } from "./look.ts";
@@ -54,6 +54,8 @@ const TABS = "(max-width: 820px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;
+/** Long enough to read why a part does not move, after the hand let go. */
+const STUCK_MS = 4000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -199,6 +201,7 @@ export class Studio {
   /** Resolves when the targets that the hand let go of are in the script. */
   #aiming = Promise.resolve();
   #typing = 0;
+  #unstuck = 0;
   #lateError = 0;
   #latePicture = 0;
   /** The page knows what the operations do. */
@@ -303,6 +306,20 @@ export class Studio {
         count("moved");
         this.change(motion, "keep");
       },
+      refuses: () => {
+        const { selection } = this.#state;
+        const held = selection.find((part) => isJointed(this.document.text, part) || this.#rig?.places.some((place) => place.part === part));
+        const why = untouchable(this.#state) ?? (held ? `A joint holds ${held}` : null);
+        clearTimeout(this.#unstuck);
+        this.#set({ stuck: why });
+        return why !== null;
+      },
+      // On a slow computer, or with a slow hand, a drag alone can take longer than the words are there.
+      released: () => {
+        if (!this.#state.stuck) return;
+        clearTimeout(this.#unstuck);
+        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
+      },
       aiming: (joint, at, words) => {
         const lead = (this.#lead ??= { joint, at, words, isFar: false, others: [], isAsking: false, slow: 0 });
         lead.at = at ?? lead.at;
@@ -331,6 +348,7 @@ export class Studio {
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
     clearTimeout(this.#typing);
+    clearTimeout(this.#unstuck);
     clearTimeout(this.#lateError);
     clearTimeout(this.#latePicture);
     this.#forgetUnkept();
@@ -756,10 +774,13 @@ export class Studio {
     this.#viewer?.use(tool);
   }
 
-  /** Puts a shape beside the scene. */
+  /** Puts a shape on the selection, or beside the scene. */
   add(shape: Shape): void {
     const scene = this.#viewer?.bounds() ?? null;
-    const { script, name } = add(this.document.settled, shape, beside(scene), IN_A_METRE[this.#state.unit]);
+    const { selection, hidden } = this.#state;
+    const seen = selection.filter((part) => !hidden.has(part));
+    const under = seen.length ? (this.#viewer?.bounds(seen) ?? null) : null;
+    const { script, name } = add(this.document.settled, shape, spotFor(scene, under), IN_A_METRE[this.#state.unit]);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.#reveal([name]);
     void this.#write(script, [name]);
