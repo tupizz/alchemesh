@@ -37,13 +37,15 @@ struct Named {
     head: [i16; 2],
     arms: [Arm; 2],
     legs: [Leg; 2],
+    /// How far the back of each hand bends up
+    wrists: i16,
     /// How far the index finger closes, and the three beside it, from 0 to 100
     fists: [[i16; 2]; 2],
 }
 
 const DOWN: Arm = Arm { upper: [16, 3, -100], fore: [10, -16, -100], palm: 0 };
 const STRAIGHT: Leg = Leg { thigh: [5, -2, -100], shin: [3, 3, -100], toes: 0 };
-const STAND: Named = Named { name: "stand", lean: [0, 0], head: [0, 0], arms: [DOWN; 2], legs: [STRAIGHT; 2], fists: [RELAXED; 2] };
+const STAND: Named = Named { name: "stand", lean: [0, 0], head: [0, 0], arms: [DOWN; 2], legs: [STRAIGHT; 2], wrists: 0, fists: [RELAXED; 2] };
 const RELAXED: [i16; 2] = [15, 25];
 
 /// How far each of the three joints of a finger turns in a fist.
@@ -53,8 +55,10 @@ const POSES: [Named; 10] = [
     STAND,
     Named {
         name: "sit",
-        arms: [Arm { upper: [10, -30, -100], fore: [-2, -90, -58], palm: 65 }; 2],
+        arms: [Arm { upper: [10, -25, -100], fore: [-2, -90, -63], palm: 75 }; 2],
         legs: [Leg { thigh: [16, -100, -14], shin: [2, 0, -100], toes: 0 }; 2],
+        wrists: 13,
+        fists: [[6, 8]; 2],
         ..STAND
     },
     Named {
@@ -95,6 +99,7 @@ const POSES: [Named; 10] = [
         arms: [Arm { upper: [18, 85, -80], fore: [0, -90, -75], palm: 0 }, Arm { upper: [12, -60, -100], fore: [-25, -80, 80], palm: 0 }],
         legs: [Leg { thigh: [2, -100, -55], shin: [0, 28, -100], toes: 8 }, Leg { thigh: [2, 35, -100], shin: [0, 100, -42], toes: 45 }],
         fists: [[80; 2]; 2],
+        ..STAND
     },
 ];
 
@@ -147,7 +152,12 @@ impl Pose {
             // The palm turns around the forearm, and a finger closes around the line across the knuckles.
             let inwards = if side == Side::Left { 1.0 } else { -1.0 };
             let forearm = bone("elbow", "hand");
-            pose.turns[body.joint(&name("hand"))] = around(forearm, inwards * f64::from(arm.palm).to_radians());
+            let mut hand = around(forearm, inwards * f64::from(arm.palm).to_radians());
+            if named.wrists != 0 {
+                let carried = after(upper, fore);
+                hand = after(back(carried), after(bow(-f64::from(named.wrists)), after(carried, hand)));
+            }
+            pose.turns[body.joint(&name("hand"))] = hand;
             let across = bone("hand_index_1", "hand_pinky_1");
             let [index, others] = named.fists[at].map(|part| f64::from(part) / 100.0);
             for (finger, closed) in [("index", index), ("middle", others), ("ring", others), ("pinky", others)] {
