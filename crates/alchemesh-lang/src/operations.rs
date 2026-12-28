@@ -424,9 +424,9 @@ const IN_PIPELINE: &[Operation] = &[
             no_effect(&["angle", "margin"], With(&["fn"])),
             no_effect(&["faces"], Without(&["fn"])),
         ]),
-    both(&["box_uv"], args(3, &["mesh part", "scale s", "rect atlas", "axis"]), args(2, &["scale s", "rect atlas", "axis"]))
-        .topic("uv").usage("box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=)")
-        .ignores(&[no_effect(&["scale"], With(&["rect"]))]),
+    both(&["box_uv"], args(3, &["mesh part", "scale s", "rect atlas", "axis", "size", "faces"]), args(2, &["scale s", "rect atlas", "axis", "size", "faces"]))
+        .topic("uv").usage("box_uv(size=(width, height), faces=) or box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=, faces=)")
+        .ignores(&[no_effect(&["scale"], With(&["rect"])), no_effect(&["scale", "rect", "axis"], With(&["size"])), no_effect(&["axis"], With(&["faces"]))]),
     both(&["tangents"], args(4, &["mode", "origin at", "axis"]).moving(), args(3, &["mode", "origin at", "axis"]))
         .topic("uv").usage(r#"tangents(mode="mikk"|"radial", origin=(x,y,z), axis=z)"#)
         .ignores(&[

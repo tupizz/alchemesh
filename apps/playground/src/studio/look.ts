@@ -14,7 +14,7 @@ export interface Stage {
   moves: boolean;
 }
 
-const COPIES = " copies";
+export const COPIES = " copies";
 export const EARLIER = "This is an earlier scene: the script as it is now has an error, or still runs.";
 
 /** An empty name stands for the whole scene. */

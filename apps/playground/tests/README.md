@@ -317,6 +317,11 @@ Written before the code. Each line names the test that covers it.
 | Someone drops a table, the scene shows nothing, and they think that it is lost | It is a line in the script, in one step to undo, and the page says its name there and how many rows it has | `e2e/drop` |
 | The names of the columns count as the first row, or a table of a spreadsheet is one cell for each line | The page finds the names, the separator and the mark of Excel, and writes the line that reads the numbers | `unit/files` |
 | A picture called `sales.csv` becomes a table of nonsense, because the engine takes any text | What is not text, or has no rows, is refused by its name | `unit/files`, `e2e/drop` |
+| An image lands upside down, in a mirror or stretched, or a wall in millimetres gets it a thousand times | It is as wide as the part, once and upright. One number in the panel changes its width | `unit/image`, `e2e/images` |
+| An image on one face paints the whole part, or an image on one of many copies does nothing | The chosen face gets it, copies get it from the part that they are made from, and a part that cannot have it says why | `unit/image`, `e2e/images` |
+| Undo takes the image away and leaves the part grey | The part has the material of before, with its colour | `e2e/images` |
+| Someone sends a link of a scene with an image, and the friend gets an error in place of the scene | Before the link is copied, the page says which file stays behind. Whoever opens it sees the scene, with grey where the image goes | `e2e/images` |
+| What is called `.png` is no picture, or is too large for a graphics card | It is refused by its name, and nothing changes | `unit/files`, `e2e/images` |
 | A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong or the script fails with another reason | The engine cannot read either, so the page refuses the table by its name and says what to change in it | `unit/files`, `e2e/drop` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |

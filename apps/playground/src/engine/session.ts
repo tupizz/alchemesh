@@ -2,7 +2,7 @@
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import type { AlchemeshPeople } from "../../../../lib/person";
 import { personIn } from "../../../../lib/person.mjs";
-import { kindOf } from "../files/files.ts";
+import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { roundAfter, steps } from "../language/change.ts";
 import { camerasIn, type ScriptCamera } from "./cameras.ts";
@@ -11,10 +11,12 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
+/** One grey point. It takes the place of an image that the page does not have, so that the scene still opens. */
+const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
 export class Session {
@@ -26,12 +28,16 @@ export class Session {
   #bench: AlchemeshSession | null = null;
   /** What scripts can load. */
   #files = new Map<string, Uint8Array>();
+  /** The images that a script names and the page does not have. */
+  #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
   #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has, and the triangles of each. */
   #known = new Map<string, number>();
+  /** The images of each of them. */
+  #images = new Map<string, string[]>();
 
   constructor(engine: AlchemeshEngine) {
     this.#engine = engine;
@@ -78,7 +84,11 @@ export class Session {
   }
 
   run(script: string): RunResult {
-    const start = performance.now();
+    return this.#runWith(script, performance.now(), new Set());
+  }
+
+  /** `asked` has the images that already got their grey one in this run. */
+  #runWith(script: string, start: number, asked: Set<string>): RunResult {
     const scene = this.#live;
     try {
       const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
@@ -93,16 +103,24 @@ export class Session {
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
+      const had = new Set([...this.#images.values()].flat());
+      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []);
+      const images = new Map([...this.#images].filter(([id]) => used.has(id)));
+      for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
+      const next = new Set([...images.values()].flat());
       for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
       this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
       this.#source = { script, unit, nodes };
+      this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
         unit,
         parts: [...parts.values()].sort((a, b) => ORDER.compare(a.name, b.name)),
         geometries,
+        images: [...next].filter((id) => !had.has(id)).map((id) => ({ id, ...scene.image(id) })),
+        absent: missingFrom(script, this.#files).filter((name) => kindOf(name) === "image"),
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
         warnings,
@@ -114,9 +132,15 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
-      const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
+      const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
       const at = { ok: false, line: line ? Number(line) : null } as const;
       if (!missing) return { ...at, message: rest ?? message };
+      if (kindOf(missing) === "image" && !asked.has(missing)) {
+        asked.add(missing);
+        this.#grey.add(missing);
+        for (const session of [scene, this.#bench]) session?.insertAsset(missing, GREY);
+        return this.#runWith(script, start, asked);
+      }
       if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
       return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };
     }
@@ -284,6 +308,7 @@ export class Session {
   get #workbench(): AlchemeshSession {
     if (!this.#bench) {
       this.#bench = this.#open();
+      for (const name of this.#grey) this.#bench.insertAsset(name, GREY);
       for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
     }
     return this.#bench;
