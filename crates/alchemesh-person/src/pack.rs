@@ -233,9 +233,10 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         expressions.push(([&name, "_right"].concat(), whole(step, &other, &half)));
     }
 
-    let step = from.number()?;
+    // The parts of a face have it too.
+    let proportion_step = from.number()?;
     for _ in 0..from.byte()? {
-        proportions.push((from.text()?, direction(&mut from, step)?));
+        proportions.push((from.text()?, direction(&mut from, proportion_step)?));
     }
     let step = from.number()?;
     for _ in 0..from.byte()? {
@@ -251,7 +252,7 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         haircuts.push(Haircut { name, moves: whole(step, &half, &half), regions, over_ears });
     }
     for _ in 0..from.byte()? {
-        face_parts.push(direction(&mut from, step)?);
+        face_parts.push(direction(&mut from, proportion_step)?);
     }
     let faces = usize::from(from.byte()?);
     let step = from.number()?;
