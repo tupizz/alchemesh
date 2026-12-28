@@ -8,7 +8,7 @@ Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05
 
 ### Paste one of these
 
-You need Node.js 18 or newer, except for the chat in the browser.
+You need Node.js 18 or newer, except for the two lines without Node and for the chat in the browser.
 `alchemesh setup` shows the change in the settings of your assistant and asks before it makes it.
 When it works, start with "Make a mug, 90 mm tall, and show me it in the online editor."
 
@@ -22,6 +22,16 @@ claude plugin install alchemesh --marketplace tupizz/alchemesh
 
 In a terminal.
 It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
+
+##### Claude Code without Node
+
+```bash
+claude mcp add --transport http --scope user alchemesh https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `claude mcp list` shows alchemesh as connected.
 
 #### Claude Desktop
 
@@ -42,6 +52,16 @@ npx -y alchemesh setup codex
 In a terminal.
 Then open the ChatGPT desktop app or Codex again.
 It works when `/mcp` in Codex shows alchemesh.
+
+##### Codex without Node
+
+```bash
+codex mcp add alchemesh --url https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `codex mcp list` shows alchemesh as enabled.
 
 #### Cursor
 
@@ -125,6 +145,7 @@ It works when the mug is in the 3D view.
 
 <!-- end of assistants -->
 
+The lines without Node send each script to `https://mcp.alchemesh.dev`, which makes the scene, answers with a link to it and [keeps neither](https://github.com/tupizz/alchemesh/blob/main/apps/mcp/README.md).
 A chat in the browser cannot start a program on your computer, so there the script goes to the editor by hand.
 Without `--root`, the server keeps to the folder that the assistant started it in.
 When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.

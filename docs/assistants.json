@@ -3,6 +3,8 @@
     "npx -y alchemesh setup {id}"
   ],
   "repository": "tupizz/alchemesh",
+  "address": "https://mcp.alchemesh.dev",
+  "limit": "This line needs no Node, but only the one before it opens and saves files on your computer.",
   "ask": "Make a mug, 90 mm tall, and show me it in the online editor.",
   "assistants": [
     {
@@ -13,7 +15,14 @@
       ],
       "where": "In a terminal.",
       "works": "`claude mcp list` shows alchemesh as connected, in a folder that you trust.",
-      "source": "https://code.claude.com/docs/en/plugin-marketplaces"
+      "source": "https://code.claude.com/docs/en/plugin-marketplaces",
+      "remote": {
+        "name": "Claude Code without Node",
+        "paste": [
+          "claude mcp add --transport http --scope user alchemesh {address}"
+        ],
+        "works": "`claude mcp list` shows alchemesh as connected."
+      }
     },
     {
       "id": "claude-desktop",
@@ -38,7 +47,14 @@
       },
       "where": "In a terminal. Then open the ChatGPT desktop app or Codex again.",
       "works": "`/mcp` in Codex shows alchemesh.",
-      "source": "https://learn.chatgpt.com/docs/extend/mcp"
+      "source": "https://learn.chatgpt.com/docs/extend/mcp",
+      "remote": {
+        "name": "Codex without Node",
+        "paste": [
+          "codex mcp add alchemesh --url {address}"
+        ],
+        "works": "`codex mcp list` shows alchemesh as enabled."
+      }
     },
     {
       "id": "cursor",

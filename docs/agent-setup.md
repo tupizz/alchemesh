@@ -106,6 +106,16 @@ claude plugin install alchemesh --marketplace tupizz/alchemesh
 In a terminal.
 It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
 
+##### Claude Code without Node
+
+```bash
+claude mcp add --transport http --scope user alchemesh https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `claude mcp list` shows alchemesh as connected.
+
 #### Claude Desktop
 
 ```bash
@@ -125,6 +135,16 @@ npx -y alchemesh setup codex
 In a terminal.
 Then open the ChatGPT desktop app or Codex again.
 It works when `/mcp` in Codex shows alchemesh.
+
+##### Codex without Node
+
+```bash
+codex mcp add alchemesh --url https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `codex mcp list` shows alchemesh as enabled.
 
 #### Cursor
 

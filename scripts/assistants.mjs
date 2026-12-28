@@ -16,8 +16,11 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 function section(data, one) {
   const paste = pasteOf(data, one);
   const isChat = one.id === "browser";
-  return `#### ${one.name}\n\n\`\`\`${isChat ? "text" : "bash"}\n${paste}\n\`\`\`\n\n${one.where.replaceAll(". ", ".\n")}\nIt works when ${one.works.replace(/^The /, "the ")}\n`;
+  return `#### ${one.name}\n\n\`\`\`${isChat ? "text" : "bash"}\n${paste}\n\`\`\`\n\n${one.where.replaceAll(". ", ".\n")}\nIt works when ${one.works.replace(/^The /, "the ")}\n${one.remote ? `\n${remote(data, one.remote)}` : ""}`;
 }
+
+/** The line for a computer without Node, for the assistants that were tried with the address. */
+const remote = (data, one) => `##### ${one.name}\n\n\`\`\`bash\n${pasteOf(data, one)}\n\`\`\`\n\nIn a terminal.\n${data.limit}\nIt works when ${one.works}\n`;
 
 const wanted = new Map();
 const data = JSON.parse(read(DATA));
