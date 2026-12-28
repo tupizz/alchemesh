@@ -412,6 +412,9 @@ Written before the code. Each line names the test that covers it.
 | A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The commands for Rust stand behind a tab, and the search of the browser, or somebody without JavaScript, does not find them | The search opens the tab that has the words. Without JavaScript all of them are there | `e2e/ways` |
+| The tabs with the commands need a pointer, or copy the commands of another tab | The arrows, Home and End go through them, and the button copies what is in sight | `e2e/ways` |
+| The film of the terminal fills the screen on a computer, and nobody can read it on a phone | It stands with its commands, at most 480 pixels high, with letters of at least 11 | `e2e/ways` |
 | The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
 | The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
 | A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |
