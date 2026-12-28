@@ -28,6 +28,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.aim(request.script, request.joint, request.target);
     case "origin":
       return on.origin(request.script, request.part, request.spot);
+    case "coat":
+      return on.coat(request.script, request.part, request.spot, TURN_MS);
     case "rounding":
       return on.rounding(request.script, request.part, request.edge);
     case "extent":
@@ -71,7 +73,7 @@ async function answerWithPeople(on: Session, { id, request }: { id: number; requ
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "refusal" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
   const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);

@@ -30,7 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
+import type { Box, Geometry, Image, Material, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
 import { put, surface } from "./bodies.ts";
@@ -51,7 +51,7 @@ import { navigate } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
-import { type Piece, Pieces } from "./piece.ts";
+import { isUpright, type Piece, Pieces } from "./piece.ts";
 import { Player } from "./player.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
 import { Pull, Words } from "./pull.ts";
@@ -116,6 +116,8 @@ const HOVERED = 0.55;
 const MOST_TO_HOVER = 40_000;
 /** A click this near to an edge is about the edge. */
 const EDGE_PX = 8;
+/** The ways to look for it. */
+const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
 const POINT_MS = 80;
 /** A photo stops the page. After one that took longer than this, the page is left alone for a while. The first one also prepares the card, so it says nothing about the next. */
@@ -337,7 +339,7 @@ export class Viewer {
           this.#takeCamera();
           return events.steered();
         }
-        const hit = this.#hit(this.#rayAt(x, y));
+        const hit = this.#aimedAt(x, y, adds);
         events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
@@ -484,6 +486,20 @@ export class Viewer {
   /** The word of the language for only this face. */
   sideOf({ part, face }: Piece): string | null {
     return this.#piecesOf(part)?.sideOf(face) ?? null;
+  }
+
+  materialOf({ part, face }: Piece): Material | null {
+    return this.#piecesOf(part)?.materialOf(face) ?? null;
+  }
+
+  /** Which of the six ways the face looks, as the language says it. */
+  wayOf({ part, face }: Piece): string | null {
+    return this.#piecesOf(part)?.wayOf(this.#placeOf(part), face) ?? null;
+  }
+
+  /** Whether the part, in each of its copies, has the side up that is up in the script. */
+  isUpright(part: string): boolean {
+    return this.#shown.get(part)?.part.matrices.every(isUpright) ?? false;
   }
 
   /** The face at this place of the page, and the edge that is near. */
@@ -1398,6 +1414,20 @@ export class Viewer {
     const isShown = shape && (shape.pieces || shape.source.indices.length / 3 <= MOST_TO_HOVER);
     this.#hovered = this.#mark(before, isShown ? { part: hit!.name, ...this.#under(hit!, x, y) } : null);
     if (this.#hovered !== before) this.#draw();
+  }
+
+  /** What a click there is about. Beside an edge of the part that is chosen it is about that edge, also when another part is behind it. */
+  #aimedAt(x: number, y: number, adds = false): Hit | null {
+    const hit = this.#hit(this.#rayAt(x, y));
+    const open = this.#opened;
+    if (!open || adds || hit?.name === open) return hit;
+    for (const far of [EDGE_PX / 4, EDGE_PX / 2, EDGE_PX]) {
+      for (const [dx, dy] of AROUND) {
+        const beside = this.#hit(this.#rayAt(x + far * dx, y + far * dy));
+        if (beside?.name === open && this.#under(beside, x, y).edge) return beside;
+      }
+    }
+    return hit;
   }
 
   /** The nearest part that the ray meets, apart from the ones that it goes through. */
