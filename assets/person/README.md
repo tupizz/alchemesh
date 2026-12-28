@@ -15,8 +15,9 @@ Google did not make or endorse this file.
 - Of 352 directions of the body and 383 of the face, it has one direction for the height, one for each proportion below, 16 for faces and 17 named expressions.
 - Each proportion is the most likely body of the model where one measure changes and the height and the other measures stay. `build` is the most likely body of another volume, so the others may go with it.
 - The 32 faces are mixes of the 16 directions. The script draws 4,000 mixes and keeps those that are furthest apart. None was made from a photo or a scan of somebody.
-- Each face has a region, such as `top` or `trousers`, for the colours of a mannequin.
+- Each quad of the surface has a region, such as `top` or `trousers`, for the colours of a mannequin.
 - The shirt and the trousers read as cloth. The surface is plain on the chest, between the legs and between the buttocks, and the shirt goes over the hollows of the body.
+- The hair and the brows are ours. The model has neither. A haircut lifts the skin of the head outwards and gives it a region, so it has no strands and no points of its own.
 - Weights are evened out where they jumped from one bone to the next.
 
 ## Make it again
@@ -66,6 +67,7 @@ This is what the whole way from -1 to 1 changes, on somebody of 1.7 m:
 | `arms` | Length from the shoulder to the wrist | 11% |
 
 The height stays within 3 mm.
+`chest` is a measure of the chest and says nothing else about somebody. The shirt covers it in every body.
 The shirt spans hollows, so wide shoulders make a chest look up to a fifth flatter.
 The arms of a pose open where a body is wide, so that they do not sink into it.
 A hand that touches the body in a pose goes along with the skin that it touches.

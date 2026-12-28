@@ -91,10 +91,12 @@ HAIRCUTS = {
     "full": ((-0.012, -0.004, 0.003, 0.034), (0.030, 0.026, 0.020, 0.026), 0.007, 0.030, False),
     "bob": ((0.012, 0.010, 0.014, 0.052), (0.020, 0.010, 0.020, 0.022), 0.005, 0.010, True),
 }
+# The most that two quads of the hair turn from one to the next, in degrees. The engine shades more than 35 as a step.
+HAIR_BEND = 27
 # The middle line of a brow from the nose outwards, as places beside the nose and above the eye, and half of its
 # width along the way, in metres. A brow is this much further out than the skin.
 BROW = ((0.012, 0.0200), (0.022, 0.0225), (0.034, 0.0245), (0.046, 0.0235), (0.057, 0.0175))
-BROW_WIDTH, BROW_OUT = ((0, 0.0032), (0.15, 0.0042), (0.55, 0.0036), (1, 0.0014)), 0.001
+BROW_WIDTH, BROW_OUT = ((0, 0.0018), (0.2, 0.0036), (0.55, 0.0030), (1, 0.0003)), 0.0006
 # How far around the middle of an ear the head is made round under hair that covers it, in metres.
 UNDER_HAIR = 0.046
 # Added to the region of a quad of hair that lies over an ear. Each face has other ears, so the hair is made even there.
@@ -538,6 +540,24 @@ def outlined(body: Body, inner: np.ndarray, over: np.ndarray) -> tuple[np.ndarra
     return inside, moves
 
 
+def rounded(quads: np.ndarray, verts: np.ndarray, loose: np.ndarray, most: float) -> np.ndarray:
+    """Evens the surface where two quads meet at more than `most` degrees, which would show as a step in the light."""
+    sides = np.sort(np.stack([quads, np.roll(quads, -1, 1)], 2).reshape(-1, 2), 1)
+    order = np.lexsort(sides.T)
+    sides, owner = sides[order], np.repeat(np.arange(len(quads)), 4)[order]
+    shared = np.flatnonzero((sides[1:] == sides[:-1]).all(1))
+    mean = near_mean(np.unique(sides, axis=0), len(verts))
+    for _ in range(200):
+        ways = unit(np.cross(verts[quads[:, 2]] - verts[quads[:, 0]], verts[quads[:, 3]] - verts[quads[:, 1]]))
+        sharp = (ways[owner[shared]] * ways[owner[shared + 1]]).sum(1) < np.cos(np.radians(most))
+        touched = np.zeros(len(verts), bool)
+        touched[quads[owner[np.concatenate([shared[sharp], shared[sharp] + 1])]]] = True
+        if not (touched & loose).any():
+            break
+        verts = np.where((touched & loose)[:, None], (verts + mean(verts)) / 2, verts)
+    return verts
+
+
 def haircuts(body: Body, region: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """For each haircut how the skin of the head goes out, and the region of each quad that changes. All have brows."""
     quads, verts = body.quads, body.verts
@@ -587,7 +607,9 @@ def haircuts(body: Body, region: np.ndarray) -> dict[str, tuple[np.ndarray, np.n
             way = unit(shell - middle)
             above, front, behind = fade(0.2, 0.85, way[:, 1]), fade(0.25, 0.75, way[:, 2]), fade(0.1, 0.7, -way[:, 2])
             corner = np.exp(-(((np.arctan2(np.abs(shell[:, 0]), shell[:, 2] - middle[2]) - 0.62) / 0.2) ** 2)) * fade(0.1, 0.4, way[:, 1])
+            # The two halves meet at 0 and at pi. The angle is level there, or the locks would meet in a ridge.
             around, down = np.arctan2(np.abs(shell[:, 0]), shell[:, 2] - crown[2]), np.linalg.norm(shell - crown, axis=1)
+            around = np.pi - np.hypot(np.pi - np.hypot(around, 0.25), 0.25)
 
             reach = (over_eyes * front + neck * behind + beside * np.clip(1 - front - behind, 0, 1)) * (1 - corner) + at_corners * corner
             uneven = 0.0024 * (np.sin(around * 13 + 1) + 0.8 * np.sin(around * 21 + 2.2))
@@ -609,6 +631,7 @@ def haircuts(body: Body, region: np.ndarray) -> dict[str, tuple[np.ndarray, np.n
             stands = 0 if covers else 0.9 * front * above
             to = unit(unit(to) + np.multiply.outer(np.broadcast_to(stands, body.count), (0, 1, -0.35)))
             moves = brow_moves + slide + (shell - verts) + out * to
+            moves = rounded(quads[inside], verts + moves, grows[:, 0], HAIR_BEND) - verts
             kinds = np.where(inside, REGIONS.index("hair"), kinds)
             if covers:
                 kinds = np.where(inside & (under | under[body.twin])[quads].all(1), kinds + COVERS, kinds)

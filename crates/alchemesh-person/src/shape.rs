@@ -6,7 +6,7 @@ use crate::number::write;
 use crate::{Body, Direction, Haircut, Moves};
 
 /// How many times the hair over an ear is made even.
-const EVEN: usize = 40;
+const EVEN: usize = 80;
 
 /// What makes one person different from another.
 #[derive(Debug, Clone, PartialEq)]
