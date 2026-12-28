@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [again-1, again-2]
+        what: [1/3, 2/3, 3/3, again-1, again-2, at-once, addresses]
     steps:
       - uses: actions/checkout@v4
       - if: matrix.what == 'at-once'
@@ -26,7 +26,8 @@ jobs:
         run: |
           npx playwright install --with-deps --no-shell chromium
           case "${{ matrix.what }}" in
-            */3) npx playwright test about.spec.ts --project page --shard ${{ matrix.what }} --trace off; true ;;
-            at-once) npx playwright test about.spec.ts --project page -g "without a flash" --repeat-each 4 --trace off; true ;;
-            *) npx playwright test about.spec.ts --project page -g "the lamp" --repeat-each 6 --trace off; true ;;
+            */3) npx playwright test about.spec.ts --project page --shard ${{ matrix.what }} --trace off --retries 0 ;;
+            addresses) npx playwright install --with-deps webkit firefox; xvfb-run -a npx playwright test --project addresses --trace off --retries 0 ;;
+            at-once) npx playwright test about.spec.ts --project page -g "without a flash" --repeat-each 4 --trace off --retries 0 ;;
+            *) npx playwright test about.spec.ts --project page -g "the opening" --repeat-each 6 --trace off --retries 0 ;;
           esac
