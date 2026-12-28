@@ -103,8 +103,7 @@ interface Light {
   bright: number;
 }
 /**
- * How bright the whole table is while the scene opens, from 0 to 255: the first picture, every one between two times, and one of `each`,
- * which comes after two others with pixels, because the first after empty ones is too bright.
+ * How bright the whole table is while the scene opens, from 0 to 255: the first picture, every one between two times, and one of `each`.
  * Without a graphics card a picture takes most of a second, so the page is small and the others stay empty.
  */
 const watchTheLight = async (page: Page, look: { from: number; to: number; each: number }) => {
@@ -125,19 +124,22 @@ const watchTheLight = async (page: Page, look: { from: number; to: number; each:
     const it = globalThis as unknown as { hasPixels: boolean };
     const look = (time: number) => {
       const canvas = document.querySelector<HTMLCanvasElement>("section[data-live] canvas");
-      const isInside = start > 0 && time - start > from && time - start < to;
-      if (canvas && it.hasPixels && (!start || isInside || pictures % each === 0)) {
+      if (canvas && it.hasPixels) {
         start ||= time;
         small.drawImage(canvas, 0, 0, 32, 20);
         const { data } = small.getImageData(0, 0, 32, 20);
         seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
       }
-      it.hasPixels = !start || isInside || ++pictures % each === 0 || pictures % each > each - 3;
+      const since = start && time - start;
+      it.hasPixels = !start || (since > from && since < to) || ++pictures % each === 0;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
   }, look);
   await page.goto("/about");
+  await live(page).waitFor();
+  // Somebody is there. Without that the lamp goes round after some seconds, and those of a slow machine are still in the opening.
+  await page.keyboard.press("Shift");
   /** What was seen, once the opening is so far. */
   return async (time: number): Promise<Light[]> => {
     const seen = () => page.evaluate(() => (globalThis as unknown as { seen: Light[] }).seen);
@@ -148,7 +150,7 @@ const watchTheLight = async (page: Page, look: { from: number; to: number; each:
 
 test.describe("the opening", () => {
   test("the lamp is on in less than four seconds, and the words are there from the start", async ({ page }) => {
-    const seenUntil = await watchTheLight(page, { from: 0, to: 0, each: 14 });
+    const seenUntil = await watchTheLight(page, { from: 0, to: 0, each: 8 });
     const editor = page.getByRole("link", { name: "Open the editor" }).first();
     await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
     await expect(editor).toBeInViewport();
