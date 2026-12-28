@@ -3,9 +3,11 @@
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Material } from "../engine/types.ts";
 import type { Row } from "../language/operations.ts";
+import { HOME } from "../addresses.ts";
+import { taker } from "../handover/take.ts";
 import { keepAwake } from "./awake.ts";
 import { addressOf, start, type Wanted } from "../projects/start.ts";
-import { isScriptKeptOpen } from "./aside.ts";
+import { isKeptOpen } from "./aside.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { Dropping } from "./Dropping.tsx";
@@ -67,6 +69,24 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
       removeEventListener("pageshow", back);
     };
   }, [studio]);
+  const taken = useSyncExternalStore(taker.subscribe, () => taker.state, () => taker.state);
+  const hasShownLast = useRef(false);
+  useEffect(() => {
+    if (studio?.shelf) taker.start(studio.shelf);
+  }, [studio]);
+  useEffect(() => {
+    const { count, problem } = taken;
+    if (!studio || count === null) return;
+    // At the first address the last project would be open now.
+    if (count && !hasShownLast.current && studio.isUntouched) {
+      hasShownLast.current = true;
+      return studio.go(null);
+    }
+    const { hostname } = new URL(HOME);
+    if (count) studio.tell(`${count === 1 ? "1 project" : `${count} projects`} from ${hostname} ${count === 1 ? "is" : "are"} here now, under “Projects”.`);
+    if (problem) studio.tell(`This browser ${problem === "full" ? "has no space for all" : "did not keep all"} of your projects from ${hostname}. They are still there.`);
+    taker.told();
+  }, [studio, taken]);
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
   const [tab, setTab] = useState<Panel>("Chat");
   const root = useRef<HTMLDivElement>(null);
@@ -79,7 +99,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   }, [state.turn]);
   // Before the scene is there, so that the panels do not move when it comes.
   const [wasOpen, setWasOpen] = useState(false);
-  useLayoutEffect(() => setWasOpen(isScriptKeptOpen()), []);
+  useLayoutEffect(() => setWasOpen(isKeptOpen("script")), []);
 
   return (
     <div className="studio" ref={root} data-tab={tab} data-script={studio ? state.showsScript : wasOpen}>

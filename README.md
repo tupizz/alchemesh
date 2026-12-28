@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/alchemesh-banner.png" alt="Alchemesh" />
+  <img src="https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/alchemesh-banner.png" alt="Alchemesh" />
 </p>
 
 # Alchemesh
@@ -7,11 +7,11 @@
 Alchemesh is a 3D modelling program in Rust that makes models from short scripts, written by you or by an AI agent.
 It wants to be a Blender on steroids, friendly to developers from day 0.
 
-[Try it in the browser](https://alchemesh.dev), or [make your first part](#your-first-part-in-one-minute).
+[Try it in the browser](https://editor.alchemesh.dev), or [make your first part](#your-first-part-in-one-minute).
 
 ## One sentence, one scene
 
-![Twelve scenes: each row is one of the sentences below, and each column is an AI model, from Sonnet 5.6 to Mistral 5 Flash, GPT-6.1 Terra and Haiku 5.5](docs/assets/one-sentence-one-scene.jpg)
+![Twelve scenes: each row is one of the sentences below, and each column is an AI model, from Sonnet 5.6 to Mistral 5 Flash, GPT-6.1 Terra and Haiku 5.5](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/one-sentence-one-scene.jpg)
 
 Each row is one sentence, and each column is the first try of one AI model:
 
@@ -29,13 +29,13 @@ The AI model wrote a script, and Alchemesh turned it into named parts, which you
 | Haiku 5.5 | 3.3 | 0.5 cents | about 30 seconds |
 
 The score is from two AI judges, who saw only the pictures.
-[The scripts, the instructions and every score](bench/one-sentence/README.md) are in the repository.
+[The scripts, the instructions and every score](https://github.com/tupizz/alchemesh/blob/main/bench/one-sentence/README.md) are in the repository.
 
 ## Try it in the browser
 
-[![The playground: the script of a desk lamp on the left, the lamp in the middle with its red shade selected, and the parts and numbers of the shade on the right](docs/assets/playground.jpg)](https://alchemesh.dev)
+[![The playground: the script of a desk lamp on the left, the lamp in the middle with its red shade selected, and the parts and numbers of the shade on the right](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/playground.jpg)](https://editor.alchemesh.dev)
 
-Open [alchemesh.dev](https://alchemesh.dev).
+Open [editor.alchemesh.dev](https://editor.alchemesh.dev).
 There is nothing to install.
 Change a number in the script and the lamp changes.
 Click a part to move, turn or resize it, and the script changes.
@@ -80,14 +80,14 @@ node bin/alchemesh.mjs eval mug.alchemesh --scene --render mug.png --view iso --
 ```
 
 <p>
-  <img src="docs/assets/first-part.png" alt="A green mug with a handle on a cork coaster, drawn by the command above" width="420" />
+  <img src="https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/first-part.png" alt="A green mug with a handle on a cork coaster, drawn by the command above" width="420" />
 </p>
 
 That picture is `mug.png`.
 With `--scene`, `mug.glb` has both parts, the mug and the coaster, and it opens in Blender.
 The command also prints the size of each part, and `WT=ok` when it is a closed solid.
 
-Now change `90` to `140` and run it again, or [open the same script in the playground](https://alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
+Now change `90` to `140` and run it again, or [open the same script in the playground](https://editor.alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
 The [tutorial](docs/tutorials/first-part.md) goes further, with holes, a section and a file for 3D printing.
 
 ### Compile it
@@ -127,15 +127,15 @@ An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent
 | Know that a part is a closed solid, and that parts do not collide | [Lint codes](docs/reference/cli.md#lint-codes) |
 | Open 17 file formats, such as GLB, FBX and USDZ, and save 19, such as GLB, 3MF and STEP | [Formats](docs/reference/language-and-formats.md#export-and-import-formats) |
 | Get a drawing with dimensions | [`draw`](docs/reference/cli.md#draw) |
-| Edit a scene together with other people | [Shared scenes](apps/playground/README.md#shared-scenes) |
+| Edit a scene together with other people | [Shared scenes](https://github.com/tupizz/alchemesh/blob/main/apps/playground/README.md#shared-scenes) |
 | Move one object in a GLB that you have, and leave the rest as it was | [Edit a GLB](docs/how-to/edit-existing-glb.md) |
-| Open a STEP file | [`alchemesh-cad`](crates/alchemesh-cad/README.md#build--run) |
+| Open a STEP file | [`alchemesh-cad`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-cad/README.md#build--run) |
 | Check a part for printing, bending or load | [Optional crates](docs/explanation/architecture.md#opt-in-domain-crates-excluded-from-default-members) |
 
 The last three are separate programs, and each one needs Rust and its own build.
 
 It does not animate, sculpt or trace light yet.
-The [roadmap](ROADMAP.md#where-this-is-going) says in what order that comes.
+The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) says in what order that comes.
 
 ## Build with it
 
@@ -187,9 +187,9 @@ The references are the [language](docs/reference/language-and-formats.md), the [
 
 ## Contribute
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) takes you from the clone to your first passing test and your first pull request.
+[`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md) takes you from the clone to your first passing test and your first pull request.
 [Five principles](docs/explanation/engineering-principles.md) decide what goes in: KISS, DRY, single responsibility, open/closed, and plugins.
-Bugs and ideas go in the [issues](https://github.com/tupizz/alchemesh/issues), and [security problems](SECURITY.md) go in private.
+Bugs and ideas go in the [issues](https://github.com/tupizz/alchemesh/issues), and [security problems](https://github.com/tupizz/alchemesh/blob/main/SECURITY.md) go in private.
 
 ## Licence
 

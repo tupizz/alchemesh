@@ -5,6 +5,7 @@
  * touching a panel or the 3D view.
  */
 import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
@@ -210,11 +211,24 @@ export type Request =
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
+  | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
+  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "cameras" }
   | { kind: "export"; format: Format };
+
+export type Side = 0 | 1 | 2;
+
+/** The part as nobody turned it: how wide, deep and high it is. */
+export interface Extent extends Box {
+  size: Vec3;
+  /** Whether a person can change each of them. `null` for one that means nothing, such as the width of a person. */
+  can: [boolean | null, boolean | null, boolean | null];
+  /** The other parts that change with each of them. */
+  also: [string[], string[], string[]];
+}
 
 /** The script with another target. */
 export interface Aimed {
@@ -231,6 +245,9 @@ export interface Replies {
   aim: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
+  /** "later" means that there is more to do, and that somebody else can go first. */
+  extent: Extent | "later" | null;
+  resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */
   shares: string[];

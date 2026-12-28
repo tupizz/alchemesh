@@ -1,6 +1,7 @@
 "use client";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { FORMATS, type Format } from "../engine/types.ts";
+import { TO_EDITOR } from "../addresses.ts";
 import { toLink } from "../studio/share.ts";
 import styles from "./about.module.css";
 import type { Stage } from "./stage.ts";
@@ -166,10 +167,10 @@ function Save({ save, name }: { save: (format: Format) => Promise<Uint8Array<Arr
 
 /** The address is made again after each change, so it also works in a new tab. */
 function Open({ script }: { script: string }) {
-  const [address, setAddress] = useState("/");
+  const [address, setAddress] = useState(TO_EDITOR);
   useEffect(() => {
     let isOld = false;
-    void toLink(script, "/").then((link) => isOld || setAddress(link));
+    void toLink(script, TO_EDITOR).then((link) => isOld || setAddress(link));
     return () => {
       isOld = true;
     };

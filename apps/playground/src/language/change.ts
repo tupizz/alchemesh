@@ -45,6 +45,9 @@ export type Change =
 /** A comment, a string, the start of a call, or a bracket. */
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
+const LIGHTS = ["red", "green", "blue"];
+/** What `person()` takes as a colour. The reference has no kinds of arguments. */
+const COLOURS = new Set(["skin", "top", "trousers", "shoes", "hair", "eyes"]);
 /** Where a shape is, by both of its names. */
 const PLACE = new Set(["at", "center"]);
 export const PAINT = new Set(["mat", "material", "color"]);
@@ -145,10 +148,11 @@ export function fields(script: string, part: string, operations: Operations, wit
       if (argument === words || (name === "box_uv" && ["size", "rect"].includes(argument.name ?? ""))) return;
       const label = against ?? (argument.name === null ? (places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
       const items = tuple(script, argument);
+      const names = name === "person" && COLOURS.has(argument.name ?? "") ? LIGHTS : AXES;
       const inside = stagesOf(script, argument);
       if (inside[0]?.name && within !== undefined) inside.forEach((stage, k) => read(stage, reach, k > 0));
       else if (inside[0]?.name || inside.length > 1) inside.forEach((stage) => follow(stage, reach));
-      else if (items) items.slice(0, isGrounded && PLACE.has(argument.name ?? "") ? 2 : 3).forEach((item, k) => number(name, `${label} ${AXES[k]}`.trim(), item, reach));
+      else if (items) items.slice(0, isGrounded && PLACE.has(argument.name ?? "") ? 2 : 3).forEach((item, k) => number(name, `${label} ${names[k]}`.trim(), item, reach));
       else {
         number(name, label, argument, reach);
         follow({ ...argument, name: null, args: [] }, reach);
@@ -228,6 +232,7 @@ export function earlierOf(script: string, part: string): string | null {
   return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
 }
 
+/** The steps of a statement, with their arguments. */
 export function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };

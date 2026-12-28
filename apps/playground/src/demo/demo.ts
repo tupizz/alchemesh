@@ -5,6 +5,8 @@ export interface Reply {
   answers: Answer[];
   /** What the answer says in numbers, in the language of the scripts. A test asks the engine for each of them. */
   proof: string[];
+  /** How many triangles the scene has after it, with every copy, for an answer that says so. */
+  triangles?: number;
   /** The only parts that are different after it, for an answer that says so. */
   changes?: string[];
   /** The view goes with the camera of the script after it, but not for who asks for less motion. */

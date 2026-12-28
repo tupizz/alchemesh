@@ -1,10 +1,11 @@
-import { type MouseEvent, useRef } from "react";
+import { type MouseEvent, useRef, useState } from "react";
+import { isKeptOpen, keepOpen } from "./aside.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
-import type { Material, Part, Rounding } from "../engine/types.ts";
+import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
-import { Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
+import { Chevron, Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
@@ -16,6 +17,15 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
   const chosen = new Set(state.selection);
   // A face that no number shapes leaves those of the whole part.
   const piece = state.piece?.fields.length || state.piece?.rounding ? state.piece : null;
+  // What most people change comes first. A face has only its own numbers, and nothing hides them.
+  const plain = studio !== null && state.fields !== null && !piece;
+  const [isOpen, setIsOpen] = useState(() => typeof window !== "undefined" && isKeptOpen("numbers"));
+  const numbers = useRef<HTMLDivElement>(null);
+  const open = () => {
+    setIsOpen(!isOpen);
+    keepOpen("numbers", !isOpen);
+    if (!isOpen) requestAnimationFrame(() => numbers.current?.scrollIntoView({ block: "nearest" }));
+  };
   const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <div className="parts">
@@ -71,8 +81,17 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
-          <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />
+          {plain && <Look key={`look of ${selected.name}`} studio={studio!} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />}
+          {plain && (
+            <button type="button" className="all" aria-expanded={isOpen} aria-controls="numbers" onClick={open}>
+              <Chevron />
+              All numbers
+            </button>
+          )}
+          <div id="numbers" ref={numbers} hidden={plain && !isOpen}>
+            {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
+            <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />
+          </div>
         </section>
       )}
     </div>
@@ -100,6 +119,72 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
         }}
       />
     </span>
+  );
+}
+
+const SIDES = ["Width", "Depth", "Height"];
+
+/** The colour and the measures of the part, whatever the script makes them from. */
+function Look({ studio, state, part, materials }: { studio: Studio; state: State; part: Part; materials: Material[] }) {
+  const { extent, unit, busy } = state;
+  const [material] = materials;
+  return (
+    <dl className="look">
+      {material && (
+        <div>
+          <dt>Color</dt>
+          <dd>
+            <ColorField color={material.color} disabled={busy} onChange={(color, moment) => studio.change({ kind: "color", color }, moment)} />
+          </dd>
+        </div>
+      )}
+      <ImageLine studio={studio} state={state} />
+      {extent &&
+        SIDES.map((name, side) => {
+          const also = extent.also[side];
+          const value = Number(extent.size[side].toPrecision(4));
+          return (
+            extent.can[side] !== null && (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>
+                  {extent.can[side] ? (
+                    <NumberField label={name} about={also.length ? `also-${name}` : undefined} value={value} unit={unit} isLength disabled={busy || !extent.isReady} onStart={() => {}} onChange={(length, moment) => void studio.resize(side as Side, length, moment)} onCancel={() => studio.cancelChange()} />
+                  ) : (
+                    <span className="only">
+                      {value} <abbr>{unit}</abbr>
+                    </span>
+                  )}
+                </dd>
+                {also.length > 0 && (
+                  <dd className="also" id={`also-${name}`}>
+                    with {also.join(", ")}
+                  </dd>
+                )}
+              </div>
+            )
+          );
+        })}
+      {part.measures && !part.measures.watertight && <Solid isClosed={false} />}
+    </dl>
+  );
+}
+
+/** The image on the part, and how wide it is there. */
+function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | null; state: State }) {
+  return (
+    image && (
+      <div>
+        <dt>Image</dt>
+        <dd title={image.file}>
+          {image.width === null ? (
+            image.file
+          ) : (
+            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
+          )}
+        </dd>
+      </div>
+    )
   );
 }
 
@@ -203,16 +288,17 @@ function Refused({ refusal: { words, instead } }: { refusal: Refusal }) {
   );
 }
 
-function Measures({ studio, state, part, materials }: { studio: Studio | null; state: State; part: Part; materials: Material[] }) {
+/** `isPlain` leaves out what is above it. */
+function Measures({ studio, state, part, materials, isPlain }: { studio: Studio | null; state: State; part: Part; materials: Material[]; isPlain: boolean }) {
   const { measures } = part;
   const { unit } = state;
   return (
     <dl>
-      {materials.map((material, i) => (
+      {(isPlain && materials.length < 2 && !materials[0]?.name ? [] : materials).map((material, i) => (
         <div key={material.name + i}>
           <dt>{i === 0 && "Material"}</dt>
           <dd className="material">
-            {i === 0 && state.fields ? (
+            {i === 0 && state.fields && !isPlain ? (
               <ColorField color={material.color} disabled={state.busy} onChange={(color, moment) => studio?.change({ kind: "color", color }, moment)} />
             ) : (
               <span className="swatch" style={{ background: css(material) }} />
@@ -221,18 +307,7 @@ function Measures({ studio, state, part, materials }: { studio: Studio | null; s
           </dd>
         </div>
       ))}
-      {state.image && (
-        <div>
-          <dt>Image</dt>
-          <dd title={state.image.file}>
-            {state.image.width === null ? (
-              state.image.file
-            ) : (
-              <NumberField label="Image width" value={state.image.width} disabled={state.busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
-            )}
-          </dd>
-        </div>
-      )}
+      {!isPlain && <ImageLine studio={studio} state={state} />}
       {measures && (
         <>
           <Row name="Size">
@@ -244,12 +319,14 @@ function Measures({ studio, state, part, materials }: { studio: Studio | null; s
           <Row name="Surface">
             <Running value={measures.area} as={short} /> <abbr>{unit}²</abbr>
           </Row>
-          <Row name="Solid">{measures.watertight ? "Closed" : <span className="bad">Has holes</span>}</Row>
+          {(measures.watertight || !isPlain) && <Solid isClosed={measures.watertight} />}
         </>
       )}
     </dl>
   );
 }
+
+const Solid = ({ isClosed }: { isClosed: boolean }) => <Row name="Solid">{isClosed ? "Closed" : <span className="bad">Has holes</span>}</Row>;
 
 const Running = ({ value, as = String }: { value: number; as?: (value: number) => string }) => as(useRunning(value));
 

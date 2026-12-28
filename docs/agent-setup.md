@@ -92,7 +92,7 @@ Choose the command matching Step 3 (pass `--root /path/to/project` to confine re
 
 Show the person the lines for their assistant and wait for approval before you run them.
 `alchemesh setup` prints the exact change and changes nothing until it reads `y`, so run it once with `</dev/null` to show the change, and pipe `y` into it after the person agrees.
-With the clone of Step 3, leave the `npm install` line out and use `node ~/src/alchemesh/bin/alchemesh.mjs setup` in place of `alchemesh setup`.
+With the clone of Step 3, run only the line with `setup`, and put `node ~/src/alchemesh/bin/alchemesh.mjs` in place of what comes before that word.
 
 <!-- assistants:all -->
 

@@ -3,7 +3,7 @@ import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
+import type { Extent, Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
@@ -88,6 +88,8 @@ export interface State {
   shared: string | null;
   /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
+  extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
@@ -196,6 +198,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  extent: null,
   also: new Map(),
   piece: null,
   refusal: null,

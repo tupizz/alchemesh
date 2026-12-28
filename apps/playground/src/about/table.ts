@@ -7,22 +7,21 @@ export interface Standing {
   /** Around Y, in radians. */
   turn: number;
   scale: number;
-  /** Where it stands on a narrow screen. Without it, it stays away there. */
+  /** Where it stands on a narrow screen. One without a place there leaves its room to the others. */
   narrow?: [x: number, z: number];
+  /** The second of its motion that a picture shows, and somebody who asked for less motion. */
+  still?: number;
 }
 
 /** A screen with the words above the table. The same as in the styles. */
 export const NARROW = "(max-width: 760px), (max-aspect-ratio: 1)";
 
-export const LAMP = { id: "lamp", at: [0.36, -0.1], narrow: [0.055, -0.14] } as const;
+export const LAMP = { id: "lamp", at: [0.82, -0.06], narrow: [0.27, -0.12] } as const;
 
 export const TABLE: readonly Standing[] = [
-  { id: "spring", name: "Spring", at: [-0.12, 0.1], turn: 0, scale: 1 },
-  { id: "mug", name: "Mug", at: [-0.02, -0.1], turn: 0.5, scale: 1, narrow: [-0.17, 0] },
-  { id: "die", name: "Die", at: [0.01, 0.25], turn: 0.5, scale: 1.1, narrow: [-0.14, 0.2] },
-  { id: "duck", name: "Duck", at: [0.09, 0.09], turn: -0.5, scale: 1.3, narrow: [-0.03, 0.11] },
-  { id: "rook", name: "Rook", at: [0.245, -0.2], turn: 0.3, scale: 1.7, narrow: [-0.09, -0.06] },
-  { id: "gear", name: "Gear", at: [0.27, 0.25], turn: 0.2, scale: 1.35 },
-  { id: "flange", name: "Flange", at: [0.478, 0.13], turn: 0.2, scale: 1.1 },
-  { id: "vase", name: "Vase", at: [0.565, -0.2], turn: 0, scale: 1.7 },
+  { id: "clock", name: "Clock", at: [0.135, -0.1], turn: 0.62, scale: 0.74, narrow: [-0.18, -0.24] },
+  { id: "engine", name: "Engine", at: [0.33, -0.28], turn: 0.38, scale: 1.02, narrow: [0.08, -0.26] },
+  { id: "arm", name: "Robot arm", at: [0.77, -0.4], turn: Math.PI + 0.42, scale: 0.78, still: 3 },
+  { id: "van", name: "Camper van", at: [0.46, 0.15], turn: -0.62, scale: 0.86, narrow: [0.15, 0.08] },
+  { id: "walker", name: "Person", at: [0.04, 0.3], turn: 0, scale: 0.08, narrow: [-0.1, 0.31], still: 3.4 },
 ];

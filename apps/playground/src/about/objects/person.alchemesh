@@ -7,10 +7,12 @@ poses = [
     "crouch", "kneel", "sit"]
 ana = person(
     poses[pose], height=height/100,
+    build=-0.2, face=3, smile=0.5,
+    hair=(0.07, 0.04, 0.03), haircut="full",
     skin=(0.62, 0.40, 0.28),
     top=(0.93, 0.42, 0.10),
     trousers=(0.36, 0.50, 0.68),
-    shoes=(0.85, 0.83, 0.78))
+    shoes=(0.16, 0.14, 0.15))
 _seat = cyl(0.17, height/370 - 0.06, z0=0)
     | color(0.80, 0.62, 0.40)
 stool = [[], _seat][pose // 9]

@@ -5,6 +5,7 @@
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
 use crate::budget::{mesh_units, TEXT};
+use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
@@ -15,6 +16,7 @@ use crate::operations::{self, names_of, Operation, Run};
 use crate::ops::Work;
 use crate::pipe_expr;
 use crate::placement::Placement;
+use crate::plain_parts::give_material;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
@@ -2163,31 +2165,10 @@ impl Evaluator<'_> {
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|_| format!("{ctx}: '{path}' is not valid UTF-8"))?;
-                let mut rows = Vec::new();
-                let mut skipped = false;
-                for raw_line in text.lines() {
-                    let line_s = raw_line.trim();
-                    if line_s.is_empty() || line_s.starts_with('#') {
-                        continue;
-                    }
-                    if skip_header && !skipped {
-                        skipped = true;
-                        continue;
-                    }
-                    let cells: Vec<Val> = line_s
-                        .split(sep)
-                        .map(|cell| {
-                            let c = cell.trim().trim_matches('"');
-                            if let Ok(n) = c.parse::<f64>() {
-                                if n.is_finite() {
-                                    return Val::Num(n);
-                                }
-                            }
-                            Val::Str(c.to_string())
-                        })
-                        .collect();
-                    rows.push(Val::List(cells));
-                }
+                let rows = csv::rows(text, sep).map_err(|e| format!("{ctx}: '{path}': {e}"))?;
+                let value = |cell: String| csv::number(&cell, sep).map_or(Val::Str(cell), Val::Num);
+                let rows = rows.into_iter().skip(usize::from(skip_header));
+                let rows = rows.map(|row| Val::List(row.into_iter().map(value).collect())).collect();
                 return Ok(Val::List(rows));
             }
             "load_json" => {
@@ -3759,6 +3740,7 @@ impl Evaluator<'_> {
                 if meshes.is_empty() {
                     return Ok(Arc::new(first));
                 }
+                give_material(&mut meshes, &first, BoolOp::Union);
                 let op_id = self.scene.next_op();
                 let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?;
@@ -3988,6 +3970,7 @@ impl Evaluator<'_> {
             .map_err(|e| format!("{ctx}: {e}"))?;
             others = vec![u];
         }
+        give_material(&mut others, &mesh, kind);
         let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,

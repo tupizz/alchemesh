@@ -59,9 +59,9 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 
 | Primitive | Signature | Notes |
 | --- | --- | --- |
-| `box` | `box(sx, sy, sz, at=, z0=)` | Centered at origin unless `at` or `z0` is given. |
-| `cyl` | `cyl(r, h, segs=32, axis=z, at=, z0=)` | `segs=6` places vertices at `k * 60` degrees. |
-| `cone` | `cone(r0, r1, h, segs=32)` | Tapered frustum or cone when `r1=0`. |
+| `box` | `box(sx, sy, sz, at=, z0=)` | Centered at origin, also in height, unless `at` or `z0` is given. |
+| `cyl` | `cyl(r, h, segs=32, axis=z, at=, z0=)` | Centered in height like `box`: `z0=0` puts its base on the ground. `segs=6` places vertices at `k * 60` degrees. |
+| `cone` | `cone(r0, r1, h, segs=32)` | Tapered frustum or cone when `r1=0`. Centered in height like `box`, so it goes from `-h/2` to `h/2`. |
 | `sphere` | `sphere(r, segs=32, rings=)` | Closed watertight UV/polyhedral sphere. `segs` sets the longitude sectors and `rings` the latitude bands (default `max(segs/2, 12)`, range 3-48), so `sphere(r, segs=6, rings=4)` gives a low-poly ball. |
 | `icosphere` | `icosphere(r, subdiv=1)` | Closed watertight icosphere: an icosahedron with every triangle split into four per subdivision level and the new vertices pushed out to `r`. `subdiv` 0-5 gives `20 * 4^subdiv` near-equal triangles (20 to 20,480) with no poles. Compact syntax is `new p ico 1 2` for radius 1 and level 2. Both dialects reject negative, fractional and over-limit levels. |
 | `torus` | `torus(R, r, segs=32, rings=)` | Major radius `R`, minor tube radius `r`. `segs` sets the segments around the ring (range 3-96) and `rings` the segments around the tube (default `max(segs/2, 12)`, range 3-48), so `torus(R, r, segs=6, rings=4)` gives a low-poly ring. |
@@ -82,6 +82,8 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 > bowl = revolve([(18, 0), (26, 0), (30, 8), (28, 8), (24, 1.5), (18, 1.5), (18, 0)], segs=48)
 > assert section_loops(bowl, 4.0) == 2   # open interior cavity (genus 1)
 > ```
+>
+> The thickness of a wall is measured at a right angle to its surface. Where the wall leans by an angle `a` from the vertical, the two outlines are `t / cos(a)` apart along `r` for a wall `t` thick.
 
 ## Core `Alchemesh-Pipe` operators and queries
 
@@ -146,6 +148,11 @@ It is also an error when the name takes more than one round edge, or when the pa
 
 A face selector that matches nothing is an error, with the closest name that the part has.
 `extrude` keeps the tags and the material of the faces that it moves, out or in.
+`add` gives the material of the part to a second part without one when the part has a single material.
+When it has more, such as a person, the second part stays with the default gray: nothing says which one to take.
+`cut` with a tool without a material gives the faces of the cut the first material of the part.
+"First" is the one that the part got first, not the one at the place of the cut: a hole in the blue end of a part that was red first is red.
+Give the second part a `mat` to choose.
 `subsurf` keeps the vertex colors, with the ones between two corners mixed.
 
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.
@@ -290,7 +297,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans interpolate colors on split faces. Faces from an unpainted part keep their material color. |
 | Cameras & lights (`cameras`, `KHR_lights_punctual`) | Dropped, with a warning | Yes, those of the script | `camera(...)`, `light(...)` and `sun(...)` write them. |
 | Animations of nodes (`animations`) | Dropped, with a warning | Yes, one for the scene | [`animate(...)`](../how-to/animate-a-scene.md) moves parts, copies, joints and cameras. |
-| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](../../ROADMAP.md#where-this-is-going) has them. |
+| Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) has them. |
 
 Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
 
@@ -335,4 +342,4 @@ Lights that a script adds with `light()` are in the `.glb`, and the preview does
 Alchemesh focuses on fast headless procedural solid/mesh modeling, strict-by-default manifold booleans, CAD/slicer exports, engineering blueprints, and lightweight studio previews:
 
 - **Use Alchemesh** to construct parametric geometry, run CSG booleans/bevels/shells, verify watertightness and clearances, and export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`, or hand-off `.blend` files.
-- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning, keyframe animation, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](../../ROADMAP.md#where-this-is-going) for what Alchemesh will do itself, and the [Goal Planner guide](../../examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).
+- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning, keyframe animation, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) for what Alchemesh will do itself, and the [Goal Planner guide](https://github.com/tupizz/alchemesh/blob/main/examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).

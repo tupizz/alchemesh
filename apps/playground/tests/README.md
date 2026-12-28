@@ -108,6 +108,12 @@ Written before the code. Each line names the test that covers it.
 | Two fingers zoom, the first one lands on the chosen part, and the part moves | The part goes back, and the camera has both fingers | `e2e/rest` |
 | A copy, or a part on a joint, does not follow the hand, and nobody knows why | The scene turns, and the view says why | `e2e/rest` |
 | Somebody turns the camera under the ground, and "Frame all" shows the scene from below again | It goes back to the corner, and keeps every look from above | `e2e/rest` |
+| Somebody flattens a box by hand, and the panel says that it is 1 high, so 0.2 makes it 0.02 | Color, width, depth and height come first, and they are those of the part. The base stays where it was | `unit/extent`, `e2e/panel` |
+| A wider cylinder becomes an oval, or a new width leaves a scale over the number that the script has | The number of the script changes, and what is round stays round | `unit/extent`, `e2e/panel` |
+| A new width makes an oval of a hole or of a round corner | The part grows by its own number. Without one, the measure is shown and nobody can write in it | `unit/extent`, `e2e/panel` |
+| A part that is turned shows the box around it, and a person gets a width | The measures are those of the part before it was turned, and a person has only a height | `unit/extent`, `e2e/panel` |
+| Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
+| Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
@@ -329,7 +335,7 @@ Written before the code. Each line names the test that covers it.
 | Undo takes the image away and leaves the part grey | The part has the material of before, with its colour | `e2e/images` |
 | Someone sends a link of a scene with an image, and the friend gets an error in place of the scene | Before the link is copied, the page says which file stays behind. Whoever opens it sees the scene, with grey where the image goes | `e2e/images` |
 | What is called `.png` is no picture, or is too large for a graphics card | It is refused by its name, and nothing changes | `unit/files`, `e2e/images` |
-| A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong or the script fails with another reason | The engine cannot read either, so the page refuses the table by its name and says what to change in it | `unit/files`, `e2e/drop` |
+| A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong | The engine and the page read both as a spreadsheet does. A quote that never closes is refused with its row | `unit/files`, `e2e/drop` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
 | Someone leaves after the code of the shared scenes came and before the connection starts, and the page stays in a dead scene | It has left | `e2e/lost-files` |
 | Whoever invites looks at another tab at once, and holds a connection that nobody uses | It ends after 20 seconds, as for everyone | `e2e/rooms` |
@@ -345,11 +351,16 @@ Written before the code. Each line names the test that covers it.
 | Nobody sees that the first screen of the about page goes on below, or that its objects open | A sign to scroll stands there until the first scroll, and the lamp goes from object to object and shows what a click does | `e2e/about` |
 | The lamp of the about page goes on by itself while somebody uses the page | Its round ends for good at the first move, tap, key or scroll | `e2e/about` |
 | The round of the lamp keeps a phone or a computer without a graphics card busy, and the rest of the page waits | It goes round once, stands still while nobody sees it, and ends as soon as the pictures take long | `e2e/about` |
+| The machines of the about page keep a weak phone busy | When the pictures take long the scene gets lighter, and when that is not enough it stands still | `e2e/about` |
 | The words of an object stay on the screen after the pointer left it | They go when the pointer goes, also when the lamp showed them first | `e2e/about` |
 | On a phone the words of an object at the side are cut, or too small for a finger | They stay inside the screen, 44 pixels high, and a tap on them opens the object | `e2e/about` |
 | Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
 | A number of an object on the about page goes to an end where a part gets lost or the engine refuses the script | Every part is there at both ends of every number | `unit/about` |
 | A reader changes an object, and the editor opens the one from before | It opens with the numbers of the reader | `e2e/about` |
+| A machine of the about page stands still, or goes on where nobody sees it and warms the computer | It works while it is on the screen, and nothing is drawn after that | `e2e/about` |
+| A number is changed on the about page, and the machine stops for good | It stands under the hand, and goes on when the number rests | `e2e/about` |
+| A small file of the about page moves a part, or bends a person, in another way than the file says | At three moments it is where the loader of three.js puts it, up to a twentieth of a millimetre | `unit/about-files` |
+| The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
@@ -372,6 +383,19 @@ Written before the code. Each line names the test that covers it.
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
 | The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
+| A link to a scene, an invitation or a demo at alchemesh.dev, from before the editor had an address of its own, opens the presentation | It opens the same thing in the editor, also when it is pasted into a tab that shows the presentation | `e2e/addresses` |
+| The code of an invitation goes to a server on the way to the editor, or the presentation shows for a moment first | No request has it, and nothing is painted before the editor | `e2e/addresses` |
+| A copy on another computer sends people to alchemesh.dev, or shows the presentation in place of the editor | Only the two names are special. Everywhere else `/` is the editor and every link stays there | `e2e/addresses` |
+| A search finds the editor with a scene of somebody, or the presentation under two addresses | The editor asks not to be listed, and the presentation names its one address | `e2e/addresses` |
+| Someone with projects at alchemesh.dev finds the editor empty | Their projects, files, pictures and conversations are copied at the first visit, with what the last page could not write. The first ones stay | `e2e/addresses` |
+| The key of the person goes along with the projects | It stays where it was, and the person connects again | `e2e/addresses` |
+| The copy runs again, in two tabs, or after it stopped in the middle, and projects are there twice, without a file, or come back after a delete | Each one is there once and whole. One that was deleted stays deleted | `e2e/addresses` |
+| The copy writes over a project that somebody changed at the new address | Both stay: the one from the old address comes as a copy | `e2e/addresses` |
+| The old address does not answer, or this browser keeps nothing | The editor opens as fast as ever | `e2e/addresses` |
+| Another site asks for the projects, or gives the editor projects of its own | It gets no answer, and what it says is not heard | `e2e/addresses` |
+| Safari hides the projects from a frame, and nobody hears of it | The list has a link that brings them, until it was used or put away. Other browsers never show it | `e2e/addresses` |
+| The browser blocks the window that would bring the projects | There is none to block: it is a link, and what it opens closes itself | `e2e/addresses` |
+| Someone opens the presentation and thinks that the projects are gone | A line says that they are here, and opens them in the editor. It is not there for anybody else, and goes away once they are in the editor | `e2e/addresses` |
 | Fifteen people far away have as many triangles as one that fills the view, and a phone cannot turn the view | What is far is drawn with fewer triangles. The count, the clicks, a photo, a video and a file have all of them | `e2e/far` |
 | A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
 | Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
