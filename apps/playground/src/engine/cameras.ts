@@ -2,6 +2,7 @@
  * The cameras of a script. The engine gives them, with their motion, only in the file of the whole scene,
  * which is Y-up and in metres. Here they are as the script has them: Z-up and in its unit.
  */
+import { cutsIn, SAME_MOMENT } from "../../../../lib/cuts.mjs";
 import type { Vec3 } from "./types.ts";
 
 export type Turn = [x: number, y: number, z: number, w: number];
@@ -84,11 +85,36 @@ export function camerasIn(glb: Uint8Array, metres: number): ScriptCamera[] {
 /** One place stands for all of them when only the other half of the camera moves. */
 const pick = (numbers: number[], i: number, width: number): number[] => (numbers.length === width ? numbers : numbers.slice(i * width, (i + 1) * width));
 
-/** Where a camera is at a second. Between two places it goes straight, as the parts do. */
-export function at({ seconds, eyes, turns }: ScriptCamera, second: number): { eye: Vec3; turn: Turn } {
-  let after = 0;
-  while (after < seconds.length - 1 && seconds[after] < second) after++;
-  const before = Math.max(after - 1, 0);
+/** The file has short numbers. What is smaller than this, as a part of the numbers, can be their rounding. */
+const ROUNDING = 1e-5;
+const cuts = new WeakMap<ScriptCamera, Int32Array | null>();
+
+/** Which place a cut shows after each one, as for the parts. */
+function cutsOf(camera: ScriptCamera): Int32Array | null {
+  const known = cuts.get(camera);
+  if (known !== undefined) return known;
+  const { seconds, eyes, turns } = camera;
+  const far = (numbers: ArrayLike<number>, width: number, place: number, sign = 1) => Math.hypot(...Array.from({ length: width }, (_, i) => numbers[width * place + i] - sign * numbers[width * (place - 1) + i]));
+  const found = cutsIn(seconds, [
+    (place) => (far(eyes, 3, place) > ROUNDING * far(eyes, 3, place, -1) ? far(eyes, 3, place) : 0),
+    // Two opposite quaternions are the same turn.
+    (place) => {
+      const turn = Math.min(far(turns, 4, place), far(turns, 4, place, -1));
+      return turn > ROUNDING ? turn : 0;
+    },
+  ]);
+  cuts.set(camera, found);
+  return found;
+}
+
+/** Where a camera is at a second. Between two places it goes straight, as the parts do, and a cut shows one of them. */
+export function at(camera: ScriptCamera, second: number): { eye: Vec3; turn: Turn } {
+  const { seconds, eyes, turns } = camera;
+  let before = 0;
+  while (before < seconds.length - 1 && seconds[before + 1] <= second + SAME_MOMENT) before++;
+  let after = Math.min(before + 1, seconds.length - 1);
+  const shown = cutsOf(camera)?.[before] ?? -1;
+  if (shown >= 0) before = after = shown;
   const [from, to] = [seconds[before], seconds[after]];
   const part = to > from ? Math.min(Math.max((second - from) / (to - from), 0), 1) : 0;
   const mix = (all: ArrayLike<number>, width: number, sign = 1) => Array.from({ length: width }, (_, i) => all[before * width + i] * (1 - part) + sign * all[after * width + i] * part);
