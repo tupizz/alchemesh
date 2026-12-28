@@ -5,7 +5,7 @@ import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { roundAfter, steps } from "../language/change.ts";
-import { camerasIn, type ScriptCamera } from "./cameras.ts";
+import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
@@ -313,7 +313,7 @@ export class Session {
   /** The cameras of the last scene that worked, as the script has them. */
   cameras(): ScriptCamera[] {
     // The file has every mesh, so a script without cameras does not write one.
-    if (!/\bcamera\s*\(/.test(this.#source.script)) return [];
+    if (!hasCamera(this.#source.script)) return [];
     return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
   }
 
