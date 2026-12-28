@@ -405,6 +405,10 @@ Written before the code. Each line names the test that covers it.
 | A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
+| The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
+| A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |
+| A page that was open since the mark changed, or a browser that remembers it, asks for the old icon | It gets the new one | `e2e/brand` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
 | The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |

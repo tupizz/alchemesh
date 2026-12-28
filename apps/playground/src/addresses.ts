@@ -25,6 +25,8 @@ export const redirects = [
     { source: TO_EDITOR, has: [host], destination: `${EDITOR}/`, permanent: false },
   ]),
   { source: TO_EDITOR, destination: "/", permanent: false },
+  // The first icon. Browsers remember its address, and a page that was open since then still asks for it.
+  { source: "/icon.svg", destination: "/icon.png", permanent: false },
 ];
 
 export const rewrites = atHome.map((host) => ({ source: "/", has: [host], destination: "/about" }));

@@ -1,7 +1,8 @@
+import { Mark } from "../brand/Mark.tsx";
 import { FORMATS } from "../engine/types.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
-import { Check, Code, Cross, Download, GitHub, Link, Logo, Projects, Redo, Search, Undo } from "./icons.tsx";
+import { Check, Code, Cross, Download, GitHub, Link, Projects, Redo, Search, Undo } from "./icons.tsx";
 import { People } from "./People.tsx";
 import type { NotKept } from "../projects/shelf.ts";
 import type { Outcome, State } from "./state.ts";
@@ -18,7 +19,7 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
   return (
     <header>
       <h1>
-        <Logo />
+        <Mark size={18} />
         Alchemesh
       </h1>
       {state.project && (
