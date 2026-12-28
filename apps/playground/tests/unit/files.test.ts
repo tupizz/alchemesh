@@ -324,6 +324,37 @@ test("a file that the engine cannot read says so before anything is written", ()
   assert.throws(() => session.measure("empty.svg", bytes("<svg></svg>")), /no closed/);
 });
 
+type Engine = ConstructorParameters<typeof Session>[0];
+
+test("a dropped file is read once to know what it fills", () => {
+  const plate = (attributes: string) => `<svg ${attributes} xmlns="http://www.w3.org/2000/svg"><!-- ${"a drawing with much in it ".repeat(400)} --><rect x="5" y="5" width="30" height="20"/></svg>`;
+  const lines = (units: string) => `0\nSECTION\n2\nHEADER\n999\n${"much in it ".repeat(400)}\n${units}0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n0\n20\n0\n40\n5\n0\nENDSEC\n0\nEOF\n`;
+  const post = `# Blender 5.2.1 LTS\n${"# much in it\n".repeat(400)}v 1 0 0\nv 20 0 0\nv 1 60 0\nv 1 0 7\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n`;
+  for (const [name, body, size, said] of [
+    ["a.svg", plate('viewBox="0 0 40 30"'), [30, 20], { isSized: false }],
+    ["a.svg", plate('viewBox="0 0 40 30" width="80mm" height="60mm"'), [60, 40], { isSized: true }],
+    ["a.svg", plate('data-a="x > y" width="2in" height="2in" viewBox="0 0 50.8 50.8"'), [30, 20], { isSized: true }],
+    ["a.svg", plate('width="40" height="30"'), [30, 20], { isSized: false }],
+    ["a.dxf", lines(""), [10, 10], { isSized: false }],
+    ["a.dxf", lines("9\n$INSUNITS\n70\n0\n"), [10, 10], { isSized: false }],
+    ["a.dxf", lines("9\n$INSUNITS\n70\n5\n"), [100, 100], { isSized: true }],
+    ["a.obj", post, [19, 7, 60], { isYUp: true }],
+  ] as const) {
+    let read = 0;
+    const { createSession } = engine as Engine;
+    const counting = { createSession: () => {
+      const session = createSession.call(engine);
+      const { insertAsset } = session;
+      session.insertAsset = (name: string, bytes: Uint8Array) => ((read += bytes.length), insertAsset.call(session, name, bytes));
+      return session;
+    } } as unknown as Engine;
+    const { min, max, ...rest } = new Session(counting).measure(name, bytes(body), "mm");
+    size.forEach((side, axis) => assert.ok(near(max[axis] - min[axis], side, 0.05), `${name}: ${max[axis] - min[axis]} and not ${side}`));
+    assert.deepEqual(rest, said, body.slice(0, 90));
+    assert.ok(read < 1.2 * body.length, `${name}: read ${(read / body.length).toFixed(1)} times`);
+  }
+});
+
 test("measuring a file does not touch the scene", () => {
   const session = new Session(engine);
   run(session, "a = box(1, 2, 3)\n");
