@@ -20,6 +20,7 @@ export const DEMOS: readonly Listed[] = [
   { id: "bearing-holder", name: "Bearing holder", ask: "A holder for a 608 bearing, 80 mm long, with two 5.5 mm holes", load: () => import("./bearing-holder.ts") },
   { id: "park-bench", name: "Park bench", ask: "Someone waves beside a park bench", load: () => import("./park-bench.ts") },
   { id: "crossing", name: "Crossing", ask: "Someone crosses the street, waves and walks back", load: () => import("./crossing.ts") },
+  { id: "filmed-talk", name: "Filmed talk", ask: "Two people talk in a café, for a video. Start with the room", load: () => import("./filmed-talk.ts") },
   { id: "tulip-field", name: "Tulip field", ask: "A field of 10,000 tulips, with a windmill", load: () => import("./tulip-field.ts") },
   { id: "robot-arm", name: "Robot arm", ask: "A robot arm that reaches for a cup", load: () => import("./robot-arm.ts") },
   { id: "bar-chart", name: "Bar chart", ask: "A chart of our visitors: Jan 140, Feb 220, Mar 310, Apr 270, May 400", load: () => import("./bar-chart.ts") },
