@@ -47,7 +47,7 @@ import { type Lamp, lampsOf } from "./lighting/lamps.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { type LookId, LOOKS } from "./looks.ts";
 import { Materials, type Shading } from "./materials.ts";
-import { navigate } from "./navigation.ts";
+import { navigate, PINCHES } from "./navigation.ts";
 import { type Other, Others } from "./others.ts";
 import { OUTLINED, Outline } from "./outline.ts";
 import { Pace } from "./pace.ts";
@@ -64,6 +64,7 @@ import { endsOf, placed, Skin } from "./skin.ts";
 import { type Actor, Edges, Stage } from "./stage.ts";
 import { Targets } from "./targets.ts";
 import { Turn, turned } from "./turn.ts";
+import type { WheelLike } from "./wheel.ts";
 
 export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 
@@ -983,20 +984,20 @@ export class Viewer {
       if (!this.#grab.hand.stands) mine(event);
       this.#release(event.type === "pointerup");
     };
-    const wheel = (event: WheelEvent) => this.#grab && mine(event);
+    const wheel = (event: Event) => this.#grab && mine(event);
     const options = { capture: true, passive: false };
     element.addEventListener("pointerdown", down, options);
     element.addEventListener("pointermove", move, options);
     element.addEventListener("pointerup", up, options);
     element.addEventListener("pointercancel", up, options);
-    element.addEventListener("wheel", wheel, options);
+    for (const kind of ["wheel", ...PINCHES]) element.addEventListener(kind, wheel, options);
     element.addEventListener("pointerleave", left);
     return () => {
       element.removeEventListener("pointerdown", down, options);
       element.removeEventListener("pointermove", move, options);
       element.removeEventListener("pointerup", up, options);
       element.removeEventListener("pointercancel", up, options);
-      element.removeEventListener("wheel", wheel, options);
+      for (const kind of ["wheel", ...PINCHES]) element.removeEventListener(kind, wheel, options);
       element.removeEventListener("pointerleave", left);
     };
   }
@@ -1016,7 +1017,10 @@ export class Viewer {
     });
     handle.addEventListener("wheel", (event) => {
       event.preventDefault();
-      element.dispatchEvent(new WheelEvent(event.type, event));
+      const copy = new WheelEvent(event.type, event);
+      // Firefox leaves these out, and they tell a mouse from a trackpad.
+      for (const name of ["wheelDeltaX", "wheelDeltaY"] as const) Object.defineProperty(copy, name, { value: (event as WheelLike)[name] });
+      element.dispatchEvent(copy);
     }, { passive: false });
     handle.addEventListener("contextmenu", (event) => event.preventDefault());
   }

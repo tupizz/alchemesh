@@ -421,7 +421,19 @@ Written before the code. Each line names the test that covers it.
 | The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
 | The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
 | Someone looks through the camera of the script and does not see what the video will have, or part of the picture is out of a small window | The view shows the same picture as the video, whole, also on a phone | `e2e/video`, `e2e/camera` |
-| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
+| The wheel of a mouse orbits, zooms a little of the time, or has steps of another size than in Blender | Every step zooms by 1.2, on a Mac, Windows and Linux, in Chrome, Safari and Firefox | `unit/wheel`, `e2e/wheel` |
+| Two strong fingers on a trackpad start to orbit and then zoom, or their inertia does something else | One gesture does one thing, from the first touch to the end of its inertia | `unit/wheel`, `e2e/wheel` |
+| The first event of a gesture is small, and is taken for the other device | What tells the two apart is not the size | `unit/wheel` |
+| The page has a zoom of its own, or the screen has a scale, and the numbers of the wheel are others | The steps are the same | `unit/wheel` |
+| A fine wheel sends an eighth of a step, and each zooms as a whole one, or none does | The parts add up to a step | `unit/wheel` |
+| Someone goes from the mouse to the trackpad, and it still zooms | Each does its own thing at once | `unit/wheel` |
+| A mouse and a trackpad send the same event | It goes on with what the hand was doing. Alone it is a step of a wheel | `unit/wheel` |
+| A Mac turns the wheel on its side while Shift is down, and nothing zooms | It zooms | `unit/wheel` |
+| Shift or Ctrl goes down in the inertia of a gesture, and the view jumps to another movement | The key counts from the next gesture | `unit/wheel` |
+| A pinch right after two fingers that orbit goes on orbiting, or Safari zooms the page and not the scene | It zooms the scene | `unit/wheel`, `e2e/wheel`, `e2e/wheel-safari` |
+| The pointer is over the ball or the arrow of a side, and the wheel does nothing or another thing | It does what it does beside them | `e2e/wheel` |
+| The wheel turns while a hand drags a part, and the part jumps | The camera stands still until the hand lets go | `e2e/wheel` |
+| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or two fingers give the view back from where the camera was | `e2e/camera`, `unit/camera` |
 | The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
 | A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
 | A camera is only in a comment, a text or a function that nothing calls, and the button does nothing. Or a text with `#` before it hides one that is there | The page reads past texts and comments, and what the engine does not have gives the view back | `unit/video`, `e2e/camera` |
