@@ -211,7 +211,66 @@ test("a call that stands at another place of the text is changed there, also aft
   }
 });
 
-test("the same words mean another motion when the name in them has another value", () => {
-  const script = (wait: number) => `wait = ${wait}\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (wait, 5), (9, 0)]), 0, 0)`;
-  assert.deepEqual([2, 3].map((wait) => channels(script(wait))[0].keys![1].frame), [60, 90]);
+test("the same words mean another motion when the name in them has another value, also a name that an argument has", () => {
+  for (const name of ["wait", "seconds", "from", "to", "keys", "ease"]) {
+    const list = (value: number) => `${name} = ${value}\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (${name}, 5), (90, 0)], ease="in"), 0, 0)`;
+    const short = (value: number) => `${name} = ${value}\na = box(1, 1, 1) | rot(0, 0, animate(0, 360, seconds=${name}))`;
+    for (const script of [list, short]) assert.deepEqual([2, 3].map((value) => channels(script(value))[0].keys![1].frame), [60, 90], script(2));
+  }
+});
+
+/** A motion with these keys, one in each line. */
+const listed = (...lines: string[]) => ["a = box(1, 1, 1) | move(animate(keys=[", ...lines.map((line) => `  ${line}`), "]), 0, 0)"].join("\n");
+const LISTED = listed("(0, 0), # start", "(1, 2), # up, then", "(2, 5), # top", "(3, 0), # end");
+
+test("the comment at the end of a line goes with the key of that line", async () => {
+  const id = only(LISTED).id;
+  const changed = [
+    [moveKeys(LISTED, [{ channel: id, second: 1 }], 45), listed("(0, 0), # start", "(2, 5), # top", "(2.5, 2), # up, then", "(3, 0), # end")],
+    [moveKeys(LISTED, [{ channel: id, second: 3 }], -75), listed("(0, 0), # start", "(0.5, 0), # end", "(1, 2), # up, then", "(2, 5), # top")],
+    // It takes the place of the top.
+    [moveKeys(LISTED, [{ channel: id, second: 1 }], 30), listed("(0, 0), # start", "(2, 2), # up, then", "(3, 0), # end")],
+    [removeKeys(LISTED, [{ channel: id, second: 3 }], 0), listed("(0, 0), # start", "(1, 2), # up, then", "(2, 5), # top")],
+    [removeKeys(LISTED, [0, 2].map((second) => ({ channel: id, second })), 0), listed("(1, 2), # up, then", "(3, 0), # end")],
+    [insertKeys(LISTED, [id], 1.5), listed("(0, 0), # start", "(1, 2), # up, then", "(1.5, 3.5),", "(2, 5), # top", "(3, 0), # end")],
+    [insertKeys(LISTED, [id], 4), listed("(0, 0), # start", "(1, 2), # up, then", "(2, 5), # top", "(3, 0), # end", "(4, 0),")],
+  ] as const;
+  for (const [change, expected] of changed) {
+    assert.equal(change!.script, expected);
+    await runs(expected);
+  }
+});
+
+test("a comment in a line of its own stays where it is", async () => {
+  const script = listed("# first it waits", "(0, 0),", "(1, 2),", "# and then it falls", "(2, 5),", "(3, 0)", "# the end");
+  const id = only(script).id;
+  const at = (...seconds: number[]) => seconds.map((second) => ({ channel: id, second }));
+  const changed = [
+    [removeKeys(script, at(0), 0), listed("# first it waits", "(1, 2),", "# and then it falls", "(2, 5),", "(3, 0)", "# the end")],
+    [removeKeys(script, at(2), 0), listed("# first it waits", "(0, 0),", "(1, 2),", "# and then it falls", "(3, 0)", "# the end")],
+    [removeKeys(script, at(2, 3), 0), listed("# first it waits", "(0, 0),", "(1, 2)", "# and then it falls", "# the end")],
+    [moveKeys(script, at(1), 45), listed("# first it waits", "(0, 0),", "(2, 5),", "# and then it falls", "(2.5, 2),", "(3, 0)", "# the end")],
+  ] as const;
+  for (const [change, expected] of changed) {
+    assert.equal(change!.script, expected);
+    await runs(expected);
+  }
+});
+
+test("a comment after several keys is about their line, and one never hides a key", async () => {
+  const lines = "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), # up\n  (2, 5), # top\n  (3, 0)]), 0, 0)";
+  const id = only(lines).id;
+  const at = (second: number) => [{ channel: id, second }];
+  const changed = [
+    [removeKeys(lines, at(1), 0), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), # up\n  (2, 5), # top\n  (3, 0)]), 0, 0)"],
+    [removeKeys(lines, at(3), 0), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), # up\n  (2, 5) # top\n  ]), 0, 0)"],
+    [moveKeys(lines.replace("(3, 0)]", "(3, 0) # end, (4, 1)\n  ]"), at(3), -15), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), # up\n  (2, 5), # top\n  (2.5, 0) # end, (4, 1)\n  ]), 0, 0)"],
+    [moveKeys(lines.replace("(3, 0)]", "(3, 0) # end, (4, 1)\n  ]"), at(3), -45), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), # up\n  (1.5, 0), # end, (4, 1)\n  (2, 5) # top\n  ]), 0, 0)"],
+    [moveKeys(lines, at(2), 45), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 2), # up\n  (3, 0),\n  (3.5, 5) # top\n  ]), 0, 0)"],
+    [moveKeys(lines, at(2), -45), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (0.5, 5), # top # up\n  (1, 2),\n  (3, 0)]), 0, 0)"],
+  ] as const;
+  for (const [change, expected] of changed) {
+    assert.equal(change!.script, expected);
+    await runs(expected);
+  }
 });

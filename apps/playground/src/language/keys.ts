@@ -247,7 +247,8 @@ class Reader {
     const keys = items?.map(({ second, held, value }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value) })) ?? null;
     const read = { from: at.from, items, list, ease, keys };
     // With a name in it, the same words can be another motion after a change of another line.
-    if (keys && !/[A-Za-z_]/.test(text.replace(/"[^"]*"|\b(?:animate|keys|ease|from|to|seconds)\b/g, ""))) fresh.set(text, read);
+    const words = this.#bare.slice(at.from, at.to).replace(/\banimate\b|[A-Za-z_]\w*\s*=(?!=)/g, "");
+    if (keys && !/[A-Za-z_]/.test(words)) fresh.set(text, read);
     return read;
   }
 
@@ -599,33 +600,89 @@ function rewrite(script: string, { read, next }: Edit, second: number): Piece[] 
     if (!isShort) return [{ ...at, insert: `animate(keys=[${next.map(pairOf).join(", ")}]${ease ? `, ease=${words(ease)}` : ""})` }];
     return end.time ? [{ ...items[1].time!, insert: end.time }] : [];
   }
-  const stays = new Set(next.map(({ item }) => item));
-  const pieces = items.flatMap((_, i): Piece[] => (stays.has(i) ? [] : [without(items, i, stays)]));
-  // A key keeps the place of the one that had its turn, with the comments beside it.
-  const places = items.filter((_, i) => stays.has(i));
-  let place = 0;
-  for (const one of next) {
-    if (one.item === null) {
-      const before = places[place];
-      const { to } = items.at(-1)!;
-      pieces.push(before ? { from: before.from, to: before.from, insert: `${pairOf(one)}, ` } : { from: to, to, insert: `, ${pairOf(one)}` });
-      continue;
-    }
-    const [there, own] = [places[place++], items[one.item]];
-    if (there === own) {
-      if (one.time) pieces.push({ ...own.time!, insert: one.time });
-      continue;
-    }
-    const [before, after] = own.time ? [script.slice(own.from, own.time.from), script.slice(own.time.to, own.to)] : [words(own), ""];
-    pieces.push({ from: there.from, to: there.to, insert: own.time ? before + timeOf(one) + after : before });
-  }
-  return pieces;
+  if (next.length === items.length && next.every(({ item }, i) => item === i)) return next.flatMap(({ time }, i) => (time ? [{ ...items[i].time!, insert: time }] : []));
+  const keyOf = (one: Next): string => {
+    if (one.item === null) return pairOf(one);
+    const { from, to, time } = items[one.item];
+    return one.time && time ? script.slice(from, time.from) + one.time + script.slice(time.to, to) : script.slice(from, to);
+  };
+  return [{ ...list, insert: relist(script, list, items, next, keyOf) }];
 }
 
-/** A key goes with the comma after it, and the last ones go with the comma before them. */
-function without(items: readonly Item[], i: number, stays: ReadonlySet<number | null>): Piece {
-  const isLast = items.every((_, other) => other <= i || !stays.has(other));
-  return isLast ? { from: items[i - 1]?.to ?? items[i].from, to: items[i].to, insert: "" } : { from: items[i].from, to: items[i + 1].from, insert: "" };
+/** A place in the list, which stays while the keys go through it. */
+interface Place {
+  /** What is before the key: spaces, line breaks, and comments in lines of their own. */
+  lead: string;
+  /** What is between the key and its comma. */
+  gap: string;
+  /** The comment at the end of a line with several keys. */
+  note: string;
+}
+
+/** Writes the list with other keys. The comment beside a key goes with it when the key has the line to itself. */
+function relist(script: string, list: Range, items: readonly Item[], next: readonly Next[], keyOf: (one: Next) => string): string {
+  const places: Place[] = [];
+  /** The comment that each key takes along. */
+  const notes: string[] = [];
+  const breaks = (from: number, to: number) => script.slice(from, to).includes("\n");
+  let [at, hasComma] = [list.from, false];
+  items.forEach(({ from, to }, i) => {
+    const lead = script.slice(at, from);
+    const rest = script.slice(to, items[i + 1]?.from ?? list.to);
+    // A comment can have a comma too.
+    const comma = bare(rest).indexOf(",");
+    const gap = rest.slice(0, Math.max(comma, 0));
+    const [note] = /^(?:[ \t]*#[^\n]*)?/.exec(rest.slice(comma + 1))!;
+    hasComma = comma >= 0;
+    at = to + comma + 1 + note.length;
+    const isAlone = (i === 0 || breaks(items[i - 1].to, from)) && (i === items.length - 1 || breaks(to, items[i + 1].from));
+    places.push({ lead, gap, note: isAlone ? "" : note });
+    notes.push(isAlone ? note : "");
+  });
+  const indent = /\n[ \t]*$/.exec(places.find(({ lead }) => lead.includes("\n"))?.lead ?? "")?.[0] ?? "\n";
+
+  const kept = new Set(next.map(({ item }) => item));
+  const left: Place[] = [];
+  /** What the places that go leave for the one after them. */
+  let before: string | null = null;
+  places.forEach((place, i) => {
+    const { lead, note } = place;
+    if (kept.has(i)) {
+      left.push({ ...place, lead: joined(before, lead) });
+      before = null;
+      return;
+    }
+    before = joined(before, lead);
+    // The line still has the keys before this one.
+    if (note && !lead.includes("\n") && left.length && !before.includes("\n")) left.at(-1)!.note = note;
+  });
+  next.forEach(({ item }, i) => {
+    if (item !== null) return;
+    const other = left[i] ?? left[i - 1];
+    const lead = other.lead.includes("\n") ? indent : " ";
+    left.splice(i, 0, { lead: i ? lead : "", gap: "", note: "" });
+    if (!i) [left[0].lead, left[1].lead] = lead === " " ? [left[1].lead, lead] : [lead, left[1].lead];
+  });
+
+  let text = "";
+  // Nothing can stand after a comment in its line.
+  const add = (lead: string, isAfterNote: boolean) => (text += isAfterNote && !/^[ \t]*\n/.test(lead) ? indent + lead.trimStart() : lead);
+  let isAfterNote = false;
+  next.forEach((one, i) => {
+    const { lead, gap, note } = left[i];
+    add(lead, isAfterNote);
+    const own = one.item === null ? "" : notes[one.item];
+    text += keyOf(one) + gap + (i < next.length - 1 || hasComma ? "," : "") + own + note;
+    isAfterNote = own + note !== "";
+  });
+  add((before as string | null)?.includes("#") ? joined(before, script.slice(at, list.to)) : script.slice(at, list.to), isAfterNote);
+  return text;
+}
+
+/** The space of a key that goes, and then the one after it. Comments in it stay, and so does the first line break. */
+function joined(gone: string | null, lead: string): string {
+  if (!gone?.includes("#")) return lead.includes("\n") ? lead : (gone ?? lead);
+  return lead.includes("\n") ? gone.replace(/\n[ \t]*$/, "") + lead : gone;
 }
 
 /** Whether a value can stand in the place of a call without brackets of its own. */
