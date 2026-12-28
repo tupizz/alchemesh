@@ -208,3 +208,42 @@ fn the_hand_on_the_chin_is_refused() {
     // A put that was too far leaves the thing in the hand.
     assert!(why(&[take(RIGHT), put([-0.2, -1.5, 1.0]), take(LEFT)]).contains("still"));
 }
+
+#[test]
+fn the_thing_stays_out_of_the_belly_and_the_thighs() {
+    let all = |share: f64| ["build", "waist", "hip_width", "chest"].map(|name| (name.to_string(), share)).to_vec();
+    for (height, proportions) in [(1.7, vec![]), (1.7, all(1.0)), (1.45, all(1.0)), (2.05, all(-1.0))] {
+        let shaped = BODY.shape(&Shape { height, proportions, ..Shape::default() }).expect("a body");
+        let arms: Vec<bool> = BODY.joints().iter().map(|joint| ["arm", "elbow", "hand", "shoulder"].iter().any(|part| joint.name.contains(part))).collect();
+        // The bones after the joints share out the twist of a limb, so a vertex also counts by its other ones.
+        let on = |vert: usize| BODY.weights()[vert].iter().filter(|(bone, part)| *part > 0 && usize::from(*bone) < arms.len()).map(|(bone, _)| arms[usize::from(*bone)]);
+        let trunk: Vec<usize> = (0..shaped.verts.len()).filter(|vert| on(*vert).count() > 0 && !on(*vert).any(|arm| arm)).collect();
+        let size = height / 1.7;
+        for (what, moves) in [
+            ("walks", vec![Move::Walk([0.0, -1.0]), Move::Turn(1.5)]),
+            ("sits", vec![Move::Pose("sit", 1.0)]),
+            ("kneels", vec![Move::Pose("kneel", 1.0)]),
+            ("crouches", vec![Move::Pose("crouch", 1.0)]),
+        ] {
+            let act = BODY.act(&shaped, &[vec![take([-0.2 * size, -0.36 * size, 0.95 * size])], moves].concat()).expect("moves");
+            let from = act.grips[0].1.expect("a thing in reach");
+            let hand = BODY.joints().iter().position(|joint| joint.name == "right_hand").expect("a hand");
+            let at = Vec3::new(-0.2, -0.36, 0.95) * size;
+            let first = &BODY.motions(&shaped, &act.play[from])[hand];
+            // Where the middle of the thing is in the hand
+            let inside = {
+                let off = at - Vec3::from_array(first.shift);
+                let [a, b, c] = [0, 1, 2].map(|column| Vec3::new(first.turn[0][column], first.turn[1][column], first.turn[2][column]));
+                Vec3::new(off.dot(a), off.dot(b), off.dot(c))
+            };
+            assert!((inside.mul_mat3(&first.turn) + Vec3::from_array(first.shift) - at).len() < 1e-9);
+            for moment in (from..act.play.len()).step_by(3) {
+                let motions = BODY.motions(&shaped, &act.play[moment]);
+                let middle = inside.mul_mat3(&motions[hand].turn) + Vec3::from_array(motions[hand].shift);
+                let skin = BODY.bend(&shaped, &motions);
+                let near = trunk.iter().map(|vert| skin[*vert] - middle).filter(|p| p.z.abs() < 0.05).map(|p| p.x.hypot(p.y) - HALF).fold(f64::MAX, f64::min);
+                assert!(near > 0.005, "{height} m, {what}, moment {moment}: the thing is {near:.3} m from the body");
+            }
+        }
+    }
+}
