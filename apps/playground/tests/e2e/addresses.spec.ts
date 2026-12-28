@@ -27,19 +27,22 @@ test.describe("each address", () => {
     expect(broken).toEqual([]);
   });
 
-  test("every way from the presentation into the editor ends there", async ({ at, page }) => {
-    await page.goto(at.home);
-    const ways = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
-    expect(ways.length).toBeGreaterThan(10);
-    for (const way of new Set(ways)) {
-      const { hash, search } = new URL(way);
-      await page.goto(way);
-      await page.getByRole("button", { name: "Top view" }).waitFor();
-      expect(new URL(page.url()).origin, way).toBe(at.editor);
-      if (hash) expect(new URL(page.url()).hash).toBe(hash);
-      if (search) await expect(page.getByText("Scripted demo, not written by Claude")).toBeVisible();
-    }
-  });
+  // Each way opens the whole editor. In parts, no machine needs more than a third of the time for one test.
+  for (const part of [0, 1, 2])
+    test(`every way from the presentation into the editor ends there, part ${part + 1} of 3`, async ({ at, page }) => {
+      await page.goto(at.home);
+      const links = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
+      const ways = [...new Set(links)];
+      expect(ways.length).toBeGreaterThan(10);
+      for (const way of ways.filter((_, i) => i % 3 === part)) {
+        const { hash, search } = new URL(way);
+        await page.goto(way);
+        await page.getByRole("button", { name: "Top view" }).waitFor();
+        expect(new URL(page.url()).origin, way).toBe(at.editor);
+        if (hash) expect(new URL(page.url()).hash).toBe(hash);
+        if (search) await expect(page.getByText("Scripted demo, not written by Claude")).toBeVisible();
+      }
+    });
 });
 
 test.describe("a link from before", () => {

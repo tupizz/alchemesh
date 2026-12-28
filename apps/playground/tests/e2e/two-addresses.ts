@@ -150,9 +150,12 @@ export const listed = async (page: Page) => {
 export const bring = (page: Page) => page.getByRole("link", { name: "Bring projects from alchemesh." });
 export const line = (page: Page) => page.getByText("Your projects are here");
 
+/** The editor asks for the projects when its own page is there. Without a graphics card that alone took 16 seconds. */
+const LOADS_MS = 50_000;
+
 /** What came from the first address, whole. */
 export const expectWhole = async (page: Page) =>
-  expect.poll(() => keptBy(page)).toEqual([
+  expect.poll(() => keptBy(page), { timeout: LOADS_MS }).toEqual([
     { id: "wall", name: "Brick wall", script: WALL.script, room: null, said: [WALL.said], files: [`brick.png ${squares().length}`], hasPicture: true },
     { id: "ring", name: "Ring", script: RING.left, room: null, said: [], files: [], hasPicture: true },
     { id: "stool", name: "Stool", script: STOOL.script, room: CODE, said: [], files: [], hasPicture: true },
