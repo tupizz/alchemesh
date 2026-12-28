@@ -170,6 +170,10 @@ function readResource(uri, specPipe, engine) {
  * A value that names no folder is an error: dropping it would leave another limit than the one asked for.
  */
 function parseRoots(argv, envRoot) {
+  // The variable had another name. Ignoring it would open a folder that nobody asked for.
+  if (envRoot === undefined && process.env.SCULTA_MCP_ROOT !== undefined) {
+    throw new Error("SCULTA_MCP_ROOT is not read anymore: name the folders in ALCHEMESH_MCP_ROOT");
+  }
   if (envRoot?.trim() === "") {
     throw new Error("ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder");
   }
