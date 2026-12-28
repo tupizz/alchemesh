@@ -34,10 +34,9 @@ for (const { id, ask, load } of DEMOS) {
       }
 
       const claims = [...reply.proof, ...reply.answers.flatMap(({ blocks }) => blocks.flatMap((block) => ("tool" in block && block.tool === "check" ? ((block.input as { expect: string[] }).expect) : [])))];
-      if (claims.length) {
-        const wrong = session.check(undefined, claims).split("\n").filter((line) => claims.some((claim) => line.startsWith(`${claim}:`)) && !line.endsWith(": yes"));
-        assert.deepEqual(wrong, [], reply.ask);
-      }
+      // One by one: a question with many of them has a limit of time, and a large scene passes it.
+      const wrong = claims.filter((claim) => !session.check(undefined, [claim]).includes(`${claim}: yes`));
+      assert.deepEqual(wrong, [], reply.ask);
       // A name such as "608" is in the request, and is no measure.
       const said = reply.answers.flatMap(({ blocks }) => blocks.flatMap((block) => ("text" in block ? block.text.match(/\d+(\.\d+)?/g) ?? [] : [])));
       const proven = new Set(reply.proof.join(" ").match(/\d+(\.\d+)?/g));

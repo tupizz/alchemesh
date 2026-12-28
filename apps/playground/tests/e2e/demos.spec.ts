@@ -111,6 +111,64 @@ test("the cards can be read and pressed on a phone", async ({ playground, page }
   await expect(playground.stop).toBeVisible();
 });
 
+test.describe("the film on the large card", () => {
+  const PEOPLE = FIRST[0];
+  const film = (page: Page) => page.getByRole("button", { name: PEOPLE.ask }).locator("video");
+  /** Whether the page asked for the film, once everything else is there. */
+  const asksFor = async (page: Page, change: () => Promise<void>) => {
+    const asked: string[] = [];
+    page.on("request", (request) => void (request.url().endsWith(".mp4") && asked.push(request.url())));
+    await change();
+    await expect(page.getByRole("button", { name: PEOPLE.ask })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    return asked.length > 0;
+  };
+  const tall = { width: 1440, height: 1000 };
+
+  test("plays once, and gives the place back to the picture", async ({ playground, page }) => {
+    await expect(playground.send).toBeVisible();
+    expect(await asksFor(page, async () => {
+      await page.setViewportSize(tall);
+      await page.reload();
+    })).toBe(true);
+    await expect(film(page)).toHaveAttribute("data-playing", "true");
+    expect(await film(page).evaluate((video: HTMLVideoElement) => [video.muted, video.duration <= 5])).toEqual([true, true]);
+    await expect(film(page)).toHaveAttribute("data-playing", "false");
+    await page.getByRole("button", { name: PEOPLE.ask }).hover();
+    await expect(film(page)).toHaveAttribute("data-playing", "true");
+  });
+
+  for (const [name, change] of [
+    ["who asks for less motion", async (page: Page) => {
+      await page.setViewportSize(tall);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.reload();
+    }],
+    ["a phone, where the card is small", async (page: Page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+    }],
+  ] as const)
+    test(`does not come for ${name}`, async ({ playground, page }) => {
+      await expect(playground.send).toBeVisible();
+      expect(await asksFor(page, () => change(page))).toBe(false);
+    });
+});
+
+/** It has a million triangles, so only its first two requests are played, and only here. */
+for (const [name, reducedMotion, isThrough] of [["goes with the camera that a demo brings", null, true], ["stays with who asks for less motion", "reduce", false]] as const)
+  test(`the view ${name}`, async ({ playground, page }) => {
+    test.setTimeout(180_000);
+    const { demo } = await FIRST[0].load();
+    await page.emulateMedia({ reducedMotion });
+    await page.getByRole("button", { name: FIRST[0].ask }).click();
+    const button = page.getByRole("button", { name: "Look through the camera" });
+    await expect(playground.conversation.locator(".person").filter({ hasText: demo.then[1].ask })).toBeVisible({ timeout: 150_000 });
+    await expect(button).toHaveAttribute("aria-pressed", String(isThrough));
+    await expect(page.locator(".film")).toBeVisible({ visible: isThrough });
+    await playground.stop.click();
+  });
+
 test.describe("a demo has a project of its own", () => {
   const projects = (page: Page) => page.getByRole("dialog", { name: "Projects" });
   const names = async (page: Page): Promise<string[]> => {

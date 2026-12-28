@@ -1748,7 +1748,10 @@ export class Studio {
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
-    for (const { ask, answers } of demo!.then) if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+    for (const { ask, answers, camera } of demo!.then) {
+      if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+      if (camera && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.lookThroughCamera(true);
+    }
   }
 
   #newAgent(before?: Before): Agent {

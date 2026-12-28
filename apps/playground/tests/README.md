@@ -162,6 +162,8 @@ Written before the code. Each line names the test that covers it.
 | A reload plays the demo again over what the person made of it | The address asks for the demo once | `e2e/demos` |
 | An old or wrong name of a demo in the address breaks the editor, or a demo takes the place of a scene that somebody sent | The editor opens as always, and what follows `#` goes first | `e2e/demos` |
 | A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
+| The film on a card costs a phone data, or moves for who asks for less motion | It comes only for a large card, plays five seconds without sound, and stops | `e2e/demos` |
+| A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
 | The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
