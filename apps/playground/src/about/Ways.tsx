@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { EDITOR, TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 
 /** Each of these was run in an empty folder, as it stands here. There is no package on npm or crates.io yet, so they come from GitHub. */
@@ -31,7 +32,7 @@ export function Ways() {
         <li>
           <h3>In the browser</h3>
           <div>
-            <a href="/">alchemesh.dev</a>
+            <a href={TO_EDITOR}>{new URL(EDITOR).hostname}</a>
           </div>
         </li>
         {WAYS.map(({ where, lines }) => (
