@@ -336,9 +336,12 @@ jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", 
 `box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.
 An image that cannot be read is magenta.
 Lights that a script adds with `light()` are in the `.glb`.
-The playground shows point and spot lights: the room goes to dusk, the lamps light the parts and the floor, and what is `emissive` lets their light out.
-It shows the eight brightest, and the first three of them cast shadows.
-A script that also has a `sun()` keeps the light of the day.
+In the playground, a script with `light("point")` or `light("spot")` and no `sun()` is shown at dusk: the room is darker, and the lamps light the parts and the floor.
+This is also true of a project that was saved before.
+Write `sun()` to get the light of the day back.
+The playground shows the eight brightest lamps, and the three brightest cast shadows.
+Light goes through parts that are `emissive`, such as a bulb or a lampshade.
+A black part is hard to see at dusk away from the lamps. The Wireframe and Solid views stay bright.
 The other previews do not show lights.
 
 ### Blender interoperability and companion boundaries

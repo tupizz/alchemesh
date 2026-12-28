@@ -402,9 +402,7 @@ test.describe("a lamp in the script", () => {
   const POSTS = 'units("mm")\nnear = box(20, 20, 60, z0=0) | move(-60, 0, 0) | mat("chalk", color=(0.6, 0.6, 0.6), roughness=0.9)\nfar = box(60, 60, 60, z0=0) | move(500, 300, 0) | mat("chalk")\n';
   /** From above. In the corner there is only the floor. */
   const seen = async (playground: Playground, page: Page, script: string) => {
-    await playground.replaceScript(script);
-    await expect(playground.partNames).toHaveText(["far", "near"]);
-    await playground.cameraStops();
+    await show(playground, script, "near");
     await playground.fit("7");
     const picture = await Picture.take(page);
     return { picture, corner: picture.light(0.03, 0.03) };
@@ -415,7 +413,7 @@ test.describe("a lamp in the script", () => {
     const dusk = await seen(playground, page, POSTS + LAMP);
     expect(dusk.corner).toBeLessThan(day.corner * 0.5);
     expect(dusk.corner).toBeGreaterThan(25);
-    const lightest = (picture: Picture) => Math.max(...[0.7, 0.75, 0.8, 0.85, 0.9].flatMap((x) => [0.1, 0.2, 0.3, 0.4].map((y) => picture.light(x, y))));
+    const lightest = (picture: Picture) => Math.max(...[0.8, 0.85, 0.9].flatMap((x) => [0.2, 0.25, 0.3, 0.35, 0.4].map((y) => picture.light(x, y))));
     expect(lightest(dusk.picture)).toBeGreaterThan(dusk.corner + 25);
     const again = await seen(playground, page, POSTS);
     expect(Math.abs(again.corner - day.corner)).toBeLessThan(4);
@@ -432,20 +430,18 @@ test.describe("a lamp in the script", () => {
     const lid = (look: string) => `lid = box(60, 60, 4, z0=30) | move(40, 0, 0) | mat("lid", color=(0.5, 0.5, 0.5)${look})\n`;
     const light = 'light("point", at=(40, 0, 60), color=(1, 0.6, 0.2), intensity=0.3)\n';
     /** How red the floor is beside the lid, where its shadow falls when it lets no light out. */
-    const warmth = async (script: string, parts: string[]) => {
-      await playground.replaceScript(script);
-      await expect(playground.partNames).toHaveText(parts);
-      await playground.cameraStops();
+    const warmth = async (script: string) => {
+      await show(playground, script, "post");
       await playground.fit("7");
       const picture = await Picture.take(page);
-      const aside = (0.38 * picture.height) / picture.width;
-      const [red, , blue] = picture.colour(0.5 + aside, 0.5);
+      // The posts are as far apart as the view is wide, so this is above the lid on the screen.
+      const [red, , blue] = picture.colour(0.66, 0.5 - (0.2 * picture.width) / picture.height);
       return red - blue;
     };
-    const open = await warmth(POST + light, ["other", "post"]);
+    const open = await warmth(POST + light);
     expect(open).toBeGreaterThan(25);
-    const shut = await warmth(POST + lid("") + light, ["lid", "other", "post"]);
-    const glowing = await warmth(POST + lid(", emissive=(0.3, 0.2, 0.1)") + light, ["lid", "other", "post"]);
+    const shut = await warmth(POST + lid("") + light);
+    const glowing = await warmth(POST + lid(", emissive=(0.3, 0.2, 0.1)") + light);
     expect(shut).toBeLessThan(open / 3);
     expect(glowing).toBeGreaterThan(open * 0.7);
   });
