@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "regions": ["iad1"],
+  "installCommand": "npm ci --workspace apps/mcp --omit=dev --prefix ../..",
+  "buildCommand": "",
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "functions": {
+    "api/index.mjs": { "maxDuration": 30, "supportsCancellation": true }
+  },
+  "git": { "deploymentEnabled": { "main": true, "*": false } }
+}
