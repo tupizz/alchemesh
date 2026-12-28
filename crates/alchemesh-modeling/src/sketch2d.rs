@@ -632,7 +632,7 @@ fn resolve_self_intersections_2d(
 // 3. Exact Planar-Arrangement 2D Polygon Booleans
 // ===========================================================================
 
-fn seg_intersection_params(a0: Pt2, a1: Pt2, b0: Pt2, b1: Pt2) -> Option<(f64, f64)> {
+pub(crate) fn seg_intersection_params(a0: Pt2, a1: Pt2, b0: Pt2, b1: Pt2) -> Option<(f64, f64)> {
     let r = (a1.0 - a0.0, a1.1 - a0.1);
     let s = (b1.0 - b0.0, b1.1 - b0.1);
     let rxs = r.0 * s.1 - r.1 * s.0;
@@ -649,7 +649,7 @@ fn seg_intersection_params(a0: Pt2, a1: Pt2, b0: Pt2, b1: Pt2) -> Option<(f64, f
     }
 }
 
-fn project_pt_on_seg_param(p: Pt2, a: Pt2, b: Pt2, eps: f64) -> Option<f64> {
+pub(crate) fn project_pt_on_seg_param(p: Pt2, a: Pt2, b: Pt2, eps: f64) -> Option<f64> {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let l2 = dx * dx + dy * dy;
