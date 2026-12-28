@@ -71,6 +71,9 @@ pub fn missed(answer: &[u8]) -> Vec<(&str, f64)> {
 pub fn mesh_of(answer: &[u8], origin: u32) -> Option<PolyMesh> {
     let Head { mut left, regions, verts, faces, .. } = Head::read(answer)?;
     let mut person = PolyMesh::new();
+    // A bent elbow is as round as a straight one, and a small face there counts as much as a large one.
+    person.smooth_angle_deg = Some(180.0);
+    person.weighted_normals = false;
     for name in &regions {
         let color = match *name {
             "irises" => [0.35, 0.4, 0.42, 1.0],
