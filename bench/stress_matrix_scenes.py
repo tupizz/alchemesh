@@ -401,7 +401,7 @@ def _glb_is_alchemesh_yup(path: Path) -> bool:
             return False
         jlen = int.from_bytes(data[12:16], "little")
         meta = json.loads(data[20 : 20 + jlen].decode("utf-8"))
-        return bool(meta.get("asset", {}).get("extras", {}).get("sculta_yup"))
+        return bool(meta.get("asset", {}).get("extras", {}).get("alchemesh_yup"))
     except Exception:
         return False
 

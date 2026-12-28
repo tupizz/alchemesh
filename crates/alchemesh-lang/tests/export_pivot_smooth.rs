@@ -101,7 +101,7 @@ fn single_part_export_honours_pivot_and_units() {
     let bytes = s.export_mesh_bytes(s.get_part("bolt").unwrap(), "glb").unwrap();
     let json = glb_json(&bytes);
     let n = &json["nodes"][0];
-    assert_eq!(n["name"], "sculta_mesh");
+    assert_eq!(n["name"], "alchemesh_mesh");
     let bb = s.get_part("bolt").unwrap().aabb();
     let want = [((bb.min.x + bb.max.x) / 2.0) * 1e-3, bb.min.z * 1e-3, 0.0];
     assert!(close(translation(n), want), "{:?} vs {want:?}", translation(n));
@@ -171,10 +171,10 @@ fn glb_carries_provenance_and_per_node_qa_extras() {
     let s = run("units(\"mm\")\npivot(\"base\")\nbolt = cyl(5, 40)\n");
     let json = glb_json(&s.export_scene_glb_bytes(true).unwrap());
     let asset = &json["asset"]["extras"];
-    assert_eq!(asset["sculta_unit"], "mm");
-    assert_eq!(asset["sculta_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(asset["alchemesh_unit"], "mm");
+    assert_eq!(asset["alchemesh_version"], env!("CARGO_PKG_VERSION"));
     assert!(json["asset"]["generator"].as_str().unwrap().starts_with("alchemesh-core "));
-    let alchemesh = &node(&json, "bolt")["extras"]["sculta"];
+    let alchemesh = &node(&json, "bolt")["extras"]["alchemesh"];
     assert_eq!(alchemesh["watertight"], true);
     assert_eq!(alchemesh["non_manifold_edges"], 0);
     assert_eq!(alchemesh["components"], 1);

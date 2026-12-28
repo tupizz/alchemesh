@@ -185,14 +185,14 @@ fn test_non_glb_multi_part_scene_exports() {
         "scene STL must contain all parts: scene_tris={scene_tris}, single_tris={single_tris}"
     );
 
-    // 4. STEP multi-solid export contains 3 MANIFOLD_SOLID_BREP solids in AP214 sculta_scene assembly
+    // 4. STEP multi-solid export contains 3 MANIFOLD_SOLID_BREP solids in AP214 alchemesh_scene assembly
     let step_bytes = scene.export_scene_bytes("step").unwrap();
     let step_text = String::from_utf8(step_bytes).unwrap();
     assert!(step_text.contains("SI_UNIT(.MILLI.,.METRE.)"));
     assert!(step_text.contains("MANIFOLD_SOLID_BREP('base'"));
     assert!(step_text.contains("MANIFOLD_SOLID_BREP('pillar'"));
     assert!(step_text.contains("MANIFOLD_SOLID_BREP('cap'"));
-    assert!(step_text.contains("SHAPE_REPRESENTATION('sculta_scene'"));
+    assert!(step_text.contains("SHAPE_REPRESENTATION('alchemesh_scene'"));
     assert!(step_text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('base'"));
     assert!(step_text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('pillar'"));
     assert!(step_text.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE('cap'"));

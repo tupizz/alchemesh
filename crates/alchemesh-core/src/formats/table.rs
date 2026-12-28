@@ -446,7 +446,7 @@ fn read_gltf_family(
 }
 
 pub(crate) fn write_glb_part(input: &PartInput) -> Result<Vec<u8>, String> {
-    let name = input.name.unwrap_or("sculta_mesh");
+    let name = input.name.unwrap_or("alchemesh_mesh");
     match input.options {
         Some(options) => write_glb_bytes_opts_named(input.mesh, options, name),
         None => write_named_glb_bytes(input.mesh, true, input.unit, name),
@@ -732,7 +732,7 @@ const PDF: FormatPlugin = FormatPlugin {
     mime: "application/pdf",
     many_parts: true,
     write_part: Some(|input| {
-        let title = input.name.unwrap_or("sculta_part");
+        let title = input.name.unwrap_or("alchemesh_part");
         render_blueprint_pdf_bytes_with_options(
             input.mesh,
             title,
@@ -745,7 +745,7 @@ const PDF: FormatPlugin = FormatPlugin {
         write_merged(&scene, |mesh| {
             render_blueprint_pdf_bytes_with_options(
                 mesh,
-                "sculta_scene",
+                "alchemesh_scene",
                 scene.unit,
                 &BlueprintOptions::default(),
             )
@@ -784,7 +784,7 @@ const SVG: FormatPlugin = FormatPlugin {
         Ok(Loaded { unit, ..Loaded::one(input, mesh) }.without(left_out))
     }),
     write_part: Some(|input| {
-        let title = input.name.unwrap_or("sculta_part");
+        let title = input.name.unwrap_or("alchemesh_part");
         render_blueprint_svg_string_with_unit(input.mesh, title, input.unit).map(String::into_bytes)
     }),
     write_scene: Some(|input| match input.options.section_z {
