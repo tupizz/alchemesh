@@ -462,7 +462,7 @@ def t3_09() -> None:
             copy_r = td_p / "research"
             shutil.copytree(build_script.parents[1], copy_r)
             proc = h.run_cmd(["python3", str(copy_r / "rag" / "build_rag.py")])
-            tmp_db = copy_r / "rag" / "sculta_print_kb.sqlite"
+            tmp_db = copy_r / "rag" / "alchemesh_print_kb.sqlite"
         assert proc.returncode == 0
         assert tmp_db.is_file() and tmp_db.stat().st_size > 0
 
@@ -559,7 +559,7 @@ def t3_10() -> None:
         shutil.copytree(val_script.parents[1], copy_r)
         for root_file in ("Cargo.toml", "package.json", ".gitignore"):
             shutil.copy2(h.REPO_ROOT / root_file, td_p / root_file)
-        db_file = copy_r / "rag" / "sculta_print_kb.sqlite"
+        db_file = copy_r / "rag" / "alchemesh_print_kb.sqlite"
         if db_file.exists():
             db_file.unlink()
         assert not db_file.exists()

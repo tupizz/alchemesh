@@ -172,12 +172,12 @@ def t2_02_4() -> None:
     assert len(slicers) >= 3
     for rec in slicers:
         schema_notes = str(rec.get("three_mf_metadata_schema", ""))
-        lessons = str(rec.get("architectural_lessons_for_sculta_print", ""))
+        lessons = str(rec.get("architectural_lessons_for_alchemesh_print", ""))
         assert len(schema_notes.strip()) >= 50, f"Empty/short three_mf_metadata_schema in {rec.get('id')}"
         assert any(k in schema_notes.lower() for k in ("metadata/", "3d/3dmodel.model", "model_settings", "slic3r_pe")), (
             f"Missing 3MF metadata schema details in {rec.get('id')}: {schema_notes!r}"
         )
-        assert len(lessons.strip()) >= 50, f"Empty/short architectural_lessons_for_sculta_print in {rec.get('id')}"
+        assert len(lessons.strip()) >= 50, f"Empty/short architectural_lessons_for_alchemesh_print in {rec.get('id')}"
 
 
 @h.test_case(id="T2-02-5", tier=2, feature_id="#2", title="No duplicate IDs across software.jsonl", requires=("research",))
@@ -229,9 +229,9 @@ def t2_03_4() -> None:
     libs = _by_category_or_text(_load_software(), ("lib3mf", "manifold", "trimesh", "meshoptimizer", "uvtools"))
     assert len(libs) >= 5
     for rec in libs:
-        lessons = str(rec.get("architectural_lessons_for_sculta_print", ""))
+        lessons = str(rec.get("architectural_lessons_for_alchemesh_print", ""))
         assert len(lessons.strip()) >= 80, f"Short architectural lessons in {rec.get('id')}"
-        assert any(k in lessons.lower() for k in ("sculta", "3mf", "manifold", "repair", "rust", "msla")), (
+        assert any(k in lessons.lower() for k in ("alchemesh", "3mf", "manifold", "repair", "rust", "msla")), (
             f"Missing domain content in architectural lessons for {rec.get('id')}"
         )
 
@@ -276,7 +276,7 @@ def t2_04_2() -> None:
             *[str(x) for x in rec.get("workflows", [])],
             *[str(x) for x in rec.get("input_formats", [])],
             *[str(x) for x in rec.get("output_formats", [])],
-            str(rec.get("relevance_to_sculta_print", "")),
+            str(rec.get("relevance_to_alchemesh_print", "")),
         ]).lower()
         assert any(k in val_blob for k in ("klipper", "marlin", "prusa", "gcode", "fdm", "sla", "msla")), (
             f"Missing supported firmware/printer details in {rec.get('id')}"
@@ -297,8 +297,8 @@ def t2_04_4() -> None:
     hosts = _by_category_or_text(_load_software(), ("octoprint", "moonraker", "prusalink", "spoolman"))
     assert len(hosts) >= 4
     for rec in hosts:
-        assert len(str(rec.get("architectural_lessons_for_sculta_print", "")).strip()) >= 80
-        assert len(str(rec.get("relevance_to_sculta_print", "")).strip()) >= 40
+        assert len(str(rec.get("architectural_lessons_for_alchemesh_print", "")).strip()) >= 80
+        assert len(str(rec.get("relevance_to_alchemesh_print", "")).strip()) >= 40
 
 
 @h.test_case(id="T2-04-5", tier=2, feature_id="#4", title="No empty string elements inside host/fleet arrays", requires=("research",))
@@ -337,7 +337,7 @@ def t2_05_2() -> None:
             *[str(x) for x in rec.get("input_formats", [])],
             *[str(x) for x in rec.get("output_formats", [])],
             *[str(x) for x in rec.get("cli_or_api_flags", [])],
-            str(rec.get("architectural_lessons_for_sculta_print", "")),
+            str(rec.get("architectural_lessons_for_alchemesh_print", "")),
         ]).lower()
         assert any(k in val_blob for k in ("moonraker", "serial", "usb", "http", "rest", "octoprint", "gcode"))
 
@@ -356,8 +356,8 @@ def t2_05_4() -> None:
     fw = _by_category_or_text(_load_software(), ("klipper", "marlin", "reprapfirmware"))
     assert len(fw) >= 3
     for rec in fw:
-        assert len(str(rec.get("architectural_lessons_for_sculta_print", "")).strip()) >= 80
-        assert len(str(rec.get("relevance_to_sculta_print", "")).strip()) >= 40
+        assert len(str(rec.get("architectural_lessons_for_alchemesh_print", "")).strip()) >= 80
+        assert len(str(rec.get("relevance_to_alchemesh_print", "")).strip()) >= 40
 
 
 @h.test_case(id="T2-05-5", tier=2, feature_id="#5", title="Schema conformance across all firmware entries", requires=("research",))
@@ -401,9 +401,9 @@ def t2_06_3() -> None:
     cad = _by_category_or_text(_load_software(), ("openscad", "cadquery", "build123d", "bosl2"))
     assert len(cad) >= 4
     for rec in cad:
-        lessons = str(rec.get("architectural_lessons_for_sculta_print", ""))
+        lessons = str(rec.get("architectural_lessons_for_alchemesh_print", ""))
         assert len(lessons.strip()) >= 80
-        assert any(k in lessons.lower() for k in ("sculta", "cad", "clearance", "step", "3mf"))
+        assert any(k in lessons.lower() for k in ("alchemesh", "cad", "clearance", "step", "3mf"))
 
 
 @h.test_case(id="T2-06-4", tier=2, feature_id="#6", title="Programmatic CAD primary source URLs valid", requires=("research",))
@@ -440,7 +440,7 @@ def t2_07_2() -> None:
 @h.test_case(id="T2-07-3", tier=2, feature_id="#7", title="nurb inspection covers gap/lesson comparison with alchemesh-print", requires=("research",))
 def t2_07_3() -> None:
     text = h.require_research_file("reports/nurb_inspection.md").read_text(encoding="utf-8").lower()
-    assert "sculta-print" in text
+    assert "alchemesh-print" in text
 
 
 @h.test_case(id="T2-07-4", tier=2, feature_id="#7", title="nurb inspection contains zero placeholder/TBD markers", requires=("research",))
@@ -577,7 +577,7 @@ def t2_09_3() -> None:
     for idx, rec in enumerate(recs):
         assert len(str(rec.get("summary", "")).strip()) >= 30, f"Paper #{idx} lacks detailed summary"
         assert len(str(rec.get("key_algorithm", "")).strip()) >= 30, f"Paper #{idx} lacks key_algorithm"
-        assert len(str(rec.get("relevance_to_sculta_print", "")).strip()) >= 20, f"Paper #{idx} lacks relevance_to_sculta_print"
+        assert len(str(rec.get("relevance_to_alchemesh_print", "")).strip()) >= 20, f"Paper #{idx} lacks relevance_to_alchemesh_print"
 
 
 @h.test_case(id="T2-09-4", tier=2, feature_id="#9", title="100% of papers.jsonl passes papers.schema.json", requires=("research",))
@@ -685,7 +685,7 @@ def t2_10_5() -> None:
             copy_r = pathlib.Path(td) / "research"
             shutil.copytree(src_research, copy_r)
             proc = h.run_cmd(["python3", str(copy_r / "rag" / "build_rag.py")])
-            tmp_db = copy_r / "rag" / "sculta_print_kb.sqlite"
+            tmp_db = copy_r / "rag" / "alchemesh_print_kb.sqlite"
         assert proc.returncode == 0, f"build_rag.py failed: {proc.stdout}\n{proc.stderr}"
         assert tmp_db.is_file() and tmp_db.stat().st_size > 0
         conn = sqlite3.connect(str(tmp_db))
@@ -778,7 +778,7 @@ def t2_11_3() -> None:
 @h.test_case(id="T2-11-4", tier=2, feature_id="#11", title="Validator exits non-zero on missing/corrupt SQLite DB", requires=("research",))
 def t2_11_4() -> None:
     def break_db(rdir: pathlib.Path) -> None:
-        db = rdir / "rag" / "sculta_print_kb.sqlite"
+        db = rdir / "rag" / "alchemesh_print_kb.sqlite"
         db.write_bytes(b"corrupt sqlite header")
 
     _run_validate_kb_on_mutated_copy(break_db)
@@ -867,7 +867,7 @@ def t2_12_3() -> None:
         "Expected explicit non-replacement boundary statement"
     )
     # Cross-check live KB counts cited in the analysis
-    conn = sqlite3.connect(str(h.require_research_file("rag/sculta_print_kb.sqlite")))
+    conn = sqlite3.connect(str(h.require_research_file("rag/alchemesh_print_kb.sqlite")))
     try:
         chunk_cnt = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
     finally:

@@ -353,7 +353,7 @@ def t1_07_4() -> None:
 @h.test_case(id="T1-07-5", tier=1, feature_id="#7", title="nurb inspection documents nurb-benchmarks & architectural lessons", requires=("research",))
 def t1_07_5() -> None:
     text = h.require_research_file("reports/nurb_inspection.md").read_text(encoding="utf-8").lower()
-    assert "lesson" in text or "sculta-print" in text, "nurb_inspection.md missing architectural lessons"
+    assert "lesson" in text or "alchemesh-print" in text, "nurb_inspection.md missing architectural lessons"
     assert "benchmark" in text, "nurb_inspection.md missing benchmark discussion"
 
 
@@ -443,9 +443,9 @@ def t1_10_1() -> None:
         assert isinstance(obj, dict) and ("properties" in obj or "$schema" in obj), f"Invalid schema {name}"
 
 
-@h.test_case(id="T1-10-2", tier=1, feature_id="#10", title="sculta_print_kb.sqlite exists with FTS5 tables & non-zero rows", requires=("research",))
+@h.test_case(id="T1-10-2", tier=1, feature_id="#10", title="alchemesh_print_kb.sqlite exists with FTS5 tables & non-zero rows", requires=("research",))
 def t1_10_2() -> None:
-    db = h.require_research_file("rag/sculta_print_kb.sqlite")
+    db = h.require_research_file("rag/alchemesh_print_kb.sqlite")
     assert db.stat().st_size > 0
     conn = sqlite3.connect(str(db))
     try:

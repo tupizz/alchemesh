@@ -171,7 +171,7 @@ def t4_02() -> None:
 
 @h.test_case(id="T4-03", tier=4, feature_id="#10", title="RAG CLI --json validation, 20-query p95 < 100 ms & SQLite DB bloat/isolation check", requires=("research",))
 def t4_03() -> None:
-    db = h.require_research_file("rag/sculta_print_kb.sqlite")
+    db = h.require_research_file("rag/alchemesh_print_kb.sqlite")
     assert db.stat().st_size < 2 * 1024 * 1024, f"RAG DB exceeds 2 MiB cap: {db.stat().st_size} bytes"
     script = h.require_research_file("rag/query_rag.py")
 
