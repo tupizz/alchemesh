@@ -132,11 +132,11 @@ cat > chair.alchemesh <<'ALCHEMESH'
 units("m")
 tall = 1.72
 stop = -0.35*tall
-wood = (0.62, 0.4, 0.22)
-seat = box(0.46, 0.19*tall, 0.04, at=(0, -0.095*tall, 0), z0=0.23*tall - 0.04, color=wood)
-back = box(0.46, 0.04, 0.5*tall, at=(0, 0.02, 0), z0=0, color=wood)
-legs = box(0.04, 0.04, 0.23*tall - 0.04, at=[(x, 0.02 - 0.19*tall, 0) for x in [-0.21, 0.21]], z0=0, color=wood)
-leo = person(height=tall, at=(-2, stop - 0.5, 0), moves=[("walk", (0, stop, 0)), ("turn", -90), ("sit", 2), ("walk", (1.5, stop - 0.8, 0))])
+def wood(m) = m | mat("wood", color=(0.62, 0.4, 0.22))
+seat = box(0.46, 0.19*tall, 0.04, at=(0, -0.095*tall, 0), z0=0.23*tall - 0.04) | wood()
+back = box(0.46, 0.04, 0.5*tall, at=(0, 0.02, 0), z0=0) | wood()
+legs = box(0.04, 0.04, 0.23*tall - 0.04, at=[(x, 0.02 - 0.19*tall, 0) for x in [-0.21, 0.21]], z0=0) | wood()
+leo = person(height=tall, at=(-2, stop, 0), moves=[("walk", (0, stop, 0)), ("turn", -90), ("sit", 2), ("walk", (1.5, stop - 0.8, 0))])
 ALCHEMESH
 
 alchemesh eval --scene --out chair.glb chair.alchemesh
