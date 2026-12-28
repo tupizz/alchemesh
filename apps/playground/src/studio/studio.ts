@@ -190,7 +190,7 @@ export class Studio {
   /** Resolves when the files that somebody dropped before are in the scene. */
   #taking = Promise.resolve();
   /** What the measures in the panel are about. */
-  #measured: { part: string; script: string } | null = null;
+  #measured: { part: string; script: string | null } | null = null;
   /** The last length that a person asked for, until the engine has the script for it. */
   #sizing: { side: Side; length: number } | null = null;
   /** The joints of the scene on the screen. */
@@ -675,7 +675,9 @@ export class Studio {
     }
     const extent = await this.#engine.extent(script, part, this.#fieldsOf(part)).catch(() => null);
     if (this.#disposed || this.#measured !== measured) return;
-    this.#set({ extent: extent && { ...extent, isReady: true } });
+    // The script changed. What the panel shows stays until its scene is there and asks again.
+    if (extent === "later") this.#measured = { part, script: null };
+    else this.#set({ extent: extent && { ...extent, isReady: true } });
   }
 
   /**

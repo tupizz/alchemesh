@@ -139,7 +139,7 @@ test("a change of the script does not wait for the measures of a heavy part", as
   await expect.poll(asked).toContain("extent");
   await playground.replaceScript(`${heavy}c = box(1, 1, 1, at=(30, 0, 0))\n`);
   await expect(playground.partNames).toHaveText(["a", "c"]);
-  // The answer about the old script never came to its end: at most one more turn was on its way.
+  // The question about the old script ends with the change: at most one more turn was on its way.
   const order = await asked();
   const change = order.indexOf("run of the new script");
   expect(change).toBeGreaterThan(0);
@@ -148,6 +148,23 @@ test("a change of the script does not wait for the measures of a heavy part", as
   await playground.parts.getByRole("button", { name: "a", exact: true }).click();
   await expect(playground.properties.locator(".look")).toContainText("Width20.06 m");
   expect((await asked()).filter((one) => one === "extent of the new script").length).toBeGreaterThan(4);
+});
+
+test("the measures stay in the panel while a change of the part takes the place of their question", async ({ playground, page }) => {
+  await playground.open();
+  await playground.replaceScript("a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n");
+  await playground.parts.getByRole("button", { name: "a", exact: true }).click();
+  await numbers(playground).click();
+  await playground.properties.locator(".look").evaluate((look) => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    new MutationObserver(() => seen.push(look.isConnected ? look.textContent! : "gone")).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  // The measures of this part take seconds, and the change comes in the middle of them.
+  await write(playground, "sphere radius", "12");
+  await expect(playground.properties.locator(".look")).toContainText("Width24.0");
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  expect(seen.length).toBeGreaterThan(0);
+  expect(seen.filter((text) => !["Width", "Depth", "Height"].every((side) => text.includes(side)))).toEqual([]);
 });
 
 test("all the numbers are one click away, and stay open for the next part and the next visit", async ({ playground, page }) => {

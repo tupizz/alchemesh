@@ -81,8 +81,8 @@ export class Engine {
   #said: Work | null = null;
   #id = 0;
   #isOver = false;
-  /** How many times somebody asked for the measures of a part. */
-  #extents = 0;
+  /** The question about the measures of a part that still matters. */
+  #measuring: { script: string } | null = null;
   /** What scripts can load. Each new worker gets them all. */
   #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
@@ -105,6 +105,7 @@ export class Engine {
    */
   run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
     this.#tried = isNew ? script : null;
+    if (this.#measuring?.script !== script) this.#measuring = null;
     if (!isNew) this.#refused = null;
     this.#queue = this.#queue.filter((job) => {
       if (!isRun(job)) return true;
@@ -184,14 +185,16 @@ export class Engine {
     return this.#ask({ kind: "rounding", script, part, edge }, true);
   }
 
-  /** How wide, deep and high the part is. `null` when no statement makes it. */
-  async extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | null> {
-    const mine = ++this.#extents;
+  /**
+   * How wide, deep and high the part is. `null` when no statement makes it, and "later" when another
+   * script or another question came before the answer.
+   */
+  async extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | "later" | null> {
+    const mine = (this.#measuring = { script });
     for (;;) {
-      // Each time it waits behind everything that came since, and a newer question takes its place.
+      // Each time it waits behind everything that came since.
       const answer = await this.#ask({ kind: "extent", script, part, fields }, true);
-      if (answer !== "later") return answer;
-      if (mine !== this.#extents) return null;
+      if (answer !== "later" || mine !== this.#measuring) return answer;
     }
   }
 
