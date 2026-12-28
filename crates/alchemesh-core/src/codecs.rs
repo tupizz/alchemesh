@@ -232,7 +232,8 @@ pub(crate) fn read_zip_entries(
 
         let data = match method {
             0 => comp_data.to_vec(),
-            8 => inflate_raw(comp_data, remaining_budget)?,
+            8 => inflate_raw(comp_data, remaining_budget)
+                .map_err(|why| format!("ZIP entry '{name}', with {remaining_budget} bytes left for it: {why}"))?,
             other => {
                 return Err(format!(
                     "ZIP entry '{name}' uses unsupported compression method {other} (supported: Store=0, Deflate=8)"
