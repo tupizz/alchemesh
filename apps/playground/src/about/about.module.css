@@ -63,9 +63,8 @@
   letter-spacing: -0.01em;
 }
 
-.brand svg {
+.first .brand svg {
   width: 24px;
-  fill: none;
   stroke: var(--active);
   stroke-width: 2.2;
   stroke-linejoin: round;
@@ -120,9 +119,13 @@
 
 .objects span {
   position: absolute;
-  left: 50%;
+  /* Over the middle of the object, and never past the edge of the screen. */
+  left: clamp(92px - var(--left), 50%, 100cqw - 92px - var(--left));
   bottom: calc(100% + 6px);
-  padding: 5px 11px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 12px;
   border-radius: 8px;
   background: #f2f0ec;
   color: #141210;
@@ -138,6 +141,55 @@
 .objects a:is(:focus-visible, [data-lit]) span {
   translate: -50% 0;
   opacity: 1;
+}
+
+.first svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.objects svg {
+  width: 16px;
+}
+
+.down {
+  position: absolute;
+  bottom: 28px;
+  left: max(48px, 50vw - 860px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  color: #f2f0ec;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.down[hidden] {
+  display: none;
+}
+
+.down svg {
+  width: 18px;
+  rotate: 90deg;
+  animation: down 2.4s var(--ease-out) infinite;
+}
+
+@keyframes down {
+  0%,
+  45%,
+  100% {
+    translate: 0 -3px;
+  }
+
+  20% {
+    translate: 0 4px;
+  }
 }
 
 .page a:focus-visible {
@@ -236,20 +288,44 @@
 }
 
 .handle {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   min-width: 2ch;
-  /* Larger to a finger than to the eye. */
-  margin: 0 -5px;
-  padding: 3px 5px;
+  height: 32px;
+  margin: 1px 0;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: #ffb03a24;
   color: var(--active);
-  font-size: 21px;
+  font-size: 20px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  text-decoration: underline dotted 1.5px;
-  text-underline-offset: 5px;
+  line-height: 1;
+  vertical-align: middle;
   cursor: ew-resize;
   touch-action: pan-y;
   user-select: none;
+}
+
+/* The two ways that it goes. The one that has ended is faint. */
+.handle::before,
+.handle::after {
+  content: "";
+  width: 6px;
+  height: 10px;
+  background: currentColor;
+  clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+
+.handle::after {
+  scale: -1 1;
+}
+
+.handle[data-end="min"]::before,
+.handle[data-end="max"]::after {
+  opacity: 0.3;
 }
 
 .page .handle:focus-visible {
@@ -491,7 +567,7 @@
   }
 
   .handle:hover {
-    color: #ffd085;
+    background: #ffb03a40;
   }
 
   .open:hover {
@@ -532,6 +608,11 @@
 
   .go {
     margin-top: 22px;
+  }
+
+  .down {
+    bottom: 16px;
+    left: 24px;
   }
 
   .workshop {
@@ -648,7 +729,28 @@
   }
 }
 
+/* A finger needs more room than a pointer. */
+@media (pointer: coarse) {
+  .objects span {
+    height: 44px;
+    padding: 0 12px 0 16px;
+    font-size: 16px;
+  }
+
+  .objects [data-lit] span {
+    pointer-events: auto;
+  }
+
+  .handle {
+    height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .down svg {
+    animation: none;
+  }
+
   .objects span {
     translate: -50% 0;
     transition: opacity 140ms;
