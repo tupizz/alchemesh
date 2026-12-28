@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Quaternion, Vector3 } from "three";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
-import { at } from "../../src/engine/cameras.ts";
+import { at, hasCamera } from "../../src/engine/cameras.ts";
 import { Session } from "../../src/engine/session.ts";
 import { toYuv } from "../../src/video/colours.ts";
 import { framesIn, sizeOf } from "../../src/video/setup.ts";
@@ -27,6 +27,16 @@ for (const [unit, size] of [["mm", 100], ["m", 4], ["in", 12]] as const)
     near(new Vector3(0, 1, 0).applyQuaternion(new Quaternion(...turn)).toArray(), [0, 0.8, 0.6], 1e-5);
     near([camera.fov], [40], 1e-4);
   });
+
+test("a camera after a text with # is in the scene, and one that is only named in a text or a comment is not", () => {
+  const ball = 'units("m")\nball = sphere(0.5) | mat("#1 red", color=(0.9, 0, 0))';
+  assert.equal(camerasOf(`${ball}; camera(eye=(0, -9, 1), target=(0, 0, 0))`).length, 1);
+  for (const [script, expected] of [
+    [`${ball}; camera(eye=(0, -9, 1), target=(0, 0, 0))`, true],
+    [`${ball}  # camera(eye=(0, -9, 1))`, false],
+    [ball.replace("#1 red", "camera(1)"), false],
+  ] as const) assert.equal(hasCamera(script), expected, script);
+});
 
 test("a camera that moves is halfway at half the time, and stays at the end", () => {
   const [camera] = camerasOf('units("mm")\na = box(10, 10, 10)\ncamera(eye=(animate(0, 30, seconds=3), -100, 30), target=(0, 0, 0))\n');
