@@ -89,6 +89,8 @@ class FakeWorker {
   /** The scripts of the questions about measures, one for each turn. An answer takes this many turns. */
   static measured: string[] = [];
   static turns = 1;
+  /** How far each question about a pull or a length went. */
+  static pulled: number[] = [];
   readonly files = new Set<string>();
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
@@ -134,6 +136,8 @@ class FakeWorker {
       FakeWorker.measured.push(request.script);
       return this.#later(30, () => say(FakeWorker.measured.length % FakeWorker.turns ? "later" : { size: [1, 1, 1] }));
     }
+    if (request.kind === "pull") FakeWorker.pulled.push(request.by);
+    if (request.kind === "resize") FakeWorker.pulled.push(request.length);
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
     FakeWorker.sent.push(script);
@@ -721,6 +725,34 @@ test("the question about a side gives its turn to what comes later, and ends whe
   assert.equal(old.said, null);
   engine.dispose();
 });
+
+for (const kind of ["pull", "resize"] as const) {
+  test(`only the newest place of a hand waits for its ${kind}, and where it let go is never lost`, async () => {
+    FakeWorker.pulled = [];
+    const engine = new Engine(() => {});
+    const heard: unknown[] = [];
+    const ask = (by: number, isPassing: boolean) => {
+      const answer = kind === "pull" ? engine.pull("lamp 10", "lamp", [], { at: [0, 0, 0], normal: [0, 0, 1] }, by, true, isPassing) : engine.resize("lamp 10", "lamp", [], 0, by, isPassing);
+      void answer.then((said) => (heard[by] = said));
+    };
+    void engine.run("lamp 10", { isNew: true });
+    await clock.pass(LOADING_MS + 100);
+    // Each answer takes 200 ms, and the hand has 9 more places before the first one.
+    for (let by = 1; by <= 10; by++) ask(by, true);
+    await clock.pass(400);
+    assert.deepEqual(FakeWorker.pulled, [1, 10]);
+    assert.deepEqual(heard.slice(1), ["lamp 10", ...Array(8).fill(null), "lamp 10"]);
+
+    // The hand lets go at 12, and takes the side again before that has its answer.
+    ask(11, true);
+    ask(12, false);
+    ask(13, true);
+    await clock.pass(1000);
+    assert.deepEqual(FakeWorker.pulled, [1, 10, 11, 12, 13]);
+    assert.equal(heard[12], "lamp 10");
+    engine.dispose();
+  });
+}
 
 test("the question about the measures of a script ends when the script changes, and not when it runs again", async () => {
   FakeWorker.turns = 20;

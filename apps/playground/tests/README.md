@@ -118,6 +118,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
 | A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
 | A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
+| A heavy part stands still until the hand does, or goes on for seconds after it | It goes after the hand, one place at a time, and of the places that wait only the newest one is asked for | `unit/engine`, `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
