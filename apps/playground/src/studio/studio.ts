@@ -923,6 +923,12 @@ export class Studio {
 
   /** A key for what is in the hand, or will be there in a moment. Returns false when it is for nothing there. */
   key(key: string, isWithControl: boolean): boolean {
+    // On a Mac the key that deletes is Backspace, which also takes back a digit.
+    if (this.#copying && (key === "Delete" || (key === "Backspace" && !(this.#early?.length || this.#viewer?.isNumbered)))) {
+      if (this.#early) this.cancelChange();
+      else this.#viewer?.key("Escape", false);
+      return true;
+    }
     if (!this.#early || isWithControl) return this.#viewer?.key(key, isWithControl) ?? false;
     if (key === "Escape") this.cancelChange();
     else this.#early.push(key);
