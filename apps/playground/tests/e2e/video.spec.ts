@@ -22,7 +22,8 @@ const PARTS = ["plate", "post", "unseen"];
 const isRed = (r: number, g: number, b: number) => r > 110 && g < r / 2.5 && b < r / 2.5;
 const isGreen = (r: number, g: number, b: number) => g > 70 && r < g * 0.7 && b < g * 0.7;
 const isBlue = (r: number, g: number, b: number) => b > 90 && r < b / 2 && g < b * 0.75;
-const isOutline = (r: number, g: number, b: number) => r > 210 && g > 80 && g < 200 && b < 90;
+/** Orange. The edge of something red can come out of the encoder pink, with as much blue as green. */
+const isOutline = (r: number, g: number, b: number) => r > 210 && g > 80 && g < 200 && b < 90 && g - b > 40;
 
 const panel = (page: Page) => page.getByRole("region", { name: "Video" });
 const make = (page: Page) => panel(page).getByRole("button", { name: "Make video" });
