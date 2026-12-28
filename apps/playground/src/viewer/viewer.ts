@@ -1145,7 +1145,7 @@ export class Viewer {
     mesh.userData.solid = true;
     group.add(mesh);
     this.#scene.add(group);
-    shape.mesh.computeBoundingBox();
+    if (!shape.skin) shape.mesh.computeBoundingBox();
     return { part, group, places, box: boxOf(shape, places), isFar: false, arrived, isPosed: false, sweep: null };
   }
 
