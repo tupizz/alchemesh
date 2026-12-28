@@ -93,7 +93,7 @@ impl Body {
         self.taller.add(&mut shaped, drawn * (size - 1.0));
 
         if let Some(before) = (shape.face as usize).checked_sub(1) {
-            for (part, share) in self.face_parts.iter().zip(&self.mixes[before * self.face_parts.len()..]) {
+            for (part, share) in self.face_parts.iter().zip(self.mixes.iter().skip(before * self.face_parts.len())) {
                 part.add(&mut shaped, *share);
             }
         }

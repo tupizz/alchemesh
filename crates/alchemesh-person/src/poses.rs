@@ -127,6 +127,11 @@ impl Pose {
         Self::made(body, &TALK)
     }
 
+    /// Both hands around a thing.
+    pub(crate) fn fist(body: &Body) -> Self {
+        Self::made(body, &Named { fists: [[45; 2]; 2], ..STAND })
+    }
+
     /// Someone who waves with this hand.
     pub(crate) fn wave(body: &Body, side: usize) -> Self {
         let mut wave = WAVE;
