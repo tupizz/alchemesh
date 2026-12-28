@@ -1,7 +1,7 @@
 /** Waiting: for the engine to arrive, and for a scene that takes long. The clock of the page is simulated, the engine is not. */
 import { readFile } from "node:fs/promises";
 import { toLink } from "../../src/studio/share.ts";
-import { chromium } from "@playwright/test";
+import { chromium, type Page } from "@playwright/test";
 import type { FakeClaude } from "./fake-claude.ts";
 import { ENDLESS, expect, openScript, Playground, test } from "./playground.ts";
 
@@ -10,6 +10,46 @@ const sieve = (name: string, hole: number) => `${name} = box(20, 20, 1) | cut(cy
 const HEAVY = `${sieve("_sieve", 0.3)}plate = box(20, 20, 1)\n`;
 const SMALL = "a = box(1, 1, 1)\n";
 const say = (text: string) => ({ blocks: [{ text }] });
+
+/** Keeps the scripts on their way to the engine, so that a scene is calculated for as long as a test needs, on any machine. */
+class Runs {
+  readonly #page: Page;
+
+  private constructor(page: Page) {
+    this.#page = page;
+  }
+
+  /** Before the page is there. `isHeld` when the first script waits already. */
+  static async of(page: Page, isHeld: boolean): Promise<Runs> {
+    await page.addInitScript((isHeld) => {
+      const send = Worker.prototype.postMessage;
+      let held: (() => void)[] | null = isHeld ? [] : null;
+      Worker.prototype.postMessage = function (this: Worker, ...message: [never]) {
+        const go = () => send.apply(this, message);
+        const { request } = message[0] as { request?: { kind: string } };
+        if (held && request?.kind === "run") held.push(go);
+        else go();
+      };
+      Object.assign(window, {
+        holdRuns: () => (held ??= []),
+        letRunsGo: () => {
+          const all = held ?? [];
+          held = null;
+          for (const go of all) go();
+        },
+      });
+    }, isHeld);
+    return new Runs(page);
+  }
+
+  async hold(): Promise<void> {
+    await this.#page.evaluate(() => void (window as never as { holdRuns(): void }).holdRuns());
+  }
+
+  async letGo(): Promise<void> {
+    await this.#page.evaluate(() => (window as never as { letRunsGo(): void }).letRunsGo());
+  }
+}
 
 const linkTo = (script: string) => toLink(script, "http://localhost:4174/");
 
@@ -59,12 +99,14 @@ test.describe("a scene that somebody already made", () => {
   test("opens, however long it takes", async ({ page, claude }) => {
     claude.willAnswer();
     const playground = new Playground(page);
+    const runs = await Runs.of(page, true);
     await page.clock.install();
     await playground.appear(await linkTo(HEAVY));
     await page.clock.runFor(1500);
     await expect(playground.stopCalculating).toBeVisible();
 
     await page.clock.fastForward(90_000);
+    await runs.letGo();
     await expect(playground.partNames).toHaveText(["plate"]);
     await expect(playground.waiting).toBeHidden();
     await expect(playground.scriptError).toBeHidden();
@@ -73,6 +115,7 @@ test.describe("a scene that somebody already made", () => {
   test("can be stopped, keeps its script, and can be calculated after that", async ({ page, claude }) => {
     claude.willAnswer();
     const playground = new Playground(page);
+    const runs = await Runs.of(page, true);
     await page.clock.install();
     await playground.appear(await linkTo(HEAVY));
     await page.clock.runFor(1500);
@@ -81,6 +124,7 @@ test.describe("a scene that somebody already made", () => {
     await expect(playground.script).toContainText("_sieve = box(20, 20, 1)");
     await expect(playground.scriptError).toBeHidden();
 
+    await runs.letGo();
     await playground.waiting.getByRole("button", { name: "Calculate again" }).click();
     await expect(playground.partNames).toHaveText(["plate"]);
     await expect(playground.waiting).toBeHidden();
@@ -88,9 +132,12 @@ test.describe("a scene that somebody already made", () => {
 });
 
 test.describe("a change that takes too long", () => {
+  let runs: Runs;
+
   test.beforeEach(async ({ page, claude }) => {
     claude.willAnswer();
     const playground = new Playground(page);
+    runs = await Runs.of(page, false);
     await page.clock.install();
     await playground.appear(await linkTo(HEAVY));
     await expect(playground.partNames).toHaveText(["plate"]);
@@ -116,10 +163,12 @@ test.describe("a change that takes too long", () => {
 
   test("can be undone, though the scene of before takes long too", async ({ page }) => {
     const playground = new Playground(page);
+    await runs.hold();
     await page.getByRole("button", { name: "Undo" }).click();
     await page.clock.runFor(2000);
     await expect(playground.stopCalculating).toBeVisible();
     await page.clock.fastForward(60_000);
+    await runs.letGo();
     await expect(playground.waiting).toBeHidden();
     await expect(playground.script).not.toContainText("slow =");
     await expect(playground.partNames).toHaveText(["plate"]);
@@ -127,6 +176,7 @@ test.describe("a change that takes too long", () => {
 
   test("leaves the clock of the next change alone while the scene of before comes back", async ({ page }) => {
     const playground = new Playground(page);
+    await runs.hold();
     await page.getByRole("button", { name: "Undo" }).click();
     await playground.script.click();
     await page.keyboard.press("ControlOrMeta+End");
@@ -134,6 +184,7 @@ test.describe("a change that takes too long", () => {
     await page.clock.runFor(2000);
     await expect(playground.stopCalculating).toBeVisible();
     await page.clock.fastForward(60_000);
+    await runs.letGo();
     await expect(playground.partNames).toHaveText(["a", "plate"]);
   });
 
