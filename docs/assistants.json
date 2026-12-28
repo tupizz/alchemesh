@@ -1,5 +1,8 @@
 {
-  "address": "https://github.com/tupizz/alchemesh/archive/main.tar.gz",
+  "paste": [
+    "npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz",
+    "alchemesh setup {id}"
+  ],
   "repository": "tupizz/alchemesh",
   "ask": "Make a mug, 90 mm tall, and show me it in the online editor.",
   "assistants": [
