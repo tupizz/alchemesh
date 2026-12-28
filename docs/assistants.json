@@ -86,7 +86,7 @@
         "file": "~/.cursor/mcp.json"
       },
       "where": "In a terminal.",
-      "works": "`/mcps` shows alchemesh.",
+      "works": "`grok mcp doctor alchemesh` finds four tools.",
       "source": "https://docs.grok.com/build/features/mcp-servers"
     },
     {

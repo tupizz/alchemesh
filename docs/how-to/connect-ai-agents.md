@@ -83,7 +83,7 @@ alchemesh setup grok
 ```
 
 In a terminal.
-It works when `/mcps` shows alchemesh.
+It works when `grok mcp doctor alchemesh` finds four tools.
 
 #### Gemini CLI
 
