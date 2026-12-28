@@ -73,17 +73,22 @@ export class Session {
       return { min: [min[0], back(max[2]), min[1]], max: [max[0], back(min[2]), max[1]], isYUp: true };
     }
     if (kindOf(name) !== "drawing") return box;
+    // It also knows when a drawing shows more in its colors. A stroke then reaches farther than the outline.
+    const hasColors = warnings.some((warning) => warning.includes("colors=true"));
+    // A drawing that opens only in its colors was measured in them.
+    const inOne = warnings.some((warning) => warning.includes("read in one color"));
     // Only a size on paper is another number in another unit.
     const page = pageOf(name, bytes);
     const [one, other] = ["m", "mm"].map((unit) => this.#boxOf(name, page, unit).box);
-    return { ...box, isSized: one.max[0] - one.min[0] !== other.max[0] - other.min[0] };
+    const isSized = one.max[0] - one.min[0] !== other.max[0] - other.min[0];
+    return { ...(inOne ? this.#boxOf(name, bytes, unit, ", colors=true").box : box), isSized, hasColors };
   }
 
-  #boxOf(name: string, bytes: Uint8Array, unit: string): { box: Box; warnings: string[] } {
+  #boxOf(name: string, bytes: Uint8Array, unit: string, options = ""): { box: Box; warnings: string[] } {
     const alone = this.#engine.createSession();
     try {
       alone.insertAsset(name, bytes);
-      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
+      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}"${options})`;
       // Nobody sees this one, and the engine does not look for faces that cross in a copy, which takes most of the time.
       const { nodes, warnings } = alone.run(`units("${unit}")\n_shape = ${shape}\nshape = inst(_shape, at=[(0, 0, 0)])`, { strict: false });
       const { positions } = alone.mesh(nodes[0].mesh);

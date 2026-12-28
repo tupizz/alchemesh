@@ -488,6 +488,7 @@ fn load_scene_internal(
         split: preserve,
         yup,
         extrude_depth: opts.extrude_depth,
+        colors: None,
     };
     let Some(loaded) = format.plugin().load(&input) else {
         return Err(ConvertError::Import(format!(

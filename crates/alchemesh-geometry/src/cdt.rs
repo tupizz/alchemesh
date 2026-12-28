@@ -87,6 +87,15 @@ impl CdtScratch {
         self.cdt
             .constrain_with_queue(a, b, &mut self.constrain_queue)
     }
+
+    /// Like [`Self::constrain`], for a segment that no other point lies on. It looks for none, which
+    /// is what takes the time in a drawing with thousands of points.
+    pub fn constrain_apart(&mut self, a: u32, b: u32) -> Option<()> {
+        if a == b {
+            return Some(());
+        }
+        self.cdt.force_edge(a, b, &mut self.constrain_queue)
+    }
 }
 
 /// Counter-clockwise triangles over `p`; `nb[t][i]` is the triangle across the edge opposite
@@ -685,6 +694,10 @@ impl Cdt {
             self.constrain_with_queue(a, w, queue)?;
             return self.constrain_with_queue(w, b, queue);
         }
+        self.force_edge(a, b, queue)
+    }
+
+    fn force_edge(&mut self, a: u32, b: u32, queue: &mut VecDeque<(u32, u32)>) -> Option<()> {
         if let Some((t, k)) = self.find_edge(a, b) {
             self.mark_fixed(t, k);
             return Some(());
