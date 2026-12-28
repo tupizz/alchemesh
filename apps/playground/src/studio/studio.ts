@@ -199,7 +199,7 @@ export class Studio {
   /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. A number that somebody types has `isDragged` false. */
   #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null; isDragged: boolean } | null = null;
   /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
-  #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
+  #sizing: { measured: State["extent"]; shown: State["extent"]; side?: Side } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
@@ -761,8 +761,8 @@ export class Studio {
   }
 
   /**
-   * Gives one side of the selected part another length. A drag asks faster than the engine answers, so
-   * only the newest length counts. The whole gesture is one step to undo.
+   * Gives one side of the selected part another length. A drag asks faster than the engine answers: the
+   * part goes after the hand, and only the last length is kept. The whole gesture is one step to undo.
    */
   async resize(side: Side, length: number, moment: "preview" | "keep"): Promise<void> {
     const part = this.#state.selected;
@@ -771,15 +771,16 @@ export class Studio {
     const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
     // The engine can take long to answer. Once the hand lets go, the panel has its length and not the one of before.
     const shown = moment === "keep" && extent ? { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } : extent;
-    const asked = (this.#sizing = { measured, shown });
+    const asked = (this.#sizing = { measured, shown, side });
     if (shown !== extent) this.#set({ extent: shown });
     this.#noteUnwritten(moment === "keep");
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
     const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length, moment === "preview").catch(() => null);
-    if (this.#disposed || this.#sizing !== asked) return;
+    const isNewest = this.#sizing === asked;
+    if (this.#disposed || !(isNewest || (moment === "preview" && this.#sizing?.side === side))) return;
     // Somebody else wrote, or chose another part, and this length was about what was there before.
-    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return isNewest ? this.cancelChange() : undefined;
     if (moment === "preview") {
       if (script === null) return;
       this.document.preview(script);
@@ -791,8 +792,8 @@ export class Studio {
   }
 
   /**
-   * Takes the chosen side out, or in for a number below zero. While the hand goes on, only its newest
-   * place counts, and a side that cannot go there stays at the last place that it could.
+   * Takes the chosen side out, or in for a number below zero. The side goes after the hand, and one that
+   * cannot go there stays at the last place that it could.
    */
   async pull(by: number, moment: "preview" | "keep"): Promise<void> {
     const part = this.#state.selected;
@@ -815,13 +816,15 @@ export class Studio {
     const script = answer?.script ?? null;
     if (script !== null) pulling.last = script;
     if (moment === "preview") {
-      // The hand went on, and its next place has its own answer.
-      if (!answer || pulling.by !== by) return;
+      if (!answer) return;
       this.document.preview(answer.script);
       this.#rememberPulled(answer.script, part);
       this.#set({ piece: { ...this.#state.piece!, fields: this.#fieldsOfPiece(), pulled: answer.by } });
-      pulling.by = answer.by;
-      if (answer.by !== by) this.#viewer?.limitPull(answer.by);
+      // Once the hand went on, its next place has its own answer about how far it can go.
+      if (pulling.by === by && answer.by !== by) {
+        pulling.by = answer.by;
+        this.#viewer?.limitPull(answer.by);
+      }
       return void this.#run(answer.script);
     }
     const kept = script ?? pulling.last;
