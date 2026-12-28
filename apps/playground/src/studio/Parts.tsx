@@ -5,7 +5,8 @@ import { COMMANDS } from "./commands.ts";
 import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import { ColorField, css } from "./ColorField.tsx";
-import { Chevron, Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
+import { POINTS } from "../language/person.ts";
+import { Chevron, Cross, Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
@@ -20,6 +21,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
   // What most people change comes first. A face has only its own numbers, and nothing hides them.
   const plain = studio !== null && state.fields !== null && !piece;
   const [isOpen, setIsOpen] = useState(() => typeof window !== "undefined" && isKeptOpen("numbers"));
+  const isAbove = (field: Field) => plain && state.worn !== null && (isOfColour(field, state.worn) || POINTS.some((point) => isOfPoint(field, point)));
   const numbers = useRef<HTMLDivElement>(null);
   const open = () => {
     setIsOpen(!isOpen);
@@ -89,7 +91,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
             </button>
           )}
           <div id="numbers" ref={numbers} hidden={plain && !isOpen}>
-            {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
+            {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields.filter((field) => !isAbove(field))} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
             <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />
           </div>
         </section>
@@ -126,11 +128,19 @@ const SIDES = ["Width", "Depth", "Height"];
 
 /** The colour and the measures of the part, whatever the script makes them from. */
 function Look({ studio, state, part, materials }: { studio: Studio; state: State; part: Part; materials: Material[] }) {
-  const { extent, unit, busy } = state;
+  const { extent, unit, busy, worn } = state;
   const [material] = materials;
   return (
     <dl className="look">
-      {material && (
+      {worn?.map((what) => (
+        <div key={what}>
+          <dt>{titled(what)}</dt>
+          <dd>
+            <ColorField label={titled(what)} color={(materials.find(({ name }) => name === (what === "eyes" ? "irises" : what)) ?? material).color} disabled={busy} onChange={(color, moment) => studio.change({ kind: "wear", what, color }, moment)} />
+          </dd>
+        </div>
+      ))}
+      {material && !worn && (
         <div>
           <dt>Color</dt>
           <dd>
@@ -165,10 +175,50 @@ function Look({ studio, state, part, materials }: { studio: Studio; state: State
             )
           );
         })}
+      {worn && <Points studio={studio} state={state} />}
       {part.measures && !part.measures.watertight && <Solid isClosed={false} />}
     </dl>
   );
 }
+
+const titled = (words: string) => words[0].toUpperCase() + words.slice(1);
+
+/** The points that a hand gave a person, one in each line. The others are where the pose has them. */
+function Points({ studio, state: { fields, busy } }: { studio: Studio; state: State }) {
+  const taken = useRef<Field | null>(null);
+  return POINTS.map((point) => {
+    const sides = fields!.filter((field) => isOfPoint(field, point));
+    return (
+      sides.length === 3 && (
+        <div key={point} className="point">
+          <dt>{titled(point)}</dt>
+          <dd>
+            {sides.map((field) => (
+              <NumberField
+                key={field.label}
+                label={`${field.step} ${field.label}`}
+                value={field.value as number}
+                step={0.01}
+                disabled={busy}
+                onStart={() => {
+                  taken.current = field;
+                }}
+                onCancel={() => studio.cancelChange()}
+                onChange={(value, moment) => studio.change({ kind: "number", field: taken.current!, value }, moment)}
+              />
+            ))}
+            <button type="button" className="icon" data-tip aria-label={`Put the ${point} back`} disabled={busy} onClick={() => studio.change({ kind: "release", point: point.replace(" ", "_") }, "keep")}>
+              <Cross />
+            </button>
+          </dd>
+        </div>
+      )
+    );
+  });
+}
+
+const isOfPoint = ({ step, label }: Field, point: string) => step === "person" && label.length === point.length + 2 && label.startsWith(`${point} `);
+const isOfColour = ({ step, label }: Field, worn: readonly string[]) => step === "person" && worn.some((what) => [`${what} red`, `${what} green`, `${what} blue`].includes(label));
 
 /** The image on the part, and how wide it is there. */
 function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | null; state: State }) {
@@ -294,7 +344,7 @@ function Measures({ studio, state, part, materials, isPlain }: { studio: Studio 
   const { unit } = state;
   return (
     <dl>
-      {(isPlain && materials.length < 2 && !materials[0]?.name ? [] : materials).map((material, i) => (
+      {(isPlain && (state.worn || (materials.length < 2 && !materials[0]?.name)) ? [] : materials).map((material, i) => (
         <div key={material.name + i}>
           <dt>{i === 0 && "Material"}</dt>
           <dd className="material">

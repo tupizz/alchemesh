@@ -6,6 +6,7 @@ import type { Vec3 } from "../engine/types.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import type { Operations } from "./operations.ts";
+import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
@@ -33,6 +34,10 @@ export type Change =
   | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
   /** sRGB from 0 to 1, as scripts write it. */
   | { kind: "color"; color: Vec3 }
+  /** A colour that a person wears, sRGB too. */
+  | { kind: "wear"; what: Worn; color: Vec3 }
+  /** A hand, a foot, the hips or the head goes back to where the pose has it. */
+  | { kind: "release"; point: string }
   /** How wide the image on the part is. */
   | { kind: "image"; width: number }
   /** Which way is up in the file that the part comes from. */
@@ -68,6 +73,8 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
   if (change.kind === "color") return paint(script, steps, change.color);
+  if (change.kind === "wear") return wear(script, steps, change.what, change.color);
+  if (change.kind === "release") return release(script, steps, change.point);
   if (change.kind === "up") return stand(script, steps, change.isY);
   return transform(script, steps, change);
 }
@@ -307,7 +314,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "wear" | "release" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))
