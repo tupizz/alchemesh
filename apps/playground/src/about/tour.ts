@@ -1,9 +1,9 @@
 /** The workshop at night. The lamp comes on, the machines start, and the page takes the camera from one to the next. */
-import { Color, DirectionalLight, Fog, MathUtils, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { Color, CustomToneMapping, DirectionalLight, Fog, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { ALONE, Film } from "./film.ts";
 import { loadGlb, type Model } from "./glb.ts";
 import { Lamp } from "./lamp.ts";
-import { around, spot } from "./light.ts";
+import { around, keepColors, spot } from "./light.ts";
 import { follow } from "./links.ts";
 import { Machine } from "./machines.ts";
 import { Pace } from "./pace.ts";
@@ -55,7 +55,8 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
   const view = renderer.domElement.parentElement!;
   const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
 
-  Object.assign(renderer, { toneMapping: NeutralToneMapping });
+  keepColors();
+  renderer.toneMapping = CustomToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;

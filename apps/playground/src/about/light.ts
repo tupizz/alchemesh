@@ -1,6 +1,6 @@
 /** What metal shows, and how things stand on the table. */
 import {
-  Box3, CanvasTexture, Color, FrontSide, type Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, PMREMGenerator, Scene, type Texture, Vector3, type WebGLRenderer,
+  Box3, CanvasTexture, Color, FrontSide, type Group, Mesh, MeshBasicMaterial, type MeshStandardMaterial, PlaneGeometry, PMREMGenerator, Scene, ShaderChunk, type Texture, Vector3, type WebGLRenderer,
 } from "three";
 import { smoothShadow } from "../viewer/lighting/shadow.ts";
 
@@ -12,6 +12,16 @@ export function dress(material: MeshStandardMaterial): void {
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", smoothShadow());
   };
+}
+
+/**
+ * Strong light on red gives salmon, and on orange pink, because the neutral curve of three.js takes the colour out of what is very bright.
+ * This one is the same curve, and takes much less of it.
+ */
+export function keepColors(): void {
+  const { tonemapping_pars_fragment: curves } = ShaderChunk;
+  const neutral = curves.match(/vec3 NeutralToneMapping\( vec3 color \) (\{[^]*?\n\})/)![1];
+  ShaderChunk.tonemapping_pars_fragment = curves.replace("vec3 CustomToneMapping( vec3 color ) { return color; }", `vec3 CustomToneMapping( vec3 color ) ${neutral.replace("Desaturation = 0.15", "Desaturation = 0.01")}`);
 }
 
 /** The dark under an object: a round place that goes away towards its edge. */
