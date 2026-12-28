@@ -59,6 +59,8 @@ export class Engine {
    * while it arrives and again when it is whole, and one no is enough.
    */
   #refused: { script: string; isPiece: boolean; trouble: "slow" | "stopped" } | null = null;
+  /** Scripts that a worker did not come back from. A question about an earlier scene leaves them out. */
+  #endless = new Set<string>();
   /** The newest script, if it has a limit. */
   #tried: string | null = null;
   #reference: string | null = null;
@@ -145,14 +147,18 @@ export class Engine {
     return this.#ask({ kind: "look", view, part, size }, true);
   }
 
-  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. `before` is the script from before a change. */
-  check(part?: string, expected: readonly string[] = [], before = ""): Promise<string> {
-    return this.#ask({ kind: "check", part, expected, before }, true);
+  /** Measures a part, or the whole scene for an empty name, and compares the scene with what is `expected`. The first script of `before` that runs is the scene from before a change. */
+  check(part?: string, expected: readonly string[] = [], before: readonly string[] = []): Promise<string> {
+    return this.#ask({ kind: "check", part, expected, before: this.#ended(before) }, true);
   }
 
-  /** What is other than in the scene of the script `before`, in words for a model. Empty when there is nothing to say. */
-  effects(before: string): Promise<string> {
-    return this.#ask({ kind: "effects", before }, true);
+  /** What is other than in the scene of the first script of `before` that runs, in words for a model. Empty when there is nothing to say. */
+  effects(before: readonly string[]): Promise<string> {
+    return this.#ask({ kind: "effects", before: this.#ended(before) }, true);
+  }
+
+  #ended(scripts: readonly string[]): string[] {
+    return scripts.filter((script) => !this.#endless.has(script));
   }
 
   /** The script with another target for a joint. Fails, in words for a person, when the joint cannot get there. */
@@ -376,6 +382,7 @@ export class Engine {
       this.#hasScene ||= isGood;
       if (isGood) {
         this.#good = this.#active.request.script;
+        this.#endless.delete(this.#good);
         this.#isGoodSkipped = false;
       } else if (this.#isRestoring) this.#good = null;
     }
@@ -411,6 +418,10 @@ export class Engine {
   /** Throws the worker away, reports the job that it was on, and goes on with a new one. */
   #replace(result: ScriptError): void {
     this.#empty();
+    const request = this.#active?.request;
+    if (request?.kind === "run") this.#endless.add(request.script);
+    // The last one had its scene, so the wait was for the others.
+    else if (request && "before" in request) for (const script of request.before.slice(0, -1)) this.#endless.add(script);
     const isReplaced = this.#isReplaced;
     const job = this.#finish();
     if (isReplaced) job?.resolve(null as never);
