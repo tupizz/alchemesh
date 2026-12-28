@@ -102,6 +102,15 @@ test("a hand that goes too far leaves the side at the last place, and the number
   await wanted(playground, CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`));
 });
 
+test("a quick hand that lets go too far leaves the side at the last place too", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x, y + 250);
+  await page.mouse.up();
+  await expect.poll(() => text(playground)).toMatch(/box\(60, 40, 0\.\d+, z0=0\)/);
+  await expect(playground.properties.getByRole("alert")).toBeHidden();
+});
+
 test("a number pulls the side, and one that is too far says so and changes nothing", async ({ playground, page }) => {
   await open(playground);
   await field(playground).fill("5");

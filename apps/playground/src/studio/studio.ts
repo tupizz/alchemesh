@@ -196,9 +196,9 @@ export class Studio {
   #taking = Promise.resolve();
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
+  /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. A number that somebody types has `isDragged` false. */
+  #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null; isDragged: boolean } | null = null;
   /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
-  /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. */
-  #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null } | null = null;
   #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
@@ -766,7 +766,7 @@ export class Studio {
     if (shown !== extent) this.#set({ extent: shown });
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
-    const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length).catch(() => null);
+    const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length, moment === "preview").catch(() => null);
     if (this.#disposed || this.#sizing !== asked) return;
     // Somebody else wrote, or chose another part, and this length was about what was there before.
     if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
@@ -790,15 +790,15 @@ export class Studio {
     const before = this.document.settled;
     if (this.#pulling?.before !== before || this.#pulling.part !== part) {
       if (!this.#chosen || !this.#state.piece?.pulls) return;
-      this.#pulling = { before, part, spot: this.#chosen.piece.spot, by: 0, last: null };
+      this.#pulling = { before, part, spot: this.#chosen.piece.spot, by: 0, last: null, isDragged: false };
     } else if (moment === "preview" && this.#pulling.by === by) return;
     const pulling = this.#pulling;
     pulling.by = by;
     this.#set({ refusal: null });
     this.#viewer?.follow("nothing");
     // A hand can go on past the last place. Somebody who types a number means that one.
-    const isOnWay = moment === "preview" || pulling.last !== null;
-    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, isOnWay).catch(() => null);
+    pulling.isDragged ||= moment === "preview";
+    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, pulling.isDragged, moment === "preview").catch(() => null);
     if (this.#disposed || this.#pulling !== pulling) return;
     if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy || !this.#chosen?.made || !this.#state.piece) return this.cancelChange();
     const script = answer?.script ?? null;
