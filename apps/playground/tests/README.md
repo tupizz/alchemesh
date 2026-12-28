@@ -114,6 +114,7 @@ Written before the code. Each line names the test that covers it.
 | A wider cylinder becomes an oval, or a new width leaves a scale over the number that the script has | The number of the script changes, and what is round stays round | `unit/extent`, `e2e/panel` |
 | A new width makes an oval of a hole or of a round corner | The part grows by its own number. Without one, the measure is shown and nobody can write in it | `unit/extent`, `e2e/panel` |
 | A part that is turned shows the box around it, and a person gets a width | The measures are those of the part before it was turned, and a person has only a height | `unit/extent`, `e2e/panel` |
+| Somebody gives a heavy part a new width, and the field goes back to the old one until the engine is ready | The new number stays, from the moment the hand lets go. It goes back only when the part cannot have it | `e2e/panel` |
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
 | Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
@@ -264,6 +265,7 @@ Written before the code. Each line names the test that covers it.
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
 | A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
 | Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
+| The script waits for a file, and when it comes the new scene is outside the view | The camera goes to it. A person who moved the camera in the meantime keeps it | `e2e/editor` |
 | The machine draws few frames, and a movement ends between two of them | The end is the same: the exact number, and the shadow of the place where the part is | `e2e/touch`, `e2e/editor` |
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
@@ -370,6 +372,7 @@ Written before the code. Each line names the test that covers it.
 | On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |

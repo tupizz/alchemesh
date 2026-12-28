@@ -373,9 +373,7 @@ mod tests {
         let stored = [0x01u8, 0x05, 0x00, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
         assert_eq!(inflate_raw(&stored, 64).expect("stored"), b"hello");
 
-        // 2. Fixed Huffman (zlib/python raw deflate of "Hello, Sculta! Hello, Sculta!")
-        // Verified raw RFC 1951 bytes for b"Hello, Sculta! Hello, Sculta!" (fixed Huffman, method 8):
-        // Generated via standard deflate:
+        // 2. Fixed Huffman:
         // "aaaaa" in fixed Huffman: literal 'a' (97 -> 8-bit code 0x91 rev = 0b10001001), len=4 (sym 258 -> 7-bit 0b0000010), dist=1 (5-bit 0b00000), EOB (sym 256 -> 7-bit 0b0000000)
         // Let's also verify a known RFC 1951 fixed-Huffman stream for "hello":
         // Python zlib.compressobj(wbits=-15).compress(b"hello") + flush():

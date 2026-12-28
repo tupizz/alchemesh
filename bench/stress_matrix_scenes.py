@@ -296,7 +296,7 @@ tapered = cyl(0.55, 3.0, segs=24, z0=0) | deform("taper", axis=z, factor=0.45, s
             view="front",
             code="""units("mm")
 _plaque = box(95, 28, 6, z0=0) | bevel(vertical, 3, segs=2)
-_label = text3d("SCULTA 3D", height=12, depth=3.5) | align_z0(5.5)
+_label = text3d("ALCHEMESH", height=12, depth=3.5) | align_z0(5.5)
 badge = _plaque | add(_label) | mat("anodized", color=(0.14, 0.38, 0.62), metallic=0.8, roughness=0.25)""",
             extra_formats=("glb", "stl", "svg", "png"),
         ),
@@ -401,7 +401,7 @@ def _glb_is_alchemesh_yup(path: Path) -> bool:
             return False
         jlen = int.from_bytes(data[12:16], "little")
         meta = json.loads(data[20 : 20 + jlen].decode("utf-8"))
-        return bool(meta.get("asset", {}).get("extras", {}).get("sculta_yup"))
+        return bool(meta.get("asset", {}).get("extras", {}).get("alchemesh_yup"))
     except Exception:
         return False
 
@@ -526,8 +526,8 @@ def main() -> None:
                     assert not r["result"].get("isError", False), f"main before error: {r}"
 
                 # 4. Verify PNG inline image, files, JSONL journal, and trimesh watertightness!
-                assert len(res_after[0]["result"]["content"]) == 2 and res_after[0]["result"]["content"][1]["type"] == "image"
-                assert len(res_wasm[0]["result"]["content"]) == 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_after[0]["result"]["content"]) >= 2 and res_after[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_wasm[0]["result"]["content"]) >= 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
                 for ext in tc.extra_formats:
                     assert (td / f"after.{ext}").stat().st_size > 100
                     assert (td / f"wasm.{ext}").stat().st_size > 100

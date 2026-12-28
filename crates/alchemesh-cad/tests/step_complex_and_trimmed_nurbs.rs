@@ -256,7 +256,7 @@ bolts = box(4, 4, 10) | array(2, (20, 0, 0)) | move(0, 80, 0) | group("asm/faste
             .iter()
             .any(|n| n.parent == parent && n.child == child)
     };
-    assert!(has_edge("sculta_scene", "asm"), "missing sculta_scene -> asm: {:?}", summary.assembly);
+    assert!(has_edge("alchemesh_scene", "asm"), "missing alchemesh_scene -> asm: {:?}", summary.assembly);
     assert!(has_edge("asm", "main"), "missing asm -> main: {:?}", summary.assembly);
     assert!(has_edge("main", "body"), "missing main -> body: {:?}", summary.assembly);
     assert!(has_edge("main", "lid"), "missing main -> lid: {:?}", summary.assembly);
