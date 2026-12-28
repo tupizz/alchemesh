@@ -85,7 +85,7 @@ button {
 }
 
 /* What opens a menu answers with the menu, and a row of a list with its colour. */
-button:active:not(:disabled, [aria-disabled="true"], [popovertarget], .part, .message, .tabs button) {
+button:active:not(:disabled, [aria-disabled="true"], [popovertarget], .part, .message, .message button, .tabs button) {
   scale: 0.96;
 }
 
@@ -610,6 +610,18 @@ h2 {
   font-weight: 600;
   pointer-events: none;
   animation: appear 0.15s;
+}
+
+.dropping[data-on="true"] {
+  align-items: start;
+  background: none;
+}
+
+.dropping[data-on="true"] span {
+  margin-top: 64px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgb(29 29 29 / 0.9);
 }
 
 .waits {
@@ -1142,6 +1154,16 @@ h2 {
   flex: none;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.message:has(> button) {
+  padding: 0;
+}
+
+.message > button {
+  flex: 1;
+  padding: 8px 12px;
+  text-align: left;
 }
 
 .message.warning {

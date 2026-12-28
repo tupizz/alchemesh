@@ -2,7 +2,7 @@
 
 use super::OrthoCam;
 use crate::math::Vec3;
-use crate::mesh::{Material, Texture};
+use crate::mesh::{FileBytes, Material, Texture};
 use alchemesh_raster::{to_linear, Eye, Image, Studio, Surface, Wrap};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,7 +23,7 @@ pub(super) fn studio(cam: &OrthoCam, eye: Option<Vec3>, center: Vec3) -> Studio 
 }
 
 /// An image that was read, from which file and how large at most.
-type Known = (Arc<[u8]>, usize, Rc<Image>);
+type Known = (FileBytes, usize, Rc<Image>);
 
 thread_local! {
     /// The images of the last picture. A turntable and the next preview of a session use them again.

@@ -32,7 +32,8 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
     const { wanted, before } = opened;
     void start(wanted, engine).then((first) => {
       if (left) return void first.project?.leave();
-      if (before || first.invited) history.replaceState(null, "", addressOf(first.invited));
+      // After a reload a demo must not play again over what the person made of it.
+      if (before || first.invited || first.demo) history.replaceState(null, "", addressOf(first.invited));
       made = new Studio(first, operations, (wanted) => setOpened({ wanted, before: made }), before);
       setStudio(made);
     });

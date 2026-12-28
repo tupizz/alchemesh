@@ -1,5 +1,5 @@
 /** What the page opens with: a link, a shared scene, or the work of last time. */
-import type { Listed } from "../demo/demos.ts";
+import { DEMOS, type Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
 import { fromHash } from "../studio/share.ts";
@@ -45,6 +45,12 @@ export async function start(wanted: Wanted, engine: string): Promise<Start> {
 
 type First = Pick<Start, "script" | "project"> & Partial<Start>;
 
+/** The demo that the address asks for, as in `/?demo=camper-van`. What follows `#` is the work of somebody, and goes first. */
+const demoOf = ({ hash, search }: Location): Listed | undefined => {
+  const id = new URLSearchParams(search).get("demo");
+  return hash ? undefined : DEMOS.find((demo) => demo.id === id);
+};
+
 async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Promise<First> {
   const begin = (first: Pick<Project, "name" | "script"> & Partial<Project>, files?: ReadonlyMap<string, Uint8Array>): First => ({
     script: first.script,
@@ -58,6 +64,8 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
   const copy = async (project: Project) => begin({ name: `${project.name} copy`, isNamed: true, script: project.script }, await shelf!.files(project));
   const all = () => shelf?.all().catch(() => []) ?? [];
 
+  const listed = wanted ? null : demoOf(location);
+  if (listed) return firstOf({ demo: listed }, shelf, engine);
   if (wanted === "new") {
     remember(NEW);
     return begin({ name: UNTITLED, script: "" });

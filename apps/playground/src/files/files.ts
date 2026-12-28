@@ -2,18 +2,19 @@
 
 /** What has a shape of its own. */
 export type ShapeKind = "model" | "drawing" | "font";
-export type Kind = ShapeKind | "table";
+export type Kind = ShapeKind | "table" | "image";
 
 const ENDINGS: Record<Kind, string[]> = {
   model: ["glb", "gltf", "obj", "stl", "3mf", "ply", "off", "usda", "usdz", "dae", "amf", "x3d", "wrl", "fbx", "vox"],
   drawing: ["svg", "dxf"],
   font: ["ttf"],
   table: ["csv"],
+  image: ["png", "jpg", "jpeg"],
 };
 /** Their numbers say nothing about how large a thing is. */
 const WITHOUT_UNIT = ["obj", "stl", "ply", "off", "vox", ...ENDINGS.drawing];
 /** What a glTF can have in files of their own. */
-const BESIDE = ["bin", "png", "jpg", "jpeg", "webp"];
+const BESIDE = ["bin", "webp"];
 const KINDS = new Map(Object.entries(ENDINGS).flatMap(([kind, endings]) => endings.map((ending) => [ending, kind as Kind])));
 
 /** What an input for files offers. */

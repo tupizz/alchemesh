@@ -316,7 +316,17 @@ It shows what the material says, so brass, chrome, plastic and clay look differe
 | `transmission`, `ior` | What is behind the glass stays visible, and so do the reflections on it. Light does not bend. |
 | `texture`, `emissive_texture` | The image, from a PNG or a JPEG, where the texture coordinates put it. |
 
-An image needs texture coordinates, in the preview and in the `.glb`. Call `box_uv()` or `unwrap()` before `mat(texture=...)` when the part has none.
+An image needs texture coordinates, in the preview and in the `.glb`. Without them it shows nowhere, and the script leaves a warning.
+`box_uv(size=0.9)` makes each image 0.9 wide and 0.9 high in the unit of the script, starts at the lower left corner of each side of the part, and repeats it from there.
+Use `box_uv(size=(3.6, 2.7))` for an image that is not a square.
+`box_uv(rect=(0, 0, 1, 1), faces="front")` puts one whole image on one face and leaves the coordinates of the others. Give the `mat` after it the same `faces`:
+
+```
+wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png", roughness=0.9)
+jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
+```
+
+`box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.
 An image that cannot be read is magenta.
 Lights that a script adds with `light()` are in the `.glb`, and the preview does not show them.
 
