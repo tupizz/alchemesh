@@ -114,6 +114,12 @@ alchemesh eval --scene --out door.glb door.alchemesh
   The eyes of a person are at 0.94 of their height. When they sit, the eyes are at 0.73 of it, and 0.17 of it behind the point where they stood.
   The body turns too for a point more than 100 degrees to a side, and someone who sits gets up for that.
   In `think` a finger is on the chin, so the body turns from 35 degrees on.
+- `("reach", (x, y, z))` brings the palm of the nearest hand to a point of the scene. It stays there until a walk, a turn or another pose.
+  The answer says which hand it is. A point in the middle is for the right hand.
+  The other hand is free to wave and to talk. They look at the point only when a `look` says so.
+  An arm gets to 0.27 of the height before the person at the height of the waist, and to 0.34 at the shoulders. A person who sits gets to 0.10 before the place where they stood.
+  They do not walk or lean for a point that is further. The hand stops on the way to it, and the answer says how far that is.
+  In `think` the right hand is on the chin, so a point that is nearest to it is an error.
 - A person stays in a pose to wait, to wave, to talk and to listen, and gets up for a walk, a turn or another pose.
   The last pose stays until the end.
 - The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
@@ -171,6 +177,19 @@ leo = person(at=(0.4, 0, 0), hair=(0.1, 0.08, 0.07), moves=[("sit", 0.5), ("look
 ALCHEMESH
 
 alchemesh eval --scene --out bench.glb bench.alchemesh
+```
+
+To point something out, a person reaches for it, looks at it and talks:
+
+```sh
+cat > shelf.alchemesh <<'ALCHEMESH'
+units("m")
+shelf = box(1.2, 0.25, 0.04, at=(0, 0, 0), z0=1.2) | mat("wood", color=(0.62, 0.4, 0.22))
+vase = cyl(0.05, 0.22, at=(0.2, 0, 0), z0=1.24) | color(0.2, 0.45, 0.6)
+ana = person(at=(0.9, 1.4, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("look", (0.2, 0, 1.35)), ("reach", (0.2, 0.08, 1.33)), ("talk", 3)])
+ALCHEMESH
+
+alchemesh eval --scene --out shelf.glb shelf.alchemesh
 ```
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
