@@ -115,6 +115,8 @@ const REST_OF_SELECTION = "#e0661f";
 const HOVERED = 0.55;
 /** Finding the faces of a part with more triangles than this stops the page long enough to notice. A click still does it. */
 const MOST_TO_HOVER = 40_000;
+/** A press on a handle that goes less far than this is a click, as it is beside the handles. In pixels. */
+const SLIP_PX = 4;
 /** A click this near to an edge is about the edge. */
 const EDGE_PX = 8;
 /** The ways to look for it. */
@@ -233,6 +235,8 @@ export class Viewer {
   #others: Others;
   #pointing = 0;
   #gizmo = new Gizmo();
+  /** How far the pointer went since it took a handle, in pixels. */
+  #travelled = 0;
   #ball: Ball;
   #sideArrow: SideArrow;
   /** The middle of the chosen side and the way out of it, when a person can pull it. */
@@ -340,13 +344,10 @@ export class Viewer {
         events.steered();
       },
       clicked: (x, y, adds) => {
-        if (this.#filmed) {
-          if (!this.#filmed.endsWithClick) return;
-          this.#takeCamera();
-          return events.steered();
-        }
-        const hit = this.#aimedAt(x, y, adds);
-        events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
+        if (!this.#filmed) return this.#pick(this.#aimedAt(x, y, adds), x, y, adds);
+        if (!this.#filmed.endsWithClick) return;
+        this.#takeCamera();
+        events.steered();
       },
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
       released: () => this.#events.released(),
@@ -933,6 +934,7 @@ export class Viewer {
       if (handle === null && joint === null) return;
       mine(event);
       element.setPointerCapture(event.pointerId);
+      this.#travelled = 0;
       if (joint !== null) this.#lead(joint, event.pointerId);
       else if (handle === "ring") this.#pull(this.#turn(false, this.#pointer), event.pointerId);
       else this.#take(this.#tool, handle!, event.pointerId);
@@ -961,7 +963,9 @@ export class Viewer {
       if (this.#gizmo.hover(null)) this.#draw();
     };
     const move = (event: PointerEvent) => {
+      const { x, y } = this.#pointer;
       this.#pointer = at(event);
+      this.#travelled += Math.abs(this.#pointer.x - x) + Math.abs(this.#pointer.y - y);
       point(event);
       if (this.#grab) {
         // The navigation keeps count of the fingers.
@@ -980,8 +984,15 @@ export class Viewer {
     };
     const up = (event: PointerEvent) => {
       if (!this.#grab || this.#grab.pointer !== event.pointerId) return;
-      if (!this.#grab.hand.stands) mine(event);
-      this.#release(event.type === "pointerup");
+      const { stands, typed } = this.#grab.hand;
+      if (!stands) mine(event);
+      const isClick = event.type === "pointerup" && this.#travelled < SLIP_PX && !stands && !typed && !this.#grab.lead;
+      this.#release(event.type === "pointerup" && !isClick);
+      if (!isClick) return;
+      // The handles lie over the parts, and a click means the part. Beside all of them it was only a slip.
+      const adds = event.shiftKey || event.ctrlKey || event.metaKey;
+      const hit = this.#aimedAt(event.clientX, event.clientY, adds);
+      if (hit) this.#pick(hit, event.clientX, event.clientY, adds);
     };
     const wheel = (event: WheelEvent) => this.#grab && mine(event);
     const options = { capture: true, passive: false };
@@ -1012,6 +1023,7 @@ export class Viewer {
       const hand = take();
       if (!hand) return;
       element.setPointerCapture(event.pointerId);
+      this.#travelled = 0;
       this.#pull(hand, event.pointerId);
     });
     handle.addEventListener("wheel", (event) => {
@@ -1405,6 +1417,10 @@ export class Viewer {
 
   #jointAt({ clientX, clientY }: PointerEvent): string | null {
     return this.#aims ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
+  }
+
+  #pick(hit: Hit | null, x: number, y: number, adds: boolean): void {
+    this.#events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
   }
 
   /** The part whose faces a click finds: the only selected one, when a person can change it. The faces of someone who moves are not where they were. */
