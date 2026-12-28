@@ -147,6 +147,9 @@ fn hair_brings_brows_and_the_haircut_says_which_hair() {
     assert_eq!(faces(&format!("ana = person({brown})"), "hair"), faces(&format!("ana = person({brown}, haircut=\"short\")"), "hair"));
     let (color, brows) = faces(&format!("ana = person({brown}, haircut=\"none\")"), "brows").expect("brows");
     assert!(brows > 40 && color[0] < 0.4 && color[0] > color[1], "{color:?}");
+    // Skin shows between the hairs of a brow.
+    let on = |skin: &str| faces(&format!("ana = person({brown}, skin=({skin}))"), "brows").expect("brows").0;
+    assert!(on("0.9, 0.7, 0.6")[0] > on("0.3, 0.2, 0.15")[0] + 0.05 && on("0.9, 0.7, 0.6")[0] < 0.45, "{:?}", on("0.9, 0.7, 0.6"));
     assert_eq!(faces(&format!("ana = person({brown}, haircut=\"none\")"), "hair").map(|(_, count)| count), Some(0));
     for name in Body::read(PACK).expect("the pack").haircuts() {
         run(&format!("ana = person({brown}, haircut=\"{name}\")")).expect("a haircut");

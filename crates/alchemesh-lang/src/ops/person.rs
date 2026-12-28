@@ -13,8 +13,8 @@ const SHARES: [&str; 2] = [": -1..1 = 0", ": 0..1 = 0"];
 const POINTS: [&str; 6] = ["left_hand", "right_hand", "left_foot", "right_foot", "hips", "head"];
 /// What has a colour, and the material of the body that gets it.
 const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers", "trousers"), ("shoes", "shoes"), ("hair", "hair"), ("eyes", "irises")];
-/// Brows are darker than the hair by this.
-const BROWS: f32 = 0.65;
+/// Brows are darker than the hair by the first, and the second is the share of skin that shows between them.
+const BROWS: [f32; 2] = [0.65, 0.3];
 
 const ARGUMENTS: &[&str] = &[
     "pose: text = stand",
@@ -80,8 +80,8 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
             asked += &format!(";face={face}");
         }
         // No hair is hair that nobody can see.
-        let ([red, green, blue, solid], cut) = (given.get::<[f32; 4]>("hair"), given.get::<String>("haircut"));
-        if solid > 0.0 {
+        let (hair, skin, cut) = (given.get::<[f32; 4]>("hair"), given.get::<[f32; 4]>("skin"), given.get::<String>("haircut"));
+        if hair[3] > 0.0 {
             asked += &format!(";haircut={}", if cut == "auto" { "short" } else { &cut });
         } else if cut != "auto" {
             return Err(format!("haircut= needs the colour of the hair in hair=, such as person(hair=(0.2, 0.13, 0.08), haircut=\"{cut}\")"));
@@ -106,7 +106,9 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
             if let Some((argument, _)) = COLOURS.iter().find(|(_, of)| *of == material.name) {
                 material.color = given.get(argument);
             } else if material.name == "brows" {
-                material.color = [red * BROWS, green * BROWS, blue * BROWS, solid];
+                let [dark, bare] = BROWS;
+                material.color = std::array::from_fn(|at| hair[at] * dark * (1.0 - bare) + skin[at] * bare);
+                material.color[3] = hair[3];
             }
         }
         // Skin that touches skin, such as an arm against the body, is how a person is.
