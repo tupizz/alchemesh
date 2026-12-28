@@ -65,6 +65,7 @@ dependencies = [
 name = "alchemesh-edit"
 version = "0.1.0"
 dependencies = [
+ "alchemesh-character",
  "alchemesh-core",
  "alchemesh-verify",
  "serde",

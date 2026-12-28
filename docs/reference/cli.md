@@ -127,6 +127,7 @@ It reports lost pivots, changed axes and new mesh sharing, which `inspect` and t
 To move one node without that loss, use the opt-in addon [`alchemesh-edit`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md) (`cargo build --release -p alchemesh-edit`).
 It changes the translation of the node in a copy of the original GLB and saves the copy only if `alchemesh-verify` approves it.
 `list` shows the objects of a file, `prepare`, `review`, `confirm` and `discard` split the edit into steps, and `alchemesh-edit --mcp` offers the same as one tool in an MCP server of its own.
+With `--motion` it edits a [recorded character](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md#edit-a-recorded-character): the hands and feet follow what you moved.
 See [how to change one object in a GLB you already have](../how-to/edit-existing-glb.md).
 
 ## Lint codes
