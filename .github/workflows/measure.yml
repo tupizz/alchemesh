@@ -1,0 +1,33 @@
+name: Measure
+on:
+  push:
+    branches: ["measure/**"]
+jobs:
+  about:
+    name: ${{ matrix.test }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [new, old]
+        part: [1, 2, 3, 4]
+        exclude:
+          - { test: old, part: 3 }
+          - { test: old, part: 4 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Take the test as it was
+        if: matrix.test == 'old'
+        run: |
+          git fetch -q --depth 1 origin f3d36a8ac100acf8f983ce9d28cb19a89728813c
+          git checkout FETCH_HEAD -- apps/playground/tests/e2e/about.spec.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w apps/playground
+      - working-directory: apps/playground
+        run: |
+          npx playwright install --with-deps --no-shell chromium
+          npx playwright test --project page about.spec.ts -g "a machine goes on after a number changed" --repeat-each 25 --trace off
