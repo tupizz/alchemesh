@@ -414,7 +414,8 @@ test.describe("a lamp in the script", () => {
     expect(dusk.corner).toBeLessThan(day.corner * 0.5);
     expect(dusk.corner).toBeGreaterThan(25);
     const lightest = (picture: Picture) => Math.max(...[0.8, 0.85, 0.9].flatMap((x) => [0.2, 0.25, 0.3, 0.35, 0.4].map((y) => picture.light(x, y))));
-    expect(lightest(dusk.picture)).toBeGreaterThan(dusk.corner + 25);
+    // The top of the far post beside the floor next to it. It is the side that a room lights least.
+    expect(lightest(dusk.picture)).toBeGreaterThan(dusk.picture.light(0.97, 0.33) + 12);
     const again = await seen(playground, page, POSTS);
     expect(Math.abs(again.corner - day.corner)).toBeLessThan(4);
   });
