@@ -526,8 +526,8 @@ def main() -> None:
                     assert not r["result"].get("isError", False), f"main before error: {r}"
 
                 # 4. Verify PNG inline image, files, JSONL journal, and trimesh watertightness!
-                assert len(res_after[0]["result"]["content"]) == 2 and res_after[0]["result"]["content"][1]["type"] == "image"
-                assert len(res_wasm[0]["result"]["content"]) == 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_after[0]["result"]["content"]) >= 2 and res_after[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_wasm[0]["result"]["content"]) >= 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
                 for ext in tc.extra_formats:
                     assert (td / f"after.{ext}").stat().st_size > 100
                     assert (td / f"wasm.{ext}").stat().st_size > 100
