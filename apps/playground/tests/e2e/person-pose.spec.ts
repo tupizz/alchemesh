@@ -92,6 +92,9 @@ test("the handle of the head stays over the face, and the head goes as far as th
   await page.mouse.down();
   await posed.point(to);
   await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  // The buttons of the view leave it free.
+  const { x: left, y: above } = (await page.locator("canvas").boundingBox())!;
+  expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName, [left + from[0], above + from[1] - 12])).toBe("CANVAS");
   // The face is under the handle, and not behind it.
   expect(await posed.skinAt(posed.beside(to, 0, -0.17))).toBeGreaterThan(400);
   await page.mouse.up();
@@ -117,11 +120,11 @@ test("only someone with handles has the tool, and a move keeps the pose", async 
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test.use({ hasTouch: true, isMobile: true });
 
   test("a finger takes a hand", async ({ playground, page }) => {
+    const posed = await Posed.open(playground, page, scene("m", ""), { width: 390, height: 844 });
     const { x, y } = (await page.locator("canvas").boundingBox())!;
-    const posed = await Posed.open(playground, page, scene("m", ""));
     await expect.poll(async () => (await posed.handles()).length).toBe(6);
     // The left hand is the one on the right, as they look at us.
     const from = (await posed.handles()).reduce((most, at) => (at[0] > most[0] ? at : most));
@@ -134,6 +137,7 @@ test.describe("on a phone", () => {
     await touch("touchMove", to);
     await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
     await touch("touchEnd", to);
+    await page.getByRole("tab", { name: "Script" }).click();
     await expect.poll(() => pointOf(playground, "left_hand")).toHaveLength(3);
   });
 });

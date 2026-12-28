@@ -1,6 +1,7 @@
-import { BackSide, Color, Group, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector3 } from "three";
+import { BackSide, Box3, Color, Group, Matrix4, Mesh, MeshBasicMaterial, OctahedronGeometry, Vector3 } from "three";
 import type { Vec3 } from "../engine/types.ts";
 import { type Eye, sizeAt } from "./gizmo.ts";
+import type { Solid } from "./reach.ts";
 
 const COLOR = new Color("#ff4fd0");
 const LIT = new Color("#ffc4f0");
@@ -37,6 +38,12 @@ export class Targets extends Group {
       handle.position.set(...at);
       this.add(handle);
     }
+  }
+
+  /** Their middles, for a camera that has to see them all. */
+  get solid(): Solid {
+    const points = this.children.map(({ position }) => position);
+    return { positions: new Float32Array(points.flatMap((point) => point.toArray())), matrices: [new Matrix4().toArray()], box: new Box3().setFromPoints(points) };
   }
 
   at(name: string): Vec3 | null {

@@ -11,8 +11,8 @@ const isBar = (r: number, g: number, b: number) => b > 60 && r < b / 2 && g < b 
 
 /** Someone with green hands before a blue bar, which says how large a metre is. */
 export const scene = (unit: string, words: string, metre = 1) => `units("${unit}")
-bar = box(${3 * metre}, ${0.1 * metre}, ${0.1 * metre}, z0=0, at=(0, ${metre}, 0)) | mat("#0000ff")
-ana = person(skin="#00ff00"${words})
+bar = box(${3 * metre}, ${0.1 * metre}, ${0.1 * metre}, z0=0, at=(0, ${metre}, 0)) | mat("blue", color=(0, 0, 1))
+ana = person(skin=(0, 1, 0)${words})
 `;
 
 export const text = (playground: Playground) => playground.script.evaluate((element) => [...element.querySelectorAll(".cm-line")].map((line) => line.textContent).join("\n"));
@@ -36,9 +36,11 @@ export class Posed {
     this.#middle = [(left + right) / 2, Math.max(...bar.map(([, row]) => row)) + 1];
   }
 
-  static async open(playground: Playground, page: Page, script: string): Promise<Posed> {
+  /** `size` is the one of the window from then on. A small window has the script and the parts behind tabs. */
+  static async open(playground: Playground, page: Page, script: string, size?: { width: number; height: number }): Promise<Posed> {
     await playground.work(script, "ana");
     await page.getByRole("radio", { name: "Pose" }).click();
+    if (size) await page.setViewportSize(size);
     await playground.fit("1");
     return new Posed(page, (await page.locator("canvas").boundingBox())!, await Picture.take(page));
   }

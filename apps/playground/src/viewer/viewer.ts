@@ -537,6 +537,7 @@ export class Viewer {
   use(tool: Mode): void {
     this.#tool = tool;
     this.#gizmo.tool = tool === "pose" ? "move" : tool;
+    if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
     this.#draw();
   }
 
@@ -1285,8 +1286,10 @@ export class Viewer {
   }
 
   /** The parts in the view. */
+  /** The handles of a person count too: the one of the head is over it. */
   get #solids(): Solid[] {
-    return [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+    const shown = [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+    return this.#poses ? [...shown, this.#limbs.solid] : shown;
   }
 
   /** It has all the places of a part that moves. */
