@@ -830,7 +830,12 @@ export class Studio {
     const kept = script ?? pulling.last;
     if (kept === null || kept === before) {
       this.cancelChange();
-      if (kept === null) this.#set({ refusal: { label: "Pull", words: "The side cannot go there.", instead: null } });
+      if (kept !== null) return;
+      const words = "The side cannot go there.";
+      const refusal = { label: "Pull", words, instead: null };
+      this.#set({ refusal });
+      const last = await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, true, false).catch(() => null);
+      if (last && !this.#disposed && this.#state.refusal === refusal) this.#set({ refusal: { ...refusal, words: `${words} It can go ${by < 0 ? "in" : "out"} by up to ${Math.abs(last.by)} ${this.#state.unit}.` } });
       return;
     }
     this.#pulling = null;
