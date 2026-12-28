@@ -38,7 +38,8 @@ export default defineConfig({
   // CI runs each project in its own shards. A new file is part of "page" without a change here.
   projects: [
     { name: "page", testIgnore: ["undo.spec.ts", ADDRESSES, ...LONG] },
-    { name: "addresses", testMatch: ADDRESSES },
+    // Two or three pages one after the other, each of which loads the engine.
+    { name: "addresses", testMatch: ADDRESSES, timeout: 120_000 },
     { name: "long", testMatch: LONG },
     // Dozens of steps each, which a machine without a graphics card draws one by one.
     { name: "undo", testMatch: "undo.spec.ts", timeout: 180_000 },
