@@ -60,7 +60,8 @@ for (const [name, key] of [["above", "7"], ["below", "Control+7"]]) {
     const theirs = await Picture.take(guest.page);
 
     expect(seen.apart(start, 8)).toBeGreaterThan(40);
-    expect(theirs.apart(seen, 8)).toBeLessThan(4);
+    // Seen flat, an outline can lie on the border between two steps of how solid a point is, and the link rounds the camera.
+    expect(theirs.moved(seen, 8)).toBeLessThan(4);
     await context.close();
   });
 }
