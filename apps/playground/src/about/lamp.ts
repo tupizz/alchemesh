@@ -316,7 +316,8 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   });
   size.observe(screen);
   signal.addEventListener("abort", () => size.disconnect());
-  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
+  const sight = new IntersectionObserver((seen) => {
+    const { isIntersecting } = seen.at(-1)!;
     isSeen = isIntersecting;
     run();
   });

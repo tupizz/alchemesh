@@ -432,7 +432,7 @@ fn dag_provenance_profiles_and_text3d_zero_false_positives() {
     assert!(!s_bare.is_consumed_operand("a"));
 
     // text3d multi-glyph solids must not false-positive FLOATING_SHELL
-    let s_text = eval_clean_scene("lbl = text3d(\"SCULTA\", height=1.0, depth=0.2)");
+    let s_text = eval_clean_scene("lbl = text3d(\"ALCHEMESH\", height=1.0, depth=0.2)");
     assert!(!s_text
         .lint(LintOptions::default())
         .findings

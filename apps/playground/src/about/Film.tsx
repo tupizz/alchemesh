@@ -12,7 +12,8 @@ export function Film({ name, about, note, isWide = false }: { name: string; abou
   useEffect(() => {
     isStopped.current = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const sight = new IntersectionObserver(
-      ([{ isIntersecting }]) => {
+      (seen) => {
+        const { isIntersecting } = seen.at(-1)!;
         if (!isIntersecting) film.current!.pause();
         else if (!isStopped.current) void film.current!.play().catch(() => {});
       },

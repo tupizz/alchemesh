@@ -40,8 +40,8 @@ fn pivot_flag_sets_the_default_and_scripts_can_override_it() {
     assert_eq!(code, 0, "{err}");
     let json = glb_json(&out);
     assert_eq!(json["nodes"][0]["translation"], serde_json::json!([0.0, 2.5, 0.0]));
-    assert_eq!(json["nodes"][0]["extras"]["sculta"]["pivot"], "base");
-    assert_eq!(json["asset"]["extras"]["sculta_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(json["nodes"][0]["extras"]["alchemesh"]["pivot"], "base");
+    assert_eq!(json["asset"]["extras"]["alchemesh_version"], env!("CARGO_PKG_VERSION"));
 
     let out = tmp_glb("override");
     let (code, err) = run_alchemesh(

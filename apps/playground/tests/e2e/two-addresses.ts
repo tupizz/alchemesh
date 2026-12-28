@@ -160,3 +160,10 @@ export const expectWhole = async (page: Page) =>
     { id: "ring", name: "Ring", script: RING.left, room: null, said: [], files: [], hasPicture: true },
     { id: "stool", name: "Stool", script: STOOL.script, room: CODE, said: [], files: [], hasPicture: true },
   ]);
+
+/** This page of the first address gives one project, and then says nothing more. Call it before the page opens. */
+export const stopAfterOne = (page: Page) =>
+  page.addInitScript(() => {
+    let asked = 0;
+    addEventListener("message", (event) => event.data?.alchemesh === "next" && ++asked > 1 && event.stopImmediatePropagation());
+  });

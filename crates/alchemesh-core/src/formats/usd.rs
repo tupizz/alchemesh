@@ -55,7 +55,7 @@ pub fn write_scene_usda_bytes_with_unit(
     let mut out = String::with_capacity(2048);
     let _ = writeln!(out, "#usda 1.0");
     let _ = writeln!(out, "(");
-    let _ = writeln!(out, "    defaultPrim = \"ScultaScene\"");
+    let _ = writeln!(out, "    defaultPrim = \"AlchemeshScene\"");
     let _ = writeln!(
         out,
         "    doc = \"Exported by alchemesh-core {}\"",
@@ -65,7 +65,7 @@ pub fn write_scene_usda_bytes_with_unit(
     let _ = writeln!(out, "    upAxis = \"{up_axis}\"");
     let _ = writeln!(out, ")");
     let _ = writeln!(out);
-    let _ = writeln!(out, "def Xform \"ScultaScene\"");
+    let _ = writeln!(out, "def Xform \"AlchemeshScene\"");
     let _ = writeln!(out, "{{");
 
     // Emit UsdPreviewSurface materials scope.
@@ -97,7 +97,7 @@ pub fn write_scene_usda_bytes_with_unit(
         let _ = writeln!(out, "        {{");
         let _ = writeln!(
             out,
-            "            token outputs:surface.connect = </ScultaScene/Materials/{mat_name}/Shader.outputs:surface>"
+            "            token outputs:surface.connect = </AlchemeshScene/Materials/{mat_name}/Shader.outputs:surface>"
         );
         let _ = writeln!(out, "            def Shader \"Shader\"");
         let _ = writeln!(out, "            {{");
@@ -140,7 +140,7 @@ pub fn write_scene_usda_bytes_with_unit(
         let _ = writeln!(out, "        uniform token subdivisionScheme = \"none\"");
         let _ = writeln!(
             out,
-            "        rel material:binding = </ScultaScene/Materials/Mat_{idx}>"
+            "        rel material:binding = </AlchemeshScene/Materials/Mat_{idx}>"
         );
         let _ = writeln!(
             out,

@@ -25,13 +25,13 @@ import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } f
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { heightOf } from "../language/shape.ts";
+import { heightOf, isPerson } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Played, Remembered, Shelf } from "../projects/shelf.ts";
+import type { NotKept, Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
@@ -119,8 +119,8 @@ interface Taken {
   isOn?: boolean;
 }
 
-/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. */
-type ImageSpot = { part: string; piece: Piece | null } | null;
+/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. `"beside"` is one too, for what no image may cover. */
+type ImageSpot = { part: string; piece: Piece | null } | "beside" | null;
 /** How the words start that say so. */
 export const ON = "Put on ";
 
@@ -183,6 +183,8 @@ export class Studio {
   #isWaiting = false;
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
+  /** This page opened before the browser gave it the projects. */
+  readonly #wasLate: boolean;
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
@@ -193,8 +195,8 @@ export class Studio {
   #taking = Promise.resolve();
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
-  /** The last length that a person asked for, until the engine has the script for it. */
-  #sizing: { side: Side; length: number } | null = null;
+  /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
+  #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
@@ -222,9 +224,10 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, invited, project, shelf, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
     this.shelf = shelf;
+    this.#wasLate = isLate;
     this.kept = before?.kept ?? new KeptFiles();
     this.#go = go;
     this.#rows = rows;
@@ -251,7 +254,7 @@ export class Studio {
     if (project) {
       this.#use(project);
       this.#engine.bring(this.#files);
-      const resume = !before && !invited && returning(project.state.id);
+      const resume = !isLate && (!before || before.#wasLate) && !invited && returning(project.state.id);
       if (resume) {
         if (resume.selected) this.#choose([resume.selected], false);
         this.#link(resume.ticket, project);
@@ -437,7 +440,14 @@ export class Studio {
 
   /** Whoever is here looks at the first scene, and did nothing with it. */
   get isUntouched(): boolean {
-    return !this.#project?.isKept && !this.#state.log.length && !this.#state.busy && !this.#demo && !location.hash;
+    const { log, busy, gesture, connecting } = this.#state;
+    return !this.#project?.isKept && !log.length && !busy && !gesture && !connecting && !this.#demo && !location.hash;
+  }
+
+  /** The browser gave the projects after the page had started, or refused to. This page goes on with what it has. */
+  hearShelf(refused: NotKept | null): void {
+    if (refused === "newer") this.#set({ notKept: refused });
+    else if (!refused) this.#project?.said();
   }
 
   /** Says something that the person should know. */
@@ -454,7 +464,17 @@ export class Studio {
     this.#forgetUnkept();
     this.#project = project;
     this.#bringFiles(project);
-    project.said = () => this.#set({ project: project.state, notKept: project.notKept });
+    // Without the others there is nothing to list.
+    project.said = () => this.#set({ project: this.shelf?.projects.isHere ? project.state : null, notKept: project.notKept });
+    project.filled = async (files) => {
+      const isOpen = () => !this.#disposed && this.#project === project;
+      // Another studio can have the project by now. It shares these files, and would take them for its own.
+      if (!isOpen()) return;
+      this.#bringFiles(project);
+      for (const [name, bytes] of files) await this.#engine.give(name, bytes).catch(() => {});
+      if (!isOpen()) return;
+      if (!this.#state.busy && !this.#state.gesture) void this.#run(this.document.text, false);
+    };
     project.parted = (name) => {
       this.disconnectMcp();
       this.#bringFiles(project);
@@ -523,7 +543,7 @@ export class Studio {
   }
 
   get canConnectMcp(): boolean {
-    return !!this.#project?.isKept && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
+    return !!this.#project?.isKept && !!this.shelf?.projects.isHere && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
   }
 
   async connectMcp(file: File): Promise<void> {
@@ -699,7 +719,12 @@ export class Studio {
   async resize(side: Side, length: number, moment: "preview" | "keep"): Promise<void> {
     const part = this.#state.selected;
     if (!part || this.#state.busy || !this.#canEdit) return;
-    const asked = (this.#sizing = { side, length });
+    const { extent } = this.#state;
+    const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
+    // The engine can take long to answer. Once the hand lets go, the panel has its length and not the one of before.
+    const shown = moment === "keep" && extent ? { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } : extent;
+    const asked = (this.#sizing = { measured, shown });
+    if (shown !== extent) this.#set({ extent: shown });
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
     const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length).catch(() => null);
@@ -711,15 +736,8 @@ export class Studio {
       this.document.preview(script);
       return void this.#run(script);
     }
+    if (script === null || script === before) return this.cancelChange();
     this.#sizing = null;
-    // The panel has the last measure of the hand, and goes back to the one of the script.
-    if (script === null || script === before) {
-      this.cancelChange();
-      const { extent } = this.#state;
-      return this.#set({ extent: extent && { ...extent } });
-    }
-    const { extent } = this.#state;
-    if (extent) this.#set({ extent: { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } });
     void this.#write(script, this.#state.selection, false);
   }
 
@@ -1068,7 +1086,10 @@ export class Studio {
   }
 
   cancelChange(): void {
+    const sizing = this.#sizing;
     this.#sizing = null;
+    // The panel has the last measure of the hand, and goes back to the one of the script.
+    if (sizing?.measured && this.#state.extent === sizing.shown) this.#set({ extent: { ...sizing.measured } });
     const copying = this.#copying;
     this.#copying = this.#early = null;
     if (!this.document.restore()) return;
@@ -1288,7 +1309,14 @@ export class Studio {
     const under = this.#viewer?.under(x, y);
     if (under === undefined) return this.#selectedSpot;
     if (!under) return null;
-    return { part: under.part, piece: this.#chosenFace?.part === under.part ? this.#chosenFace : null };
+    return this.#spotOn(under.part, this.#chosenFace?.part === under.part ? this.#chosenFace : null);
+  }
+
+  /** One image over a whole person would cover the face, the clothes and the hair with the same picture. */
+  #spotOn(part: string, piece: Piece | null): ImageSpot {
+    const script = this.document.settled;
+    const source = part.endsWith(COPIES) ? copiedFrom(script, part.slice(0, -COPIES.length)) : part;
+    return !piece && source && isPerson(script, source) ? "beside" : { part, piece };
   }
 
   /** An edge has no place for an image. */
@@ -1299,12 +1327,16 @@ export class Studio {
 
   get #selectedSpot(): ImageSpot {
     const { selected } = this.#state;
-    return selected === null ? null : { part: selected, piece: this.#chosenFace };
+    return selected === null ? null : this.#spotOn(selected, this.#chosenFace);
   }
 
   /** Marks what gets an image that is let go here, and says it in words. */
   offer(x: number, y: number): string {
     const spot = this.spotAt(x, y);
+    if (spot === "beside") {
+      this.#viewer?.mark(null);
+      return "Put beside the scene";
+    }
     this.#viewer?.mark(spot?.part ?? null);
     return spot ? `${ON}${spot.piece ? "the chosen face of " : ""}${spot.part}` : "Drop to add";
   }
@@ -1402,7 +1434,7 @@ export class Studio {
     const { width, height } = seen;
     seen.close();
     const { name, isWanted } = this.#nameFor(file.name, bytes);
-    const on = spot && !isWanted ? this.#paintable(spot) : null;
+    const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
     if (!(await this.#isNew(name, bytes, isWanted))) return null;
     if (on) {
       const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
@@ -1419,7 +1451,7 @@ export class Studio {
   }
 
   /** The part of the script that an image on this part goes to, and how wide it is there. Fails with why nobody can put one on it. */
-  #paintable({ part, piece }: NonNullable<ImageSpot>): { part: string; source: string; size: number; faces?: string } {
+  #paintable({ part, piece }: Exclude<ImageSpot, "beside" | null>): { part: string; source: string; size: number; faces?: string } {
     const script = this.document.settled;
     const isCopied = part.endsWith(COPIES);
     const name = isCopied ? part.slice(0, -COPIES.length) : part;

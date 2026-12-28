@@ -76,6 +76,20 @@ A change that touches a file format needs a round trip: write, read back, compar
 Use `expect("why this must work")` or `unwrap()` inside `#[test]` functions.
 Clippy refuses them in helper functions of a test file, so return a `Result` or handle the case there.
 
+## A flaky test is a defect
+
+On GitHub, a browser test that fails runs once more, and only that test.
+When it passes the second time the job is green, and the run has a warning, "Flaky test", with its file and line.
+The trace of the failure is in the artifacts of the run for 14 days.
+On your machine nothing runs twice.
+
+The second try saves a wait for the others.
+It does not make the result acceptable, because the same failure can be what a visitor on a slow machine sees.
+
+1. Open the trace and find out what happened, before you change a wait or a limit.
+2. Reproduce it: slow the page with `SLOW=6 npm run test:e2e -w apps/playground -- panel`, or repeat the test with `--repeat-each`.
+3. If the page is wrong, repair the page. If the test looks too early, wait for something that the page shows.
+
 ## Run them
 
 ```bash

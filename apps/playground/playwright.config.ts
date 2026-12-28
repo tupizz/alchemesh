@@ -29,7 +29,9 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   workers: 2,
   forbidOnly: !!process.env.CI,
-  reporter: [["list"]],
+  // A failure of one test does not make the others wait for another run. It still says so: a flaky test is a defect to repair.
+  retries: process.env.GITHUB_ACTIONS ? 1 : 0,
+  reporter: process.env.GITHUB_ACTIONS ? [["list"], ["./tests/flaky.ts"]] : [["list"]],
   // The full browser draws WebGL as a visitor sees it. The headless shell does not have the same graphics.
   use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
   // CI deals out the tests of "page" and "undo" to its jobs. A new file is part of "page" without a change here.

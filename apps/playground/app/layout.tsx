@@ -14,7 +14,8 @@ export const metadata: Metadata = {
   description: "Build 3D models with Claude in your browser.",
 };
 
-export const viewport: Viewport = { themeColor: "#161616", width: "device-width", initialScale: 1 };
+// The keyboard of Android makes the page lower instead of covering it. Safari does not know the word: see `src/studio/keyboard.ts`.
+export const viewport: Viewport = { themeColor: "#161616", width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (

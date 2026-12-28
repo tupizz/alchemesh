@@ -39,7 +39,7 @@ pub struct Export3mfOptions {
 impl Default for Export3mfOptions {
     fn default() -> Self {
         Self {
-            part_name: "sculta_part".into(),
+            part_name: "alchemesh_part".into(),
             scale_to_mm: 1.0,
             layer_height_mm: None,
             nozzle_mm: None,
@@ -683,7 +683,7 @@ pub fn export_3mf_bytes(
     validate_mesh_bounds(mesh, &options.part_name)?;
     let scaled = scale_mesh_to_mm(mesh, options.scale_to_mm);
     let name = if options.part_name.trim().is_empty() {
-        "sculta_part".to_string()
+        "alchemesh_part".to_string()
     } else {
         options.part_name.clone()
     };

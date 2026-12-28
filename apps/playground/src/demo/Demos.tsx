@@ -16,7 +16,8 @@ function Clip({ id }: { id: string }) {
     if (card.clientWidth < WIDE_PX || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const start = () => void film.current?.play().catch(() => {});
     const sight = new IntersectionObserver(
-      ([{ isIntersecting }]) => {
+      (seen) => {
+        const { isIntersecting } = seen.at(-1)!;
         if (!isIntersecting) return;
         sight.disconnect();
         start();
