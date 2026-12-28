@@ -52,6 +52,89 @@ const countLit = (page: Page) =>
   });
 const lit = (page: Page) => page.evaluate(() => (globalThis as unknown as { lit: string[] }).lit);
 
+/** The lamp is on and every machine works. */
+const opened = async (page: Page) => {
+  await live(page).waitFor();
+  await page.waitForTimeout(4000);
+};
+
+/** How bright the whole table is, in each of the first pictures of the scene, from 0 to 255. */
+const watchTheLight = (page: Page) =>
+  page.addInitScript(() => {
+    const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => unknown;
+    Object.assign(HTMLCanvasElement.prototype, {
+      getContext(this: HTMLCanvasElement, kind: string, options?: object) {
+        return get.call(this, kind, kind === "webgl2" ? { ...options, preserveDrawingBuffer: true } : options);
+      },
+    });
+    const seen: { time: number; bright: number }[] = [];
+    Object.assign(globalThis, { seen });
+    const small = new OffscreenCanvas(32, 20).getContext("2d", { willReadFrequently: true })!;
+    let start = 0;
+    const look = (time: number) => {
+      const canvas = document.querySelector<HTMLCanvasElement>("section[data-live] canvas");
+      if (canvas) {
+        start ||= time;
+        small.drawImage(canvas, 0, 0, 32, 20);
+        const { data } = small.getImageData(0, 0, 32, 20);
+        seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+
+test.describe("the opening", () => {
+  test("the lamp comes on in less than four seconds and without a flash, and the words are there from the start", async ({ page }) => {
+    await drawSteadily(page, 48);
+    await watchTheLight(page);
+    await page.goto("/about");
+    const editor = page.getByRole("link", { name: "Open the editor" }).first();
+    await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+    await expect(editor).toBeInViewport();
+    const see = () => page.evaluate(() => (globalThis as unknown as { seen: { time: number; bright: number }[] }).seen);
+    await expect.poll(async () => (await see()).at(-1)?.time, { timeout: 40_000 }).toBeGreaterThan(4000);
+    const seen = await see();
+    const last = seen.findLast(({ time }) => time < 4000)!.bright;
+    expect(seen[0].bright).toBeLessThan(last / 3);
+    // Nothing is much brighter than how it ends, and no picture is much brighter than the one before.
+    expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
+    expect(Math.max(...seen.slice(1).map(({ bright }, i) => bright - seen[i].bright))).toBeLessThan(last / 6);
+    await editor.click();
+    await page.waitForURL((url) => url.pathname === "/");
+  });
+
+  test("somebody who arrives in the middle of the page finds the light on", async ({ page }) => {
+    await page.goto("/about#van");
+    await live(page).waitFor();
+    await expect(page.locator('[data-shows="van"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Give it bigger wheels." })).toBeInViewport();
+    const picture = await page.screenshot({ clip: { x: 640, y: 200, width: 600, height: 500 } });
+    const bright = await page.evaluate(async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data.reduce((most, value, i) => (i % 4 === 3 ? most : Math.max(most, value)), 0);
+    }, [...picture]);
+    expect(bright).toBeGreaterThan(200);
+  });
+
+  test("the way back goes to where the reader came from", async ({ page }) => {
+    await page.goto("/about");
+    await opened(page);
+    await page.mouse.move(700, 300);
+    const box = () => object(page, "Clock").boundingBox();
+    const before = (await box())!;
+    const main = page.locator("main");
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => main.evaluate((main) => main.scrollTop)).toBe(300);
+    await main.evaluate((main) => (main.scrollTop = document.querySelector<HTMLElement>("#arm")!.offsetTop));
+    await expect(page.locator('[data-shows="arm"]')).toHaveCount(0);
+    await main.evaluate((main) => (main.scrollTop = 0));
+    await expect.poll(async () => Math.abs((await box())!.x - before.x) + Math.abs((await box())!.width - before.width)).toBeLessThan(1);
+  });
+});
+
 test.describe("with a pointer", () => {
   test("the lamp turns to the pointer, and a click opens the object in the editor", async ({ page }) => {
     const broken: string[] = [];
@@ -193,7 +276,7 @@ test.describe("with a pointer", () => {
   test("a click on the sign goes to the next section", async ({ page }) => {
     await page.goto("/about");
     await page.getByRole("link", { name: "Scroll", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Watch a scripted demo." })).toBeInViewport();
+    await expect(page.getByRole("heading", { name: "Drag a number." })).toBeInViewport();
   });
 
   test("the keyboard reaches the editor first and then every object", async ({ page }) => {
@@ -262,12 +345,31 @@ test.describe("on a phone", () => {
     await live(page).waitFor();
     await page.touchscreen.tap(195, 20);
     for (const name of ["Clock", "Engine", "Robot arm", "Camper van", "Person"]) {
-      await object(page, name).tap();
+      // The person walks, and `tap` waits for what stands still.
+      const box = (await object(page, name).boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(object(page, name)).toHaveAttribute("data-lit");
       const { x, width } = (await object(page, name).locator("span").boundingBox())!;
       expect(x).toBeGreaterThanOrEqual(8);
       expect(x + width).toBeLessThanOrEqual(382);
     }
   });
+});
+
+test("on a phone the words go by under the machine, and never over it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/about");
+  await live(page).waitFor();
+  // Without the words the upper part of the screen is the same.
+  for (const id of ["engine", "van"]) {
+    await page.locator(`#${id}`).evaluate((element: HTMLElement) => (element.closest("main")!.scrollTop = element.offsetTop - 200));
+    await page.locator(`[data-shows="${id}"]`).waitFor();
+    const clip = { x: 0, y: 0, width: 390, height: 340 };
+    const before = await page.screenshot({ clip });
+    await page.locator(`#${id} > div`).evaluate((words) => (words.style.visibility = "hidden"));
+    expect((await page.screenshot({ clip })).equals(before)).toBe(true);
+  }
 });
 
 test("with less motion the pointer moves nothing, and a click still moves the light at once", async ({ page }) => {
@@ -296,35 +398,6 @@ const drawSlowly = async (page: Page, times = 2.9) => {
   }, times);
   await countDraws(page);
 };
-/**
- * Counts the pictures of a move, from the first one until nothing moves.
- * The page counts before the move starts: a computer that draws slowly can end the move while the test still asks for the count.
- */
-const picturesOf = async (page: Page, move: () => Promise<void>): Promise<number> => {
-  await page.evaluate(() => {
-    const drawn = () => (globalThis as unknown as { draws: number }).draws;
-    const start = performance.now();
-    let last = drawn();
-    let [pictures, still] = [0, 0];
-    const count = new Promise<number | null>((resolve) => {
-      const look = () => {
-        const now = drawn();
-        if (now === last) still++;
-        else [last, still, pictures] = [now, 0, pictures + 1];
-        if (pictures && still === 5) resolve(pictures);
-        else if (!pictures && performance.now() - start > 15_000) resolve(null);
-        else requestAnimationFrame(look);
-      };
-      requestAnimationFrame(look);
-    });
-    Object.assign(globalThis, { count });
-  });
-  await move();
-  const pictures = await page.evaluate(() => (globalThis as unknown as { count: Promise<number | null> }).count);
-  if (pictures === null) throw new Error("The page drew nothing in the 15 seconds after the count started, so the move did not reach it.");
-  return pictures;
-};
-
 test("the lamp gets there as soon when the computer draws slowly", async ({ page }) => {
   await drawSlowly(page);
   // The page can look at its own picture at any time.
@@ -402,19 +475,25 @@ test("the editor loads nothing of this page", async ({ page }) => {
 test.describe("an object in the hands of the reader", () => {
   const station = (page: Page, title: RegExp) => page.locator("article", { has: page.getByRole("heading", { name: title }) });
   const stage = (page: Page) => page.locator("[data-shows]");
-  const open = async (page: Page, title: RegExp, id: string) => {
-    await page.goto("/about");
-    await station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const see = async (page: Page, id: string) => {
+    await page.locator(`#${id}`).evaluate((element) => element.scrollIntoView({ block: "center" }));
     await page.locator(`[data-shows="${id}"]`).waitFor();
   };
+  const open = async (page: Page, id: string) => {
+    await page.goto("/about");
+    await live(page).waitFor();
+    await see(page, id);
+  };
+  /** The machine, without the words. */
+  const machine = (page: Page) => page.screenshot({ clip: { x: 640, y: 60, width: 620, height: 680 } });
 
   test("a number that is dragged changes the machine, and the editor opens what the reader made", async ({ page }) => {
     // Without the motion, only the number changes the picture.
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await open(page, /Drag a number/, "engine");
+    await open(page, "engine");
     const cylinders = page.getByRole("slider", { name: "cylinders" });
     await expect(cylinders).toHaveAttribute("aria-valuenow", "5");
-    const before = await stage(page).locator("canvas").screenshot();
+    const before = await machine(page);
     const box = (await cylinders.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
@@ -423,7 +502,7 @@ test.describe("an object in the hands of the reader", () => {
     await expect(cylinders).toHaveAttribute("aria-valuenow", "7");
     // What the engine made last is what the script says now.
     await expect(stage(page)).toHaveAttribute("data-made", /^cylinders = 7$/m);
-    expect((await stage(page).locator("canvas").screenshot()).equals(before)).toBe(false);
+    expect((await machine(page)).equals(before)).toBe(false);
 
     await station(page, /Drag a number/).getByRole("link", { name: "Open in the editor" }).click();
     await expect(page.locator(".cm-content")).toContainText("cylinders = 7");
@@ -431,30 +510,29 @@ test.describe("an object in the hands of the reader", () => {
 
   test("a machine goes on after a number changed", async ({ page }) => {
     await drawSteadily(page);
-    await open(page, /Move the cup/, "arm");
-    const canvas = stage(page).locator("canvas");
+    await open(page, "arm");
     await page.getByRole("slider", { name: "cup_x" }).press("End");
     await expect(stage(page)).toHaveAttribute("data-made", /^cup_x = 400$/m);
     // The light and the turn come to rest, and the engine makes the motion.
     await page.waitForTimeout(4000);
-    const before = await canvas.screenshot();
-    await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 15_000 }).toBe(false);
+    const before = await machine(page);
+    await expect.poll(async () => (await machine(page)).equals(before), { timeout: 15_000 }).toBe(false);
   });
 
-  test("an object that is turned comes to rest as soon when the computer draws slowly", async ({ page }) => {
-    await drawSlowly(page);
-    // The one that does not move by itself.
-    await open(page, /ten poses/, "person");
-    // The light has come back.
-    await page.waitForTimeout(1500);
-    const box = (await stage(page).locator("canvas").boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  test("a hand turns the machine", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "van");
+    const before = await machine(page);
+    await page.mouse.move(900, 420);
     await page.mouse.down();
-    expect(await picturesOf(page, () => page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2))).toBeLessThanOrEqual(24);
+    await page.mouse.move(1100, 420, { steps: 4 });
+    await page.mouse.up();
+    expect((await machine(page)).equals(before)).toBe(false);
   });
+
 
   test("the keys change a number, and stop at its ends", async ({ page }) => {
-    await open(page, /Move an axle/, "clock");
+    await open(page, "clock");
     const angle = page.getByRole("slider", { name: "to_wheel" });
     await angle.press("ArrowRight");
     await expect(angle).toHaveAttribute("aria-valuenow", "61");
@@ -464,73 +542,51 @@ test.describe("an object in the hands of the reader", () => {
     await expect(stage(page)).toHaveAttribute("data-made", /^to_wheel = 40$/m);
   });
 
-  test("a person takes another pose, and the body comes only when it is asked for", async ({ page }) => {
-    const bodies: string[] = [];
-    page.on("request", (request) => request.url().includes("person") && bodies.push(new URL(request.url()).pathname));
-    await open(page, /Drag a number/, "engine");
-    expect(bodies).toEqual([]);
-    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
-    await page.locator('[data-shows="person"]').waitFor();
-    // The light comes back.
-    await page.waitForTimeout(1500);
-    const canvas = stage(page).locator("canvas");
-    const waving = await canvas.screenshot();
-    await page.getByRole("slider", { name: "pose" }).press("End");
-    await expect(stage(page)).toHaveAttribute("data-made", /^pose = 9$/m);
-    expect((await canvas.screenshot()).equals(waving)).toBe(false);
+  test("the person changes with the numbers, and the engine comes only when a number is near", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const asked: string[] = [];
+    page.on("request", (request) => request.url().includes(".wasm") && asked.push(new URL(request.url()).pathname));
+    await page.goto("/about");
+    await live(page).waitFor();
+    await page.waitForLoadState("networkidle");
+    expect(asked).toEqual([]);
+    await see(page, "walker");
+    const before = await machine(page);
+    await page.getByRole("slider", { name: "height" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^height = 200$/m);
+    expect((await machine(page)).equals(before)).toBe(false);
   });
 
-  test("the next object is there already when the network is slow", async ({ page }) => {
-    const arrives = page.waitForResponse("**/objects/person.glb");
-    await open(page, /Move the cup/, "arm");
-    await (await arrives).finished();
-    await page.route("**/objects/person.glb", (route) => route.abort());
-    await station(page, /ten poses/).evaluate((element) => element.scrollIntoView({ block: "center" }));
-    await page.locator('[data-shows="person"]').waitFor();
+
+
+
+  test("a machine keeps the numbers of the reader when the camera comes back", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "engine");
+    await page.getByRole("slider", { name: "cylinders" }).press("End");
+    await expect(stage(page)).toHaveAttribute("data-made", /^cylinders = 7$/m);
+    const mine = await machine(page);
+    await see(page, "clock");
+    await see(page, "engine");
+    await expect(page.getByRole("slider", { name: "cylinders" })).toHaveAttribute("aria-valuenow", "7");
+    expect((await machine(page)).equals(mine)).toBe(true);
   });
 
-  test("an object that comes back late still has the numbers of the reader", async ({ page }) => {
-    const see = (title: RegExp) => station(page, title).evaluate((element) => element.scrollIntoView({ block: "center" }));
-    const canvas = stage(page).locator("canvas");
-    await open(page, /ten poses/, "person");
-    await page.getByRole("slider", { name: "pose" }).press("End");
-    await expect(stage(page)).toHaveAttribute("data-made", /^pose = 9$/m);
-    // The light and the turn come to rest.
-    await page.waitForTimeout(2000);
-    const mine = await canvas.screenshot();
-    await see(/Save it/);
-    await page.locator('[data-shows="van"]').waitFor();
-
-    let arrive = () => {};
-    const held = new Promise<void>((resolve) => (arrive = resolve));
-    await page.route("**/objects/person.glb", async (route) => {
-      await held;
-      await route.continue();
-    });
-    const asked = page.waitForRequest("**/objects/person.glb");
-    await see(/ten poses/);
-    await asked;
-    // The engine is long ready before the file.
-    await page.waitForTimeout(1500);
-    arrive();
-    await page.locator('[data-shows="person"]').waitFor();
-    await expect.poll(async () => (await canvas.screenshot()).equals(mine), { timeout: 8000 }).toBe(true);
-  });
 
   test("the page says so when a file could not be made", async ({ page }) => {
     await page.route("**/*.wasm", (route) => route.abort());
-    await open(page, /Save it/, "van");
+    await open(page, "van");
     await page.getByRole("button", { name: "Download GLB" }).click();
-    await expect(station(page, /Save it/).getByRole("alert")).toHaveText("The file was not made. Try again.");
+    await expect(station(page, /bigger wheels/).getByRole("alert")).toHaveText("The file was not made. Try again.");
     await page.unroute("**/*.wasm");
     const arrives = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download GLB" }).click();
     expect((await arrives).suggestedFilename()).toBe("van.glb");
-    await expect(station(page, /Save it/).getByRole("alert")).toHaveCount(0);
+    await expect(station(page, /bigger wheels/).getByRole("alert")).toHaveCount(0);
   });
 
   test("a file can be saved from the page", async ({ page }) => {
-    await open(page, /Save it/, "van");
+    await open(page, "van");
     for (const [format, start] of [["GLB", "glTF"], ["STEP", "ISO-10303-21"]]) {
       const arrives = page.waitForEvent("download");
       await page.getByRole("button", { name: `Download ${format}` }).click();
@@ -542,12 +598,12 @@ test.describe("an object in the hands of the reader", () => {
   test("without WebGL every object is a picture, and no button offers what cannot be done", async ({ page }) => {
     await withoutWebGL(page);
     await page.goto("/about");
-    await station(page, /Save it/).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await station(page, /bigger wheels/).evaluate((element) => element.scrollIntoView({ block: "center" }));
     const picture = page.locator('img[src="/about/van.webp"]');
     await expect(picture).toBeVisible();
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
     await expect(page.getByRole("button", { name: /Download/ })).toHaveCount(0);
-    await expect(station(page, /Save it/).getByRole("link", { name: "Open in the editor" })).toBeVisible();
+    await expect(station(page, /bigger wheels/).getByRole("link", { name: "Open in the editor" })).toBeVisible();
   });
 });
 

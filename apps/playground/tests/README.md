@@ -159,7 +159,6 @@ Written before the code. Each line names the test that covers it.
 | A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
-| The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
@@ -346,8 +345,12 @@ Written before the code. Each line names the test that covers it.
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
-| Everyone who opens the about page downloads the body of a person | It comes when a pose or the height changes | `e2e/about` |
-| On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
+| Everyone who opens the about page downloads the engine | It comes when the first number is near | `e2e/about` |
+| The opening of the about page hides the title, takes long or flashes | The words and the button work from the first moment, the lamp is on in less than four seconds, and no picture is much brighter than the one before | `e2e/about` |
+| Somebody opens the about page in its middle, and stands in the dark until the opening is over | The light is on and the camera is there at once | `e2e/about` |
+| The camera of the about page takes the scroll away, or comes back to another place | The page scrolls as any other, and the way back ends where it began | `e2e/about` |
+| A machine of the about page loses the numbers of the reader when the camera leaves it | It stands there as the reader left it | `e2e/about` |
+| On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
