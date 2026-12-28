@@ -98,7 +98,7 @@ const opened = async (page: Page) => {
   await page.waitForTimeout(4000);
 };
 
-/** How bright the whole table is while the scene opens, from 0 to 255. Every sixth picture has pixels, which is enough to see a flash. Goes with `countDraws`. */
+/** How bright the whole table is while the scene opens, from 0 to 255: every picture until the lamp is on, and then every third. Goes with `countDraws`. */
 const watchTheLight = (page: Page) =>
   page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => unknown;
@@ -120,7 +120,7 @@ const watchTheLight = (page: Page) =>
         const { data } = small.getImageData(0, 0, 32, 20);
         seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
       }
-      it.hasPixels = pictures++ % 6 === 0;
+      it.hasPixels = !start || time - start < 1700 || pictures++ % 3 === 0;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
@@ -128,8 +128,10 @@ const watchTheLight = (page: Page) =>
 
 test.describe("the opening", () => {
   test("the lamp comes on in less than four seconds and without a flash, and the words are there from the start", async ({ page }) => {
+    // A small one, because without a graphics card every point takes time.
+    await page.setViewportSize({ width: 800, height: 500 });
     await drawSteadily(page, 48);
-    await countDraws(page, false);
+    await countDraws(page);
     await watchTheLight(page);
     await page.goto("/about");
     const editor = page.getByRole("link", { name: "Open the editor" }).first();
@@ -141,9 +143,11 @@ test.describe("the opening", () => {
     const last = seen.findLast(({ time }) => time < 4000)!.bright;
     expect(seen[0].bright).toBeLessThan(last / 3);
     expect(seen.length).toBeGreaterThan(10);
-    // Nothing is much brighter than how it ends, and the light does not come all at once: 0.3 seconds have less than three quarters of it.
+    // Nothing is much brighter than how it ends, and no picture brings more than a fifth of the light.
     expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
-    expect(Math.max(...seen.slice(1).map(({ bright }, i) => bright - seen[i].bright))).toBeLessThan(last * 0.75);
+    const steps = seen.slice(1).flatMap(({ time, bright }, i) => (time - seen[i].time < 60 ? [bright - seen[i].bright] : []));
+    expect(steps.length).toBeGreaterThan(30);
+    expect(Math.max(...steps)).toBeLessThan(last / 5);
     await editor.click();
     await page.waitForURL((url) => url.pathname === "/");
   });
@@ -370,6 +374,8 @@ for (const [who, open] of Object.entries({
   "a screen reader": (page: Page) => object(page, "Person").evaluate((link: HTMLElement) => link.click()),
 }))
   test(`the person who walks opens with ${who}`, async ({ page }) => {
+    await drawSteadily(page, 48);
+    await countDraws(page, false);
     await page.goto("/about");
     await opened(page);
     const { x } = (await object(page, "Person").boundingBox())!;
@@ -380,7 +386,7 @@ for (const [who, open] of Object.entries({
   });
 
 test("the machines work and the person walks as long as the first screen is seen", async ({ page }) => {
-  await drawSteadily(page);
+  await drawSteadily(page, 48);
   await countDraws(page, false);
   await page.goto("/about");
   await live(page).waitFor();
@@ -688,12 +694,12 @@ for (const [name, id] of Object.entries({ "the first screen": null, "a machine":
     await countDraws(page, false);
     await page.goto("/about");
     await live(page).waitFor();
-    const heading = page.getByRole("heading", id ? { name: /Move the cup/ } : { level: 1 });
-    await heading.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const place = page.locator(id ? `#${id}` : "h1");
+    await place.evaluate((element) => element.scrollIntoView({ block: "center" }));
     if (id) await page.locator(`[data-shows="${id}"]`).waitFor();
     // The light and the turn come to rest.
     await page.waitForTimeout(3000);
-    await heading.evaluate(async (element) => {
+    await place.evaluate(async (element) => {
       const it = globalThis as unknown as { isBusy: boolean; hear(): void };
       const main = element.closest("main")!;
       const back = main.scrollTop;
@@ -759,7 +765,8 @@ test.describe("an object in the hands of the reader", () => {
   });
 
   test("the page says that it works on a number while the engine takes long, and the machine stays", async ({ page }) => {
-    await countDraws(page);
+    await drawSteadily(page);
+    await countDraws(page, false);
     let give = () => {};
     const waits = new Promise<void>((resolve) => (give = resolve));
     await page.route("**/*.wasm*", async (route) => {
