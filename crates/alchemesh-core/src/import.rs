@@ -48,14 +48,14 @@ pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
 
 /// Apply `ALCHEMESH_MAX_IMPORT_BYTES` and `ALCHEMESH_MAX_FACES` environment overrides if present.
 pub fn apply_env_import_limits() {
-    if let Ok(raw) = crate::env::var("MAX_IMPORT_BYTES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_IMPORT_BYTES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
             }
         }
     }
-    if let Ok(raw) = crate::env::var("MAX_FACES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_FACES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
