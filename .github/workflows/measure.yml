@@ -1,0 +1,25 @@
+name: Measure
+on:
+  push:
+    branches: ["measure/**"]
+jobs:
+  about:
+    name: probe ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w apps/playground
+      - working-directory: apps/playground
+        run: |
+          npx playwright install --with-deps firefox
+          npx playwright install --no-shell chromium
+          xvfb-run -a npx playwright test addresses-probe --project addresses --repeat-each 25 --trace off --retries 0
