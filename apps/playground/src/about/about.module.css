@@ -102,6 +102,8 @@
 
 .objects {
   padding: 0;
+  /* What is in front is only in front of the other objects. */
+  isolation: isolate;
   list-style: none;
 }
 
