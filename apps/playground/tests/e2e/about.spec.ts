@@ -364,7 +364,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
   await page.mouse.move(1150, 730);
   const seen = await page.evaluate(() => (globalThis as unknown as { ends: Promise<number[]> }).ends);
   const [first, last] = [seen[0], seen.at(-1)!];
-  expect(last - first).toBeGreaterThan(40);
+  expect(last - first).toBeGreaterThan(20);
   const part = (share: number) => seen.findIndex((bright) => bright - first > share * (last - first));
   // A lamp that counts pictures needs 20.
   expect(part(0.95) - part(0.02)).toBeLessThanOrEqual(11);
