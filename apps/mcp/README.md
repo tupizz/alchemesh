@@ -24,7 +24,7 @@ The scripts come from strangers.
 
 | | |
 | --- | --- |
-| A request | 100 KB |
+| A request | 100 KB, and one in each body |
 | A scene | 10 s and 512 MB |
 | Scenes at the same time | 3 in one instance, and the others wait up to 10 s |
 | Files and network | None |

@@ -188,6 +188,21 @@ test("a body that is no JSON, or no request, is refused with an error that a pro
   }
 });
 
+test("a list of requests in one body is refused, and makes no scene", async () => {
+  const scenes = Array.from({ length: 5 }, (_, i) => ({ jsonrpc: "2.0", id: i, method: "tools/call", params: { name: "make", arguments: { script: `listed${i} = box(1, 1, 1)` } } }));
+  const list = JSON.stringify(scenes);
+  const made = () => service.log().split('"outcome":"made"').length;
+  const before = made();
+
+  for (const body of [list, ` \r\n\t${list}`, `\uFEFF${list}`, JSON.stringify(scenes.slice(0, 1))]) {
+    // The first version of the protocol over HTTP is the only one that had lists.
+    const response = await post(body, { "mcp-protocol-version": "2025-03-26" });
+    assert.equal(response.status, 400, JSON.stringify(body.slice(0, 20)));
+    assert.match((await response.json()).error.message, /one request/);
+  }
+  assert.equal(made(), before);
+});
+
 test("the log has neither the script nor the link, whatever goes wrong", async () => {
   const secret = "zebra_9041";
   const scripts = [`${secret} = box(1, 1, 1)`, `${secret} = nothing(1)`, `a = load("${secret}.obj")`, `${GREEDY}\n${secret} = 1`];

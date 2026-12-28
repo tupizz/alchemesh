@@ -75,9 +75,32 @@ function server() {
 
 const quiet = () => {};
 
-export const { fetch } = createMcpHandler(server, {
+const protocol = createMcpHandler(server, {
   maxRequestBodySize: LARGEST_REQUEST,
   responseMode: "json",
   onerror: (error) => note({ outcome: "refused", error: error.name }),
   logger: { debug: quiet, info: quiet, warn: quiet, error: quiet },
 });
+
+/** Whether the body is a list. It reads up to the first letter, as the parser does: without a byte order mark. */
+async function isList(request) {
+  const letters = new TextDecoder();
+  const reader = request.clone().body?.getReader();
+  for (;;) {
+    const { done, value } = (await reader?.read()) ?? { done: true };
+    if (done) return false;
+    const first = /[^ \t\r\n]/.exec(letters.decode(value, { stream: true }))?.[0];
+    if (!first) continue;
+    reader.cancel().catch(quiet);
+    return first === "[";
+  }
+}
+
+export async function fetch(request) {
+  // Old versions of the protocol have lists, and one list could take every place and the whole queue.
+  if (await isList(request)) {
+    note({ outcome: "refused", error: "list" });
+    return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one request in each body, not a list" } }, { status: 400 });
+  }
+  return protocol.fetch(request);
+}
