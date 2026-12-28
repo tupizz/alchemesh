@@ -351,11 +351,16 @@ Written before the code. Each line names the test that covers it.
 | Nobody sees that the first screen of the about page goes on below, or that its objects open | A sign to scroll stands there until the first scroll, and the lamp goes from object to object and shows what a click does | `e2e/about` |
 | The lamp of the about page goes on by itself while somebody uses the page | Its round ends for good at the first move, tap, key or scroll | `e2e/about` |
 | The round of the lamp keeps a phone or a computer without a graphics card busy, and the rest of the page waits | It goes round once, stands still while nobody sees it, and ends as soon as the pictures take long | `e2e/about` |
+| The machines of the about page keep a weak phone busy | When the pictures take long the scene gets lighter, and when that is not enough it stands still | `e2e/about` |
 | The words of an object stay on the screen after the pointer left it | They go when the pointer goes, also when the lamp showed them first | `e2e/about` |
 | On a phone the words of an object at the side are cut, or too small for a finger | They stay inside the screen, 44 pixels high, and a tap on them opens the object | `e2e/about` |
 | Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
 | A number of an object on the about page goes to an end where a part gets lost or the engine refuses the script | Every part is there at both ends of every number | `unit/about` |
 | A reader changes an object, and the editor opens the one from before | It opens with the numbers of the reader | `e2e/about` |
+| A machine of the about page stands still, or goes on where nobody sees it and warms the computer | It works while it is on the screen, and nothing is drawn after that | `e2e/about` |
+| A number is changed on the about page, and the machine stops for good | It stands under the hand, and goes on when the number rests | `e2e/about` |
+| A small file of the about page moves a part, or bends a person, in another way than the file says | At three moments it is where the loader of three.js puts it, up to a twentieth of a millimetre | `unit/about-files` |
+| The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |

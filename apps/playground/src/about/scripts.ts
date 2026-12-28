@@ -5,6 +5,7 @@ import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople } from "../../../../lib/person.mjs";
 import { TO_EDITOR } from "../addresses.ts";
 import { toLink } from "../studio/share.ts";
+import { pack } from "./pack.ts";
 import { STATIONS } from "./stations.ts";
 import { LAMP, TABLE } from "./table.ts";
 
@@ -27,7 +28,7 @@ export async function build(id: string): Promise<Uint8Array<ArrayBuffer>> {
   const session = engine.createSession();
   try {
     people.during(session, () => session.eval(script, { strict: true }));
-    return new Uint8Array(session.exportSceneBytes("glb"));
+    return await pack(session.exportSceneBytes("glb"));
   } finally {
     session.free();
   }

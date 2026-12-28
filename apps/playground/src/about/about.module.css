@@ -102,6 +102,8 @@
 
 .objects {
   padding: 0;
+  /* What is in front is only in front of the other objects. */
+  isolation: isolate;
   list-style: none;
 }
 
@@ -112,6 +114,7 @@
 
 .objects a {
   position: absolute;
+  z-index: var(--front);
   border-radius: 12px;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
@@ -136,6 +139,11 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 140ms var(--ease-out), translate 140ms var(--ease-out);
+}
+
+/* Above every place on the table, so that a finger gets its button. */
+.objects a[data-lit] {
+  z-index: 200;
 }
 
 .objects a:is(:focus-visible, [data-lit]) span {
@@ -206,7 +214,7 @@
 }
 
 .stage {
-  grid-area: 1 / 2 / span 6 / auto;
+  grid-area: 1 / 2 / span 5 / auto;
 }
 
 .stage > div {
@@ -732,6 +740,7 @@
 /* A finger needs more room than a pointer. */
 @media (pointer: coarse) {
   .objects span {
+    left: clamp(116px - var(--left), 50%, 100cqw - 116px - var(--left));
     height: 44px;
     padding: 0 12px 0 16px;
     font-size: 16px;
