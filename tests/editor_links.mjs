@@ -35,7 +35,7 @@ const CUBE = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0
 
 /** The same server for every test, wherever this runs. */
 const HERE = Object.fromEntries(
-  Object.entries(process.env).filter(([name]) => !/^(ALCHEMESH|SCULTA)_|^SSH_|^CODESPACES$|^REMOTE_CONTAINERS$/.test(name))
+  Object.entries(process.env).filter(([name]) => !/^ALCHEMESH_|^SSH_|^CODESPACES$|^REMOTE_CONTAINERS$/.test(name))
 );
 
 async function open([command, ...first], { args = ["--editor-link=local"], env = {} } = {}) {
