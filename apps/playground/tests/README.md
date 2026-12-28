@@ -340,6 +340,11 @@ Written before the code. Each line names the test that covers it.
 | The graphics card gives up on a picture of this size, or has no room for it, and an empty or a black one is saved | Nothing is saved, and the page says that it failed | `e2e/save` |
 | The about page needs 3D to say what Alchemesh is, and a browser without WebGL shows a dark screen | The words, the way to the editor and a picture of the same table are there before any 3D | `e2e/about` |
 | The lamp of the about page answers only a mouse | A finger lights an object first and opens it with the next tap. The focus lights it too | `e2e/about` |
+| Nobody sees that the first screen of the about page goes on below, or that its objects open | A sign to scroll stands there until the first scroll, and the lamp goes from object to object and shows what a click does | `e2e/about` |
+| The lamp of the about page goes on by itself while somebody uses the page | Its round ends for good at the first move, tap, key or scroll | `e2e/about` |
+| The round of the lamp keeps a phone or a computer without a graphics card busy, and the rest of the page waits | It goes round once, stands still while nobody sees it, and ends as soon as the pictures take long | `e2e/about` |
+| The words of an object stay on the screen after the pointer left it | They go when the pointer goes, also when the lamp showed them first | `e2e/about` |
+| On a phone the words of an object at the side are cut, or too small for a finger | They stay inside the screen, 44 pixels high, and a tap on them opens the object | `e2e/about` |
 | Someone asked for less motion, and the lamp follows the pointer all the same | It moves only for a click, a tap or the focus, and then at once | `e2e/about` |
 | A number of an object on the about page goes to an end where a part gets lost or the engine refuses the script | Every part is there at both ends of every number | `unit/about` |
 | A reader changes an object, and the editor opens the one from before | It opens with the numbers of the reader | `e2e/about` |
@@ -356,6 +361,10 @@ Written before the code. Each line names the test that covers it.
 | The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
 | The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
 | The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
+| Someone looks through the camera of the script and does not see what the video will have, or part of the picture is out of a small window | The view shows the same picture as the video, whole, also on a phone | `e2e/video`, `e2e/camera` |
+| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
+| The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
+| A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
 | Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |

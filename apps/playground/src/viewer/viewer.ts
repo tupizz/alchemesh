@@ -26,7 +26,7 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
-import type { ScriptCamera } from "../engine/cameras.ts";
+import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
@@ -178,6 +178,8 @@ export interface Filmed {
   look: LookId;
   aspect: number;
   camera: ScriptCamera | null;
+  /** A click gives the view back, as a drag does. */
+  endsWithClick?: boolean;
 }
 
 interface Preview extends Filmed {
@@ -283,13 +285,18 @@ export class Viewer {
     this.#overlay.add(this.#gizmo, this.#targets);
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
+      taken: () => this.#takeCamera(),
       moved: (reframed) => {
         if (reframed) this.#following = "nothing";
         this.#draw();
         events.steered();
       },
       clicked: (x, y, adds) => {
-        if (this.#filmed) return;
+        if (this.#filmed) {
+          if (!this.#filmed.endsWithClick) return;
+          this.#takeCamera();
+          return events.steered();
+        }
         const hit = this.#hit(this.#rayAt(x, y));
         events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
@@ -526,7 +533,25 @@ export class Viewer {
     this.#draw();
   }
 
+  /** The person takes the camera from the script, and goes on from where it is. */
+  #takeCamera(): void {
+    const filmed = this.#filmed;
+    if (!filmed?.camera) return;
+    const { eye, turn } = at(filmed.camera, this.#player.second);
+    const view = this.#size;
+    const ahead = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...turn));
+    const ray = new Raycaster(new Vector3(...eye), ahead);
+    ray.layers.enableAll();
+    // Beside every part it turns around what is as far away as the middle of the scene.
+    const middle = this.#bounds().getCenter(new Vector3()).sub(ray.ray.origin);
+    const distance = this.#hit(ray)?.distance ?? Math.max(middle.dot(ahead), middle.length() * 0.1);
+    this.#camera.takeFrom({ eye, turn, fov: filmed.camera.fov, frame: frameIn(view, filmed.aspect), view }, distance);
+    this.#following = "nothing";
+    filmed.camera = null;
+  }
+
   look(view: ViewName): void {
+    this.#takeCamera();
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
     if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
@@ -535,6 +560,7 @@ export class Viewer {
   }
 
   toggleProjection(): void {
+    this.#takeCamera();
     this.#camera.isOrthographic = !this.#camera.isOrthographic;
     this.#draw();
     this.#events.steered();
@@ -542,6 +568,7 @@ export class Viewer {
 
   /** Fits the selection, or the whole scene, in the view. */
   frame(selection = false): void {
+    this.#takeCamera();
     this.#fit(selection);
     if (!selection && this.#camera.height < this.#ground) {
       // Nobody finds the way back from under the ground.

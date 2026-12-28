@@ -13,7 +13,7 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
-import type { ScriptCamera } from "../engine/cameras.ts";
+import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
@@ -207,7 +207,7 @@ export class Studio {
   /** The page knows what the operations do. */
   #isTaught = false;
   #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
-  /** The cameras of the scene, while somebody makes a video. */
+  /** The cameras of the scene, while somebody looks through one or makes a video. */
   #cameras: ScriptCamera[] = [];
   /** Ends the video that is being made. */
   #filming: AbortController | null = null;
@@ -287,6 +287,7 @@ export class Studio {
         if (this.#together?.following) this.#together.follow(null);
         // Whoever moves the camera wants to see what it sees.
         if (this.#state.video?.setup.camera) this.setVideo({ camera: null });
+        this.lookThroughCamera(false);
       },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
@@ -1063,6 +1064,7 @@ export class Studio {
 
   /** Follows the camera of a person. The same person again stops it. */
   follow(person: number): void {
+    this.lookThroughCamera(false);
     this.#together?.follow(this.#together.following === person ? null : person);
   }
 
@@ -1443,6 +1445,15 @@ export class Studio {
     return true;
   }
 
+  /** The view goes with the first camera of the script, and shows what a video from it has. The person gets it back when they move it. */
+  lookThroughCamera(isThrough = !this.#state.isThroughCamera): void {
+    if (isThrough === this.#state.isThroughCamera || (isThrough && !this.#state.hasCamera)) return;
+    this.#set({ isThroughCamera: isThrough });
+    if (!isThrough) return this.#preview();
+    if (this.#together?.following) this.#together.follow(null);
+    void this.#findCameras();
+  }
+
   /** Opens the panel for a video, with what the person chose the last time. */
   film(): void {
     if (this.#state.video) return;
@@ -1504,18 +1515,21 @@ export class Studio {
     return this.#cameras.find(({ name }) => name === video?.setup.camera) ?? null;
   }
 
-  /** The view shows the video until it is being made. */
+  /** The view shows the video until it is being made, or what the camera of the script sees. */
   #preview(): void {
-    const { video } = this.#state;
-    this.#viewer?.preview(video && video.done === null ? { look: video.setup.look, aspect: aspectOf(video.setup.shape), camera: this.#filmedBy } : null);
+    const { video, isThroughCamera } = this.#state;
+    const [camera] = this.#cameras;
+    if (video?.done === null) this.#viewer?.preview({ look: video.setup.look, aspect: aspectOf(video.setup.shape), camera: this.#filmedBy });
+    else this.#viewer?.preview(isThroughCamera && camera ? { look: "shown", aspect: aspectOf("16:9"), camera, endsWithClick: true } : null);
   }
 
   /** The scene has its cameras only after somebody asks. The first one of the script is the one to start with. */
   async #findCameras(isFirst = false): Promise<void> {
     const cameras = await this.#engine.cameras().catch(() => []);
-    const { video } = this.#state;
-    if (!video || this.#disposed) return;
+    if (this.#disposed) return;
     this.#cameras = cameras;
+    const { video } = this.#state;
+    if (!video) return this.#preview();
     const names = cameras.map(({ name }) => name);
     const isGone = video.setup.camera !== null && !names.includes(video.setup.camera);
     const camera = (isFirst && video.setup.camera === null) || isGone ? (names[0] ?? null) : video.setup.camera;
@@ -1746,13 +1760,9 @@ export class Studio {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
-    this.#asked = this.#drawn;
-    if (this.#typing) {
-      const { text } = this.document;
-      void this.#run(text).then((result) => {
-        if (result?.ok) this.#asked = text;
-      });
-    }
+    // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
+    this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
+    if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
@@ -1875,10 +1885,10 @@ export class Studio {
         return look(stage, view, part);
       },
       check: async (part, expected) => {
-        const findings = await this.#engine.check(part, expected, this.#asked ?? "");
+        const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
-      effects: async () => (this.#asked && this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
+      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
     };
   }
 
@@ -1898,8 +1908,8 @@ export class Studio {
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
-  /** The script of the scene that the person saw when they sent the message. */
-  #asked: string | null = null;
+  /** What the person had when they sent the message: their script, and the one of the last scene in case it does not run. */
+  #asked: readonly string[] = [];
   get #isCurrent(): boolean {
     return this.#drawn === this.document.text;
   }
@@ -1989,7 +1999,9 @@ export class Studio {
     this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving));
     this.#noteTime();
-    if (this.#state.video) void this.#findCameras();
+    this.#set({ hasCamera: hasCamera(script) });
+    if (!this.#state.hasCamera) this.lookThroughCamera(false);
+    if (this.#state.video || this.#state.isThroughCamera) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;

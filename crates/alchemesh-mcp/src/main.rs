@@ -6,6 +6,7 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
+use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
 use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
@@ -837,6 +838,14 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
+    let link_mode = match Mode::parse(std::env::args().skip(1)) {
+        Ok(mode) => mode,
+        Err(e) => {
+            eprintln!("ERR: {e}");
+            std::process::exit(2);
+        }
+    };
+    let mut link = EditorLink::new(link_mode);
     let _ = ROOTS.set(roots.clone());
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -903,15 +912,17 @@ fn main() {
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
 
         let resp = match method {
-            "initialize" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
+            "initialize" => {
+                let mut result = json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
                     "serverInfo": { "name": "alchemesh-mcp", "version": env!("CARGO_PKG_VERSION") }
+                });
+                if link_mode != Mode::Off {
+                    result["instructions"] = INSTRUCTIONS.into();
                 }
-            }),
+                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+            }
             "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
             "tools/list" => json!({
                 "jsonrpc": "2.0",
@@ -974,6 +985,7 @@ fn main() {
                         ToolCallResult::err(format!("ERR: internal panic in tool '{name}': {msg}"))
                     }
                 };
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 let is_retry = prev_call_failed && !call_res.is_error;
                 prev_call_failed = call_res.is_error;
                 if let Some(ref lp) = log_path {
@@ -985,7 +997,7 @@ fn main() {
                             args: &args,
                             scene: &scene,
                             res: &call_res,
-                            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+                            elapsed_ms,
                             is_retry,
                         },
                     ) {
@@ -999,7 +1011,9 @@ fn main() {
                         }
                     }
                 }
-                let (content, is_err) = tool_call_content(call_res);
+                let editor_line = link.after(&scene, name, &args, call_res.is_error, elapsed_ms);
+                let (mut content, is_err) = tool_call_content(call_res);
+                content.extend(editor_line.map(|text| json!({ "type": "text", "text": text })));
                 json!({
                     "jsonrpc": "2.0",
                     "id": id,

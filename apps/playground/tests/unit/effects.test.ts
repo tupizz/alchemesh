@@ -11,7 +11,7 @@ const session = (script: string) => {
   assert.ok(result.ok, "message" in result ? result.message : "");
   return session;
 };
-const effects = (before: string, after: string) => session(after).effects(before);
+const effects = (before: string, after: string) => session(after).effects([before]);
 
 /** A desk with a lamp that stands on it, a drawer under its top, a shelf on the wall and three books on the shelf. */
 const ROOM = `units("cm")
@@ -33,6 +33,16 @@ test("the parts that changed are named, and nothing else is said when all is wel
   assert.equal(effects(ROOM, `${ROOM}rug = box(100, 80, 1, at=(0, -90, 0.5))\n`), "Since the message: new rug. All other parts are as they were.");
   assert.equal(effects(ROOM, change("lamp = ", "light = ")), "Since the message: new light, gone lamp. All other parts are as they were.");
   assert.equal(effects(ROOM, change("shelf = box(100, 20, 3, at=(0, 140, 150))", 'shelf = box(100, 20, 3, at=(0, 140, 150)) | mat("pine", color=(0.8, 0.6, 0.4))')), "Since the message: changed shelf. All other parts are as they were.");
+});
+
+test("the scene before is the newest one that runs", () => {
+  const byHand = change("cyl(8, 40", "cyl(9, 40");
+  const after = change("box(100, 20, 3", "box(90, 20, 3", byHand);
+  assert.match(session(after).effects([byHand, ROOM]), /changed shelf\. /);
+  assert.match(session(after).effects(["oops = ", ROOM]), /changed lamp, shelf\. /);
+  assert.equal(session(byHand).effects([byHand, ROOM]), "");
+  assert.match(session(after).check(undefined, ["size_x(lamp) > 17"], [byHand, ROOM]), /yes, as before/);
+  assert.match(session(after).check(undefined, ["size_x(lamp) > 17"], ["oops = ", ROOM]), /: yes$/m);
 });
 
 test("there is nothing to say when nothing changed, when nothing stayed, and when there was no scene", () => {
@@ -108,7 +118,7 @@ test("a scene with more copies than the engine compares says nothing about what 
 test("a comparison that already held says that it shows what stayed", () => {
   const wider = session(change("box(120, 60, 4", "box(140, 60, 4"));
   const before = ROOM;
-  const [first, second, third, end, ...rest] = wider.check(undefined, ["abs(size_x(desk) - 140) < 0.1", "abs(size_y(desk) - 60) < 0.1", "size_x(desk) < 100"], before).split("\n");
+  const [first, second, third, end, ...rest] = wider.check(undefined, ["abs(size_x(desk) - 140) < 0.1", "abs(size_y(desk) - 60) < 0.1", "size_x(desk) < 100"], [before]).split("\n");
   assert.equal(first, "abs(size_x(desk) - 140) < 0.1: yes");
   assert.equal(second, "abs(size_y(desk) - 60) < 0.1: yes, as before the change");
   assert.match(third, /: NO, the left side is 140\.0+ /);
@@ -119,7 +129,7 @@ test("a comparison that already held says that it shows what stayed", () => {
 
 test("when all of them already held, the answer says that the change is not shown", () => {
   const wider = session(change("box(120, 60, 4", "box(140, 60, 4"));
-  const lines = wider.check(undefined, ["volume(desk) > 0", "clearance(desk, shelf) > 10"], ROOM).split("\n");
+  const lines = wider.check(undefined, ["volume(desk) > 0", "clearance(desk, shelf) > 10"], [ROOM]).split("\n");
   assert.deepEqual(lines, [
     "volume(desk) > 0: yes, as before the change",
     "clearance(desk, shelf) > 10: yes, as before the change",
@@ -130,18 +140,18 @@ test("when all of them already held, the answer says that the change is not show
 test("what cannot be told of the scene before is not said", () => {
   const yes = ["volume(desk) > 0: yes"];
   // Nothing changed yet, there was no scene, and it had an error.
-  for (const before of [ROOM, undefined, "", "desk = boxx(1)"]) assert.deepEqual(session(ROOM).check(undefined, ["volume(desk) > 0"], before).split("\n"), yes);
+  for (const before of [ROOM, undefined, "", "desk = boxx(1)"]) assert.deepEqual(session(ROOM).check(undefined, ["volume(desk) > 0"], before === undefined ? undefined : [before]).split("\n"), yes);
   // The part is new.
-  assert.deepEqual(session(`${ROOM}rug = box(100, 80, 1, at=(0, -90, 0.5))\n`).check(undefined, ["size_x(rug) == 100"], ROOM).split("\n"), ["size_x(rug) == 100: yes"]);
+  assert.deepEqual(session(`${ROOM}rug = box(100, 80, 1, at=(0, -90, 0.5))\n`).check(undefined, ["size_x(rug) == 100"], [ROOM]).split("\n"), ["size_x(rug) == 100: yes"]);
   // The time was over.
-  assert.deepEqual(session(change("box(120, 60, 4", "box(140, 60, 4")).check(undefined, ["volume(desk) > 0"], ROOM, 0).split("\n"), yes);
+  assert.deepEqual(session(change("box(120, 60, 4", "box(140, 60, 4")).check(undefined, ["volume(desk) > 0"], [ROOM], 0).split("\n"), yes);
 });
 
 test("to look at the scene before leaves the one of the page as it was", () => {
   const page = session(change("cyl(8, 40", "cyl(9, 40"));
   const seen = page.look("iso", "", 64);
-  page.effects(ROOM);
-  page.check("lamp", ["volume(lamp) > 0"], ROOM);
+  page.effects([ROOM]);
+  page.check("lamp", ["volume(lamp) > 0"], [ROOM]);
   assert.deepEqual(page.look("iso", "", 64), seen);
   assert.match(page.check("lamp"), /size=\[18\.00,18\.00,40\.00\]/);
 });

@@ -156,6 +156,10 @@ export interface State {
   operation: string | null;
   /** Where that operation is on the screen, while a person who asked reads what it does. */
   explained: Box | null;
+  /** The script has a camera. */
+  hasCamera: boolean;
+  /** The view goes with that camera. */
+  isThroughCamera: boolean;
 }
 
 /** The panel that makes a video. */
@@ -231,6 +235,8 @@ export const INITIAL: State = {
   listing: false,
   operation: null,
   explained: null,
+  hasCamera: false,
+  isThroughCamera: false,
 };
 
 /** A message can go to the model now. */

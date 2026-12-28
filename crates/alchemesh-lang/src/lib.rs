@@ -270,9 +270,12 @@ const TOPICS: [(&str, &str); 8] = [
             "Alchemesh-Pipe // People:\n\
              - `ana = person(pose=\"sit\", height=1.72, smile=0.6, turn=90, at=(1,0,0))` — an adult in plain clothes, one part. `person()` stands, looks to -Y and has the feet on z=0 under `at`. `turn` is degrees to their left. `height` is always metres, 1.45 to 2.05\n\
              - Poses: stand, sit, crouch, kneel, wave, point, think, cheer, walk, run. In `sit` the seat is at 0.23 of the height\n\
+             - Points: `left_hand=(0.3,-0.4,1.1)`, also `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, bring that part there from the pose. A point is always in metres, from the floor under the person and before `turn` and `at`: +X is their left and -Y is ahead of them. Hips that go down bend the knees, and a head that goes down bends the back. Out of reach gets the nearest pose and a warning\n\
              - Expressions, 0 to 1 and they add up: smile, surprise, shout, oh, kiss, puff, tongue, frown, grimace, disgust, snarl, squint, scrunch, wink_left, wink_right, mouth_left, mouth_right\n\
-             - Motion: `moves=[(\"walk\", (3,0,0)), (\"turn\", 90), (\"stop\", 0.5), (\"wave\", 2)]`, one after the other from `stand`, so leave `pose` out. `walk` takes a point of the scene, and they turn to it by themselves. `turn` is degrees to their left, and the others are seconds\n\
-             - Colours: `skin=(r,g,b)`, `top=`, `trousers=`, `shoes=`. To change a person, edit its line: do not write a second one"
+             - Motion: `moves=[(\"walk\", (3,0,0)), (\"turn\", 90), (\"stop\", 0.5), (\"wave\", 2)]`, one after the other from `stand`, so leave `pose` out. `walk` takes a point of the scene, and not one from the person as `left_hand` does, and they turn to it by themselves. `turn` is degrees to their left, and the others are seconds\n\
+             - Body, -1 to 1, 0 is the middle and the height stays: build, shoulders, chest, waist, hip_width, legs, arms. `face=7` is one of 32 other faces, always the same one for a number. Give each person of a group their own\n\
+             - Hair: `hair=(r,g,b)` is its colour and brings brows. `haircut=` is short, close, full, bob (over the ears) or none (brows alone). Without `hair` there is neither\n\
+             - Colours: `skin=(r,g,b)`, `top=`, `trousers=`, `shoes=`, `eyes=`. To change a person, edit its line: do not write a second one"
         ),
         ("deform",
             "Alchemesh-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
