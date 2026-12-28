@@ -7,7 +7,7 @@ use alchemesh_rig::Motion;
 
 use crate::fold::Fold;
 use crate::number::sin_cos;
-use crate::{Body, Joint, Shaped, Twist};
+use crate::{Body, Joint, Part, Shaped, Twist};
 
 /// A turn as a quaternion `[x, y, z, w]`, as glTF has it.
 pub(crate) type Turn = [f64; 4];
@@ -32,6 +32,13 @@ impl Side {
         match self {
             Self::Left => "left",
             Self::Right => "right",
+        }
+    }
+
+    pub(crate) fn hand(self) -> Part {
+        match self {
+            Self::Left => Part::LeftHand,
+            Self::Right => Part::RightHand,
         }
     }
 }

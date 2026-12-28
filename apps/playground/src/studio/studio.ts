@@ -1352,7 +1352,7 @@ export class Studio {
     await this.#aiming;
     const say = (far: boolean | undefined, reached: string | null) => {
       const name = nameOf(taken.limb);
-      this.#set({ gesture: far ? `${name}, out of reach` : name, reached: far ? null : reached });
+      this.#set({ gesture: far ? `${name}, as far as it goes` : name, reached: far ? null : reached });
     };
     while (this.#bending === taken && (taken.at !== taken.seen?.at || this.document.settled !== taken.seen.script) && taken.slow < 2 && !this.#state.busy && this.#canEdit) {
       // Someone else changed the script, and `#show` goes on from here with the scene of that.

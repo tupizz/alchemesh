@@ -34,6 +34,9 @@ const MOST_SECONDS: f64 = 120.0;
 /// Nobody walks faster, in metres each second.
 const FASTEST: f64 = 2.0;
 
+/// After the point of a hand that somebody drags. It stops at the skin, and the answer says where.
+const FREE: &str = " free";
+
 const START: &[u8] = b"PERSON\0\x03";
 
 impl Body {
@@ -48,13 +51,19 @@ impl Body {
         let mut shape = Shape::default();
         let mut pose = "stand";
         let mut moves = Vec::new();
-        let mut points = Vec::new();
+        let (mut points, mut dragged) = (Vec::new(), None);
         for (name, value) in asked.split(';').filter_map(|pair| pair.split_once('=')) {
             match name {
                 "pose" => pose = value,
                 "haircut" => shape.haircut = Some(value.to_string()),
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
-                _ if value.contains(' ') => points.push(read_point(name, value)?),
+                _ if value.contains(' ') => {
+                    let point = value.strip_suffix(FREE);
+                    if point.is_some() {
+                        dragged = Some(points.len());
+                    }
+                    points.push(read_point(name, point.unwrap_or(value))?);
+                }
                 _ => {
                     let number = number::read(value).ok_or_else(|| ["'", name, "' is a number, and this one is '", value, "'"].concat())?;
                     match name {
@@ -103,7 +112,7 @@ impl Body {
         }
         self.make_room(&shaped, &mut pose);
         self.put_down(&shaped, &mut pose);
-        let missed = self.bring(&shaped, &mut pose, &points);
+        let missed = self.bring_free(&shaped, &mut pose, points, dragged);
         let parts = Part::ALL.map(|part| {
             let far = missed.iter().find(|(there, _)| *there == part).map_or(0.0, |(_, far)| *far);
             (part, self.point(&shaped, &pose, part), far)

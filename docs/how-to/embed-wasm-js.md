@@ -287,7 +287,7 @@ session.free();
 ```
 
 `at` is a point of the scene, wherever the person stands. The script gets it in metres from the person, rounded to a centimetre.
-When they cannot reach it, `far` is `true` and the script has the place where the hand stops.
+When it is out of reach or in their body, `far` is `true` and the script has the place where the hand stops.
 
 ## Drag the target of a joint
 

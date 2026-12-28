@@ -99,6 +99,24 @@ fn a_part_out_of_reach_stops_there_and_the_script_has_that_place() {
 }
 
 #[test]
+fn a_hand_that_is_dragged_into_the_chest_stops_before_it() {
+    for (script, turn, size, at) in places() {
+        let mut session = session();
+        let goal = seen(Vec3::new(0.05, -0.05, 1.3), turn, size, at);
+        let edited = session.edit(script, "ana", &put("left_hand", goal)).expect("the nearest place");
+        assert!(edited.is_far, "{script}");
+        assert_eq!(session.run(&edited.script).expect("a scene").warnings, Vec::<String>::new(), "{}", edited.script);
+        // The chest is 10 cm before the middle there, and a hand has a palm.
+        let before = seen(Vec3::new(0.05, -0.12, 1.3), turn, size, at) - goal;
+        let there = point(&mut session, &edited.script, "left_hand") - goal;
+        assert!(there.dot(before.normalized()) > before.len(), "{}", edited.script);
+        // Whoever writes a point in the script has the hand there.
+        let written = script.replacen("person(", "person(left_hand=(0.05, -0.05, 1.3), ", 1).replace(", )", ")");
+        assert!((point(&mut session, &written, "left_hand") - goal).len() < 0.01 * size, "{written}");
+    }
+}
+
+#[test]
 fn every_part_goes_where_it_is_put() {
     let script = "units(\"m\")\nana = person(turn=40, smile=0.5, at=(1, 2, 0))";
     let mut session = session();
