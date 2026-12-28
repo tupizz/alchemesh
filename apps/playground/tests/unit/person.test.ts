@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AlchemeshPerson } from "../../../../lib/motion";
-import { AnimationMixer, Matrix4, type SkinnedMesh, Vector3 } from "three";
+import { AnimationMixer, Box3, Matrix4, type SkinnedMesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { openMotion, openPerson } from "../../../../lib/motion.mjs";
@@ -76,6 +76,37 @@ for (const [what, script, metres] of [
     }
   });
 }
+
+test("a cup is in the same place on the page and in three.js while someone carries it, and stands where they put it", async () => {
+  const scene = run('cup = cyl(0.04, 0.1, at=(-0.2, -0.34, 0), z0=0.9)\nana = person(moves=[("take", "cup"), ("walk", (0, -1, 0)), ("put", (-0.2, -1.34, 1)), ("stop", 0.5)])');
+  const { data, nodes } = scene.moving!;
+  const motion = openMotion(data, nodes);
+  const at = motion.nodes.indexOf("cup");
+  const cup = scene.parts.find(({ name }) => name === "cup")!;
+  const { positions } = scene.geometries.find(({ id }) => id === cup.geometry)!;
+  const middle = (matrix: Matrix4, points: ArrayLike<number>) => {
+    const all = Array.from({ length: points.length / 3 }, (_, i) => new Vector3().fromArray(points, 3 * i).applyMatrix4(matrix));
+    return all.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(all.length);
+  };
+  const file = await new GLTFLoader().parseAsync(session.export("glb").buffer, "");
+  const mixer = new AnimationMixer(file.scene);
+  mixer.clipAction(file.animations[0]).play();
+  const seen: Vector3[] = [];
+  for (const second of [0, 0.8, 1.23, 2.5, data.seconds - 0.01]) {
+    motion.at(second);
+    mixer.setTime(second);
+    file.scene.updateMatrixWorld(true);
+    const { x, y, z } = middle(new Matrix4().fromArray(motion.matrices, 16 * at), positions);
+    const ours = new Vector3(x, z, -y);
+    const box = new Box3().setFromObject(file.scene.getObjectByName("cup")!);
+    const theirs = box.getCenter(new Vector3());
+    assert.ok(ours.distanceTo(theirs) < 1e-3, `second ${second}: ${ours.distanceTo(theirs)} m apart`);
+    assert.ok(Math.abs(box.max.y - box.min.y - 0.1) < 1e-4, `second ${second}: it leans`);
+    seen.push(theirs);
+  }
+  // Up is y in the file, and ahead of the person is z.
+  assert.ok(seen[0].distanceTo(new Vector3(-0.2, 0.95, 0.34)) < 1e-3 && seen.at(-1)!.distanceTo(new Vector3(-0.2, 1.05, 1.34)) < 3e-3, JSON.stringify(seen));
+});
 
 test("the mouth of who talks opens on the page as in the file, and closes to the smile that it had", async () => {
   const scene = run('ana = person(smile=0.6, moves=[("talk", 2)])');
