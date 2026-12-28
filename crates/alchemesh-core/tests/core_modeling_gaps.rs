@@ -365,6 +365,34 @@ fn test_smooth_boolean_union_cut_intersect_and_materials() {
     assert!(inv_i.signed_volume.abs() > 0.5);
 }
 
+/// A face can keep the number of a material that its part no longer has.
+#[test]
+fn voxel_operations_ignore_a_material_that_the_part_does_not_have() {
+    let mut stale = make_box(2.0, 2.0, 2.0, 1);
+    for (index, face) in stale.faces.iter_mut().enumerate() {
+        face.mat_id = 7 + index as u16;
+    }
+    let mut moved = stale.clone();
+    moved.translate(Vec3::new(0.7, 0.0, 0.0));
+    let mut red = make_cylinder(0.6, 3.6, 24, 2);
+    let id = red.add_material(Material { name: "red".into(), ..Material::default() });
+    for face in &mut red.faces {
+        face.mat_id = id;
+    }
+
+    let mut results = vec![("remesh", alchemesh_core::remesh::remesh_voxel(&stale, 0.2, 3).unwrap())];
+    for op in [SmoothBoolOp::Union, SmoothBoolOp::Difference, SmoothBoolOp::Intersection] {
+        results.push(("stale first", smooth_boolean(&stale, &red, op, 0.2, 0.2, 3).unwrap()));
+        results.push(("stale second", smooth_boolean(&red, &stale, op, 0.2, 0.2, 3).unwrap()));
+        results.push(("stale both", smooth_boolean(&stale, &moved, op, 0.2, 0.2, 3).unwrap()));
+    }
+    for (what, mesh) in results {
+        let slots = mesh.materials.len().max(1);
+        let highest = mesh.faces.iter().map(|f| usize::from(f.mat_id)).max().unwrap();
+        assert!(highest < slots, "{what}: material {highest} of {slots}");
+    }
+}
+
 #[test]
 fn fuzz_smooth_boolean_always_watertight() {
     let mut rng = XorShift64(0x5DF0_B1E4_D00D_1234);
