@@ -148,6 +148,11 @@ It is also an error when the name takes more than one round edge, or when the pa
 
 A face selector that matches nothing is an error, with the closest name that the part has.
 `extrude` keeps the tags and the material of the faces that it moves, out or in.
+`add` gives the material of the part to a second part without one when the part has a single material.
+When it has more, such as a person, the second part stays with the default gray: nothing says which one to take.
+`cut` with a tool without a material gives the faces of the cut the first material of the part.
+"First" is the one that the part got first, not the one at the place of the cut: a hole in the blue end of a part that was red first is red.
+Give the second part a `mat` to choose.
 `subsurf` keeps the vertex colors, with the ones between two corners mixed.
 
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.

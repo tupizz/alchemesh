@@ -30,6 +30,7 @@ mod ops;
 mod pipe_expr;
 pub mod pipeline;
 mod placement;
+mod plain_parts;
 mod repair;
 mod rigging;
 pub mod syntax;
