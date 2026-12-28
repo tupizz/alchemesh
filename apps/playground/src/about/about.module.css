@@ -758,6 +758,7 @@
 /* A finger needs more room than a pointer. */
 @media (pointer: coarse) {
   .objects span {
+    left: clamp(116px - var(--left), 50%, 100cqw - 116px - var(--left));
     height: 44px;
     padding: 0 12px 0 16px;
     font-size: 16px;
