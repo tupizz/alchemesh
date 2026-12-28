@@ -378,6 +378,8 @@ Written before the code. Each line names the test that covers it.
 | The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
 | The lit wood of the about page ends in a hard line, and the next part looks like another page | The dark comes over it row by row, wide and on a phone | `e2e/about` |
 | The about page ends in an empty dark, or at a table that stands still | The last screen shows the table of the first one with its light on, and its machines work. Without WebGL it is the picture | `e2e/about` |
+| The cards of the about page are bright gray boxes in a dark workshop, or their words touch the film below | They have warm evening light, and room under them | `e2e/about` |
+| A demo changes, and its card on the about page still shows the old scene | Each picture knows its script | `unit/about` |
 | On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
 | In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
 | Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |
