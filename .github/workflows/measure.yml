@@ -1,0 +1,31 @@
+name: Measure
+on:
+  push:
+    branches: ["measure/**"]
+jobs:
+  about:
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [1/3, 2/3, 3/3, light, at-once]
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.what == 'at-once'
+        run: |
+          sed -i 's/lamp: \[0.3, 1.3\]/lamp: [0.8, 0.801]/' apps/playground/src/about/tour.ts
+          grep -n 'lamp: \[0.8' apps/playground/src/about/tour.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build -w apps/playground
+      - working-directory: apps/playground
+        run: |
+          npx playwright install --with-deps --no-shell chromium
+          case "${{ matrix.what }}" in
+            */3) npx playwright test about.spec.ts --project page --shard ${{ matrix.what }} --trace off ;;
+            *) node scripts/serve.mjs -p 4397 & sleep 6; for i in 1 2; do node series.mjs 4397; done; pkill -f 4397 || true ;;
+          esac
