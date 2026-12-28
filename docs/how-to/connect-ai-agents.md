@@ -53,6 +53,26 @@ printf '%s\n%s\n' \
 
 Expected result: two JSON-RPC response lines where `id: 2` lists `eval`, `inspect`, `tx`, and `export`.
 
+### Open each change in the online editor
+
+After every change of the scene, the answer of either server ends with a line for the person:
+
+```text
+editor: http://127.0.0.1:53124/HjEV0… (offer it: opens a copy of this scene, changes there do not come back)
+```
+
+The server also tells the assistant, in its `instructions`, to offer that address every time.
+Whoever opens it gets the scene of that moment in [the editor](https://editor.alchemesh.dev/), with no account and nothing to install.
+
+- **It is a copy.** What you change in the editor does not reach the assistant. To go on from it, paste its script in the conversation.
+- **The address works while the conversation is open.** It is always the same one, and shows the last state of the scene. For a link to keep or to send to somebody, use [`alchemesh eval --editor-link`](../reference/cli.md#eval-options), or the copy button of the editor.
+- **Your files stay on your computer.** When the scene uses one, a second line names it, as in `drop in the editor: logo.svg`. The link has the name of that file, and neither its content nor its folder.
+- **Some scenes cannot travel**, such as one with an `include()`. The page then says why.
+
+`--editor-link=full` puts the whole scene in the link of each answer, for a browser on another computer.
+The servers choose it themselves over SSH and in a container.
+`--no-editor-link` leaves the line and the instructions out, and no port is opened.
+
 ## Token-efficient agent sessions (batching, checkpoints, and progressive topic specs)
 
 1. **Batch complete parts or assemblies into 1–2 `eval` calls** with `{"code": "...", "strict": true}`. Scalar variables persist across MCP `eval` calls (and roll back with `tx`), `def name(p1, p2=default) = expr` and `[expr for i in range(n)]` avoid repetitive code, `_`-prefixed mesh variables (`_tmp = ...`) stay local without polluting `scene.parts`, and `del("name")` removes obsolete parts. If any statement fails or violates watertightness (`WT!=ok`, `NM>0`, `NaN`, or degenerate volume), Alchemesh automatically rolls back both geometry and scalars.
