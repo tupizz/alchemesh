@@ -153,17 +153,25 @@ export class OpenProject {
     if (!this.#set(change) && !this.#notKept) return;
     // What comes late does not bring it back.
     if (this.#isDropped) return;
-    if (!this.#isKept) {
-      this.#isKept = true;
-      void this.#hold();
-      remember(this.#project.id);
-    }
+    this.#begin();
     this.#save();
   }
 
-  /** There is a new file. One of a scene that nobody changed yet waits for the first change. */
-  keepFiles(): void {
+  /** There is a new file. One of a scene that nobody changed yet waits for the first change, unless it `completes` the scene. */
+  keepFiles(completes: boolean): void {
+    if (completes && !this.#isKept && !this.#isDropped) {
+      this.#unsaved = { script: this.#project.script, ...this.#unsaved };
+      this.#begin();
+    }
     if (this.#isKept) this.#save();
+  }
+
+  /** From now on it is on the shelf, and a reload of this tab comes back to it. */
+  #begin(): void {
+    if (this.#isKept) return;
+    this.#isKept = true;
+    void this.#hold();
+    remember(this.#project.id);
   }
 
   /** Resolves when the disk has all of it, or did not take it. A disk that does not answer holds nobody up for long. */
