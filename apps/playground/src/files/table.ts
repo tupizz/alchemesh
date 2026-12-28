@@ -1,13 +1,13 @@
-/** Reads what a script needs to know of a table, and writes the line that loads it. */
+/** Reads a table as the engine does, and writes the line that loads it. */
 import { free, namesIn, toName } from "../language/names.ts";
 
+export type Cell = number | string;
+/** The rows of a table when this separates its cells. */
+export type Rows = (separator: string) => readonly (readonly Cell[])[];
+
 export interface Table {
-  /** What the script reads: the file, without the mark that Excel puts before the first cell. */
-  bytes: Uint8Array;
-  /** How many the script gets, without the names of the columns. */
-  rows: number;
-  /** All of them, with the names of the columns. */
-  lines: string[];
+  /** With the names of the columns. */
+  rows: Rows;
   hasHeader: boolean;
   separator: string;
 }
@@ -16,49 +16,37 @@ export interface Table {
 const SEPARATORS = ["\t", ";", ","];
 /** Enough rows to see what separates the cells. */
 const SAMPLE = 20;
-const DECIMAL_COMMA = /^[+-]?\d[\d.\s]*,\d+$/;
-const QUOTED = /"(?:[^"]|"")*"/g;
-const MARK = [0xef, 0xbb, 0xbf];
+const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const DECIMAL_COMMA = /^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+$/;
+const NOT_A_ROW = /[^\S\n]*(?:#[^\n]*)?(?:\n|$)/y;
 
 /** Fails with why the file is no table. The engine takes any text for one. */
 export function readTable(file: Uint8Array): Table {
-  const bytes = MARK.every((byte, i) => file[i] === byte) ? file.slice(MARK.length) : file;
-  const lines = linesOf(textOf(bytes));
-  if (!lines.length) throw new Error("it has no rows.");
-  const sample = lines.slice(0, SAMPLE).map((line) => line.replace(QUOTED, ""));
-  const separator = SEPARATORS.find((one) => sample.every((line) => line.includes(one))) ?? ",";
-  refuseCut(lines, separator);
-  refuseDecimalComma(lines, separator);
-  const hasNumber = (line?: string) => !!line && cellsOf(line, separator).some((cell) => typeof cell === "number");
-  const hasHeader = !hasNumber(lines[0]) && hasNumber(lines[1]);
-  return { bytes, rows: lines.length - Number(hasHeader), lines, hasHeader, separator };
+  const text = textOf(file);
+  const read = new Map<string, Cell[][]>();
+  const rows = (separator: string) => {
+    if (!read.has(separator)) read.set(separator, rowsOf(text, separator));
+    return read.get(separator)!;
+  };
+  const separator = SEPARATORS.find((one) => separates(rows, one)) ?? (hasDecimalComma(rows) ? ";" : ",");
+  const [first, second] = rows(separator);
+  if (!first) throw new Error("it has no rows.");
+  const hasNumber = (row?: readonly Cell[]) => !!row?.some((cell) => typeof cell === "number");
+  return { rows, hasHeader: !hasNumber(first) && hasNumber(second), separator };
 }
 
-/** The engine cuts at every separator and at every line break, and the cells after it change places. */
-function refuseCut(lines: readonly string[], separator: string): void {
-  for (const [i, line] of lines.entries()) {
-    const cells = line.split(separator);
-    const at = cells.findIndex((cell) => cell.trim().startsWith('"') && cell.split('"').length % 2 === 0);
-    if (at < 0) continue;
-    const start = cells.slice(at).join(separator).trim();
-    const [quoted] = start.match(QUOTED) ?? [];
-    if (!quoted) throw new Error(`${short(start)} in row ${i + 1} has a line break inside quotes, and a script reads it as two rows. Take the line break out and save it again.`);
-    throw new Error(`${short(quoted)} has its separator inside quotes, and a script reads it as two cells. Take it out, or save the table with another separator.`);
+function separates(rows: Rows, separator: string): boolean {
+  try {
+    const sample = rows(separator).slice(0, SAMPLE);
+    return sample.length > 0 && sample.every((row) => row.length > 1);
+  } catch {
+    // A quote never closes when this is the separator.
+    return false;
   }
 }
 
-/** The engine reads such a number as text. */
-function refuseDecimalComma(lines: readonly string[], separator: string): void {
-  // A single column has no separator, and its first row, with the name, has no comma.
-  if (separator === "," && lines[0].includes(",")) return;
-  for (const line of lines) {
-    const found = (separator === "," ? [line] : line.split(separator)).map(bare).find((cell) => DECIMAL_COMMA.test(cell));
-    if (found) throw new Error(`${short(found)} has a decimal comma, and a script reads it as text. Save the table with a decimal point.`);
-  }
-}
-
-const short = (text: string) => (text.length > 40 ? `${text.slice(0, 39)}…` : text);
-const bare = (cell: string) => cell.trim().replace(/^"+|"+$/g, "");
+/** A single column has no separator, so a comma in its numbers must not become one. */
+const hasDecimalComma = (rows: Rows) => rows(";").some((row) => row.length === 1 && typeof row[0] === "number") && rows(",").some((row) => row.length > 1);
 
 function textOf(bytes: Uint8Array): string {
   try {
@@ -68,15 +56,38 @@ function textOf(bytes: Uint8Array): string {
   throw new Error("it is not text in UTF-8. In a spreadsheet, save it as CSV UTF-8.");
 }
 
-/** The lines that the engine reads. */
-const linesOf = (text: string) => text.split("\n").map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+/** The same as `csv.rs` in the engine. */
+function rowsOf(text: string, separator: string): Cell[][] {
+  const other = separator.replace(/[\\\]^-]/g, "\\$&");
+  const space = `[^\\S\\n${other}]*`;
+  const cell = new RegExp(`${space}(?:"((?:[^"]|"")*)"([^${other}\\n]*)|(?!")([^${other}\\n]*))`, "y");
+  const rows: Cell[][] = [];
+  let at = 0;
+  while (at < text.length) {
+    NOT_A_ROW.lastIndex = at;
+    if (NOT_A_ROW.test(text)) {
+      at = NOT_A_ROW.lastIndex;
+      continue;
+    }
+    const row: Cell[] = [];
+    do {
+      cell.lastIndex = at;
+      const found = cell.exec(text);
+      if (!found) throw new Error(`a quote opens in row ${rows.length + 1} and never closes.`);
+      const [, quoted, rest, plain] = found;
+      row.push(valueOf(quoted === undefined ? plain.trim() : quoted.replaceAll('""', '"') + rest.trim(), separator));
+      at = cell.lastIndex + 1;
+    } while (text[at - 1] === separator);
+    rows.push(row);
+  }
+  return rows;
+}
 
-/** What the engine makes of a line. */
-export const cellsOf = (line: string, separator: string): (number | string)[] =>
-  line.split(separator).map((cell) => {
-    const written = bare(cell);
-    return written !== "" && written === written.trim() && Number.isFinite(Number(written)) ? Number(written) : written;
-  });
+function valueOf(cell: string, separator: string): Cell {
+  const written = cell.trim();
+  const number = separator !== "," && DECIMAL_COMMA.test(written) ? written.replaceAll(".", "").replace(",", ".") : written;
+  return NUMBER.test(number) && Number.isFinite(Number(number)) ? Number(number) : cell;
+}
 
 /** A table has no shape, so its line changes nothing in the scene. */
 export function writeTable(script: string, name: string, { hasHeader, separator }: Table): { script: string; part: string } {

@@ -59,9 +59,9 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 
 | Primitive | Signature | Notes |
 | --- | --- | --- |
-| `box` | `box(sx, sy, sz, at=, z0=)` | Centered at origin unless `at` or `z0` is given. |
-| `cyl` | `cyl(r, h, segs=32, axis=z, at=, z0=)` | `segs=6` places vertices at `k * 60` degrees. |
-| `cone` | `cone(r0, r1, h, segs=32)` | Tapered frustum or cone when `r1=0`. |
+| `box` | `box(sx, sy, sz, at=, z0=)` | Centered at origin, also in height, unless `at` or `z0` is given. |
+| `cyl` | `cyl(r, h, segs=32, axis=z, at=, z0=)` | Centered in height like `box`: `z0=0` puts its base on the ground. `segs=6` places vertices at `k * 60` degrees. |
+| `cone` | `cone(r0, r1, h, segs=32)` | Tapered frustum or cone when `r1=0`. Centered in height like `box`, so it goes from `-h/2` to `h/2`. |
 | `sphere` | `sphere(r, segs=32, rings=)` | Closed watertight UV/polyhedral sphere. `segs` sets the longitude sectors and `rings` the latitude bands (default `max(segs/2, 12)`, range 3-48), so `sphere(r, segs=6, rings=4)` gives a low-poly ball. |
 | `icosphere` | `icosphere(r, subdiv=1)` | Closed watertight icosphere: an icosahedron with every triangle split into four per subdivision level and the new vertices pushed out to `r`. `subdiv` 0-5 gives `20 * 4^subdiv` near-equal triangles (20 to 20,480) with no poles. Compact syntax is `new p ico 1 2` for radius 1 and level 2. Both dialects reject negative, fractional and over-limit levels. |
 | `torus` | `torus(R, r, segs=32, rings=)` | Major radius `R`, minor tube radius `r`. `segs` sets the segments around the ring (range 3-96) and `rings` the segments around the tube (default `max(segs/2, 12)`, range 3-48), so `torus(R, r, segs=6, rings=4)` gives a low-poly ring. |
@@ -82,6 +82,8 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 > bowl = revolve([(18, 0), (26, 0), (30, 8), (28, 8), (24, 1.5), (18, 1.5), (18, 0)], segs=48)
 > assert section_loops(bowl, 4.0) == 2   # open interior cavity (genus 1)
 > ```
+>
+> The thickness of a wall is measured at a right angle to its surface. Where the wall leans by an angle `a` from the vertical, the two outlines are `t / cos(a)` apart along `r` for a wall `t` thick.
 
 ## Core `Alchemesh-Pipe` operators and queries
 
@@ -146,6 +148,11 @@ It is also an error when the name takes more than one round edge, or when the pa
 
 A face selector that matches nothing is an error, with the closest name that the part has.
 `extrude` keeps the tags and the material of the faces that it moves, out or in.
+`add` gives the material of the part to a second part without one when the part has a single material.
+When it has more, such as a person, the second part stays with the default gray: nothing says which one to take.
+`cut` with a tool without a material gives the faces of the cut the first material of the part.
+"First" is the one that the part got first, not the one at the place of the cut: a hole in the blue end of a part that was red first is red.
+Give the second part a `mat` to choose.
 `subsurf` keeps the vertex colors, with the ones between two corners mixed.
 
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.

@@ -267,6 +267,27 @@ fn an_unpainted_svg_frame_does_not_turn_the_icon_into_a_hole() {
     }
 }
 
+#[test]
+fn an_svg_rectangle_has_its_round_corners() {
+    // Each corner is a quarter of an ellipse of 32 sides, as a circle is.
+    let ellipse = |rx: f64, ry: f64| 16.0 * (std::f64::consts::PI / 16.0).sin() * rx * ry;
+    for (corners, rx, ry) in [
+        (r#"rx="2""#, 2.0, 2.0),
+        (r#"ry="2""#, 2.0, 2.0),
+        (r#"rx="3" ry="1""#, 3.0, 1.0),
+        (r#"rx="auto" ry="1""#, 1.0, 1.0),
+        // No corner is larger than half a side.
+        (r#"rx="50""#, 10.0, 5.0),
+        (r#"rx="0" ry="3""#, 0.0, 0.0),
+    ] {
+        let file = format!(r#"<svg><rect {corners} width="20" height="10"/></svg>"#);
+        let mesh = load("plate.svg", &file);
+        assert_size(&file, mesh.size, [20.0, 10.0, 1.0]);
+        let expected = 200.0 - 4.0 * rx * ry + ellipse(rx, ry);
+        assert!((mesh.volume - expected).abs() < 1e-4, "{corners}: {} is not {expected}", mesh.volume);
+    }
+}
+
 /// The reader does not resolve CSS, so it cannot tell that these shapes are unpainted.
 #[test]
 fn a_shape_that_a_style_sheet_can_paint_is_kept() {

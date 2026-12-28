@@ -1627,10 +1627,14 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         let mut lines: Vec<SvgLine> = Vec::new();
         match local {
             "rect" => {
-                let round = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).is_some_and(|r| r > 0.0);
-                if round("rx") || round("ry") {
-                    left_out.record("rounded corners of rectangles");
+                let radius = |name| tag.attr(name).filter(|v| v.trim() != "auto").map(|v| v.trim().parse::<f64>().ok().filter(|r| *r >= 0.0));
+                let (rx, ry) = (radius("rx"), radius("ry"));
+                if [rx, ry].contains(&Some(None)) {
+                    left_out.record("rounded corners of rectangles in percent or units");
                 }
+                // One of them stands for both.
+                let (rx, ry) = (rx.flatten(), ry.flatten());
+                let (rx, ry) = (rx.or(ry).unwrap_or(0.0), ry.or(rx).unwrap_or(0.0));
                 let x = tag
                     .attr("x")
                     .and_then(|v| v.parse::<f64>().ok())
@@ -1649,7 +1653,26 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
                     .unwrap_or(0.0);
                 if w > 1e-9 && h > 1e-9 && x.is_finite() && y.is_finite() {
                     let corners = [(x, y + h), (x + w, y + h), (x + w, y), (x, y)];
-                    lines.push((corners.map(|(x, y)| svg_xf_apply(cur_xf, x, y)).to_vec(), true));
+                    let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
+                    // As many sides as a circle has
+                    let steps = if rx > 1e-9 && ry > 1e-9 { 8 } else { 0 };
+                    let mut points: Vec<(f64, f64)> = Vec::with_capacity(4 * (steps + 1));
+                    for (corner, (x, y)) in corners.into_iter().enumerate() {
+                        let [right, down] = [[1.0, -1.0], [-1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]][corner];
+                        for step in 0..=steps {
+                            if steps == 0 {
+                                points.push((x, y));
+                                continue;
+                            }
+                            let angle = PI * (1.0 + corner as f64 / 2.0 + step as f64 / (2 * steps) as f64);
+                            let point = (x + rx * (right + angle.cos()), y + ry * (down - angle.sin()));
+                            // Where two corners meet, there is one point.
+                            if points.iter().all(|p| (p.0 - point.0).abs() > 1e-9 * w || (p.1 - point.1).abs() > 1e-9 * h) {
+                                points.push(point);
+                            }
+                        }
+                    }
+                    lines.push((points.into_iter().map(|(x, y)| svg_xf_apply(cur_xf, x, y)).collect(), true));
                 }
             }
             "circle" => {

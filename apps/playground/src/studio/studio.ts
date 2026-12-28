@@ -19,7 +19,7 @@ import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, T
 import { KeptFiles } from "../files/kept.ts";
 import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
-import { readTable, writeTable } from "../files/table.ts";
+import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
@@ -183,7 +183,7 @@ export class Studio {
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
-  #lines = new WeakMap<Uint8Array, readonly string[]>();
+  #read = new WeakMap<Uint8Array, Rows>();
   /** What each project of this page can load. */
   readonly kept: KeptFiles;
   /** Resolves when the files that somebody dropped before are in the scene. */
@@ -428,6 +428,16 @@ export class Studio {
     void this.paint().then(() => this.#go(wanted));
   }
 
+  /** Whoever is here looks at the first scene, and did nothing with it. */
+  get isUntouched(): boolean {
+    return !this.#project?.isKept && !this.#state.log.length && !this.#state.busy && !this.#demo && !location.hash;
+  }
+
+  /** Says something that the person should know. */
+  tell(text: string): void {
+    this.#log({ kind: "notice", text });
+  }
+
   /** What the list may change of the project that is open. */
   get project(): OpenProject | null {
     return this.#project;
@@ -637,12 +647,12 @@ export class Studio {
   }
 
   /** The rows of the tables that this page has. A file never changes, so each is read once. */
-  get #tables(): Map<string, readonly string[]> {
-    const tables = new Map<string, readonly string[]>();
+  get #tables(): Map<string, Rows> {
+    const tables = new Map<string, Rows>();
     for (const [name, bytes] of this.#files) {
       if (kindOf(name) !== "table") continue;
-      if (!this.#lines.has(bytes)) this.#lines.set(bytes, readTable(bytes).lines);
-      tables.set(name, this.#lines.get(bytes)!);
+      if (!this.#read.has(bytes)) this.#read.set(bytes, readTable(bytes).rows);
+      tables.set(name, this.#read.get(bytes)!);
     }
     return tables;
   }
@@ -1360,11 +1370,12 @@ export class Studio {
   /** The scene shows nothing of a table, so the page says that it is there. */
   async #takeTable(called: string, file: Uint8Array): Promise<Taken | null> {
     const table = readTable(file);
-    const { name, isWanted } = this.#nameFor(called, table.bytes);
-    if (!(await this.#isNew(name, table.bytes, isWanted))) return null;
+    const { name, isWanted } = this.#nameFor(called, file);
+    if (!(await this.#isNew(name, file, isWanted))) return null;
     const { script, part } = writeTable(this.document.settled, name, table);
     this.#add(script);
-    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${table.rows} ${table.rows === 1 ? "row" : "rows"}.` });
+    const rows = table.rows(table.separator).length - Number(table.hasHeader);
+    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${rows} ${rows === 1 ? "row" : "rows"}.` });
     return { name, part, fills: null };
   }
 
