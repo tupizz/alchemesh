@@ -218,6 +218,10 @@ export class Studio {
   #ahead: string | null = null;
   /** Resolves when the targets that the hand let go of are in the script. */
   #aiming = Promise.resolve();
+  /** Those that are not there yet. One that was taken back leaves this list, and is never written. */
+  #aims: object[] = [];
+  /** A side or a length that a person let go of waits for the engine, and is not a step to undo yet. */
+  #isUnwritten = false;
   #typing = 0;
   #unstuck = 0;
   #lateError = 0;
@@ -250,6 +254,7 @@ export class Studio {
       typed: (isAll) => this.#editedByHand(isAll, true),
       restored: (isAll) => this.#editedByHand(isAll, false),
       cursor: (at) => this.#selectAt(at),
+      undoes: () => this.takeBackUnwritten(),
       changed: (changes) => {
         this.#together?.wrote(changes);
         if (!this.#isInviting) return;
@@ -316,6 +321,7 @@ export class Studio {
         if (motion?.kind === "turn" || motion?.kind === "scale") this.#noteSize(motion.kind === "turn" ? [motion.factor, motion.factor, motion.factor] : motion.by);
         if (motion?.kind === "pull") void this.pull(motion.by, "preview");
         else if (motion) this.change(motion, "preview");
+        this.#noteHistory();
       },
       dropped: (motion) => {
         // The next gesture can have other parts, and a scene for this one can still come.
@@ -359,7 +365,10 @@ export class Studio {
         this.#underHand = this.#lead = null;
         this.#set({ gesture: null });
         count("moved");
-        this.#aiming = this.#aiming.then(() => this.#aim(joint, at));
+        const mine = {};
+        this.#aims.push(mine);
+        this.#noteHistory();
+        this.#aiming = this.#aiming.then(() => this.#aim(joint, at, mine));
       },
     });
     if (this.#invited) void this.#open(this.#invited);
@@ -764,6 +773,7 @@ export class Studio {
     const shown = moment === "keep" && extent ? { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } : extent;
     const asked = (this.#sizing = { measured, shown });
     if (shown !== extent) this.#set({ extent: shown });
+    this.#noteUnwritten(moment === "keep");
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
     const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length, moment === "preview").catch(() => null);
@@ -794,6 +804,7 @@ export class Studio {
     } else if (moment === "preview" && this.#pulling.by === by) return;
     const pulling = this.#pulling;
     pulling.by = by;
+    if (moment === "keep") this.#noteUnwritten(true);
     this.#set({ refusal: null });
     this.#viewer?.follow("nothing");
     // A hand can go on past the last place. Somebody who types a number means that one.
@@ -884,6 +895,7 @@ export class Studio {
     this.#side = this.#waiting = null;
     this.#viewer?.choosePiece(null);
     this.#set({ piece: null, refusal: null });
+    this.#noteHistory();
     this.#noteCoat();
   }
 
@@ -946,7 +958,9 @@ export class Studio {
     this.#noteCoat(isFacing ? "facing" : undefined);
     const waiting = this.#waiting;
     this.#waiting = null;
-    if (waiting) this.color(waiting.color, waiting.moment);
+    if (!waiting) return;
+    this.#noteHistory();
+    this.color(waiting.color, waiting.moment);
   }
 
   /** What the next colour is for. */
@@ -962,6 +976,7 @@ export class Studio {
     if (coat.on === "side") {
       if (this.#side?.script !== this.document.settled) {
         this.#waiting = { color, moment };
+        this.#noteHistory();
         return;
       }
       if (!this.#side.coated) return;
@@ -1001,7 +1016,10 @@ export class Studio {
     const chosen: Chosen = (this.#chosen = { piece, made });
     this.#viewer?.choosePiece(piece);
     const isStill = () => this.#chosen === chosen && !this.#disposed && this.document.text === script;
-    if (!made) this.#side = this.#waiting = null;
+    if (!made) {
+      this.#side = this.#waiting = null;
+      this.#noteHistory();
+    }
     this.#face = { color: this.#viewer?.materialOf(piece)?.color ?? null, way: this.#viewer?.wayOf(piece) ?? null };
     this.#noteCoat(made ? undefined : "side");
     const { part, spot, edge, rounds } = piece;
@@ -1103,6 +1121,8 @@ export class Studio {
 
   /** A key for what is in the hand, or will be there in a moment. Returns false when it is for nothing there. */
   key(key: string, isWithControl: boolean): boolean {
+    // That is undo, and not the axis.
+    if (isWithControl && key.toLowerCase() === "z") return false;
     // On a Mac the key that deletes is Backspace, which also takes back a digit.
     if (this.#copying && (key === "Delete" || (key === "Backspace" && !(this.#early?.length || this.#viewer?.isNumbered)))) {
       if (this.#early) this.cancelChange();
@@ -1148,6 +1168,7 @@ export class Studio {
   /** Writes what a hand did, as one step to undo. */
   #write(script: string, selection: readonly string[], reveal = true): Promise<RunResult | null> {
     this.#copying = this.#early = null;
+    this.#isUnwritten = false;
     this.document.write(script, ++this.#turn);
     this.#keep();
     this.#noteHistory();
@@ -1201,22 +1222,30 @@ export class Studio {
   }
 
   /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
-  async #aim(joint: string, at: Vec3): Promise<void> {
+  async #aim(joint: string, at: Vec3, mine: object): Promise<void> {
+    const isStill = () => !this.#disposed && this.#aims.includes(mine);
     try {
-      while (!this.#state.busy && this.#canEdit) {
+      while (isStill() && !this.#state.busy && this.#canEdit) {
         const before = this.document.settled;
         const { script } = await this.#engine.aim(before, joint, at);
-        if (this.#disposed) return;
+        if (!isStill()) return;
         // Someone wrote in the meantime, and their words stay.
         if (this.document.settled !== before) continue;
         this.#viewer?.follow("nothing");
         this.#ahead = null;
+        this.#aims = this.#aims.filter((one) => one !== mine);
         return void this.#write(script, this.#state.selection, false);
       }
     } catch (error) {
-      if (this.#disposed) return;
+      if (!isStill()) return;
       this.#refuse((error as Error).message);
     }
+    if (isStill()) this.#dropAim(mine);
+  }
+
+  #dropAim(aim: object): void {
+    this.#aims = this.#aims.filter((one) => one !== aim);
+    this.#noteHistory();
     this.#viewer?.forgetTargets();
     if (this.#ahead !== null) void this.#run(this.document.text);
     this.#ahead = null;
@@ -1294,7 +1323,52 @@ export class Studio {
     this.#set({ refusal: { label: change.kind === "round" ? (change.isRound ? "Round" : "Chamfer") : "bevel width", words: refusal.words, instead: other === null ? null : { width: other, take } } });
   }
 
+  /** Takes back the last thing that the person did, also when the engine still works on it. */
+  undo(): void {
+    if (!this.takeBackUnwritten()) this.document.undo();
+  }
+
+  /** What was undone before does not come back over something newer. */
+  redo(): void {
+    if (!this.#hasUnwritten) this.document.redo();
+  }
+
+  /** Whether the person did something that the script has not as a step yet. */
+  get #hasUnwritten(): boolean {
+    return this.#isUnwritten || this.#aims.length > 0 || this.#waiting !== null || this.document.text !== this.document.settled;
+  }
+
+  #noteUnwritten(isUnwritten: boolean): void {
+    if (this.#isUnwritten === isUnwritten) return;
+    this.#isUnwritten = isUnwritten;
+    this.#noteHistory();
+  }
+
+  /**
+   * Takes back what is in the hand, or what the engine still works on, and leaves every step as it is.
+   * An answer that comes later is for nobody. Returns false when there is nothing like that.
+   */
+  takeBackUnwritten(): boolean {
+    if (this.#state.busy) return false;
+    if (this.#viewer?.key("Escape", false)) return true;
+    if (!this.#hasUnwritten) return false;
+    const aim = this.#aims.at(-1);
+    if (aim) {
+      this.#dropAim(aim);
+      return true;
+    }
+    this.#waiting = null;
+    const [shown, isDone] = [this.document.text, this.#isUnwritten && this.document.text !== this.document.settled];
+    this.cancelChange();
+    if (!isDone) return true;
+    // The hand was done, so what the screen had is a step, and redo brings it back.
+    void this.#write(shown, this.#state.selection, false);
+    this.document.undo();
+    return true;
+  }
+
   cancelChange(): void {
+    this.#noteUnwritten(false);
     this.#pulling = null;
     if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
     const sizing = this.#sizing;
@@ -1303,7 +1377,9 @@ export class Studio {
     if (sizing?.measured && this.#state.extent === sizing.shown) this.#set({ extent: { ...sizing.measured } });
     const copying = this.#copying;
     this.#copying = this.#early = null;
-    if (!this.document.restore()) return;
+    const isBack = this.document.restore();
+    this.#noteHistory();
+    if (!isBack) return;
     if (copying && this.#state.selected === copying.names.at(-1)) this.#choose(copying.from, false);
     void this.#run(this.document.text);
   }
@@ -2387,7 +2463,9 @@ export class Studio {
   }
 
   #noteHistory(): void {
-    this.#set({ canUndo: this.document.canUndo, canRedo: this.document.canRedo });
+    const hasUnwritten = this.#hasUnwritten;
+    const [canUndo, canRedo] = [hasUnwritten || this.document.canUndo, !hasUnwritten && this.document.canRedo];
+    if (canUndo !== this.#state.canUndo || canRedo !== this.#state.canRedo) this.#set({ canUndo, canRedo });
   }
 
   #set(change: Partial<State>): void {

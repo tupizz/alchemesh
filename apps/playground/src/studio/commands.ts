@@ -105,7 +105,7 @@ const table = {
     keys: "Mod+Z",
     repeats: true,
     blocked: (state) => building(state) ?? (state.canUndo ? null : "Nothing to undo"),
-    run: (studio) => studio.document.undo(),
+    run: (studio) => studio.undo(),
   },
   redo: {
     name: "Redo",
@@ -113,7 +113,7 @@ const table = {
     keys: "Mod+Shift+Z",
     repeats: true,
     blocked: (state) => building(state) ?? (state.canRedo ? null : "Nothing to redo"),
-    run: (studio) => studio.document.redo(),
+    run: (studio) => studio.redo(),
   },
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
