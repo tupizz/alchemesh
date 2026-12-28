@@ -13,6 +13,7 @@ import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { Dropping } from "./Dropping.tsx";
 import { press } from "./commands.ts";
+import { useRoomAboveKeyboard } from "./keyboard.ts";
 import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
 import { Projects } from "./Projects.tsx";
@@ -104,6 +105,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   const state: State = useSyncExternalStore(studio?.subscribe ?? nothing, () => studio?.state ?? INITIAL, () => INITIAL);
   const [tab, setTab] = useState<Panel>("Chat");
   const root = useRef<HTMLDivElement>(null);
+  useRoomAboveKeyboard(root);
   // The name is written in the list.
   useEffect(() => {
     if (state.renaming) setTab("Parts");

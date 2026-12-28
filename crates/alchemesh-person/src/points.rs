@@ -39,7 +39,7 @@ const FRONT: Vec3 = Vec3::new(0.0, -1.0, 0.0);
 /// A pose has its own way to hold an elbow, and this far from it the arm hangs as any other.
 const OWN_WAY: f64 = 0.35;
 /// Closer than this is there, in metres.
-const THERE: f64 = 0.005;
+pub(crate) const THERE: f64 = 0.005;
 
 /// How a limb likes to bend. `x` is away from the body, for both sides.
 struct Limb {

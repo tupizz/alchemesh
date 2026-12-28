@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { drop, emptyIn, filesOnDisk } from "./dropping.ts";
+import { toLink } from "../../src/studio/share.ts";
+import { drop, emptyIn, filesOnDisk, squares } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -458,6 +459,61 @@ test("a new scene, a copy, and back to the first one, each with its picture", as
   await expect(playground.partNames).toHaveText(["stool"]);
   await page.reload();
   await expect(playground.partNames).toHaveText(["stool"]);
+});
+
+test("what a demo made has its picture, although it still talked after its last change", async ({ playground, page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?demo=bearing-holder");
+  await expect(playground.stop).toBeVisible();
+  await expect(playground.parts).toHaveCount(4, { timeout: 60_000 });
+  await expect(playground.send).toBeVisible({ timeout: 60_000 });
+  // Nobody opens the list here, because that takes a picture too.
+  await page.waitForTimeout(4000);
+  await page.close();
+  const next = await tab(context, await toLink("cup = cyl(80, 40)\n", "/"));
+  await next.projects.open();
+  await expect(next.projects.list.locator("img")).toHaveCount(1);
+});
+
+test("a project gets its picture after a reload that came before it", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const projects = new Projects(page);
+  await projects.open();
+  await expect(projects.list.getByRole("listitem").locator("img")).toBeVisible();
+});
+
+test("a scene that lost its image keeps the picture from before", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  await drop(page, { name: "squares.png", body: squares() });
+  await expect(playground.script).toContainText('texture="squares.png"');
+  await expect.poll(() => filesOnDisk(page)).toEqual(["squares.png"]);
+  const projects = new Projects(page);
+  /** What is in it, dot by dot. The page may not fetch its own pictures. */
+  const picture = () =>
+    projects.list.getByRole("listitem").locator("img").evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
+      canvas.getContext("2d")!.drawImage(image, 0, 0);
+      return canvas.toDataURL();
+    });
+  await projects.open();
+  const before = await picture();
+  await page.evaluate(() => new Promise<void>((done) => {
+    const opening = indexedDB.open("alchemesh.files");
+    opening.onsuccess = () => {
+      const work = opening.result.transaction("files", "readwrite");
+      work.objectStore("files").clear();
+      work.oncomplete = () => (opening.result.close(), done());
+    };
+  }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: /does not have squares.png/ })).toBeVisible();
+  // The page would have taken one by itself.
+  await page.waitForTimeout(3000);
+  await projects.open();
+  expect(await picture()).toBe(before);
 });
 
 test("a deleted project comes back with Undo, and the open one can go too", async ({ playground, page }) => {

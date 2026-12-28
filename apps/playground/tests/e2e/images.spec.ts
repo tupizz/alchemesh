@@ -199,3 +199,28 @@ test("an image that no script can use says why, and changes nothing", async ({ p
   await expect(alerts.nth(3)).toContainText("huge.png: it is 16384 × 64 points");
   await expect(playground.script).toHaveText(WALL.trim());
 });
+
+/** On the skin, the clothes and the hair it would be one picture over the face. */
+for (const [how, script] of [["", "ana = person()\n"], [", also when the script turned them later", "_base = person()\nana = _base | rotate(0, 0, 10)\n"]] as const)
+  test(`an image that is let go on a person stands beside them${how}`, async ({ playground, page }) => {
+    await showWall(playground, script, "ana");
+    const letGo = await holdAt(page, await playground.middle(), BRICK);
+    await expect(page.getByText("Put beside the scene")).toBeVisible();
+    await letGo();
+    await expect(playground.partNames).toHaveText(["ana", "brick"]);
+    await expect(playground.script).toContainText(script.trim().split("\n").at(-1)!);
+    await expect(playground.script).not.toContainText(/ana = [^=]*texture/);
+    await expect(playground.scriptError).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+Z");
+    await expect(playground.partNames).toHaveText(["ana"]);
+  });
+
+test("an image for the selected person stands beside them too", async ({ playground, page }) => {
+  await playground.work("ana = person()\n", "ana");
+  const chat = (await page.getByRole("region", { name: "Chat" }).boundingBox())!;
+  const letGo = await holdAt(page, { x: chat.x + chat.width / 2, y: chat.y + chat.height / 2 }, BRICK);
+  await expect(page.getByText("Put beside the scene")).toBeVisible();
+  await letGo();
+  await expect(playground.partNames).toHaveText(["ana", "brick"]);
+  await expect(playground.script).toContainText("ana = person()");
+});

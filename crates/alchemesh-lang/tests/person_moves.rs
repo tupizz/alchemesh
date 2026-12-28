@@ -95,6 +95,39 @@ fn a_look_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
 }
 
 #[test]
+fn a_hand_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
+    // At (1, 2) and looking along +x, the point is 0.4 m ahead, 0.25 to the left and 1.1 over the floor.
+    let scene = run("units(\"cm\")\nana = person(height=1.6, at=(100, 200, 30), turn=90, moves=[(\"reach\", (140, 225, 140)), (\"stop\", 1)])").expect("a person");
+    let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z + 0.3) * 100.0;
+    let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+    let alone = body_at(1.6, &[Move::Reach([0.25, -0.4, 1.1]), Move::Stop(1.0)], 100_000, there);
+    assert!(far(&ours.verts, &alone, &under_the_neck(1.6)) < 2e-3);
+    let near = ours.verts.iter().map(|p| (*p - Vec3::new(140.0, 225.0, 140.0)).len()).fold(f64::MAX, f64::min);
+    assert!(near < 5.0, "the skin is {near:.1} cm from the point");
+}
+
+#[test]
+fn the_answer_says_which_hand_reaches_and_how_far_it_stays_from_the_point() {
+    let said = |moves: &str| {
+        let script = format!("ana = person(moves=[{moves}])");
+        let scene = run(&script).expect("a person");
+        let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, &script).expect("the same").warnings;
+        (scene.motion_text().expect("words about the motion"), warnings.join("\n"))
+    };
+    let (text, warnings) = said("(\"reach\", (0.25, -0.4, 1.15)), (\"stop\", 1), (\"reach\", (-0.25, -0.4, 1.15))");
+    assert!(text.contains("ana reaches with the left hand, then the right hand"), "{text}");
+    assert_eq!(warnings, "");
+
+    let (text, warnings) = said("(\"reach\", (0.25, -0.4, 1.15)), (\"reach\", (-0.2, -2, 1.4))");
+    assert!(text.contains("left hand, then the right hand"), "{text}");
+    let far: f64 = warnings.split(" m from").next().and_then(|start| start.rsplit(' ').next()).and_then(|far| far.parse().ok()).expect("how far");
+    // An arm is some 0.7 m long, and the point is 2 m ahead.
+    assert!((1.2..1.6).contains(&far) && warnings.contains("right hand") && !warnings.contains("left hand"), "{warnings}");
+
+    assert!(!said("(\"wave\", 1)").0.contains("reaches"));
+}
+
+#[test]
 fn what_comes_after_the_person_moves_all_of_it_and_a_copy_does_the_same() {
     let scene = run("ana = person(moves=[(\"wave\", 2)]) | rot(0, 0, 90) | move(5, 0, 0)\ninst(ana, at=[(0, 3, 0)], name=\"twin\")").expect("a person");
     let now = scene.at(1.0);
@@ -146,10 +179,14 @@ fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
         ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
-        ("moves=[(\"jump\", 2)]", "turn, look, stop, talk, listen"),
+        ("moves=[(\"jump\", 2)]", "turn, look, reach, stop, talk, listen"),
         ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
         ("moves=[(\"sit\", 0)]", "more than 0"),
         ("moves=[(\"look\", 2)]", "look"),
+        ("moves=[(\"reach\", 2)]", "reach"),
+        ("moves=[(\"sit\", (0, 1, 0))]", "\"reach\""),
+        ("moves=[(\"think\", 1), (\"reach\", (-0.25, -0.4, 1.15))]", "chin"),
+        ("left_hand=(0.3, -0.4, 1.1), moves=[(\"reach\", (0.25, -0.4, 1.15))]", "left_hand="),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),
         ("moves=[(\"wave\", 0)]", "more than 0"),
         ("moves=[(\"turn\", 900)]", "-360 to 360"),

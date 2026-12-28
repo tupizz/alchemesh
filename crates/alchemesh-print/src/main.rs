@@ -984,7 +984,7 @@ fn run() -> Result<ExitCode, CliErr> {
         }
         "--mcp" => {
             let (log_path, root_args) =
-                mcp::extract_log_arg(&args[1..], alchemesh_core::env::var("MCP_LOG").ok())
+                mcp::extract_log_arg(&args[1..], std::env::var("ALCHEMESH_MCP_LOG").ok())
                     .map_err(CliErr::usage)?;
             let roots = root_env()
                 .and_then(|env| parse_mcp_root_args(&root_args, env))

@@ -33,6 +33,7 @@ for (const [asked, size, sum] of [
   ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aaeb1d],
   ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800e615],
   ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x53319ea2],
+  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_338, 0x76907888],
 ]) {
   const answer = people.make(`person:${asked}`);
   assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);

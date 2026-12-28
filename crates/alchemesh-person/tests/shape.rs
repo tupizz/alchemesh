@@ -397,6 +397,36 @@ fn arms_stay_out_of_every_body_in_a_conversation() {
 }
 
 #[test]
+fn an_arm_stays_out_of_every_body_on_its_way_to_a_point_and_back() {
+    let (arm, body) = arm_and_body();
+    std::thread::scope(|scope| {
+        for shares in std::iter::once(Vec::new()).chain((0..FAR.len()).map(far)) {
+            for (name, first, behind) in [("stand", None, 0.0), ("sit", Some(Move::Pose("sit", 0.1)), 0.25)] {
+                let (arm, body, shares) = (&arm, &body, shares.clone());
+                scope.spawn(move || {
+                    let shaped = shaped(&with(&shares));
+                    // High before them, at the side, on a table, before the belly and out of reach.
+                    for point in [[0.2, -0.5, 1.35], [0.6, 0.0, 1.1], [0.3, -0.45, 0.95], [0.12, -0.45, 1.05], [0.2, -1.5, 1.2]] {
+                        let to = Move::Reach([point[0], point[1] + behind, point[2] - behind]);
+                        let moves: Vec<Move> = first.into_iter().chain([to, Move::Stop(0.1), Move::Pose("cheer", 0.1)]).collect();
+                        let play = BODY.play(&shaped, &moves);
+                        let before = BODY.play(&shaped, &first.into_iter().collect::<Vec<_>>()).len().saturating_sub(1);
+                        // Every third moment of the way there and of the way back, before the arms of the other pose are up.
+                        let deep = play[before..(before + 40).min(play.len())].iter().step_by(3).map(|pose| sunk(&BODY.bend(&shaped, &BODY.motions(&shaped, pose)), arm, body));
+                        let deep = deep.fold(0.0, f64::max);
+                        // An elbow rests on the widest belly, as it does in `left_hand=` at the same point.
+                        let there = BODY.play(&shaped, &moves[..moves.len() - 1]);
+                        let rests = sunk(&BODY.bend(&shaped, &BODY.motions(&shaped, &there[there.len() - 1])), arm, body);
+                        println!("{name} {shares:?} {point:?}: {:.1} mm, and {:.1} at the point", deep * 1e3, rests * 1e3);
+                        assert!(rests < 0.022 && deep < f64::max(0.01, rests + 0.001), "{name} {shares:?} {point:?}: the arm is {deep:.4} m in the body, and {rests:.4} at the point");
+                    }
+                });
+            }
+        }
+    });
+}
+
+#[test]
 fn hands_of_a_wider_body_rest_on_the_thighs() {
     let first = shaped(&Shape::default()).verts;
     let cloth: std::collections::BTreeSet<u32> = BODY.quads().iter().enumerate().filter(|(quad, _)| BODY.region(*quad) == "trousers").flat_map(|(_, quad)| *quad).collect();

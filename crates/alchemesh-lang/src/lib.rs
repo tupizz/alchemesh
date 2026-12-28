@@ -103,8 +103,8 @@ pub enum Dialect {
 impl Dialect {
     pub fn parse_name(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
-            "pipe" | "alchemesh-pipe" | "sculta-pipe" | "a" | "default" => Ok(Self::Pipe),
-            "compact" | "dsl" | "alchemesh-dsl" | "sculta-dsl" | "b" => Ok(Self::Compact),
+            "pipe" | "alchemesh-pipe" | "a" | "default" => Ok(Self::Pipe),
+            "compact" | "dsl" | "alchemesh-dsl" | "b" => Ok(Self::Compact),
             _ => Err(format!("unknown dialect '{s}' (use 'pipe' or 'compact')")),
         }
     }
@@ -276,6 +276,7 @@ const TOPICS: [(&str, &str); 8] = [
              - Motion: `moves=[(\"walk\", (3,0,0)), (\"turn\", 90), (\"sit\", 2), (\"wave\", 2)]`, one after the other from `stand`, so leave `pose` out. `walk` takes a point of the scene, and not one from the person as `left_hand` does, and they turn to it by themselves. `turn` is degrees to their left, and the others are seconds: `stop`, `wave`, `talk`, `listen` and each pose, which they stay in until they walk, turn or take another\n\
              - A conversation: turn two people to each other, and one has `(\"talk\", 3)` while the other has `(\"listen\", 3)`. The mouth opens and closes and does not follow words\n\
              - `(\"look\", (1,0.4,1.6))` turns the head and the eyes to a point of the scene in 0.6 seconds, and they stay on it through the next moves until a `walk` or a `turn`. The eyes of someone are at 0.94 of their height, and when they sit at 0.73 of it and 0.17 of it behind their `at`. What is more than 100 degrees to a side, or 35 in `think`, turns the body too, and gets up who sits\n\
+             - `(\"reach\", (0.2,-0.4,1.1))` brings the palm of the nearest hand to a point of the scene in 0.8 seconds. It stays there through the next moves until a `walk`, a `turn` or another pose, and the other hand waves and talks. They do not walk or lean for it: stop some 0.25 of their height before the point. The answer says which hand it is, and how far it stays from a point that is too far. In `think` the right hand is on the chin, so only the left one can reach\n\
              - A chair to sit down on, as shares of their height: the seat is 0.23 high, and behind the point where they stop it goes from 0.16 to its back at 0.35. Walk to that point, turn their back to the chair, then `sit`\n\
              - Body, -1 to 1, 0 is the middle and the height stays: build, shoulders, chest, waist, hip_width, legs, arms. `face=7` is one of 32 other faces, always the same one for a number. Give each person of a group their own\n\
              - Hair: `hair=(r,g,b)` is its colour and brings brows. `haircut=` is short, close, full, bob (over the ears) or none (brows alone). Without `hair` there is neither\n\

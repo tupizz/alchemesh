@@ -103,6 +103,7 @@ jobs:
       - name: Build the page
         run: npm run build -w apps/playground
       - name: Use the page in a real browser
+        id: browser
         working-directory: apps/playground
         env:
           TESTS: ${{ matrix.tests }}
@@ -124,8 +125,8 @@ jobs:
             npm run test:e2e -- --test-list "$RUNNER_TEMP/part"
           fi
       # The log says which test failed. The trace shows what the page looked like when it did.
-      - name: Keep the traces of the tests that failed
-        if: failure()
+      - name: Keep the traces of the tests that failed, also of those that passed the second time
+        if: failure() || steps.browser.outputs.flaky
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           # A number, because the name of an artifact cannot have the slash of "1/7".

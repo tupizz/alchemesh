@@ -10,6 +10,16 @@ const textOf = (page: Page) => page.locator(".cm-line").evaluateAll((lines) => l
 const field = (playground: Playground, name: string) => playground.properties.getByRole("textbox", { name, exact: true });
 const numbers = (playground: Playground) => playground.properties.getByRole("button", { name: "All numbers" });
 
+/** From now on, every value that the field shows. */
+async function follow(playground: Playground, name: string): Promise<() => Promise<string[]>> {
+  const shown = await field(playground, name).evaluateHandle((input) => {
+    const values: string[] = [];
+    new MutationObserver(() => values.push(input.getAttribute("value")!)).observe(input, { attributeFilter: ["value"] });
+    return values;
+  });
+  return () => shown.jsonValue();
+}
+
 async function write(playground: Playground, name: string, value: string): Promise<void> {
   await expect(field(playground, name)).toBeEnabled();
   await field(playground, name).fill(value);
@@ -29,6 +39,18 @@ test("0.2 in the height makes the part 0.2 high, on the base that it had, and on
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => textOf(page)).toBe(before);
   await expect(field(playground, "Height")).toHaveValue("0.1");
+});
+
+test("a new measure stays in the field while the engine still works on it", async ({ playground, page }) => {
+  await playground.open();
+  // So many holes take the engine long enough for somebody to see what the field says.
+  await playground.work('units("m")\nplate = box(4, 4, 1, at=(0, 0, 0.5)) | cut(cyl(0.05, 3, segs=64), at=[(-1.8 + 0.4*(i % 10), -1.8 + 0.4*(i // 10), 0) for i in range(100)])\n', "plate");
+  await expect(field(playground, "Height")).toBeEnabled();
+  const shown = await follow(playground, "Height");
+  await write(playground, "Height", "3");
+  await expect(playground.script).toContainText("box(4, 4, 3,");
+  await expect(field(playground, "Height")).toHaveValue("3");
+  expect(await shown()).not.toContain("1");
 });
 
 test("zero, less than zero and a word change nothing, and the field goes back", async ({ playground, page }) => {
@@ -51,9 +73,11 @@ test("a round part stays round, and a drag of the number is one step to undo", a
   await page.mouse.move(box.x + 30, box.y + 8);
   await page.mouse.down();
   await page.mouse.move(box.x + 60, box.y + 8, { steps: 8 });
+  const shown = await follow(playground, "Width");
   await page.mouse.up();
   await expect(field(playground, "Depth")).toHaveValue(await field(playground, "Width").inputValue());
   await expect(field(playground, "Depth")).not.toHaveValue("1");
+  expect(await shown(), "the number does not go back when the hand lets go").not.toContain("1");
   await expect(playground.script).not.toContainText("scale");
   await page.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => textOf(page)).toBe(before);
@@ -225,3 +249,18 @@ test("on a phone the colour and every measure are large enough for a finger, and
   await expect(field(playground, "box width")).toBeInViewport({ ratio: 1 });
   await expect(numbers(playground)).toBeInViewport({ ratio: 1 });
 });
+
+for (const width of [1280, 390])
+  test(`there is a space between a measure and its unit in a window of ${width}`, async ({ playground, page }) => {
+    await playground.open();
+    await playground.work('units("mm")\nplate = box(10, 20, 30)\n', "plate");
+    await page.setViewportSize({ width, height: 844 });
+    if (width < 821) await page.getByRole("tab", { name: "Parts", exact: true }).click();
+    await expect(field(playground, "Width")).toHaveValue("10");
+    const space = await field(playground, "Width").evaluate((input) => {
+      const number = input.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(input).paddingRight);
+      return input.nextElementSibling!.getBoundingClientRect().left - number;
+    });
+    expect(space).toBeGreaterThan(3);
+    expect(space).toBeLessThan(8);
+  });

@@ -86,9 +86,8 @@ Code from other projects
 
 Names
   "Sculta" is the name of the original project. Alchemesh is independent of it
-  and is not an official Sculta release. Alchemesh still reads files and
-  settings that carry the sculta name, and keeps that name in the metadata keys
-  of exported files, for compatibility.
+  and is not an official Sculta release. Alchemesh still opens the
+  files that it exported when their metadata had the sculta name.
 
 License
   This program is free software: you can redistribute it and/or modify it

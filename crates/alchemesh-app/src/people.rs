@@ -31,7 +31,7 @@ fn read() -> Result<Body, String> {
 /// Where the file can be: where the environment says and nowhere else, or beside the program, in the share
 /// folder of a package, or in the repository that built it.
 fn places() -> Vec<PathBuf> {
-    if let Ok(path) = alchemesh_core::env::var("PERSON") {
+    if let Ok(path) = std::env::var("ALCHEMESH_PERSON") {
         return vec![path.into()];
     }
     let program = std::env::current_exe().and_then(std::fs::canonicalize).unwrap_or_default();

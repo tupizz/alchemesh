@@ -154,7 +154,6 @@ fn with_no_root_the_server_stays_in_its_start_folder() {
                 .current_dir(base.join(start))
                 .env("HOME", base.join("home-link"))
                 .env_remove("ALCHEMESH_MCP_ROOT")
-                .env_remove("SCULTA_MCP_ROOT")
                 .env_remove("ALCHEMESH_MCP_LOG");
             if let Some(root) = env {
                 cmd.env("ALCHEMESH_MCP_ROOT", root);
@@ -212,7 +211,6 @@ fn a_home_folder_with_no_place_gives_a_private_temporary_folder() {
         .env("HOME", &home)
         .env("TMPDIR", &tmp)
         .env_remove("ALCHEMESH_MCP_ROOT")
-        .env_remove("SCULTA_MCP_ROOT")
         .env_remove("ALCHEMESH_MCP_LOG");
     let (texts, stderr) = talk(
         &mut cmd,
@@ -277,27 +275,21 @@ fn relative_paths_land_in_the_root_when_started_outside_it() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
-/// Reading only the new name would start a server configured for Sculta with no limit at all.
+/// The variable had another name. A server that ignored it would open a folder that nobody asked for.
 #[test]
-fn the_sculta_root_variable_still_limits_the_server() {
-    let base = std::env::temp_dir().join(format!("alchemesh_mcp_old_root_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
-    std::fs::create_dir_all(&base).unwrap();
-    let start = |old: &std::path::Path, new: Option<&str>| {
+fn the_old_name_of_the_root_variable_stops_the_server() {
+    let folder = std::env::temp_dir();
+    let start = |new: Option<&std::path::Path>| {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-mcp"));
-        cmd.env_remove("ALCHEMESH_MCP_ROOT")
-            .env("SCULTA_MCP_ROOT", old)
-            .stdin(Stdio::null());
-        if let Some(root) = new {
-            cmd.env("ALCHEMESH_MCP_ROOT", root);
-        }
-        cmd.output().expect("spawn alchemesh-mcp").status.code()
+        cmd.env_remove("ALCHEMESH_MCP_ROOT").env("SCULTA_MCP_ROOT", &folder).stdin(Stdio::null());
+        cmd.envs(new.map(|root| ("ALCHEMESH_MCP_ROOT", root)));
+        cmd.output().expect("spawn alchemesh-mcp")
     };
-    let missing = base.join("no-such-folder");
-    assert_eq!(start(&base, None), Some(0));
-    assert_eq!(start(&missing, None), Some(2), "a bad old root must stop the server");
-    assert_eq!(start(&missing, base.to_str()), Some(0), "the new name wins");
-    let _ = std::fs::remove_dir_all(&base);
+    let stopped = start(None);
+    assert_eq!(stopped.status.code(), Some(2));
+    let said = String::from_utf8_lossy(&stopped.stderr);
+    assert!(said.contains("name the folders in ALCHEMESH_MCP_ROOT"), "{said}");
+    assert_eq!(start(Some(&folder)).status.code(), Some(0), "with the new name the limit is there");
 }
 
 /// Linux allows any bytes in the name of a folder. The server cannot read this one, so it must not start.

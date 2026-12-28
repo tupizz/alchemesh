@@ -202,7 +202,7 @@ enum Reader {
 impl Reader {
     fn of(ext: &str) -> Option<Self> {
         match ext.trim_start_matches('.').to_ascii_lowercase().as_str() {
-            "alchemesh" | "sculta" | "" => Some(Self::Script),
+            "alchemesh" | "" => Some(Self::Script),
             ext => match Format::from_extension(ext).ok()? {
                 Format::Step => Some(Self::Step),
                 _ => Some(Self::Core),
