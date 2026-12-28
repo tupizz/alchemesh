@@ -1,6 +1,7 @@
 /** What the page opens with: a link, a shared scene, or the work of last time. */
 import { DEMOS, type Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
+import { taker } from "../handover/take.ts";
 import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
 import { fromHash } from "../studio/share.ts";
 import { OpenProject, remember, remembered } from "./open-project.ts";
@@ -39,7 +40,10 @@ export async function start(wanted: Wanted, engine: string): Promise<Start> {
     shelf ??= new Shelf();
     isLate = !(await shelf.projects.isSoon());
     kept = shelf;
-    if (!isLate) await kept.takeLeft().catch(() => {});
+    if (!isLate) {
+      await kept.takeLeft().catch(() => {});
+      await taker.ahead(kept);
+    }
   } catch (error) {
     // Without a place to keep it, the page works as it always did.
     if (whyNotKept(error) === "newer") notKept = "newer";

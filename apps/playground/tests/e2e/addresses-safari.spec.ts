@@ -1,7 +1,7 @@
 /** WebKit hides from a frame what the first address keeps, as Safari does. Whoever comes there needs one click. */
-import { openLate } from "./late.ts";
+import { answer, openLate } from "./late.ts";
 import { expect } from "./playground.ts";
-import { bring, editorIn, expectWhole, keepAtHome, keptBy, line, listed, namesOf, presentation, RING, STOOL, test, WALL } from "./two-addresses.ts";
+import { bring, editorIn, expectWhole, keepAtHome, keptBy, line, listed, namesOf, presentation, RING, STOOL, stopAfterOne, test, WALL } from "./two-addresses.ts";
 
 test.use({ engine: "webkit" });
 
@@ -52,6 +52,22 @@ test("the line of the presentation opens the projects in the editor, and goes aw
   await expect(line(page)).toHaveCount(0);
 });
 
+test("a copy that stops can be started again from the list", async ({ at, page, context }) => {
+  await keepAtHome(context, at.home, WALL, STOOL, RING);
+  await stopAfterOne(page);
+  await page.goto(at.home);
+  await expect(line(page)).toBeVisible();
+  const [editor] = await Promise.all([context.waitForEvent("page"), page.getByRole("link", { name: "Open them in the editor" }).click()]);
+  await editorIn(editor);
+  await expect.poll(() => namesOf(editor)).toEqual(["Brick wall"]);
+  await page.close();
+  await editor.reload();
+  await editorIn(editor);
+  await listed(editor);
+  await bring(editor).click();
+  await expectWhole(editor);
+});
+
 test("a project that another tab gives back late is deleted beside the link, and stays away when the others come", async ({ at, page, context }) => {
   await keepAtHome(context, at.home, WALL, STOOL, RING);
   await page.goto(at.editor);
@@ -94,14 +110,16 @@ test("the projects come after the page when the browser is slow, and what somebo
   const playground = await editorIn(page);
   await playground.replaceScript(STOOL.script);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await openLate(context, 5000);
+  await openLate(context);
   await page.reload();
   await expect(playground.parts.first()).toBeVisible();
   await expect(playground.partNames).not.toHaveText(["stool"]);
+  await answer(page);
   await expect(playground.partNames).toHaveText(["stool"]);
   await page.reload();
   await expect(playground.parts.first()).toBeVisible();
   await playground.replaceScript(RING.script);
   await expect(playground.partNames).toHaveText(["ring"]);
+  await answer(page);
   await expect.poll(async () => (await keptBy(page))?.map(({ script }) => script).sort()).toEqual([RING.script, STOOL.script]);
 });

@@ -89,10 +89,10 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
     return () => void (left = true);
   }, [studio]);
   useEffect(() => {
-    const { count, problem } = taken;
+    const { count, isAhead, problem } = taken;
     if (!studio || count === null) return;
     // At the first address the last project would be open now.
-    if (count && !hasShownLast.current && studio.isUntouched) {
+    if (count && !isAhead && !hasShownLast.current && studio.isUntouched) {
       hasShownLast.current = true;
       return studio.go(null);
     }
