@@ -62,17 +62,22 @@ export class Session {
 
   /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit = "m"): Measured {
-    const { box: alone, warnings } = this.#boxOf(name, bytes, unit);
-    // The engine knows the programs, and turns nothing that the script does not turn.
-    if (warnings.some((warning) => warning.includes("yup=true"))) return { ...this.#boxOf(name, bytes, unit, ", yup=true").box, isYUp: true };
-    if (kindOf(name) !== "drawing") return alone;
+    const { box, warnings } = this.#boxOf(name, bytes, unit);
+    // The engine knows the programs, and turns nothing that the script does not turn. This is the file with `yup=true`.
+    if (warnings.some((warning) => warning.includes("yup=true"))) {
+      const [{ min, max }, back] = [box, (y: number) => 0 - y];
+      return { min: [min[0], back(max[2]), min[1]], max: [max[0], back(min[2]), max[1]], isYUp: true };
+    }
+    if (kindOf(name) !== "drawing") return box;
     // It also knows when a drawing shows more in its colors. A stroke then reaches farther than the outline.
     const hasColors = warnings.some((warning) => warning.includes("colors=true"));
-    const options = hasColors ? ", colors=true" : "";
-    const box = hasColors ? this.#boxOf(name, bytes, unit, options).box : alone;
+    // A drawing that opens only in its colors was measured in them.
+    const inOne = warnings.some((warning) => warning.includes("read in one color"));
     // Only a size on paper is another number in another unit.
-    const { box: other } = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m", options);
-    return { ...box, isSized: box.max[0] - box.min[0] !== other.max[0] - other.min[0], hasColors };
+    const page = pageOf(name, bytes);
+    const [one, other] = ["m", "mm"].map((unit) => this.#boxOf(name, page, unit).box);
+    const isSized = one.max[0] - one.min[0] !== other.max[0] - other.min[0];
+    return { ...(inOne ? this.#boxOf(name, bytes, unit, ", colors=true").box : box), isSized, hasColors };
   }
 
   #boxOf(name: string, bytes: Uint8Array, unit: string, options = ""): { box: Box; warnings: string[] } {
@@ -80,7 +85,8 @@ export class Session {
     try {
       alone.insertAsset(name, bytes);
       const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}"${options})`;
-      const { nodes, warnings } = alone.run(`units("${unit}")\nshape = ${shape}`, { strict: false });
+      // Nobody sees this one, and the engine does not look for faces that cross in a copy, which takes most of the time.
+      const { nodes, warnings } = alone.run(`units("${unit}")\n_shape = ${shape}\nshape = inst(_shape, at=[(0, 0, 0)])`, { strict: false });
       const { positions } = alone.mesh(nodes[0].mesh);
       const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
       positions.forEach((value, i) => {
@@ -560,6 +566,17 @@ export class Session {
     if (!this.#scene) throw new Error("There is no scene yet.");
     return this.#scene;
   }
+}
+
+/** A small drawing that says about its size what this one does. */
+function pageOf(name: string, bytes: Uint8Array): Uint8Array {
+  const text = new TextDecoder().decode(bytes);
+  if (/\.dxf$/i.test(name)) {
+    const unit = /^\s*9\s+\$INSUNITS\s+70\s+(\d+)/m.exec(text)?.[1] ?? "0";
+    return new TextEncoder().encode(`0 SECTION 2 HEADER 9 $INSUNITS 70 ${unit} 0 ENDSEC 0 SECTION 2 ENTITIES 0 CIRCLE 10 0 20 0 40 1 0 ENDSEC 0 EOF`.replaceAll(" ", "\n"));
+  }
+  const page = /<(?:\w+:)?svg\b(?:"[^"]*"|'[^']*'|[^>"'])*>/.exec(text.replace(/<!--[\s\S]*?-->/g, ""))?.[0].replace(/\/>$/, ">");
+  return page ? new TextEncoder().encode(`${page}<rect width="1000000" height="1000000" style="display:inline;fill:red"/></${/^<([\w:]+)/.exec(page)![1]}>`) : bytes;
 }
 
 /** The same answers, and each of them is made only once. */
