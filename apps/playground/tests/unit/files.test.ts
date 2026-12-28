@@ -7,7 +7,8 @@ import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
 import { kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
-import { type Dropped, write } from "../../src/files/lines.ts";
+import { sidesOf } from "../../src/files/image.ts";
+import { type Dropped, write, writePlate } from "../../src/files/lines.ts";
 import { readTable, writeTable } from "../../src/files/table.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
 
@@ -36,7 +37,7 @@ const dxf = (side: number, unit: number) =>
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 test("a file is known by its name, in any case, and the others are refused", () => {
-  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["Sales.CSV", "table"], ["part.step", null], ["notes.txt", null], ["glb", null]];
+  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["Sales.CSV", "table"], ["brick.png", "image"], ["Foto.JPEG", "image"], ["photo.webp", null], ["part.step", null], ["notes.txt", null], ["glb", null]];
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
 });
 
@@ -445,4 +446,43 @@ test("what is no table is refused before the script has it", () => {
   const utf16 = Uint8Array.of(0xff, 0xfe, 0x61, 0, 0x2c, 0, 0x31, 0);
   for (const body of [photo, windows, utf16, bytes("a\0b,1\n")]) assert.throws(() => readTable(body), /not text in UTF-8/);
   for (const body of ["", "\n \n", "# only a note\n"]) assert.throws(() => readTable(bytes(body)), /no rows/);
+});
+
+/** The start of a PNG with these sides. */
+const png = (width: number, height: number) => {
+  const file = new Uint8Array(33);
+  file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(file.buffer).setUint32(16, width);
+  new DataView(file.buffer).setUint32(20, height);
+  return file;
+};
+
+test("an image says how large it is, and one that no script can use says why", () => {
+  assert.deepEqual(sidesOf(png(640, 480)), { width: 640, height: 480 });
+  // A JPEG of a camera has a block about the camera before the one with its size.
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 6, 1, 2, 3, 4, 0xff, 0xff, 0xc2, 0, 17, 8, 0x04, 0x38, 0x07, 0x80, 3, 0, 0]);
+  assert.deepEqual(sidesOf(jpeg), { width: 1920, height: 1080 });
+  assert.throws(() => sidesOf(png(9000, 100)), /9000 × 100 points\. Make it 8,192 or less/);
+  assert.throws(() => sidesOf(bytes("hello")), /no PNG or JPEG inside/);
+  assert.throws(() => sidesOf(jpeg.slice(0, 12)), /no PNG or JPEG inside/);
+});
+
+test("an image beside the scene is a plate with its proportion, on the same ground", () => {
+  const { script, part, fills } = writePlate("lamp = box(0.4, 0.2, 0.5)\n", "Capa do disco.png", { width: 1000, height: 500 }, LAMP);
+  assert.equal(part, "Capa_do_disco");
+  const [width, , height] = fills.max.map((value, axis) => value - fills.min[axis]);
+  assert.ok(near(width / height, 2, 1e-6) && near(fills.min[2], LAMP.min[2], 1e-9) && fills.min[0] > LAMP.max[0], JSON.stringify(fills));
+  assert.match(script, /^lamp = .*\nCapa_do_disco = box\(.*\) \| box_uv\(rect=\(0, 0, 1, 1\), faces="front"\) \| mat\(.*texture="Capa do disco\.png".*faces="front"\)\n$/);
+});
+
+test("a scene opens without its image, says which one it is, and takes it when it comes", () => {
+  const session = new Session(engine);
+  const script = 'wall = box(1, 1, 1) | box_uv() | mat("brick", texture="brick.png")\npost = box(1, 1, 3) | mat("oak", color=(1, 0, 0))';
+  const before = run(session, script);
+  assert.deepEqual([before.absent, before.parts.map(({ name }) => name)], [["brick.png"], ["post", "wall"]]);
+  session.give("brick.png", png(4, 4));
+  assert.deepEqual(run(session, script).absent, []);
+  // A model is no surface: the scene cannot do without it.
+  const other = session.run('chair = load("chair.glb")');
+  assert.ok(!other.ok && other.file === "chair.glb");
 });

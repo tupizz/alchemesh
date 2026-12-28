@@ -1,5 +1,7 @@
-import { Box3, Matrix4, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+import { Box3, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3 } from "three";
+import type { Turn } from "../engine/cameras.ts";
 import { reach, type Solid } from "./reach.ts";
+import type { Frame, Size } from "./shot.ts";
 
 export type ViewName = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
 
@@ -13,6 +15,7 @@ const ANGLES: Record<ViewName, [yaw: number, pitch: number]> = {
   bottom: [-HALF, -HALF],
   iso: [-0.95, 0.3],
 };
+/** From the lower to the upper edge of the view, in degrees. A camera that took the place of another one has the lens of that one until it frames something. */
 const FOV = 32;
 const TWEEN_MS = 320;
 /** What stays free around a scene. */
@@ -29,6 +32,16 @@ export interface Pose {
 
 interface Place extends Omit<Pose, "target" | "isOrthographic"> {
   target: Vector3;
+  fov: number;
+}
+
+/** Another camera, and where its picture is in the view. */
+export interface Sight {
+  eye: readonly [x: number, y: number, z: number];
+  turn: Turn;
+  fov: number;
+  frame: Frame;
+  view: Size;
 }
 
 /** A turntable camera: it orbits a point and keeps Z up, as Blender does by default. */
@@ -37,7 +50,7 @@ export class TurntableCamera {
   readonly orthographic = new OrthographicCamera();
   isOrthographic = false;
 
-  #pose: Place = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3() };
+  #pose: Place = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3(), fov: FOV };
   #tween: { from: Place; to: Place; start: number } | null = null;
   #aspect = 1;
   #radius = 1;
@@ -58,7 +71,27 @@ export class TurntableCamera {
   /** Goes where someone else is. */
   goTo({ target, isOrthographic, ...place }: Pose, animate: boolean): void {
     this.isOrthographic = isOrthographic;
-    this.#go({ ...place, target: new Vector3(...target) }, animate);
+    this.#go({ ...place, target: new Vector3(...target), fov: FOV }, animate);
+  }
+
+  /**
+   * Goes on from where another camera is, so that what its picture shows stays where it is in the view.
+   * From then on it turns around what is `distance` in front of it. It keeps Z up.
+   */
+  takeFrom({ eye, turn, fov, frame, view }: Sight, distance: number): void {
+    const half = (Math.tan((fov * Math.PI) / 360) * view.height) / frame.height;
+    const rotation = new Quaternion(...turn);
+    const back = new Vector3(0, 0, 1).applyQuaternion(rotation);
+    const up = new Vector3(0, 1, 0).applyQuaternion(rotation);
+    // Straight up and straight down, only the upper edge of the picture says where it is turned to.
+    const side = Math.hypot(back.x, back.y) > 1e-4 ? back : up.multiplyScalar(-Math.sign(back.z));
+    // The picture is not in the middle of the view, because the time is under it.
+    const lift = view.height / 2 - (frame.top + frame.height / 2);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, back.z))) + Math.atan((lift * 2 * half) / view.height);
+    const yaw = Math.atan2(side.y, side.x);
+    this.isOrthographic = false;
+    const place = { yaw, pitch: Math.max(-HALF, Math.min(HALF, pitch)), distance, fov: (Math.atan(half) * 360) / Math.PI };
+    this.#go({ ...place, target: new Vector3(...eye).addScaledVector(axes(place.yaw, place.pitch).back, -distance) }, false);
   }
 
   /** True while the view looks straight along an axis. */
@@ -80,7 +113,7 @@ export class TurntableCamera {
   /** Moves the scene with the pointer. The arguments are fractions of the height of the view. */
   pan(dx: number, dy: number): void {
     this.#take();
-    const height = 2 * this.#pose.distance * Math.tan((FOV * Math.PI) / 360);
+    const height = 2 * this.#pose.distance * Math.tan((this.#pose.fov * Math.PI) / 360);
     const { right, up } = this.#axes();
     this.#pose.target.addScaledVector(right, -dx * height).addScaledVector(up, dy * height);
   }
@@ -95,7 +128,10 @@ export class TurntableCamera {
     const turn = Math.PI * 2;
     // The short way round.
     const near = yaw + Math.round((this.#pose.yaw - yaw) / turn) * turn;
-    this.#go({ ...this.#goal(), yaw: near, pitch }, animate);
+    const { distance, fov, ...goal } = this.#goal();
+    // As much of the scene as the lens of now shows.
+    const wider = Math.tan((fov * Math.PI) / 360) / Math.tan((FOV * Math.PI) / 360);
+    this.#go({ ...goal, yaw: near, pitch, distance: distance * wider, fov: FOV }, animate);
   }
 
   /** Moves the camera so that the shapes fill the view, from the angle it has now. */
@@ -111,7 +147,13 @@ export class TurntableCamera {
     const edges = [right.multiplyScalar(1 / (tanV * this.#aspect)), up.multiplyScalar(1 / tanV)].flatMap((edge) => [edge, edge.clone().negate()]);
     const distance = Math.max(...edges.map((edge) => (this.isOrthographic ? edge : edge.add(back))).map((edge) => reach(solids, edge) - target.dot(edge)));
     this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
-    this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1) }, animate);
+    this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1), fov: FOV }, animate);
+  }
+
+  /** How high the eye is, or will be at the end of the movement. */
+  get height(): number {
+    const { target, distance, pitch } = this.#goal();
+    return target.z + distance * Math.sin(pitch);
   }
 
   /** Writes the pose to the camera. Returns true while a movement is in progress. */
@@ -123,16 +165,18 @@ export class TurntableCamera {
       this.#pose.yaw = from.yaw + (to.yaw - from.yaw) * k;
       this.#pose.pitch = from.pitch + (to.pitch - from.pitch) * k;
       this.#pose.distance = from.distance * (to.distance / from.distance) ** k;
+      this.#pose.fov = from.fov + (to.fov - from.fov) * k;
       this.#pose.target.lerpVectors(from.target, to.target, k);
       if (t === 1) this.#tween = null;
     }
-    const { yaw, pitch, distance, target } = this.#pose;
+    const { yaw, pitch, distance, target, fov } = this.#pose;
     const { right, up, back } = axes(yaw, pitch);
     const reach = this.#radius * 3;
+    this.perspective.fov = fov;
     this.perspective.aspect = this.#aspect;
     this.perspective.near = Math.max(distance - reach, distance * 0.01);
     this.perspective.far = distance * 12 + reach * 4;
-    const half = distance * Math.tan((FOV * Math.PI) / 360);
+    const half = distance * Math.tan((fov * Math.PI) / 360);
     Object.assign(this.orthographic, {
       left: -half * this.#aspect,
       right: half * this.#aspect,

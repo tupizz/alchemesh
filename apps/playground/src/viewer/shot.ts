@@ -11,8 +11,13 @@ export interface Size {
   height: number;
 }
 
+export interface Frame extends Size {
+  left: number;
+  top: number;
+}
+
 /** The largest place for a picture in the view, in its points. */
-export function frameIn({ width, height }: Size, aspect: number): Size & { left: number; top: number } {
+export function frameIn({ width, height }: Size, aspect: number): Frame {
   const [across, up] = [Math.max(width - 2 * FREE.side, 1), Math.max(height - FREE.top - FREE.bottom, 1)];
   const wide = Math.min(across, up * aspect);
   const high = wide / aspect;

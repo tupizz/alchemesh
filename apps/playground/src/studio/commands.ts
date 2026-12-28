@@ -117,7 +117,7 @@ const table = {
   move: tool("move", "Move", "G", "drag position translate slide grab put"),
   rotate: tool("rotate", "Rotate", "R", "turn spin tilt angle"),
   scale: tool("scale", "Scale", "S", "make bigger smaller larger resize size grow shrink"),
-  "add-file": { name: "Import a file", words: "open upload insert new model logo svg font", blocked: (state) => closed(state, !state.error?.file), run: (studio) => studio.pickFiles() },
+  "add-file": { name: "Import a file", words: "open upload insert new model logo svg font image picture texture photo label", blocked: (state) => closed(state, !state.error?.file && !state.absent.length), run: (studio) => studio.pickFiles() },
   // Its buttons open the pictures of `Shapes.tsx`. Its key opens the search, for who writes faster than they point.
   add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => studio.search("Add ") },
   "add-box": shape("box", "cube block square"),
@@ -193,6 +193,16 @@ const table = {
     about: "Makes what is far smaller, or not",
     keys: "5",
     run: (studio) => studio.viewer?.toggleProjection(),
+  },
+  camera: {
+    name: "Look through the camera",
+    words: "script camera view tour film animation follow",
+    about: "The view goes with the camera of the script until you move it",
+    keys: "Numpad0",
+    offered: ({ hasCamera }) => hasCamera,
+    run: (studio) => studio.lookThroughCamera(),
+    // Without a camera both zeros do the same.
+    press: (studio) => (studio.state.hasCamera ? studio.lookThroughCamera() : studio.viewer?.look("iso")),
   },
   wire: shading("wire", "Wireframe", "Only the edges", "lines see through"),
   solid: shading("solid", "Solid", "The shapes, all in one gray", "clay plain grey"),
@@ -272,7 +282,8 @@ export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: Key
   const mod = apple ? metaKey : ctrlKey;
   if (metaKey && !apple) return null;
   // The number pad and the main row are the same, whatever the layout writes with them.
-  const digit = /^(?:Numpad|Digit)(\d)$/.exec(code)?.[1];
+  // Only the zero is not: in Blender the one of the number pad is the camera.
+  const digit = code === "Numpad0" ? code : /^(?:Numpad|Digit)(\d)$/.exec(code)?.[1];
   const name = digit ?? (code === "NumpadDecimal" ? "." : key === " " ? "Space" : key.length === 1 ? key.toUpperCase() : key);
   const pressed = (modifiers: string[]) => [...modifiers, name].join("+");
   const isPlain = !metaKey && !ctrlKey;
@@ -285,8 +296,8 @@ export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: Key
   return null;
 }
 
-const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc" };
-const WORDS: Record<string, string> = { Mod: "Ctrl", Escape: "Esc" };
+const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc", Numpad0: "Num 0" };
+const WORDS: Record<string, string> = { Mod: "Ctrl", Escape: "Esc", Numpad0: "Num 0" };
 
 /** The keys as they are written on the keyboard, in the order of the system. */
 export function showKeys(keys: string, apple = onApple()): string[] {

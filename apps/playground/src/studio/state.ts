@@ -68,6 +68,12 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
+  /** The images that the script asks for and this page does not have. Grey takes their place. */
+  absent: string[];
+  /** Why the last file for one of them is not it, for who has no conversation. */
+  absentWhy: string | null;
+  /** The image on the selected part, and how wide it is when that is a number. */
+  image: { file: string; width: number | null } | null;
   /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
   opening: "soon" | "late" | null;
   /** What takes long enough to say so. */
@@ -99,6 +105,8 @@ export interface State {
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. */
+  stuck: string | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];
@@ -148,6 +156,10 @@ export interface State {
   operation: string | null;
   /** Where that operation is on the screen, while a person who asked reads what it does. */
   explained: Box | null;
+  /** The script has a camera. */
+  hasCamera: boolean;
+  /** The view goes with that camera. */
+  isThroughCamera: boolean;
 }
 
 /** The panel that makes a video. */
@@ -175,6 +187,9 @@ export const INITIAL: State = {
   unit: "m",
   warnings: [],
   error: null,
+  absent: [],
+  absentWhy: null,
+  image: null,
   work: null,
   trouble: null,
   selection: [],
@@ -191,6 +206,7 @@ export const INITIAL: State = {
   time: null,
   video: null,
   gesture: null,
+  stuck: null,
   canUndo: false,
   canRedo: false,
   log: [],
@@ -219,6 +235,8 @@ export const INITIAL: State = {
   listing: false,
   operation: null,
   explained: null,
+  hasCamera: false,
+  isThroughCamera: false,
 };
 
 /** A message can go to the model now. */

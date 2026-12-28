@@ -3,10 +3,16 @@ import type { TurntableCamera } from "./camera.ts";
 const CLICK_PX = 4;
 
 interface Events {
+  /** The person is about to move the camera. */
+  taken: () => void;
   /** The camera moved. `reframed` is false when the person only turned around the scene. */
   moved: (reframed: boolean) => void;
   /** `adds` is a click with Shift, Control or Command. */
   clicked: (x: number, y: number, adds: boolean) => void;
+  /** The left button or one finger starts to drag from here. Returns true when that is not for the camera. */
+  dragged: (x: number, y: number, pointer: number) => boolean;
+  /** The last button or finger is up. */
+  released: () => void;
 }
 
 /**
@@ -18,6 +24,9 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
   let travelled = 0;
   let button = 0;
   let spread = 0;
+  let pressed = { x: 0, y: 0 };
+  /** Something else follows the drag. A second finger gives it back to the camera. */
+  let isTaken = false;
 
   const down = (event: PointerEvent) => {
     element.setPointerCapture(event.pointerId);
@@ -25,6 +34,8 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     button = event.button;
     spread = 0;
+    pressed = { x: event.clientX, y: event.clientY };
+    isTaken = false;
     if (event.button === 1) event.preventDefault();
   };
 
@@ -33,10 +44,15 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     if (!last) return;
     const dx = event.clientX - last.x;
     const dy = event.clientY - last.y;
+    const wasStill = travelled < CLICK_PX;
     travelled += Math.abs(dx) + Math.abs(dy);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (travelled < CLICK_PX) return;
+    const isPlain = button === 0 && pointers.size === 1 && !event.shiftKey && !event.ctrlKey;
+    if (wasStill && isPlain) isTaken = events.dragged(pressed.x, pressed.y, event.pointerId);
+    if (isTaken) return;
     const height = element.clientHeight;
+    events.taken();
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const now = Math.hypot(a.x - b.x, a.y - b.y);
@@ -60,10 +76,12 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     if (!pointers.delete(event.pointerId)) return;
     spread = 0;
     if (event.type === "pointerup" && button === 0 && travelled < CLICK_PX) events.clicked(event.clientX, event.clientY, event.shiftKey || event.ctrlKey || event.metaKey);
+    if (!pointers.size) events.released();
   };
 
   const wheel = (event: WheelEvent) => {
     event.preventDefault();
+    events.taken();
     const height = element.clientHeight;
     // A mouse wheel moves in whole steps on one axis. A trackpad sends small steps on both.
     const isMouse = event.deltaMode !== 0 || (event.deltaX === 0 && Math.abs(event.deltaY) >= 80 && !event.ctrlKey);

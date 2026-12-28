@@ -9,7 +9,7 @@
 use crate::export::{pack_glb_primitives, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
-use crate::mesh::{Material, PolyMesh};
+use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
 use crate::rig::{Node, Rig};
@@ -38,6 +38,8 @@ pub struct ScreenMesh {
     pub normals: Vec<[f32; 3]>,
     /// Linear RGBA, or nothing when no vertex has a colour of its own
     pub colors: Vec<[f32; 4]>,
+    /// Where each vertex is in an image, or nothing when no material has one
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     /// For someone who moves: the bones that each vertex follows, and how much in parts of 255
     pub follows: Vec<[u8; 8]>,
@@ -53,7 +55,34 @@ pub struct ScreenGroup {
     pub material: usize,
 }
 
-/// A material with linear colours, as glTF has them. Images are only in the exported files.
+/// An image of a material. [`Screen::image`] has its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScreenImage {
+    /// Made from its content
+    pub id: String,
+    /// What is beside it in each direction, as glTF writes it. `0` is the same image again.
+    pub wrap: [u16; 2],
+}
+
+/// The ids of the images that were seen. Reading a large one takes longer than the rest of a step.
+#[derive(Default)]
+struct ImageIds(Vec<(FileBytes, String)>);
+
+impl ImageIds {
+    fn of(&mut self, texture: &Texture) -> ScreenImage {
+        let [_, _, u, v] = texture.sampler;
+        if let Some((_, id)) = self.0.iter().find(|(data, _)| Arc::ptr_eq(data, &texture.data)) {
+            return ScreenImage { id: id.clone(), wrap: [u, v] };
+        }
+        let mut key = OpKeyBuilder::default();
+        key.bytes(&texture.data);
+        let id = format!("{:032x}", key.content());
+        self.0.push((Arc::clone(&texture.data), id.clone()));
+        ScreenImage { id, wrap: [u, v] }
+    }
+}
+
+/// A material with linear colours, as glTF has them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenMaterial {
@@ -65,10 +94,14 @@ pub struct ScreenMaterial {
     pub emissive: [f32; 3],
     pub transmission: f32,
     pub double_sided: bool,
+    /// It multiplies the colour.
+    pub image: Option<ScreenImage>,
+    /// It multiplies `emissive`.
+    pub glow: Option<ScreenImage>,
 }
 
 impl ScreenMaterial {
-    fn new(material: &Material) -> Self {
+    fn new(material: &Material, images: &mut ImageIds) -> Self {
         let [r, g, b, opacity] = srgb_rgba_to_linear(material.color);
         let strength = if material.has_emissive() { material.emissive_strength.max(0.0) } else { 0.0 };
         Self {
@@ -80,6 +113,8 @@ impl ScreenMaterial {
             emissive: [0, 1, 2].map(|channel| srgb_to_linear(material.emissive[channel]) * strength),
             transmission: material.transmission.clamp(0.0, 1.0),
             double_sided: material.double_sided,
+            image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
+            glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
     }
 
@@ -94,6 +129,8 @@ impl ScreenMaterial {
             emissive: [0.0; 3],
             transmission: 0.0,
             double_sided: false,
+            image: None,
+            glow: None,
         }
     }
 }
@@ -112,6 +149,8 @@ struct Prepared {
     /// Keeps the mesh alive, so that no other one can take its address
     _source: Arc<PolyMesh>,
     mesh: Arc<PolyMesh>,
+    /// Those of the mesh, in its order
+    materials: Vec<ScreenMaterial>,
     pivot: Trs,
     id: String,
     /// Someone who moves, and where they are in the space of `mesh`
@@ -142,6 +181,7 @@ pub struct Performer {
 pub struct Screen {
     settings: ExportSettings,
     prepared: HashMap<Key, Prepared>,
+    images: ImageIds,
 }
 
 /// The address of a mesh, and whether a copy shows it
@@ -185,6 +225,8 @@ impl Screen {
                 });
             }
         }
+        // Nobody else has the images that are gone.
+        self.images.0.retain(|(data, _)| Arc::strong_count(data) > 1);
         let rig = (!pose.rig.joints.is_empty()).then_some(pose.rig);
         Shown { nodes, rig }
     }
@@ -193,7 +235,14 @@ impl Screen {
     pub fn mesh(&self, id: &str) -> Option<ScreenMesh> {
         let prepared = self.prepared.values().find(|prepared| prepared.id == id)?;
         let skin = prepared.person.as_ref().map(|(skin, _)| &**skin);
-        Some(ScreenMesh::new(&prepared.mesh, skin))
+        Some(ScreenMesh::new(&prepared.mesh, &prepared.materials, skin))
+    }
+
+    /// An image of the last scene.
+    pub fn image(&self, id: &str) -> Option<&Texture> {
+        let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| known == id && Arc::ptr_eq(data, &texture.data));
+        let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
+        materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }
 
     /// The people of the last scene who move.
@@ -217,6 +266,7 @@ impl Screen {
         }
         let key = (Arc::as_ptr(source), is_copy);
         let settings = self.settings;
+        let images = &mut self.images;
         Some(self.prepared.entry(key).or_insert_with(|| {
             before.remove(&key).unwrap_or_else(|| {
                 // A copy keeps the origin of its part, whatever the pivot is.
@@ -227,33 +277,39 @@ impl Screen {
                         (mesh, Trs::from_translation(pivot))
                     }
                 };
+                let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
                 let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh), mesh, pivot, person }
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person }
             })
         }))
     }
 }
 
-fn content_id(mesh: &PolyMesh) -> String {
+fn content_id(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> String {
     let mut key = OpKeyBuilder::default();
     key.mesh(mesh);
     // The mesh leaves its materials out when they have images.
-    key.debug(&mesh.materials.iter().map(ScreenMaterial::new).collect::<Vec<_>>());
+    key.debug(&materials);
     format!("{:032x}", key.content())
 }
 
 impl ScreenMesh {
-    fn new(mesh: &PolyMesh, skin: Option<&Skin>) -> Self {
+    fn new(mesh: &PolyMesh, materials: &[ScreenMaterial], skin: Option<&Skin>) -> Self {
         let mut all = Self::default();
         let primitives = pack_glb_primitives(mesh, false, 1.0);
         let has_colors = primitives.iter().any(|primitive| !primitive.colors.is_empty());
+        let has_images = materials.iter().any(|material| material.image.is_some() || material.glow.is_some());
         for primitive in primitives {
-            let material = match mesh.materials.get(primitive.gid) {
-                Some(material) => ScreenMaterial::new(material),
+            let mut material = match materials.get(primitive.gid) {
+                Some(material) => material.clone(),
                 // The colours of the vertices are the whole colour.
                 None if !primitive.colors.is_empty() => ScreenMaterial { color: [1.0; 3], ..ScreenMaterial::plain() },
                 None => ScreenMaterial::plain(),
             };
+            // As in a GLB, there is nothing to look an image up with.
+            if primitive.uvs.is_empty() {
+                (material.image, material.glow) = (None, None);
+            }
             let known = all.materials.iter().position(|other| *other == material);
             let first = all.positions.len() as u32;
             all.groups.push(ScreenGroup {
@@ -273,6 +329,10 @@ impl ScreenMesh {
             }
             all.positions.extend(primitive.positions);
             all.normals.extend(primitive.normals);
+            if has_images {
+                all.uvs.extend(primitive.uvs);
+                all.uvs.resize(all.positions.len(), [0.0; 2]);
+            }
             if has_colors {
                 all.colors.resize(all.positions.len(), [1.0; 4]);
             }

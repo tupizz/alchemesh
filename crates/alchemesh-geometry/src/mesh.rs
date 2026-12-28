@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 pub type LineageId = u64;
 
+/// The bytes of a file, in memory once for everybody who reads them. `Arc<[u8]>` would copy the ones that it is given.
+pub type FileBytes = Arc<Vec<u8>>;
+
 /// A glTF image kept as its encoded PNG or JPEG bytes (never decoded), with the sampler it was
 /// read with. Clones share the bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -19,7 +22,7 @@ pub struct Texture {
     pub name: String,
     /// `image/png` or `image/jpeg`, the two image formats glTF 2.0 core allows.
     pub mime: &'static str,
-    pub data: Arc<[u8]>,
+    pub data: FileBytes,
     /// glTF sampler `[magFilter, minFilter, wrapS, wrapT]`; `0` means the field is not set.
     pub sampler: [u16; 4],
 }
