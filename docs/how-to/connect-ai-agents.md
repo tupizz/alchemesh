@@ -6,7 +6,138 @@ Use this guide to connect an AI coding agent, cloud VM, or local LLM to Alchemes
 
 Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`). CI keeps their descriptions under 4,200 bytes.
 
-Both setups below run from a clone of this repository.
+### Paste one of these
+
+You need Node.js 18 or newer, except for the chat in the browser.
+`alchemesh setup` shows the change in the settings of your assistant and asks before it makes it.
+When it works, start with "Make a mug, 90 mm tall, and show me it in the online editor."
+
+<!-- assistants:all -->
+
+#### Claude Code
+
+```bash
+claude plugin install alchemesh --marketplace tupizz/alchemesh
+```
+
+In a terminal.
+It works when `claude mcp list` shows alchemesh as connected.
+
+#### Claude Desktop
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup claude-desktop
+```
+
+In a terminal.
+Then quit Claude Desktop and open it again.
+It works when + > Connectors > Manage connectors shows alchemesh, with four tools.
+
+#### ChatGPT and Codex
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup codex
+```
+
+In a terminal.
+Then open the ChatGPT desktop app or Codex again.
+It works when `/mcp` in Codex shows alchemesh.
+
+#### Cursor
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup cursor
+```
+
+In a terminal.
+It works when the MCP servers in the settings of Cursor include alchemesh, with four tools.
+
+#### VS Code with Copilot
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup vscode
+```
+
+In a terminal.
+It works when Chat: Open Customizations > MCP Servers shows alchemesh.
+
+#### Antigravity
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup antigravity
+```
+
+In a terminal.
+It works when `/mcp` shows alchemesh as connected.
+
+#### Grok Build
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup grok
+```
+
+In a terminal.
+It works when `/mcps` shows alchemesh.
+
+#### Gemini CLI
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup gemini
+```
+
+In a terminal.
+It works when `gemini mcp list` shows alchemesh as connected, in a folder that you trust.
+
+#### OpenCode
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup opencode
+```
+
+In a terminal.
+It works when `opencode mcp list` shows alchemesh as connected.
+
+#### A chat in the browser
+
+```text
+Write a script in the language below for what I ask. Answer with the whole script in one code block. I will paste it in the script panel of https://editor.alchemesh.dev, so use only what the language has, and start it with units("mm").
+
+Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
+name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in range(n)], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
+Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
+box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) torus(R,r,segs=32,rings=) pipe(ro,ri,h)
+revolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
+arc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d("T",height=,depth=)
+Ops (| or op(m,...); add/cut take at=):
+add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
+bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|seam(face)|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
+move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
+mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
+Limits: 4096 stmts, 200k faces/part, 80000000 work units, 512 at/batch, 16 macro depth, 256 array (64 overlap); inst() for copies.
+Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,walk,wave,smile) limits
+
+Make a mug, 90 mm tall.
+```
+
+In a new chat of claude.ai, ChatGPT, Grok or Gemini.
+Then paste its script in the editor.
+It works when the mug is in the 3D view.
+
+<!-- end of assistants -->
+
+A chat in the browser cannot start a program on your computer, so there the script goes to the editor by hand.
+Without `--root`, the server keeps to the folder that the assistant started it in.
+When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.
+
+The setups below run from a clone of this repository.
 Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
 
 ### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
