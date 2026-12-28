@@ -21,7 +21,8 @@ Pure-Rust headless 3D modeling engine. Evaluates `Alchemesh-Pipe` into strict, w
 2. **Coordinates & units:** Z-up, default meters. Start mm/in parts with `units("mm")` (`--unit mm`). Primitives center at `(0,0,0)` unless `at=(x,y,z)` or `z0=Z` is set.
 3. **Skip routine checkpoints & extra PNG embeds.** `eval(strict=true)` auto-rolls back errors and non-manifold results (`WT!=ok`, `NM>0`, `ALCHEMESH_BOOLEAN_APPROXIMATE`). Pass `inline: false` on `eval`/`export` when writing a `.png` to disk without needing it attached as a vision image in chat history. Use `mode: "shaded"|"section"|"wire"|"scale"` for diagnostic previews.
 4. **Multi-part scenes:** Always pass `scene: true` (MCP) or `--scene` (CLI) to export/render all named parts with materials intact—never boolean-merge separate objects just to preview them. Without `--scene`, only the last-modified part exports.
-5. **Key syntax & pitfalls:** `#` starts comments (`//` is floor division; `/* */` unsupported). A list of meshes acts as its boolean union wherever a mesh is expected (`union([a, b])`, `plate | cut(_holes)`). Make through-cutters taller than the target plate, overlap `add()` joins slightly (`0.02`), and apply `bevel()` before `shell()`.
+5. **Offer the online editor after every change.** MCP answers end with `editor: <address>`; with the CLI, add `--editor-link` to the last `eval`. Give the person that link and say it opens a copy: changes there do not come back.
+6. **Key syntax & pitfalls:** `#` starts comments (`//` is floor division; `/* */` unsupported). A list of meshes acts as its boolean union wherever a mesh is expected (`union([a, b])`, `plate | cut(_holes)`). Make through-cutters taller than the target plate, overlap `add()` joins slightly (`0.02`), and apply `bevel()` before `shell()`.
 
 ## 3. Limits (Know Upfront)
 

@@ -15,6 +15,7 @@ path = "src/main.rs"
 alchemesh-app = { path = "../alchemesh-app" }
 alchemesh-core = { path = "../alchemesh-core" }
 alchemesh-lang = { path = "../alchemesh-lang" }
+alchemesh-raster = { path = "../alchemesh-raster" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"

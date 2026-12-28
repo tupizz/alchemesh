@@ -9,6 +9,8 @@ use std::path::Path;
 
 pub mod arguments;
 pub mod edit;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod editor_link;
 pub mod people;
 pub mod tools;
 
