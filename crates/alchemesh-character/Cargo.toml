@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Animated characters: open a GLB with a skin, keep hands and feet on what they touch, and save it again"
+description = "Animated characters: give a still scene clips, open a GLB with a skin, keep hands and feet on what they touch, and save it again"
 
 [dependencies]
 alchemesh-geometry = { path = "../alchemesh-geometry" }

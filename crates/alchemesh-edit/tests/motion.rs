@@ -4,23 +4,14 @@
 //! number. The knob is at (4, 1, 0) metres when the hand takes it at second 1.
 #[path = "../../alchemesh-character/tests/common/mod.rs"]
 mod common;
+mod folder;
 
 use alchemesh_character::Model;
 use alchemesh_verify::FileId;
 use common::{arm, holding};
+use folder::Folder;
 use serde_json::{json, Value};
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-
-struct Folder(PathBuf);
-
-struct Ran {
-    code: Option<i32>,
-    json: Value,
-    text: String,
-    stderr: String,
-}
+use std::path::Path;
 
 fn project(edits: &Value) -> String {
     json!({"motion": holding(), "edits": edits}).to_string()
@@ -35,85 +26,11 @@ const EDIT: [&str; 6] = [
     "--input", "arm.glb", "--motion", "arm.json", "--output", "out.glb",
 ];
 
-impl Folder {
-    fn new(edits: &Value) -> Self {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("alchemesh motion {}-{id}", std::process::id());
-        let dir = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&dir).expect("temp dir");
-        let dir = Self(dir.canonicalize().expect("real path"));
-        dir.write("arm.glb", &arm(|_| ()));
-        dir.write("arm.json", project(edits).as_bytes());
-        dir
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) {
-        std::fs::write(self.0.join(name), bytes).expect("write");
-    }
-
-    fn read(&self, name: &str) -> Vec<u8> {
-        std::fs::read(self.0.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
-    }
-
-    fn names(&self) -> Vec<String> {
-        let all = std::fs::read_dir(&self.0).expect("list");
-        let mut all: Vec<String> = all
-            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
-            .collect();
-        all.sort();
-        all
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_alchemesh-edit"));
-        cmd.current_dir(&self.0).args(args);
-        cmd.env_remove("ALCHEMESH_MCP_ROOT");
-        cmd
-    }
-
-    fn run(&self, args: &[&str]) -> Ran {
-        let out = self.command(args).output().expect("run alchemesh-edit");
-        Ran {
-            code: out.status.code(),
-            json: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
-            text: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        }
-    }
-
-    fn prepared(&self) -> (String, String) {
-        let r = self.run(&[&["prepare"], &EDIT[..], &["--json"]].concat());
-        assert_eq!(r.code, Some(0), "{}", r.stderr);
-        let text = |key: &str| r.json[key].as_str().expect(key).to_owned();
-        (text("proposal"), text("id"))
-    }
-
-    /// One tool call in a session of its own, limited to this folder.
-    fn mcp(&self, root: &str, arguments: &Value) -> (bool, Value) {
-        let mut server = self
-            .command(&["--mcp", "--root", root])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("start");
-        let request = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "edit_glb", "arguments": arguments}});
-        writeln!(server.stdin.take().expect("stdin"), "{request}").expect("send");
-        let out = server.wait_with_output().expect("answer");
-        let answer: Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
-        let result = &answer["result"];
-        let text = result["content"][0]["text"].as_str().expect("text");
-        let failed = result["isError"].as_bool().expect("isError");
-        (failed, serde_json::from_str(text).expect("JSON"))
-    }
-}
-
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+fn folder(edits: &Value) -> Folder {
+    Folder::new(&[
+        ("arm.glb", &arm(|_| ())),
+        ("arm.json", project(edits).as_bytes()),
+    ])
 }
 
 /// Where the hand is when it takes the knob.
@@ -132,11 +49,11 @@ fn assert_near(found: [f64; 3], wanted: [f64; 3]) {
 
 #[test]
 fn the_hand_follows_what_was_moved_in_every_interface() {
-    let dir = Folder::new(&up(0.5));
+    let dir = folder(&up(0.5));
 
     let once = dir.run(&[&EDIT[..4], &["--output", "once.glb"]].concat());
     assert_eq!(once.code, Some(0), "{}", once.stderr);
-    let (proposal, id) = dir.prepared();
+    let (proposal, id) = dir.prepared(&EDIT);
     assert!(!dir.names().contains(&"out.glb".into()));
     let saved = dir.run(&["confirm", "--proposal", &proposal, "--id", &id]);
     assert_eq!(saved.code, Some(0), "{}", saved.stderr);
@@ -163,7 +80,7 @@ fn the_hand_follows_what_was_moved_in_every_interface() {
 #[test]
 fn a_hand_that_cannot_get_there_is_reported_like_any_other_refusal() {
     // The arm is 7 long. At second 2 the knob is at (5.732, 11, -1.536), so 12.499 away.
-    let dir = Folder::new(&up(10.0));
+    let dir = folder(&up(10.0));
     let ask =
         json!({"action": "prepare", "input": "arm.glb", "motion": "arm.json", "output": "out.glb"});
 
@@ -191,7 +108,7 @@ fn a_hand_that_cannot_get_there_is_reported_like_any_other_refusal() {
 
 #[test]
 fn an_edited_file_is_no_start_for_another_edit() {
-    let dir = Folder::new(&up(0.5));
+    let dir = folder(&up(0.5));
     assert_eq!(dir.run(&EDIT).code, Some(0));
 
     let r = dir.run(&[
@@ -206,7 +123,7 @@ fn an_edited_file_is_no_start_for_another_edit() {
 
 #[test]
 fn there_is_one_way_to_say_an_edit() {
-    let dir = Folder::new(&up(0.5));
+    let dir = folder(&up(0.5));
     for (flag, value) in [
         ("--node", "knob"),
         ("--move", "0,0,1"),
@@ -241,8 +158,8 @@ fn there_is_one_way_to_say_an_edit() {
 
 #[test]
 fn a_project_changed_after_the_review_does_not_change_what_is_saved() {
-    let dir = Folder::new(&up(0.5));
-    let (proposal, id) = dir.prepared();
+    let dir = folder(&up(0.5));
+    let (proposal, id) = dir.prepared(&EDIT);
 
     dir.write("arm.json", project(&up(1.0)).as_bytes());
     let r = dir.run(&["confirm", "--proposal", &proposal, "--id", &id]);
@@ -251,13 +168,12 @@ fn a_project_changed_after_the_review_does_not_change_what_is_saved() {
     assert_near(hand(&dir.read("out.glb")), [4.0, 1.5, 0.0]);
 }
 
-/// Somebody writes in the proposal and gives it the id that belongs to it.
 #[test]
 fn a_forged_candidate_is_found_out() {
-    type Forge = fn(&Folder, &Path);
+    type Forge = fn(&Folder) -> Vec<u8>;
     let cases: [(&str, Forge); 3] = [
         // Another colour, and the same motion
-        ("materials", |dir, folder| {
+        ("materials", |dir| {
             dir.write(
                 "red.glb",
                 &arm(|gltf| gltf["materials"][0]["name"] = json!("other")),
@@ -271,14 +187,12 @@ fn a_forged_candidate_is_found_out() {
                 "red-out.glb",
             ]);
             assert_eq!(out.code, Some(0), "{}", out.stderr);
-            std::fs::copy(dir.0.join("red-out.glb"), folder.join("candidate.glb")).expect("copy");
+            dir.read("red-out.glb")
         }),
         // The hand stays where the clip had it
-        ("hand on the knob", |dir, folder| {
-            std::fs::copy(dir.0.join("arm.glb"), folder.join("candidate.glb")).expect("copy");
-        }),
+        ("hand on the knob", |dir| dir.read("arm.glb")),
         // Another edit than the one in the record. Every hand holds, but on a higher knob.
-        ("nodes", |dir, folder| {
+        ("nodes", |dir| {
             dir.write("high.json", project(&up(1.0)).as_bytes());
             let out = dir.run(&[
                 "--input",
@@ -289,22 +203,13 @@ fn a_forged_candidate_is_found_out() {
                 "high.glb",
             ]);
             assert_eq!(out.code, Some(0), "{}", out.stderr);
-            std::fs::copy(dir.0.join("high.glb"), folder.join("candidate.glb")).expect("copy");
+            dir.read("high.glb")
         }),
     ];
     for (what, forge) in cases {
-        let dir = Folder::new(&up(0.5));
-        let (proposal, _) = dir.prepared();
-        let folder = Path::new(&proposal);
-        forge(&dir, folder);
-        let record = folder.join("proposal.json");
-        let mut json: Value =
-            serde_json::from_slice(&std::fs::read(&record).expect("record")).expect("JSON");
-        json["candidate"] = json!(FileId::of(
-            &std::fs::read(folder.join("candidate.glb")).expect("candidate")
-        ));
-        std::fs::write(&record, json.to_string()).expect("write");
-        let id = FileId::of(&std::fs::read(&record).expect("record")).sha256;
+        let dir = folder(&up(0.5));
+        let (proposal, _) = dir.prepared(&EDIT);
+        let id = dir.forge(&proposal, &forge(&dir));
 
         let r = dir.run(&["confirm", "--proposal", &proposal, "--id", &id]);
 
@@ -316,7 +221,7 @@ fn a_forged_candidate_is_found_out() {
 
 #[test]
 fn the_motion_file_keeps_to_the_same_folders_as_the_input() {
-    let dir = Folder::new(&up(0.5));
+    let dir = folder(&up(0.5));
     std::fs::create_dir(dir.0.join("open")).expect("folder");
     dir.write("open/arm.glb", &dir.read("arm.glb"));
     let mut outside = vec![dir.0.join("arm.json"), dir.0.join("open/../arm.json")];
@@ -346,7 +251,7 @@ fn the_motion_file_keeps_to_the_same_folders_as_the_input() {
 
 #[test]
 fn a_project_with_a_mistake_says_where_it_is() {
-    let dir = Folder::new(&json!([]));
+    let dir = folder(&json!([]));
     let mut other = holding();
     other.clips[0].contacts[0].joints[2] = "paw".into();
     for (text, wanted) in [
@@ -371,7 +276,7 @@ fn a_project_with_a_mistake_says_where_it_is() {
 
 #[test]
 fn the_list_shows_the_clips_and_what_each_kind_of_edit_can_do() {
-    let dir = Folder::new(&json!([]));
+    let dir = folder(&json!([]));
 
     let text = dir.run(&["list", "--input", "arm.glb"]).text;
     let (_, found) = dir.mcp(".", &json!({"action": "list", "input": "arm.glb"}));

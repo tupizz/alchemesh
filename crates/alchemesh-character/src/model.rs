@@ -6,6 +6,9 @@ use crate::place::{between, unit, Place, STILL};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// The longest clip that gets new keys, in seconds. A wrong number asks for hours, and would never end.
+pub(crate) const LONGEST: f64 = 600.0;
+
 /// Every node of a file at one moment, each in its parent, and the shapes of its faces.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pose {
@@ -82,7 +85,7 @@ pub struct Model {
     pub(crate) bound: BTreeMap<String, usize>,
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value[key].as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -98,7 +101,7 @@ fn floats<const N: usize>(value: &Value, default: [f64; N]) -> Result<[f64; N], 
     read.and_then(|all| all.try_into().ok()).ok_or_else(|| format!("{value} is not {N} numbers"))
 }
 
-fn rows<const N: usize>(numbers: &[f64]) -> Vec<[f64; N]> {
+pub(crate) fn rows<const N: usize>(numbers: &[f64]) -> Vec<[f64; N]> {
     numbers.chunks_exact(N).map(|row| std::array::from_fn(|k| row[k])).collect()
 }
 
@@ -253,15 +256,20 @@ impl Model {
         &self.glb.json
     }
 
+    /// A node by its name, or by enough of its path to be the only one: `arm_l/elbow`.
     pub(crate) fn find(&self, name: &str) -> Result<usize, String> {
         if let Some(node) = self.bound.get(name) {
             return Ok(*node);
         }
-        let mut found = (0..self.nodes.len()).filter(|node| self.nodes[*node].name == name);
-        let node = found.next().ok_or_else(|| format!("there is no node '{name}' in the file"))?;
-        match found.next() {
-            Some(_) => Err(format!("there are two nodes '{name}' in the file, so the name does not say which")),
-            None => Ok(node),
+        let mut found: Vec<usize> = (0..self.nodes.len()).filter(|node| self.nodes[*node].name == name).collect();
+        if found.is_empty() && name.contains('/') {
+            let end = format!("/{name}");
+            found = (0..self.nodes.len()).filter(|node| format!("/{}", self.path(*node)).ends_with(&end)).collect();
+        }
+        match found[..] {
+            [] => Err(format!("there is no node '{name}' in the file")),
+            [node] => Ok(node),
+            [a, b, ..] => Err(format!("there are two nodes '{name}' in the file, so the name does not say which: '{}' or '{}'", self.path(a), self.path(b))),
         }
     }
 
@@ -358,9 +366,18 @@ impl Model {
         self.meshes.iter().find(|mesh| mesh.node == node)
     }
 
+    /// Every mesh at rest, by the node that has it.
+    pub(crate) fn surfaces(&self) -> Vec<(usize, Vec<[f64; 3]>)> {
+        let rest = self.pose_of(&[], 0.0);
+        self.meshes.iter().map(|mesh| (mesh.node, self.placed(mesh, &rest, 0..mesh.points.len()))).collect()
+    }
+
     /// Some points of a [`Model::surface`], without the work for the other ones.
     pub fn points(&self, node: &str, pose: &Pose, which: impl IntoIterator<Item = usize>) -> Option<Vec<[f64; 3]>> {
-        let mesh = self.mesh(node)?;
+        Some(self.placed(self.mesh(node)?, pose, which))
+    }
+
+    fn placed(&self, mesh: &Mesh, pose: &Pose, which: impl IntoIterator<Item = usize>) -> Vec<[f64; 3]> {
         let node = mesh.node;
         let places = self.places(pose);
         let which: Vec<usize> = which.into_iter().filter(|at| *at < mesh.points.len()).collect();
@@ -372,7 +389,7 @@ impl Model {
             point
         });
         let Some(skin) = mesh.skin.and_then(|skin| self.skins.get(skin)) else {
-            return Some(shaped.map(|point| places[node].point(point)).collect());
+            return shaped.map(|point| places[node].point(point)).collect();
         };
         let bent = shaped.zip(&which).map(|([x, y, z], at)| {
             let bones = &mesh.bones[*at];
@@ -385,7 +402,7 @@ impl Model {
             }
             sum
         });
-        Some(bent.collect())
+        bent.collect()
     }
 
     /// The corners of the triangles of a mesh, as places in its [`Model::surface`].
@@ -414,7 +431,7 @@ impl Model {
         }
     }
 
-    fn write_channels(glb: &mut Glb, animation: usize, channels: &mut [Channel]) {
+    pub(crate) fn write_channels(glb: &mut Glb, animation: usize, channels: &mut [Channel]) {
         let mut inputs: Vec<(Vec<f64>, usize)> = Vec::new();
         for channel in channels.iter_mut().filter(|channel| channel.changed) {
             let input = match inputs.iter().find(|(times, _)| *times == channel.times) {

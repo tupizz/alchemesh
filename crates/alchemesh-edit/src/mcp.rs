@@ -19,7 +19,7 @@ const MOST_NAMES: usize = 12;
 fn tools() -> Value {
     json!([{
         "name": TOOL,
-        "description": "Edit a GLB into a new file, everything else kept: move one node of a static one, or give motion for a recorded character. list(input,find) shows names, positions and what blocks an edit; prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks it again. Existing files are never replaced. Collisions are not checked.",
+        "description": "Edit a GLB into a new file, all else kept: move one node of a static one, give it clips (rig), or edit a recorded character (motion). list(input,find) shows names, positions and what blocks an edit; prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks again. Files are never replaced. Collisions are not checked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -29,7 +29,8 @@ fn tools() -> Value {
                 "output": {"type": "string", "description": "new .glb"},
                 "node": {"type": "string", "description": "name or path, Door/Handle"},
                 "move": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "world space"},
-                "motion": {"type": "string", "description": "JSON file with the holds and edits of a character, instead of node, move and unit; input is always the original"},
+                "motion": {"type": "string", "description": "JSON file: holds and edits; input is always the original"},
+                "rig": {"type": "string", "description": "JSON file: bends and clips, nothing else"},
                 "unit": {"type": "string", "enum": ["m", "cm", "mm", "um", "in", "ft"]},
                 "up": {"type": "string", "enum": ["z", "y"], "description": "of move, default z"},
                 "tolerance": {"type": "number", "description": "in unit, default 0.01 mm"},
@@ -68,13 +69,15 @@ impl Arguments<'_> {
     }
 
     fn edit(mut self) -> Result<Edit, String> {
-        let change = match self.text("motion")? {
-            Some(path) => Change::Motion(path.into()),
-            None => Change::Move(self.request()?),
-        };
-        if matches!(change, Change::Motion(_)) {
+        let change = if let Some(path) = self.text("rig")? {
+            self.1 = "prepare with 'rig'";
+            Change::Rig(path.into())
+        } else if let Some(path) = self.text("motion")? {
             self.1 = "prepare with 'motion'";
-        }
+            Change::Motion(path.into())
+        } else {
+            Change::Move(self.request()?)
+        };
         let edit = Edit {
             input: self.need("input")?.into(),
             output: self.need("output")?.into(),
@@ -124,6 +127,10 @@ fn summary(status: &str, proposal: &Proposal) -> Value {
         Report::Motion(report) => {
             out["edits"] = json!(report.edits);
             out["holds"] = report.holds().map(brief).collect();
+        }
+        Report::Rig(report) => {
+            out["clips"] = json!(report.clips);
+            out["bends"] = json!(report.bends);
         }
     }
     if let Some(mut moved) = report.moved() {
