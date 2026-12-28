@@ -43,6 +43,9 @@ function fileOf({ home, ...places }) {
   return join(...file.replace("%APPDATA%", process.env.APPDATA ?? join(homedir(), "AppData", "Roaming")).replace(/^~/, homedir()).split("/").map((part, i) => (i === 0 ? part || sep : part)));
 }
 
+/** TOML with a server of ours, or with a list of servers in a form where one more table would give a key twice. */
+const HAS_SERVERS = /^\s*(\[\s*["']?mcp_servers["']?\s*(\]|\.\s*["']?alchemesh["']?\s*[.\]])|["']?mcp_servers["']?\s*[.=])/m;
+
 /** The new text of the file, with the lines that the person sees. `null` when nothing changes, and `byHand` when this program cannot do it safely. */
 function change(format, extra, text) {
   const command = nodePath();
@@ -50,7 +53,7 @@ function change(format, extra, text) {
   if (format === "toml") {
     const lines = `[mcp_servers.alchemesh]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
     if (text.includes(lines)) return null;
-    if (/^\s*(\[\s*mcp_servers\s*\.\s*["']?alchemesh\b|mcp_servers\s*[.=])/m.test(text)) return { lines, byHand: "it already has other settings for MCP servers" };
+    if (HAS_SERVERS.test(text)) return { lines, byHand: "it already has other settings for MCP servers" };
     return { lines, text: text && text.replace(/\n*$/, "\n\n") + lines || lines };
   }
   const entry = format === "opencode" ? { type: "local", command: [command, ...args] } : { ...extra, command, args };
