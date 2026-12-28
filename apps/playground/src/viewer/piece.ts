@@ -146,6 +146,13 @@ export class Pieces {
     return isTurned(place) ? null : wayOf(partOf(this.#source, this.#faces.triangles(face)));
   }
 
+  /** The middle of the face, and the way it looks, in the scene. */
+  middleOf(place: Matrix4, face: number): { at: Vector3; out: Vector3 } {
+    const { looks, length, center } = this.#measure(place);
+    const { middle, normal } = looks[face];
+    return { at: new Vector3(...middle).multiplyScalar(length).add(center), out: new Vector3(...normal).normalize() };
+  }
+
   materialOf(face: number): Material | null {
     const at = 3 * this.#largest(HERE, face);
     const { groups, materials } = this.#source;

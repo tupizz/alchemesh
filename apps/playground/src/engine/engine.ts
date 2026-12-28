@@ -196,6 +196,21 @@ export class Engine {
     }
   }
 
+  /** Whether a number of the script takes this side out and leaves the rest. It ends as `coat` does, with no. */
+  async canPull(script: string, part: string, fields: readonly Field[], spot: Spot): Promise<boolean> {
+    const mine = (this.#coating = { script });
+    for (;;) {
+      const answer = await this.#ask({ kind: "canPull", script, part, fields, spot }, true);
+      if (mine !== this.#coating) return false;
+      if (answer !== "later") return answer;
+    }
+  }
+
+  /** The script where this side is `by` further out. `null` when no number does only that. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number): Promise<string | null> {
+    return this.#ask({ kind: "pull", script, part, fields, spot, by }, true);
+  }
+
   /** How the script can round this edge and no other. `null` when no step of the part has it. */
   rounding(script: string, part: string, edge: EdgePlace): Promise<Rounding | null> {
     return this.#ask({ kind: "rounding", script, part, edge }, true);

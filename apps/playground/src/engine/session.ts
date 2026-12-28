@@ -13,7 +13,7 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
-import { pulled } from "./pull.ts";
+import { canPull, pulled } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
@@ -363,6 +363,18 @@ export class Session {
   /** The script where this side of the part is that long. `null` when no change does only that. */
   resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
     return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  /** Whether a person can pull the side with this spot. It says "later" as `extent` does. */
+  canPull(script: string, part: string, fields: readonly Field[], spot: Spot, turnMs = Infinity): boolean | "later" {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      return canPull(asked, this.#madeSpot(script, part, asked.build(script), spot));
+    } catch (error) {
+      if (error === LATER) return "later";
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return false;
+    }
   }
 
   /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. */

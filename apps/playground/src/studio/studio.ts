@@ -21,7 +21,7 @@ import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Coated, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
+import type { Box, Coated, Format, Material, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
@@ -197,6 +197,8 @@ export class Studio {
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
   /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
+  /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. */
+  #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null } | null = null;
   #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
@@ -308,7 +310,8 @@ export class Studio {
       },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
-        if (motion) this.change(motion, "preview");
+        if (motion?.kind === "pull") void this.pull(motion.by, "preview");
+        else if (motion) this.change(motion, "preview");
       },
       dropped: (motion) => {
         // The next gesture can have other parts, and a scene for this one can still come.
@@ -322,7 +325,8 @@ export class Studio {
         }
         if (!motion) return this.cancelChange();
         count("moved");
-        this.change(motion, "keep");
+        if (motion.kind === "pull") void this.pull(motion.by, "keep");
+        else this.change(motion, "keep");
       },
       refuses: () => {
         const held = this.#heldByJoint(this.#state.selection);
@@ -758,6 +762,42 @@ export class Studio {
     void this.#write(script, this.#state.selection, false);
   }
 
+  /**
+   * Takes the chosen side out, or in for a number below zero. While the hand goes on, only its newest
+   * place counts, and a side that cannot go there stays at the last place that it could.
+   */
+  async pull(by: number, moment: "preview" | "keep"): Promise<void> {
+    const part = this.#state.selected;
+    if (!part || this.#state.busy || !this.#canEdit) return;
+    const before = this.document.settled;
+    if (this.#pulling?.before !== before || this.#pulling.part !== part) {
+      if (!this.#chosen || !this.#state.piece?.pulls) return;
+      this.#pulling = { before, part, spot: this.#chosen.piece.spot, by: 0, last: null };
+    } else if (moment === "preview" && this.#pulling.by === by) return;
+    const pulling = this.#pulling;
+    pulling.by = by;
+    this.#set({ refusal: null });
+    this.#viewer?.follow("nothing");
+    const script = by === 0 ? before : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by).catch(() => null);
+    if (this.#disposed || this.#pulling !== pulling) return;
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    if (script !== null) pulling.last = script;
+    // The hand went on, and its next place has its own answer.
+    if (moment === "preview") {
+      if (script === null || pulling.by !== by) return;
+      this.document.preview(script);
+      return void this.#run(script);
+    }
+    const kept = script ?? pulling.last;
+    if (kept === null || kept === before) {
+      this.cancelChange();
+      if (kept === null) this.#set({ refusal: { label: "Pull", words: "The side cannot go there.", instead: null } });
+      return;
+    }
+    this.#pulling = null;
+    void this.#write(kept, this.#state.selection, false);
+  }
+
   /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
   async #noteShared(part: string): Promise<void> {
     const script = this.document.text;
@@ -953,10 +993,18 @@ export class Studio {
       const isOwn = rounding?.name ? words.startsWith(`bevel(${rounding.name},`) : /^bevel\((between|seam)\(/.test(words);
       if (isOwn || !rounding?.width) rounding = null;
     }
-    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, rounding } });
+    // The same side again, a little further. The field stays until the new answer.
+    const pulls = made !== null && !isEdge && this.#state.piece?.pulls === true;
+    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, pulls, rounding } });
     if (step) this.document.markParts([step], !made);
     // The numbers do not wait for it.
-    if (!isEdge) await this.#noteSide(piece, !made, isStill);
+    if (isEdge) return;
+    await this.#noteSide(piece, !made, isStill);
+    if (!isStill()) return;
+    const can = await this.#engine.canPull(script, part, this.#fieldsOf(part), spot).catch(() => false);
+    if (!isStill() || !this.#state.piece) return;
+    this.#set({ piece: { ...this.#state.piece, pulls: can } });
+    this.#viewer?.letPullSide(can);
   }
 
   /** The scene has another shape. The face is where it looks most like the one of before. */
@@ -1213,6 +1261,7 @@ export class Studio {
   }
 
   cancelChange(): void {
+    this.#pulling = null;
     const sizing = this.#sizing;
     this.#sizing = null;
     // The panel has the last measure of the hand, and goes back to the one of the script.

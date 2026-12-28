@@ -22,7 +22,7 @@ interface Asked {
   fields: readonly Field[];
   /** The part that a script makes, or `null`. */
   build: (script: string) => Solid | null;
-  /** Gives the answer of an earlier turn, or does the work. */
+  /** Gives the answer of an earlier turn, or does the work. It may throw to give the turn to somebody else. */
   once: <T>(question: string, work: () => T) => T;
 }
 

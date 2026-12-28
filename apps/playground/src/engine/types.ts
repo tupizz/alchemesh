@@ -223,6 +223,8 @@ export type Request =
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
+  | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
+  | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number }
   | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -259,6 +261,9 @@ export interface Replies {
   coat: Coated | "later" | null;
   rounding: Rounding | null;
   extent: Extent | "later" | null;
+  /** "later" is the same here. */
+  canPull: boolean | "later";
+  pull: string | null;
   resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */

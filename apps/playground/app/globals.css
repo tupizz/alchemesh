@@ -604,6 +604,40 @@ h2 {
   pointer-events: none;
 }
 
+/* An arrow that points to the right, before the view turns it out of its side. */
+.side-arrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  cursor: grab;
+  touch-action: none;
+}
+
+/* The dark one is the edge of the other. */
+.side-arrow::before,
+.side-arrow::after {
+  position: absolute;
+  inset: 11px 8px;
+  background: #1d1d1d;
+  clip-path: polygon(0 34%, 50% 34%, 50% 0, 100% 50%, 50% 100%, 50% 66%, 0 66%);
+  content: "";
+}
+
+.side-arrow::after {
+  inset: 14px 12px 14px 10px;
+  background: #ffaf29;
+}
+
+.side-arrow:is(:hover, [data-held])::after {
+  background: #ffd287;
+}
+
+.side-arrow[data-held] {
+  pointer-events: none;
+}
+
 .pulled {
   position: absolute;
   top: 0;

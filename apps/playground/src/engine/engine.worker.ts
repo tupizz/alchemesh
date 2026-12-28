@@ -34,6 +34,10 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.rounding(request.script, request.part, request.edge);
     case "extent":
       return on.extent(request.script, request.part, request.fields, TURN_MS);
+    case "canPull":
+      return on.canPull(request.script, request.part, request.fields, request.spot, TURN_MS);
+    case "pull":
+      return on.pull(request.script, request.part, request.fields, request.spot, request.by);
     case "resize":
       return on.resize(request.script, request.part, request.fields, request.side, request.length);
     case "width":
