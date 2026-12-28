@@ -313,7 +313,7 @@ export class OpenProject {
 }
 
 /** Resolves with what gives the project back, or with `null` when another page has it. */
-function hold(id: string): Promise<(() => void) | null> {
+export function hold(id: string): Promise<(() => void) | null> {
   // An old browser has no locks. Its pages find out when they write.
   if (!navigator.locks) return Promise.resolve(() => {});
   return new Promise((resolve) => {

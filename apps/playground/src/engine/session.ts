@@ -4,20 +4,25 @@ import type { AlchemeshPeople } from "../../../../lib/person";
 import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { roundAfter, steps } from "../language/change.ts";
+import { another, type Field, roundAfter, steps } from "../language/change.ts";
+import { only } from "../language/shape.ts";
 import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
+import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
 /** One grey point. It takes the place of an image that the page does not have, so that the scene still opens. */
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
+
+/** Ends a turn, and is no error. */
+const LATER = Symbol("later");
 
 export class Session {
   /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
@@ -249,6 +254,52 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
+  }
+
+  /**
+   * How wide, deep and high the part is, and which of these a person can change. `fields` are its numbers.
+   * It makes the part many times. After `turnMs` it says "later" and keeps what it knows, so whoever asks
+   * again goes on from there.
+   */
+  extent(script: string, part: string, fields: readonly Field[], turnMs = Infinity): Extent | "later" | null {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      const found = extentOf(asked);
+      if (!found) return null;
+      const { uses, ...extent } = found;
+      // A number that only this part has can still shape the ones that stand on it, and people expect that.
+      const also = uses.map((field, side) => (field?.variable ? asked.once(`also ${side}`, () => this.shares(script, part, field.from, another(script, field))) : []));
+      return { ...extent, also: also as Extent["also"] };
+    } catch (error) {
+      if (error === LATER) return "later";
+      throw error;
+    }
+  }
+
+  /** The script where this side of the part is that long. `null` when no change does only that. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
+    return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */
+  #answers: { script: string; part: string; known: Map<string, unknown> } | null = null;
+
+  #asked(script: string, part: string, fields: readonly Field[], turnMs = Infinity) {
+    if (this.#answers?.script !== script || this.#answers.part !== part) this.#answers = { script, part, known: new Map() };
+    const { known } = this.#answers;
+    const start = performance.now();
+    let isFirst = true;
+    const once = <T>(question: string, work: () => T): T => {
+      if (known.has(question)) return known.get(question) as T;
+      if (!isFirst && performance.now() - start >= turnMs) throw LATER;
+      isFirst = false;
+      const answer = work();
+      known.set(question, answer);
+      return answer;
+    };
+    const build = (text: string) => this.#try(only(text, part), part);
+    const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
+    return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
   }
 
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */

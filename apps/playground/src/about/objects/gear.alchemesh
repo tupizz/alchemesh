@@ -1,9 +1,0 @@
-units("mm")
-teeth = 24
-helix = 18
-
-_groove = torus(1.25*teeth - 12.5, 4.5, segs=96)
-gear = gear(teeth, helix=helix,
-    module=2.5, h=14, bore=8)
-  | cut(_groove, at=[(0, 0, 8.5), (0, 0, -8.5)])
-  | mat("brass", color=(0.86, 0.62, 0.26), metallic=1, roughness=0.26)

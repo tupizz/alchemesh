@@ -40,8 +40,9 @@ export function contact(body: Group, soft: CanvasTexture): Mesh {
   const corner = new Vector3();
   body.traverse((mesh) => {
     if (!(mesh instanceof Mesh)) return;
-    const at = mesh.geometry.getAttribute("position");
-    for (let i = 0; i < at.count; i++) if (corner.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld).y < 0.004) foot.expandByPoint(corner);
+    const { count } = mesh.geometry.getAttribute("position");
+    // Also where the bones of a person put it.
+    for (let i = 0; i < count; i++) if (mesh.getVertexPosition(i, corner).applyMatrix4(mesh.matrixWorld).y < 0.004) foot.expandByPoint(corner);
   });
   const { x, z } = foot.getSize(new Vector3());
   const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
@@ -66,6 +67,9 @@ export function around(renderer: WebGLRenderer) {
   strip(new Color(2.6, 2, 1.4), [-8, 2, 5], 1.6, 8);
   strip(new Color(3, 2.4, 1.7), [6, 3, 6], 2, 4);
   strip(new Color(1.4, 1.9, 2.8), [8, 3, -4], 2, 9);
+  // In front, for the flat metal that looks at the reader.
+  strip(new Color(2, 1.5, 1), [1, 1.2, 9], 7, 1.1);
+  strip(new Color(1.6, 1.5, 1.5), [-5, 5, 8], 3, 1.6);
   strip(new Color(0.5, 0.38, 0.24), [0, -6, 1], 12, 12);
   const generator = new PMREMGenerator(renderer);
   const { texture } = generator.fromScene(room, 0.02);

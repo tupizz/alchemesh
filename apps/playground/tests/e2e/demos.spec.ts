@@ -127,15 +127,21 @@ test.describe("the film on the large card", () => {
 
   test("plays once, and gives the place back to the picture", async ({ playground, page }) => {
     await expect(playground.send).toBeVisible();
+    // On a slow machine the film can end before the page is quiet, so the page itself writes down each change from the start.
+    await page.addInitScript(() => {
+      const seen: (string | null)[] = [];
+      Object.assign(globalThis, { seen });
+      new MutationObserver((changes) => seen.push(...changes.map(({ target }) => (target as Element).getAttribute("data-playing")))).observe(document, { subtree: true, attributeFilter: ["data-playing"] });
+    });
+    const seen = () => page.evaluate(() => (globalThis as unknown as { seen: string[] }).seen);
     expect(await asksFor(page, async () => {
       await page.setViewportSize(tall);
       await page.reload();
     })).toBe(true);
-    await expect(film(page)).toHaveAttribute("data-playing", "true");
+    await expect.poll(seen).toEqual(["true", "false"]);
     expect(await film(page).evaluate((video: HTMLVideoElement) => [video.muted, video.duration <= 5])).toEqual([true, true]);
-    await expect(film(page)).toHaveAttribute("data-playing", "false");
     await page.getByRole("button", { name: PEOPLE.ask }).hover();
-    await expect(film(page)).toHaveAttribute("data-playing", "true");
+    await expect.poll(seen).toEqual(["true", "false", "true"]);
   });
 
   for (const [name, change] of [

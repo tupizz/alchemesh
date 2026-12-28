@@ -146,6 +146,12 @@ test("every change to the first scene still runs", async () => {
   assert.ok(session.run(FIRST_SCRIPT).ok);
 });
 
+test("a colour of a person is called by its red, green and blue, and a place by its axes", () => {
+  const script = "a = person(hair=(0.2, 0.13, 0.08), left_hand=(0.3, -0.4, 1.1))";
+  const labels = fields(script, "a", known).map(({ label, value }) => `${label} ${value}`);
+  assert.deepEqual(labels, ["hair red 0.2", "hair green 0.13", "hair blue 0.08", "left hand x 0.3", "left hand y -0.4", "left hand z 1.1"]);
+});
+
 test("two numbers that put a part against something say what they are", () => {
   const labels = fields('a = box(1, 1, 1) | align("x", "min", 2) | align(y, center, 0)', "a", known).filter(({ step }) => step === "align").map(({ label }) => label);
   assert.deepEqual(labels, ["x min", "y center"]);

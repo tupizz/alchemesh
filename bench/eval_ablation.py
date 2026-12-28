@@ -136,7 +136,7 @@ def run_one_trial(
                 "failure_category": fail_cat,
                 "verify": asdict(vr) if vr else None,
                 "code": code,
-                "sculta_obs": diag,
+                "alchemesh_obs": diag,
             })
 
             if vr and vr.passed:

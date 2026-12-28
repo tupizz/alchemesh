@@ -9,7 +9,7 @@ import { kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind } from "../.
 import { whole } from "../../src/files/gltf.ts";
 import { sidesOf } from "../../src/files/image.ts";
 import { type Dropped, write, writePlate } from "../../src/files/lines.ts";
-import { readTable, writeTable } from "../../src/files/table.ts";
+import { readTable, type Table, writeTable } from "../../src/files/table.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
@@ -388,6 +388,8 @@ test("an OBJ of a program that puts Y up stands, and its line says so", () => {
   }
 });
 
+const countOf = ({ rows, separator, hasHeader }: Table) => rows(separator).length - Number(hasHeader);
+
 test("a table is read as the person sees it: its numbers, without the names of the columns", () => {
   // The file, its rows, and a cell with the number that a person reads there.
   const tables: [string, string, number, string, number][] = [
@@ -399,12 +401,22 @@ test("a table is read as the person sees it: its numbers, without the names of t
     ["notes and empty lines", "# from the shop\n\nmonth,value\n\nJan,23\n# end\n", 1, "[0][1]", 23],
     ["numbers in quotes", '"month","value"\n"Jan","23"\n', 1, "[0][1]", 23],
     ["a comma in a name over semicolons", "place, city;value\nBar, Rio;7\n", 1, "[0][1]", 7],
+    ["a comma in a name in quotes", 'place,value\nOslo,3\n"Rio, RJ",7\n', 2, "[1][1]", 7],
+    ["a semicolon in a name in quotes", '"Rio; RJ",7\n"Oslo; NO",3\n', 2, "[1][1]", 3],
+    ["a quote and a line break in a name in quotes", 'a,b\n"he said ""hi,\nyou""",5\n', 1, "[0][1]", 5],
+    ["an inch, which is no quote", 'pipe,size\nshort 5",7\nlong 9",8\n', 2, "[1][1]", 8],
+    ["decimal commas", "mes;valor\nJan;23\nFev;1.234,5\n", 2, "[1][1]", 1234.5],
+    ["decimal commas in quotes, after tabs", 'mes\tvalor\nJan\t"23,5"\n', 1, "[0][1]", 23.5],
+    ["decimal commas in a single column", "valor\n23,5\n24,1\n", 2, "[1][0]", 24.1],
+    ["whole numbers on both sides of a comma", "x,y\n23,5\n", 1, "[0][1]", 5],
   ];
   for (const [what, body, rows, cell, value] of tables) {
     const session = new Session(engine);
     const table = readTable(bytes(body));
-    assert.equal(table.rows, rows, what);
-    session.give("my sales.csv", table.bytes);
+    assert.equal(countOf(table), rows, what);
+    const [, row, column] = cell.match(/\[(\d+)\]\[(\d+)\]/)!;
+    assert.equal(table.rows(table.separator)[Number(row) + Number(table.hasHeader)][Number(column)], value, `${what}, on the page`);
+    session.give("my sales.csv", bytes(body));
     const { script, part } = writeTable("a = box(1, 1, 1)", "my sales.csv", table);
     assert.equal(part, "my_sales", what);
     const box = boxOf(session, `${script}bar = box(my_sales${cell}, len(my_sales), 1)\n`, "bar");
@@ -412,25 +424,12 @@ test("a table is read as the person sees it: its numbers, without the names of t
   }
 });
 
-test("a number with a decimal comma is refused, because the engine reads it as text", () => {
-  for (const body of ["mes;valor\nJan;23,5\n", "mes;valor\nJan;23\nFev;-1.234,50\n", 'mes\tvalor\nJan\t"23,5"\n', "valor\n23,5\n24,1\n", `mes;valor\n${"Jan;23\n".repeat(50)}Dez;23,5\n`])
-    assert.throws(() => readTable(bytes(body)), /decimal comma.*decimal point/s, body);
-  // These commas are in words, or between two whole numbers.
-  for (const [body, rows] of [["place;value\nRio, RJ;7\n", 1], ["a;b\nroom 1,2;7\n", 1], ["23,5\n24,1\n", 2], ["x,y\n23,5\n", 1]] as const) assert.equal(readTable(bytes(body)).rows, rows, body);
-});
-
-test("a separator or a line break inside quotes is refused, because the engine cuts the cell there", () => {
-  for (const body of ['"Rio, RJ",7\n', 'place,value\nOslo,3\n"Rio, RJ",7\n', 'a;b\n"x; y";1\n', 'a,b\n"he said ""hi, you""",1\n', 'a,b\n"two\nlines",1\n', `a,b\n${"Oslo,3\n".repeat(50)}"Rio, RJ",7\n`])
-    assert.throws(() => readTable(bytes(body)), /inside quotes/, body);
-  // Another separator in quotes cuts nothing, also when every row has one.
-  const { separator, rows } = readTable(bytes('"Rio; RJ",7\n"Oslo; NO",3\n'));
-  assert.deepEqual([separator, rows], [",", 2]);
-  // An inch is no quote.
-  assert.equal(readTable(bytes('pipe,size\nshort,5"\n')).rows, 1);
+test("a quote that never closes is refused, because the rest of the table would be one cell", () => {
+  assert.throws(() => readTable(bytes('a,1\n"b,2\nc,3\n')), /row 2 and never closes/);
 });
 
 test("a table of words keeps its first row, because nothing says that it is another thing", () => {
-  assert.equal(readTable(bytes("Ana,Rio\nBo,Oslo\n")).rows, 2);
+  assert.equal(countOf(readTable(bytes("Ana,Rio\nBo,Oslo\n"))), 2);
   assert.equal(writeTable("", "people.csv", readTable(bytes("Ana,Rio\nBo,Oslo\n"))).script, 'people = load_csv("people.csv")\n');
 });
 

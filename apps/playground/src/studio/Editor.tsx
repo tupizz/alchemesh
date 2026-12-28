@@ -7,7 +7,7 @@ import { HOME } from "../addresses.ts";
 import { taker } from "../handover/take.ts";
 import { keepAwake } from "./awake.ts";
 import { addressOf, start, type Wanted } from "../projects/start.ts";
-import { isScriptKeptOpen } from "./aside.ts";
+import { isKeptOpen } from "./aside.ts";
 import { Chat } from "./Chat.tsx";
 import { Code } from "./Code.tsx";
 import { Dropping } from "./Dropping.tsx";
@@ -99,7 +99,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   }, [state.turn]);
   // Before the scene is there, so that the panels do not move when it comes.
   const [wasOpen, setWasOpen] = useState(false);
-  useLayoutEffect(() => setWasOpen(isScriptKeptOpen()), []);
+  useLayoutEffect(() => setWasOpen(isKeptOpen("script")), []);
 
   return (
     <div className="studio" ref={root} data-tab={tab} data-script={studio ? state.showsScript : wasOpen}>

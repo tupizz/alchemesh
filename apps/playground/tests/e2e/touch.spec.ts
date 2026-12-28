@@ -64,6 +64,29 @@ test("a number that something else changed runs to its new value, and stops at t
   expect(numbers.some((value) => value > 30 && value < 90)).toBe(true);
 });
 
+test("a number that still runs stops for the person who types in it", async ({ playground, page }) => {
+  await playground.work('units("mm")\nplate = box(30, 20, 4)\n', "plate");
+  const width = page.getByRole("textbox", { name: "box width" });
+  await width.click();
+  await page.keyboard.type("90");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties).toContainText("90 × 20 × 4 mm");
+  await playground.stopClock();
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(async () => {
+    await page.clock.runFor(16);
+    expect(Number(await width.inputValue())).toBeLessThan(90);
+  }).toPass({ intervals: [0] });
+  expect(Number(await width.inputValue())).toBeGreaterThan(30);
+  await width.click();
+  await expect(width).toHaveValue("30");
+  await page.clock.runFor(60);
+  await page.keyboard.type("45");
+  await expect(width).toHaveValue("45");
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("box(45, 20, 4)");
+});
+
 test("a person who asked for less motion gets the end at once", async ({ playground, page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await playground.work('units("mm")\nplate = box(30, 20, 4)\n', "plate");

@@ -5,6 +5,9 @@ import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import type { Gift, Replies, Reply, Request } from "./types.ts";
 
+/** What takes long gives its turn after this, and nobody notices the wait. */
+const TURN_MS = 30;
+
 const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
 session.then(
   (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
@@ -27,6 +30,10 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.origin(request.script, request.part, request.spot);
     case "rounding":
       return on.rounding(request.script, request.part, request.edge);
+    case "extent":
+      return on.extent(request.script, request.part, request.fields, TURN_MS);
+    case "resize":
+      return on.resize(request.script, request.part, request.fields, request.side, request.length);
     case "width":
       return on.width(request.script, request.part, request.step, request.width);
     case "shares":
