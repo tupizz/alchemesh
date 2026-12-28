@@ -109,12 +109,12 @@ impl Body {
         let bones = self.bones(shaped);
         let (rest, [hand]) = (self.trunk(&bones), self.limb(side, ["hand"]));
         let skin = self.skin_from(&bones, hand);
+        // An arm does not carry any of it, so it stays while the hand looks for its place.
+        let now = self.surface(shaped, &self.motions(shaped, pose), &rest);
         let (part, asked) = goals[at];
         let mut free = asked;
         for _ in 0..TRIES {
-            let motions = self.motions(shaped, pose);
-            let now = self.surface(shaped, &motions, &rest);
-            let points = self.places(shaped, &motions, &skin);
+            let points = self.places(shaped, &self.motions(shaped, pose), &skin);
             // All that is in the body says where to, the deepest most of all, so that the hand slides and does not jump.
             let (mut way, mut most) = (Vec3::ZERO, 0.0_f64);
             for (near, p) in beside(&now, &points).into_iter().zip(points) {
