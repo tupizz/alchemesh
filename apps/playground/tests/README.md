@@ -407,6 +407,11 @@ Written before the code. Each line names the test that covers it.
 | A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
 | Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
 | Fewer triangles for someone who stands leave the skin when they walk or wave | They stay on the skin in every pose | `unit/far` |
+| Someone who walks makes the view slow on a phone, because the page moves 40,000 points and sends them in each frame | The graphics card has the points once, and gets only the bones | `e2e/skin` |
+| The graphics card puts the skin, the face or its light beside where the person is in the file | Every point is where the downloaded file has it, at any second and in any order | `unit/skin`, `unit/person` |
+| A card has no room for the bones, or refuses the program that moves the skin, and people are gone | It gets the points of each frame, as before, and nobody sees a difference: with a shadow, an outline, in each look and far away | `unit/skin`, `e2e/skin` |
+| A click goes to where the hand was before it went up | It finds the hand where it is drawn | `unit/skin`, `e2e/skin` |
+| The box of someone who moves is of another moment, and the light, the camera or the outline miss them | It is that of all their points up to some millimetres, and exact at the start | `unit/skin` |
 | The work for the far parts makes a number that somebody drags slower, or goes on for a part that is gone | It waits until the scene is still, and what is not in the scene any more is stopped. A shape is worked out once for all its copies | `unit/far` |
 | The file for that work does not come, or it fails | Every part is drawn whole, and nobody reads an error | `unit/far`, `e2e/far` |
 | Everyone downloads it, also for a scene that is small or near | Only a scene with something heavy and far away asks for it | `e2e/far` |
