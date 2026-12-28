@@ -485,8 +485,8 @@ test("the machines work and the person walks as long as the first screen is seen
   const start = await left();
   await expect.poll(async () => Math.abs((await left()) - start), { timeout: 15_000 }).toBeGreaterThan(40);
 
-  // Nobody sees the table or the stage from the end of the page.
-  await page.locator("footer").scrollIntoViewIfNeeded();
+  // Nobody sees the scene behind the parts without a machine.
+  await page.getByRole("heading", { name: "Use it from your assistant." }).evaluate((element) => element.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(1000);
   const drawn = await draws(page);
   await page.waitForTimeout(500);
@@ -715,6 +715,77 @@ for (const [name, viewport] of Object.entries({ "a wide screen": { width: 1280, 
     await early.close();
   });
 
+/** How bright each row of the right half of the screen is, from 0 to 255. */
+const rows = (page: Page, picture: Buffer): Promise<number[]> =>
+  page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const [wide, high] = [Math.floor(image.width / 2), image.height];
+    const context = new OffscreenCanvas(wide, high).getContext("2d", { willReadFrequently: true })!;
+    context.drawImage(image, -wide, 0);
+    return Array.from({ length: high }, (_, y) => context.getImageData(0, y, wide, 1).data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (wide * 3));
+  }, [...picture]);
+
+for (const [name, viewport] of Object.entries({ "a wide screen": { width: 1280, height: 800 }, "a phone": { width: 390, height: 844 } })) {
+  const scroll = (page: Page, top: string) =>
+    page.evaluate((top) => {
+      const main = document.querySelector("main")!;
+      main.scrollTop = top === "end" ? main.scrollHeight : main.scrollTop + document.querySelector("#van")!.getBoundingClientRect().bottom - innerHeight * Number(top);
+    }, top);
+
+  test(`on ${name} the dark comes over the van without an edge`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/about#van");
+    await page.locator('[data-shows="van"]').waitFor();
+    // The next part begins here, over the wood before the van.
+    const at = name === "a phone" ? 0.36 : 0.85;
+    await scroll(page, String(at));
+    await page.waitForTimeout(1500);
+    const bright = await rows(page, await page.screenshot());
+    const edge = Math.round(viewport.height * at);
+    expect(bright[edge - 90], "the wood is seen").toBeGreaterThan(20);
+    const steps = bright.slice(edge - 30, edge + 30).map((value, i, all) => Math.abs(value - (all[i - 1] ?? value)));
+    expect(Math.max(...steps)).toBeLessThan(6);
+  });
+
+  test(`on ${name} the page ends at the lit table`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/about");
+    await opened(page);
+    const clip = { x: viewport.width / 2, y: viewport.height * 0.45, width: viewport.width / 2, height: viewport.height * 0.4 };
+    const first = await page.screenshot({ clip });
+    await scroll(page, "end");
+    await expect(page.getByRole("link", { name: "Open the editor" }).last()).toBeInViewport();
+    await page.waitForTimeout(1500);
+    const last = await page.screenshot({ clip });
+    expect(await apart(page, first, last)).toBeLessThan(12);
+    expect(await brightness(page, last)).toBeGreaterThan((await brightness(page, first)) * 0.8);
+  });
+
+  test(`on ${name} the machines work at the end of the page`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await drawSteadily(page);
+    await countDraws(page, false);
+    await page.goto("/about");
+    await live(page).waitFor();
+    await page.getByRole("heading", { name: "Use it from your assistant." }).evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+    const covered = await draws(page);
+    await scroll(page, "end");
+    await expect.poll(() => draws(page)).toBeGreaterThan(covered + 500);
+  });
+}
+
+test("without WebGL the page ends at a picture of the table", async ({ page }) => {
+  await withoutWebGL(page);
+  const said = page.waitForEvent("console", (message) => message.text().includes("stays a picture"));
+  await page.goto("/about");
+  await said;
+  await page.locator("footer").scrollIntoViewIfNeeded();
+  const table = page.locator('img[src="/about/table.webp"]').last();
+  await expect(table).toBeInViewport();
+  await expect.poll(() => table.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBeGreaterThan(1000);
+});
+
 test("without WebGL a picture stands there, and the way to the editor works", async ({ page }) => {
   await withoutWebGL(page);
   const said = page.waitForEvent("console", (message) => message.text().includes("stays a picture"));
@@ -825,7 +896,7 @@ for (const [name, id] of Object.entries({ "the first screen": null, "a machine":
         for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
       };
       it.isBusy = true;
-      main.scrollTop = main.scrollHeight;
+      main.scrollTop = document.querySelector<HTMLElement>("#demos")!.getBoundingClientRect().top + back + innerHeight;
       await pictures();
       main.scrollTop = back;
       await pictures();
