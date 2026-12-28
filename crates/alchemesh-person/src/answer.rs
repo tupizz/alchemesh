@@ -75,6 +75,7 @@ impl Body {
             let least = |one: &Move| match one {
                 Move::Stop(seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) | Move::Pose(_, seconds) => *seconds,
                 Move::Turn(by) => 0.2 * by.abs(),
+                Move::Look(_) => 0.6,
                 Move::Walk([x, y]) => {
                     let to = Vec3::new(*x, *y, 0.0);
                     (to - std::mem::replace(&mut at, to)).len() / FASTEST
@@ -165,7 +166,7 @@ fn read_point(name: &str, value: &str) -> Result<(Part, Vec3), String> {
     }
 }
 
-/// `walk 2 -1` goes to a point in metres, `turn 90` is in degrees, and the others are in seconds, as every pose.
+/// `walk 2 -1` goes to a point in metres, `look 2 -1 1.6` is at one, `turn 90` is in degrees, and the others are in seconds, as every pose.
 fn read_move(text: &str) -> Result<Move, String> {
     let mut words = text.split(' ');
     let name = words.next().unwrap_or_default();
@@ -173,12 +174,13 @@ fn read_move(text: &str) -> Result<Move, String> {
     Ok(match name {
         "walk" => Move::Walk([number()?, number()?]),
         "turn" => Move::Turn(number()?.to_radians()),
+        "look" => Move::Look([number()?, number()?, number()?]),
         "stop" => Move::Stop(number()?),
         "wave" => Move::Wave(number()?),
         "talk" => Move::Talk(number()?),
         "listen" => Move::Listen(number()?),
         _ => {
-            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, stop, talk, listen"))?;
+            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, stop, talk, listen"))?;
             Move::Pose(Pose::names().nth(nth).unwrap_or_default(), number()?)
         }
     })

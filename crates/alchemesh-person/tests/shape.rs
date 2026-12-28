@@ -436,3 +436,34 @@ fn a_hand_with_a_point_goes_there_in_a_wide_and_in_a_thin_body() {
         }
     }
 }
+
+#[test]
+fn the_chin_stays_out_of_the_chest_and_the_shoulders_wherever_someone_looks() {
+    let drawn_first = shaped(&Shape::default());
+    let (head, neck) = (joint(&drawn_first, "head"), joint(&drawn_first, "neck"));
+    let at = |v: usize| drawn_first.verts[v];
+    // The jaw from ear to ear, and all that is under the neck but the arms.
+    let jaw: Vec<usize> = (0..drawn_first.verts.len()).filter(|v| (head.z - 0.04..head.z + 0.03).contains(&at(*v).z) && at(*v).y < head.y - 0.03).step_by(7).collect();
+    let trunk: Vec<[u32; 4]> = BODY.quads().iter().copied().filter(|quad| quad.iter().all(|v| at(*v as usize).z < neck.z + 0.02 && at(*v as usize).z > 1.0)).collect();
+    assert!(jaw.len() > 80 && trunk.len() > 2000, "{} {}", jaw.len(), trunk.len());
+    let ways: Vec<(f64, f64)> = [0.0, 30.0, 60.0, 90.0, 99.0].into_iter().flat_map(|aside| [0.0, 45.0, 60.0, 75.0].map(|down| (aside, down))).collect();
+    std::thread::scope(|scope| {
+        for body in 0..=FAR.len() {
+            let (jaw, trunk, ways) = (&jaw, &trunk, &ways);
+            scope.spawn(move || {
+                let proportions = if body == 0 { Vec::new() } else { far(body - 1).iter().map(|(name, share)| (name.to_string(), *share)).collect() };
+                let shaped = shaped(&Shape { proportions, ..Shape::default() });
+                let eye = joint(&shaped, "head").z + 0.09;
+                for (aside, down) in ways {
+                    let (sin, cos) = f64::to_radians(*aside).sin_cos();
+                    let point = [2.0 * sin, -2.0 * cos, eye - 2.0 * f64::to_radians(*down).tan()];
+                    let play = BODY.play(&shaped, &[Move::Look(point)]);
+                    let verts = BODY.bend(&shaped, &BODY.motions(&shaped, &play[play.len() - 1]));
+                    let deep = sunk(&verts, jaw, trunk);
+                    println!("body {body}, {aside} aside, {down} down: {:.1} mm", deep * 1e3);
+                    assert!(deep < 0.005, "body {body}, {aside} aside, {down} down: the chin is {deep:.4} m in the body");
+                }
+            });
+        }
+    });
+}

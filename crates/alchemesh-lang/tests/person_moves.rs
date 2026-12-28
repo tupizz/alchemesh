@@ -80,6 +80,21 @@ fn a_walk_ends_at_the_point_of_the_scene_in_every_unit() {
 }
 
 #[test]
+fn a_look_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
+    // At (1, 2) and looking along +x, the point is three metres ahead, one to the left and 1.6 over the floor.
+    let scene = run("units(\"cm\")\nana = person(height=1.6, at=(100, 200, 30), turn=90, moves=[(\"look\", (400, 300, 190)), (\"stop\", 1)])").expect("a person");
+    let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z + 0.3) * 100.0;
+    let alone = |moves: &[Move]| body_at(1.6, moves, 100_000, there);
+    let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+    // The top of the head hangs little on the face: a tenth of a millimetre or two.
+    let shaped = shaped(1.6);
+    let top: Vec<usize> = (0..shaped.verts.len()).filter(|at| shaped.verts[*at].z > 0.96 * 1.6).collect();
+    let looks = alone(&[Move::Look([1.0, -3.0, 1.6]), Move::Stop(1.0)]);
+    assert!(far(&ours.verts, &looks, &top) < 0.05, "{}", far(&ours.verts, &looks, &top));
+    assert!(far(&ours.verts, &alone(&[Move::Stop(1.0)]), &top) > 1.0);
+}
+
+#[test]
 fn what_comes_after_the_person_moves_all_of_it_and_a_copy_does_the_same() {
     let scene = run("ana = person(moves=[(\"wave\", 2)]) | rot(0, 0, 90) | move(5, 0, 0)\ninst(ana, at=[(0, 3, 0)], name=\"twin\")").expect("a person");
     let now = scene.at(1.0);
@@ -129,9 +144,10 @@ fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
         ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
-        ("moves=[(\"jump\", 2)]", "turn, stop, talk, listen"),
+        ("moves=[(\"jump\", 2)]", "turn, look, stop, talk, listen"),
         ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
         ("moves=[(\"sit\", 0)]", "more than 0"),
+        ("moves=[(\"look\", 2)]", "look"),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),
         ("moves=[(\"wave\", 0)]", "more than 0"),
         ("moves=[(\"turn\", 900)]", "-360 to 360"),

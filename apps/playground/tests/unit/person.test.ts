@@ -60,6 +60,7 @@ for (const [what, script, metres] of [
   ["who walks, turns and waves", `ana = person(at=(1, 2, 0), turn=90, ${WALK})`, 1],
   ["who sits down and gets up for a walk", 'ana = person(moves=[("sit", 0.1), ("walk", (1, 0, 0))])', 1],
   ["who talks with a smile and then listens", 'ana = person(smile=0.6, turn=30, moves=[("talk", 1), ("listen", 0.8)])', 1],
+  ["who sits, looks to a side and talks", 'ana = person(turn=30, moves=[("sit", 0.1), ("look", (1, 0.4, 1.2)), ("talk", 0.4)])', 1],
   ["who is also carried, in centimetres", `units("cm")\nana = person(moves=[("walk", (90, 0, 0))]) | scale(1.2) | move(animate(0, 40, seconds=2), 5, 0)`, 0.01],
 ] as const) {
   test(`the page and three.js show the same of someone ${what}`, async () => {
