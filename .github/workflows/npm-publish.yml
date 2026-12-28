@@ -30,7 +30,8 @@ jobs:
             echo "::error::Expected a stable version and tag v$v, got $GITHUB_REF"
             exit 1
           fi
-          versions=$(npm view alchemesh versions --json)
+          # Before the first version, npm answers that there is no such package.
+          versions=$(npm view alchemesh versions --json) || versions='[]'
           if jq -e --arg v "$v" 'index($v) != null' <<< "$versions"; then
             echo "::error::alchemesh@$v is already on npm"
             exit 1
