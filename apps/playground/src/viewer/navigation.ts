@@ -3,6 +3,8 @@ import type { TurntableCamera } from "./camera.ts";
 const CLICK_PX = 4;
 
 interface Events {
+  /** The person is about to move the camera. */
+  taken: () => void;
   /** The camera moved. `reframed` is false when the person only turned around the scene. */
   moved: (reframed: boolean) => void;
   /** `adds` is a click with Shift, Control or Command. */
@@ -50,6 +52,7 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     if (wasStill && isPlain) isTaken = events.dragged(pressed.x, pressed.y, event.pointerId);
     if (isTaken) return;
     const height = element.clientHeight;
+    events.taken();
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const now = Math.hypot(a.x - b.x, a.y - b.y);
@@ -78,6 +81,7 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
 
   const wheel = (event: WheelEvent) => {
     event.preventDefault();
+    events.taken();
     const height = element.clientHeight;
     // A mouse wheel moves in whole steps on one axis. A trackpad sends small steps on both.
     const isMouse = event.deltaMode !== 0 || (event.deltaX === 0 && Math.abs(event.deltaY) >= 80 && !event.ctrlKey);

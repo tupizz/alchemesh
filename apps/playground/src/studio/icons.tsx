@@ -187,3 +187,9 @@ export const Scale = () => (
     <path d="M9 7l4.5-4.5M10 2.25h3.750V6" />
   </Icon>
 );
+export const Camera = () => (
+  <Icon>
+    <rect x="1.75" y="4.25" width="8.5" height="7.5" rx="1.25" />
+    <path d="m10.25 7 4-2.25v6.5l-4-2.25" />
+  </Icon>
+);
