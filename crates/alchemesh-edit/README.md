@@ -1,6 +1,6 @@
 # alchemesh-edit
 
-Moves one node of a GLB and saves the result as a new file.
+Moves one node of a GLB, or edits a recorded character, and saves the result as a new file.
 
 `load_scene` followed by an export rebuilds the whole scene and currently loses pivots, local axes and scale.
 This opt-in crate edits the original file instead.
@@ -30,6 +30,89 @@ Nodes stored as a `matrix` are fine.
 
 To edit again, pass the new file as the next `--input`.
 `--expect-input <sha256>` refuses any other version of it.
+
+## Edit a recorded character
+
+A character comes with clips, and its hands and feet touch things: a handle, a step, the ground.
+Tell the tool what they hold and what to change, and they follow.
+
+```bash
+alchemesh-edit --input gate.glb --motion gate.json --output gate-2.glb
+```
+
+`gate.json` has the holds and the whole list of edits.
+This one raises the handle of a gate by 5 cm, and the hand goes with it:
+
+```json
+{
+  "motion": {
+    "clips": [
+      {
+        "clip": "Open the gate",
+        "contacts": [
+          {
+            "name": "hand on the handle",
+            "joints": ["upper_arm", "forearm", "hand"],
+            "bend": [0, -1, 0],
+            "point": [0.08, 0, 0],
+            "keys": [
+              { "time": 0.3 },
+              { "time": 0.8, "hold": { "on": "handle", "at": [0, 0, 0] } },
+              { "time": 2.2, "hold": { "on": "handle", "at": [0, 0, 0] } },
+              { "time": 2.8 }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "edits": [
+    { "move": { "node": "handle", "by": [0, 0.05, 0] } }
+  ]
+}
+```
+
+- `joints` are the three bones of the arm or leg, and `bend` is the side that the elbow or knee goes to.
+- `point` is the palm or the sole, in the axes of the last bone.
+- Each key says what the hand holds from that time on. Without `hold`, the clip moves it. Here it leaves for the handle at 0.3 s, holds it from 0.8 to 2.2 s, and is free again at 2.8 s.
+- `at` is a place on the node `on`, or in the scene when there is no `on`.
+
+Lengths are in metres with Y up, as in the glTF file, and `by` has the axes of the parent of the node.
+`alchemesh-edit list --input gate.glb --unit m --up y` shows the names, the places and the clips to write here.
+
+There are three kinds of edits, and `all` makes several of them as one:
+
+```text
+{ "move":    { "node": "handle", "by": [0, 0.05, 0] } }                                 another place
+{ "swing":   { "clip": "Open the gate", "node": "gate", "times": 0.5 } }                opens halfway
+{ "stretch": { "clip": "Open the gate", "from": 1, "to": 2, "seconds": 0.5 } }          twice as fast there
+{ "all":     [ ... ] }
+```
+
+**Every edit starts from the original.**
+To change more, add a line to `edits` and run it again with the same `--input` and a new `--output`.
+To undo, take the line out.
+A saved file names its original in `asset.extras`, and is refused as the `--input` of another `--motion`: the way of a hand to what it takes would be calculated twice and come out in another place.
+
+When a hand or a foot cannot get there, nothing is saved.
+This is the answer for a handle raised by 60 cm, `"by": [0, 0.6, 0]`:
+
+```text
+error: 'hand on the handle' is 3.4 cm short at 0.80 s of 'Open the gate'. Nothing was saved.
+```
+
+`--motion` works with `prepare`, `review`, `confirm` and `discard` too, and as `motion` over MCP.
+The proposal keeps the content of the JSON file, so changing that file after the review does not change what is saved.
+It does not go with `--node`, `--move`, `--unit`, `--up` or `--tolerance`.
+
+What is checked in the file read back from the disk:
+
+- Meshes, skins, materials, images, and every node and channel that the project does not name are the ones of the original.
+- Each hand and foot is within 1 mm of what it holds, at every key and at 240 moments a second. The answer gives the worst one.
+
+The second check uses the animation reader that made the file, so it would not see a mistake of that reader.
+[`tests/character_player.mjs`](../../tests/character_player.mjs) covers this by playing the example above in three.js and measuring the hand there.
+The way from one hold to the next is not checked, and neither is the body against what is around it: look at the result before you confirm.
 
 ## With a pause for review
 
@@ -113,8 +196,9 @@ What this relies on, and where it ends:
 
 ## Limits
 
-- One translation of one node per run. No rotation, scale or geometry edits.
-- Everything `alchemesh-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
+- With `--node`, one translation of one node per run. No rotation, scale or geometry edits.
+- With `--motion`, files that have a `matrix` on a node, an uneven scale above other nodes or compressed geometry are refused, and so is an edit of spline keys.
+- For `--node`, everything `alchemesh-verify` leaves as inconclusive is refused: animation, skins, morph targets, GPU instances, compression, punctual lights, several scenes, and files where any object has no name or shares its full path with another.
 - Also refused: parents that flatten the node or have a skewed `matrix`, a node with both a `matrix` and a translation, rotation or scale, and fields given twice.
 - Positions are stored in single precision, as most readers keep them. Tens to hundreds of metres from the origin that can be coarser than the default tolerance of 0.01 mm. The edit is then refused, and a larger `--tolerance` accepts the coarser result. [`alchemesh-verify`](../alchemesh-verify/README.md#two-readings-of-every-position) explains when.
 - A parent whose rotation is not exactly a unit quaternion, such as one typed as `0.707`, puts the move in different places in Blender and in three.js. The edit is refused when that difference exceeds the tolerance.

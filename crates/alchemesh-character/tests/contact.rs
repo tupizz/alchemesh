@@ -172,7 +172,7 @@ fn a_knob_out_of_reach_is_refused_and_the_last_good_version_stays() {
     let refused = take.edit(up(9.2)).expect_err("a knob that nobody reaches");
 
     // The knob is then 11 high. At second 2 the door has turned it to (2 + 2 cos 30 + 4 sin 30, 11,
-    // -4 - 2 sin 30 + 4 cos 30), which is 12.457 from the shoulder, and the arm is 7.
+    // -4 - 2 sin 30 + 4 cos 30), which is 12.499 from the shoulder, and the arm is 7.
     let Problem::OutOfReach(places) = &refused else { panic!("{refused:?}") };
     let [found] = &places[..] else { panic!("one contact, and not {places:?}") };
     assert_eq!((&*found.contact, &*found.clip), ("hand on the knob", "open"));
@@ -272,7 +272,11 @@ fn a_part_can_start_at_a_key_that_the_file_has_rounded() {
     let mut take = take();
     take.edit(shorter()).expect("an edit");
     // A file keeps 1.1 as 1.10000002, so the same second is already there and is not quite the same.
-    let mut again = Take::open(take.save_glb(), Default::default()).expect("the saved file");
+    // Without the name of its original, as another program would save it.
+    let mut file = take.save_glb();
+    let mark = file.windows(11).position(|part| part == b"edited_from").expect("the mark");
+    file[mark..mark + 11].copy_from_slice(b"another_key");
+    let mut again = Take::open(file, Default::default()).expect("the saved file");
 
     again.edit(Edit::Stretch { clip: "open".into(), from: 1.1, to: 1.5, seconds: 0.2 }).expect("an edit");
 
@@ -290,7 +294,7 @@ fn everything_that_the_edit_is_not_about_stays_in_the_file() {
 
     let file = take.save_glb();
     let (before, after) = (Model::open(&source).expect("the source"), Model::open(&file).expect("the saved file"));
-    for part in ["meshes", "materials", "skins", "scenes", "scene", "asset", "extras"] {
+    for part in ["meshes", "materials", "skins", "scenes", "scene", "extras"] {
         assert_eq!(after.json()[part], before.json()[part], "{part}");
     }
     assert_eq!(after.json()["animations"][0], before.json()["animations"][0]);

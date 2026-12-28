@@ -34,6 +34,8 @@ jobs:
         run: node tests/interfaces.mjs target/ci
       - name: Open the editor links of every interface
         run: node tests/editor_links.mjs target/ci
+      - name: Play an edited character in three.js
+        run: npm ci --ignore-scripts && node tests/character_player.mjs target/ci
       - uses: astral-sh/setup-uv@v5
       - name: Check the printing program and the research base from outside
         env:
