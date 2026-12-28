@@ -22,6 +22,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -41,9 +42,9 @@ if str(REPO_ROOT) not in sys.path:
 from research.rag import build_rag, query_rag  # noqa: E402
 
 TARGET_RELEASE = REPO_ROOT / "target" / "release"
-ALCHEMESH_BIN = TARGET_RELEASE / "alchemesh"
-ALCHEMESH_MCP_BIN = TARGET_RELEASE / "alchemesh-mcp"
-ALCHEMESH_PRINT_BIN = TARGET_RELEASE / "alchemesh-print"
+ALCHEMESH_BIN = Path(os.environ.get("ALCHEMESH_BIN", TARGET_RELEASE / "alchemesh"))
+ALCHEMESH_MCP_BIN = Path(os.environ.get("ALCHEMESH_MCP_BIN", TARGET_RELEASE / "alchemesh-mcp"))
+ALCHEMESH_PRINT_BIN = Path(os.environ.get("ALCHEMESH_PRINT_BIN", TARGET_RELEASE / "alchemesh-print"))
 WASM_BIN = REPO_ROOT / "wasm" / "alchemesh.wasm"
 RAG_DB_PATH = REPO_ROOT / "research" / "rag" / "alchemesh_print_kb.sqlite"
 CORPUS_DIR = REPO_ROOT / "research" / "corpus"
@@ -474,9 +475,10 @@ def probe_mcp_tool_session(enc: tiktoken.Encoding, tmpdir: Path) -> dict[str, An
     assert calls["print_prep"]["summary"]["rotated_from_input"] is True
     assert calls["print_prep"]["summary"]["post_orient_printable"] is True
     assert calls["print_export"]["summary"]["ok"] is True
-    assert calls["print_profiles"]["summary"]["printers"] == 18
-    assert calls["print_profiles"]["summary"]["materials"] == 9
-    assert calls["print_profiles"]["summary"]["heat_inserts"] == 6
+    source = (REPO_ROOT / "crates" / "alchemesh-print" / "src" / "profiles.rs").read_text(encoding="utf-8")
+    for key in ("printers", "materials", "heat_inserts"):
+        table = source.split(f"pub static {key.upper()}:", 1)[1].split("\n];", 1)[0]
+        assert calls["print_profiles"]["summary"][key] == len(re.findall(r'(?m)^ +id: "', table)), key
     return calls
 
 
