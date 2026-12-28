@@ -4,7 +4,6 @@ use std::sync::LazyLock;
 
 use alchemesh_geometry::math::Vec3;
 use alchemesh_person::{Body, Shape, Shaped};
-use alchemesh_raster::crc32;
 
 static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../../assets/person/person.bin")).expect("the pack"));
 
@@ -80,17 +79,58 @@ fn measured(shaped: &Shaped) -> [f64; 7] {
     ]
 }
 
-/// These bytes were written down before bodies could differ.
+/// Numbers of the answers from before bodies could differ, by the byte where they start: some vertices, and for the walk
+/// also where the body is and how it turns. Sines differ in their last bit from one system to the next, so a native build
+/// is only this close. `tests/npm_person.mjs` compares every byte in the module that people use.
 #[test]
-fn somebody_without_new_numbers_is_the_same_to_the_last_bit() {
-    for (asked, size, sum) in [
-        ("height=1.7;pose=stand", 1_053_534, 0x0bcf_062b),
-        ("height=1.85;pose=sit;frown=0.6", 1_053_534, 0x64e3_c236),
-        ("height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aa_eb1d),
-        ("height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800_e615),
-    ] {
+fn somebody_without_new_numbers_is_the_same_as_before() {
+    const CLOSE: f64 = 1e-6;
+    type Known<'a> = (&'a str, usize, &'a [(usize, f64)]);
+    let known: [Known; 4] = [
+        (
+            "height=1.7;pose=stand",
+            1_053_534,
+            &[
+                (6081, 0.1650903), (6085, 0.0583504), (6089, 1.2043959), (144081, 0.0195820), (144085, -0.1346771), (144089, 1.5649298),
+                (288081, -0.2415429), (288085, -0.0754095), (288089, 0.7514038), (432081, -0.0265349), (432085, -0.0778257), (432089, 1.5369651),
+            ],
+        ),
+        (
+            "height=1.85;pose=sit;frown=0.6",
+            1_053_534,
+            &[
+                (6081, 0.1787591), (6085, 0.0056050), (6089, 0.9208812), (144081, 0.0201904), (144085, -0.1409094), (144089, 1.3246183),
+                (288081, -0.1692580), (288085, -0.4090812), (288089, 0.6160542), (432081, -0.0276808), (432085, -0.0817993), (432089, 1.2968372),
+            ],
+        ),
+        (
+            "height=1.6;pose=stand;left_hand=0.3 -0.4 1.1",
+            1_053_534,
+            &[
+                (6081, 0.2239788), (6085, -0.0305138), (6089, 1.1444380), (144081, 0.0189973), (144085, -0.1302718), (144089, 1.4694315),
+                (288081, -0.2254044), (288085, -0.0720804), (288089, 0.7046866), (432081, -0.0257426), (432085, -0.0751080), (432089, 1.4422623),
+            ],
+        ),
+        (
+            "height=1.7;pose=stand;moves=walk 1 -1,wave 1",
+            1_530_189,
+            &[
+                (6081, 0.1653591), (6085, 0.0582594), (6089, 1.2077613), (144081, 0.0195820), (144085, -0.1346771), (144089, 1.5633367),
+                (288081, -0.2418117), (288085, -0.0755004), (288089, 0.7547693), (432081, -0.0265349), (432085, -0.0778257), (432089, 1.5353720),
+                (1392729, 0.1617223), (1392733, -0.1092402), (1392737, 0.8765767), (1392741, 0.0042613), (1392757, 0.0059531), (1393381, -0.0274523),
+                (1393385, 0.1028002), (1393709, 0.0080441), (1438549, 0.7136036), (1438553, -0.7211835), (1438557, 0.8909215), (1438561, 0.0071697),
+                (1438577, 0.0062406), (1439201, -0.0274523), (1439205, 0.1028002), (1439529, -0.0059318), (1528609, 1.0088732), (1528613, -1.0088732),
+                (1528617, 0.8983247), (1528621, 0.0000000), (1528637, 0.0000000), (1529261, -0.0274523), (1529265, 0.1028002), (1529589, -0.0025892),
+            ],
+        ),
+    ];
+    for (asked, size, numbers) in known {
         let answer = BODY.answer(asked);
-        assert_eq!((answer.len(), crc32(&[&answer])), (size, sum), "{asked}");
+        assert_eq!(answer.len(), size, "{asked}");
+        for (at, before) in numbers {
+            let now = f64::from(f32::from_le_bytes(answer[*at..at + 4].try_into().expect("four bytes")));
+            assert!((now - before).abs() < CLOSE, "{asked}: {now} and not {before} at {at}");
+        }
     }
 }
 
