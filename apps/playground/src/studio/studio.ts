@@ -25,7 +25,7 @@ import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } f
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { heightOf } from "../language/shape.ts";
+import { heightOf, isPerson } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -119,8 +119,8 @@ interface Taken {
   isOn?: boolean;
 }
 
-/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. */
-type ImageSpot = { part: string; piece: Piece | null } | null;
+/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. `"beside"` is one too, for what no image may cover. */
+type ImageSpot = { part: string; piece: Piece | null } | "beside" | null;
 /** How the words start that say so. */
 export const ON = "Put on ";
 
@@ -1309,7 +1309,14 @@ export class Studio {
     const under = this.#viewer?.under(x, y);
     if (under === undefined) return this.#selectedSpot;
     if (!under) return null;
-    return { part: under.part, piece: this.#chosenFace?.part === under.part ? this.#chosenFace : null };
+    return this.#spotOn(under.part, this.#chosenFace?.part === under.part ? this.#chosenFace : null);
+  }
+
+  /** One image over a whole person would cover the face, the clothes and the hair with the same picture. */
+  #spotOn(part: string, piece: Piece | null): ImageSpot {
+    const script = this.document.settled;
+    const source = part.endsWith(COPIES) ? copiedFrom(script, part.slice(0, -COPIES.length)) : part;
+    return !piece && source && isPerson(script, source) ? "beside" : { part, piece };
   }
 
   /** An edge has no place for an image. */
@@ -1320,12 +1327,16 @@ export class Studio {
 
   get #selectedSpot(): ImageSpot {
     const { selected } = this.#state;
-    return selected === null ? null : { part: selected, piece: this.#chosenFace };
+    return selected === null ? null : this.#spotOn(selected, this.#chosenFace);
   }
 
   /** Marks what gets an image that is let go here, and says it in words. */
   offer(x: number, y: number): string {
     const spot = this.spotAt(x, y);
+    if (spot === "beside") {
+      this.#viewer?.mark(null);
+      return "Put beside the scene";
+    }
     this.#viewer?.mark(spot?.part ?? null);
     return spot ? `${ON}${spot.piece ? "the chosen face of " : ""}${spot.part}` : "Drop to add";
   }
@@ -1423,7 +1434,7 @@ export class Studio {
     const { width, height } = seen;
     seen.close();
     const { name, isWanted } = this.#nameFor(file.name, bytes);
-    const on = spot && !isWanted ? this.#paintable(spot) : null;
+    const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
     if (!(await this.#isNew(name, bytes, isWanted))) return null;
     if (on) {
       const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
@@ -1440,7 +1451,7 @@ export class Studio {
   }
 
   /** The part of the script that an image on this part goes to, and how wide it is there. Fails with why nobody can put one on it. */
-  #paintable({ part, piece }: NonNullable<ImageSpot>): { part: string; source: string; size: number; faces?: string } {
+  #paintable({ part, piece }: Exclude<ImageSpot, "beside" | null>): { part: string; source: string; size: number; faces?: string } {
     const script = this.document.settled;
     const isCopied = part.endsWith(COPIES);
     const name = isCopied ? part.slice(0, -COPIES.length) : part;

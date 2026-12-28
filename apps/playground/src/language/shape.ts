@@ -73,6 +73,18 @@ export function personOf(script: string, part: string): { argument: Argument | n
   return null;
 }
 
+/** Whether the part is a person, also when the script made them under another name first. */
+export function isPerson(script: string, part: string): boolean {
+  const seen = new Set<string>();
+  for (let name = part; !seen.has(name); ) {
+    if (personOf(script, name)) return true;
+    seen.add(name);
+    const [first] = stepsOf(script, makerOf(script, name)) ?? [];
+    if (first) name = script.slice(first.from, first.to).trim();
+  }
+  return false;
+}
+
 /** In metres, as `height=` always is, whatever the unit of the scene. */
 const PERSON = 1.7;
 
