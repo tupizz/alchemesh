@@ -107,6 +107,13 @@ Written before the code. Each line names the test that covers it.
 | A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
 | A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
 | The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
+| Somebody paints one side, and another side gets the colour too | The page tries each word that the script has for it, and writes it only when it paints that side and no other. Without one it says so | `unit/coat`, `e2e/coat` |
+| The colour of a side goes to another side after a turn, a new size or a round | It stays on its side, and later turns come after it in the script | `unit/coat`, `e2e/coat` |
+| A colour for the whole part covers the sides that have their own | The sides keep it, and one button gives a side the colour of the part again | `unit/coat`, `e2e/coat` |
+| A person drags through a hundred colours, and Undo goes back through all of them | One Undo takes back the drag | `e2e/coat` |
+| "All facing up" is offered for a side that leans, or for a part that a joint turned | Only a side that looks one of the six ways in the scene has it | `unit/coat` |
+| The panel calls a colour `rgb_0.86_0.45_0.20` | It shows the swatch, with the side that has the colour | `unit/coat`, `e2e/coat` |
+| A click one point inside the rim of a hole chooses the part behind the hole | Near an edge of the chosen part the click is about that edge | `e2e/coat` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |

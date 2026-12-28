@@ -2289,6 +2289,48 @@ dd abbr {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
 }
 
+.look input[type="color"]:disabled {
+  opacity: 0.35;
+}
+
+.coat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coat input[type="color"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.coat .icon {
+  flex: none;
+  width: 24px;
+  height: 20px;
+}
+
+.look .choice {
+  display: block;
+  height: auto;
+  padding: 4px 0;
+}
+
+.look .segments {
+  display: flex;
+  height: auto;
+}
+
+/* Two halves, with their words. */
+.halves::before {
+  width: calc((100% - 3px - var(--count) * 1px) / var(--count));
+}
+
+.halves button {
+  flex: 1 1 0;
+  width: auto;
+}
+
 .measure {
   position: relative;
   display: block;
@@ -2365,6 +2407,23 @@ dd.material {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+
+dl .materials {
+  height: auto;
+  min-height: 24px;
+}
+
+.materials dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.materials .material {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* Borders between areas */
@@ -2910,13 +2969,22 @@ kbd {
     scroll-margin-top: 48px;
   }
 
-  .segments:not(.tools) button {
+  .segments:not(.tools, .halves) button {
     width: 44px;
     height: 32px;
   }
 
-  .segments:not(.tools)::before {
+  .segments:not(.tools, .halves)::before {
     width: 44px;
+  }
+
+  .halves button {
+    height: 36px;
+  }
+
+  .coat .icon {
+    width: 44px;
+    height: 44px;
   }
 
   .view-side {

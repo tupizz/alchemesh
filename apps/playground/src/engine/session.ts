@@ -5,15 +5,18 @@ import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
+import { TRIAL, trials, tried } from "../language/coat.ts";
 import { only } from "../language/shape.ts";
 import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
-import { originOf, placed, type Solid, spotThrough, unmoved } from "./origin.ts";
+import { isSame, partOf, wordsOf } from "./coat.ts";
+import { Faces } from "./faces.ts";
+import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -244,6 +247,61 @@ export class Session {
     // The page asks about the scene that it shows, which is there already.
     const now = script === this.#source.script ? solidOf(this.#current(), this.#source.nodes, part) : this.#try(script, part);
     return unmoved(now, made);
+  }
+
+  /** What the script can call the side with this spot, to paint it and nothing else. */
+  coat(script: string, part: string, spot: Spot): Coated | null {
+    const all = steps(script, part);
+    if (!all?.length) return null;
+    const count = all.length;
+    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    try {
+      const now = build(count - 1);
+      const made = spotThrough(this.#unmoved(script, part, now), spot);
+      const hold = now && find(now, made);
+      if (!hold) return null;
+      const faces = new Faces(now);
+      const side = partOf(now, faces.triangles(faces.of(hold.triangle)));
+      const isIt = (text: string) => {
+        const painted = this.#painted(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+        return painted !== null && isSame(painted, side);
+      };
+      return this.#coated(script, part, made, build, isIt);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** `isIt` says whether the trial in a script paints the side and no other. */
+  #coated(script: string, part: string, made: Spot, build: (step: number) => Solid | null, isIt: (text: string) => boolean): Coated | null {
+    const { own, places } = trials(script, part);
+    for (const one of own) if (isIt(one.text)) return { faces: one.faces, step: one.step };
+    const count = steps(script, part)!.length;
+    let first: number | undefined;
+    for (const at of places) {
+      // A side has no colour before the step that made it.
+      if (at < places[0] && at <= (first ??= originOf(count, build, made, () => false)?.step ?? count)) break;
+      const solid = build(at - 1);
+      const hold = solid && find(solid, spotBefore(count, build, made, at - 1));
+      if (!hold) continue;
+      const faces = new Faces(solid);
+      const { ends, sides } = wordsOf(solid, faces, faces.of(hold.triangle));
+      for (const word of [...ends.map((end) => `"${end}"`), ...sides]) if (isIt(tried(script, part, word, at))) return { faces: word, at };
+    }
+    return null;
+  }
+
+  /** The sides of the part that the material of a trial is on. */
+  #painted(script: string, part: string): Solid | null {
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${script}\n`, { strict: false });
+    const solid = solidOf(bench, nodes, part);
+    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+    if (!solid || !node) return null;
+    const { groups, materials } = bench.mesh(node.mesh);
+    const triangles = groups.filter(({ material }) => materials[material].name === TRIAL).flatMap(({ start, count }) => Array.from({ length: count / 3 }, (_, i) => start / 3 + i));
+    return partOf(solid, triangles);
   }
 
   /** How the script can round this edge and leave the others as they are. */

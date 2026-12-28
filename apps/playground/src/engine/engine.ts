@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, EdgePlace, Extent, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Coated, EdgePlace, Extent, Format, Measured, Origin, Picture, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -178,6 +178,11 @@ export class Engine {
       return false;
     });
     return this.#ask({ kind: "origin", script, part, spot }, true);
+  }
+
+  /** What the script calls the side with this spot, to paint no other. `null` when it has no words for it alone. */
+  coat(script: string, part: string, spot: Spot): Promise<Coated | null> {
+    return this.#ask({ kind: "coat", script, part, spot }, true);
   }
 
   /** How the script can round this edge and no other. `null` when no step of the part has it. */

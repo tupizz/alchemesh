@@ -2,7 +2,8 @@
  * Writes what a hand does in the editor into the script. The text stays the only source of truth,
  * so every change is a change of the text, as small as a person would make it.
  */
-import type { Vec3 } from "../engine/types.ts";
+import type { Coated, Vec3 } from "../engine/types.ts";
+import { coat, isAnywhere, paintsSome } from "./coat.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import type { Operations } from "./operations.ts";
@@ -31,8 +32,9 @@ export type Change =
   | { kind: "text"; field: Field; value: string }
   /** One edge, after the step that made it. */
   | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
-  /** sRGB from 0 to 1, as scripts write it. */
-  | { kind: "color"; color: Vec3 }
+  /** sRGB from 0 to 1, as scripts write it. `on` is for some sides only, and there `null` gives them the colour of the part again. */
+  | { kind: "color"; color: Vec3; on?: undefined }
+  | { kind: "color"; color: Vec3 | null; on: Coated }
   /** How wide the image on the part is. */
   | { kind: "image"; width: number }
   /** Which way is up in the file that the part comes from. */
@@ -67,7 +69,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
-  if (change.kind === "color") return paint(script, steps, change.color);
+  if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color) : paint(script, steps, change.color);
   if (change.kind === "up") return stand(script, steps, change.isY);
   return transform(script, steps, change);
 }
@@ -262,10 +264,20 @@ const list = (values: number[]) => values.map(write).join(", ");
 export const paintsAll = ({ name, args }: Step) => !!name && PAINT.has(name) && !facesOf(args);
 export const facesOf = (args: Argument[]) => args.find(({ name }) => name === "faces" || name === "tag");
 
+/** Brings another shape into the part, which has no colour from the steps before it. */
+const JOINS = new Set(["add", "union"]);
+
 function paint(script: string, steps: Step[], color: Vec3): string {
-  const whole = steps.filter(paintsAll);
-  const last = whole.at(-1);
-  if (!last) return insert(script, steps, steps.length, `color(${list(color)})`);
+  const last = steps.findLast(paintsAll);
+  if (last) return recolor(script, last, color);
+  // The sides with a colour of their own keep it.
+  const side = steps.findIndex(paintsSome);
+  const at = side < 1 || steps.slice(side).some(({ name }) => JOINS.has(name ?? "")) ? steps.length : side;
+  return insert(script, steps, at, `color(${list(color)})`);
+}
+
+/** Changes the colour that a step gives. */
+export function recolor(script: string, last: Step, color: Vec3): string {
   if (last.name === "color") {
     const values = last.args.filter(({ name }) => name === null || name === "color");
     if (values.length === 1) return splice(script, values[0], `(${list(color)})`);
@@ -321,7 +333,8 @@ const numbers = (step: Step | undefined, name: string): Vec3 | null =>
  */
 function transform(script: string, steps: Step[], change: Transform): string {
   let end = steps.length;
-  while (end > 1 && PAINT.has(steps[end - 1].name ?? "")) end--;
+  // After a turn, the words for a side mean another one.
+  while (end > 1 && (paintsAll(steps[end - 1]) || (change.kind === "move" && paintsSome(steps[end - 1]) && isAnywhere(steps[end - 1])))) end--;
   const last = steps[end - 1];
 
   if (change.kind === "move") {
@@ -360,7 +373,7 @@ function apply(change: Exclude<Transform, { kind: "move" }>, point: Vec3): Vec3 
   return turned;
 }
 
-function remove(script: string, steps: Step[], index: number): string {
+export function remove(script: string, steps: Step[], index: number): string {
   return splice(script, { from: steps[index - 1].to, to: steps[index].to }, "");
 }
 

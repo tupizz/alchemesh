@@ -3,7 +3,7 @@ import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Extent, Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
+import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
@@ -52,6 +52,21 @@ export interface ChosenPiece {
   rounding: Rounding | null;
 }
 
+/** What the colour in the panel is about. */
+export type CoatOn = "part" | "side" | "facing";
+
+/** The colour of the parts that are chosen, or of the side that is. */
+export interface CoatState {
+  color: Vec3;
+  on: CoatOn;
+  /** What it can be about. Empty when that is no question. */
+  choices: { on: CoatOn; name: string }[];
+  /** Whether the script has words for that. `null` until the engine knows. */
+  can: boolean | null;
+  /** The script gives these sides a colour of their own, and a person can take it away. */
+  isOwn: boolean;
+}
+
 /** A width that an edge cannot have. */
 export interface Refusal {
   /** The field that the person changed. */
@@ -96,6 +111,8 @@ export interface State {
   piece: ChosenPiece | null;
   /** The last width, when the edge cannot have it. The script has the one of before. */
   refusal: Refusal | null;
+  /** `null` when nobody can paint all that is chosen, and for an edge. */
+  coat: CoatState | null;
   /** For a part from a file that does not say which way is up. */
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
@@ -202,6 +219,7 @@ export const INITIAL: State = {
   also: new Map(),
   piece: null,
   refusal: null,
+  coat: null,
   isYUp: null,
   hidden: new Set(),
   shading: "material",
