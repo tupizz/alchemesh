@@ -114,12 +114,12 @@ const PARTITION = "ThirdPartyStoragePartitioning";
 
 /**
  * As people have it: what one site keeps cannot be read inside another one. Playwright turns that off in
- * Chromium and in Firefox, and then every test of a frame would pass. Firefox also refuses to draw the
- * scene on a machine without a graphics card, unless it is told to.
+ * Chromium and in Firefox, and then every test of a frame would pass. Without a screen Firefox
+ * does not draw the scene on Linux, so there it needs `xvfb-run`.
  */
 async function launch(name: Exclude<BrowserName, "webkit">, server: string): Promise<Browser> {
   const proxy = { server };
-  if (name === "firefox") return firefox.launch({ proxy, ...OWN, firefoxUserPrefs: { "webgl.force-enabled": true, "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
+  if (name === "firefox") return firefox.launch({ proxy, ...OWN, firefoxUserPrefs: { "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
   const first = await chromium.launch({ channel: "chromium" });
   const running = execSync("ps -axww -o command", { encoding: "utf8", maxBuffer: 2 ** 26 });
   await first.close();

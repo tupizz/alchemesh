@@ -98,11 +98,12 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
         run: |
-          case "$TESTS" in addresses*) others="webkit firefox" ;; esac
+          # Firefox draws no WebGL without a screen.
+          case "$TESTS" in addresses*) others="webkit firefox" screen="xvfb-run -a" ;; esac
           npx playwright install --with-deps --no-shell chromium ${others:-}
           # It reads the videos back.
           sudo apt-get install -y --no-install-recommends ffmpeg
-          npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
+          ${screen:-} npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
       # The log says which test failed. The trace shows what the page looked like when it did.
       - name: Keep the traces of the tests that failed
         if: failure()
