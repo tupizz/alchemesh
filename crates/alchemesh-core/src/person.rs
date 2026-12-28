@@ -373,6 +373,11 @@ fn moves_of(mesh: &PolyMesh) -> Option<&String> {
     mesh.intents.iter().find(|intent| intent.starts_with(PERSON) && intent.contains(";moves="))
 }
 
+/// Whether a mesh is a person who moves.
+pub(crate) fn moves(mesh: &PolyMesh) -> bool {
+    moves_of(mesh).is_some()
+}
+
 impl Timeline {
     /// The person that a mesh is and where they are in it, when they move.
     pub(crate) fn person(&self, mesh: &PolyMesh) -> Option<(&Arc<Skin>, Trs)> {

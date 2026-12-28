@@ -611,6 +611,8 @@ test("the most expensive request stays under the price of long prompts", async (
   const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
   const told = instructions(new Session(engine as never).reference()) + JSON.stringify(TOOL_DEFINITIONS);
   assert.ok(Buffer.byteLength(told) <= INSTRUCTIONS, String(Buffer.byteLength(told)));
+  // The page writes this for a drawing that needs it.
+  assert.doesNotMatch(told, /\bcolors=/);
   assert.ok(mostExpensive.tokens < 100_000, String(mostExpensive.tokens));
   assert.equal(mostExpensive.dollars.toFixed(2), "0.02");
 });

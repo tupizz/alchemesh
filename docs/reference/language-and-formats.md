@@ -204,7 +204,7 @@ A topic ends with the operations of its subject that its text does not explain, 
 | `deform` | `deform` | `solidify(t, offset=-1.0, open_top=false)`, `deform("bend"\|"twist"\|"taper", axis=, angle=, factor=, subdivs=)`, `deform("curve", path=, axis=, subdivs=)`, `deform("lattice", corners=[8 Vec3 points in (x,y,z) bit order])`, `smooth_add`/`smooth_cut`/`smooth_intersect` |
 | `curves` | `curves` | `rect2d`/`circle2d`/`ellipse2d`/`slot2d`/`regpoly2d`, `fillet2d`/`chamfer2d`/`offset2d`, `union2d`/`cut2d`/`intersect2d`, `bezier([(x,y,z), ...], segs=24)`, `nurbs([(x,y,z), ...], degree=3, segs=32, weights=)`, `extrude2d(profile_or_region, z0, z1, holes=...)`, `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` |
 | `uv` | `uv`, `normals` | `smooth(angle=35, weighted=true)`, `flat()`, `unwrap(angle=45, margin=0.01)`, `decimate(ratio=0.5)` or `decimate(faces=500)` |
-| `remesh` | `remesh` | `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)`, `remesh(voxel_size=0.0)` (`0` = auto `diag/28`), `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)`, `load("path.glb\|obj\|stl", yup=)` |
+| `remesh` | `remesh` | `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)`, `remesh(voxel_size=0.0)` (`0` = auto `diag/28`), `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)`, `load("path.glb\|obj\|stl", yup=)`, `load("drawing.svg", colors=)` |
 | `scene` | `scene` | Declarative `assert` contracts (`grounded`, `connected`, `swing_clear`, `slide_clear`), multi-object scene graph export & rendering (`--scene` in CLI, `scene: true` in MCP `export` for `.glb`, `.blend`, `.obj`, `.3mf`, `.stl`, `.step`, `.png`, and `.svg`, `exportSceneBytes(format)` in JS/TS); `_`-prefixed locals and `del("name")`. |
 | `stdlib` | `stdlib`, `lib`, `library`, `hardware`, `macros`, `idioms` | Lazy catalog of 8 verified strict-watertight industrial-design `def` macros (`cbore_hole`, `heatset_boss`, `snap_hook`, `gusset`, `pip_hinge_leaf`, `living_hinge_cuts`, `d_shaft`, `oring_groove`) at zero base-schema tokens. |
 
@@ -257,7 +257,7 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | MagicaVoxel | `.vox` | Yes (`load()`, `inspect`, `convert`) | Yes (`convert` / `--voxel-res 4..=128`) | Voxel units (Z-up) | Pure-Rust RIFF `.vox` v150 importer (exposed-face watertight mesh + palette colors) and solid voxelizer exporter. |
 | AutoCAD DXF (2D ↔ 3D) | `.dxf` | Yes (2D profiles via `--extrude`) | Yes (3D `3DFACE` or 2D `--section <z>`) | Reads `$INSUNITS`; raw model units without it, and on export | Imports 2D `LINE`, `LWPOLYLINE` (with bulge arcs), `POLYLINE`, `CIRCLE`, and `ARC` entities into watertight extruded solids with automatic hole nesting; exports 3D `3DFACE` meshes or 2D `LWPOLYLINE` laser/CNC cross-sections. |
 | STEP AP214 | `.step`, `.stp` | Yes via `alchemesh-cad` (`alchemesh-cad convert` / `import`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges on tagged primitives/booleans, and falls back to watertight planar facets (`PLANE` faces) on untagged, imported, or deformed meshes; supports multi-solid `--scene` / `scene: true`. |
-| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<line>`, also inside a `<g>` with a `transform`, with automatic hole nesting; exports 3-view orthographic blueprints or 2D `--section` cut paths. |
+| SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<line>`, also inside a `<g>` with a `transform`, with automatic hole nesting, or with each color in its place (`load(..., colors=true)`); exports 3-view orthographic blueprints or 2D `--section` cut paths. |
 | PDF blueprint | `.pdf` | No | Yes (`--draw`, `--out`, `--scene`, `convert`) | Dimensioned in model units | The `.svg` blueprint on an A4 landscape page, as vectors. |
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
@@ -269,6 +269,7 @@ The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV 
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
 In an `.svg` they are also the stroke of filled shapes, dashes, texts, shapes repeated with `use`, clips, masks, patterns and markers. A clip does not cut the shape that uses it.
 What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
+[With its colors](#a-drawing-with-colors), an `.svg` keeps the stroke of filled shapes and the simple rules of its style sheet, such as `.cls-1 { fill: red }`, and a gradient becomes its mean color.
 In a `.usda` or `.usdz` they are also the variant sets for which the file selects no variant.
 Normals are always computed again, without a warning.
 
@@ -277,6 +278,20 @@ A stroke wider than 1.5% of the longer side of the drawing is ink: the part is w
 A thinner one is a cut line: the part is what it encloses, as in a `--section` that Alchemesh writes.
 The warning says which of the two was used.
 The size is that of the shapes, so another scale or `viewBox` changes nothing.
+
+### A drawing with colors
+
+`load("badge.svg", colors=true)` makes the part look like the drawing: each color is in its place, and a shape covers what is under it.
+The part is one closed solid of a single thickness, with a material for each color and no walls between them.
+Shapes can cross, touch or lie inside one another.
+A half transparent color is mixed with what is under it, on white paper.
+
+`colors=false` reads a shape inside another one as its hole, whatever their colors, as for a plate with holes to cut.
+
+Without `colors=`, the drawing is read as with `colors=false`, so a script from an older version keeps its part.
+If the drawing has more to show in its colors, a warning says so, and either value ends it.
+A drawing that cannot be read so, because its shapes cross or touch, comes in with its colors.
+The playground writes `colors=true` in the line of a new file when it applies.
 
 ### What survives a `.glb` import → export round trip
 

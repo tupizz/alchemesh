@@ -3146,8 +3146,9 @@ impl Evaluator<'_> {
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
+                let colors = kw.get("colors").map(|v| v.as_bool(&ctx)).transpose()?;
                 let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
-                let mut mesh = self.scene.load_asset_mesh_with_warnings(path_or_key, yup, &mut warnings)
+                let mut mesh = self.scene.load_drawing_mesh_with_warnings(path_or_key, yup, colors, &mut warnings)
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 if let Some(w) = warnings.message() {
                     self.scene.push_warning(format!("{ctx}: {w}"));
@@ -5436,9 +5437,10 @@ pub(crate) fn eval_pipe_inner(
     // An included script can also have it.
     let can_move = src.contains("animate") || src.contains("include");
     let start = (can_move || scene.timeline().is_some()).then(|| scene.clone());
+    let only = memory.as_ref().and_then(|memory| memory.only);
     let mut evaluator = Evaluator::new(scene, memory);
     evaluator.script = Arc::new(read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?);
-    let mut moments = can_move.then(|| Moments::of(Arc::clone(&evaluator.script)));
+    let mut moments = can_move.then(|| Moments::of(Arc::clone(&evaluator.script), only));
     evaluator.moments = moments.as_mut();
     let result = evaluator.run();
     let mut spent = evaluator.budget.spent();
@@ -5450,6 +5452,11 @@ pub(crate) fn eval_pipe_inner(
         Some(start) => give_motion(start, scene, moments, &mut spent).map_err(crate::LangError::Message),
         None => Ok(()),
     });
+    if only.is_some() {
+        // What people do depends on none of these numbers, and the scene of the whole motion has it.
+        *work += spent;
+        return result;
+    }
     let result = result.and_then(|()| {
         scene.gather_people().map_err(crate::LangError::Message)?;
         if let Some(text) = scene.motion_text().filter(|_| runs || scene.has_people()) {
