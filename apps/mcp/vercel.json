@@ -8,5 +8,5 @@
   "functions": {
     "api/index.mjs": { "maxDuration": 30, "supportsCancellation": true }
   },
-  "git": { "deploymentEnabled": { "main": true, "*": false } }
+  "git": { "deploymentEnabled": false }
 }
