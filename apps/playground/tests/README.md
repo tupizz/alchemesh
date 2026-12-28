@@ -21,6 +21,7 @@ Written before the code. Each line names the test that covers it.
 | The disk is full, the browser keeps nothing, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
 | The browser needs seconds to open the projects, or never does, and the whole visit has none and keeps nothing | The page does not wait. When they come, the last one opens, or what somebody made until then becomes a project of its own. Until they come, a change says "Not saved" | `e2e/late`, `e2e/addresses-safari` |
 | Only the files of the projects come late, and the page takes them for lost | The project opens and asks for them, and is whole when they come. A file that somebody drops until then is kept too | `e2e/late` |
+| A link asks for a file, and asks again after each reload | Whoever gives it has the scene in their projects, with the file, and one who only looks keeps nothing | `e2e/projects` |
 | Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
@@ -31,8 +32,11 @@ Written before the code. Each line names the test that covers it.
 | The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
 | The engine refuses the script after an edit, and Claude sends the same text again on top of it | The text stays in the script, Claude knows it, and corrects only what is wrong | `e2e/errors` |
 | The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
-| The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
-| The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
+| The connection drops in the middle of a script | The finished lines of a first scene stay, the rest is removed, and the person can ask again | `e2e/errors` |
+| An answer is cut, needs too many steps or ends with a script that does not run, and the scene is lost | The last whole script that ran stays. When there was only the start lamp, the finished lines of a new script do, and never half of an edit. One sentence says why the answer ended and what is on the page | `unit/built`, `unit/problems`, `e2e/endings` |
+| After such an answer the model does not know what was asked, or takes the script for a change by hand | It reads the message, the script and the sentence that the person read | `unit/conversation`, `e2e/endings` |
+| Going back takes away a script that waits for a file, one that the person left with an error, or what a friend wrote in the meantime | They stay | `unit/built`, `e2e/endings`, `e2e/rooms` |
+| The person presses stop in the middle of a script | They have seen the finished lines and keep them, also in place of a scene that was there. Undo brings that back, and nothing more is requested | `e2e/errors`, `e2e/endings`, `e2e/projects` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
 | The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
 | A bad network loses a file of the page, the engine, the client of the API or the code of the rooms | Each one is asked for again, up to three times, with longer waits. A worker without its code is replaced | `unit/engine`, `e2e/lost-files` |

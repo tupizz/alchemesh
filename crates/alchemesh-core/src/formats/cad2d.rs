@@ -6,11 +6,13 @@
 //! - 2D `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`) → 3D watertight extrude
 
 use super::stroke2d::{outline, Cap, Join, Pen};
+use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
+use crate::painted::{extrude_painted, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
@@ -1436,7 +1438,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
 ///
 /// The coordinates and `depth` are in the unit of the page, when its `width` or `height` has one.
 pub fn read_svg_extruded(bytes: &[u8], depth: f64) -> Result<PolyMesh, String> {
-    Ok(read_svg(bytes, depth, &mut GlbImportWarnings::default())?.1)
+    Ok(read_svg(bytes, depth, None, &mut GlbImportWarnings::default())?.1)
 }
 
 /// The unit of a page with a size on paper, and the scale that takes the drawing to it.
@@ -1478,6 +1480,16 @@ struct SvgPaint {
     visible: bool,
     pen: Pen,
     dashed: bool,
+    /// The color, and whether it stands for a gradient.
+    fill_color: (Rgba, bool),
+    stroke_color: (Rgba, bool),
+    fill_opacity: f32,
+    stroke_opacity: f32,
+    /// Of the element and of every group around it.
+    opacity: f32,
+    /// What `currentColor` stands for.
+    current: Rgba,
+    even_odd: bool,
     /// Nothing inside can show itself again.
     hidden: bool,
 }
@@ -1491,21 +1503,22 @@ impl SvgPaint {
         visible: true,
         pen: Pen { width: 1.0, cap: Cap::Butt, join: Join::Miter },
         dashed: false,
+        fill_color: (BLACK, false),
+        stroke_color: (BLACK, false),
+        fill_opacity: 1.0,
+        stroke_opacity: 1.0,
+        opacity: 1.0,
+        current: BLACK,
+        even_odd: false,
         hidden: false,
     };
 
-    fn on(self, tag: &XmlTag, has_style_sheet: bool) -> Self {
-        // A style sheet can paint this element. Its rules are not read, so the shape stays.
-        let css = has_style_sheet && (tag.attr("class").is_some() || tag.attr("id").is_some());
-        // Inline declarations take precedence over presentation attributes.
-        let style = tag.attr("style").unwrap_or_default();
-        let inline = |name: &str| {
-            style.rsplit(';').find_map(|declaration| {
-                let (key, value) = declaration.split_once(':')?;
-                let value = value.split('!').next()?.trim();
-                (key.trim().eq_ignore_ascii_case(name) && !value.is_empty()).then_some(value)
-            })
-        };
+    fn on(self, tag: &XmlTag, has_style_sheet: bool, defs: Option<&Defs>) -> Self {
+        // A style sheet can paint this element. Without `defs` its rules are not read, so the shape stays.
+        let css = defs.is_none() && has_style_sheet && (tag.attr("class").is_some() || tag.attr("id").is_some());
+        // Declarations take precedence over presentation attributes.
+        let style = defs.map_or_else(|| tag.attr("style").unwrap_or_default().into(), |defs| defs.style(tag));
+        let inline = |name: &str| declared(&style, name);
         let paints = |name: &str, inherited: bool, initial: bool| {
             match inline(name).or_else(|| tag.attr(name).map(str::trim).filter(|_| !css)) {
                 None => inherited || (css && initial),
@@ -1538,7 +1551,18 @@ impl SvgPaint {
             Some("miter" | "miter-clip" | "arcs") => pen.join = Join::Miter,
             _ => {}
         }
+        let part = |name: &str| says(name).and_then(amount);
+        let color = |name: &str, inherited: (Rgba, bool), current: Rgba| says(name).zip(defs).and_then(|(value, defs)| defs.paint(value, current)).unwrap_or(inherited);
+        let (current, _) = color("color", (self.current, false), self.current);
+        let (fill_color, stroke_color) = (color("fill", self.fill_color, current), color("stroke", self.stroke_color, current));
         Self {
+            fill_color,
+            stroke_color,
+            fill_opacity: part("fill-opacity").unwrap_or(self.fill_opacity),
+            stroke_opacity: part("stroke-opacity").unwrap_or(self.stroke_opacity),
+            opacity: self.opacity * part("opacity").unwrap_or(1.0),
+            current,
+            even_odd: says("fill-rule").map_or(self.even_odd, |rule| rule.eq_ignore_ascii_case("evenodd")),
             fill: paints("fill", self.fill, Self::INITIAL.fill),
             stroke: paints("stroke", self.stroke, Self::INITIAL.stroke),
             fill_shows: shows("fill-opacity").unwrap_or(self.fill_shows),
@@ -1557,25 +1581,161 @@ impl SvgPaint {
     fn strokes(&self) -> bool {
         self.stroke && self.stroke_shows
     }
+
+    /// The color of its fill and of its stroke, and how much each one covers.
+    fn colors(&self) -> [Rgba; 2] {
+        [(self.fill_color, self.fill_opacity), (self.stroke_color, self.stroke_opacity)].map(|(([r, g, b, a], _), part)| [r, g, b, a * part * self.opacity])
+    }
 }
 
 /// Elements with shapes that SVG uses for something else and never draws where they are.
 /// `defs` and `symbol` are not here: without them, a drawing made of `use` would come in empty.
 const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
 
+/// A shape of an SVG, and how it is painted.
+struct SvgShape {
+    lines: Vec<SvgLine>,
+    paint: SvgPaint,
+}
+
+impl SvgShape {
+    /// A fill has nothing to cover between two points.
+    fn is_filled(&self) -> bool {
+        self.paint.fills() && self.lines.iter().any(|(points, _)| points.len() >= 3)
+    }
+}
+
 /// [`read_svg_extruded`], which also gives the unit that the file declares and says what it leaves out.
-pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
+///
+/// With `colors`, the part is what a person sees. Without, a shape inside another one is its hole,
+/// whatever their colors. `None` is as without, so that a script keeps its part, and reads in colors
+/// what cannot be read so.
+pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("SVG exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
+    if !depth.is_finite() || depth.abs() <= 1e-9 {
+        return Err(format!("the thickness of a drawing must be a number other than 0 (got {depth})"));
+    }
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("SVG invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
+    let has_style_sheet = xml.contains("<style");
+    let defs = Defs::read(&events);
 
+    let mut of_colors = GlbImportWarnings::of("SVG");
+    let (painted, page) = svg_shapes(&events, has_style_sheet, Some(&defs), &mut of_colors);
+    if colors != Some(true) {
+        let (shapes, _) = svg_shapes(&events, has_style_sheet, None, left_out);
+        let mut loops = with_strokes(shapes, left_out);
+        fit_page(loops.iter_mut().flatten(), page);
+        // When it fails, the other reading says what is wrong, or that nothing is.
+        if let Ok(mesh) = extrude_2d_loops(loops, depth) {
+            if colors.is_none() && shows_more_in_colors(&painted) {
+                left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+            }
+            return Ok((page.map(|(unit, _)| unit), mesh));
+        }
+    }
+    let has_shapes = !painted.is_empty();
+    let mut layers = in_colors(painted, &mut of_colors);
+    fit_page(layers.iter_mut().flat_map(|layer| &mut layer.outlines).flatten(), page);
+    let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, &of_colors) } else { why })?;
+    if colors == Some(false) {
+        return Err("the shapes of this drawing cross or touch, and colors=false takes a shape inside another one for its hole. Use colors=true to keep each color in its place, or join the shapes in the program that made the drawing".into());
+    }
+    *left_out = of_colors;
+    if colors.is_none() {
+        left_out.note("has shapes that cross or touch, so each color was kept in its place. Write colors=true in load() to say so");
+    }
+    Ok((page.map(|(unit, _)| unit), mesh))
+}
+
+/// Why nothing of the drawing can be a part, and what its author can do.
+fn nothing_in(has_shapes: bool, left_out: &GlbImportWarnings) -> String {
+    let needs = "A part needs closed shapes with a fill, or lines with a width";
+    if has_shapes {
+        return format!("the drawing has no closed shape with a fill, and no line with a width. {needs}");
+    }
+    for (kind, how) in [
+        ("texts", "Turn its texts into outlines (in Inkscape: Path > Object to Path; in Illustrator: Type > Create Outlines) and save it again"),
+        ("images", "An image has no shapes to make a part from. Trace it in the program that made the drawing (in Inkscape: Path > Trace Bitmap), or put it on a part with mat(texture=)"),
+        ("shapes repeated with use", "Turn its symbols and clones into shapes (in Inkscape: Edit > Clone > Unlink Clone; in Illustrator: Object > Expand) and save it again"),
+    ] {
+        if left_out.has(kind) {
+            return format!("the drawing has {kind} and no other shapes. {how}");
+        }
+    }
+    format!("the drawing has no shapes that show. {needs}")
+}
+
+/// The points on paper, when the page has a size there.
+fn fit_page<'a>(points: impl Iterator<Item = &'a mut (f64, f64)>, page: Option<(Unit, f64)>) {
+    let Some((_, scale)) = page else { return };
+    for (x, y) in points {
+        (*x, *y) = (*x * scale, *y * scale);
+    }
+}
+
+/// Whether the drawing, seen in its colors, is another thing than its outline.
+fn shows_more_in_colors(shapes: &[SvgShape]) -> bool {
+    let thinnest = thinnest_ink(shapes);
+    let (mut seen, mut boxes) = (Vec::new(), Vec::new());
+    for shape in shapes {
+        let [fill, stroke] = shape.paint.colors();
+        let is_ink = shape.paint.strokes() && shape.paint.pen.width > thinnest;
+        for (color, shows) in [(fill, shape.is_filled()), (stroke, is_ink)] {
+            if shows && color[3] > 0.0 && !seen.contains(&color) {
+                seen.push(color);
+            }
+        }
+        if shape.is_filled() || is_ink {
+            boxes.push(box_of(shape.lines.iter().flat_map(|(points, _)| points)));
+        }
+    }
+    let [color] = seen[..] else { return seen.len() > 1 };
+    // In one color, a shape over another one can be the hole that somebody drew there.
+    let is_apart = |(i, a): (usize, &[f64; 4])| boxes[..i].iter().all(|b| a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1]);
+    color != BLACK && boxes.iter().enumerate().all(is_apart)
+}
+
+/// The least and the most of x and y, as `[x, y, x, y]`.
+fn box_of<'a>(points: impl Iterator<Item = &'a (f64, f64)>) -> [f64; 4] {
+    points.fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[a, b, c, d], &(x, y)| [a.min(x), b.min(y), c.max(x), d.max(y)])
+}
+
+/// What each shape paints, from the lowest to the highest. A stroke lies over the fill of its shape.
+fn in_colors(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Painted> {
+    let mut layers = Vec::new();
+    for shape in shapes {
+        let paint = shape.paint;
+        let [fill, stroke] = paint.colors();
+        if (shape.is_filled() && paint.fill_color.1) || (paint.strokes() && paint.stroke_color.1) {
+            left_out.record("gradients (each one is its mean color)");
+        }
+        if paint.strokes() && stroke[3] > 0.0 && paint.pen.width > 0.0 && paint.dashed {
+            left_out.record("dashes (the line is whole)");
+        }
+        let outlines: Vec<_> = if paint.strokes() && paint.pen.width > 0.0 {
+            shape.lines.iter().flat_map(|(points, closed)| outline(points, *closed, paint.pen)).collect()
+        } else {
+            Vec::new()
+        };
+        if shape.is_filled() && fill[3] > 0.0 {
+            layers.push(Painted { outlines: contours(shape.lines).collect(), even_odd: paint.even_odd, color: fill });
+        }
+        if !outlines.is_empty() && stroke[3] > 0.0 {
+            layers.push(Painted { outlines, even_odd: false, color: stroke });
+        }
+    }
+    layers
+}
+
+/// The shapes that show, from the lowest to the highest, and the size of the page on paper.
+/// With `defs`, the rules of its style sheets count, and each shape has its color.
+fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, left_out: &mut GlbImportWarnings) -> (Vec<SvgShape>, Option<(Unit, f64)>) {
     let root = (SVG_XF_ID, SvgPaint::INITIAL);
     let mut stack = vec![root];
-    let has_style_sheet = xml.contains("<style");
-    let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
-    let mut strokes: Vec<(Vec<SvgLine>, SvgPaint)> = Vec::new();
+    let mut shapes = Vec::new();
     // How many elements of `SVG_NOT_DRAWN` are open.
     let mut not_drawn = 0usize;
     let mut page = None;
@@ -1595,7 +1755,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             continue;
         }
         if local == "svg" && page.is_none() {
-            page = Some(svg_page_unit(&tag));
+            page = Some(svg_page_unit(tag));
         }
         if tag.is_end {
             if matches!(local, "g" | "svg") && stack.len() > 1 {
@@ -1604,7 +1764,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             continue;
         }
         let (parent_xf, parent_paint) = *stack.last().unwrap_or(&root);
-        let paint = parent_paint.on(&tag, has_style_sheet);
+        let mut paint = parent_paint.on(tag, has_style_sheet, defs);
         let local_xf = tag
             .attr("transform")
             .map(parse_svg_transform)
@@ -1620,7 +1780,9 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         if paint.hidden || !paint.visible {
             continue;
         }
-        left_out.seen(local, SVG_LEFT_OUT);
+        if local != "style" || defs.is_none_or(|defs| defs.has_other_rules) {
+            left_out.seen(local, SVG_LEFT_OUT);
+        }
         if !paint.fills() && !paint.strokes() {
             continue;
         }
@@ -1753,26 +1915,14 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             }
             _ => continue,
         }
-        // A fill has nothing to cover between two points.
-        if paint.fills() && lines.iter().any(|(points, _)| points.len() >= 3) {
-            if paint.strokes() {
-                left_out.record("the stroke of filled shapes");
-            }
-            loops.extend(contours(lines));
-        } else if paint.strokes() {
-            let mut paint = paint;
-            paint.pen.width *= (cur_xf[0] * cur_xf[3] - cur_xf[1] * cur_xf[2]).abs().sqrt();
-            strokes.push((lines, paint));
+        paint.pen.width *= (cur_xf[0] * cur_xf[3] - cur_xf[1] * cur_xf[2]).abs().sqrt();
+        let shape = SvgShape { lines, paint };
+        if defs.is_none() && shape.is_filled() && paint.strokes() {
+            left_out.record("the stroke of filled shapes");
         }
+        shapes.push(shape);
     }
-    let mut loops = with_strokes(loops, strokes, left_out);
-    let Some((unit, scale)) = page.flatten() else {
-        return Ok((None, extrude_2d_loops(loops, depth)?));
-    };
-    for (x, y) in loops.iter_mut().flatten() {
-        (*x, *y) = (*x * scale, *y * scale);
-    }
-    Ok((Some(unit), extrude_2d_loops(loops, depth)?))
+    (shapes, page.flatten())
 }
 
 /// What a fill covers.
@@ -1784,20 +1934,25 @@ fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f64)>> {
 /// writes, and its contour is the shape. A wider one is ink, as in an icon, and its outline is the shape.
 const THINNEST_INK: f64 = 0.015;
 
-/// Adds what the shapes without a fill draw.
-fn with_strokes(
-    mut loops: Vec<Vec<(f64, f64)>>,
-    strokes: Vec<(Vec<SvgLine>, SvgPaint)>,
-    left_out: &mut GlbImportWarnings,
-) -> Vec<Vec<(f64, f64)>> {
-    let mut low = (f64::INFINITY, f64::INFINITY);
-    let mut high = (f64::NEG_INFINITY, f64::NEG_INFINITY);
-    let drawn = strokes.iter().flat_map(|(lines, _)| lines).map(|(points, _)| points);
-    for &(x, y) in loops.iter().chain(drawn).flatten() {
-        low = (low.0.min(x), low.1.min(y));
-        high = (high.0.max(x), high.1.max(y));
+fn thinnest_ink(shapes: &[SvgShape]) -> f64 {
+    let drawn = |shape: &SvgShape, points: &[(f64, f64)]| if shape.is_filled() { points.len() >= 3 } else { shape.paint.strokes() };
+    let lines = shapes.iter().flat_map(|shape| shape.lines.iter().filter(move |(points, _)| drawn(shape, points)));
+    let [left, bottom, right, top] = box_of(lines.flat_map(|(points, _)| points));
+    (right - left).max(top - bottom) * THINNEST_INK
+}
+
+/// What the fills cover, and what the shapes without a fill draw.
+fn with_strokes(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Vec<(f64, f64)>> {
+    let thinnest = thinnest_ink(&shapes);
+    let mut loops = Vec::new();
+    let mut strokes = Vec::new();
+    for shape in shapes {
+        if shape.is_filled() {
+            loops.extend(contours(shape.lines));
+        } else if shape.paint.strokes() {
+            strokes.push((shape.lines, shape.paint));
+        }
     }
-    let thinnest = (high.0 - low.0).max(high.1 - low.1) * THINNEST_INK;
     let is_ink = |paint: &SvgPaint| paint.pen.width > thinnest;
     let mut ink = Vec::new();
     for (lines, paint) in &strokes {

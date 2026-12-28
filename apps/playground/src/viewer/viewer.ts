@@ -30,7 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Image, Material, Part, Vec3, View } from "../engine/types.ts";
+import type { Bent, Box, Geometry, Image, Material, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
 import { put, surface } from "./bodies.ts";
@@ -62,7 +62,7 @@ import { frameIn, Shot, type Size, type Source } from "./shot.ts";
 import { type Pointer, rayFrom, Sight } from "./sight.ts";
 import { endsOf, placed, Skin } from "./skin.ts";
 import { type Actor, Edges, Stage } from "./stage.ts";
-import { Targets } from "./targets.ts";
+import { type Target, Targets } from "./targets.ts";
 import { Turn, turned } from "./turn.ts";
 import type { WheelLike } from "./wheel.ts";
 
@@ -88,6 +88,10 @@ export interface ViewerEvents {
   aiming: (joint: string, at: Vec3 | null, words: string) => void;
   /** The person let go of the target of a joint in another place. */
   aimed: (joint: string, at: Vec3) => void;
+  /** A hand, a foot, the hips or the head of a person is in the hand. */
+  posing: (limb: string, at: Vec3) => void;
+  /** The person let go of it in another place. */
+  posed: (limb: string, at: Vec3) => void;
   /** The place in the scene under the pointer. `null` when the pointer is somewhere else. */
   pointed: (at: [number, number, number] | null) => void;
   /** The person moved the camera with their own hand. */
@@ -210,14 +214,28 @@ interface Preview extends Filmed {
   edges: Edges | null;
 }
 
-/** The target of a joint that is in the hand. */
+/** `pose` has a handle on each part of a person that a hand can take. */
+export type Mode = Tool | "pose";
+
+/** The target of a joint, or a part of a person, that is in the hand. */
 interface Lead {
   joint: string;
   /** Where it was when the hand took it. */
   from: Vec3;
   /** Where the hand had put it before, when the scene of that is not here yet. */
   earlier: Vec3 | undefined;
+  /** Of a person. Only the engine knows how the body follows it. */
+  isLimb: boolean;
 }
+
+/** Where the hand has what it leads. */
+function goal({ from }: Pick<Lead, "from">, motion: Motion): Vec3 {
+  const by = motion.kind === "move" ? motion.by : [0, 0, 0];
+  return from.map((value, i) => Number((value + by[i]).toPrecision(12))) as Vec3;
+}
+
+/** `left_hand` in words. */
+export const nameOf = (limb: string): string => limb[0].toUpperCase() + limb.slice(1).replace("_", " ");
 
 export class Viewer {
   #renderer: WebGLRenderer;
@@ -244,12 +262,18 @@ export class Viewer {
   #side: { at: Vector3; out: Vector3 } | null = null;
   #words: Words;
   #targets = new Targets();
+  #limbs = new Targets();
+  /** Names the handle under the pointer. */
+  #tag = document.createElement("span");
+  #tagged: string | null = null;
   #joints: Joints | null = null;
   /** Where the hand put targets since the scene came. */
   #aimed = new Map<string, Vec3>();
   /** The scene has the target that is in the hand, from a moment ago. */
   #isAhead = false;
   #canAim = false;
+  /** The geometry of someone who has another body than the scene, while a hand drags them. */
+  #bent: string | null = null;
   #movement: Movement | null = null;
   #player = new Player();
   #overlay = new ThreeScene();
@@ -280,7 +304,7 @@ export class Viewer {
   #chosen: Mark | null = null;
   #hovered: Mark | null = null;
   #receiver: string | null = null;
-  #tool: Tool = "move";
+  #tool: Mode = "move";
   #grab: { hand: Grab | Pull; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
   /** A drag from here moves the selection. */
@@ -327,10 +351,13 @@ export class Viewer {
     this.#border.className = "film";
     this.#border.hidden = true;
     container.append(this.#border);
+    this.#tag.className = "tag";
+    this.#tag.hidden = true;
+    container.append(this.#tag);
 
     this.#backdrops = new Backdrops(renderer);
     this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
-    this.#overlay.add(this.#gizmo, this.#targets);
+    this.#overlay.add(this.#gizmo, this.#targets, this.#limbs);
     this.#ball = new Ball(container);
     this.#sideArrow = new SideArrow(container);
     this.#words = new Words(container);
@@ -366,6 +393,7 @@ export class Viewer {
   /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
   show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null, lights: readonly AlchemeshLight[] = []): void {
     if (this.#grab && hand) this.#selection = hand;
+    this.unbend();
     const isSameUnit = unit === this.#unit;
     this.#unit = unit;
     this.#isPosed = false;
@@ -419,6 +447,40 @@ export class Viewer {
     else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
   }
 
+  /**
+   * Another body for a person of the scene, until `unbend` or the next `show`. Returns false when it cannot
+   * show that: the lines of the wireframe are made with the scene.
+   */
+  bend({ geometry, positions, normals }: Pick<Bent, "geometry" | "positions" | "normals">): boolean {
+    const shape = this.#shapes.get(geometry);
+    if (!shape || shape.skin || this.#shading === "wire") return false;
+    this.#bent = geometry;
+    this.#fill(shape, positions, normals);
+    this.#draw();
+    return true;
+  }
+
+  /** The person has the body of the scene again. */
+  unbend(): void {
+    const shape = this.#bent === null ? undefined : this.#shapes.get(this.#bent);
+    this.#bent = null;
+    if (!shape) return;
+    this.#fill(shape, shape.source.positions, shape.source.normals);
+    this.#draw();
+  }
+
+  #fill(shape: Shape, positions: Float32Array, normals: Float32Array): void {
+    for (const [name, array] of [["position", positions], ["normal", normals]] as const) {
+      const attribute = shape.mesh.getAttribute(name) as BufferAttribute;
+      attribute.array = array;
+      attribute.needsUpdate = true;
+    }
+    shape.mesh.computeBoundingBox();
+    shape.mesh.computeBoundingSphere();
+    for (const shown of this.#shown.values()) if (this.#shapes.get(shown.part.geometry) === shape) shown.box = boxOf(shape, shown.places);
+    this.#shadowIsOld = true;
+  }
+
   /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
   hold(joints: Joints | null, isAhead = false): void {
     this.#joints?.free();
@@ -457,7 +519,7 @@ export class Viewer {
   /** The joints go where the script says. */
   forgetTargets(): void {
     this.#aimed.clear();
-    for (const { joint, at } of this.#joints?.targets ?? []) this.#targets.move(joint, at);
+    for (const { name, at } of this.#joints?.targets ?? []) this.#targets.move(name, at);
     this.#pose();
   }
 
@@ -557,8 +619,18 @@ export class Viewer {
     this.#draw();
   }
 
-  use(tool: Tool): void {
-    this.#tool = this.#gizmo.tool = tool;
+  /** The parts of the selected person that a hand can take. */
+  holdLimbs(limbs: readonly Target[]): void {
+    if (limbs.length && limbs.length === this.#limbs.children.length) for (const { name, at } of limbs) this.#limbs.move(name, at);
+    else this.#limbs.show(limbs);
+    if (!limbs.length && this.#grab?.lead?.isLimb) this.#release(false);
+    this.#draw();
+  }
+
+  use(tool: Mode): void {
+    this.#tool = tool;
+    this.#gizmo.tool = tool === "pose" ? "move" : tool;
+    if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
     this.#draw();
   }
 
@@ -814,6 +886,7 @@ export class Viewer {
     this.#sideArrow.dispose();
     this.#words.dispose();
     this.#targets.dispose();
+    this.#limbs.dispose();
     this.#joints?.free();
     this.#lighting.dispose();
     this.#photographer?.dispose();
@@ -928,17 +1001,19 @@ export class Viewer {
         this.#release(event.button === 0);
         return;
       }
+      const limb = event.button === 0 ? this.#limbAt(event) : null;
       const picked = event.button === 0 ? this.#handleAt(event) : null;
       // The middle of the arrows is a part of what they move: a click there is a click on it.
       const handle = this.#tool === "move" && picked === "all" ? null : picked;
-      const joint = event.button === 0 && handle === null ? this.#jointAt(event) : null;
-      if (handle === null && joint === null) return;
+      const joint = event.button === 0 && handle === null && limb === null ? this.#jointAt(event) : null;
+      if (handle === null && joint === null && limb === null) return;
       mine(event);
       element.setPointerCapture(event.pointerId);
       this.#travelled = 0;
-      if (joint !== null) this.#lead(joint, event.pointerId);
+      if (limb !== null) this.#take("move", "all", event.pointerId, { joint: limb, from: this.#limbs.at(limb)!, earlier: undefined, isLimb: true });
+      else if (joint !== null) this.#lead(joint, event.pointerId);
       else if (handle === "ring") this.#pull(this.#turn(false, this.#pointer), event.pointerId);
-      else this.#take(this.#tool, handle!, event.pointerId);
+      else this.#take(this.#gizmo.tool, handle!, event.pointerId);
     };
     let last: PointerEvent;
     const point = (event: PointerEvent) => {
@@ -948,7 +1023,7 @@ export class Viewer {
         this.#pointing = 0;
         const ray = this.#rayAt(last.clientX, last.clientY);
         const hit = this.#hit(ray);
-        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#jointAt(last) !== null ? null : hit, last.clientX, last.clientY);
+        this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#limbAt(last) !== null || this.#jointAt(last) !== null ? null : hit, last.clientX, last.clientY);
         this.#events.pointed(this.#placeAt(ray, hit));
         this.#isOverSelection = this.#tool === "move" && this.#handled.some(({ part }) => part.name === hit?.name);
         if (!last.buttons && this.#isOverSelection) element.style.cursor = "grab";
@@ -957,6 +1032,8 @@ export class Viewer {
     const left = () => {
       clearTimeout(this.#pointing);
       this.#pointing = 0;
+      this.#tagged = null;
+      this.#limbs.hover(null);
       this.#hover(null);
       this.#isOverSelection = false;
       this.#events.pointed(null);
@@ -977,9 +1054,11 @@ export class Viewer {
         this.#carry(event.ctrlKey || event.metaKey);
       } else if (!event.buttons) {
         const handle = this.#handleAt(event);
-        const joint = handle === null ? this.#jointAt(event) : null;
-        element.style.cursor = handle === null && joint === null && !this.#isOverSelection ? "" : "grab";
-        const isOther = [this.#gizmo.hover(handle), this.#targets.hover(joint)];
+        const limb = this.#limbAt(event);
+        const joint = handle === null && limb === null ? this.#jointAt(event) : null;
+        element.style.cursor = handle === null && joint === null && limb === null && !this.#isOverSelection ? "" : "grab";
+        this.#tagged = limb;
+        const isOther = [this.#gizmo.hover(handle), this.#targets.hover(joint), this.#limbs.hover(limb)];
         if (isOther.includes(true)) this.#draw();
       }
     };
@@ -1055,7 +1134,7 @@ export class Viewer {
 
   #lead(joint: string, pointer: number): void {
     const from = this.#targets.at(joint)!;
-    this.#take("move", "all", pointer, { joint, from, earlier: this.#aimed.get(joint) });
+    this.#take("move", "all", pointer, { joint, from, earlier: this.#aimed.get(joint), isLimb: false });
   }
 
   /** The hand drags from this place of the page. Returns true when it has the selection from now on. */
@@ -1112,6 +1191,7 @@ export class Viewer {
     const grab = this.#grab!;
     grab.coarse = coarse;
     grab.motion = grab.hand.motion(coarse);
+    if (grab.lead?.isLimb) return this.#events.posing(grab.lead.joint, goal(grab.lead, grab.motion));
     if (grab.lead) {
       const isThere = this.#aim(grab.lead, grab.motion);
       const words = describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit, grab.lead.joint);
@@ -1126,8 +1206,7 @@ export class Viewer {
 
   /** The target goes with the hand for as long as the joint gets there, and waits at the last such place. */
   #aim({ joint, from }: Lead, motion: Motion): boolean {
-    const [x, y, z] = motion.kind === "move" ? motion.by : [0, 0, 0];
-    const at = [from[0] + x, from[1] + y, from[2] + z].map((value) => Number(value.toPrecision(12))) as Vec3;
+    const at = goal({ from }, motion);
     if (!this.#pose(new Map(this.#aimed).set(joint, at))) return false;
     this.#aimed.set(joint, at);
     this.#targets.move(joint, at);
@@ -1242,6 +1321,8 @@ export class Viewer {
     if (this.#isAhead) return void this.#pose();
     if (!this.#grab) return;
     const { lead } = this.#grab;
+    // The hand goes on from where it took that part, and the body comes after it.
+    if (lead?.isLimb) return;
     if (lead) {
       const from = this.#targets.at(lead.joint);
       if (!from) return this.#release(false);
@@ -1263,6 +1344,11 @@ export class Viewer {
     // The pointer can be far from the handle by now. It lights up again when it is over one.
     this.#gizmo.hover(null);
     if (hand instanceof Turn && keep) this.#ball.leave(motion);
+    if (lead?.isLimb) {
+      const isMoved = keep && motion && moves(motion);
+      this.#draw();
+      return isMoved ? this.#events.posed(lead.joint, goal(lead, motion)) : this.#events.dropped(null);
+    }
     if (lead) return this.#releaseTarget(lead, keep);
     const kept = keep && motion && moves(motion) ? motion : null;
     if (!kept) this.#carryTo(null);
@@ -1362,9 +1448,10 @@ export class Viewer {
     this.#draw();
   }
 
-  /** The parts in the view. */
+  /** The parts in the view. The handles of a person count too: the one of the head is over it. */
   get #solids(): Solid[] {
-    return [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+    const shown = [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
+    return this.#poses ? [...shown, this.#limbs.solid] : shown;
   }
 
   /** It has all the places of a part that moves. */
@@ -1414,13 +1501,27 @@ export class Viewer {
 
   /** None once the part is let go, also before the next frame takes the handles away. */
   #handleAt({ clientX, clientY, pointerType }: Pick<PointerEvent, "clientX" | "clientY"> & Partial<PointerEvent>): Handle | "ring" | null {
-    const handle = this.#handled.length ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
+    const handle = this.#handled.length && !this.#poses ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
     // On a small screen the line lies where a finger turns the view. The ball is there for it.
     return handle === "ring" && pointerType === "touch" ? null : handle;
   }
 
-  #jointAt({ clientX, clientY }: PointerEvent): string | null {
-    return this.#aims ? this.#targets.pick(this.#rayAt(clientX, clientY), this.#camera.active) : null;
+  #jointAt(event: PointerEvent): string | null {
+    return this.#aims ? this.#targetOf(this.#targets, event) : null;
+  }
+
+  #limbAt(event: PointerEvent): string | null {
+    return this.#poses ? this.#targetOf(this.#limbs, event) : null;
+  }
+
+  #targetOf(targets: Targets, { clientX, clientY, pointerType }: PointerEvent): string | null {
+    const { left, top, width, height } = this.#renderer.domElement.getBoundingClientRect();
+    return targets.pick({ x: clientX - left, y: clientY - top }, pointerType === "touch" ? "touch" : "mouse", this.#camera.active, width, height);
+  }
+
+  /** The handles of a person are there. */
+  get #poses(): boolean {
+    return this.#tool === "pose" && this.#handled.length === 1 && this.#limbs.children.length > 0;
   }
 
   #pick(hit: Hit | null, x: number, y: number, adds: boolean): void {
@@ -1659,18 +1760,28 @@ export class Viewer {
   }
 
   #drawHandles(camera: TurntableCamera["active"]): void {
-    const pull = this.#grab?.hand instanceof Turn ? this.#grab : null;
-    this.#gizmo.visible = this.#handled.length > 0 && (!this.#grab || pull !== null);
-    if (this.#gizmo.visible && this.#gizmo.turns && this.#tool === "move") {
+    const { hand, lead } = this.#grab ?? {};
+    const pull = hand instanceof Turn ? this.#grab : null;
+    this.#gizmo.visible = this.#handled.length > 0 && !this.#poses && (!this.#grab || pull !== null);
+    if (this.#gizmo.visible && this.#gizmo.turns && this.#gizmo.tool === "move") {
       this.#ball.show(this.#sight, this.#center, sizeAt(this.#center, camera), pull?.motion ?? null, pull !== null);
     } else this.#ball.hide();
-    const isPulled = this.#grab?.hand instanceof SidePull;
-    if (this.#side && !this.#filmed && (!this.#grab || isPulled)) this.#sideArrow.show(this.#sight, this.#side.at, this.#side.out, this.#center, sizeAt(this.#side.at, camera), isPulled);
+    const isPulled = hand instanceof SidePull;
+    if (this.#side && !this.#filmed && !this.#poses && (!this.#grab || isPulled)) this.#sideArrow.show(this.#sight, this.#side.at, this.#side.out, this.#center, sizeAt(this.#side.at, camera), isPulled);
     else this.#sideArrow.hide();
-    this.#targets.visible = this.#aims && this.#targets.children.length > 0 && (!this.#grab || this.#grab.lead !== null);
-    if (!this.#gizmo.visible && !this.#targets.visible) return;
+    this.#targets.visible = this.#aims && this.#targets.children.length > 0 && (!this.#grab || lead?.isLimb === false);
+    this.#limbs.visible = this.#poses && (!this.#grab || lead?.isLimb === true);
+    const { clientWidth, clientHeight } = this.#container;
+    const tag = this.#limbs.visible && !this.#grab && this.#tagged !== null ? this.#limbs.spot(this.#tagged, camera, clientWidth, clientHeight) : null;
+    this.#tag.hidden = !tag;
+    if (tag) {
+      this.#tag.textContent = nameOf(this.#tagged!);
+      this.#tag.style.transform = `translate(${tag.x + 16}px, ${tag.y - 13}px)`;
+    }
+    if (!this.#gizmo.visible && !this.#targets.visible && !this.#limbs.visible) return;
     if (this.#gizmo.visible) this.#gizmo.follow(this.#center, camera, pull && turned(pull.motion));
-    if (this.#targets.visible) this.#targets.follow(camera);
+    if (this.#targets.visible) this.#targets.follow(camera, clientHeight);
+    if (this.#limbs.visible) this.#limbs.follow(camera, clientHeight);
     const { autoClear } = this.#renderer;
     this.#renderer.autoClear = false;
     this.#renderer.clearDepth();

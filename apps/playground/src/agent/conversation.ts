@@ -44,6 +44,8 @@ export class Conversation {
   #seen: string | null = null;
   /** The last picture that it saw, with what was asked and said about it. */
   #sight: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
+  /** How the last answer ended, until the model reads it. */
+  #ending: string | null = null;
   /** The model used its tools for the last message of the person. */
   #hasBegun = false;
   /** The last words of a tool since then. */
@@ -74,7 +76,7 @@ export class Conversation {
 
   /** Returns a way to take the message back, for when nobody answers it. */
   ask(text: string, page: Page, limits: Size): () => void {
-    const before = [this.#messages, this.#said, this.#seen, this.#about, this.#gone] as const;
+    const before = [this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending] as const;
     const isFirst = !this.#messages.length;
     this.#said = [...this.#said, { who: "person", text, ...(page.selected.length && { about: page.selected }) }];
     this.#hasBegun = false;
@@ -83,10 +85,11 @@ export class Conversation {
     this.#isSelected = page.selected.length > 0;
     if (this.#isSelected) [this.#about, this.#gone] = [page.selected, new Map()];
     else if (this.#scene && namesAnother(text, this.#about, this.#scene.parts)) this.#about = [];
-    this.#add("user", userMessage({ text, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.about : [] }));
+    this.#add("user", userMessage({ text, ending: this.#ending, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.about : [] }));
     this.#seen = page.script;
+    this.#ending = null;
     if ((isFirst && this.#said.length > 1) || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
-    return () => ([this.#messages, this.#said, this.#seen, this.#about, this.#gone] = before);
+    return () => ([this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending] = before);
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
@@ -95,6 +98,12 @@ export class Conversation {
     if (turn.some(({ type }) => type === "text" || type === "tool_use")) this.#add("assistant", turn);
     const text = turn.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     if (text) this.#said = [...this.#said, { who: "model", text }];
+  }
+
+  /** The answer did not reach its end, and the person read these words about it. */
+  end(words: string): void {
+    this.#said = [...this.#said, { who: "page", text: words }];
+    this.#ending = words;
   }
 
   /** A scene that ran, also between two messages. */

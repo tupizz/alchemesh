@@ -1,7 +1,8 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
+import { wornBy } from "../language/person.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
-import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { Agent, AgentError, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
@@ -21,7 +22,7 @@ import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Coated, Format, Material, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
+import type { Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
@@ -36,8 +37,9 @@ import type { NotKept, Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
-import { type Piece, type Shading, type Tool, Viewer } from "../viewer/viewer.ts";
+import { type Mode, nameOf, type Piece, type Shading, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
+import { Built, type Stays } from "./built.ts";
 import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
@@ -72,8 +74,12 @@ const PICTURE_MS = 1500;
 const OUTCOME_MS = 1800;
 /** The browser draws at least one frame in it. */
 const BREATH_MS = 50;
+/** The lines that a broken answer left show by then whether they run. A slow one goes on without the person. */
+const ENDING_MS = 1000;
 /** What goes with a hand is worth showing when it comes ten times in a second. */
 const LEAD_MS = 100;
+/** A person needs more time than a joint, and nothing moves without it. */
+const SLOW_BEND_MS = 400;
 /** The account of the free messages. */
 const TRIAL = "trial";
 const listed = (parts: readonly string[]): string => (parts.length > 3 ? `${parts.slice(0, 2).join(", ")} and ${parts.length - 2} more` : parts.join(", "));
@@ -99,6 +105,23 @@ interface Lead {
   /** How many scenes in a row took too long */
   slow: number;
 }
+
+/** A hand, a foot, the hips or the head of a person, while it is in the hand. */
+interface Bending {
+  part: string;
+  limb: Limb;
+  /** The newest place of the hand */
+  at: Vec3;
+  isAsking: boolean;
+  slow: number;
+  /** Only a new scene can show how they bend. */
+  needsScene: boolean;
+  /** What is on the screen: the body for this place, in this script. */
+  seen: { at: Vec3; script: string } | null;
+}
+
+/** The point of a head is between the ears. Its handle is over it, so that the face stays in sight. In metres. */
+const OVER_HEAD = 0.15;
 
 /** The face that the person chose. */
 interface Chosen {
@@ -203,6 +226,9 @@ export class Studio {
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
+  #bending: Bending | null = null;
+  /** The part whose points the handles have. */
+  #posed: string | null = null;
   #chosen: Chosen | null = null;
   /** The colour of the chosen face and the way that it looks, in the scene where it was found. The next scene has other faces. */
   #face: { color: Vec3 | null; way: string | null } = { color: null, way: null };
@@ -326,9 +352,10 @@ export class Studio {
       dropped: (motion) => {
         // The next gesture can have other parts, and a scene for this one can still come.
         this.#underHand = null;
-        this.#set({ gesture: null });
-        const lead = this.#lead;
-        this.#lead = null;
+        this.#set({ gesture: null, reached: null });
+        const lead = this.#lead ?? this.#bending;
+        if (this.#bending) this.#straighten();
+        this.#lead = this.#bending = null;
         if (lead && this.#ahead !== null) {
           this.#ahead = null;
           return void this.#run(this.document.text);
@@ -365,10 +392,24 @@ export class Studio {
         this.#underHand = this.#lead = null;
         this.#set({ gesture: null });
         count("moved");
-        const mine = {};
-        this.#aims.push(mine);
-        this.#noteHistory();
-        this.#aiming = this.#aiming.then(() => this.#aim(joint, at, mine));
+        this.#writePoint((script) => this.#engine.aim(script, joint, at));
+      },
+      posing: (limb, at) => {
+        const part = this.#state.selected;
+        if (!part) return;
+        const taken = (this.#bending ??= { part, limb: limb as Limb, at, isAsking: false, slow: 0, needsScene: false, seen: null });
+        taken.at = this.#underHandle(limb, at);
+        if (this.#state.gesture === null) this.#set({ gesture: nameOf(limb) });
+        void this.#bend(taken);
+      },
+      posed: (limb, over) => {
+        const { selected: part } = this.#state;
+        const at = this.#underHandle(limb, over);
+        this.#underHand = this.#bending = null;
+        this.#set({ gesture: null, reached: null });
+        if (!part) return;
+        count("moved");
+        this.#writePoint((script) => this.#engine.put(script, part, limb as Limb, at));
       },
     });
     if (this.#invited) void this.#open(this.#invited);
@@ -516,7 +557,7 @@ export class Studio {
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
-    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: who === "model" ? "answer" : "notice", text });
     this.#noteSpoken();
   }
 
@@ -692,7 +733,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy, canChange && !shared && !this.#state.busy && !this.#heldByJoint(selection));
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -710,6 +751,7 @@ export class Studio {
       this.#measured = null;
       if (this.#state.extent) this.#set({ extent: null });
     }
+    void this.#findLimbs();
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
@@ -1075,9 +1117,10 @@ export class Studio {
     this.#viewer?.choosePiece(now);
   }
 
-  use(tool: Tool): void {
+  use(tool: Mode): void {
     this.#set({ tool });
     this.#viewer?.use(tool);
+    this.#prepare();
   }
 
   /** Puts a shape on the selection, or beside the scene. */
@@ -1189,7 +1232,7 @@ export class Studio {
     this.#viewer?.follow("nothing");
     this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
-    const isShape = isValue || change.kind === "round" || change.kind === "color" || change.kind === "image";
+    const isShape = isValue || ["round", "color", "image", "wear", "release"].includes(change.kind);
     const { settled } = this.document;
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
@@ -1224,16 +1267,25 @@ export class Studio {
     return [...new Set(chosen.flatMap((part) => this.#sourceOf(part) ?? []))];
   }
 
-  /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
-  async #aim(joint: string, at: Vec3, mine: object): Promise<void> {
+  /** Writes a point that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
+  #writePoint(ask: (script: string) => Promise<Aimed>): void {
+    const mine = {};
+    this.#aims.push(mine);
+    this.#noteHistory();
+    this.#aiming = this.#aiming.then(() => this.#writeAsked(ask, mine));
+  }
+
+  async #writeAsked(ask: (script: string) => Promise<Aimed>, mine: object): Promise<void> {
     const isStill = () => !this.#disposed && this.#aims.includes(mine);
     try {
       while (isStill() && !this.#state.busy && this.#canEdit) {
         const before = this.document.settled;
-        const { script } = await this.#engine.aim(before, joint, at);
+        const { script } = await ask(before);
         if (!isStill()) return;
         // Someone wrote in the meantime, and their words stay.
         if (this.document.settled !== before) continue;
+        // The hand came back to where it was.
+        if (script === before) break;
         this.#viewer?.follow("nothing");
         this.#ahead = null;
         this.#aims = this.#aims.filter((one) => one !== mine);
@@ -1250,6 +1302,7 @@ export class Studio {
     this.#aims = this.#aims.filter((one) => one !== aim);
     this.#noteHistory();
     this.#viewer?.forgetTargets();
+    this.#straighten();
     if (this.#ahead !== null) void this.#run(this.document.text);
     this.#ahead = null;
   }
@@ -1287,6 +1340,85 @@ export class Studio {
       lead.slow = performance.now() - start > LEAD_MS ? lead.slow + 1 : 0;
     }
     lead.isAsking = false;
+  }
+
+  /** The person stands as the scene has them. */
+  #straighten(): void {
+    this.#viewer?.unbend();
+    void this.#findLimbs();
+  }
+
+  /** Bends the person after the hand, one body at a time and always for the newest place. The text waits until the hand lets go. */
+  async #bend(taken: Bending): Promise<void> {
+    if (taken.isAsking) return;
+    taken.isAsking = true;
+    await this.#aiming;
+    const say = (far: boolean | undefined, reached: string | null) => {
+      const name = nameOf(taken.limb);
+      this.#set({ gesture: far ? `${name}, out of reach` : name, reached: far ? null : reached });
+    };
+    while (this.#bending === taken && (taken.at !== taken.seen?.at || this.document.settled !== taken.seen.script) && taken.slow < 2 && !this.#state.busy && this.#canEdit) {
+      // Someone else changed the script, and `#show` goes on from here with the scene of that.
+      if (!taken.needsScene && this.#drawn !== this.document.settled) break;
+      const { at: asked } = (taken.seen = { at: taken.at, script: this.document.settled });
+      const start = performance.now();
+      try {
+        const bent = taken.needsScene ? null : await this.#engine.bend(taken.seen.script, taken.part, taken.limb, asked);
+        if (this.#bending !== taken) return;
+        if (bent && this.#viewer?.bend(bent)) {
+          this.#viewer.follow("nothing");
+          this.#putLimbs(bent.points);
+          say(bent.far, bent.own.join(", "));
+          continue;
+        }
+        taken.needsScene = true;
+        const { script, far } = await this.#engine.put(taken.seen.script, taken.part, taken.limb, asked);
+        if (this.#bending !== taken) return;
+        say(far, new RegExp(`\\b${taken.limb}=\\(([^)]*)\\)`).exec(script)?.[1] ?? null);
+        this.#viewer?.follow("nothing");
+        this.#ahead = script;
+        await this.#run(script);
+      } catch {
+        // Something in the script cannot have this place. The page says what when the hand lets go here.
+      }
+      taken.slow = performance.now() - start > SLOW_BEND_MS ? taken.slow + 1 : 0;
+    }
+    taken.isAsking = false;
+  }
+
+  #underHandle(limb: string, [x, y, z]: Vec3): Vec3 {
+    return [x, y, limb === "head" ? z - OVER_HEAD * IN_A_METRE[this.#state.unit] : z];
+  }
+
+  /** Puts handles on the selected person. Only a script with one asks for them. */
+  async #findLimbs(): Promise<void> {
+    const { selection, selected, shared } = this.#state;
+    const script = this.#drawn;
+    const part = selection.length === 1 && !shared && this.#canEdit && script !== null && /\bperson\s*\(/.test(script) ? selected : null;
+    if (part !== this.#posed) this.#showLimbs(part, null);
+    if (part === null) return;
+    const person = await this.#engine.points(script!, part).catch(() => null);
+    if (this.#disposed || this.#posed !== part || this.#drawn !== script) return;
+    this.#showLimbs(part, person?.points ?? null);
+    this.#prepare();
+  }
+
+  #showLimbs(part: string | null, points: Points | null): void {
+    this.#posed = part;
+    this.#putLimbs(points ?? {});
+    const canPose = points !== null;
+    if (canPose !== this.#state.canPose) this.#set({ canPose });
+  }
+
+  #putLimbs(points: Partial<Points>): void {
+    const over = OVER_HEAD * IN_A_METRE[this.#state.unit];
+    this.#viewer?.holdLimbs(Object.entries(points).map(([name, [x, y, z]]) => ({ name, at: [x, y, name === "head" ? z + over : z] })));
+  }
+
+  /** The first move of a hand would wait for this. It is work of the engine, and the page goes on. */
+  #prepare(): void {
+    if (this.#state.tool !== "pose" || !this.#state.canPose || this.#posed === null || this.#drawn === null || this.#bending) return;
+    void this.#engine.ready(this.#drawn, this.#posed).catch(() => {});
   }
 
   /** The first scene with a target waits for the code that moves it, and only its handles come later. */
@@ -1526,6 +1658,7 @@ export class Studio {
   /** Someone else changed the script. */
   #received(at: number): void {
     this.#project?.note({ script: this.document.settled });
+    if (this.#built) this.#built.isShared = true;
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
@@ -1777,7 +1910,7 @@ export class Studio {
   /** Gives it to the engine. Resolves with whether it still needs a line in the script. */
   async #isNew(name: string, bytes: Uint8Array, isWanted: boolean): Promise<boolean> {
     if (!isWanted) this.#mayChange();
-    await this.#give(name, bytes);
+    await this.#give(name, bytes, isWanted);
     // The script came from somewhere else, and this is the file that it waits for.
     if (isWanted) return false;
     // The model or someone else can have started in the meantime.
@@ -1798,10 +1931,11 @@ export class Studio {
   }
 
   /** Wait for the engine to accept the file before changing the script. */
-  async #give(name: string, bytes: Uint8Array): Promise<void> {
+  async #give(name: string, bytes: Uint8Array, isWanted = false): Promise<void> {
     await this.#engine.give(name, bytes);
     this.#files.set(name, bytes);
-    this.#project?.keepFiles();
+    // The scene of a link is of whoever opens it. A shared one is of the others, until somebody here changes it.
+    this.#project?.keepFiles(isWanted && !this.#together && !this.#invited);
   }
 
   /** A link and a shared scene only have the script. */
@@ -2169,21 +2303,27 @@ export class Studio {
     // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
     this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
     if (this.#typing) void this.#run(this.document.text);
+    const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
-    let nobody = false;
-    let isDone = false;
+    let error: unknown = null;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
-      isDone = true;
-    } catch (error) {
-      nobody = hasNoTrial(error);
-      const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
-      if (problem) this.#log({ kind: "problem", ...problem });
+    } catch (thrown) {
+      error = thrown;
+    }
+    const { stays, wentBack } = await this.#leaveWhole(built);
+    if (wentBack) error ??= new AgentError("script");
+    const isStopped = abort.signal.aborted;
+    const nobody = hasNoTrial(error);
+    const problem = error && !nobody ? await explain(error, isStopped, { maker: modelOf(model).maker, provider, stays }) : null;
+    if (problem && !(isStopped && this.#state.scripted)) {
+      this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
+      agent.told(problem.text);
     }
     if (this.#disposed) return false;
     this.#set({
@@ -2201,8 +2341,30 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return isDone;
+    return !error;
   }
+
+  /** What the answer that goes on now did to the script. */
+  #built: Built | null = null;
+
+  /** An answer can end anywhere, and leaves a script that runs. One that the person broke stays as they left it. */
+  async #leaveWhole(built: Built): Promise<{ stays: Stays | null; wentBack: boolean }> {
+    // The last lines may still have to show whether they run.
+    if (this.#ending) await Promise.race([this.#ending, new Promise((late) => setTimeout(late, ENDING_MS))]);
+    this.#ending = null;
+    this.#built = null;
+    const before = this.#disposed ? null : built.insteadOf(this.document.text);
+    if (before !== null) {
+      const played = this.#played;
+      this.document.write(before, this.#turn);
+      this.#keep(played);
+      void this.#run(this.document.text, false);
+    }
+    return { stays: built.stays(this.document.text), wentBack: before !== null };
+  }
+
+  /** The scene of the lines that a broken answer left. */
+  #ending: Promise<unknown> | null = null;
 
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
@@ -2247,7 +2409,11 @@ export class Studio {
     const settle = async (script: string) => {
       write(script);
       this.#keep();
-      const result = await this.#run(document().text);
+      const { text } = document();
+      const built = this.#built;
+      const result = await this.#run(text);
+      if (result?.ok) built?.ran(text);
+      else if (result && !result.trouble && !this.#isWaiting) built?.failed(text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
     };
@@ -2258,12 +2424,14 @@ export class Studio {
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
         this.#arriving = "script";
+        this.#built?.begins("script");
         document().preview(script, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
         if (!this.#arriving) this.#viewer?.follow("changes");
         this.#arriving = "edit";
+        this.#built?.begins("edit");
         const before = document().settled;
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
@@ -2281,10 +2449,18 @@ export class Studio {
       },
       interrupted: () => {
         if (!this.#arriving) return;
-        write(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
+        const built = this.#built;
+        const lines = built?.keepsLines(this.#abort?.signal.aborted ?? false) ? runnablePrefix(document().text) : null;
+        write(lines ?? document().settled);
+        const { text } = document();
+        if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        void this.#run(document().text).then(() => this.#disposed || this.#keep(played));
+        this.#ending = this.#run(text).then((result) => {
+          const isEmpty = result?.ok && !result.parts.length;
+          if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
+          if (!this.#disposed) this.#keep(played);
+        });
       },
       look: async (view, part) => {
         // A change by hand may still be on its way.
@@ -2437,6 +2613,7 @@ export class Studio {
     const isLate = script !== this.document.text;
     this.#choose(selection.filter((part) => names.has(part) || (isLate && this.#statementOf(part))), false);
     if (this.#chosen) this.#followPiece(script);
+    if (this.#bending) void this.#bend(this.#bending);
   }
 
   async #askForRooms(): Promise<void> {

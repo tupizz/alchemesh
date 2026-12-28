@@ -296,12 +296,12 @@ fn turned(from: f64, to: f64) -> f64 {
     by - 2.0 * PI * (by / (2.0 * PI)).round()
 }
 
-/// Adds the moments of so many seconds. `late` is how far the first one is after the start.
 /// How far a palm is to the side of a thing and behind its middle, with room for the thumb
 fn beside(half: f64) -> Vec3 {
     Vec3::new(half + PALM, 0.8 * half + FINGER, 0.0)
 }
 
+/// Adds the moments of so many seconds. `late` is how far the first one is after the start.
 fn film(moments: &mut Vec<Moment>, late: &mut f64, seconds: f64, at: &dyn Fn(f64) -> Moment) {
     let mut now = *late;
     while now < seconds {

@@ -175,6 +175,12 @@ export const Rotate = () => (
     <path d="M13.25 8A5.25 5.25 0 1 1 11.5 4.1M11.75 1.75v2.75H9" />
   </Icon>
 );
+export const Pose = () => (
+  <Icon>
+    <circle cx="8" cy="3" r="1.5" />
+    <path d="M2 5.5 8 7l6-1.5M8 7v3.25M4.75 14.25 8 10.25l3.25 4" />
+  </Icon>
+);
 export const Scale = () => (
   <Icon>
     <rect x="2.25" y="8.25" width="5.5" height="5.5" rx=".75" />

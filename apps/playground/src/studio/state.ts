@@ -4,10 +4,11 @@ import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
 import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
+import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
-import type { Shading, Tool } from "../viewer/viewer.ts";
+import type { Mode, Shading } from "../viewer/viewer.ts";
 import type { VideoSetup } from "../video/setup.ts";
 import type { CommandId } from "./commands.ts";
 import type { Box } from "./place.ts";
@@ -107,6 +108,8 @@ export interface State {
   shared: string | null;
   /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** The colours that the selected person wears. `null` for a part with one colour. */
+  worn: Worn[] | null;
   /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
   extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
@@ -121,13 +124,18 @@ export interface State {
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
-  tool: Tool;
+  /** `pose` is only for a person. Everything else moves with it. */
+  tool: Mode;
+  /** The selection is a person with handles. */
+  canPose: boolean;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
   /** `null` when nobody makes a video. */
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
+  /** The point that the hand gives to a part of a person, as the script gets it. */
+  reached: string | null;
   /** Why the hand cannot move what it drags. It goes away by itself. */
   stuck: string | null;
   canUndo: boolean;
@@ -219,6 +227,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  worn: null,
   extent: null,
   also: new Map(),
   piece: null,
@@ -228,9 +237,11 @@ export const INITIAL: State = {
   hidden: new Set(),
   shading: "material",
   tool: "move",
+  canPose: false,
   time: null,
   video: null,
   gesture: null,
+  reached: null,
   stuck: null,
   canUndo: false,
   canRedo: false,

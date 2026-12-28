@@ -115,7 +115,7 @@ test("a person with a body and a hand of their own has each number in the list, 
   await playground.work('units("cm")\nana = person("sit", build=0.4, legs=0.5, waist=-0.3, face=7, hair=(0.2, 0.13, 0.08), haircut="full", left_hand=(0.3, -0.4, 1.1), turn=30, at=(50, 0, 0))\n', "ana");
   await expect(field(playground, "Height")).toHaveValue("170");
   await numbers(playground).click();
-  for (const [name, value] of [["build", "0.4"], ["legs", "0.5"], ["waist", "-0.3"], ["face", "7"], ["hair red", "0.2"], ["hair blue", "0.08"], ["left hand z", "1.1"], ["turn", "30"]])
+  for (const [name, value] of [["build", "0.4"], ["legs", "0.5"], ["waist", "-0.3"], ["face", "7"], ["turn", "30"]])
     await expect(field(playground, `person ${name}`)).toHaveValue(value);
   await write(playground, "person legs", "-0.5");
   await expect(playground.script).toContainText("legs=-0.5,");
@@ -125,6 +125,111 @@ test("a person with a body and a hand of their own has each number in the list, 
   await expect(field(playground, "person left hand z")).toHaveValue("1.1");
   await expect(playground.scriptError).toBeHidden();
 });
+
+/** What a person sees of a colour, whatever the script says about it. */
+const colour = (playground: Playground, name: string) => playground.properties.getByLabel(name, { exact: true });
+
+test("the skin, the hair and the clothes of a person are a colour each, and no number says the same again", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work('units("m")\nana = person(top=(0, 0, 1), eyes=(0, 1, 0), smile=0.5)\n', "ana");
+  const before = await textOf(page);
+  await expect(playground.properties.locator('.look input[type="color"]')).toHaveCount(5);
+  await expect(colour(playground, "Top")).toHaveValue("#0000ff");
+  await expect(colour(playground, "Eyes")).toHaveValue("#00ff00");
+  await numbers(playground).click();
+  await expect(field(playground, "person smile")).toBeVisible();
+  await expect(playground.properties.getByRole("textbox", { name: /red|green|blue/ })).toHaveCount(0);
+
+  // Somebody without hair gets some, and nothing else in the line changes.
+  await colour(playground, "Hair").fill("#803300");
+  await expect(playground.script).toContainText("person(top=(0, 0, 1), eyes=(0, 1, 0), smile=0.5, hair=(0.502, 0.2, 0))");
+  await expect(colour(playground, "Hair")).toHaveValue("#803300");
+  await colour(playground, "Top").fill("#ff0000");
+  await expect(playground.script).toContainText("person(top=(1, 0, 0), eyes=(0, 1, 0), smile=0.5, hair=(0.502, 0.2, 0))");
+  await expect(playground.scriptError).toBeHidden();
+  for (let time = 0; time < 2; time++) await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => textOf(page)).toBe(before);
+});
+
+test("a second click on a person keeps their colours in the panel", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work('units("m")\nana = person(top=(0, 0, 1), hair=(0.2, 0.1, 0))\n', "ana");
+  await playground.fit("1");
+  const { x, y } = await playground.middle();
+  // The first click is about the person, and the second one about the side of them that is there.
+  await page.mouse.click(x, y - 100);
+  await expect(playground.properties.getByRole("heading", { name: "ana" })).toBeVisible();
+  await page.mouse.click(x, y - 100);
+  await page.waitForTimeout(1000);
+  await expect(playground.properties.getByText("All facing")).toHaveCount(0);
+  await expect(colour(playground, "Top")).toBeEnabled();
+  await numbers(playground).click();
+  await expect(playground.properties.getByRole("textbox", { name: /red|green|blue/ })).toHaveCount(0);
+});
+
+test("somebody who is painted all over has one colour", async ({ playground }) => {
+  await playground.open();
+  await playground.work('units("m")\nana = person(top=(0, 0, 1)) | color(1, 0, 0)\n', "ana");
+  await expect(colour(playground, "Color")).toHaveValue("#ff0000");
+  await expect(colour(playground, "Top")).toHaveCount(0);
+});
+
+for (const [name, size] of [["a wide window", null], ["a phone", { width: 390, height: 844 }]] as const) {
+  test(`only a hand that was moved has a line in ${name}, and it goes back to the pose`, async ({ playground, page }) => {
+    await playground.open();
+    await playground.work('units("m")\nana = person(right_hand=(-0.45, -0.25, 1.15), smile=0.5, right_foot=(-0.14, -0.33, 0.41))\n', "ana");
+    if (size) {
+      await page.setViewportSize(size);
+      await page.getByRole("tab", { name: "Parts" }).click();
+    }
+    const back = playground.properties.getByRole("button", { name: /^Put the .* back$/ });
+    await expect(back).toHaveCount(2);
+    for (const [side, value] of [["x", "-0.45"], ["y", "-0.25"], ["z", "1.15"]]) await expect(field(playground, `person right hand ${side}`)).toHaveValue(value);
+    // Every number can be read whole, and a finger can hit the button.
+    for (const input of await playground.properties.locator(".point input").all()) expect(await input.evaluate((one: HTMLInputElement) => one.scrollWidth <= one.clientWidth)).toBe(true);
+    // And each is one line high.
+    for (const name of await playground.properties.locator(".point dt").all()) expect((await name.boundingBox())!.height).toBeLessThan(24);
+    if (size) for (const button of await back.all()) expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await write(playground, "person right hand z", "1.25");
+    if (size) await page.getByRole("tab", { name: "Script" }).click();
+    await expect(playground.script).toContainText("right_hand=(-0.45, -0.25, 1.25), smile=0.5");
+    if (size) await page.getByRole("tab", { name: "Parts" }).click();
+
+    await page.getByRole("button", { name: "Put the right hand back" }).click();
+    await expect(back).toHaveCount(1);
+    await page.getByRole("button", { name: "Put the right foot back" }).click();
+    await expect(back).toHaveCount(0);
+    if (size) await page.getByRole("tab", { name: "Script" }).click();
+    await expect(playground.script).toContainText("ana = person(smile=0.5)");
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(playground.script).toContainText("ana = person(smile=0.5, right_foot=(-0.14, -0.33, 0.41))");
+  });
+}
+
+for (const [width, height] of [[1280, 800], [390, 844]] as const) {
+  test(`the three measures of a part can be read whole at ${width} by ${height}`, async ({ playground, page }) => {
+    await playground.open();
+    for (const [script, size] of [
+      ['units("m")\na = box(0.9105, 0.5354, 1.724)\n', "0.9105 × 0.5354 × 1.724 m"],
+      ['units("mm")\na = box(1234.5, 1000.25, 0.1234)\n', /^1235 × 1000 × 0.1234 mm$|^1234 × 1000 × 0.1234 mm$/],
+      ['units("mm")\na = box(10, 20, 30)\n', "10 × 20 × 30 mm"],
+    ] as const) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await playground.work(script, "a");
+      await page.setViewportSize({ width, height });
+      if (width < 820) await page.getByRole("tab", { name: "Parts" }).click();
+      if ((await numbers(playground).getAttribute("aria-expanded")) === "false") await numbers(playground).click();
+      const row = playground.properties.locator(".size dd");
+      await expect(row).toHaveText(size);
+      await row.scrollIntoViewIfNeeded();
+      const parts = await row.evaluate((dd) => {
+        const { left, right, top, bottom } = dd.getBoundingClientRect();
+        return [...dd.querySelectorAll("span")].map((one) => one.getBoundingClientRect()).every((one) => one.left >= left && one.right <= right && one.top >= top && one.bottom <= bottom);
+      });
+      expect(parts).toBe(true);
+    }
+  });
+}
 
 test("a part that is chosen again has its measures again", async ({ playground, page }) => {
   await playground.open();
