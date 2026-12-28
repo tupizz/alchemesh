@@ -27,11 +27,17 @@ export interface Tour {
   close(): void;
 }
 
+/** Whether the processor draws the pictures. Most browsers only say so by the name of what draws. */
+function isDrawnByHand(context: WebGL2RenderingContext): boolean {
+  const names = context.getExtension("WEBGL_debug_renderer_info");
+  return /llvmpipe|softpipe|swiftshader|software|basic render/i.test(String(context.getParameter(names ? names.UNMASKED_RENDERER_WEBGL : context.RENDERER)));
+}
+
 /** Shows the scene when it is ready. Fails without WebGL. */
 export async function openTour(root: HTMLElement): Promise<Tour> {
   const canvas = root.querySelector("canvas")!;
   const wish: WebGLContextAttributes = { antialias: true, powerPreference: "high-performance" };
-  // The first one fails without a graphics card. There the scene is light from the start, because one picture with everything takes seconds.
+  // The first one can fail without a graphics card. There the scene is light from the start, because one picture with everything takes seconds.
   const strong = canvas.getContext("webgl2", { ...wish, failIfMajorPerformanceCaveat: true });
   const context = strong ?? canvas.getContext("webgl2", wish);
   if (!context) throw new Error("This browser has no WebGL.");
@@ -43,7 +49,7 @@ export async function openTour(root: HTMLElement): Promise<Tour> {
     renderer.dispose();
   };
   try {
-    return { replace: await start(root, renderer, strong === null, stop.signal), close };
+    return { replace: await start(root, renderer, strong === null || isDrawnByHand(context), stop.signal), close };
   } catch (error) {
     close();
     throw error;
