@@ -112,7 +112,7 @@ test.describe("the projects of the first address", () => {
     await expect(bring(page)).toHaveCount(0);
 
     const first = await context.newPage();
-    await first.goto(`${at.home}/icon.svg`);
+    await first.goto(`${at.home}/icon.png`);
     expect(await namesOf(first)).toEqual(["Brick wall", "Ring", "Stool"]);
     expect(await first.evaluate((key) => localStorage.getItem(key), KEY)).toBe("sk-ant-secret");
   });
