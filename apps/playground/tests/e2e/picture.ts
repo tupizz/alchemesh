@@ -110,4 +110,17 @@ export class Picture {
   difference(other: Picture): number {
     return this.#data.reduce((most, value, at) => Math.max(most, Math.abs(value - other.#data[at])), 0);
   }
+
+  /** The largest difference between the means of the same small square, for what an eye sees and not the points along an outline. */
+  apart(other: Picture, side: number): number {
+    let largest = 0;
+    for (let row = 0; row + side <= this.height; row += side) {
+      for (let column = 0; column + side <= this.width; column += side) {
+        const sums = [0, 0, 0];
+        for (let y = row; y < row + side; y++) for (let x = column; x < column + side; x++) for (let k = 0; k < 3; k++) sums[k] += this.#data[(y * this.width + x) * 4 + k] - other.#data[(y * this.width + x) * 4 + k];
+        largest = Math.max(largest, ...sums.map((sum) => Math.abs(sum) / side ** 2));
+      }
+    }
+    return largest;
+  }
 }

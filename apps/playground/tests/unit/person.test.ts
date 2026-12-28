@@ -58,6 +58,7 @@ const WALK = 'moves=[("walk", (1.2, 0.4, 0)), ("turn", 60), ("wave", 1)]';
 
 for (const [what, script, metres] of [
   ["who walks, turns and waves", `ana = person(at=(1, 2, 0), turn=90, ${WALK})`, 1],
+  ["who sits down and gets up for a walk", 'ana = person(moves=[("sit", 0.1), ("walk", (1, 0, 0))])', 1],
   ["who is also carried, in centimetres", `units("cm")\nana = person(moves=[("walk", (90, 0, 0))]) | scale(1.2) | move(animate(0, 40, seconds=2), 5, 0)`, 0.01],
 ] as const) {
   test(`the page and three.js show the same of someone ${what}`, async () => {

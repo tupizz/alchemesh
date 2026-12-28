@@ -96,6 +96,16 @@ fn upright([x, y, z]: [f64; 3]) -> Vec3 {
 
 type Way = [i16; 3];
 
+/// The ways of one half, and then those of the other one, which is written as if it were this one.
+#[inline(never)]
+fn both_halves(sides: &[usize], left: &[Way], right: &[Way]) -> Vec<Way> {
+    let other = sides.iter().map(|side| {
+        let [x, y, z] = right[*side];
+        [x.wrapping_neg(), y, z]
+    });
+    left.iter().copied().chain(other).collect()
+}
+
 fn across(p: Vec3) -> Vec3 {
     Vec3::new(-p.x, p.y, p.z)
 }
@@ -194,13 +204,7 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let [x, y, z] = from.steps(&guesses)?;
     verts.extend((0..count).map(|at| upright([x[at], y[at], z[at]].map(|whole| f64::from(whole) * step))));
     verts.extend(sides.iter().map(|side| across(verts[*side])).collect::<Vec<_>>());
-    let whole = |step: f64, left: &[Way], right: &[Way]| {
-        let other = sides.iter().map(|side| {
-            let [x, y, z] = right[*side];
-            [x.wrapping_neg(), y, z]
-        });
-        Moves { step, ways: left.iter().copied().chain(other).collect() }
-    };
+    let whole = |step: f64, left: &[Way], right: &[Way]| Moves { step, ways: both_halves(&sides, left, right) };
 
     let (of, parts) = (from.take(MOST_JOINTS * count)?, from.take(MOST_JOINTS * count)?);
     let follows = |at: usize| std::array::from_fn(|k| (of[k * count + at], parts[k * count + at]));
