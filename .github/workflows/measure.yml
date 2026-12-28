@@ -4,13 +4,14 @@ on:
     branches: ["measure/**"]
 jobs:
   about:
-    name: probe ${{ matrix.part }}
+    name: ${{ matrix.kind }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        kind: [ours tool, ours real, plain tool, plain real]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,4 +23,5 @@ jobs:
         run: |
           npx playwright install --with-deps firefox
           npx playwright install --no-shell chromium
-          xvfb-run -a npx playwright test addresses-probe --project addresses --repeat-each 25 --trace off --retries 0
+          sudo apt-get install -y xdotool
+          xvfb-run -a -s "-screen 0 1600x1200x24" npx playwright test addresses-probe -g "${{ matrix.kind }}" --project addresses --repeat-each 30 --trace off --retries 0 --workers 1
