@@ -2364,8 +2364,6 @@ dd.material {
 
 .divider.chat {
   bottom: calc(var(--chat) + 0px);
-  background: none;
-  display: block;
 }
 
 .tabs {
@@ -2852,6 +2850,11 @@ kbd {
   .look .number,
   .look input[type="color"] {
     height: 44px;
+  }
+
+  .material input[type="color"] {
+    width: 44px;
+    height: 32px;
   }
 
   .all {
