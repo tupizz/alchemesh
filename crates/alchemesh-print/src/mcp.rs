@@ -30,7 +30,7 @@ pub fn tools_list_json() -> Value {
     json!([
         {
             "name": "print_check",
-            "description": "Audit 3D printability (9 DFM checks) on an Alchemesh-Pipe script or a mesh file, at the size that the file declares; optional heatmap PNG.",
+            "description": "Check if a part can be printed (9 checks). input: Alchemesh-Pipe script or mesh file, at the size it declares. heatmap_out: PNG.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -50,7 +50,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "print_prep",
-            "description": "Auto-orient part for minimal overhangs/islands and bed stability; optional oriented mesh or heatmap PNG.",
+            "description": "Turn a part to print with the least support. out: the turned mesh.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -67,7 +67,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "print_export",
-            "description": "Export mm-scaled Deflate .3mf (slicer configs + thumbnail), .step, .stl, .obj, or .glb.",
+            "description": "Write .3mf (slicer settings, thumbnail), .step, .stl, .obj or .glb, in mm.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -86,7 +86,7 @@ pub fn tools_list_json() -> Value {
         },
         {
             "name": "print_profiles",
-            "description": "List built-in FDM/MSLA/SLS printers, materials, and M2-M5 heat-set inserts (compact summary by default; pass printer/material or detail='full' for all fields).",
+            "description": "List printers, materials and M2-M5 heat-set inserts; one printer, one material or detail='full' gives all fields. fit {shaft_mm, clearance_mm}: hole for a shaft.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
