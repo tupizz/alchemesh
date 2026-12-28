@@ -176,11 +176,15 @@ camera(eye=(x, -4, 0), target=(x, 0, 0), fov=30)
 /** How much of the picture each ball fills, from 0 to 1. */
 const balls = (picture: { width: number; height: number; find: Frame["find"] }) => [isRed, isBlue].map((is) => picture.find(is).length / (picture.width * picture.height));
 
-function expectOneShot(picture: Parameters<typeof balls>[0], isFirst: boolean, when: string): void {
+/** After a cut the encoder can leave some points of the shot before on an edge, until its next whole picture. */
+const LEFT_BY_ENCODER = 0.001;
+
+/** `left` is how much of the picture the ball of the other shot can fill. */
+function expectOneShot(picture: Parameters<typeof balls>[0], isFirst: boolean, when: string, left = 0): void {
   const [red, blue] = balls(picture);
   const [shown, other] = isFirst ? [red, blue] : [blue, red];
   expect(shown, when).toBeGreaterThan(0.08);
-  expect(other, when).toBe(0);
+  expect(other, when).toBeLessThanOrEqual(left);
   // The sign is always at 0.813 of the width: 1.2 to the right, where 4 away shows 1.905 to each side.
   const columns = picture.find(isGreen).map(([column]) => column);
   expect(columns.length, when).toBeGreaterThan(100);
@@ -197,7 +201,7 @@ for (const rate of [24, 30])
     const cuts = [0.575, 1.4];
     frames.forEach((frame, i) => {
       const isFirst = cuts.some((cut) => Math.abs(i / rate - cut) < 1 / 30) ? balls(frame)[0] > balls(frame)[1] : i / rate < cuts[0] || i / rate > cuts[1];
-      expectOneShot(frame, isFirst, `frame ${i}`);
+      expectOneShot(frame, isFirst, `frame ${i}`, LEFT_BY_ENCODER);
     });
   });
 
