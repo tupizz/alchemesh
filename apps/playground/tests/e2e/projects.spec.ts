@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
+import { toLink } from "../../src/studio/share.ts";
 import { drop, emptyIn, filesOnDisk } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
@@ -437,6 +438,29 @@ test("a new scene, a copy, and back to the first one, each with its picture", as
   await expect(playground.partNames).toHaveText(["stool"]);
   await page.reload();
   await expect(playground.partNames).toHaveText(["stool"]);
+});
+
+test("what a demo made has its picture, although it still talked after its last change", async ({ playground, page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?demo=bearing-holder");
+  await expect(playground.stop).toBeVisible();
+  await expect(playground.parts).toHaveCount(4, { timeout: 60_000 });
+  await expect(playground.send).toBeVisible({ timeout: 60_000 });
+  // Nobody opens the list here, because that takes a picture too.
+  await page.waitForTimeout(4000);
+  await page.close();
+  const next = await tab(context, await toLink("cup = cyl(80, 40)\n", "/"));
+  await next.projects.open();
+  await expect(next.projects.list.locator("img")).toHaveCount(1);
+});
+
+test("a project gets its picture after a reload that came before it", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const projects = new Projects(page);
+  await projects.open();
+  await expect(projects.list.getByRole("listitem").locator("img")).toBeVisible();
 });
 
 test("a deleted project comes back with Undo, and the open one can go too", async ({ playground, page }) => {

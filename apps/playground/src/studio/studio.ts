@@ -512,6 +512,12 @@ export class Studio {
     await this.#project.paint(new Blob([bytes], { type }), script);
   }
 
+  /** Once the scene stays as it is. */
+  #paintLater(): void {
+    clearTimeout(this.#latePicture);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
+  }
+
   #unlink: (() => void) | null = null;
 
   disconnectMcp(): void {
@@ -1866,6 +1872,8 @@ export class Studio {
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
+    // The answer goes on after its last change to the scene, and nothing takes a picture until it ends.
+    this.#paintLater();
     this.#noteHistory();
     this.#choose(this.#state.selection, false);
     // A site without a free trial asks for a connection as if it had never tried.
@@ -2087,8 +2095,7 @@ export class Studio {
     this.materials = materials;
     const { selection } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
-    clearTimeout(this.#latePicture);
-    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
+    this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
     // The scene from before a new part can come after it, and the part is still on its way.

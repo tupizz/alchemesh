@@ -44,7 +44,7 @@ export class OpenProject {
   #project: Project;
   #isKept: boolean;
   #isDropped = false;
-  /** The script that its picture shows. */
+  /** The script that its picture shows, as far as this page knows. The page before it can have gone without taking one. */
   #painted: string | null = null;
   /** What the disk does not have yet. */
   #unsaved: Partial<Project> = {};
@@ -87,7 +87,6 @@ export class OpenProject {
     await shelf.tidy(project).catch(() => {});
     const open = new OpenProject(shelf, project, engine, true, await shelf.files(project));
     open.#release = release;
-    open.#painted = project.script;
     remember(project.id);
     return open;
   }
