@@ -8,6 +8,8 @@ export interface Taken {
   isHidden: boolean;
   /** How many came. `null` until all of them are here. */
   count: number | null;
+  /** They came before the first scene, so the page has opened with the last one. */
+  isAhead: boolean;
   problem: NotKept | null;
 }
 
@@ -15,8 +17,10 @@ export interface Taken {
 const DONE = "alchemesh.brought";
 /** On a bad network the first address may never answer. The next visit asks again. */
 const WAIT_MS = 30_000;
+/** Who comes to have the projects sees one of them first, unless they take longer than this. */
+const AHEAD_MS = 3000;
 
-const NOTHING: Taken = { isHidden: false, count: null, problem: null };
+const NOTHING: Taken = { isHidden: false, count: null, isAhead: false, problem: null };
 
 class Taker {
   state = NOTHING;
@@ -42,6 +46,24 @@ class Taker {
     const look = () => void alone(() => this.#look());
     if (document.readyState === "complete") look();
     else addEventListener("load", look, { once: true });
+  }
+
+  /**
+   * The first address opened this page to give the projects. They come before the first scene, because a slow
+   * computer that draws one hears nothing until it is done, and would then draw another one.
+   */
+  ahead(shelf: Shelf): Promise<void> {
+    return (this.#ahead ??= this.#bringAhead(shelf));
+  }
+
+  #ahead: Promise<void> | null = null;
+
+  async #bringAhead(shelf: Shelf): Promise<void> {
+    if (location.origin !== EDITOR || location.hash !== BRING || !opener) return;
+    const over = new Promise<void>((resolve) => (this.#ended = resolve));
+    this.start(shelf);
+    await Promise.race([over, after(AHEAD_MS)]);
+    this.#set({ isAhead: this.state.count !== null });
   }
 
   /** The person does not want them. */
@@ -76,6 +98,8 @@ class Taker {
     this.#isTalking = true;
     let count = 0;
     try {
+      // A project comes with its files. Without a place for them the first one would end this.
+      await Promise.race([shelf.place.whole, after(WAIT_MS)]);
       let kept = null as Question["kept"];
       for (;;) {
         const answer: Answer = await ask(from, { alchemesh: "next", kept });
@@ -108,6 +132,8 @@ class Taker {
 }
 
 export const taker = new Taker();
+
+const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Only what the window that was asked says, from the first address. It may go away and say nothing: then this waits, and holds nobody up. */
 const ask = (from: Window, question: Question): Promise<Answer> =>

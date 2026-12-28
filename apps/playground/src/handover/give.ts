@@ -19,7 +19,9 @@ export class Giver {
   /** `null` when nobody ever kept a project here. */
   static async open(changed = () => {}): Promise<Giver | null> {
     if (!(await hasShelf())) return null;
-    const shelf = await Shelf.open();
+    const shelf = new Shelf();
+    // The editor takes each project once, so it has to be whole.
+    await Promise.all([shelf.projects.whole, shelf.place.whole]);
     // What the last page of the editor here had no time to write.
     await shelf.takeLeft().catch(() => {});
     return new Giver(shelf, changed);
