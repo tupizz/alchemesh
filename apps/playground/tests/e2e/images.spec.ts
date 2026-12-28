@@ -81,13 +81,8 @@ test("with an edge chosen, the whole part gets the image", async ({ playground, 
   await playground.work(WALL, "wall");
   await playground.fit("1");
   const middle = await playground.middle();
-  // Along the row above the handles to the right, until the click is near the edge.
-  const box = (await page.locator("canvas").boundingBox())!;
-  const heading = playground.properties.getByRole("heading");
-  for (let x = middle.x + middle.height * 0.3; x < box.x + box.width && !(await heading.textContent())!.endsWith("edge"); x += 8) {
-    await page.mouse.click(x, middle.y - middle.height * 0.2);
-  }
-  await expect(heading).toHaveText("wall box edge");
+  await page.keyboard.press("e");
+  await expect(playground.properties.getByRole("heading")).toHaveText("wall box edge");
   const letGo = await holdAt(page, { x: middle.x, y: middle.y - middle.height * 0.2 }, BRICK);
   await expect(page.getByText("Put on wall")).toBeVisible();
   await letGo();

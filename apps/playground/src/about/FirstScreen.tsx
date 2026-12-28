@@ -1,11 +1,20 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 import { NARROW, TABLE } from "./table.ts";
 
 export function FirstScreen({ links }: { links: string[] }) {
   const screen = useRef<HTMLElement>(null);
+  const [hasScrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const page = screen.current!.closest("main")!;
+    const look = () => page.scrollTop > 0 && setScrolled(true);
+    look();
+    page.addEventListener("scroll", look, { passive: true });
+    return () => page.removeEventListener("scroll", look);
+  }, []);
 
   useEffect(() => {
     let isGone = false;
@@ -50,11 +59,24 @@ export function FirstScreen({ links }: { links: string[] }) {
         {TABLE.map(({ id, name }, i) => (
           <li key={id}>
             <a href={links[i]} data-object={id} draggable={false}>
-              <span>{name}</span>
+              <span>
+                Open the {name.toLowerCase()}
+                <Arrow />
+              </span>
             </a>
           </li>
         ))}
       </ul>
+      <a className={styles.down} href="#demos" hidden={hasScrolled}>
+        Scroll
+        <Arrow />
+      </a>
     </section>
   );
 }
+
+const Arrow = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M3 8h10M9 4l4 4-4 4" />
+  </svg>
+);

@@ -126,6 +126,7 @@ function Handle({ name, value, min, max, change }: { name: string; value: number
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
+      data-end={value === min ? "min" : value === max ? "max" : undefined}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={({ clientX }) => from.current && to(from.current.value + ((clientX - from.current.x) / WAY) * (max - min))}
