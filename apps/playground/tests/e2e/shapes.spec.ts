@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./playground.ts";
 
 test.use({ startsWithScript: false });
@@ -29,6 +29,75 @@ test("the keyboard walks over the shapes, and leaves them where it came from", a
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("Enter");
   await expect(playground.partNames.filter({ hasText: "cylinder_1" })).toBeVisible();
+});
+
+const centre = async (thing: Locator) => {
+  const { x, y, width, height } = (await thing.boundingBox())!;
+  return { x: x + width / 2, y: y + height / 2 };
+};
+
+test("a pointer at rest over the plus shows the shapes, and one click adds one", async ({ playground, page }) => {
+  await playground.message.click();
+  const from = await centre(plus(page));
+  await page.mouse.move(from.x, from.y);
+  await expect(shapes(page)).toBeVisible();
+  // Whoever writes goes on writing.
+  await page.keyboard.type("a");
+  await expect(playground.message).toHaveValue("a");
+  // A slow hand goes to the last picture on a straight line.
+  const last = await centre(shapes(page).getByRole("button", { name: "File" }));
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(from.x + ((last.x - from.x) * i) / 12, from.y + ((last.y - from.y) * i) / 12);
+    await page.waitForTimeout(90);
+    await expect(shapes(page)).toBeVisible();
+  }
+  await shapes(page).getByRole("button", { name: "Box" }).click();
+  await expect(shapes(page)).toBeHidden();
+  await expect(playground.partNames.filter({ hasText: "box_1" })).toBeVisible();
+});
+
+test("a pointer that only goes over the plus opens nothing, and one that goes away closes the shapes", async ({ playground: _, page }) => {
+  const { x, y } = await centre(plus(page));
+  await page.mouse.move(x - 60, y);
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.waitForTimeout(500);
+  await expect(shapes(page)).toBeHidden();
+  await page.mouse.move(x, y);
+  await expect(shapes(page)).toBeVisible();
+  await page.mouse.move(x + 500, y + 400);
+  await expect(shapes(page)).toBeHidden();
+});
+
+test("a click on the plus never closes what the pointer just opened, and the next click does", async ({ playground: _, page }) => {
+  const { x, y } = await centre(plus(page));
+  await page.mouse.move(x, y);
+  await expect(shapes(page)).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(shapes(page)).toBeVisible();
+  // It was asked for, so it stays when the pointer goes.
+  await page.mouse.move(x + 500, y + 400);
+  await page.waitForTimeout(600);
+  await expect(shapes(page)).toBeVisible();
+  await page.mouse.click(x, y);
+  await expect(shapes(page)).toBeHidden();
+});
+
+test("the key opens the shapes with their numbers, and a number adds one", async ({ playground, page }) => {
+  const numbers = shapes(page).locator("kbd");
+  await plus(page).click();
+  await expect(numbers.first()).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(700, 600);
+  await page.keyboard.press("Shift+A");
+  await expect(shapes(page)).toBeVisible();
+  for (let i = 0; i < 8; i++) await expect(numbers.nth(i)).toBeVisible();
+  await page.keyboard.press("2");
+  await expect(shapes(page)).toBeHidden();
+  await expect(playground.partNames.filter({ hasText: "cylinder_1" })).toBeVisible();
+  // With the shapes closed, a number is a view again.
+  await page.keyboard.press("3");
+  await playground.cameraStops();
+  await expect(playground.partNames).toHaveCount(6);
 });
 
 test("the list of parts opens the same shapes, beside its own button", async ({ playground, page }) => {
@@ -63,5 +132,29 @@ test.describe("on a phone", () => {
     await shapes(page).getByRole("button", { name: "Sphere" }).tap();
     await expect(page.getByText("6 parts")).toBeVisible();
     await expect(page.getByRole("radio", { name: "Move" })).toBeVisible();
+  });
+
+  test("a finger goes from the plus to a shape without a lift, and a tap opens and closes", async ({ playground: _, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const touch = await page.context().newCDPSession(page);
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", at?: { x: number; y: number }) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+    const from = await centre(plus(page));
+    await finger("touchStart", from);
+    await expect(shapes(page)).toBeVisible();
+    // Long enough for a tip, whose touch presses nothing.
+    await page.waitForTimeout(700);
+    const to = await centre(shapes(page).getByRole("button", { name: "Cone" }));
+    for (let i = 1; i <= 6; i++) await finger("touchMove", { x: from.x + ((to.x - from.x) * i) / 6, y: from.y + ((to.y - from.y) * i) / 6 });
+    await finger("touchEnd");
+    await expect(shapes(page)).toBeHidden();
+    await expect(page.getByText("6 parts")).toBeVisible();
+
+    await plus(page).tap();
+    await expect(shapes(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(shapes(page)).toBeVisible();
+    await plus(page).tap();
+    await expect(shapes(page)).toBeHidden();
+    await expect(page.getByText("6 parts")).toBeVisible();
   });
 });

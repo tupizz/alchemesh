@@ -341,12 +341,29 @@ header > .script-button[aria-pressed="true"] {
 }
 
 #shapes button {
+  position: relative;
   display: grid;
   grid-template-rows: 64px auto;
   place-items: center;
   gap: 2px;
   padding: 4px 4px 7px;
   border-radius: 5px;
+}
+
+#shapes kbd {
+  display: none;
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  background: #474747;
+}
+
+#shapes[data-numbers] kbd {
+  display: block;
+}
+
+#shapes button[data-under] {
+  background: rgb(255 255 255 / 0.12);
 }
 
 #shapes span::first-letter {
@@ -959,6 +976,11 @@ h2 {
   border-radius: 5px;
   background: var(--over);
   color: var(--text);
+}
+
+/* A finger goes from it to a picture. */
+[popovertarget="shapes"]:not([popovertargetaction]) {
+  touch-action: none;
 }
 
 .viewport > .add[aria-disabled="true"] {
