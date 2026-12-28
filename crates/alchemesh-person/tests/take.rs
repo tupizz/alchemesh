@@ -9,7 +9,7 @@ static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../
 /// Half of how wide the cup is, in metres
 const HALF: f64 = 0.04;
 /// From the middle of a palm to its skin, and what a palm can be away from a thing that it holds
-const NEAR: f64 = 0.03;
+const NEAR: f64 = 0.04;
 const HANDS: [Part; 2] = [Part::LeftHand, Part::RightHand];
 /// On a table before their left hand, and before their right one
 const LEFT: [f64; 3] = [0.2, -0.34, 0.95];
@@ -151,8 +151,35 @@ fn the_fingers_close_around_the_thing_and_open_again() {
         (end - BODY.point(&film.shaped, pose, Part::RightHand)).len()
     };
     let [(_, Some(taken)), (_, Some(left))] = film.act.grips[..] else { panic!("a take and a put") };
-    let (first, held, end) = (bent(&film.act.play[0]), bent(&film.act.play[(taken + left) / 2]), bent(&film.act.play[film.act.play.len() - 1]));
-    assert!(held < first - 0.01 && (end - first).abs() < 1e-6, "{first:.3} {held:.3} {end:.3}");
+    let (first, open, held, end) = (bent(&film.act.play[0]), bent(&film.act.play[taken]), bent(&film.act.play[(taken + left) / 2]), bent(&film.act.play[film.act.play.len() - 1]));
+    assert!(held < open - 0.004 && (end - first).abs() < 1e-6, "{first:.3} {open:.3} {held:.3} {end:.3}");
+}
+
+#[test]
+fn the_skin_stays_out_of_the_thing_and_goes_around_it() {
+    for height in [1.45, 1.7, 2.05] {
+        for (half, x) in [(0.02, -0.2), (0.04, -0.2), (0.04, 0.2), (0.06, -0.2)] {
+            let at = Vec3::new(x, -0.34, 0.95) * (height / 1.7);
+            let film = film(height, &[Move::Take(at.to_array(), half), Move::Stop(0.3)]);
+            let (hand, taken) = film.act.grips[0];
+            let taken = taken.expect("a thing in reach");
+            // Before the hand closes, as it closes, and closed: the arm waits for the fingers.
+            for moment in [taken - 2, taken, taken + 2, taken + 4] {
+                let skin = BODY.bend(&film.shaped, &BODY.motions(&film.shaped, &film.act.play[moment]));
+                let around: Vec<Vec3> = skin.into_iter().map(|p| p - at).filter(|p| p.z.abs() < 0.05).collect();
+                let deep = around.iter().map(|p| half - p.x.hypot(p.y)).fold(f64::MIN, f64::max);
+                assert!(deep < 0.012, "{height} m, {half} m, {hand:?}, {} moments later: {deep:.3} m inside", moment as i64 - taken as i64);
+                if moment == taken + 4 && half < 0.05 {
+                    // Skin on the thing in every direction but one gap, which is less than half a turn. No hand goes
+                    // so far around what is 12 cm wide.
+                    let mut ways: Vec<f64> = around.iter().filter(|p| p.x.hypot(p.y) < half + 0.02).map(|p| p.y.atan2(p.x)).collect();
+                    ways.sort_by(f64::total_cmp);
+                    let gap = ways.windows(2).map(|two| two[1] - two[0]).fold(ways[0] + std::f64::consts::TAU - ways[ways.len() - 1], f64::max);
+                    assert!(gap < std::f64::consts::PI, "{height} m, {half} m, {hand:?}: open over {:.0} degrees", gap.to_degrees());
+                }
+            }
+        }
+    }
 }
 
 #[test]

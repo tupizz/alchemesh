@@ -95,6 +95,9 @@ const GRIP: f64 = 0.25;
 const CARRY: Vec3 = Vec3::new(0.2, -0.38, 0.22);
 /// From the middle of a palm to its skin, and the most that a hand turns on its wrist for a thing
 const PALM: f64 = 0.02;
+const FINGER: f64 = 0.01;
+/// How much a finger closes at a time, from flat to a fist, until it is on a thing
+const CLOSING: f64 = 1.0 / 32.0;
 const MOST_WRIST: f64 = 50.0 * PI / 180.0;
 /// Closer than this to the side of a thing, in metres, a hand can close around it.
 const TOUCHES: f64 = 0.01;
@@ -294,6 +297,11 @@ fn turned(from: f64, to: f64) -> f64 {
 }
 
 /// Adds the moments of so many seconds. `late` is how far the first one is after the start.
+/// How far a palm is to the side of a thing and behind its middle, with room for the thumb
+fn beside(half: f64) -> Vec3 {
+    Vec3::new(half + PALM, 0.8 * half + FINGER, 0.0)
+}
+
 fn film(moments: &mut Vec<Moment>, late: &mut f64, seconds: f64, at: &dyn Fn(f64) -> Moment) {
     let mut now = *late;
     while now < seconds {
@@ -359,7 +367,7 @@ impl Body {
                 }
                 let there = Goal { side, point, along: false, half, is_closed: is_put };
                 stays.reach[0] = ([Some(there); 2], 1.0);
-                let far = (self.point(shaped, &walker.posed(stays), HANDS[side]) - point).len() - half.map_or(0.0, |half| half + PALM);
+                let far = (self.point(shaped, &walker.posed(stays), HANDS[side]) - point).len() - half.map_or(0.0, |half| beside(half).len());
                 let is_there = far < if half.is_some() { TOUCHES } else { THERE };
                 hands.push((HANDS[side], if is_there { 0.0 } else { far }));
                 goal = goal.filter(|goal| goal.side != side);
@@ -905,23 +913,18 @@ impl<'a> Walker<'a> {
         let stays = from.map(|goal| goal.side) == to.map(|goal| goal.side);
         for (goal, part) in [(from, if stays { 1.0 } else { 1.0 - way }), (to, way)] {
             let Some(goal) = goal else { continue };
-            let there = self.there(own.clone(), goal);
-            for joint in self.joints.arms[goal.side] {
+            let there = self.there(own.clone(), goal, closed);
+            let arm = self.joints.arms[goal.side];
+            for joint in arm.into_iter().chain((1..=20).map(|finger| arm[3] + finger)) {
                 pose.turns[joint] = mix(pose.turns[joint], there.turns[joint], part);
             }
             self.around_belly(pose, goal.side, if stays { 0.0 } else { part });
-            if closed > 0.0 {
-                let fist = self.fist.get_or_init(|| Pose::fist(self.body));
-                let fingers = format!("{}_hand_", SIDES[goal.side].name());
-                for (at, _) in self.body.joints.iter().enumerate().filter(|(_, joint)| joint.name.starts_with(&fingers)) {
-                    pose.turns[at] = mix(own.turns[at], fist.turns[at], closed);
-                }
-            }
         }
     }
 
-    /// The palm at a point, or at the side of a thing: the thumb is up, and the fingers point away from the shoulder.
-    fn there(&self, mut pose: Pose, Goal { side, point, along, half, .. }: Goal) -> Pose {
+    /// The palm at a point, or at the side of a thing: the fingers point away from the shoulder and the thumb goes
+    /// behind the thing. Each finger closes until it is on the thing.
+    fn there(&self, mut pose: Pose, Goal { side, point, along, half, .. }: Goal, closed: f64) -> Pose {
         let Some(half) = half else {
             self.body.bring_arm(self.shaped, &mut pose, SIDES[side], point);
             return pose;
@@ -932,16 +935,39 @@ impl<'a> Walker<'a> {
         let middle = if along { hips.1 + turn(yawed(towards(self.ahead(&gone))), point) } else { point };
         let way = middle - gone[arm].1;
         let ahead = Vec3::new(way.x, way.y, 0.0).normalized();
-        let goal = middle - UP.cross(ahead) * ([-1.0, 1.0][side] * (half + PALM));
-        let [index, middle, pinky] = self.body.limb(SIDES[side], ["hand_index_1", "hand_middle_1", "hand_pinky_1"]).map(|joint| self.shaped.joints[joint]);
-        let level = between((middle - self.shaped.joints[hand]).normalized(), ahead);
+        let beside = beside(half);
+        let goal = middle - UP.cross(ahead) * ([-1.0, 1.0][side] * beside.x) - ahead * beside.y;
+        let [index, knuckle, pinky] = self.body.limb(SIDES[side], ["hand_index_1", "hand_middle_1", "hand_pinky_1"]).map(|joint| self.shaped.joints[joint]);
+        let level = between((knuckle - self.shaped.joints[hand]).normalized(), ahead);
         let down = turn(level, pinky - index);
         let level = after(between((down - ahead * down.dot(ahead)).normalized(), -UP), level);
-        let own = pose.turns[hand];
+        let own = self.stand.turns[hand];
         for _ in 0..4 {
             let carried = self.body.gone(self.shaped, &pose)[elbow].0;
             pose.turns[hand] = within(MOST_WRIST, own, after(back(carried), level));
             self.body.bring_arm(self.shaped, &mut pose, SIDES[side], goal);
+        }
+        let fist = self.fist.get_or_init(|| Pose::fist(self.body));
+        let gone = self.body.gone(self.shaped, &pose);
+        // The four joints of the thumb come after the hand, and then those of each finger.
+        pose.turns[hand + 2] = fist.turns[hand + 2];
+        for first in (hand + 5..hand + 21).step_by(4) {
+            let mut share = 0.0;
+            'closing: while share < 1.0 {
+                let more = share + CLOSING;
+                let (mut carried, mut at) = (gone[hand].0, gone[first].1);
+                for joint in first..first + 3 {
+                    carried = after(carried, around_part(fist.turns[joint], more));
+                    at += turn(carried, self.shaped.joints[joint + 1] - self.shaped.joints[joint]);
+                    if Vec3::new(at.x - middle.x, at.y - middle.y, 0.0).len() < half + FINGER {
+                        break 'closing;
+                    }
+                }
+                share = more;
+            }
+            for joint in first..first + 3 {
+                pose.turns[joint] = around_part(fist.turns[joint], share * closed);
+            }
         }
         pose
     }
