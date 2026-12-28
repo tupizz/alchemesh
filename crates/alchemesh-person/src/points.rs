@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{after, around, back, between, half, mix, turn, Turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, half, mix, turn};
 use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped, Side};
 
@@ -28,7 +28,6 @@ pub enum Part {
     Head,
 }
 
-const SIDES: [Side; 2] = [Side::Left, Side::Right];
 /// What bends when the head goes away from the hips.
 const BACK: [&str; 4] = ["spine_1", "spine_2", "spine_3", "neck"];
 const MOST_LEAN: f64 = 75.0 * PI / 180.0;
@@ -323,7 +322,7 @@ impl Body {
     }
 
     /// Puts the palm of a hand at a point. The hand stays as it is on its forearm.
-    fn bring_arm(&self, shaped: &Shaped, pose: &mut Pose, side: Side, goal: Vec3) {
+    pub(crate) fn bring_arm(&self, shaped: &Shaped, pose: &mut Pose, side: Side, goal: Vec3) {
         let [collar, arm, elbow, hand] = self.limb(side, ["shoulder", "arm", "elbow", "hand"]);
         let part = if side == Side::Left { Part::LeftHand } else { Part::RightHand };
         let palm = shaped.joints[hand] - shaped.joints[elbow] + turn(pose.turns[hand], self.held(shaped, part).1);

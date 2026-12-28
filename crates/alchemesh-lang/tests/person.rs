@@ -122,6 +122,51 @@ fn every_expression_of_the_body_is_an_argument() {
 }
 
 #[test]
+fn every_proportion_of_the_body_is_an_argument_and_so_is_every_face() {
+    let body = Body::read(PACK).expect("the pack");
+    let plain = mesh(&run("ana = person()").expect("a person"), "ana").verts;
+    for word in body.proportions().map(|name| format!("{name}=-0.5")).chain([format!("face={}", body.faces())]) {
+        let changed = mesh(&run(&format!("ana = person({word})")).expect("a person"), "ana").verts;
+        assert!(plain.iter().zip(&changed).any(|(p, q)| (*p - *q).len() > 2e-3), "{word} changes nothing");
+    }
+    for (word, right) in [("waist=1.5", "-1"), ("face=33", "32"), ("face=1.5", "whole")] {
+        let why = run(&format!("ana = person({word})")).expect_err("an error");
+        assert!(why.contains(right), "{word}: {why}");
+    }
+}
+
+#[test]
+fn hair_brings_brows_and_the_haircut_says_which_hair() {
+    let faces = |script: &str, name: &str| {
+        let person = mesh(&run(script).expect("a person"), "ana");
+        let at = person.materials.iter().position(|material| material.name == name);
+        at.map(|at| (person.materials[at].color, person.faces.iter().filter(|face| usize::from(face.mat_id) == at).count()))
+    };
+    let brown = "hair=(0.4, 0.2, 0.1)";
+    assert_eq!(faces("ana = person()", "brows"), None);
+    assert_eq!(faces(&format!("ana = person({brown})"), "hair"), faces(&format!("ana = person({brown}, haircut=\"short\")"), "hair"));
+    let (color, brows) = faces(&format!("ana = person({brown}, haircut=\"none\")"), "brows").expect("brows");
+    assert!(brows > 40 && color[0] < 0.4 && color[0] > color[1], "{color:?}");
+    assert_eq!(faces(&format!("ana = person({brown}, haircut=\"none\")"), "hair").map(|(_, count)| count), Some(0));
+    for name in Body::read(PACK).expect("the pack").haircuts() {
+        run(&format!("ana = person({brown}, haircut=\"{name}\")")).expect("a haircut");
+    }
+
+    let wig = run(&format!("ana = person({brown}, haircut=\"wig\")")).expect_err("an error");
+    assert!(wig.contains("There are none, close, short, full, bob"), "{wig}");
+    let bare = run("ana = person(haircut=\"bob\")").expect_err("an error");
+    let line = bare.split_once("such as ").expect("a line that works").1.split_inclusive(')').take(2).collect::<String>();
+    run(&format!("ana = {line}")).expect("the line of the error");
+}
+
+#[test]
+fn eyes_have_a_colour_and_the_one_of_before_without_it() {
+    let colour = |script: &str| mesh(&run(script).expect("a person"), "ana").materials.iter().find(|material| material.name == "irises").expect("a material").color;
+    assert_eq!(colour("ana = person()"), [0.35, 0.4, 0.42, 1.0]);
+    assert_eq!(colour("ana = person(eyes=(0.3, 0.2, 0.1))"), [0.3, 0.2, 0.1, 1.0]);
+}
+
+#[test]
 fn a_person_is_a_part_like_the_others() {
     let scene = run("ana = person() | move(1, 0, 0)\nrow = inst(ana, at=[(0, 1, 0), (0, 2, 0)])").expect("a person that moves");
     let person = scene.get_invariants("ana").expect("a part");
@@ -157,7 +202,7 @@ fn the_reference_has_every_pose_and_every_expression() {
     let body = Body::read(PACK).expect("the pack");
     let text = alchemesh_lang::spec_topic("person").expect("the topic");
     let poses: Vec<&str> = Pose::names().collect();
-    for name in body.expressions().chain(poses) {
+    for name in body.expressions().chain(body.proportions()).chain(body.haircuts()).chain(poses) {
         assert!(text.contains(name), "'{name}' is not in the reference");
     }
 }

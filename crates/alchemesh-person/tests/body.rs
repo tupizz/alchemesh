@@ -30,6 +30,9 @@ struct Case {
     /// Metres of longer bones
     taller: f64,
     face: HashMap<String, f64>,
+    proportions: HashMap<String, f64>,
+    /// The number of the face
+    looks: f64,
     turns: HashMap<String, [f64; 4]>,
     shift: [f64; 3],
     verts: Vec<[f64; 3]>,
@@ -48,7 +51,8 @@ fn a_body_goes_where_googles_own_code_takes_it() {
     for case in &google.cases {
         // Half of the growth is longer bones, which Google's code knows, and half is size.
         let grown = (google.height + case.taller) / google.height;
-        let shape = Shape { height: google.height * grown * grown, face: case.face.iter().map(|(name, share)| (name.clone(), *share)).collect() };
+        let named = |shares: &HashMap<String, f64>| shares.iter().map(|(name, share)| (name.clone(), *share)).collect();
+        let shape = Shape { height: google.height * grown * grown, proportions: named(&case.proportions), face: case.looks, expression: named(&case.face), haircut: None };
         let shaped = body.shape(&shape).expect("a body");
         let mut pose = Pose::rest(&body);
         pose.shift = ours(case.shift) * grown;
@@ -277,7 +281,7 @@ fn clothes_are_plain_between_the_legs_and_on_the_chest() {
 fn a_wink_moves_one_eye_and_the_other_wink_is_its_mirror_image() {
     let body = body();
     let still = body.shape(&Shape::default()).expect("a body").verts;
-    let face = |name: &str| body.shape(&Shape { face: vec![(name.into(), 1.0)], ..Shape::default() }).expect("a face").verts;
+    let face = |name: &str| body.shape(&Shape { expression: vec![(name.into(), 1.0)], ..Shape::default() }).expect("a face").verts;
     let (left, right) = (face("wink_left"), face("wink_right"));
 
     let farthest = |verts: &[Vec3], side: f64| still.iter().zip(verts).filter(|(p, _)| p.x * side > 0.004).map(|(p, q)| (*q - *p).len()).fold(0.0, f64::max);
@@ -288,7 +292,7 @@ fn a_wink_moves_one_eye_and_the_other_wink_is_its_mirror_image() {
 #[test]
 fn an_unknown_expression_names_every_one_there_is() {
     let body = body();
-    let why = body.shape(&Shape { face: vec![("smlie".into(), 1.0)], ..Shape::default() }).expect_err("a typing mistake");
+    let why = body.shape(&Shape { expression: vec![("smlie".into(), 1.0)], ..Shape::default() }).expect_err("a typing mistake");
 
     assert!(why.contains("smlie"));
     for name in body.expressions() {
@@ -300,7 +304,7 @@ fn an_unknown_expression_names_every_one_there_is() {
 fn an_expression_goes_from_0_to_1() {
     let body = body();
     for share in [-0.1, 1.1, f64::NAN] {
-        let why = body.shape(&Shape { face: vec![("smile".into(), share)], ..Shape::default() }).expect_err("too much");
+        let why = body.shape(&Shape { expression: vec![("smile".into(), share)], ..Shape::default() }).expect_err("too much");
         assert!(why.contains("smile") && why.contains("0 to 1"), "{why}");
     }
 }
@@ -335,7 +339,7 @@ fn answered(body: &Body, asked: &str) -> Vec<Vec3> {
 fn a_person_at_rest_looks_friendly_and_an_expression_replaces_that() {
     let body = Body::read(PACK).expect("the pack of the repository");
     let drawn = |face: &[(&str, f64)]| {
-        let shape = Shape { face: face.iter().map(|(name, share)| ((*name).into(), *share)).collect(), ..Shape::default() };
+        let shape = Shape { expression: face.iter().map(|(name, share)| ((*name).into(), *share)).collect(), ..Shape::default() };
         let shaped = body.shape(&shape).expect("a body");
         let verts = body.bend(&shaped, &body.motions(&shaped, &Pose::named(&body, "stand").expect("a pose")));
         let floor = verts.iter().map(|p| p.z).fold(f64::MAX, f64::min);

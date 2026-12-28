@@ -17,7 +17,7 @@
 use alchemesh_geometry::math::Vec3;
 
 use crate::bend::Bone;
-use crate::{number, Body, Move, Part, Pose, Shape, Shaped};
+use crate::{number, Body, Haircut, Move, Part, Pose, Shape, Shaped};
 
 /// The face of someone at rest: a little of a smile, a smooth forehead and a closed mouth. The body as drawn
 /// frowns. An expression takes its place as it grows.
@@ -48,16 +48,19 @@ impl Body {
             match name {
                 "pose" => pose = value,
                 "height" => shape.height = number()?,
+                "face" => shape.face = number()?,
+                "haircut" => shape.haircut = Some(value.to_string()),
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
                 _ if value.contains(' ') => points.push(read_point(name, value)?),
-                _ => shape.face.push((name.to_string(), number()?)),
+                _ if self.proportions().any(|known| known == name) => shape.proportions.push((name.to_string(), number()?)),
+                _ => shape.expression.push((name.to_string(), number()?)),
             }
         }
         let mut pose = Pose::named(self, pose)?;
         self.check(&shape)?;
-        let calm = 1.0 - shape.face.iter().map(|(_, share)| *share).fold(0.0, f64::max);
-        let asked = shape.face.iter().map(|(name, share)| (&**name, *share));
-        let shaped = self.shaped(shape.height, asked.chain(CALM.map(|(name, share)| (name, share * calm))));
+        let calm = 1.0 - shape.expression.iter().map(|(_, share)| *share).fold(0.0, f64::max);
+        let asked = shape.expression.iter().map(|(name, share)| (&**name, *share));
+        let shaped = self.shaped(&shape, asked.chain(CALM.map(|(name, share)| (name, share * calm))));
         if !moves.is_empty() {
             // Someone who walks for hours is refused before all their steps are made.
             let mut at = Vec3::ZERO;
@@ -73,21 +76,24 @@ impl Body {
             if play.is_empty() || play.len() as f64 > MOST_SECONDS * Self::MOMENTS {
                 return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
             }
-            let mut out = self.written(&[], &self.bend(&shaped, &self.motions(&shaped, &play[0])));
+            let mut out = self.written(self.haircut(&shape), &[], &self.bend(&shaped, &self.motions(&shaped, &play[0])));
             self.write_play(&shaped, &play, &mut out);
             return Ok(out);
         }
+        self.make_room(&shaped, &mut pose);
         self.put_down(&shaped, &mut pose);
         let missed = self.bring(&shaped, &mut pose, &points);
-        Ok(self.written(&missed, &self.bend(&shaped, &self.motions(&shaped, &pose))))
+        Ok(self.written(self.haircut(&shape), &missed, &self.bend(&shaped, &self.motions(&shaped, &pose))))
     }
 
-    fn written(&self, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
+    fn written(&self, cut: Option<&Haircut>, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
         let mut out = START.to_vec();
-        for count in [verts.len(), self.quads.len(), self.regions.len()] {
+        // The last region is the brows, which come with a haircut.
+        let regions = &self.regions[..self.regions.len() - usize::from(cut.is_none())];
+        for count in [verts.len(), self.quads.len(), regions.len()] {
             out.extend((count as u32).to_le_bytes());
         }
-        for region in &self.regions {
+        for region in regions {
             write_name(region, &mut out);
         }
         out.push(missed.len() as u8);
@@ -97,7 +103,13 @@ impl Body {
         }
         out.extend(verts.iter().flat_map(|p| p.to_array()).flat_map(number));
         out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        let start = out.len();
         out.extend(&self.region_of);
+        for (region, own) in out[start..].iter_mut().zip(cut.iter().flat_map(|cut| &cut.regions)) {
+            if *own > 0 {
+                *region = *own;
+            }
+        }
         out
     }
 

@@ -41,6 +41,8 @@ pub(crate) struct Bone {
     pub joint: usize,
 }
 
+pub(crate) const SIDES: [Side; 2] = [Side::Left, Side::Right];
+
 /// How every joint turns, from the body as drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pose {
@@ -128,13 +130,15 @@ impl Body {
     /// Where the vertices go with their bones.
     #[must_use]
     pub fn bend(&self, shaped: &Shaped, motions: &[Motion]) -> Vec<Vec3> {
-        let bent = |(p, follows): (&Vec3, &[(u8, u8); crate::MOST_JOINTS])| {
-            follows.iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
-                let Motion { turn, shift } = &motions[usize::from(*bone)];
-                sum + (p.mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
-            })
-        };
-        shaped.verts.iter().zip(&self.weights).map(bent).collect()
+        (0..shaped.verts.len()).map(|v| self.bent(shaped, motions, v)).collect()
+    }
+
+    /// Where one vertex goes with its bones.
+    pub(crate) fn bent(&self, shaped: &Shaped, motions: &[Motion], v: usize) -> Vec3 {
+        self.weights[v].iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
+            let Motion { turn, shift } = &motions[usize::from(*bone)];
+            sum + (shaped.verts[v].mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
+        })
     }
 }
 

@@ -7,15 +7,26 @@ use crate::pipeline::Val;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::person::{mesh_of, missed};
 
-/// The first argument of the face. The ones after it are expressions, until the colours.
-const FACE: usize = 2;
+/// The numbers that say how a body is and what its face does. The host knows them by the same names.
+const SHARES: [&str; 2] = [": -1..1 = 0", ": 0..1 = 0"];
 /// What goes to a point: in metres, from the place on the floor under the person and before they turn.
 const POINTS: [&str; 6] = ["left_hand", "right_hand", "left_foot", "right_foot", "hips", "head"];
-const COLOURS: [&str; 4] = ["skin", "top", "trousers", "shoes"];
+/// What has a colour, and the material of the body that gets it.
+const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers", "trousers"), ("shoes", "shoes"), ("hair", "hair"), ("eyes", "irises")];
+/// Brows are darker than the hair by this.
+const BROWS: f32 = 0.65;
 
 const ARGUMENTS: &[&str] = &[
     "pose: text = stand",
     "height: number = 1.7",
+    "build: -1..1 = 0",
+    "shoulders: -1..1 = 0",
+    "chest: -1..1 = 0",
+    "waist: -1..1 = 0",
+    "hip_width: -1..1 = 0",
+    "legs: -1..1 = 0",
+    "arms: -1..1 = 0",
+    "face: whole 0..32 = 0",
     "smile: 0..1 = 0",
     "surprise: 0..1 = 0",
     "shout: 0..1 = 0",
@@ -37,6 +48,9 @@ const ARGUMENTS: &[&str] = &[
     "top: color = (0.42, 0.52, 0.6)",
     "trousers: color = (0.27, 0.3, 0.36)",
     "shoes: color = (0.92, 0.92, 0.9)",
+    "hair: color = (0, 0, 0, 0)",
+    "haircut: text = auto",
+    "eyes: color = (0.35, 0.4, 0.42)",
     "left_hand: points = ()",
     "right_hand: points = ()",
     "left_foot: points = ()",
@@ -52,14 +66,25 @@ const ARGUMENTS: &[&str] = &[
 
 pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
     .topic("person")
-    .usage(r#"person(pose="stand", height=1.7, smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)"#)
+    .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)"#)
     .make(|work, given| {
         let mut asked = format!("person:height={};pose={}", given.get::<f64>("height"), given.get::<String>("pose"));
-        for argument in ARGUMENTS[FACE..].iter().map_while(|argument| argument.strip_suffix(": 0..1 = 0")) {
+        for argument in ARGUMENTS.iter().filter_map(|argument| SHARES.iter().find_map(|share| argument.strip_suffix(share))) {
             let share: f64 = given.get(argument);
-            if share > 0.0 {
+            if share != 0.0 {
                 asked += &format!(";{argument}={share}");
             }
+        }
+        let face: usize = given.get("face");
+        if face > 0 {
+            asked += &format!(";face={face}");
+        }
+        // No hair is hair that nobody can see.
+        let ([red, green, blue, solid], cut) = (given.get::<[f32; 4]>("hair"), given.get::<String>("haircut"));
+        if solid > 0.0 {
+            asked += &format!(";haircut={}", if cut == "auto" { "short" } else { &cut });
+        } else if cut != "auto" {
+            return Err(format!("haircut= needs the colour of the hair in hair=, such as person(hair=(0.2, 0.13, 0.08), haircut=\"{cut}\")"));
         }
         for part in POINTS {
             match given.get::<Vec<Vec3>>(part)[..] {
@@ -78,8 +103,10 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
             work.warn(format!("person(): {part}= is out of reach, and stops {far:.2} m from its point"));
         }
         for material in &mut person.materials {
-            if let Some(name) = COLOURS.iter().find(|name| **name == material.name) {
-                material.color = given.get(name);
+            if let Some((argument, _)) = COLOURS.iter().find(|(_, of)| *of == material.name) {
+                material.color = given.get(argument);
+            } else if material.name == "brows" {
+                material.color = [red * BROWS, green * BROWS, blue * BROWS, solid];
             }
         }
         // Skin that touches skin, such as an arm against the body, is how a person is.

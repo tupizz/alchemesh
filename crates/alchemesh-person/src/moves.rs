@@ -9,9 +9,9 @@ use std::f64::consts::PI;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{after, around, back, between, mix, turn, Turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, mix, turn};
 use crate::number::sin_cos;
-use crate::{Body, Pose, Shaped, Side};
+use crate::{Body, Pose, Shaped};
 
 /// One thing that a person does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -30,7 +30,6 @@ const LEFT: Vec3 = Vec3::new(1.0, 0.0, 0.0);
 const BEHIND: Vec3 = Vec3::new(0.0, 1.0, 0.0);
 const UP: Vec3 = Vec3::new(0.0, 0.0, 1.0);
 const REST: Turn = [0.0, 0.0, 0.0, 1.0];
-const SIDES: [Side; 2] = [Side::Left, Side::Right];
 
 /// Steps of someone 1.7 m tall, in metres and seconds. The time goes with the root of the height, as a pendulum.
 const STEP: f64 = 0.65;
@@ -182,7 +181,11 @@ impl Body {
 
 impl<'a> Walker<'a> {
     fn new(body: &'a Body, shaped: &'a Shaped) -> Self {
-        let named = |name: &str| Pose::named(body, name).unwrap_or_else(|_| Pose::rest(body));
+        let named = |name: &str| {
+            let mut pose = Pose::named(body, name).unwrap_or_else(|_| Pose::rest(body));
+            body.make_room(shaped, &mut pose);
+            pose
+        };
         let of = |parts: [&str; 4]| SIDES.map(|side| parts.map(|part| body.joint(&format!("{}_{part}", side.name()))));
         let joints = Joints {
             hips: body.joint("hips"),
