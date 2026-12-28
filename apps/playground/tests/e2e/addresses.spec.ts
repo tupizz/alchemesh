@@ -33,7 +33,8 @@ test.describe("each address", () => {
       await page.goto(at.home);
       const links = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
       const ways = [...new Set(links)];
-      expect(ways.length).toBeGreaterThan(10);
+      // Five machines on the table, and one in each of the five sections.
+      expect(ways.length).toBeGreaterThanOrEqual(10);
       for (const way of ways.filter((_, i) => i % 3 === part)) {
         const { hash, search } = new URL(way);
         await page.goto(way);
@@ -279,6 +280,8 @@ test.describe("the presentation", () => {
   for (const [width, height] of [[1280, 800], [390, 844]])
     test(`at ${width} points its line covers nothing and moves nothing`, async ({ at, page, context }) => {
       await page.setViewportSize({ width, height });
+      // Or the person on the table walks, and takes a link along.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(at.home);
       const places = () => page.locator("main section").first().locator("h1, a, p, canvas").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().toJSON()));
       await page.locator("section[data-live]").waitFor();
