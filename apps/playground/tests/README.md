@@ -161,6 +161,7 @@ Written before the code. Each line names the test that covers it.
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
+| Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
