@@ -4,19 +4,21 @@ on:
     branches: ["measure/**"]
 jobs:
   about:
-    name: ${{ matrix.what }}
+    name: ${{ matrix.page }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        what: [1/3, 2/3, 3/3, again-1, again-2, at-once, addresses]
+        page: [camera, main]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-      - if: matrix.what == 'at-once'
+      - if: matrix.page == 'main'
         run: |
-          sed -i 's/lamp: \[0.3, 1.3\]/lamp: [0.8, 0.801]/' apps/playground/src/about/tour.ts
-          grep -n 'lamp: \[0.8' apps/playground/src/about/tour.ts
+          git fetch -q --depth 1 origin d918a90a71c128fd3fedebce9b36deecf356b811
+          git rm -rq apps/playground/src apps/playground/public
+          git checkout FETCH_HEAD -- apps/playground
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,10 +26,6 @@ jobs:
       - run: npm run build -w apps/playground
       - working-directory: apps/playground
         run: |
-          npx playwright install --with-deps --no-shell chromium
-          case "${{ matrix.what }}" in
-            */3) npx playwright test about.spec.ts --project page --shard ${{ matrix.what }} --trace off --retries 0 ;;
-            addresses) npx playwright install --with-deps webkit firefox; xvfb-run -a npx playwright test --project addresses --trace off --retries 0 ;;
-            at-once) npx playwright test about.spec.ts --project page -g "without a flash" --repeat-each 4 --trace off --retries 0 ;;
-            *) npx playwright test about.spec.ts --project page -g "the opening" --repeat-each 6 --trace off --retries 0 ;;
-          esac
+          npx playwright install --with-deps firefox
+          npx playwright install --no-shell chromium
+          xvfb-run -a npx playwright test addresses-firefox --project addresses -g "the line of the presentation opens" --repeat-each 12 --trace off --retries 0
