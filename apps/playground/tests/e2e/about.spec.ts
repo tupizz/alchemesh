@@ -333,7 +333,20 @@ test("without WebGL a picture stands there, and the way to the editor works", as
   expect(await page.locator("section img").first().evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(1000);
   // Nobody can say which object a link would open.
   await expect(page.locator("[data-object]:visible")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Open the editor" }).first()).toHaveAttribute("href", "/");
+  await page.getByRole("link", { name: "Open the editor" }).first().click();
+  await page.getByRole("region", { name: "Parts" }).waitFor();
+});
+
+test("on another computer every link stays there", async ({ page }) => {
+  await page.goto("/about");
+  const links = await page.locator('main a[href^="/"]').evaluateAll((links) => links.map((link) => link.getAttribute("href")!));
+  expect(links.length).toBeGreaterThan(10);
+  for (const link of new Set(links)) {
+    const got = await page.request.get(link);
+    expect([new URL(got.url()).host, got.status()], link).toEqual([new URL(page.url()).host, 200]);
+  }
+  await page.getByRole("link", { name: "Open the editor" }).first().click();
+  await page.waitForURL("/");
 });
 
 test("the editor loads nothing of this page", async ({ page }) => {

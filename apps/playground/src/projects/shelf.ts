@@ -1,5 +1,6 @@
 /** The projects that this browser keeps. Nothing of them goes to a server. */
 import type { Said } from "../agent/prompt.ts";
+import type { Given } from "../handover/words.ts";
 import { openDatabase, whenDone } from "./database.ts";
 import { FileShelf, type KeptFile } from "./file-shelf.ts";
 
@@ -23,6 +24,8 @@ export interface Project {
   conversation?: Remembered | null;
   /** The demo that wrote it, and the script as the demo left it. */
   demo?: Played | null;
+  /** Which state of a project at the first address it was when it came. */
+  came?: string;
 }
 
 export interface Played {
@@ -53,7 +56,7 @@ export interface Removed {
 /** `full` has no space for it. `newer` belongs to a later version of this page. */
 export type NotKept = "full" | "newer" | "lost";
 
-const NAME = "alchemesh";
+export const NAME = "alchemesh";
 const VERSION = 1;
 const PROJECTS = "projects";
 const PICTURES = "pictures";
@@ -237,6 +240,24 @@ export class Shelf {
     await this.#edit(project.id, (now) => now ?? project);
     if (picture) await this.paint(project.id, picture, project.script);
     await this.#files?.write(files);
+  }
+
+  /**
+   * Takes in a project of the first address. To take the same one again changes nothing. When this address has
+   * another state of it, both stay.
+   */
+  async adopt({ project, stamp, picture, files }: Given): Promise<void> {
+    // Without its files it would not be whole, and the first address still has all of it.
+    if (files.length && !this.#files) throw new Error("There is no place for files.");
+    const now = await this.read(project.id);
+    const isOther = now && now.came !== stamp;
+    const own = { ...(isOther ? { ...copyOf(project, `${project.id}.${stamp}`), room: null, version: 1 } : project), came: stamp };
+    const kept = files.map(({ name, bytes }) => ({ project: own.id, name, bytes: new Blob([bytes]) }));
+    // Before it, so that nobody opens it without them. Again after it, because another page deletes files without a project.
+    await this.#files?.add(own.id, kept);
+    await this.#edit(own.id, (now) => (now ? null : own));
+    await this.#files?.add(own.id, kept);
+    if (picture && !(await this.picture(own.id))) await this.paint(own.id, new Blob([picture.bytes], { type: picture.type }), own.script);
   }
 
   /** Reads and writes in one transaction, so no other page comes between. `null` writes nothing. */
