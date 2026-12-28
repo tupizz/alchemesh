@@ -4,6 +4,8 @@ Alchemesh is a 3D modelling program in Rust that makes models from short scripts
 You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the npm package](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and in the browser at [editor.alchemesh.dev](https://editor.alchemesh.dev).
 The [README](../README.md) has the first part, in one minute.
 
+These pages describe the `main` branch. What says "after 0.4.8" is not in the npm package yet, and comes with its next version.
+
 ```mermaid
 flowchart LR
   subgraph Callers
@@ -73,13 +75,13 @@ These root files are packaged inside the `alchemesh` npm tarball and tuned for c
 
 - [`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md): Hard budgets for binary size, MCP tokens, strict manifoldness, and opt-in crates.
 - [`ROADMAP.md`](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md): Project roadmap and milestone status.
-- [`contribute/README.md`](https://github.com/tupizz/alchemesh/blob/main/contribute/README.md): Design blueprints for planned opt-in addons (`alchemesh-print`, `alchemesh-ue`, craftsmanship, retopology feasibility).
+- [`contribute/README.md`](https://github.com/tupizz/alchemesh/blob/main/contribute/README.md): Design notes for opt-in addons, such as `alchemesh-print`, which exists, and `alchemesh-ue`, which does not yet.
 
 ## Archived benchmark and engineering reports
 
 Historical phase reports and verification records remain at their original paths:
 
-- [Extended Benchmark Report (12 models across 10 labs)](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md)
+- [Extended Benchmark Report (12 models across 9 labs)](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md)
 - [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md)
 - [Phase 1.1: Blender 5.3 Architecture Audit](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_ARCHITECTURE_AUDIT.md)
 - [Phase 1.2: Headless Blender Baseline Report](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_BASELINE_REPORT.md)

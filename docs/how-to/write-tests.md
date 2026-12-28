@@ -99,5 +99,5 @@ node tests/interfaces.mjs target/ci                      # every interface, afte
 uv run --no-project --with tiktoken python tests/e2e/run_e2e.py   # printing, after cargo build --release -p alchemesh-cli -p alchemesh-mcp -p alchemesh-print
 ```
 
-`cargo test` with no arguments covers only the five default crates.
+`cargo test` with no arguments covers only the crates in `default-members`.
 The commands that CI runs are in `.github/workflows/ci.yml`; run those once before you open the pull request.

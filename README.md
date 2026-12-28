@@ -49,15 +49,8 @@ For more, connect an OpenRouter account or an Anthropic API key.
 
 ## Your first part, in one minute
 
-There is no release to download yet, so you run Alchemesh from a clone.
-You need Git and Node.js 18 or newer, and nothing to compile: the repository contains the engine as WebAssembly.
-
-```bash
-git clone https://github.com/tupizz/alchemesh.git
-cd alchemesh
-```
-
-Save this in that folder as `mug.alchemesh`:
+You need Node.js 18 or newer, and there is nothing to install or compile.
+Save this as `mug.alchemesh`:
 
 ```alchemesh
 units("mm")
@@ -76,7 +69,7 @@ coaster = cyl(55, 6, segs=96, z0=0)
 Run it:
 
 ```bash
-node bin/alchemesh.mjs eval mug.alchemesh --scene --render mug.png --view iso --out mug.glb
+npx -y alchemesh eval mug.alchemesh --scene --render mug.png --view iso --out mug.glb
 ```
 
 <p>
@@ -93,11 +86,13 @@ The [tutorial](docs/tutorials/first-part.md) goes further, with holes, a section
 ### Compile it
 
 The native program runs the same scripts, converts files from one format to another, and takes a camera of your own.
-You need [rustup](https://rustup.rs) and a C linker.
+You need Git, [rustup](https://rustup.rs) and a C linker.
+Run this in the folder that has `mug.alchemesh`:
 
 ```bash
-cargo build --release
-target/release/alchemesh eval mug.alchemesh --scene --render mug.png --view iso --out mug.glb
+git clone https://github.com/tupizz/alchemesh.git
+cargo build --release --manifest-path alchemesh/Cargo.toml
+alchemesh/target/release/alchemesh eval mug.alchemesh --scene --render mug.png --view iso --out mug.glb
 ```
 
 ## Give it to your agent
@@ -134,19 +129,17 @@ An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent
 
 The last three are separate programs, and each one needs Rust and its own build.
 
-It does not animate, sculpt or trace light yet.
+It does not sculpt or trace light yet.
 The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) says in what order that comes.
 
 ## Build with it
 
 ### JavaScript
 
-There is no npm package yet, so make one from your clone.
 Run this in the folder of your own project:
 
 ```bash
-npm pack /path/to/alchemesh
-npm install ./alchemesh-*.tgz
+npm install alchemesh
 ```
 
 Save this as `cup.mjs`, and run it with `node cup.mjs`:

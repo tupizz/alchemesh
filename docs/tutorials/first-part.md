@@ -4,24 +4,22 @@ In this tutorial you will create a strictly watertight mounting bracket from scr
 
 ## Prerequisites
 
-- Git and Node.js 18 or newer.
+- Node.js 18 or newer.
 - No compiler, GPU or Blender installation is required.
 
-Alchemesh has no packaged release yet, so clone it and give its program a short name in this terminal:
+Give the program a short name in this terminal. `npx` downloads the package the first time:
 
 ```bash
-git clone https://github.com/tupizz/alchemesh.git
-cd alchemesh
-alias alchemesh="node '$PWD/bin/alchemesh.mjs'"
+alias alchemesh="npx -y alchemesh"
 ```
 
 The native program takes the same commands and gives the same results.
-To use it, [compile it](../../README.md#compile-it) and run `export PATH="$PWD/target/release:$PATH"` in place of the `alias`.
+To use it, [compile it](../../README.md#compile-it) and run `export PATH="$PWD/target/release:$PATH"` in the clone, in place of the `alias`.
 
 Create a clean folder for this walkthrough:
 
 ```bash
-mkdir ../alchemesh-first-part && cd ../alchemesh-first-part
+mkdir alchemesh-first-part && cd alchemesh-first-part
 ```
 
 Check that `alchemesh` runs cleanly:
@@ -30,7 +28,7 @@ Check that `alchemesh` runs cleanly:
 alchemesh --version
 ```
 
-You should see `alchemesh 0.4.8-dev`.
+You should see `alchemesh 0.4.8`.
 
 ## Step 1: Create and verify a base plate
 
@@ -93,7 +91,7 @@ Alchemesh validates the resulting solid and prints the updated invariants plus t
 ```text
 OK [189.23ms] parts=1
 - bracket: V=336 F=520 WT=ok NM=0 B=0 g=5 vol=2.677 bbox=[-2.00,-1.00,-0.20]..[2.00,1.00,0.20] size=[4.00,2.00,0.40]
-  tags: bevel(520) bottom(176) hole(160) side(8) top(176)
+  tags: bevel(4) bottom(176) hole(160) side(8) top(176)
 diff: +bracket (vol=2.677)
 query: section(bracket, z=0.000): loops=6 area=6.6914 perim=19.8738 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
 ```
@@ -141,7 +139,7 @@ Alchemesh confirms `unit=mm` in the header and embeds `unit="millimeter"` inside
 ```text
 OK [65.88ms] parts=1 unit=mm
 - bracket: V=336 F=520 WT=ok NM=0 B=0 g=5 vol=21980.009 bbox=[-40.00,-20.00,-4.00]..[40.00,20.00,4.00] size=[80.00,40.00,8.00]
-  tags: bevel(520) bottom(176) hole(160) side(8) top(176)
+  tags: bevel(4) bottom(176) hole(160) side(8) top(176)
 diff: +bracket (vol=21980.009)
 ```
 

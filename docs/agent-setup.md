@@ -19,7 +19,7 @@ You are a coding agent with a shell, and the person is in this chat. Alchemesh i
 
 Ask these four questions together (some chat UIs cap multi-question prompts at four):
 
-1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (has `alchemesh convert`, and its `alchemesh inspect` also lists the flat faces and holes of a file)? Both open local files with `load()`.
+1. **Install mode:** WebAssembly on Node 18+ (runs with `npx` or from a clone, no compiler needed) or native Rust release build (has `alchemesh convert`, and its `alchemesh inspect` also lists the flat faces and holes of a file)? Both open local files with `load()`.
 2. **Integration:** MCP server (`alchemesh-mcp`), shell CLI (`alchemesh`), or both?
 3. **Client configuration** (if using MCP or Agent Skills): Which client should be configured — Claude Code, Cursor, Codex, Antigravity, or print the config snippet only without editing files?
 4. **Default model unit:** `mm` (recommended for 3D printing and mechanical CAD) or `m` (default for glTF / web / game engines)?
@@ -38,14 +38,15 @@ command -v cargo && cargo --version || true
 
 **Check:**
 - If `alchemesh` is already installed, report its version and path and ask whether to keep it or rebuild.
-- For **WebAssembly**, confirm `git` is installed and Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
+- For **WebAssembly**, confirm Node.js is `v18.0.0` or newer, and that `git` is installed if the person wants a clone. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
 - For **native Rust**, confirm `cargo`, `git` and a C linker (`cc`) are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
 
 ---
 
 ## 3. Get Alchemesh from its repository
 
-**Do not install `alchemesh` from npm.** The project has not published a package there, so one with that name comes from someone else.
+With `npx -y alchemesh` nothing has to be installed. A clone is for the native programs and for changes of the engine.
+Without a clone, go on to Step 4. In the later steps, write `npx -y alchemesh` in place of `node ~/src/alchemesh/bin/alchemesh.mjs`, and `npx -y alchemesh mcp` in place of `node ~/src/alchemesh/bin/alchemesh-mcp.mjs`. For `--root`, use the person's project folder.
 
 Ask the person where to clone the repo (suggest `~/src/alchemesh`). If that directory already exists, ask before touching or updating it.
 
@@ -61,7 +62,7 @@ The clone contains the compiled WebAssembly module, and there are no dependencie
 node ~/src/alchemesh/bin/alchemesh.mjs --version
 ```
 
-**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.8-dev`).
+**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.8`).
 
 ### Path B — Native Rust release build (`alchemesh` + `alchemesh-mcp`)
 
@@ -84,7 +85,7 @@ Prints `alchemesh <version>` and the `Alchemesh-Pipe` header.
 
 ## 4. Wire up the MCP server (if requested)
 
-Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in under 800 tokens.
+Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in about 1,300 tokens.
 
 Choose the command matching Step 3 (pass `--root /path/to/project` to confine reads/writes to the project folder):
 - **Path A (WebAssembly):** command `"node"`, args `["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]`
@@ -105,11 +106,20 @@ claude plugin install alchemesh --marketplace tupizz/alchemesh
 In a terminal.
 It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
 
+##### Claude Code without Node
+
+```bash
+claude mcp add --transport http --scope user alchemesh https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `claude mcp list` shows alchemesh as connected.
+
 #### Claude Desktop
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup claude-desktop
+npx -y alchemesh setup claude-desktop
 ```
 
 In a terminal.
@@ -119,19 +129,27 @@ It works when + > Connectors > Manage connectors shows alchemesh, with four tool
 #### ChatGPT and Codex
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup codex
+npx -y alchemesh setup codex
 ```
 
 In a terminal.
 Then open the ChatGPT desktop app or Codex again.
 It works when `/mcp` in Codex shows alchemesh.
 
+##### Codex without Node
+
+```bash
+codex mcp add alchemesh --url https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `codex mcp list` shows alchemesh as enabled.
+
 #### Cursor
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup cursor
+npx -y alchemesh setup cursor
 ```
 
 In a terminal.
@@ -140,8 +158,7 @@ It works when the MCP servers in the settings of Cursor include alchemesh, with 
 #### VS Code with Copilot
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup vscode
+npx -y alchemesh setup vscode
 ```
 
 In a terminal.
@@ -150,8 +167,7 @@ It works when Chat: Open Customizations > MCP Servers shows alchemesh.
 #### Antigravity
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup antigravity
+npx -y alchemesh setup antigravity
 ```
 
 In a terminal.
@@ -160,8 +176,7 @@ It works when `/mcp` shows alchemesh as connected.
 #### Grok Build
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup grok
+npx -y alchemesh setup grok
 ```
 
 In a terminal.
@@ -170,8 +185,7 @@ It works when `grok mcp doctor alchemesh` finds four tools.
 #### Gemini CLI
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup gemini
+npx -y alchemesh setup gemini
 ```
 
 In a terminal.
@@ -180,8 +194,7 @@ It works when `gemini mcp list` shows alchemesh as connected, in a folder that y
 #### OpenCode
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup opencode
+npx -y alchemesh setup opencode
 ```
 
 In a terminal.
