@@ -103,18 +103,20 @@ target/release/alchemesh eval mug.alchemesh --scene --render mug.png --view iso 
 ## Give it to your agent
 
 Alchemesh has an MCP server with four tools: run a script, inspect the scene, go back, and export.
-For Claude Code, run this in the folder of your project, with the path of your clone:
+For Claude Code, paste this in a terminal:
+
+<!-- assistants:claude-code -->
 
 ```bash
-claude mcp add alchemesh -- node /path/to/alchemesh/bin/alchemesh-mcp.mjs --root "$PWD"
+claude plugin install alchemesh --marketplace tupizz/alchemesh
 ```
 
-`--root` keeps the server inside that folder.
-`claude mcp list` shows it as connected.
-Then start `claude` there, and ask for a mug on a coaster, saved as `mug.glb`.
+<!-- end of assistants -->
+
+Then start `claude` in your project, and ask for a mug on a coaster, saved as `mug.glb`.
 After each change Claude offers an address that [opens a copy of the scene in the online editor](docs/how-to/connect-ai-agents.md#open-each-change-in-the-online-editor).
 
-[Other agents](docs/how-to/connect-ai-agents.md) use the same command in their own settings.
+[ChatGPT, Codex, Cursor, VS Code, Antigravity, Grok, Gemini CLI and others](docs/how-to/connect-ai-agents.md#paste-one-of-these) have one paste each too.
 An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent-setup.md).
 
 ## What it can do

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { HOME, TO_EDITOR } from "../../src/addresses.ts";
 import styles from "../../src/about/about.module.css";
+import { Assistants } from "../../src/about/Assistants.tsx";
 import { Demos } from "../../src/about/Demos.tsx";
 import { Film } from "../../src/about/Film.tsx";
 import { FirstScreen } from "../../src/about/FirstScreen.tsx";
@@ -28,6 +29,7 @@ export default async function About() {
       <Demos />
       <Workshop scripts={scripts} />
       <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A toy camper van is made part by part. Then it is painted mint green, and gets a surfboard and bigger wheels." />
+      <Assistants />
       <Ways />
       <Film isWide name="terminal" about="In a terminal, a mug is made from its script and drawn. Its height changes from 90 to 140, and the same command draws the taller mug." />
       <section className={styles.end}>
