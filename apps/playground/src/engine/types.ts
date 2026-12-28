@@ -161,6 +161,16 @@ export interface Origin {
   alike: number;
 }
 
+/** The sides that a colour is for. */
+export interface Coated {
+  /** What the script calls them, as it is written there. */
+  faces: string;
+  /** The step that paints them. */
+  step?: number;
+  /** Where a new step goes, before this one. At the end without it. */
+  at?: number;
+}
+
 /** An edge of a part, in the scene. */
 export interface EdgePlace {
   /** A place on each of the two sides that it is between. */
@@ -209,6 +219,7 @@ export type Request =
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
   | { kind: "effects"; before: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
+  | { kind: "coat"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
@@ -245,8 +256,9 @@ export interface Replies {
   effects: string;
   aim: Aimed;
   origin: Origin | null;
-  rounding: Rounding | null;
   /** "later" means that there is more to do, and that somebody else can go first. */
+  coat: Coated | "later" | null;
+  rounding: Rounding | null;
   extent: Extent | "later" | null;
   resize: string | null;
   width: WidthAnswer;

@@ -21,8 +21,9 @@ import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
+import type { Box, Coated, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf, isPerson } from "../language/shape.ts";
@@ -47,7 +48,7 @@ import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
 import { canWrite } from "../video/support.ts";
 import { isLink, type Seen, toLink } from "./share.ts";
-import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
+import { canAsk, type CoatOn, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 /** Where the stylesheet gives each panel a tab. */
@@ -201,6 +202,12 @@ export class Studio {
   #rig: Rig | null = null;
   #lead: Lead | null = null;
   #chosen: Chosen | null = null;
+  /** The colour of the chosen face and the way that it looks, in the scene where it was found. The next scene has other faces. */
+  #face: { color: Vec3 | null; way: string | null } = { color: null, way: null };
+  /** What a script calls the chosen side alone. It is about that script and no other. */
+  #side: { script: string; coated: Coated | null } | null = null;
+  /** A colour that came before the engine knew where it goes. */
+  #waiting: { color: Vec3 | null; moment: "preview" | "keep" } | null = null;
   /** What was chosen in each script since the last click, for undo and redo. */
   #choices = new Map<string, Chosen>();
   /** The script that rounds the chosen edge, and its new step. The round is a face. */
@@ -677,6 +684,7 @@ export class Studio {
     // The text of the step moves with every change, and the numbers in it too.
     if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
+    this.#noteCoat();
     this.#together?.show({ selected });
     if (isOwn) {
       void this.#noteShared(selected);
@@ -802,8 +810,94 @@ export class Studio {
     if (!this.#chosen) return;
     this.#chosen = null;
     this.#choices.clear();
+    this.#side = this.#waiting = null;
     this.#viewer?.choosePiece(null);
     this.#set({ piece: null, refusal: null });
+    this.#noteCoat();
+  }
+
+  // The colour of what is chosen
+
+  /** The part of the script that a colour for this one goes to. `null` when there is none. */
+  #sourceOf(part: string): string | null {
+    if (part.endsWith(COPIES)) return copiedFrom(this.document.text, part.slice(0, -COPIES.length));
+    return this.#statementOf(part) ? part : null;
+  }
+
+  /** The materials of the part that the panels are about. */
+  get #ownMaterials(): Material[] {
+    const { parts, selected } = this.#state;
+    return this.materials.get(parts.find(({ name }) => name === selected)?.geometry ?? "") ?? [];
+  }
+
+  /** What the colour in the panel is about. `on` is what the person wants it to be about. */
+  #noteCoat(on = this.#state.coat?.on): void {
+    const { selection, selected } = this.#state;
+    const { text } = this.document;
+    const piece = this.#chosen?.piece;
+    const materials = this.#ownMaterials;
+    const sources = selection.map((part) => this.#sourceOf(part));
+    if (!selected || !this.#canEdit || piece?.edge || !materials.length || sources.includes(null)) return this.#set({ coat: null });
+    const faces = piece ? this.#face.way : selection.length > 1 || selected.endsWith(COPIES) ? (selection.every((part) => this.#viewer?.isUpright(part)) ? "top" : null) : null;
+    const steps = faces ? sources.map((source) => coatOf(text, source!, faces)) : [];
+    const own = sources.at(-1)!;
+    if (!piece) {
+      const isFacing = on === "facing" && faces !== null;
+      const step = steps.at(-1) ?? null;
+      const painted = isFacing && step !== null ? materials.find(({ name }) => name === materialOf(text, own, step)) : null;
+      const choices = faces ? ([{ on: "part", name: selection.length > 1 ? "Whole parts" : "Whole part" }, { on: "facing", name: "Facing up" }] as const) : [];
+      return this.#set({ coat: { color: (painted ?? materials[0]).color, on: isFacing ? "facing" : "part", choices: [...choices], can: true, isOwn: isFacing && steps.some((one) => one !== null) } });
+    }
+    // After a change it is still the answer about the script of before, until the next one comes.
+    const side = this.#side?.coated;
+    const isFacing = faces !== null && on === "facing";
+    const words = { top: "up", bottom: "down" }[faces ?? ""] ?? faces;
+    this.#set({
+      coat: {
+        color: this.#face.color ?? materials[0].color,
+        on: isFacing ? "facing" : "side",
+        choices: faces ? [{ on: "side", name: "This side" }, { on: "facing", name: `All facing ${words}` }] : [],
+        can: isFacing ? true : side === undefined ? null : side !== null,
+        isOwn: isFacing ? steps[0] !== null : side?.step !== undefined,
+      },
+    });
+  }
+
+  /** Asks the engine what the script calls the chosen side. `isNew` is for one that was not chosen before. */
+  async #noteSide(piece: Piece, isNew: boolean, isStill: () => boolean): Promise<void> {
+    const script = this.document.text;
+    const coated = await this.#engine.coat(script, piece.part, piece.spot).catch(() => null);
+    if (!isStill()) return;
+    this.#side = { script, coated };
+    const faces = this.#face.way;
+    // It starts with what gives the side its colour now.
+    const isFacing = isNew && this.#state.coat?.on === "side" && faces && coated?.step === undefined && coatOf(script, piece.part, faces) !== null;
+    this.#noteCoat(isFacing ? "facing" : undefined);
+    const waiting = this.#waiting;
+    this.#waiting = null;
+    if (waiting) this.color(waiting.color, waiting.moment);
+  }
+
+  /** What the next colour is for. */
+  colorOn(on: CoatOn): void {
+    this.#noteCoat(on);
+  }
+
+  /** Gives what is chosen a colour. `null` gives a side that of the part again. */
+  color(color: Vec3 | null, moment: "preview" | "keep"): void {
+    const { coat, selected } = this.#state;
+    if (!coat) return;
+    let on: Coated | undefined;
+    if (coat.on === "side") {
+      if (this.#side?.script !== this.document.settled) {
+        this.#waiting = { color, moment };
+        return;
+      }
+      if (!this.#side.coated) return;
+      on = this.#side.coated;
+    } else if (coat.on === "facing") on = { faces: this.#chosen ? this.#face.way! : "top" };
+    if (!selected || (!color && !on)) return;
+    this.change((on ? { kind: "color", color, on } : { kind: "color", color }) as Change, moment);
   }
 
   /** Where the script makes the face. `null` while nobody knows, or when that step is gone. */
@@ -836,6 +930,9 @@ export class Studio {
     const chosen: Chosen = (this.#chosen = { piece, made });
     this.#viewer?.choosePiece(piece);
     const isStill = () => this.#chosen === chosen && !this.#disposed && this.document.text === script;
+    if (!made) this.#side = this.#waiting = null;
+    this.#face = { color: this.#viewer?.materialOf(piece)?.color ?? null, way: this.#viewer?.wayOf(piece) ?? null };
+    this.#noteCoat(made ? undefined : "side");
     const { part, spot, edge, rounds } = piece;
     const isEdge = edge !== null;
     // An edge is of the last step that made one of its sides.
@@ -861,6 +958,8 @@ export class Studio {
     }
     this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, rounding } });
     if (step) this.document.markParts([step], !made);
+    // The numbers do not wait for it.
+    if (!isEdge) await this.#noteSide(piece, !made, isStill);
   }
 
   /** The scene has another shape. The face is where it looks most like the one of before. */
@@ -979,7 +1078,7 @@ export class Studio {
 
   /**
    * Writes a change of the selected parts into the script. A preview can come many times, and the
-   * whole gesture is one step to undo. A number and a color belong to one part, the last one.
+   * whole gesture is one step to undo. A number belongs to one part, the last one.
    */
   change(change: Change, moment: "preview" | "keep"): void {
     const { selection, selected, hidden, busy } = this.#state;
@@ -998,8 +1097,8 @@ export class Studio {
     const field = isValue && find(before, selected, change.field, this.#operations, this.#tables);
     if (field === null) return this.cancelChange();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
-    const script = carry(before, isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
-    if (script === null || (change.kind === "round" && script === before)) return this.cancelChange();
+    const script = carry(before, change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
+    if (script === null || ((change.kind === "round" || (change.kind === "color" && !change.color)) && script === before)) return this.cancelChange();
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);
@@ -1012,6 +1111,14 @@ export class Studio {
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if (isShape) void this.#run(script);
+  }
+
+  /** The parts of the script that get a colour, each of them once. */
+  #painted(parts: readonly string[]): string[] {
+    const { selection, selected } = this.#state;
+    // Nobody sees a hidden part, but a person who chose it alone means it.
+    const chosen = selection.length > 1 && parts.length ? parts : [selected!];
+    return [...new Set(chosen.flatMap((part) => this.#sourceOf(part) ?? []))];
   }
 
   /** Writes a target that the hand let go of, as one step to undo. The engine changes the text, so it can be anything that the script allows. */
