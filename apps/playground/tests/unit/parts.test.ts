@@ -70,6 +70,21 @@ test("a group follows the names of its parts", () => {
   assert.deepEqual(parts(remove(script, ["leg", "seat"])), []);
 });
 
+test("a thing that someone takes keeps its new name in their moves, and leaves them when it is deleted", () => {
+  const scene = (moves: string) => `cup = cyl(0.04, 0.1)\nana = person(moves=${moves})\n`;
+  const all = scene('[("walk", (0, 1, 0)), ("take", "cup"), ("wave", 1), ("put", (0, 0.6, 1)), ("stop", 1), (\'take\', "cup"), ("put", (0, 0.6, (1 + 1) / 2))]');
+  assert.equal(rename(all, "cup", "mug"), all.replaceAll('"cup"', '"mug"').replace("cup =", "mug ="));
+  assert.equal(remove(all, ["cup"]), 'ana = person(moves=[("walk", (0, 1, 0)), ("wave", 1), ("stop", 1)])\n');
+  assert.equal(remove(scene('("take", "cup")'), ["cup"]), "ana = person(moves=())\n");
+  assert.equal(remove(scene('[("take", "cup")]'), ["cup"]), "ana = person(moves=[])\n");
+  // The thing of somebody else, and a name that is no thing, stay.
+  const two = scene('[("take", "pen"), ("put", (0, 0.6, 1))]') + 'bob = text3d("cup", size=1)\n';
+  assert.equal(remove(two, ["cup"]), two.replace(/^.*\n/, ""));
+  // Another part is made from it, so it stays in the script out of sight, and nobody can take it.
+  const kept = remove(scene('[("take", "cup"), ("wave", 1)]') + "lid = cup | move(0, 0, 1)\n", ["cup"]);
+  assert.equal(kept, '_cup = cyl(0.04, 0.1)\nana = person(moves=[("wave", 1)])\nlid = _cup | move(0, 0, 1)\n');
+});
+
 test("a name that a macro gives to its own argument stays", () => {
   const script = "leg = box(1, 1, 9)\ndef pair(leg) = leg | move(3, 0, 0)\nb = pair(leg=leg)\n";
   const renamed = rename(script, "leg", "foot");

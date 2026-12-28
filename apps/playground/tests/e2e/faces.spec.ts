@@ -1,6 +1,6 @@
 /** A click inside the selected part chooses one of its faces, and the numbers are those of the step that made it. */
 import type { Page } from "@playwright/test";
-import { arm, Front } from "./arm.ts";
+import { arm, FORE_BEFORE, Front } from "./arm.ts";
 import { expect, type Playground, test } from "./playground.ts";
 
 const PLATE = `units("mm")
@@ -139,6 +139,20 @@ test("the target of a hand lies over its part, and a click or a drag on it choos
   await expect(playground.script).toContainText(/reach\("elbow", \((4\.9|5)\d*, 0, (9\.9|10)\d*\)/);
   await front.handleIsAt([5, 10]);
   await expect(step(playground)).toHaveText("fore");
+});
+
+test("a face of a part that a reach moved has the numbers of the step that made it", async ({ playground, page }) => {
+  const front = await Front.open(playground, page, arm());
+  await playground.parts.filter({ hasText: "fore" }).getByRole("button").first().click();
+  await expect(step(playground)).toHaveText("fore");
+  await front.point(FORE_BEFORE);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(step(playground)).toHaveText("fore box");
+  await number(playground, "box width").fill("0.8");
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("fore = box(0.8, 0.5, 4");
+  await expect(step(playground)).toHaveText("fore box");
 });
 
 test("when the step that made the face is gone, the numbers are those of the whole part again", async ({ playground, page }) => {

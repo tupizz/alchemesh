@@ -1,7 +1,7 @@
 //! Someone who brings a hand to a point, by where their hands go and what the rest of them does.
 
 use alchemesh_geometry::math::Vec3;
-use alchemesh_person::{Body, Move, Part, Pose, Shape, Shaped};
+use alchemesh_person::{Act, Body, Move, Part, Pose, Shape, Shaped};
 use std::sync::LazyLock;
 
 static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../../assets/person/person.bin")).expect("the pack of the repository"));
@@ -15,7 +15,7 @@ struct Film {
 
 fn film(height: f64, moves: &[Move]) -> Film {
     let shaped = BODY.shape(&Shape { height, ..Shape::default() }).expect("a body");
-    let (play, hands) = BODY.act(&shaped, moves).expect("moves that a body can do");
+    let Act { play, hands, .. } = BODY.act(&shaped, moves).expect("moves that a body can do");
     Film { shaped, play, hands }
 }
 

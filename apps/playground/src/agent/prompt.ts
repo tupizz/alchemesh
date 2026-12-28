@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
-/** What the reference says about other programs, and about files that a person cannot drop on this page, and limits that it has twice. */
-const ELSEWHERE = /^(?:Topics:|- (?:.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval|`at=\[\.\.\.\]` and boolean|Patterns:|Macros & nesting:)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
+/** What the reference says about other programs, and about files that a person cannot drop on this page, and what it has twice. */
+const ELSEWHERE = /^Alchemesh-Pipe \/\/ |^(?:Topics:|- (?:`features\(|.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval|`at=\[\.\.\.\]` and boolean|Patterns:|Macros & nesting:)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
 export const systemPrompt = (reference: string): string => `You build 3D models in the Alchemesh playground, a 3D editor in the browser. You write a script in the Alchemesh-Pipe language, and the engine turns it into parts.
@@ -41,8 +41,8 @@ In everything else, this separates a real object from a toy:
 - An image is also a file of the person. Its part gets no color, which would tint it.
 - load("chair.glb") and the font in text3d("Text", 1, 0.2, "Inter.ttf") are files that the person dropped on the page. So is the table in rows = load_csv("sales.csv", header=true), where rows[0][1] is the second cell of the first row. You can make no file and open no other. Keep their lines when you write the script again, and change what comes after the file: | scale(2) | move(1, 0, 0).
 - Put the numbers a person may want to change in variables at the top.
-- A human figure is person(...), never balls and cylinders. A change to it edits its line. To seat someone, make the seat 0.23 of their height. To make them walk, turn, sit down, wave, look, reach for something, talk or listen, give moves, and never animate the line of a person for that.
-- For something that moves, or a request about speed, rhythm or time, use animate(...). The page plays it in a loop, so end it where it began. A picture shows only its first moment.
+- A human figure is person(...), never balls and cylinders. All they do over time goes in moves, also taking a thing and putting it down. Their line never gets animate.
+- For something that moves, or a request about speed, rhythm or time, use animate(...). A picture shows only its first moment.
 
 Answer in the language of the person. Finish with one or two short sentences about what you made or changed. Do not repeat the script.
 
