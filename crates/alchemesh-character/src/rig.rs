@@ -4,7 +4,7 @@
 //! with it. A [`Rig`] has only what the scene cannot say, which is the parts that bend and the clips.
 
 use crate::file::Glb;
-use crate::model::{list, rows, Channel, Model, Way, What};
+use crate::model::{list, rows, Channel, Model, Way, What, LONGEST};
 use crate::place::{after, around, back, between, rotate, Place, Turn};
 use alchemesh_geometry::math::Vec3;
 use serde::{Deserialize, Serialize};
@@ -16,8 +16,8 @@ const OFF: (f64, f64, f64) = (5e-5, 0.05, 1e-3);
 const WIDEST: f64 = 90.0;
 /// The shortest time between two keys that nobody asked for.
 const SHORTEST: f64 = 1.0 / 960.0;
-/// The longest clip, in seconds.
-const LONGEST: f64 = 600.0;
+/// The most keys of one track, which is 80 a second in the longest clip.
+const MOST_KEYS: usize = 48_000;
 
 /// What makes a still scene move.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -148,7 +148,9 @@ impl Recorded {
             let before = channels.len();
             for (what, keys) in track.curves().into_iter().filter(|(_, keys)| !keys.is_empty()) {
                 let curve = Curve::new(what, keys, self.repeats.then_some(whole)).map_err(|why| format!("'{name}' {why}"))?;
-                let (times, values) = curve.fit(&model.nodes[node].rest);
+                let (times, values) = curve.fit(&model.nodes[node].rest).ok_or_else(|| {
+                    format!("'{name}' needs more than {MOST_KEYS} keys, because it goes too fast for too long")
+                })?;
                 let width = if what == What::Turn { 4 } else { 3 };
                 channels.push(Channel { index: None, node, what, way: Way::Linear, times, values, width, changed: true });
             }
@@ -236,15 +238,19 @@ impl<'a> Curve<'a> {
     }
 
     /// Straight keys that stay close to the curve: more where it bends, and none where it does not.
-    fn fit(&self, rest: &Place) -> (Vec<f64>, Vec<f64>) {
-        let mut times: Vec<f64> = self.keys.iter().map(|(time, _)| *time).collect();
-        let mut at = 0;
-        while at + 1 < times.len() {
-            let (from, to) = (times[at], times[at + 1]);
+    /// Nothing when they are too many.
+    fn fit(&self, rest: &Place) -> Option<(Vec<f64>, Vec<f64>)> {
+        // The times still to come, with the next one at the end.
+        let mut ahead: Vec<f64> = self.keys.iter().rev().map(|(time, _)| *time).collect();
+        let mut times: Vec<f64> = ahead.pop().into_iter().collect();
+        while let (Some(from), Some(to)) = (times.last().copied(), ahead.last().copied()) {
             if to - from > SHORTEST && self.leaves(from, to, rest) {
-                times.insert(at + 1, (from + to) / 2.0);
+                ahead.push((from + to) / 2.0);
             } else {
-                at += 1;
+                times.extend(ahead.pop());
+            }
+            if times.len() > MOST_KEYS {
+                return None;
             }
         }
         let mut values: Vec<f64> = Vec::new();
@@ -260,7 +266,7 @@ impl<'a> Curve<'a> {
                 }
             }
         }
-        (times, values)
+        Some((times, values))
     }
 
     /// Whether one straight way between two times is too far from the curve. The difference of a cubic and

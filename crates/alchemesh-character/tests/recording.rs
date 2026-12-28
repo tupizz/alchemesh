@@ -232,3 +232,15 @@ fn a_turned_rest_stays_and_the_degrees_are_in_its_axes() {
     near(model.surface("stud", &at(&model, 0.0)).expect("points")[0], [3.0, 0.0, -1.0]);
     near(model.surface("stud", &at(&model, 1.0)).expect("points")[0], [3.0, 1.0, 0.0]);
 }
+
+#[test]
+fn a_number_that_asks_for_too_many_keys_is_refused_by_the_name_of_its_track() {
+    let spin = |degrees: f64| json!({"clips": [{"clip": "spin", "tracks": [{"node": "forearm", "degrees": [[0, [0, 0, 0]], [600, [0, 0, degrees]]]}]}]});
+    let why = refusal(spin(36_000_000.0), |_| ());
+    assert!(why.contains("'forearm'") && why.contains("'spin'") && why.contains("keys"), "{why}");
+
+    // Ten minutes at three turns a minute are fine.
+    let model = recorded(spin(10_800.0));
+    let found = around_z(&model, "forearm", 300.0);
+    assert!((found.rem_euclid(360.0)).min(360.0 - found.rem_euclid(360.0)) < 0.06, "{found} degrees after 15 turns");
+}

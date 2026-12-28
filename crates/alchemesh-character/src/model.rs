@@ -6,6 +6,9 @@ use crate::place::{between, unit, Place, STILL};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+/// The longest clip that gets new keys, in seconds. A wrong number asks for hours, and would never end.
+pub(crate) const LONGEST: f64 = 600.0;
+
 /// Every node of a file at one moment, each in its parent, and the shapes of its faces.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pose {
