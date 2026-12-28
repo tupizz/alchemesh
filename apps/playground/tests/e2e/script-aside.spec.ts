@@ -1,5 +1,5 @@
 /** The chat has the column. The script is one click or one key away, and stays where the person left it. */
-import { drop } from "./dropping.ts";
+import { drop, squares } from "./dropping.ts";
 import { expect, test } from "./playground.ts";
 
 test.use({ startsWithScript: false });
@@ -71,6 +71,25 @@ test("somebody who only dropped a file reads what is wrong with it without a wor
   await page.keyboard.press("ControlOrMeta+b");
   await expect(page.locator(".message.warning")).toContainText("B=4");
 });
+
+for (const [where, width, height] of [["on a computer", 1280, 800], ["on a phone", 390, 844]] as const)
+  test(`${where}, whoever opens a link reads which image is missing, and chooses it there`, async ({ playground, page, browser }) => {
+    await playground.replaceScript('wall = box(2, 0.2, 2, z0=0) | box_uv() | mat("brick", texture="brick.png")\n');
+    await expect(playground.partNames).toHaveText(["wall"]);
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page).toHaveURL(/#s=/);
+    const context = await browser.newContext({ viewport: { width, height } });
+    const friend = await context.newPage();
+    await friend.goto(page.url());
+    const said = friend.getByRole("region", { name: "3D view" }).getByRole("status", { name: "About the scene" });
+    await expect(said).toContainText("This page does not have brick.png, so it is grey.");
+    await expect(said).toBeInViewport({ ratio: 1 });
+    const asked = friend.waitForEvent("filechooser");
+    await said.getByRole("button", { name: "Choose file" }).click();
+    await (await asked).setFiles({ name: "brick.png", mimeType: "image/png", buffer: squares() });
+    await expect(said).toBeHidden();
+    await context.close();
+  });
 
 test("on a phone an error leads to the script too", async ({ playground, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
