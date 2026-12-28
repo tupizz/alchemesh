@@ -54,11 +54,12 @@ export class Machine {
       dress(mesh.material);
       this.#electric(mesh.material);
     });
-    if (this.standing.id === "van") this.#headlights(model.model);
     body.updateMatrixWorld(true);
     this.#box.setFromObject(model.model);
     const shadow = contact(body, this.#soft);
     body.attach(shadow);
+    // The light in the air is no part of what a finger touches, or of what stands on the table.
+    if (this.standing.id === "van") this.#headlights(model.model);
     const bone = model.model.getObjectByProperty("isBone", true) as Bone | undefined;
     const from = bone?.getWorldPosition(new Vector3());
     this.#walk = bone && from ? { bone, from, shadow, ahead: shadow.position.clone().sub(body.worldToLocal(from.clone())) } : null;

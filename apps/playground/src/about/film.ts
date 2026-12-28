@@ -29,7 +29,8 @@ void main() {
   color = mix(color, tent(soft1, 2.), clamp(step - 1., 0., 1.));
   color = mix(color, tent(soft2, 4.), clamp(step - 2., 0., 1.));
   color = mix(color, tent(soft3, 8.), clamp(step - 3., 0., 1.));
-  vec4 object = texture2D(front, at);
+  // Without blur nothing was drawn on its own, and the picture there is an old one.
+  vec4 object = blur > 0. ? texture2D(front, at) : vec4(0.);
   gl_FragColor = vec4(color * (1. - object.a) + object.rgb, 1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -87,10 +88,9 @@ export class Film {
     renderer.setRenderTarget(this.#back);
     renderer.render(scene, camera);
     object.visible = true;
-    renderer.setRenderTarget(this.#front);
-    renderer.setClearColor(0, 0);
-    renderer.clear();
     if (isAlone) {
+      renderer.setRenderTarget(this.#front);
+      renderer.setClearColor(0, 0);
       scene.background = null;
       object.traverse((part) => part.layers.enable(ALONE));
       camera.layers.set(ALONE);
