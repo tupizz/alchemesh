@@ -1,3 +1,5 @@
+import type { State } from "./state.ts";
+
 const ON_SIDE = "A model may lie on its side. Turn on “Y up” for it";
 const NOT_PRINT = "so it may not print in 3D";
 
@@ -14,3 +16,7 @@ export function plain(warning: string): string | null {
   if (/^ has (?:overlapping|a self-intersecting)/.test(rest)) return `${part} passes through itself, ${NOT_PRINT}`;
   return null;
 }
+
+/** Which images the page does not have, for whoever sees grey in their place. */
+export const greyIn = ({ absent, absentWhy }: Pick<State, "absent" | "absentWhy">): string =>
+  `${absentWhy ? `${absentWhy} ` : ""}This page does not have ${absent.join(", ")}, so ${absent.length > 1 ? "they are" : "it is"} grey.`;

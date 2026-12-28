@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { greyIn } from "./plain.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
@@ -10,7 +11,7 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
     container.current.append(studio.document.view.dom);
   }, [studio]);
 
-  const { error, warnings, absent, absentWhy } = state;
+  const { error, warnings, absent } = state;
   const isGrey = !error && absent.length > 0;
   const warning = error || isGrey ? null : warnings[0];
   return (
@@ -25,7 +26,7 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
       {isGrey && (
         <div className="message warning" role="status">
           <button type="button" onClick={() => studio?.pickFiles()}>
-            {absentWhy && `${absentWhy} `}This page does not have {absent.join(", ")}, so {absent.length > 1 ? "they are" : "it is"} grey. Drop {absent.length > 1 ? "them" : "it"}, or choose {absent.length > 1 ? "them" : "it"} here.
+            {greyIn(state)} Drop {absent.length > 1 ? "them" : "it"}, or choose {absent.length > 1 ? "them" : "it"} here.
           </button>
         </div>
       )}
