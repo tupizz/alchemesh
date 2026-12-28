@@ -800,8 +800,7 @@ fn looks_like_file_path(input: &str) -> bool {
         return false;
     }
     if let Some(ext) = Path::new(trimmed).extension().and_then(|s| s.to_str()) {
-        let script = ["alchemesh", "sculta"].iter().any(|name| ext.eq_ignore_ascii_case(name));
-        if script || Format::from_extension(ext).is_ok() {
+        if ext.eq_ignore_ascii_case("alchemesh") || Format::from_extension(ext).is_ok() {
             return true;
         }
     }
@@ -875,10 +874,10 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("sculta_part");
+        .unwrap_or("alchemesh_part");
 
     match ext.as_str() {
-        "alchemesh" | "sculta" => {
+        "alchemesh" => {
             let src = std::fs::read_to_string(path)?;
             load_alchemesh_script_with_roots(&src, stem, roots)
         }

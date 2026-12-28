@@ -12,7 +12,8 @@ const PICTURES = [
 
 const browser = chrome ? await chromium.connectOverCDP(chrome) : await chromium.launch();
 for (const { file, ...screen } of PICTURES) {
-  const context = await browser.newContext(screen);
+  // With less motion every machine stands at the moment that a picture shows.
+  const context = await browser.newContext({ ...screen, reducedMotion: "reduce" });
   const page = await context.newPage();
   await page.goto(`${base}/about`);
   await page.locator("section[data-live]").waitFor();

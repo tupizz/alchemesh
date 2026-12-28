@@ -7,7 +7,7 @@
 use crate::operations::Operation;
 use crate::pipeline::resolve_circular_segs;
 use alchemesh_core::primitives::MAX_CHORD_SEGS;
-use alchemesh_core::Scene;
+use alchemesh_core::{PolyMesh, Scene};
 
 /// Declares the file of each operation and makes the table of their rows.
 macro_rules! operations {
@@ -27,16 +27,32 @@ operations! {
     person,
 }
 
-/// What an operation can ask besides its arguments. It cannot reach the parts of the scene: what an
-/// operation needs from one comes as an argument.
+/// What an operation can ask besides its arguments. A part of the scene comes as an argument, or by its name
+/// when the row of the operation says which ones it needs with `parts`.
 pub(crate) struct Work<'a> {
     scene: &'a mut Scene,
     origin: u32,
+    target: Option<&'a str>,
 }
 
 impl<'a> Work<'a> {
-    pub(crate) fn new(scene: &'a mut Scene, origin: u32) -> Self {
-        Self { scene, origin }
+    pub(crate) fn new(scene: &'a mut Scene, origin: u32, target: Option<&'a str>) -> Self {
+        Self { scene, origin, target }
+    }
+
+    /// The name that the statement gives to what this operation makes, if it does.
+    pub(crate) fn target(&self) -> Option<&str> {
+        self.target
+    }
+
+    /// A part of the scene as it is on this line.
+    pub(crate) fn part(&self, name: &str) -> Option<&PolyMesh> {
+        self.scene.get_part(name).ok().map(|part| &**part)
+    }
+
+    /// The names of the parts for an error, in the order of the script.
+    pub(crate) fn part_names(&self) -> Vec<String> {
+        self.scene.part_names()
     }
 
     /// The number of this operation, which the faces that it makes keep.

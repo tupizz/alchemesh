@@ -1,5 +1,6 @@
 // People in a scene of the npm package: the engine asks for a body, and the small module makes it.
 import assert from "node:assert/strict";
+import { crc32 } from "node:zlib";
 import { loadAlchemesh } from "alchemesh";
 import { openPerson } from "alchemesh/motion";
 import { loadPeople, personIn } from "alchemesh/person";
@@ -13,6 +14,30 @@ const run = (script) => people.during(session, () => session.run(script));
   const alone = engine.createSession();
   assert.throws(() => alone.run('ana = person(pose="sit")'), (error) => personIn(error) === "person:height=1.7;pose=sit" && /alchemesh\/person/.test(error.message));
   alone.free();
+}
+
+// Somebody without a body, a face or hair of their own is the same to the last bit as before people had them.
+// These sums are of the module, which counts the same on every computer. A native build does not.
+for (const [asked, size, sum] of [
+  ["height=1.7;pose=stand", 1_053_534, 0x0bcf062b],
+  ["height=1.7;pose=crouch", 1_053_534, 0xfa70de90],
+  ["height=1.7;pose=kneel", 1_053_534, 0x7d543be7],
+  ["height=1.7;pose=wave", 1_053_534, 0x2b2a558f],
+  ["height=1.7;pose=point", 1_053_534, 0xe9b6a541],
+  ["height=1.7;pose=think", 1_053_534, 0x56ee1e78],
+  ["height=1.7;pose=cheer", 1_053_534, 0xa755b321],
+  ["height=1.7;pose=walk", 1_053_534, 0x0121b675],
+  ["height=1.7;pose=run", 1_053_534, 0xd726d1db],
+  // The palms of who sits came down to the thighs after that.
+  ["height=1.85;pose=sit;frown=0.6", 1_053_534, 0x229f3ea7],
+  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aaeb1d],
+  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800e615],
+  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x53319ea2],
+  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_338, 0x76907888],
+  ["height=1.7;pose=stand;moves=take -0.2 -0.34 0.95 0.04 cup,walk 0 -1,put -0.2 -1.34 0.95 0.04", 1_587_109, 0x6e1f74da],
+]) {
+  const answer = people.make(`person:${asked}`);
+  assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);
 }
 
 // Two people and a bench, and the bodies are where the script says.
@@ -69,8 +94,19 @@ const run = (script) => people.during(session, () => session.run(script));
   assert.throws(() => people.during(session, () => session.points("ana = box(1, 1, 1)", "ana")), /not a person/);
 }
 
+// Someone who sits down is as high at the end as someone who only sits, over a seat behind their feet.
+{
+  const { motion } = run('ana = person(moves=[("stop", 0.2), ("sit", 0.5)])');
+  const [data] = motion.people;
+  const person = openPerson(data, session.mesh(data.mesh));
+  const top = (second) => (person.at(second), person.positions.reduce((most, value, i) => (i % 3 === 2 ? Math.max(most, value) : most), 0));
+  const still = run('ana = person(pose="sit")').parts.ana;
+  assert.ok(Math.abs(top(0) - 1.7) < 0.02 && Math.abs(top(motion.seconds) - still.bbox_max[2]) < 0.002, `${top(0)} ${top(motion.seconds)}`);
+}
+
 // A mistake is an error of the script, with its line.
 assert.throws(() => run('\nana = person(pose="sitting")'), /line 2: .*'sitting'.*stand, sit/);
+assert.throws(() => run('\nana = person(moves=("sitting", 1))'), /line 2: .*'sitting'.*sit.*turn/);
 await assert.rejects(loadPeople({ body: new Uint8Array(100) }), /person/);
 session.free();
 console.log("OK: people");

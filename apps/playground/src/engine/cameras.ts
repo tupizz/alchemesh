@@ -29,6 +29,11 @@ interface Gltf {
   bufferViews: { byteOffset?: number }[];
 }
 
+const TEXT_COMMENT_OR_CAMERA = /"[^"]*"|'[^']*'|#.*|\b(camera)\s*\(/g;
+
+/** Whether a script can have a camera in its scene. One in a text or a comment is none, and only the engine knows if a function is called. */
+export const hasCamera = (script: string): boolean => [...script.matchAll(TEXT_COMMENT_OR_CAMERA)].some(([, camera]) => camera !== undefined);
+
 const NUMBERS: Record<string, number> = { SCALAR: 1, VEC3: 3, VEC4: 4 };
 const QUARTER = Math.SQRT1_2;
 

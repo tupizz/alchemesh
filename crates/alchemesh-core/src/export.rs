@@ -300,7 +300,7 @@ pub(crate) struct PackedGlbPrim {
     pub(crate) gid: usize,
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
+    pub(crate) uvs: Vec<[f32; 2]>,
     tangents: Vec<[f32; 4]>,
     pub(crate) colors: Vec<[u16; 4]>,
     pub(crate) indices: Vec<u32>,
@@ -423,7 +423,7 @@ fn build_glb_topology_extras(
     let mesh_extras = if surf_json.is_empty() {
         None
     } else {
-        Some(serde_json::json!({ "sculta_surfaces": surf_json }))
+        Some(serde_json::json!({ "alchemesh_surfaces": surf_json }))
     };
 
     let mut prim_extras = Vec::with_capacity(prims.len());
@@ -451,7 +451,7 @@ fn build_glb_topology_extras(
                 }
             }
             if any_nonzero {
-                obj.insert("sculta_tri_surfaces".to_string(), serde_json::json!(rle));
+                obj.insert("alchemesh_tri_surfaces".to_string(), serde_json::json!(rle));
             }
         }
 
@@ -1192,7 +1192,7 @@ pub fn write_glb_bytes_with_unit(
     yup: bool,
     unit: Unit,
 ) -> Result<Vec<u8>, String> {
-    write_named_glb_bytes(mesh, yup, unit, "sculta_mesh")
+    write_named_glb_bytes(mesh, yup, unit, "alchemesh_mesh")
 }
 
 pub(crate) fn write_named_glb_bytes(
@@ -1486,17 +1486,17 @@ pub(crate) fn write_named_glb_bytes(
             .collect();
         (
             format!(
-                r#","sculta_decals":{}"#,
+                r#","alchemesh_decals":{}"#,
                 serde_json::Value::Array(asset_list)
             ),
             format!(
-                r#","extras":{{"sculta":{{"decal_anchors":{}}}}}"#,
+                r#","extras":{{"alchemesh":{{"decal_anchors":{}}}}}"#,
                 serde_json::Value::Array(local_list)
             ),
         )
     };
     let mut json_bytes = format!(
-        r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"sculta_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
+        r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"alchemesh_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
         yup_flag,
         asset_decals_json,
         node_extras_json,
@@ -2121,7 +2121,7 @@ pub(crate) fn write_grouped_scene_glb(
     }
 
     let mut root = serde_json::json!({
-        "asset": {"version": "2.0", "generator": "alchemesh-core 0.4", "extras": {"sculta_yup": opts.yup}},
+        "asset": {"version": "2.0", "generator": "alchemesh-core 0.4", "extras": {"alchemesh_yup": opts.yup}},
         "scene": 0,
         "scenes": [{"nodes": root_node_indices}],
         "nodes": gltf_nodes,
@@ -3205,9 +3205,9 @@ pub fn write_grouped_scene_step_bytes_with_unit(
     });
     let is_assembly = non_empty.len() > 1 || has_groups;
     let rep_name = if is_assembly {
-        "sculta_scene"
+        "alchemesh_scene"
     } else {
-        "sculta_part"
+        "alchemesh_part"
     };
     let mut s = String::with_capacity(est_v * 120 + est_f * 480 + 2048);
     s.push_str(&format!(
@@ -3462,7 +3462,7 @@ pub fn write_step_bytes_with_unit(mesh: &PolyMesh, unit: Unit) -> Result<Vec<u8>
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
         return Err("cannot export empty mesh to STEP".into());
     }
-    write_scene_step_bytes_with_unit(&[("sculta_solid", mesh)], unit)
+    write_scene_step_bytes_with_unit(&[("alchemesh_solid", mesh)], unit)
 }
 
 /// Export a PolyMesh to ISO 10303-21 STEP (AP214) analytic B-Rep manifold solid (`.step` / `.stp`).
@@ -3996,7 +3996,7 @@ pub fn export_mesh(mesh: &PolyMesh, path: &Path) -> Result<(), String> {
 pub fn export_mesh_with_unit(mesh: &PolyMesh, path: &Path, unit: Unit) -> Result<(), String> {
     write_part_file(
         path,
-        &PartInput::new(mesh, Some("sculta_mesh"), unit, None)?,
+        &PartInput::new(mesh, Some("alchemesh_mesh"), unit, None)?,
     )
 }
 

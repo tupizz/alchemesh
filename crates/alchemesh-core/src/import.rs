@@ -6,7 +6,7 @@ use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Material, PolyMesh, Texture};
+use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
@@ -48,14 +48,14 @@ pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
 
 /// Apply `ALCHEMESH_MAX_IMPORT_BYTES` and `ALCHEMESH_MAX_FACES` environment overrides if present.
 pub fn apply_env_import_limits() {
-    if let Ok(raw) = crate::env::var("MAX_IMPORT_BYTES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_IMPORT_BYTES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
             }
         }
     }
-    if let Ok(raw) = crate::env::var("MAX_FACES") {
+    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_FACES") {
         if let Ok(v) = raw.trim().parse::<usize>() {
             if v > 0 {
                 MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
@@ -675,6 +675,12 @@ fn parse_glb_vec3(v: Option<&Value>) -> Option<Vec3> {
     }
 }
 
+/// What our own exporter wrote in `extras` under this name. Files from before the rename to
+/// Alchemesh have the prefix `sculta_`.
+fn own_extra<'v>(extras: &'v Value, name: &str) -> Option<&'v Value> {
+    ["alchemesh", "sculta"].iter().find_map(|prefix| extras.get(format!("{prefix}_{name}")))
+}
+
 fn parse_glb_alchemesh_surfaces(
     mobj: &Value,
     world_m: &[[f64; 4]; 4],
@@ -684,7 +690,7 @@ fn parse_glb_alchemesh_surfaces(
 
     let Some(arr) = mobj
         .get("extras")
-        .and_then(|e| e.get("sculta_surfaces"))
+        .and_then(|e| own_extra(e, "surfaces"))
         .and_then(Value::as_array)
     else {
         return Vec::new();
@@ -1228,7 +1234,7 @@ fn read_texcoord0(
 }
 
 /// An image's media type and encoded bytes.
-type ImageBytes = (&'static str, Arc<[u8]>);
+type ImageBytes = (&'static str, FileBytes);
 
 /// The glTF images read so far (media type and bytes, or None when one cannot be kept), and
 /// how many more image bytes may be copied: never more than the binary chunk holds, however
@@ -1295,7 +1301,7 @@ fn read_texture(
                 return None;
             };
             *budget = budget.checked_sub(bytes.len())?;
-            Some((mime, Arc::from(bytes)))
+            Some((mime, Arc::new(bytes.to_vec())))
         })
         .clone()?;
     let sampler = tex
@@ -1653,14 +1659,14 @@ fn read_gltf_document(
     }
 
     // Determine whether to convert glTF Y-up -> Alchemesh Z-up: (x, y, z) -> (x, -z, y).
-    // Standard glTF 2.0 is strictly Y-up; legacy sculta-core 0.2/0.4 GLBs without `asset.extras.sculta_yup`
+    // Standard glTF 2.0 is strictly Y-up; legacy sculta-core 0.2/0.4 GLBs without the `yup` flag in `asset.extras`
     // were emitted Z-up and are preserved transparently for backwards compatibility.
     let convert_yup = if let Some(explicit) = yup_override {
         explicit
     } else if let Some(flag) = gltf
         .get("asset")
         .and_then(|a| a.get("extras"))
-        .and_then(|e| e.get("sculta_yup"))
+        .and_then(|e| own_extra(e, "yup"))
         .and_then(|v| v.as_bool())
     {
         flag
@@ -2377,7 +2383,7 @@ fn read_gltf_document(
             let mut tri_surfs: Vec<Option<crate::analytic::SurfaceRef>> = Vec::new();
             if mode == 4 && !parsed_surfs.is_empty() {
                 if let Some(rle_arr) = prim_extras
-                    .and_then(|e| e.get("sculta_tri_surfaces"))
+                    .and_then(|e| own_extra(e, "tri_surfaces"))
                     .and_then(Value::as_array)
                 {
                     tri_surfs.reserve(num_raw_tris);

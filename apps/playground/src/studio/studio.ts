@@ -1,5 +1,5 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
-import { isScriptKeptOpen, keepScriptOpen } from "./aside.ts";
+import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
@@ -13,32 +13,35 @@ import { persist, unlessStopped } from "../arrival.ts";
 import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
-import type { ScriptCamera } from "../engine/cameras.ts";
+import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
-import { around, type Dropped, IN_A_METRE, write as lineFor } from "../files/lines.ts";
-import { readTable, writeTable } from "../files/table.ts";
+import { sidesOf } from "../files/image.ts";
+import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
+import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Aimed, Box, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
+import type { Aimed, Box, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { add, beside, carry, copy as copyParts, remove, rename, type Shape } from "../language/parts.ts";
+import { heightOf, isPerson } from "../language/shape.ts";
+import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
-import type { Played, Remembered, Shelf } from "../projects/shelf.ts";
+import type { NotKept, Played, Remembered, Shelf } from "../projects/shelf.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Mode, nameOf, type Piece, type Shading, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
 import { copy } from "./clipboard.ts";
-import { closed, type CommandId, COMMANDS } from "./commands.ts";
+import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { EARLIER, look } from "./look.ts";
+import { COPIES, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
@@ -52,6 +55,8 @@ const TABS = "(max-width: 820px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;
+/** Long enough to read why a part does not move, after the hand let go. */
+const STUCK_MS = 4000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
 /** How long the server may take to delete a shared scene. */
@@ -125,7 +130,14 @@ interface Taken {
   part: string;
   fills: Box | null;
   isYUp?: boolean;
+  /** It is an image, and the part was there before. */
+  isOn?: boolean;
 }
+
+/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. `"beside"` is one too, for what no image may cover. */
+type ImageSpot = { part: string; piece: Piece | null } | "beside" | null;
+/** How the words start that say so. */
+export const ON = "Put on ";
 
 /** The width that a change gives to an edge. */
 const widthIn = (change: Change): number | null =>
@@ -182,16 +194,24 @@ export class Studio {
   #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
+  /** The script names a file that is not here, so its scene comes later. */
+  #isWaiting = false;
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
+  /** This page opened before the browser gave it the projects. */
+  readonly #wasLate: boolean;
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
-  #lines = new WeakMap<Uint8Array, readonly string[]>();
+  #read = new WeakMap<Uint8Array, Rows>();
   /** What each project of this page can load. */
   readonly kept: KeptFiles;
   /** Resolves when the files that somebody dropped before are in the scene. */
   #taking = Promise.resolve();
+  /** What the measures in the panel are about. */
+  #measured: { part: string; script: string | null } | null = null;
+  /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
+  #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
@@ -208,12 +228,13 @@ export class Studio {
   /** Resolves when the targets that the hand let go of are in the script. */
   #aiming = Promise.resolve();
   #typing = 0;
+  #unstuck = 0;
   #lateError = 0;
   #latePicture = 0;
   /** The page knows what the operations do. */
   #isTaught = false;
   #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
-  /** The cameras of the scene, while somebody makes a video. */
+  /** The cameras of the scene, while somebody looks through one or makes a video. */
   #cameras: ScriptCamera[] = [];
   /** Ends the video that is being made. */
   #filming: AbortController | null = null;
@@ -221,9 +242,10 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, invited, project, shelf, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
     this.shelf = shelf;
+    this.#wasLate = isLate;
     this.kept = before?.kept ?? new KeptFiles();
     this.#go = go;
     this.#rows = rows;
@@ -246,11 +268,11 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept, showsScript: isScriptKeptOpen() });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept, showsScript: isKeptOpen("script") });
     if (project) {
       this.#use(project);
       this.#engine.bring(this.#files);
-      const resume = !before && !invited && returning(project.state.id);
+      const resume = !isLate && (!before || before.#wasLate) && !invited && returning(project.state.id);
       if (resume) {
         if (resume.selected) this.#choose([resume.selected], false);
         this.#link(resume.ticket, project);
@@ -293,6 +315,7 @@ export class Studio {
         if (this.#together?.following) this.#together.follow(null);
         // Whoever moves the camera wants to see what it sees.
         if (this.#state.video?.setup.camera) this.setVideo({ camera: null });
+        this.lookThroughCamera(false);
       },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
@@ -311,6 +334,20 @@ export class Studio {
         if (!motion) return this.cancelChange();
         count("moved");
         this.change(motion, "keep");
+      },
+      refuses: () => {
+        const { selection } = this.#state;
+        const held = selection.find((part) => isJointed(this.document.text, part) || this.#rig?.places.some((place) => place.part === part));
+        const why = untouchable(this.#state) ?? (held ? `A joint holds ${held}` : null);
+        clearTimeout(this.#unstuck);
+        this.#set({ stuck: why });
+        return why !== null;
+      },
+      // On a slow computer, or with a slow hand, a drag alone can take longer than the words are there.
+      released: () => {
+        if (!this.#state.stuck) return;
+        clearTimeout(this.#unstuck);
+        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
       },
       aiming: (joint, at, words) => {
         const lead = (this.#lead ??= { joint, at, words, isFar: false, others: [], isAsking: false, slow: 0 });
@@ -357,6 +394,7 @@ export class Studio {
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
     clearTimeout(this.#typing);
+    clearTimeout(this.#unstuck);
     clearTimeout(this.#lateError);
     clearTimeout(this.#latePicture);
     this.#forgetUnkept();
@@ -370,7 +408,7 @@ export class Studio {
 
   /** Brings the script into sight, at one of its lines or where the selected parts are. */
   showScript(line: number | null = null): void {
-    keepScriptOpen(true);
+    keepOpen("script", true);
     this.#set({ showsScript: true, turn: { to: "Script" } });
     // The panel gets its size with the next frame.
     requestAnimationFrame(() => {
@@ -383,7 +421,7 @@ export class Studio {
   toggleScript(): void {
     // With tabs, the one of the script only opens.
     if (!this.#state.showsScript || matchMedia(TABS).matches) return this.showScript();
-    keepScriptOpen(false);
+    keepOpen("script", false);
     this.document.view.contentDOM.blur();
     this.#set({ showsScript: false });
   }
@@ -435,6 +473,26 @@ export class Studio {
     void this.paint().then(() => this.#go(wanted));
   }
 
+  /** Whoever is here looks at the first scene, and did nothing with it. */
+  get isUntouched(): boolean {
+    const { log, busy, gesture, connecting } = this.#state;
+    return !this.#project?.isKept && !log.length && !busy && !gesture && !connecting && !this.#demo && !location.hash;
+  }
+
+  /** The browser gave the projects after the page had started, or refused to. This page goes on with what it has. */
+  hearShelf(refused: NotKept | null): void {
+    if (refused === "newer") this.#set({ notKept: refused });
+    if (refused) return;
+    this.#project?.said();
+    // There was no place for it when the scene came.
+    this.#paintLater();
+  }
+
+  /** Says something that the person should know. */
+  tell(text: string): void {
+    this.#log({ kind: "notice", text });
+  }
+
   /** What the list may change of the project that is open. */
   get project(): OpenProject | null {
     return this.#project;
@@ -444,7 +502,17 @@ export class Studio {
     this.#forgetUnkept();
     this.#project = project;
     this.#bringFiles(project);
-    project.said = () => this.#set({ project: project.state, notKept: project.notKept });
+    // Without the others there is nothing to list.
+    project.said = () => this.#set({ project: this.shelf?.projects.isHere ? project.state : null, notKept: project.notKept });
+    project.filled = async (files) => {
+      const isOpen = () => !this.#disposed && this.#project === project;
+      // Another studio can have the project by now. It shares these files, and would take them for its own.
+      if (!isOpen()) return;
+      this.#bringFiles(project);
+      for (const [name, bytes] of files) await this.#engine.give(name, bytes).catch(() => {});
+      if (!isOpen()) return;
+      if (!this.#state.busy && !this.#state.gesture) void this.#run(this.document.text, false);
+    };
     project.parted = (name) => {
       this.disconnectMcp();
       this.#bringFiles(project);
@@ -500,8 +568,15 @@ export class Studio {
     const script = this.document.settled;
     const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
+    const isWhole = !this.#state.absent.length;
     const { bytes, type } = await toPicture(photo.canvas);
-    await this.#project.paint(new Blob([bytes], { type }), script);
+    await this.#project.paint(new Blob([bytes], { type }), script, isWhole);
+  }
+
+  /** Once the scene stays as it is. */
+  #paintLater(): void {
+    clearTimeout(this.#latePicture);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
   }
 
   #unlink: (() => void) | null = null;
@@ -513,7 +588,7 @@ export class Studio {
   }
 
   get canConnectMcp(): boolean {
-    return !!this.#project?.isKept && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
+    return !!this.#project?.isKept && !!this.shelf?.projects.isHere && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
   }
 
   async connectMcp(file: File): Promise<void> {
@@ -627,7 +702,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -636,7 +711,14 @@ export class Studio {
     if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
-    if (isOwn) void this.#noteShared(selected);
+    if (isOwn) {
+      void this.#noteShared(selected);
+      void this.#noteExtent(selected);
+    } else {
+      // The same part can come back, with the same script, and then it needs its measures again.
+      this.#measured = null;
+      if (this.#state.extent) this.#set({ extent: null });
+    }
     void this.#findLimbs();
   }
 
@@ -645,14 +727,64 @@ export class Studio {
   }
 
   /** The rows of the tables that this page has. A file never changes, so each is read once. */
-  get #tables(): Map<string, readonly string[]> {
-    const tables = new Map<string, readonly string[]>();
+  get #tables(): Map<string, Rows> {
+    const tables = new Map<string, Rows>();
     for (const [name, bytes] of this.#files) {
       if (kindOf(name) !== "table") continue;
-      if (!this.#lines.has(bytes)) this.#lines.set(bytes, readTable(bytes).lines);
-      tables.set(name, this.#lines.get(bytes)!);
+      if (!this.#read.has(bytes)) this.#read.set(bytes, readTable(bytes).rows);
+      tables.set(name, this.#read.get(bytes)!);
     }
     return tables;
+  }
+
+  /** Asks the engine how large the part is without its turns, and which numbers of the script make it so. */
+  async #noteExtent(part: string): Promise<void> {
+    const script = this.document.text;
+    // While something is in the hand, the measures wait for the end of it.
+    if (script !== this.document.settled || !this.#isCurrent) return;
+    if (this.#measured?.part === part && this.#measured.script === script) return;
+    const isSame = this.#measured?.part === part;
+    const measured = (this.#measured = { part, script });
+    const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
+    if (!isSame && size) {
+      const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
+      const [width, depth, tall] = size;
+      this.#set({ extent: { size: [width, depth, height ?? tall], can: height === null ? [true, true, true] : [null, null, true], also: [[], [], []], isReady: false } });
+    }
+    const extent = await this.#engine.extent(script, part, this.#fieldsOf(part)).catch(() => null);
+    if (this.#disposed || this.#measured !== measured) return;
+    // The script changed. What the panel shows stays until its scene is there and asks again.
+    if (extent === "later") this.#measured = { part, script: null };
+    else this.#set({ extent: extent && { ...extent, isReady: true } });
+  }
+
+  /**
+   * Gives one side of the selected part another length. A drag asks faster than the engine answers, so
+   * only the newest length counts. The whole gesture is one step to undo.
+   */
+  async resize(side: Side, length: number, moment: "preview" | "keep"): Promise<void> {
+    const part = this.#state.selected;
+    if (!part || this.#state.busy || !this.#canEdit) return;
+    const { extent } = this.#state;
+    const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
+    // The engine can take long to answer. Once the hand lets go, the panel has its length and not the one of before.
+    const shown = moment === "keep" && extent ? { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } : extent;
+    const asked = (this.#sizing = { measured, shown });
+    if (shown !== extent) this.#set({ extent: shown });
+    this.#viewer?.follow("nothing");
+    const before = this.document.settled;
+    const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length).catch(() => null);
+    if (this.#disposed || this.#sizing !== asked) return;
+    // Somebody else wrote, or chose another part, and this length was about what was there before.
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    if (moment === "preview") {
+      if (script === null) return;
+      this.document.preview(script);
+      return void this.#run(script);
+    }
+    if (script === null || script === before) return this.cancelChange();
+    this.#sizing = null;
+    void this.#write(script, this.#state.selection, false);
   }
 
   /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
@@ -783,10 +915,13 @@ export class Studio {
     this.#viewer?.use(tool);
   }
 
-  /** Puts a shape beside the scene. */
+  /** Puts a shape on the selection, or beside the scene. */
   add(shape: Shape): void {
     const scene = this.#viewer?.bounds() ?? null;
-    const { script, name } = add(this.document.settled, shape, beside(scene), IN_A_METRE[this.#state.unit]);
+    const { selection, hidden } = this.#state;
+    const seen = selection.filter((part) => !hidden.has(part));
+    const under = seen.length ? (this.#viewer?.bounds(seen) ?? null) : null;
+    const { script, name } = add(this.document.settled, shape, spotFor(scene, under), IN_A_METRE[this.#state.unit]);
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.#reveal([name]);
     void this.#write(script, [name]);
@@ -875,7 +1010,7 @@ export class Studio {
     this.#viewer?.follow("nothing");
     this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
-    const isShape = isValue || change.kind === "round" || change.kind === "color";
+    const isShape = isValue || change.kind === "round" || change.kind === "color" || change.kind === "image";
     const { settled } = this.document;
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
@@ -1045,6 +1180,10 @@ export class Studio {
   }
 
   cancelChange(): void {
+    const sizing = this.#sizing;
+    this.#sizing = null;
+    // The panel has the last measure of the hand, and goes back to the one of the script.
+    if (sizing?.measured && this.#state.extent === sizing.shown) this.#set({ extent: { ...sizing.measured } });
     const copying = this.#copying;
     this.#copying = this.#early = null;
     if (!this.document.restore()) return;
@@ -1117,6 +1256,7 @@ export class Studio {
 
   /** Follows the camera of a person. The same person again stops it. */
   follow(person: number): void {
+    this.lookThroughCamera(false);
     this.#together?.follow(this.#together.following === person ? null : person);
   }
 
@@ -1258,6 +1398,43 @@ export class Studio {
     return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
   }
 
+  /** Where an image goes that somebody drops here. Beside the view, that is the selected part. */
+  spotAt(x: number, y: number): ImageSpot {
+    const under = this.#viewer?.under(x, y);
+    if (under === undefined) return this.#selectedSpot;
+    if (!under) return null;
+    return this.#spotOn(under.part, this.#chosenFace?.part === under.part ? this.#chosenFace : null);
+  }
+
+  /** One image over a whole person would cover the face, the clothes and the hair with the same picture. */
+  #spotOn(part: string, piece: Piece | null): ImageSpot {
+    const script = this.document.settled;
+    const source = part.endsWith(COPIES) ? copiedFrom(script, part.slice(0, -COPIES.length)) : part;
+    return !piece && source && isPerson(script, source) ? "beside" : { part, piece };
+  }
+
+  /** An edge has no place for an image. */
+  get #chosenFace(): Piece | null {
+    const piece = this.#chosen?.piece;
+    return piece && !piece.edge ? piece : null;
+  }
+
+  get #selectedSpot(): ImageSpot {
+    const { selected } = this.#state;
+    return selected === null ? null : this.#spotOn(selected, this.#chosenFace);
+  }
+
+  /** Marks what gets an image that is let go here, and says it in words. */
+  offer(x: number, y: number): string {
+    const spot = this.spotAt(x, y);
+    if (spot === "beside") {
+      this.#viewer?.mark(null);
+      return "Put beside the scene";
+    }
+    this.#viewer?.mark(spot?.part ?? null);
+    return spot ? `${ON}${spot.piece ? "the chosen face of " : ""}${spot.part}` : "Drop to add";
+  }
+
   /** Asks the person for files, as if they had dropped them. */
   pickFiles(): void {
     const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
@@ -1266,12 +1443,12 @@ export class Studio {
   }
 
   /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
-  take(files: readonly File[]): Promise<void> {
+  take(files: readonly File[], spot = this.#selectedSpot): Promise<void> {
     // What went wrong with those does not stop these.
-    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files, spot)));
   }
 
-  async #takeAll(dropped: readonly File[]): Promise<void> {
+  async #takeAll(dropped: readonly File[], spot: ImageSpot): Promise<void> {
     const { files, refused } = await whole(dropped);
     for (const { name, why } of refused) this.#refuse(`${name}: ${why}`);
     const taken: Taken[] = [];
@@ -1281,7 +1458,8 @@ export class Studio {
     let isShown = true;
     for (const file of files) {
       try {
-        const one = await this.#take(file, like, taken);
+        // A part has room for one image, so the others get a place of their own.
+        const one = await this.#take(file, like, taken, taken.some(({ isOn }) => isOn) ? null : spot);
         if (one) taken.push(one);
         isShown = false;
       } catch (error) {
@@ -1294,7 +1472,7 @@ export class Studio {
       isShown = true;
     }
     const result = isShown ? null : await this.#runKept();
-    const last = taken.findLast(({ fills }) => fills)?.part;
+    const last = taken.findLast(({ fills, isOn }) => fills || isOn)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
@@ -1309,18 +1487,21 @@ export class Studio {
   }
 
   #refuse(text: string): void {
-    const { room, error } = this.#state;
+    const { room, error, absent } = this.#state;
     // Who can only look has no conversation, and reads it where the script asks for the file.
     if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else if (room && !room.canEdit && absent.length) this.#set({ absentWhy: `${text.replace(/\.$/, "")}.` });
     else this.#log({ kind: "problem", text, fix: null });
   }
 
   /** Writes a file that is new in the script, and gives nothing for one that the script waits for. Fails with why it cannot be used. */
-  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+  async #take(file: File, like: Box | null, before: readonly Taken[], spot: ImageSpot): Promise<Taken | null> {
     const kind = kindOf(file.name);
-    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), a font (TTF) or a table (CSV).");
+    if (/\.webp$/i.test(file.name)) throw new Error("no script can use a WebP. Save it as PNG or JPEG.");
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), an image (PNG, JPEG), a font (TTF) or a table (CSV).");
     if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (kind === "image") return this.#takeImage(file, bytes, like, before, spot);
     return kind === "table" ? this.#takeTable(file.name, bytes) : this.#takeShape(kind, file.name, bytes, like, before);
   }
 
@@ -1337,14 +1518,57 @@ export class Studio {
     return { name, part, fills, isYUp: box.isYUp };
   }
 
+  /** On the part that it was dropped on, or on a plate of its own. */
+  async #takeImage(file: File, bytes: Uint8Array, like: Box | null, before: readonly Taken[], spot: ImageSpot): Promise<Taken | null> {
+    sidesOf(bytes);
+    // The browser reads it beside the page, and turns a photo that says so.
+    const seen = await createImageBitmap(file).catch(() => {
+      throw new Error("it is damaged, and nobody can read it. Save it again.");
+    });
+    const { width, height } = seen;
+    seen.close();
+    const { name, isWanted } = this.#nameFor(file.name, bytes);
+    const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
+    if (!(await this.#isNew(name, bytes, isWanted))) return null;
+    if (on) {
+      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
+      if (script === null) throw new Error(`${on.part} is no longer in the script.`);
+      this.#viewer?.follow("nothing");
+      this.#add(script);
+      return { name, part: on.part, fills: null, isOn: true };
+    }
+    const scene = around([this.#viewer?.bounds() ?? [], before.flatMap(({ fills }) => fills ?? [])].flat());
+    const { script, part, fills } = writePlate(this.document.settled, name, { width, height }, scene, like, this.#state.unit);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#add(script);
+    return { name, part, fills };
+  }
+
+  /** The part of the script that an image on this part goes to, and how wide it is there. Fails with why nobody can put one on it. */
+  #paintable({ part, piece }: Exclude<ImageSpot, "beside" | null>): { part: string; source: string; size: number; faces?: string } {
+    const script = this.document.settled;
+    const isCopied = part.endsWith(COPIES);
+    const name = isCopied ? part.slice(0, -COPIES.length) : part;
+    const source = isCopied ? copiedFrom(script, name) : this.#statementOf(part) ? part : null;
+    if (!source) {
+      throw new Error(isCopied ? `the script paints the copies of ${name} in their inst(). Take the color out of that line, and drop the image again.` : `no line of the script makes only ${part}, so there is no place to write the image.`);
+    }
+    const size = Math.max(...(this.#viewer?.sizeOf(part) ?? [1]));
+    if (!piece) return { part, source, size };
+    const faces = this.#viewer?.sideOf(piece);
+    if (!faces) throw new Error(`the script has no word for only this face of ${part}. Press Escape to let go of the face, and the image goes on the whole part.`);
+    return { part, source, size, faces };
+  }
+
   /** The scene shows nothing of a table, so the page says that it is there. */
   async #takeTable(called: string, file: Uint8Array): Promise<Taken | null> {
     const table = readTable(file);
-    const { name, isWanted } = this.#nameFor(called, table.bytes);
-    if (!(await this.#isNew(name, table.bytes, isWanted))) return null;
+    const { name, isWanted } = this.#nameFor(called, file);
+    if (!(await this.#isNew(name, file, isWanted))) return null;
     const { script, part } = writeTable(this.document.settled, name, table);
     this.#add(script);
-    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${table.rows} ${table.rows === 1 ? "row" : "rows"}.` });
+    const rows = table.rows(table.separator).length - Number(table.hasHeader);
+    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${rows} ${rows === 1 ? "row" : "rows"}.` });
     return { name, part, fills: null };
   }
 
@@ -1385,10 +1609,10 @@ export class Studio {
   }
 
   /** A link and a shared scene only have the script. */
-  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys(), then = "They can drop the same file on their page."): void {
     const used = missingFrom(this.document.settled, new Map());
     const names = [...files].filter((name) => used.includes(name));
-    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const text = `${who} ${names.join(", ")}. ${then}`;
     const isSaid = this.#state.log.some((entry) => entry.kind === "notice" && entry.text === text);
     if (names.length && !isSaid) this.#log({ kind: "notice", text });
   }
@@ -1405,7 +1629,10 @@ export class Studio {
   }
 
   async download(format: Format): Promise<boolean> {
+    const { absent } = this.#state;
     save(new Blob([await this.#engine.export(format)]), format);
+    // The other formats have no images.
+    if (format === "glb") this.#noteFiles("The downloaded file does not get", absent, "It is grey there. Drop it on this page and download again.");
     count("downloaded");
     return true;
   }
@@ -1419,6 +1646,15 @@ export class Studio {
     save(await canvas.convertToBlob({ type: "image/png" }), "png");
     count("downloaded");
     return true;
+  }
+
+  /** The view goes with the first camera of the script, and shows what a video from it has. The person gets it back when they move it. */
+  lookThroughCamera(isThrough = !this.#state.isThroughCamera): void {
+    if (isThrough === this.#state.isThroughCamera || (isThrough && !this.#state.hasCamera)) return;
+    this.#set({ isThroughCamera: isThrough });
+    if (!isThrough) return this.#preview();
+    if (this.#together?.following) this.#together.follow(null);
+    void this.#findCameras();
   }
 
   /** Opens the panel for a video, with what the person chose the last time. */
@@ -1482,18 +1718,23 @@ export class Studio {
     return this.#cameras.find(({ name }) => name === video?.setup.camera) ?? null;
   }
 
-  /** The view shows the video until it is being made. */
+  /** The view shows the video until it is being made, or what the camera of the script sees. */
   #preview(): void {
-    const { video } = this.#state;
-    this.#viewer?.preview(video && video.done === null ? { look: video.setup.look, aspect: aspectOf(video.setup.shape), camera: this.#filmedBy } : null);
+    const { video, isThroughCamera } = this.#state;
+    const [camera] = this.#cameras;
+    if (video?.done === null) this.#viewer?.preview({ look: video.setup.look, aspect: aspectOf(video.setup.shape), camera: this.#filmedBy });
+    else this.#viewer?.preview(isThroughCamera && camera ? { look: "shown", aspect: aspectOf("16:9"), camera, endsWithClick: true } : null);
   }
 
   /** The scene has its cameras only after somebody asks. The first one of the script is the one to start with. */
   async #findCameras(isFirst = false): Promise<void> {
     const cameras = await this.#engine.cameras().catch(() => []);
-    const { video } = this.#state;
-    if (!video || this.#disposed) return;
+    if (this.#disposed) return;
     this.#cameras = cameras;
+    // Such as one in a function that nothing calls.
+    if (!cameras.length) this.#set({ hasCamera: false, isThroughCamera: false });
+    const { video } = this.#state;
+    if (!video) return this.#preview();
     const names = cameras.map(({ name }) => name);
     const isGone = video.setup.camera !== null && !names.includes(video.setup.camera);
     const camera = (isFirst && video.setup.camera === null) || isGone ? (names[0] ?? null) : video.setup.camera;
@@ -1707,10 +1948,14 @@ export class Studio {
     let demo: Demo | null = null;
     const first = async () => {
       ({ demo } = await persist(listed.load));
+      for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
-    for (const { ask, answers } of demo!.then) if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+    for (const { ask, answers, camera } of demo!.then) {
+      if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+      if (camera && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.lookThroughCamera(true);
+    }
   }
 
   #newAgent(before?: Before): Agent {
@@ -1723,13 +1968,9 @@ export class Studio {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
-    this.#asked = this.#drawn;
-    if (this.#typing) {
-      const { text } = this.document;
-      void this.#run(text).then((result) => {
-        if (result?.ok) this.#asked = text;
-      });
-    }
+    // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
+    this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
+    if (this.#typing) void this.#run(this.document.text);
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
@@ -1753,6 +1994,8 @@ export class Studio {
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
+    // The answer goes on after its last change to the scene, and nothing takes a picture until it ends.
+    this.#paintLater();
     this.#noteHistory();
     this.#choose(this.#state.selection, false);
     // A site without a free trial asks for a connection as if it had never tried.
@@ -1852,10 +2095,10 @@ export class Studio {
         return look(stage, view, part);
       },
       check: async (part, expected) => {
-        const findings = await this.#engine.check(part, expected, this.#asked ?? "");
+        const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
-      effects: async () => (this.#asked && this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
+      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
     };
   }
 
@@ -1865,7 +2108,7 @@ export class Studio {
     this.#set({ refusal: null });
     this.#keep();
     this.#isAnother ||= isAll;
-    this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
+    if (isAll || !this.#isWaiting) this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);
@@ -1875,8 +2118,8 @@ export class Studio {
   #lastLive = "";
   /** The script that the scene in the view comes from. */
   #drawn: string | null = null;
-  /** The script of the scene that the person saw when they sent the message. */
-  #asked: string | null = null;
+  /** What the person had when they sent the message: their script, and the one of the last scene in case it does not run. */
+  #asked: readonly string[] = [];
   get #isCurrent(): boolean {
     return this.#drawn === this.document.text;
   }
@@ -1900,6 +2143,10 @@ export class Studio {
     const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
+    const wasWaiting = this.#isWaiting;
+    this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
+    // Only when it begins, so that a person who moves the camera in the meantime keeps it.
+    if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;
@@ -1964,16 +2211,17 @@ export class Studio {
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
     this.#hold(scene.rig, script === this.#ahead);
-    this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand, scene.moving && new Movement(scene.moving));
+    this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving));
     this.#noteTime();
-    if (this.#state.video) void this.#findCameras();
+    this.#set({ hasCamera: hasCamera(script) });
+    if (!this.#state.hasCamera) this.lookThroughCamera(false);
+    if (this.#state.video || this.#state.isThroughCamera) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
-    clearTimeout(this.#latePicture);
-    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
+    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
     // The scene from before a new part can come after it, and the part is still on its way.

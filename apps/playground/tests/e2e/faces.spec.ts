@@ -73,10 +73,10 @@ test("a number that shapes other things too says so before anybody changes it", 
 
 test("the camera and the handles work as before on the part with the chosen face", async ({ playground, page }) => {
   const at = await open(playground);
-  // A drag that starts on the selected part turns the camera and chooses nothing.
-  await page.mouse.move(...at(20, 0));
+  // A drag that starts on another part turns the camera and chooses nothing.
+  await page.mouse.move(...at(0, 40));
   await page.mouse.down();
-  await page.mouse.move(at(20, 0)[0] + 60, at(20, 0)[1] + 10, { steps: 4 });
+  await page.mouse.move(at(0, 40)[0] + 60, at(0, 40)[1] + 10, { steps: 4 });
   await page.mouse.up();
   await expect(step(playground)).toHaveText("plate");
   await playground.fit("7");

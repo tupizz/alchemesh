@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{after, around, back, between, half, mix, turn, Turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, half, lowest, mix, turn};
 use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped, Side};
 
@@ -28,7 +28,6 @@ pub enum Part {
     Head,
 }
 
-const SIDES: [Side; 2] = [Side::Left, Side::Right];
 /// What bends when the head goes away from the hips.
 const BACK: [&str; 4] = ["spine_1", "spine_2", "spine_3", "neck"];
 const MOST_LEAN: f64 = 75.0 * PI / 180.0;
@@ -40,7 +39,7 @@ const FRONT: Vec3 = Vec3::new(0.0, -1.0, 0.0);
 /// A pose has its own way to hold an elbow, and this far from it the arm hangs as any other.
 const OWN_WAY: f64 = 0.35;
 /// Closer than this is there, in metres. A point that was rounded to centimetres is at most 0.9 cm away.
-const THERE: f64 = 0.01;
+pub(crate) const THERE: f64 = 0.01;
 
 /// How a limb likes to bend. `x` is away from the body, for both sides.
 struct Limb {
@@ -133,7 +132,7 @@ fn within(from: Vec3, to: Vec3, most: f64) -> Vec3 {
 impl Body {
     /// Puts a pose on the floor, by its lowest point.
     pub fn put_down(&self, shaped: &Shaped, pose: &mut Pose) {
-        pose.shift.z -= self.bend(shaped, &self.motions(shaped, pose)).iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        pose.shift.z -= lowest(&self.skin(shaped, pose));
     }
 
     /// Where a part of the person is in a pose.
@@ -155,7 +154,7 @@ impl Body {
         let joint = self.joint(if part == Part::Head { "head" } else { part.name() });
         let from = match part {
             Part::LeftHand | Part::RightHand => (at(&format!("{}_middle_1", part.name())) - shaped.joints[joint]) * 0.6,
-            Part::LeftFoot | Part::RightFoot => Vec3::new(0.0, 0.0, shaped.verts.iter().map(|p| p.z).fold(f64::MAX, f64::min) - shaped.joints[joint].z),
+            Part::LeftFoot | Part::RightFoot => Vec3::new(0.0, 0.0, lowest(&shaped.verts) - shaped.joints[joint].z),
             Part::Hips => Vec3::ZERO,
             Part::Head => Vec3::new(0.0, 0.0, at("left_eye").z - shaped.joints[joint].z),
         };
@@ -164,6 +163,7 @@ impl Body {
 
     /// Brings parts of a person in a pose to points, in metres and in the axes of the person. Says which parts
     /// are not there, and how far they are from it.
+    #[inline(never)]
     pub fn bring(&self, shaped: &Shaped, pose: &mut Pose, goals: &[(Part, Vec3)]) -> Vec<(Part, f64)> {
         let goal = |part: Part| goals.iter().find(|(there, _)| *there == part).map(|(_, goal)| *goal);
         let before = self.gone(shaped, pose);
@@ -301,10 +301,6 @@ impl Body {
         }
     }
 
-    fn limb<const N: usize>(&self, side: Side, parts: [&str; N]) -> [usize; N] {
-        parts.map(|part| self.joint(&format!("{}_{part}", side.name())))
-    }
-
     /// Puts an ankle at a point, with the foot as level as it was.
     fn bring_leg(&self, shaped: &Shaped, pose: &mut Pose, side: Side, ankle: Vec3, level: Turn) {
         let [leg, knee, foot] = self.limb(side, ["leg", "knee", "foot"]);
@@ -323,7 +319,7 @@ impl Body {
     }
 
     /// Puts the palm of a hand at a point. The hand stays as it is on its forearm.
-    fn bring_arm(&self, shaped: &Shaped, pose: &mut Pose, side: Side, goal: Vec3) {
+    pub(crate) fn bring_arm(&self, shaped: &Shaped, pose: &mut Pose, side: Side, goal: Vec3) {
         let [collar, arm, elbow, hand] = self.limb(side, ["shoulder", "arm", "elbow", "hand"]);
         let part = if side == Side::Left { Part::LeftHand } else { Part::RightHand };
         let palm = shaped.joints[hand] - shaped.joints[elbow] + turn(pose.turns[hand], self.held(shaped, part).1);

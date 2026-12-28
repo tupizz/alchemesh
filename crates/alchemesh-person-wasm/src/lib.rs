@@ -51,8 +51,8 @@ pub extern "C" fn person_open() -> u32 {
 #[no_mangle]
 pub extern "C" fn person_make() {
     with(|state| {
-        let asked = String::from_utf8_lossy(&state.question);
-        state.answer = state.body.as_ref().map_or_else(Vec::new, |body| body.answer(&asked));
+        let asked = std::str::from_utf8(&state.question).unwrap_or_default();
+        state.answer = state.body.as_ref().map_or_else(Vec::new, |body| body.answer(asked));
     });
 }
 

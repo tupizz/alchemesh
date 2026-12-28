@@ -14,6 +14,7 @@ Alchemesh ships two command-line executables backed by the same `alchemesh-lang`
 | `render` | Yes | Yes | Evaluate a script and render a software PNG preview (`--out preview.png` required; pass `--scene` for all parts). |
 | `draw` | Yes | Yes | Evaluate a script and generate a 3-view orthographic SVG blueprint (`--out blueprint.svg` required; pass `--scene` for all parts). |
 | `inspect` | Yes | Yes, without features | Inspect invariants and features of a mesh or 2D profile file (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf`, `.svg`). |
+| `setup` | No | Yes | Put the MCP server in the settings of an assistant: `claude-desktop`, `codex`, `cursor`, `vscode`, `antigravity`, `grok`, `gemini` or `opencode`. It shows the file and the new lines, and changes nothing until it reads `y`. The old file stays beside it as `<file>.before-alchemesh`. [Every setup](../how-to/connect-ai-agents.md#paste-one-of-these). |
 | `convert` | Yes | No | Convert 3D/2D files and `.alchemesh` scripts across 21 formats with unit scaling, axis conversion, 2D↔3D extrude/section, voxelization, ASCII/binary encoding, pivot/smoothing, and multi-part preservation (use `alchemesh-cad convert` when input is `.step`/`.stp`). |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
@@ -37,6 +38,7 @@ Run `alchemesh spec` for the language reference.
 | `--json` | Disabled | Yes | Yes | Print full `Observation` JSON to stdout instead of compact text. |
 | `--pivot <origin\|center\|base>` | `origin` | Yes | Yes | Default glTF node origin for every part (`.glb`/`.blend`): geometry is written relative to the pivot and the node is translated to it, so world placement is unchanged. `base` is the bottom centre engines expect. A script `pivot(...)` statement or `part \| pivot(...)` overrides it. Part pivots disable mesh deduplication. [Group origins](language-and-formats.md#group-origins-in-scene-glbs) are independent. |
 | `--smooth <deg>` | `35` | Yes | Yes | Auto-smooth angle for parts that never call `smooth()` / `flat()` (`0` = flat). A script `smooth(...)` / `flat()` statement overrides it. |
+| `--editor-link` | Disabled | Yes | Yes | Print `editor: <link>`, which opens a copy of the scene in the online editor. The link has the whole script, with the options of this command, so it works on any computer. `drop in the editor: <names>` follows when the scene uses files. A scene that cannot travel gets a stderr `NOTE:` with the reason. With `--json`, the field `editor` has `link` and `files`, or `why`. |
 | `--scene` | Disabled | Yes | Yes | Export/render/draw ALL named parts together (`.glb`/`.blend` nodes, multi-object `.obj`/`.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg`). Without `--scene`, only the last-modified part exports (a stderr `NOTE:` warns when `parts > 1`). |
 | `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). |
 | `--render <path.png>` | None | Yes | Yes | Render PNG preview alongside `eval`. |
@@ -118,11 +120,11 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 
 ## Checking an edited GLB
 
-The opt-in native Rust addon [`alchemesh-verify`](../../crates/alchemesh-verify/README.md) (`cargo build --release -p alchemesh-verify`, separate from the `alchemesh` npm package) opens a saved GLB and checks one requested node move against the original file.
+The opt-in native Rust addon [`alchemesh-verify`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-verify/README.md) (`cargo build --release -p alchemesh-verify`, separate from the `alchemesh` npm package) opens a saved GLB and checks one requested node move against the original file.
 It reports lost pivots, changed axes and new mesh sharing, which `inspect` and the `eval` diff do not show.
 `load_scene` followed by an export currently loses mesh pivots, so expect that route to be rejected when the original parts have their own pivots.
 
-To move one node without that loss, use the opt-in addon [`alchemesh-edit`](../../crates/alchemesh-edit/README.md) (`cargo build --release -p alchemesh-edit`).
+To move one node without that loss, use the opt-in addon [`alchemesh-edit`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md) (`cargo build --release -p alchemesh-edit`).
 It changes the translation of the node in a copy of the original GLB and saves the copy only if `alchemesh-verify` approves it.
 `list` shows the objects of a file, `prepare`, `review`, `confirm` and `discard` split the edit into steps, and `alchemesh-edit --mcp` offers the same as one tool in an MCP server of its own.
 See [how to change one object in a GLB you already have](../how-to/edit-existing-glb.md).
@@ -133,7 +135,7 @@ See [how to change one object in a GLB you already have](../how-to/edit-existing
 Thresholds appear in the order `general` (default), `mechanical` and `print`. Select a profile with `--profile`.
 
 Even a clean `alchemesh lint --profile print` report can miss an unsupported shelf.
-Use the opt-in native Rust addon [`alchemesh-print`](../../contribute/alchemesh-print.md) (`cargo build --release -p alchemesh-print`, separate from the `alchemesh` npm package) — e.g. `alchemesh-print check part.alchemesh` — to check overhangs, bridges, cantilevers and bed adhesion.
+Use the opt-in native Rust addon [`alchemesh-print`](https://github.com/tupizz/alchemesh/blob/main/contribute/alchemesh-print.md) (`cargo build --release -p alchemesh-print`, separate from the `alchemesh` npm package) — e.g. `alchemesh-print check part.alchemesh` — to check overhangs, bridges, cantilevers and bed adhesion.
 
 | Code | Severity | Reported when |
 | --- | --- | --- |
@@ -161,17 +163,6 @@ Use the opt-in native Rust addon [`alchemesh-print`](../../contribute/alchemesh-
 | `ALCHEMESH_MCP_LOG` | `alchemesh-mcp`, `alchemesh-print --mcp`, `alchemesh-cad --mcp` | No journal | Path of the JSONL session journal. |
 | `ALCHEMESH_PERSON` | Programs that run scripts with `person(...)` | `person/person.bin` beside the program | The file with the body of a person. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
-
-## Names from Sculta
-
-Alchemesh was named Sculta before 2026-12-23. These old names still work:
-
-- `.sculta` script files, and `--from sculta` in `convert`.
-- `SCULTA_MCP_ROOT`, `SCULTA_MCP_LOG`, `SCULTA_OP_CACHE`, `SCULTA_MAX_FACES`, `SCULTA_MAX_IMPORT_BYTES`, `SCULTA_BIND` and `SCULTA_WORKERS`. When both names are set, `ALCHEMESH_*` wins.
-- `sculta://spec` resources, the `sculta-pipe` and `sculta-dsl` dialect names, and `X-Sculta-*` response headers.
-- Files exported by Sculta. New files keep its metadata keys, such as `sculta_yup`, so both programs read them.
-
-The commands, the Python and JavaScript modules, and `SCULTA_BIN` have no old name: `SCULTA_BIN` would point to a different program.
 
 ## Native vs WASM parity matrix
 

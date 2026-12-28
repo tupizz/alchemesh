@@ -1,21 +1,29 @@
 /** The table of the first screen: a lamp that turns to the pointer, the finger or the focus, and lights what stands there. */
 import {
-  Box3, Color, Fog, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PointLight, Quaternion, Raycaster, Scene, SpotLight,
+  Bone, Box3, Color, Fog, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, NeutralToneMapping, type Object3D, PCFShadowMap, PerspectiveCamera, Plane, PlaneGeometry, PointLight, Quaternion, Raycaster, Scene, SpotLight,
   Vector2, Vector3, WebGLRenderer,
 } from "three";
-import { loadGlb } from "./glb.ts";
+import { loadGlb, type Model } from "./glb.ts";
 import { around, contact, dress, soften, spot } from "./light.ts";
+import { Pace } from "./pace.ts";
 import { LAMP, NARROW, TABLE } from "./table.ts";
 
 const DARK = "#0b0b0c";
 /** As in the script of the lamp. */
 const LIMIT = (75 * Math.PI) / 180;
-const HEAD = ["wrist", "shade", "socket", "bulb"];
+const HEAD = ["wrist", "shade", "lining", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
+/** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
+const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
 interface Thing {
   body: Group;
+  model: Model;
+  /** What it fills on the table, at the second that a picture shows. */
+  box: Box3;
+  /** Somebody who walks takes the box and the shadow along. */
+  walk: { bone: Bone; from: Vector3; shadow: Object3D; at: Vector3 } | null;
   link: HTMLAnchorElement;
   metals: MeshStandardMaterial[];
 }
@@ -33,7 +41,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
     renderer.dispose();
   };
   try {
-    await show(screen, renderer, stop.signal);
+    await start(screen, renderer, stop.signal);
   } catch (error) {
     close();
     throw error;
@@ -41,8 +49,8 @@ export async function open(screen: HTMLElement): Promise<() => void> {
   return close;
 }
 
-async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
-  const [lamp, ...bodies] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
+async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
+  const [{ model: lamp }, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
 
   Object.assign(renderer, { toneMapping: NeutralToneMapping, toneMappingExposure: 1 });
   renderer.shadowMap.enabled = true;
@@ -51,9 +59,9 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
 
   const scene = new Scene();
   scene.background = new Color(DARK);
-  scene.fog = new Fog(DARK, 1.7, 3.3);
+  scene.fog = new Fog(DARK, 2.05, 3.7);
   scene.environment = around(renderer);
-  scene.environmentIntensity = 0.5;
+  scene.environmentIntensity = 0.7;
   const floor = new Mesh(new PlaneGeometry(14, 14), new MeshStandardMaterial({ color: "#8a7a68", roughness: 0.95, envMapIntensity: 0.03 }));
   floor.material.envMap = scene.environment;
   floor.rotation.x = -Math.PI / 2;
@@ -62,11 +70,14 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   scene.add(floor, lamp);
 
   const soft = spot();
-  const things: Thing[] = bodies.map((model, i) => {
-    const { id, turn, scale } = TABLE[i];
-    const body = new Group().add(model);
+  const things: Thing[] = models.map((model, i) => {
+    const { id, turn, scale, still = 0 } = TABLE[i];
+    model.at(still);
+    const body = new Group().add(model.model);
     body.rotation.y = turn;
     body.scale.setScalar(scale);
+    // The box of a person comes from the bones.
+    body.updateMatrixWorld(true);
     // On the table, also when its script has its middle at zero.
     body.position.y = -new Box3().setFromObject(body).min.y;
     const metals: MeshStandardMaterial[] = [];
@@ -78,8 +89,11 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     });
     scene.add(body);
     body.updateMatrixWorld(true);
-    body.attach(contact(body, soft));
-    return { body, metals, link: screen.querySelector<HTMLAnchorElement>(`[data-object="${id}"]`)! };
+    const shadow = contact(body, soft);
+    body.attach(shadow);
+    const bone = model.model.getObjectByProperty("isBone", true) as Bone | undefined;
+    const walk = bone ? { bone, from: bone.getWorldPosition(new Vector3()), shadow, at: shadow.getWorldPosition(new Vector3()) } : null;
+    return { body, model, metals, walk, box: new Box3().setFromObject(model.model), link: screen.querySelector<HTMLAnchorElement>(`[data-object="${id}"]`)! };
   });
 
   // The head turns around the wrist, away from the bulb that the script gives it.
@@ -107,7 +121,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     if (mesh instanceof Mesh) mesh.material = new MeshBasicMaterial({ color: new Color(4, 3.2, 2.2) });
   });
 
-  const light = new SpotLight("#ffe6c8", 2.5, 0, 1.05, 0.9, 1);
+  const light = new SpotLight("#ffe6c8", 3.6, 0, 1.05, 0.9, 1);
   light.castShadow = true;
   light.shadow.mapSize.set(2048, 2048);
   light.shadow.radius = 4;
@@ -117,9 +131,15 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   light.position.copy(rest).multiplyScalar(reach);
   light.target.position.copy(rest);
   const inside = new PointLight("#ffb96b", 0.045, 0.3, 2);
-  inside.position.copy(rest).multiplyScalar(reach + 0.03);
+  inside.position.copy(rest).multiplyScalar(reach);
   head.add(light, light.target, inside);
   const camera = new PerspectiveCamera();
+  const pace = new Pace(() => {
+    light.shadow.mapSize.set(1024, 1024);
+    light.shadow.map?.dispose();
+    light.shadow.map = null;
+    place();
+  });
   const place = () => {
     const { clientWidth: width, clientHeight: height } = screen;
     const isNarrow = matchMedia(NARROW).matches;
@@ -128,20 +148,22 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
       const { at, narrow } = TABLE[i];
       body.visible = !isNarrow || narrow !== undefined;
       link.hidden = !body.visible;
-      [body.position.x, , body.position.z] = flat((isNarrow && narrow) || at);
+      [body.position.x, body.position.z] = (isNarrow && narrow) || at;
+      // Where two links meet, the click is for the object in front.
+      link.style.setProperty("--front", `${Math.round(100 * (1 + body.position.z))}`);
     });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, pace.isLight ? 1 : 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     if (isNarrow) {
-      camera.fov = 36;
-      camera.position.set(-0.04, 0.46, 1.62);
-      camera.lookAt(-0.03, 0.36, 0);
+      camera.fov = 30;
+      camera.position.set(0, 0.5, 2);
+      camera.lookAt(0, 0.33, 0);
     } else {
       // The same width of table for every screen, so that the words keep their place.
-      camera.fov = (2 * Math.atan(Math.tan((13 * Math.PI) / 180) * Math.max(1, 1.6 / camera.aspect)) * 180) / Math.PI;
-      camera.position.set(-0.02, 0.35, 1.5);
-      camera.lookAt(0.06, 0.215, 0);
+      camera.fov = (2 * Math.atan(Math.tan((12 * Math.PI) / 180) * Math.max(1, 1.6 / camera.aspect)) * 180) / Math.PI;
+      camera.position.set(0, 0.4, 1.86);
+      camera.lookAt(0.165, 0.225, 0);
       camera.setViewOffset(width, height, camera.aspect > 1.6 ? -(width - 1.6 * height) / 4 : 0, 0, width, height);
     }
     if (isNarrow) camera.clearViewOffset();
@@ -149,7 +171,19 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     light.angle = isNarrow ? 0.7 : 1.05;
     camera.updateProjectionMatrix();
     scene.updateMatrixWorld(true);
-    for (const { body, link } of things) if (body.visible) cover(link, body, camera, width, height);
+    for (const thing of things) cover(thing, camera, width, height);
+  };
+  /** Puts every machine where it is some seconds after the picture of it. */
+  const move = (second: number) => {
+    things.forEach((thing, i) => {
+      const { model, body, walk } = thing;
+      if (!model.seconds) return;
+      model.at((second + (TABLE[i].still ?? 0)) % model.seconds);
+      if (!walk) return;
+      const { x, z } = walk.bone.getWorldPosition(new Vector3());
+      walk.shadow.position.copy(body.worldToLocal(new Vector3(x - walk.from.x, 0, z - walk.from.z).add(walk.at)));
+      cover(thing, camera, screen.clientWidth, screen.clientHeight);
+    });
   };
 
   const isStill = matchMedia("(prefers-reduced-motion: reduce)");
@@ -157,11 +191,8 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   const now = new Vector3();
   const goal = new Vector3();
   const pivot = () => wrist.clone().add(lamp.position);
-  const home = () => {
-    if (matchMedia(NARROW).matches) return new Vector3(-0.07, 0, 0.07);
-    const from = pivot();
-    return from.addScaledVector(rest, -from.y / rest.y);
-  };
+  /** Between the machines. */
+  const home = () => (matchMedia(NARROW).matches ? new Vector3(-0.02, 0, 0) : new Vector3(0.3, 0, 0));
 
   const turn = new Quaternion();
   const aim = () => {
@@ -182,21 +213,35 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     renderer.render(scene, camera);
   };
 
-  let last = 0;
+  let second = 0;
+  let isSeen = true;
+  let isRoundOver = false;
+  /** The light stays with it, also when it walks. */
+  let lit: Thing | null = null;
+  let haste = HASTE;
   const step = (time: number) => {
-    const passed = last ? (time - last) / 1000 : 1 / 60;
-    last = time;
-    now.lerp(goal, 1 - Math.exp(-HASTE * passed));
-    if (now.distanceTo(goal) < 0.0004) {
+    const passed = pace.passed(time);
+    second += passed;
+    move(second);
+    if (lit) goal.copy(spotOf(lit));
+    now.lerp(goal, 1 - Math.exp(-haste * passed));
+    if (pace.isStuck) {
+      isRoundOver = true;
       now.copy(goal);
-      renderer.setAnimationLoop(null);
-      last = 0;
+      run();
     }
     draw();
   };
-  const lookAt = (point: Vector3) => {
+  const isMoving = () => !isStill.matches && !pace.isStuck;
+  /** The machines work as long as somebody sees them. */
+  const run = () => {
+    pace.rest();
+    renderer.setAnimationLoop(isSeen && isMoving() ? step : null);
+  };
+  const lookAt = (point: Vector3, thing: Thing | null = null) => {
+    lit = thing;
     goal.copy(point);
-    if (!isStill.matches) return renderer.setAnimationLoop(step);
+    if (isMoving()) return;
     now.copy(goal);
     draw();
   };
@@ -210,24 +255,57 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     ray.setFromCamera(new Vector2(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2), camera);
     const point = ray.ray.intersectPlane(table, new Vector3());
     const spot = point && point.z > -0.3 ? point : ray.ray.intersectPlane(wall, new Vector3())!;
-    return spot.set(Math.min(Math.max(spot.x, lamp.position.x - 0.75), lamp.position.x + 0.45), 0, Math.min(spot.z, 0.45));
+    return spot.set(Math.min(Math.max(spot.x, lamp.position.x - 0.9), lamp.position.x + 0.45), 0, Math.min(spot.z, 0.45));
   };
-  const spotOf = ({ body }: Thing) => new Vector3(body.position.x, 0, body.position.z);
+  const spotOf = ({ body, walk }: Thing) => (walk ? walk.bone.getWorldPosition(new Vector3()) : body.position.clone()).setY(0);
 
   const heard = { signal, passive: true };
+  /** Lights an object, which then says what a click does. */
+  const show = (thing: Thing) => {
+    for (const { link } of things) delete link.dataset.lit;
+    thing.link.dataset.lit = "";
+    lookAt(spotOf(thing), thing);
+  };
+  let next = 0;
+  const goRound = () => {
+    const there = things.filter(({ body }) => body.visible);
+    if (next >= there.length || isRoundOver) {
+      haste = HASTE;
+      for (const { link } of things) delete link.dataset.lit;
+      return lookAt(home());
+    }
+    if (!isStill.matches && isSeen && !document.hidden) show(there[next++]);
+    timer = setTimeout(goRound, ROUND.stay);
+  };
+  let timer = setTimeout(() => {
+    haste = ROUND.haste;
+    goRound();
+  }, ROUND.wait);
+  const endRound = (event: Event) => {
+    clearTimeout(timer);
+    if (haste === HASTE) return;
+    haste = HASTE;
+    // A tap on what says "Open" has to open. A mouse shows the words of what is under it, and takes them along.
+    const isTap = (event as PointerEvent).pointerType === "touch";
+    for (const { link } of things) if (!isTap || !link.contains(event.target as Node)) delete link.dataset.lit;
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer));
+  for (const kind of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(kind, endRound, { ...heard, once: true, capture: true });
   // With less motion the light only goes where somebody asks: to a tap, a click or the focus.
-  screen.addEventListener("pointermove", (event) => (isStill.matches ? undefined : lookAt(under(event))), heard);
+  screen.addEventListener("pointermove", (event) => {
+    if (isStill.matches) return;
+    if (pace.retry()) run();
+    lookAt(under(event));
+  }, heard);
   screen.addEventListener("pointerdown", (event) => lookAt(under(event)), heard);
   for (const thing of things) {
     const { link } = thing;
-    link.addEventListener("focus", () => link.matches(":focus-visible") && lookAt(spotOf(thing)), heard);
+    link.addEventListener("focus", () => link.matches(":focus-visible") && lookAt(spotOf(thing), thing), heard);
     // A finger has no way to look first, so its first tap lights the object, and the second one opens it.
     link.addEventListener("click", (event) => {
       if ((event as PointerEvent).pointerType !== "touch" || link.dataset.lit !== undefined) return;
       event.preventDefault();
-      for (const other of things) delete other.link.dataset.lit;
-      link.dataset.lit = "";
-      lookAt(spotOf(thing));
+      show(thing);
     }, { signal });
   }
   const size = new ResizeObserver(() => {
@@ -238,7 +316,14 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   });
   size.observe(screen);
   signal.addEventListener("abort", () => size.disconnect());
-  isStill.addEventListener("change", () => lookAt(goal.clone()), { signal });
+  const sight = new IntersectionObserver((seen) => {
+    const { isIntersecting } = seen.at(-1)!;
+    isSeen = isIntersecting;
+    run();
+  });
+  sight.observe(screen);
+  signal.addEventListener("abort", () => sight.disconnect());
+  isStill.addEventListener("change", () => (run(), lookAt(goal.clone())), { signal });
 
   place();
   now.copy(home());
@@ -251,14 +336,15 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
 const flat = ([x, z]: readonly [number, number]): [number, number, number] => [x, 0, z];
 
 /** Puts a link over the object that it opens. */
-function cover(link: HTMLElement, body: Group, camera: PerspectiveCamera, width: number, height: number): void {
-  const { min, max } = new Box3().setFromObject(body.children[0]);
+function cover({ link, box: { min, max }, body, walk }: Thing, camera: PerspectiveCamera, width: number, height: number): void {
   const [xs, ys]: [number[], number[]] = [[], []];
+  const { x: along, z: away } = walk ? walk.bone.getWorldPosition(new Vector3()).sub(walk.from) : body.position;
   for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
-    const seen = new Vector3(x, y, z).project(camera);
+    const seen = new Vector3(x + along, y, z + away).project(camera);
     xs.push(((seen.x + 1) / 2) * width);
     ys.push(((1 - seen.y) / 2) * height);
   }
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  link.style.setProperty("--left", `${left}px`);
   Object.assign(link.style, { left: `${left}px`, top: `${top}px`, width: `${Math.max(...xs) - left}px`, height: `${Math.max(...ys) - top}px` });
 }

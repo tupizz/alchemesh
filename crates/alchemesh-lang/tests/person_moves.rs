@@ -4,7 +4,7 @@
 use alchemesh_core::math::Vec3;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
-use alchemesh_person::{Body, Move, Shape, Shaped};
+use alchemesh_person::{Body, Move, Pose, Shape, Shaped};
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -19,7 +19,7 @@ fn run(script: &str) -> Result<Scene, String> {
 /// The face of `person()` at rest.
 fn shaped(height: f64) -> Shaped {
     let face = [("smile", 0.3)].map(|(name, share)| (name.to_string(), share)).to_vec();
-    BODY.shape(&Shape { height, face }).expect("a body")
+    BODY.shape(&Shape { height, expression: face, ..Shape::default() }).expect("a body")
 }
 
 /// Where the vertices under the neck are at a moment, by the body alone. The face has its own rest.
@@ -60,12 +60,71 @@ fn a_person_does_in_the_scene_what_the_body_does_alone() {
 }
 
 #[test]
+fn a_person_takes_every_pose_by_its_name_and_stays_in_it_at_the_end() {
+    for name in Pose::names().filter(|name| !["walk", "wave"].contains(name)) {
+        let scene = run(&format!("ana = person(height=1.6, at=(1, 2, 0), turn=90, moves=[(\"{name}\", 0.5)])")).expect("a person");
+        let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+        let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z);
+        let off = far(&ours.verts, &body_at(1.6, &[Move::Pose(name, 0.5)], 100_000, there), &under_the_neck(1.6));
+        assert!(off < 2e-5, "{name}: {off}");
+    }
+}
+
+#[test]
 fn a_walk_ends_at_the_point_of_the_scene_in_every_unit() {
     let scene = run("units(\"cm\")\nana = person(at=(100, 0, 0), turn=30, moves=[(\"walk\", (-120, 80, 0))])").expect("a person");
     let end = scene.at(1000.0);
     let bounds = end.get_invariants("ana").expect("a part");
     let middle = |axis: usize| 0.5 * (bounds.bbox_min[axis] + bounds.bbox_max[axis]);
     assert!((middle(0) + 120.0).abs() < 12.0 && (middle(1) - 80.0).abs() < 12.0, "{bounds:?}");
+}
+
+#[test]
+fn a_look_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
+    // At (1, 2) and looking along +x, the point is three metres ahead, one to the left and 1.6 over the floor.
+    let scene = run("units(\"cm\")\nana = person(height=1.6, at=(100, 200, 30), turn=90, moves=[(\"look\", (400, 300, 190)), (\"stop\", 1)])").expect("a person");
+    let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z + 0.3) * 100.0;
+    let alone = |moves: &[Move]| body_at(1.6, moves, 100_000, there);
+    let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+    // The top of the head hangs little on the face: a tenth of a millimetre or two.
+    let shaped = shaped(1.6);
+    let top: Vec<usize> = (0..shaped.verts.len()).filter(|at| shaped.verts[*at].z > 0.96 * 1.6).collect();
+    let looks = alone(&[Move::Look([1.0, -3.0, 1.6]), Move::Stop(1.0)]);
+    assert!(far(&ours.verts, &looks, &top) < 0.05, "{}", far(&ours.verts, &looks, &top));
+    assert!(far(&ours.verts, &alone(&[Move::Stop(1.0)]), &top) > 1.0);
+}
+
+#[test]
+fn a_hand_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
+    // At (1, 2) and looking along +x, the point is 0.4 m ahead, 0.25 to the left and 1.1 over the floor.
+    let scene = run("units(\"cm\")\nana = person(height=1.6, at=(100, 200, 30), turn=90, moves=[(\"reach\", (140, 225, 140)), (\"stop\", 1)])").expect("a person");
+    let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z + 0.3) * 100.0;
+    let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+    let alone = body_at(1.6, &[Move::Reach([0.25, -0.4, 1.1]), Move::Stop(1.0)], 100_000, there);
+    assert!(far(&ours.verts, &alone, &under_the_neck(1.6)) < 2e-3);
+    let near = ours.verts.iter().map(|p| (*p - Vec3::new(140.0, 225.0, 140.0)).len()).fold(f64::MAX, f64::min);
+    assert!(near < 5.0, "the skin is {near:.1} cm from the point");
+}
+
+#[test]
+fn the_answer_says_which_hand_reaches_and_how_far_it_stays_from_the_point() {
+    let said = |moves: &str| {
+        let script = format!("ana = person(moves=[{moves}])");
+        let scene = run(&script).expect("a person");
+        let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, &script).expect("the same").warnings;
+        (scene.motion_text().expect("words about the motion"), warnings.join("\n"))
+    };
+    let (text, warnings) = said("(\"reach\", (0.25, -0.4, 1.15)), (\"stop\", 1), (\"reach\", (-0.25, -0.4, 1.15))");
+    assert!(text.contains("ana reaches with the left hand, then the right hand"), "{text}");
+    assert_eq!(warnings, "");
+
+    let (text, warnings) = said("(\"reach\", (0.25, -0.4, 1.15)), (\"reach\", (-0.2, -2, 1.4))");
+    assert!(text.contains("left hand, then the right hand"), "{text}");
+    let far: f64 = warnings.split(" m from").next().and_then(|start| start.rsplit(' ').next()).and_then(|far| far.parse().ok()).expect("how far");
+    // An arm is some 0.7 m long, and the point is 2 m ahead.
+    assert!((1.2..1.6).contains(&far) && warnings.contains("right hand") && !warnings.contains("left hand"), "{warnings}");
+
+    assert!(!said("(\"wave\", 1)").0.contains("reaches"));
 }
 
 #[test]
@@ -106,22 +165,32 @@ fn the_answer_says_who_moves_and_who_cannot() {
     let text = scene.motion_text().expect("words about the motion");
     assert!(text.contains("2 s") && text.contains("ana"), "{text}");
 
-    let joined = "ana = person(moves=[(\"wave\", 2)]) | add(box(0.2, 0.2, 0.2) | move(2, 0, 0))";
-    let scene = run(joined).expect("a person with a box");
-    let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, joined).expect("the same").warnings;
-    assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{warnings:?}");
-    scene.export_scene_glb_bytes(true).expect("a file");
+    for edit in ["add(box(0.2, 0.2, 0.2) | move(2, 0, 0))", "add(box(0.5, 0.5, 0.1) | move(0, 0, 1))", "cut(box(1, 1, 0.1) | move(0, 0, 1))"] {
+        let other = format!("ana = person(moves=[(\"wave\", 2)]) | {edit}");
+        let scene = run(&other).expect("a person with another shape");
+        let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, &other).expect("the same").warnings;
+        assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{edit}: {warnings:?}");
+        scene.export_scene_glb_bytes(true).expect("a file");
+    }
 }
 
 #[test]
 fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
-        ("moves=[(\"jump\", 2)]", "walk, turn, stop, wave"),
+        ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
+        ("moves=[(\"jump\", 2)]", "turn, look, reach, take, put, stop, talk, listen"),
+        ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
+        ("moves=[(\"sit\", 0)]", "more than 0"),
+        ("moves=[(\"look\", 2)]", "look"),
+        ("moves=[(\"reach\", 2)]", "reach"),
+        ("moves=[(\"sit\", (0, 1, 0))]", "\"reach\""),
+        ("moves=[(\"think\", 1), (\"reach\", (-0.25, -0.4, 1.15))]", "chin"),
+        ("left_hand=(0.3, -0.4, 1.1), moves=[(\"reach\", (0.25, -0.4, 1.15))]", "left_hand="),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),
         ("moves=[(\"wave\", 0)]", "more than 0"),
         ("moves=[(\"turn\", 900)]", "-360 to 360"),
-        ("moves=[\"wave\"]", "(\"stop\", 0.5)"),
+        ("moves=[\"wave\"]", "(\"sit\", 2)"),
         ("moves=[(\"stop\", 500)]", "120 seconds"),
         ("moves=[(\"walk\", (90000000, 0, 0))]", "120 seconds"),
         ("pose=\"sit\", moves=[(\"wave\", 2)]", "pose=\"stand\""),
@@ -245,6 +314,7 @@ fn in_file(p: Vec3, metres: f64) -> Vec3 {
 fn a_file_plays_the_same_as_the_scene() {
     for (script, name, metres) in [
         (format!("floor = box(9, 9, 0.1, z0=-0.1)\nana = person(at=(1, 2, 0), turn=90, {VISIT})"), "ana", 1.0),
+        ("ana = person(moves=[(\"sit\", 0.5), (\"walk\", (0, -1, 0))])".to_string(), "ana", 1.0),
         ("units(\"cm\")\nana = person(moves=[(\"walk\", (90, 0, 0)), (\"wave\", 1)]) | scale(1.1) | move(animate(0, 50, seconds=2), 0, 30)\ngroup(\"cast\", [\"ana\"])".to_string(), "ana", 0.01),
     ] {
         let scene = run(&script).expect("a scene");

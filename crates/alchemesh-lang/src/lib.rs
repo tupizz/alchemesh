@@ -18,6 +18,7 @@ mod arguments;
 mod bare_expr;
 mod budget;
 pub mod compact;
+mod csv;
 pub mod edit;
 mod evaluate;
 mod faces;
@@ -29,6 +30,7 @@ mod ops;
 mod pipe_expr;
 pub mod pipeline;
 mod placement;
+mod plain_parts;
 mod repair;
 mod rigging;
 pub mod syntax;
@@ -101,8 +103,8 @@ pub enum Dialect {
 impl Dialect {
     pub fn parse_name(s: &str) -> Result<Self, String> {
         match s.to_lowercase().as_str() {
-            "pipe" | "alchemesh-pipe" | "sculta-pipe" | "a" | "default" => Ok(Self::Pipe),
-            "compact" | "dsl" | "alchemesh-dsl" | "sculta-dsl" | "b" => Ok(Self::Compact),
+            "pipe" | "alchemesh-pipe" | "a" | "default" => Ok(Self::Pipe),
+            "compact" | "dsl" | "alchemesh-dsl" | "b" => Ok(Self::Compact),
             _ => Err(format!("unknown dialect '{s}' (use 'pipe' or 'compact')")),
         }
     }
@@ -271,8 +273,15 @@ const TOPICS: [(&str, &str); 8] = [
              - Poses: stand, sit, crouch, kneel, wave, point, think, cheer, walk, run. In `sit` the seat is at 0.23 of the height\n\
              - Points: `left_hand=(0.3,-0.4,1.1)`, also `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, bring that part there from the pose. A point is always in metres, from the floor under the person and before `turn` and `at`: +X is their left and -Y is ahead of them. Hips that go down bend the knees, and a head that goes down bends the back. Out of reach gets the nearest pose and a warning\n\
              - Expressions, 0 to 1 and they add up: smile, surprise, shout, oh, kiss, puff, tongue, frown, grimace, disgust, snarl, squint, scrunch, wink_left, wink_right, mouth_left, mouth_right\n\
-             - Motion: `moves=[(\"walk\", (3,0,0)), (\"turn\", 90), (\"stop\", 0.5), (\"wave\", 2)]`, one after the other from `stand`, so leave `pose` out. `walk` takes a point of the scene, and not one from the person as `left_hand` does, and they turn to it by themselves. `turn` is degrees to their left, and the others are seconds\n\
-             - Colours: `skin=(r,g,b)`, `top=`, `trousers=`, `shoes=`. To change a person, edit its line: do not write a second one"
+             - Motion: `moves=[(\"walk\", (3,0,0)), (\"turn\", 90), (\"sit\", 2), (\"wave\", 2)]`, one after the other from `stand`, so leave `pose` out. `walk` takes a point of the scene, and not one from the person as `left_hand` does, and they turn to it by themselves. `turn` is degrees to their left, and the others are seconds: `stop`, `wave`, `talk`, `listen` and each pose, which they stay in until they walk, turn or take another\n\
+             - A conversation: turn two people to each other, and one has `(\"talk\", 3)` while the other has `(\"listen\", 3)`. The mouth opens and closes and does not follow words\n\
+             - `(\"look\", (1,0.4,1.6))` turns the head and the eyes to a point of the scene in 0.6 seconds, and they stay on it through the next moves until a `walk` or a `turn`. The eyes of someone are at 0.94 of their height, and when they sit at 0.73 of it and 0.17 of it behind their `at`. What is more than 100 degrees to a side, or 35 in `think`, turns the body too, and gets up who sits\n\
+             - `(\"reach\", (0.2,-0.4,1.1))` brings the palm of the nearest hand to a point of the scene in 0.8 seconds. It stays there through the next moves until a `walk`, a `turn` or another pose, and the other hand waves and talks. They do not walk or lean for it: stop some 0.25 of their height before the point. The answer says which hand it is, and how far it stays from a point that is too far. In `think` the right hand is on the chin, so only the left one can reach\n\
+             - `(\"take\", \"cup\")` closes the nearest hand around a part of an earlier line, at most 0.15 m wide, and the part goes with the hand, upright, until `(\"put\", (2,0.1,0.9))` stands its foot on that point. One thing at a time. Write the part where it starts, without `animate`. The place to stop before it is the one of `reach`, and a part that is too far stays where it is, with a warning\n\
+             - A chair to sit down on, as shares of their height: the seat is 0.23 high, and behind the point where they stop it goes from 0.16 to its back at 0.35. Walk to that point, turn their back to the chair, then `sit`\n\
+             - Body, -1 to 1, 0 is the middle and the height stays: build, shoulders, chest, waist, hip_width, legs, arms. `face=7` is one of 32 other faces, always the same one for a number. Give each person of a group their own\n\
+             - Hair: `hair=(r,g,b)` is its colour and brings brows. `haircut=` is short, close, full, bob (over the ears) or none (brows alone). Without `hair` there is neither\n\
+             - Colours: `skin=(r,g,b)`, `top=`, `trousers=`, `shoes=`, `eyes=`. To change a person, edit its line: do not write a second one"
         ),
         ("deform",
             "Alchemesh-Pipe // Deform, Solidify & Smooth SDF Blending:\n\
@@ -296,14 +305,15 @@ const TOPICS: [(&str, &str); 8] = [
             "Alchemesh-Pipe // Smooth Normals, Tangents & LSCM UVs:\n\
              - `smooth(angle=35, weighted=true)` / `flat()` — auto-smooth & area/angle-weighted normals in GLB\n\
              - Bare `smooth(50)` or bare `flat()` (no part) changes the default for every part that never calls `smooth()`/`flat()`\n\
-             - `unwrap(angle=45, margin=0.01)` — pure-Rust LSCM conformal UV unwrap + MaxRects atlas pack into [0,1]^2 (auto-emits MikkTSpace glTF `TANGENT`)\n\
-             - `tangents(mode=\"mikk\"|\"radial\", origin=, axis=)` — emit glTF `TANGENT` (`VEC4`); `\"radial\"` infers revolution axis for spun-metal anisotropy\n\
-             - `vcolor(color=, low=, high=, ramp=[(pos, color), ...], axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake per-corner vertex colors (model-unit height ramps, gradients, directional/toon ramps, base/underside AO) exported as glTF 2.0 `COLOR_0`\n\
-             - `decimate(ratio=0.5)` or `decimate(faces=500)` — Link-Condition QEM LOD reduction keeping WT=ok NM=0"
+             - `unwrap(angle=45, margin=0.01)` — LSCM UV unwrap, packed into [0,1]^2 (also emits glTF `TANGENT`)\n\
+             - `box_uv(size=(width, height))` — the size of one image, from a corner of the part; `box_uv(rect=(0, 0, 1, 1), faces=\"front\")` — one whole image on one face. Then `mat(\"brick\", texture=\"brick.png\", faces=)`\n\
+             - `tangents(mode=\"mikk\"|\"radial\", origin=, axis=)` — emit glTF `TANGENT` (`VEC4`); `\"radial\"` finds the axis of spun metal\n\
+             - `vcolor(color=, low=, high=, ramp=[(pos, color), ...], axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake vertex colors: height ramps, sun and shadow, toon steps, ambient occlusion\n\
+             - `decimate(ratio=0.5)` or `decimate(faces=500)` — fewer triangles, still closed"
         ),
         ("remesh",
             "Alchemesh-Pipe // Remesh, Repair, Bisect & Import:\n\
-             - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — topology-preserving mesh healing (welds vertices, removes degenerate/duplicate faces, splits boundary T-junctions, prunes non-manifold fins, fixes winding, caps holes while keeping original sharp CAD edges)\n\
+             - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — welds vertices, removes degenerate and duplicate faces, splits T-junctions, prunes non-manifold fins, fixes winding and caps holes; sharp edges stay\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — plane cut with a planar cap unless an existing opening survives\n\
              - `load(\"path.glb|obj|stl\", union=false)` — import external 3D asset (pass `union=true` to union multi-shell imports into one solid)\n\
@@ -316,7 +326,7 @@ const TOPICS: [(&str, &str); 8] = [
              - `inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=..., group=\"pavilion/grille\", name=\"bar\")` — spawn lightweight instances sharing 1 `Arc<PolyMesh>` prototype (O(1) RAM, 1-line observe summary, shared glTF mesh). `inst(...) | move(...)`, `| rot(...)` and `| scale(...)` change the whole set.\n\
              - `joint(\"head\", [\"shade\", \"bulb\"], at=(x,y,z), limit=60)` — parts (names, also of `inst` sets) that turn together around a point, by at most `limit` degrees; `aim(\"head\", (x,y,z), along=(0,0,-1))` turns it until the direction `along` looks at the target. Files, pictures and the screen show the turned parts; measures and `lint` see them as written. `lock=true` keeps the target from being dragged. `reach(\"elbow\", (x,y,z), from=\"shoulder\", tip=(x,y,z), bend=(-1,0,0))` bends two joints so that `tip`, a point of the parts of the elbow at rest, comes to the target. Both bones keep their length, and `bend` is the side where the elbow goes at rest. A target that is too far or too close gets the nearest pose and a warning. For a foot or a hand, give it a joint of its own at the tip and write `tip=\"ankle\", turn=(0,0,0)`: it keeps the direction it was drawn with, flat on the ground, whatever the leg does. `turn` is degrees as in `rot`, in the axes of the scene, and can be `animate`. Give the target and what the hand holds one variable, `goal = (x,y,z)`, and change that line: both go together.\n\
              - `turn = animate(0, 360, seconds=6, ease=\"in_out\")` — a number that changes with time, or a point: `animate(keys=[(0, (0,0,1)), (2, (3,0,1))])`. Use it in `move`, `rot`, `scale`, `aim`, `reach`, `inst` or `camera`, and in formulas. The scene lasts as long as its longest `animate` and starts again: end where it began for a loop without a jump, and `rot(0, 0, 3 * turn)` turns three times in it. The shape of a part has to stay: a `cut`, `add` or `union` after a `rot` or `move` that changes with time is refused, so put those last. `.glb` and `.gltf` files have the motion, and the others its first moment.\n\
-             - `part | decal_anchor(\"label\", size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=\"foil_sticker\")` — attach an OBB decal projection frame (auto-transforms with part & exports in glTF `extras` / `asset.extras.sculta_decals`).\n\
+             - `part | decal_anchor(\"label\", size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=\"foil_sticker\")` — attach an OBB decal projection frame (auto-transforms with part & exports in glTF `extras` / `asset.extras.alchemesh_decals`).\n\
              - For three instances, use `scale=[(sx,sy,sz)]` for a shared scale or `scale=[(s,s,s), ...]` for individual sizes. A flat triple of unequal numbers is ambiguous.\n\
              - Automatic O(V) GLB deduplication also collapses identical/translated/rotated/scaled parts into 1 shared glTF mesh automatically.\n\
              - Engine-ready GLB nodes: bare `pivot(\"base\"|\"center\"|\"origin\")` sets every part's origin (geometry is stored relative to it; world placement unchanged); per part `| pivot(\"base\")` or a hinge point `| pivot((x,y,z))` (set last). A scene that uses part pivots keeps one mesh per part (no deduplication).\n\

@@ -104,4 +104,4 @@ Otherwise it names each object that is wrong and by how much.
 | `rotations as written` | A rotation was rounded, and Blender and three.js would put the object in different places. | Export with full precision, or accept the difference with `--tolerance`. |
 | `is not the expected version` | The original changed after you looked. | Prepare again. |
 
-The full rules are in the READMEs of [`alchemesh-edit`](../../crates/alchemesh-edit/README.md) and [`alchemesh-verify`](../../crates/alchemesh-verify/README.md).
+The full rules are in the READMEs of [`alchemesh-edit`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md) and [`alchemesh-verify`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-verify/README.md).

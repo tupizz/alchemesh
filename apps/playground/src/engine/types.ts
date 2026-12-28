@@ -5,9 +5,23 @@
  * touching a panel or the 3D view.
  */
 import type { AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshRigData } from "../../../../lib/index";
+import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
+
+/** Which image a material has, and what is beside it in each direction, as glTF writes it. */
+export interface MaterialImage {
+  id: string;
+  wrap: [number, number];
+}
+
+/** The file of an image. */
+export interface Image {
+  id: string;
+  type: "image/png" | "image/jpeg";
+  bytes: Uint8Array<ArrayBuffer>;
+}
 
 /** Colours are linear RGB, as glTF stores them. */
 export interface Material {
@@ -19,6 +33,10 @@ export interface Material {
   emissive: Vec3;
   transmission: number;
   doubleSided: boolean;
+  /** It multiplies `color`. */
+  image: MaterialImage | null;
+  /** It multiplies `emissive`. */
+  glow: MaterialImage | null;
 }
 
 /** An image for a model to look at. */
@@ -35,6 +53,8 @@ export interface Geometry {
   indices: Uint32Array;
   /** Linear RGBA per vertex. */
   colors: Float32Array | null;
+  /** Where each vertex is in the images, from their upper left corner. */
+  uvs: Float32Array | null;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: Material[];
@@ -60,7 +80,6 @@ export interface Measures {
   size: Vec3;
   volume: number;
   area: number;
-  triangles: number;
   watertight: boolean;
 }
 
@@ -69,6 +88,8 @@ export interface Part {
   geometry: string;
   /** Column-major matrices to the scene, which is Z-up and in the unit of the script. One per copy. */
   matrices: number[][];
+  /** What the scene draws for it, with every copy. */
+  triangles: number;
   /** Absent for the copies that `inst()` makes. */
   measures: Measures | null;
 }
@@ -101,6 +122,10 @@ export interface Scene {
   parts: Part[];
   /** Only the geometries that the previous scene did not have. */
   geometries: Geometry[];
+  /** Only the images that the previous scene did not have. */
+  images: Image[];
+  /** The images that this page does not have. Grey takes their place. */
+  absent: string[];
   rig: Rig | null;
   moving: Moving | null;
   warnings: string[];
@@ -180,14 +205,16 @@ export type Format = (typeof FORMATS)[number];
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
-  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: string }
-  | { kind: "effects"; before: string }
+  | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
+  | { kind: "effects"; before: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "points"; script: string; part: string }
   | { kind: "put"; script: string; part: string; limb: Limb; at: Vec3 }
+  | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
+  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
@@ -197,6 +224,17 @@ export type Request =
 /** Where the parts of a person are that a hand can take, in the scene. */
 export type Points = AlchemeshPersonPoints;
 export type Limb = keyof Points;
+
+export type Side = 0 | 1 | 2;
+
+/** The part as nobody turned it: how wide, deep and high it is. */
+export interface Extent extends Box {
+  size: Vec3;
+  /** Whether a person can change each of them. `null` for one that means nothing, such as the width of a person. */
+  can: [boolean | null, boolean | null, boolean | null];
+  /** The other parts that change with each of them. */
+  also: [string[], string[], string[]];
+}
 
 /** The script with another target. */
 export interface Aimed {
@@ -217,6 +255,9 @@ export interface Replies {
   put: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
+  /** "later" means that there is more to do, and that somebody else can go first. */
+  extent: Extent | "later" | null;
+  resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */
   shares: string[];

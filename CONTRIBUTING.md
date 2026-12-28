@@ -3,9 +3,6 @@
 Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
 Pull requests are welcome, and so are issues with a clear example.
 
-Alchemesh is derived from [Sculta](https://github.com/wrong-nebula/sculta) and is an independent project.
-Report Alchemesh problems here, not there.
-
 ## Your first change
 
 You need Git, [rustup](https://rustup.rs) and a C linker, which Rust uses.
@@ -69,6 +66,7 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 | WebAssembly module for people, which a page loads with its first person | 120 KB |
 | Body of a person, which a page loads with its first person | 600 KB |
 | MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
+| MCP tool descriptions of `alchemesh-print` | 1,900 bytes, for exactly four tools |
 
 Two more promises have no number:
 

@@ -527,13 +527,13 @@ fn textured_box() -> PolyMesh {
         base_color_tex: Some(Texture {
             name: "albedo".into(),
             mime: "image/png",
-            data: Arc::from(&TINY_PNG[..]),
+            data: Arc::new(TINY_PNG.to_vec()),
             sampler: [9728, 9728, 33071, 33071],
         }),
         emissive_tex: Some(Texture {
             name: String::new(),
             mime: "image/jpeg",
-            data: Arc::from(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0xFF, 0xD9][..]),
+            data: Arc::new(vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0xFF, 0xD9]),
             sampler: [0; 4],
         }),
         ..Default::default()
@@ -565,7 +565,7 @@ fn test_glb_round_trip_keeps_base_colour_and_emissive_images() {
     let imported = read_glb_bytes(&glb).expect("import textured box");
     let m = imported.materials.iter().find(|m| m.name == "label").expect("label material");
     let t = m.base_color_tex.as_ref().expect("base-colour image kept");
-    assert_eq!((t.mime, &*t.data, t.sampler, t.name.as_str()), ("image/png", &TINY_PNG[..], [9728, 9728, 33071, 33071], "albedo"));
+    assert_eq!((t.mime, &t.data[..], t.sampler, t.name.as_str()), ("image/png", &TINY_PNG[..], [9728, 9728, 33071, 33071], "albedo"));
     assert_eq!(m.emissive_tex.as_ref().map(|t| t.mime), Some("image/jpeg"));
 
     let again = write_glb_bytes(&imported, true).expect("re-export");

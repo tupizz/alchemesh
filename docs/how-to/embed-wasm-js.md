@@ -220,7 +220,7 @@ A run gives a new `motion`, so open that one after each run. A scene that stands
 ## Put people in a scene
 
 The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
-`loadPeople()` gets a module and a file, about 250 KB together, and `during()` gives the engine every person that a script asks for:
+`loadPeople()` gets a module and a file, about 400 KB together, and `during()` gives the engine every person that a script asks for:
 
 ```js
 import { loadAlchemesh } from "alchemesh";
@@ -239,7 +239,7 @@ session.free();
 Without it, `run()` fails with an error that `personIn(error)` knows, so a page can wait for the first person before it loads this.
 `during()` works with `eval()` and `edit()` too.
 
-Someone with [`moves`](animate-a-scene.md#make-a-person-walk-and-wave) is in `motion.people`, and `openPerson()` bends their skin:
+Someone with [`moves`](animate-a-scene.md#make-a-person-walk-sit-down-and-wave) is in `motion.people`, and `openPerson()` bends their skin:
 
 ```js
 import { loadAlchemesh } from "alchemesh";

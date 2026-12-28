@@ -1,7 +1,9 @@
 /** Writes the lines that put a file in the scene, as a person would. */
 import type { Box, Measured, Vec3 } from "../engine/types.ts";
+import { paintImage } from "../language/image.ts";
 import { free, namesIn, toName } from "../language/names.ts";
 import { hasUnit, saysUp, type ShapeKind } from "./files.ts";
+import type { Sides } from "./image.ts";
 
 /** A file, and what is known about what it holds. */
 export interface Dropped {
@@ -52,6 +54,20 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
   return { text: `${part} = load("${name}"${box.isYUp ? ", yup=true" : ""})${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`, factor };
 }
 
+/** A thin plate that stands beside the scene, with the whole image on its front. */
+export function writePlate(script: string, file: string, { width, height }: Sides, scene: Box | null, like = scene, unit = "m"): { script: string; part: string; fills: Box } {
+  const part = free(namesIn(script), toName(file.replace(/\.[^.]+$/, "")) || "image");
+  const size = round((like ? largest(like) : 1) * SHARE) * (like ? 1 : (IN_A_METRE[unit] ?? 1));
+  const by = size / Math.max(width, height);
+  const [wide, high, thick] = [width * by, height * by, size / 50];
+  const box: Box = { min: [0, 0, 0], max: [wide, thick, high] };
+  const { min, max } = placed(box, 1, scene);
+  const at = min.map((value, i) => text(tidy((value + max[i]) / 2, size)));
+  const start = script && !script.endsWith("\n") ? `${script}\n` : script;
+  const line = `${part} = box(${[wide, thick, high].map(text).join(", ")}, at=(${at.join(", ")}))`;
+  return { script: paintImage(`${start}${line}\n`, part, { file, size: [wide, high], faces: "front" })!, part, fills: { min, max } };
+}
+
 /** Beside the scene and on its ground, for a shape as wide as this. */
 const placeFor = (width: number, scene: Box | null) => ({
   left: scene ? scene.max[0] + width / 4 : -width / 2,
@@ -86,6 +102,7 @@ function move({ min, max }: Box, factor: number, scene: Box | null): string {
 export const around = (boxes: readonly Box[]): Box | null =>
   boxes.length ? { min: [0, 1, 2].map((i) => Math.min(...boxes.map(({ min }) => min[i]))) as Vec3, max: [0, 1, 2].map((i) => Math.max(...boxes.map(({ max }) => max[i]))) as Vec3 } : null;
 
+const tidy = (value: number, size: number) => (Math.abs(value) < size * 1e-4 ? 0 : value);
 const largest = ({ min, max }: Box) => Math.max(...max.map((value, i) => value - min[i])) || 1;
 
 /** 1, 2 or 5 times a power of ten, which a person reads at once. */

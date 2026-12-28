@@ -19,7 +19,7 @@ function readGlb(glb, unit) {
   const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length)));
   const numbers = (index) => {
     const { bufferView, byteOffset = 0, componentType, count, type } = gltf.accessors[index];
-    const width = { SCALAR: 1, VEC3: 3, VEC4: 4 }[type];
+    const width = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type];
     const [bytes, get] = { 5123: [2, "getUint16"], 5125: [4, "getUint32"], 5126: [4, "getFloat32"] }[componentType];
     const start = 28 + length + (gltf.bufferViews[bufferView].byteOffset ?? 0) + byteOffset;
     return Array.from({ length: count * width }, (_, i) => view[get](start + i * bytes, true));
@@ -32,6 +32,7 @@ function readGlb(glb, unit) {
     for (const { attributes, indices, material, extras } of node.mesh === undefined ? [] : gltf.meshes[node.mesh].primitives) {
       const [positions, normals, order] = [attributes.POSITION, attributes.NORMAL, indices].map(numbers);
       const colors = attributes.COLOR_0 === undefined ? null : numbers(attributes.COLOR_0).map((value) => value / 65535);
+      const uvs = attributes.TEXCOORD_0 === undefined ? null : numbers(attributes.TEXCOORD_0);
       const at = (values, i, width = 3) => values.slice(i * width, i * width + width);
       found.push({
         name: node.name,
@@ -39,7 +40,7 @@ function readGlb(glb, unit) {
         material: gltf.materials?.[material]?.pbrMetallicRoughness.baseColorFactor ?? null,
         corners: order.map((i) => {
           const [x, y, z] = chain.reduce((point, { translation = [0, 0, 0], rotation = [0, 0, 0, 1], scale = [1, 1, 1] }) => turn(rotation, point.map((v, k) => v * scale[k])).map((v, k) => v + translation[k]), at(positions, i));
-          return { position: [x, -z, y].map((value) => value / METRES[unit]), color: colors && at(colors, i, 4) };
+          return { position: [x, -z, y].map((value) => value / METRES[unit]), color: colors && at(colors, i, 4), uv: uvs && at(uvs, i, 2) };
         }),
         normals: order.map((i) => {
           const [x, y, z] = chain.reduce((normal, { rotation = [0, 0, 0, 1] }) => turn(rotation, normal), at(normals, i));
@@ -63,7 +64,7 @@ function turn([x, y, z, w], v) {
 /** The same, from the nodes and the meshes of a run. */
 function readNodes(session, { nodes }) {
   return nodes.flatMap(({ name, mesh, matrix: m }) => {
-    const { positions, normals, colors, indices, groups, materials } = session.mesh(mesh);
+    const { positions, normals, colors, uvs, indices, groups, materials } = session.mesh(mesh);
     return groups.map(({ start, count, material }) => {
       const order = [...indices.subarray(start, start + count)];
       return {
@@ -74,6 +75,7 @@ function readNodes(session, { nodes }) {
           return {
             position: [0, 1, 2].map((k) => m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]),
             color: colors && [...colors.subarray(i * 4, i * 4 + 4)],
+            uv: uvs && [...uvs.subarray(i * 2, i * 2 + 2)],
           };
         }),
         normals: order.map((i) => {
@@ -126,9 +128,10 @@ function assertSame(drawn, file, script, rig) {
     if (other.material) near(one.material, other.material, 1e-6, "material");
     const size = Math.max(1e-3, ...other.corners.flatMap(({ position }) => position.map(Math.abs)));
     if (rig?.nodes.some((node) => node.name === one.name)) matchDiagonals(one, other, size * 1e-5);
-    one.corners.forEach(({ position, color }, k) => {
+    one.corners.forEach(({ position, color, uv }, k) => {
       near(position, other.corners[k].position, size * 1e-5, "position");
       if (other.corners[k].color) near(color, other.corners[k].color, 1e-4, "colour");
+      if (uv && other.corners[k].uv) near(uv, other.corners[k].uv, 1e-5, "place in the image");
       near(one.normals[k], other.normals[k], 1e-3, "normal");
     });
   });
@@ -144,9 +147,15 @@ const SCENES = [
   'units("mm")\nfoot = cyl(6, 1)\nbulb = sphere(1, at=(0, 0, 28)) | mat("glass", color=(1, 0.9, 0.6))\n_pin = cyl(0.2, 3)\ninst(_pin, at=[(1, 0, 27), (-1, 0, 27)])\njoint("head", ["bulb", "pin"], at=(0, 0, 30))\naim("head", (30, 10, 0), along=(0, 0, -1))',
 ];
 
+// A single point, which is enough for an image.
+const POINT = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+SCENES.push('a = box(2, 1, 3) | box_uv(size=(2, 1)) | mat("wall", texture="point.png") | move(1, 0, 0)', 'a = box(2, 2, 2) | mat("wall") | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="point.png", faces="front")');
+
 const live = engine.createSession();
+live.insertAsset("point.png", POINT);
 for (const script of [...SCENES, ...SCENES.toReversed()]) {
   const fresh = engine.createSession();
+  fresh.insertAsset("point.png", POINT);
   const observation = fresh.eval(script);
   const run = live.run(script);
   assert.deepEqual(run.parts, observation.parts, script);
@@ -168,6 +177,14 @@ assert.equal(twins[0].mesh, twins[1].mesh);
 // A copy says which set of copies it is in: the one that `name=` gives, or the name of the part.
 const copies = live.run('peg = box(1, 1, 1)\ninst(peg, at=[(2, 0, 0), (4, 0, 0)])\n_nut = box(1, 2, 1)\ninst(_nut, at=[(0, 5, 0)])\ninst(_nut, at=[(0, 9, 0)], name="spare")').nodes;
 assert.deepEqual(copies.map(({ copy_of }) => copy_of), [null, "nut", "peg", "peg", "spare"]);
+
+// The page gets the file of an image as it came, and a mesh without one has no coordinates.
+const [painted, plain] = live.run('a = box(1, 1, 1) | box_uv(size=1) | mat("wall", texture="point.png")\nb = box(1, 1, 2)').nodes.map(({ mesh }) => live.mesh(mesh));
+const { image } = painted.materials.find((material) => material.image);
+assert.equal(painted.uvs.length / 2, painted.positions.length / 3);
+assert.deepEqual([live.image(image.id).type, Buffer.from(live.image(image.id).bytes)], ["image/png", POINT]);
+assert.equal(plain.uvs, null);
+assert.throws(() => live.image("none"), /no such image/);
 
 // A script with a mistake leaves the last scene, and a mesh that is gone is an error.
 const [kept] = live.run("a = box(1, 1, 1)").nodes;

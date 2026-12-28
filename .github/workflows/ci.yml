@@ -32,6 +32,15 @@ jobs:
           node-version: 22
       - name: Compare the answers of every interface
         run: node tests/interfaces.mjs target/ci
+      - name: Open the editor links of every interface
+        run: node tests/editor_links.mjs target/ci
+      - uses: astral-sh/setup-uv@v5
+      - name: Check the printing program and the research base from outside
+        env:
+          ALCHEMESH_BIN: ${{ github.workspace }}/target/ci/alchemesh
+          ALCHEMESH_MCP_BIN: ${{ github.workspace }}/target/ci/alchemesh-mcp
+          ALCHEMESH_PRINT_BIN: ${{ github.workspace }}/target/ci/alchemesh-print
+        run: uv run --no-project --python 3.12 --with tiktoken python tests/e2e/run_e2e.py --verbose
 
   wasm-npm-smoke:
     name: WASM & npm smoke
@@ -78,11 +87,13 @@ jobs:
 
   playground-browser:
     name: Playground in a browser (${{ matrix.tests }})
-    runs-on: ubuntu-latest
+    # Without a graphics card the processor draws every picture, and that is most of the work here. The
+    # x64 machines have one of two processors, by chance, and one takes 1.5 times as long. These are all the same.
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
-        tests: [page 1/3, page 2/3, page 3/3, long 1/2, long 2/2, undo 1/1]
+        tests: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, addresses]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -92,26 +103,40 @@ jobs:
       - name: Build the page
         run: npm run build -w apps/playground
       - name: Use the page in a real browser
+        id: browser
         working-directory: apps/playground
         env:
           TESTS: ${{ matrix.tests }}
         run: |
-          npx playwright install --with-deps --no-shell chromium
+          # Firefox draws no WebGL without a screen.
+          case "$TESTS" in addresses) others="webkit firefox" screen="xvfb-run -a" ;; esac
+          npx playwright install --with-deps --no-shell chromium ${others:-}
           # It reads the videos back.
           sudo apt-get install -y --no-install-recommends ffmpeg
-          npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
+          if [ "$TESTS" = addresses ]; then
+            $screen npm run test:e2e -- --project addresses
+          else
+            # The slow tests stand together in a few files, and --shard would give them to the same job.
+            # Dealt out one by one, like cards, every job gets its share of each file.
+            npx playwright test --list --project page --project undo > "$RUNNER_TEMP/all"
+            awk -v part="${TESTS%/*}" -v parts="${TESTS#*/}" '/ › / && n++ % parts == part - 1' "$RUNNER_TEMP/all" > "$RUNNER_TEMP/part"
+            # Playwright calls an empty list a success.
+            test -s "$RUNNER_TEMP/part"
+            npm run test:e2e -- --test-list "$RUNNER_TEMP/part"
+          fi
       # The log says which test failed. The trace shows what the page looked like when it did.
-      - name: Keep the traces of the tests that failed
-        if: failure()
+      - name: Keep the traces of the tests that failed, also of those that passed the second time
+        if: failure() || steps.browser.outputs.flaky
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          # A number, because the name of an artifact cannot have the slash of "page 1/3".
+          # A number, because the name of an artifact cannot have the slash of "1/7".
           name: playground-browser-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
           path: apps/playground/test-results
           retention-days: 14
 
-  workflow-files:
-    name: Workflow files
+  # Seconds each. A job of its own would take one of the few machines from the browser tests.
+  files:
+    name: Workflow files and local paths
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,6 +146,9 @@ jobs:
         with:
           # The syntax and the schema only: findings inside shell scripts are a separate subject.
           args: -color -shellcheck= -pyflakes=
+      - name: Check tracked files for hardcoded local paths
+        if: always()
+        run: python3 scripts/check_local_paths.py
 
   docker-image:
     name: Docker image
@@ -135,14 +163,6 @@ jobs:
           curl -sS --fail --retry 10 --retry-all-errors http://127.0.0.1:8080/v1/eval \
             -d '{"code": "p = box(1, 2, 3)", "format": "glb"}' -o part.glb
           test "$(head -c 4 part.glb)" = glTF
-
-  local-path-guard:
-    name: Local path guard
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check tracked files for hardcoded local paths
-        run: python3 scripts/check_local_paths.py
 
   # A job of its own, so that a program over its budget does not hide the STEP check.
   size-budgets:

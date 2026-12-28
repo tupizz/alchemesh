@@ -89,7 +89,7 @@ The `limit` of the ankle is how far the foot turns from its shin.
 Past it the foot stops at the limit, the ankle stays on the target, and the answer says so with the second.
 Keep `turn` well inside 180 degrees from the shin: there the shortest way changes sides, and a foot at its limit jumps to the other side.
 
-## Make a person walk and wave
+## Make a person walk, sit down and wave
 
 A person has moves of their own, one after the other:
 
@@ -105,10 +105,113 @@ alchemesh eval --scene --out door.glb door.alchemesh
 
 - `("walk", (x, y, z))` goes to a point of the scene. They turn to it first, and take steps for their height.
 - `("turn", degrees)` turns on the spot, to their left. Below zero it is to their right.
-- `("stop", seconds)` stands, and `("wave", seconds)` waves with the right hand.
-- The first move starts at `at`, where `turn` says that they look. They stand between two moves, so `pose` does not go with `moves`.
+- `("wave", seconds)` waves with the right hand, and `("stop", seconds)` waits.
+- `("sit", seconds)` sits down and stays there for that time.
+  Every other name for `pose=` works the same way, but for `walk` and `wave`, which are the moves above.
+- `("talk", seconds)` opens and closes the mouth and moves the hands, and `("listen", seconds)` leans the head and nods.
+  The mouth does not follow words, and there is no sound.
+- `("look", (x, y, z))` turns the head and the eyes to a point of the scene, and they stay on it until a walk or a turn.
+  The eyes of a person are at 0.94 of their height. When they sit, the eyes are at 0.73 of it, and 0.17 of it behind the point where they stood.
+  The body turns too for a point more than 100 degrees to a side, and someone who sits gets up for that.
+  In `think` a finger is on the chin, so the body turns from 35 degrees on.
+- `("reach", (x, y, z))` brings the palm of the nearest hand to a point of the scene. It stays there until a walk, a turn or another pose.
+  The answer says which hand it is. A point in the middle is for the right hand.
+  The other hand is free to wave and to talk. They look at the point only when a `look` says so.
+  An arm gets to 0.27 of the height before the person at the height of the waist, and to 0.34 at the shoulders. A person who sits gets to 0.10 before the place where they stood.
+  They do not walk or lean for a point that is further. The hand stops on the way to it, and the answer says how far that is.
+  In `think` the right hand is on the chin, so a point that is nearest to it is an error.
+- `("take", "cup")` closes the nearest hand around the part `cup`, which goes with the hand from then on, also through a walk. The line of the part comes first.
+- `("put", (x, y, z))` stands it on that point and lets it go.
+- A person stays in a pose to wait, to wave, to talk and to listen, and gets up for a walk, a turn or another pose.
+  The last pose stays until the end.
+- The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
 - Each person who moves has a line of their own. `height`, the expressions and the colours work as for someone who stands still.
 - The playground plays the scene in a loop. End with a walk back to the start when nobody should jump there.
+
+To sit down on a chair, a person stops in front of it, turns their back to it and sits.
+Their feet stay there, and the chair goes by their height:
+
+| Height | Top of the seat, 0.23 | Front of the seat, 0.16 behind them | Back of the chair, 0.35 behind them |
+|---|---|---|---|
+| 1.50 m | 0.35 m | 0.24 m | 0.53 m |
+| 1.70 m | 0.39 m | 0.27 m | 0.60 m |
+| 1.90 m | 0.44 m | 0.30 m | 0.67 m |
+
+"Behind them" starts at the point of the walk. Their heels are 0.02 of the height behind it.
+With these numbers nobody goes through the back or the front of the seat while they turn, sit down or get up.
+The top of the seat is for a body without numbers of its own: a wide one sits up to 0.03 lower, and a thin one up to 0.02 higher.
+
+```sh
+cat > chair.alchemesh <<'ALCHEMESH'
+units("m")
+tall = 1.72
+stop = -0.35*tall
+def wood(m) = m | mat("wood", color=(0.62, 0.4, 0.22))
+seat = box(0.46, 0.19*tall, 0.04, at=(0, -0.095*tall, 0), z0=0.23*tall - 0.04) | wood()
+back = box(0.46, 0.04, 0.5*tall, at=(0, 0.02, 0), z0=0) | wood()
+legs = box(0.04, 0.04, 0.23*tall - 0.04, at=[(x, 0.02 - 0.19*tall, 0) for x in [-0.21, 0.21]], z0=0) | wood()
+leo = person(height=tall, at=(-2, stop, 0), moves=[("walk", (0, stop, 0)), ("turn", -90), ("sit", 2), ("walk", (1.5, stop - 0.8, 0))])
+ALCHEMESH
+
+alchemesh eval --scene --out chair.glb chair.alchemesh
+```
+
+For a conversation, turn two people to each other, and let one listen while the other talks:
+
+```sh
+cat > talk.alchemesh <<'ALCHEMESH'
+units("m")
+ana = person(at=(-0.5, 0, 0), turn=90, smile=0.3, hair=(0.2, 0.13, 0.08), haircut="bob", moves=[("talk", 4), ("listen", 4)])
+leo = person(at=(0.5, 0, 0), turn=-90, height=1.8, hair=(0.1, 0.08, 0.07), moves=[("listen", 4), ("talk", 4)])
+ALCHEMESH
+
+alchemesh eval --scene --out talk.glb talk.alchemesh
+```
+
+Side by side on a bench there is no need to turn. Each one looks at the face of the other, and stays seated:
+
+```sh
+cat > bench.alchemesh <<'ALCHEMESH'
+units("m")
+bench = box(1.6, 0.4, 0.05, at=(0, 0.45, 0), z0=0.34) | add(box(0.06, 0.4, 0.34, at=[(-0.7, 0.45, 0), (0.7, 0.45, 0)], z0=0)) | mat("wood", color=(0.62, 0.4, 0.22))
+ana = person(at=(-0.4, 0, 0), smile=0.3, hair=(0.2, 0.13, 0.08), haircut="bob", moves=[("sit", 0.5), ("look", (0.4, 0.3, 1.25)), ("talk", 3), ("listen", 3)])
+leo = person(at=(0.4, 0, 0), hair=(0.1, 0.08, 0.07), moves=[("sit", 0.5), ("look", (-0.4, 0.3, 1.25)), ("listen", 3), ("talk", 3)])
+ALCHEMESH
+
+alchemesh eval --scene --out bench.glb bench.alchemesh
+```
+
+To point something out, a person reaches for it, looks at it and talks:
+
+```sh
+cat > shelf.alchemesh <<'ALCHEMESH'
+units("m")
+shelf = box(1.2, 0.25, 0.04, at=(0, 0, 0), z0=1.2) | mat("wood", color=(0.62, 0.4, 0.22))
+vase = cyl(0.05, 0.22, at=(0.2, 0, 0), z0=1.24) | color(0.2, 0.45, 0.6)
+ana = person(at=(0.9, 1.4, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("turn", 45), ("look", (0.2, 0, 1.35)), ("reach", (0.2, 0.08, 1.33)), ("talk", 3)])
+ALCHEMESH
+
+alchemesh eval --scene --out shelf.glb shelf.alchemesh
+```
+
+To carry something from one place to another, a person takes it by its name:
+
+```sh
+cat > cup.alchemesh <<'ALCHEMESH'
+units("m")
+table = box(0.7, 0.5, 0.9, at=(0, 0, 0), z0=0) | mat("wood", color=(0.62, 0.4, 0.22))
+shelf = box(0.7, 0.5, 1, at=(2.2, 0, 0), z0=0) | mat("stone", color=(0.6, 0.62, 0.64))
+cup = cyl(0.04, 0.1, at=(-0.15, 0.17, 0), z0=0.9) | color(0.75, 0.25, 0.18)
+ana = person(at=(0, 1.6, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("take", "cup"), ("walk", (2.2, 0.5, 0)), ("turn", -90), ("put", (2.05, 0.17, 1)), ("stop", 1)])
+ALCHEMESH
+
+alchemesh eval --scene --out cup.glb cup.alchemesh
+```
+
+The cup stays upright, and the other hand is free to wave.
+One hand takes what is at most 0.15 m wide.
+A person does not walk or lean to a thing: when it is too far it stays where it is, and the answer says how far it was.
+A part moves in one way, so nobody takes one that has `animate` in its line, and two people do not take the same one.
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
 A cut or an `add` to the person makes another shape: they then stand still, and the answer says so.

@@ -371,6 +371,8 @@ const CONVERSIONS = {
 
 const EMPTY_ROOT = "ERR: ALCHEMESH_MCP_ROOT is empty: name a folder, or unset it to stay in the start folder";
 
+const OLD_ROOT = "ERR: SCULTA_MCP_ROOT is not read anymore: name the folders in ALCHEMESH_MCP_ROOT";
+
 /**
  * How an MCP server starts, with the fields and the folder of `COMMANDS`.
  * A limit that cannot be understood stops the server: starting without it would leave another limit.
@@ -397,6 +399,8 @@ const STARTS = {
     args: ["--max-import-bytes=big"],
     status: 2, err: "--max-import-bytes must be a positive integer \\(got 'big'\\)",
   },
+  "the old name of the root variable": { env: { SCULTA_MCP_ROOT: "inside" }, status: 2, err: OLD_ROOT },
+  "both names of the root variable": { env: { SCULTA_MCP_ROOT: "typo", ALCHEMESH_MCP_ROOT: "inside" } },
   "a trailing separator in the environment": {
     env: { ALCHEMESH_MCP_ROOT: `inside${delimiter}` },
     status: 2, err: "--root '' is not a folder",

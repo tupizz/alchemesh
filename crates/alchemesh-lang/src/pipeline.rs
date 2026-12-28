@@ -5,6 +5,7 @@
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
 use crate::budget::{mesh_units, TEXT};
+use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
 use crate::lexer::{tokenize, Tok};
@@ -15,6 +16,7 @@ use crate::operations::{self, names_of, Operation, Run};
 use crate::ops::Work;
 use crate::pipe_expr;
 use crate::placement::Placement;
+use crate::plain_parts::give_material;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
@@ -24,6 +26,7 @@ use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
+use alchemesh_core::uv::ImageFit;
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -1002,7 +1005,31 @@ impl Evaluator<'_> {
             ));
         }
         self.warn_name_only_mats();
+        self.warn_lost_images();
         Ok(())
+    }
+
+    /// An image without texture coordinates shows nowhere, and nothing else says so.
+    fn warn_lost_images(&mut self) {
+        let mut lost: Vec<(*const PolyMesh, String)> = Vec::new();
+        for node in self.scene.placed_nodes() {
+            let mesh = node.mesh;
+            if lost.iter().any(|(known, _)| *known == Arc::as_ptr(mesh)) || mesh.materials.iter().all(|m| m.base_color_tex.is_none() && m.emissive_tex.is_none()) {
+                continue;
+            }
+            let is_lost = mesh.faces.iter().any(|face| {
+                face.uvs.len() != face.verts.len()
+                    && mesh.materials.get(usize::from(face.mat_id)).is_some_and(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some())
+            });
+            if is_lost {
+                lost.push((Arc::as_ptr(mesh), node.name.to_owned()));
+            }
+        }
+        for (_, name) in lost {
+            self.scene.push_warning(format!(
+                "'{name}' has an image and no texture coordinates, so the image does not show. Add box_uv(size=width of the image) to it"
+            ));
+        }
     }
 
     /// Only warn when both definitions are used by faces in the final scene.
@@ -2138,31 +2165,10 @@ impl Evaluator<'_> {
                     .map_err(|e| format!("{ctx}: {e}"))?;
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|_| format!("{ctx}: '{path}' is not valid UTF-8"))?;
-                let mut rows = Vec::new();
-                let mut skipped = false;
-                for raw_line in text.lines() {
-                    let line_s = raw_line.trim();
-                    if line_s.is_empty() || line_s.starts_with('#') {
-                        continue;
-                    }
-                    if skip_header && !skipped {
-                        skipped = true;
-                        continue;
-                    }
-                    let cells: Vec<Val> = line_s
-                        .split(sep)
-                        .map(|cell| {
-                            let c = cell.trim().trim_matches('"');
-                            if let Ok(n) = c.parse::<f64>() {
-                                if n.is_finite() {
-                                    return Val::Num(n);
-                                }
-                            }
-                            Val::Str(c.to_string())
-                        })
-                        .collect();
-                    rows.push(Val::List(cells));
-                }
+                let rows = csv::rows(text, sep).map_err(|e| format!("{ctx}: '{path}': {e}"))?;
+                let value = |cell: String| csv::number(&cell, sep).map_or(Val::Str(cell), Val::Num);
+                let rows = rows.into_iter().skip(usize::from(skip_header));
+                let rows = rows.map(|row| Val::List(row.into_iter().map(value).collect())).collect();
                 return Ok(Val::List(rows));
             }
             "load_json" => {
@@ -2240,7 +2246,14 @@ impl Evaluator<'_> {
         let op_id = self.scene.next_op();
         if let Some(Operation { run: Run::Make(make), call: Some(args), .. }) = op {
             let given = Given::read(args, &pos, &kw, None, &ctx)?;
-            let mesh = make(&mut Work::new(self.scene, op_id), &given).map_err(|e| format!("{ctx}: {e}"))?;
+            for part in op.and_then(|op| op.parts).map_or(Vec::new(), |parts| parts(&given)) {
+                self.saw(Kind::Part, &part);
+                if self.moments.as_deref().is_some_and(|moments| moments.moves(&part)) {
+                    return Err(format!("{ctx}: {part} already moves with animate(), so nobody can take it. Take animate() out of its line, or \"take\" out of this one"));
+                }
+            }
+            let target = self.current_target.as_deref();
+            let mesh = make(&mut Work::new(self.scene, op_id, target), &given).map_err(|e| format!("{ctx}: {e}"))?;
             return self.place_shape(name, mesh, &kw, op_id, &ctx);
         }
         let mesh = match name {
@@ -3734,6 +3747,7 @@ impl Evaluator<'_> {
                 if meshes.is_empty() {
                     return Ok(Arc::new(first));
                 }
+                give_material(&mut meshes, &first, BoolOp::Union);
                 let op_id = self.scene.next_op();
                 let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?;
@@ -3963,6 +3977,7 @@ impl Evaluator<'_> {
             .map_err(|e| format!("{ctx}: {e}"))?;
             others = vec![u];
         }
+        give_material(&mut others, &mesh, kind);
         let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
@@ -4071,7 +4086,7 @@ impl Evaluator<'_> {
         let op_id = self.scene.next_op();
         if let Some(Operation { run: Run::Change(change), step: Some(args), .. }) = operations::find(op_name) {
             let given = Given::read(args, &pos, &kw, Some(&mesh), &ctx)?;
-            return change(&mut Work::new(self.scene, op_id), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
+            return change(&mut Work::new(self.scene, op_id, self.current_target.as_deref()), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
         }
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
@@ -4102,8 +4117,31 @@ impl Evaluator<'_> {
                 } else {
                     None
                 };
-                alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                let size = kw.get("size").map(|v| match v {
+                    Val::List(sides) if sides.len() == 2 => Ok([sides[0].as_num(&ctx)?, sides[1].as_num(&ctx)?]),
+                    Val::Num(side) => Ok([*side; 2]),
+                    _ => Err(format!("{ctx}: size is the width of the image, or (width, height)")),
+                }).transpose()?;
+                let faces = match kw.get("faces") {
+                    Some(v) => Some(faces::select(&mesh, v.as_str(&ctx)?, &ctx)?.select(&mesh)),
+                    None => None,
+                };
+                if size.is_none() && (faces.is_none() || rect.is_none()) {
+                    if faces.is_some() {
+                        return Err(format!("{ctx}: faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
+                    }
+                    alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
+                        .map_err(|e| format!("{ctx}: {e}"))?;
+                    return Ok(mesh);
+                }
+                let fit = match (size, rect) {
+                    (Some(size), _) if size.iter().all(|side| side.is_finite() && *side > 0.0) => ImageFit::Size(size),
+                    (Some(_), _) => return Err(format!("{ctx}: size must be more than 0")),
+                    (None, Some(rect)) if rect[2] > rect[0] && rect[3] > rect[1] => ImageFit::Faces(rect),
+                    _ => return Err(format!("{ctx}: rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
+                };
+                let faces = faces.unwrap_or_else(|| (0..mesh.faces.len()).collect());
+                alchemesh_core::uv::box_uv_fit(&mut mesh, fit, &faces);
                 Ok(mesh)
             }
             "offset" => {
@@ -5378,7 +5416,7 @@ fn load_texture_asset(
     Ok(alchemesh_core::Texture {
         name,
         mime,
-        data: Arc::from(bytes.into_boxed_slice()),
+        data: bytes,
         sampler: [0; 4],
     })
 }

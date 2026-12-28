@@ -19,7 +19,7 @@ use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Pivot, PolyMesh};
+use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
 use crate::ops;
 use crate::primitives;
@@ -39,7 +39,7 @@ mod replay;
 mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
-pub(crate) use timeline::{after, back, moved_by, on, slerp};
+pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
 pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
@@ -445,7 +445,7 @@ pub struct Scene {
     ///
     /// [`Scene::insert_asset`] adds a file or replaces it, and takes the bytes as they are: write
     /// `scene.insert_asset(name, bytes)` for `scene.assets.insert(name, bytes)`.
-    pub assets: BTreeMap<String, Arc<Vec<u8>>>,
+    pub assets: BTreeMap<String, FileBytes>,
     pub query_notes: Vec<String>,
     pub eval_warnings: Vec<String>,
     /// Persistent seam-wrinkle hints recorded by uncreased `subsurf()` for `lint()` (#764).
@@ -678,7 +678,7 @@ impl Scene {
         self.assets.insert(name.into(), Arc::new(bytes));
     }
 
-    fn attached(&self, key: &str) -> Option<&[u8]> {
+    fn attached(&self, key: &str) -> Option<&FileBytes> {
         let bytes = self.assets.get(key)?;
         if let Some(reads) = &self.meta.file_reads {
             reads.count_attached();
@@ -749,7 +749,7 @@ impl Scene {
         let resolved;
         let mut roots = Vec::new();
         let (bytes, dir) = match attached {
-            Some(bytes) => (Cow::Borrowed(bytes), None),
+            Some(bytes) => (Cow::Borrowed(bytes.as_slice()), None),
             None => {
                 resolved = self.resolve_import_path(path_or_key)?;
                 // A root that does not exist holds no file, as in `resolve_import_path`.
@@ -861,13 +861,14 @@ impl Scene {
 
     /// Read raw bytes from either `self.assets` or the sandboxed filesystem gate (`--no-fs` /
     /// `--root` / `--allow-import-dir`), enforcing `max_import_bytes()` (#465, #471, #386).
-    pub fn read_sandboxed_asset_bytes(&self, path_or_key: &str) -> Result<Vec<u8>, String> {
+    /// An attached file is shared and not copied.
+    pub fn read_sandboxed_asset_bytes(&self, path_or_key: &str) -> Result<FileBytes, String> {
         let max_bytes = crate::import::max_import_bytes();
         if let Some(bytes) = self.attached(path_or_key) {
             if bytes.len() > max_bytes {
                 return Err(format!("asset '{path_or_key}' exceeds max size ({max_bytes} bytes)"));
             }
-            return Ok(bytes.to_vec());
+            return Ok(Arc::clone(bytes));
         }
         let path = self.resolve_import_path(path_or_key)?;
         use std::io::Read;
@@ -883,7 +884,7 @@ impl Scene {
                 path.display()
             ));
         }
-        Ok(bytes)
+        Ok(Arc::new(bytes))
     }
 
     fn resolve_import_path(&self, path_or_key: &str) -> Result<std::path::PathBuf, String> {
@@ -1460,7 +1461,7 @@ impl Scene {
     ) -> Result<(), SceneError> {
         let title = part_opt
             .or_else(|| self.last_part_name())
-            .unwrap_or("sculta_part");
+            .unwrap_or("alchemesh_part");
         let mesh = self.merged_mesh(part_opt)?;
         crate::render::write_blueprint_pdf_with_options(&mesh, title, path, self.unit, opts)
             .map_err(SceneError::OpFailed)
@@ -1475,7 +1476,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::write_blueprint_pdf_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             path,
             self.unit,
             opts,
@@ -1505,7 +1506,7 @@ impl Scene {
         let mesh = self.merged_mesh(part_opt)?;
         let title = part_opt
             .or_else(|| self.last_part_name())
-            .unwrap_or("sculta_part");
+            .unwrap_or("alchemesh_part");
         crate::render::write_blueprint_svg_with_options(&mesh, title, path, self.unit, opts)
             .map_err(SceneError::OpFailed)
     }
@@ -1527,7 +1528,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::write_blueprint_svg_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             path,
             self.unit,
             opts,
@@ -1550,7 +1551,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::render_blueprint_svg_string_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             self.unit,
             opts,
         )
@@ -1740,7 +1741,7 @@ impl Scene {
                 .collect();
             alchemesh_meta["decal_anchors"] = serde_json::Value::Array(list);
         }
-        serde_json::json!({ "sculta": alchemesh_meta })
+        serde_json::json!({ "alchemesh": alchemesh_meta })
     }
 
     /// glTF writer options for this scene: model unit plus the scene's export settings.

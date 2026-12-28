@@ -9,7 +9,7 @@ use crate::instancing::{mat3_mul, select_canonical_frame, solve_trs_between, Sce
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::person::People;
+use crate::person::{Deed, People, Things, Verb};
 use crate::rig::Motion;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -27,6 +27,7 @@ pub struct Timeline {
     /// The cameras at every moment, or nothing when they stand still
     pub cameras: Vec<Vec<SceneCamera>>,
     pub(crate) people: People,
+    taken: Things,
 }
 
 impl Timeline {
@@ -102,7 +103,7 @@ pub(crate) fn back(motion: &Motion) -> Option<Motion> {
     Some(Motion { turn, shift: shift.to_array() })
 }
 
-fn motion_of(trs: &Trs) -> Motion {
+pub(crate) fn motion_of(trs: &Trs) -> Motion {
     Motion { turn: trs.linear_mat3(), shift: trs.translation }
 }
 
@@ -312,11 +313,12 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cameras: new.cameras, people: People::new() };
+        let mut timeline = Timeline { seconds, cameras: new.cameras, people: People::new(), taken: Things::new() };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
         if let Some(old) = before.timeline() {
+            timeline.taken.clone_from(&old.taken);
             timeline.seconds = seconds.max(old.seconds);
             if timeline.cameras.is_empty() && before.meta.cameras == self.meta.cameras {
                 timeline.cameras.clone_from(&old.cameras);
@@ -332,15 +334,42 @@ impl Scene {
     }
 
     pub(crate) fn set_people(&mut self, people: People) {
-        if people.is_empty() && self.timeline().is_none_or(|timeline| timeline.people.is_empty()) {
+        if people.is_empty() && self.timeline().is_none_or(|timeline| timeline.people.is_empty() && timeline.taken.is_empty()) {
             return;
         }
         let mut timeline = self.timeline().cloned().unwrap_or_default();
         let longest = people.iter().map(|(_, skin)| skin.moments() - 1).max().unwrap_or(0);
         timeline.seconds = timeline.seconds.max(longest as f64 / MOMENTS_PER_SECOND);
         timeline.people = people;
+        timeline.taken.clear();
         let moves = !timeline.people.is_empty() || !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
         self.meta.timeline = moves.then(|| Arc::new(timeline));
+    }
+
+    /// Takes away the tracks that people gave to the things in their hands.
+    pub(crate) fn let_go(&mut self) {
+        let taken = self.timeline().map(|timeline| timeline.taken.clone()).unwrap_or_default();
+        for (name, track) in taken {
+            if let Some(part) = self.parts.get_mut(&name).filter(|part| part.track.as_ref().is_some_and(|own| Arc::ptr_eq(own, &track))) {
+                Arc::make_mut(part).track = None;
+            }
+        }
+    }
+
+    /// Gives the things that people take their tracks.
+    pub(crate) fn set_taken(&mut self, taken: Things) {
+        for (name, track) in &taken {
+            if let Some(part) = self.parts.get_mut(name) {
+                Arc::make_mut(part).track = Some(Arc::clone(track));
+            }
+        }
+        if let Some(timeline) = self.meta.timeline.as_mut().filter(|_| !taken.is_empty()) {
+            Arc::make_mut(timeline).taken = taken;
+        }
+    }
+
+    pub(crate) fn is_on_a_joint(&self, part: &str) -> bool {
+        self.pose().of(part).is_some()
     }
 
     /// The same scene with everybody as they are at a time.
@@ -368,16 +397,19 @@ impl Scene {
     pub fn motion_text(&self) -> Option<String> {
         const SHOWN: usize = 6;
         let timeline = self.timeline()?;
-        let (mut count, mut names, mut farthest) = (0, String::new(), (0.0, ""));
+        let (mut count, mut names, mut reaches, mut farthest) = (0, String::new(), String::new(), (0.0, ""));
         for (node, track) in self.nodes_in_time() {
-            let is_person = timeline.person(node.mesh).is_some();
-            if track.is_none() && !is_person {
+            let person = timeline.person(node.mesh);
+            if track.is_none() && person.is_none() {
                 continue;
             }
             count += 1;
             if count <= SHOWN {
                 names += if count > 1 { ", " } else { "" };
                 names += node.name;
+                if let Some(deeds) = person.and_then(|(skin, _)| words_of(&skin.deeds)) {
+                    reaches += &format!("; {} {deeds}", node.name);
+                }
             }
             let Some(track) = track else { continue };
             let bounds = node.mesh.aabb();
@@ -398,6 +430,7 @@ impl Scene {
         if !timeline.cameras.is_empty() {
             text += ", the camera moves";
         }
+        text += &reaches;
         if farthest.0 > 0.0 {
             text += &format!("; at the end {} jumps {} back to its start", farthest.1, short(farthest.0));
         }
@@ -435,6 +468,24 @@ impl Scene {
         moved.meta.timeline = None;
         scene
     }
+}
+
+/// What the hands of someone do, as in "reaches with the left hand, then takes cup with the right hand".
+fn words_of(deeds: &[Deed]) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut before = None;
+    for deed in deeds.iter().filter(|deed| deed.verb == Verb::Reach || deed.far == 0.0) {
+        let (hand, thing) = (&deed.hand, deed.thing.as_deref().unwrap_or_default());
+        words.push(match deed.verb {
+            Verb::Reach if before == Some(Verb::Reach) => format!("the {hand}"),
+            Verb::Reach => format!("reaches with the {hand}"),
+            Verb::Take => format!("takes {thing} with the {hand}"),
+            Verb::Put if before == Some(Verb::Take) => "puts it down".to_string(),
+            Verb::Put => format!("puts {thing} down"),
+        });
+        before = Some(deed.verb);
+    }
+    (!words.is_empty()).then(|| words.join(", then "))
 }
 
 fn short(number: f64) -> String {

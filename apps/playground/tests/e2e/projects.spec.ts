@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import { drop, emptyIn, filesOnDisk } from "./dropping.ts";
+import { toLink } from "../../src/studio/share.ts";
+import { drop, emptyIn, filesOnDisk, squares } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -153,6 +154,27 @@ const kept = (page: Page): Promise<{ name: string; script: string }[]> =>
 const CHAIR = "chair = box(10, 10, 10)\n";
 const WORK = `${CHAIR}hour = box(1, 1, 1, at=(20, 0, 0))\n`;
 
+for (const [width, height] of [[1280, 800], [390, 844]])
+  test(`at ${width} by ${height} each project has its picture over its name, whole and in the list`, async ({ playground, page }) => {
+    await make(playground, CHAIR, "chair");
+    await page.setViewportSize({ width, height });
+    const projects = new Projects(page);
+    await projects.open();
+    await projects.names.first().fill("Headphone stand");
+    await projects.names.first().press("Enter");
+    const card = projects.card("Headphone stand");
+    const [list, tile, picture, name] = await Promise.all([projects.list, card, card.getByRole("button", { name: "Open" }), card.getByRole("textbox", { name: "Name" })].map(async (one) => (await one.boundingBox())!));
+    expect(picture.x).toBeCloseTo(tile.x, 0);
+    expect(name.x).toBeCloseTo(picture.x, 0);
+    expect(picture.x + picture.width).toBeLessThanOrEqual(list.x + list.width - 16);
+    expect(await card.getByRole("textbox", { name: "Name" }).evaluate((field) => field.scrollWidth - field.clientWidth)).toBe(0);
+    for (const button of ["Duplicate", "Delete"]) {
+      const { x, width: wide } = (await card.getByRole("button", { name: button }).boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(tile.x);
+      expect(x + wide).toBeLessThanOrEqual(tile.x + tile.width + 1);
+    }
+  });
+
 test.describe("two tabs and one project", () => {
   /** The first tab works on something else, with its list open. The second one opened "Chair" since, and wrote in it. */
   async function elsewhere(playground: Playground, page: Page, context: BrowserContext) {
@@ -188,6 +210,32 @@ test.describe("two tabs and one project", () => {
     await expect.poll(async () => (await kept(page)).length).toBe(1);
     await projects.list.getByRole("button", { name: "Undo" }).click();
     await expect.poll(async () => (await kept(page)).find(({ name }) => name === "Chair")?.script).toBe(WORK);
+  });
+
+  test("a delete right after the other tab closed waits for the browser to give the project back", async ({ playground, page, context }) => {
+    const { projects, other } = await elsewhere(playground, page, context);
+    await other.page.close();
+    // The browser can take a moment to give the lock back. Here it takes 300 ms after the click.
+    await page.evaluate(async () => {
+      const id = await new Promise<string>((resolve) => {
+        indexedDB.open("alchemesh").onsuccess = ({ target }) => {
+          const { result } = target as IDBOpenDBRequest;
+          result.transaction("projects").objectStore("projects").getAll().onsuccess = ({ target }) => {
+            result.close();
+            resolve((target as IDBRequest<{ id: string; name: string }[]>).result.find(({ name }) => name === "Chair")!.id);
+          };
+        };
+      });
+      await new Promise<void>((held) => {
+        void navigator.locks.request(`alchemesh.project.${id}`, () => {
+          held();
+          return new Promise((release) => document.addEventListener("click", () => setTimeout(release, 300), { capture: true, once: true }));
+        });
+      });
+    });
+    await projects.card("Chair").getByRole("button", { name: "Delete" }).click();
+    await expect(projects.list.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect((await kept(page)).map(({ name }) => name)).toEqual(["Untitled"]);
   });
 
   test("a project that another tab works on is not deleted from such a list", async ({ playground, page, context }) => {
@@ -411,6 +459,61 @@ test("a new scene, a copy, and back to the first one, each with its picture", as
   await expect(playground.partNames).toHaveText(["stool"]);
   await page.reload();
   await expect(playground.partNames).toHaveText(["stool"]);
+});
+
+test("what a demo made has its picture, although it still talked after its last change", async ({ playground, page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?demo=bearing-holder");
+  await expect(playground.stop).toBeVisible();
+  await expect(playground.parts).toHaveCount(4, { timeout: 60_000 });
+  await expect(playground.send).toBeVisible({ timeout: 60_000 });
+  // Nobody opens the list here, because that takes a picture too.
+  await page.waitForTimeout(4000);
+  await page.close();
+  const next = await tab(context, await toLink("cup = cyl(80, 40)\n", "/"));
+  await next.projects.open();
+  await expect(next.projects.list.locator("img")).toHaveCount(1);
+});
+
+test("a project gets its picture after a reload that came before it", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["stool"]);
+  const projects = new Projects(page);
+  await projects.open();
+  await expect(projects.list.getByRole("listitem").locator("img")).toBeVisible();
+});
+
+test("a scene that lost its image keeps the picture from before", async ({ playground, page }) => {
+  await make(playground, STOOL, "stool");
+  await drop(page, { name: "squares.png", body: squares() });
+  await expect(playground.script).toContainText('texture="squares.png"');
+  await expect.poll(() => filesOnDisk(page)).toEqual(["squares.png"]);
+  const projects = new Projects(page);
+  /** What is in it, dot by dot. The page may not fetch its own pictures. */
+  const picture = () =>
+    projects.list.getByRole("listitem").locator("img").evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
+      canvas.getContext("2d")!.drawImage(image, 0, 0);
+      return canvas.toDataURL();
+    });
+  await projects.open();
+  const before = await picture();
+  await page.evaluate(() => new Promise<void>((done) => {
+    const opening = indexedDB.open("alchemesh.files");
+    opening.onsuccess = () => {
+      const work = opening.result.transaction("files", "readwrite");
+      work.objectStore("files").clear();
+      work.oncomplete = () => (opening.result.close(), done());
+    };
+  }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: /does not have squares.png/ })).toBeVisible();
+  // The page would have taken one by itself.
+  await page.waitForTimeout(3000);
+  await projects.open();
+  expect(await picture()).toBe(before);
 });
 
 test("a deleted project comes back with Undo, and the open one can go too", async ({ playground, page }) => {

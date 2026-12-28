@@ -157,7 +157,7 @@ fn patch_json(glb: &[u8], edit: &mut dyn FnMut(&mut serde_json::Value)) -> Resul
 }
 
 /// Add provenance to a `.glb`: the model unit and engine version on `asset.extras`, optional
-/// world-space decal anchors on `asset.extras.sculta_decals`, and the given `extras` on each named part node.
+/// world-space decal anchors on `asset.extras.alchemesh_decals`, and the given `extras` on each named part node.
 pub fn add_glb_provenance(
     glb: &[u8],
     unit: Unit,
@@ -166,7 +166,7 @@ pub fn add_glb_provenance(
     add_glb_provenance_with_decals(glb, unit, node_extras, &[])
 }
 
-/// [`add_glb_provenance`] plus an optional world-space `sculta_decals` array on `asset.extras`.
+/// [`add_glb_provenance`] plus an optional world-space `alchemesh_decals` array on `asset.extras`.
 pub fn add_glb_provenance_with_decals(
     glb: &[u8],
     unit: Unit,
@@ -179,10 +179,10 @@ pub fn add_glb_provenance_with_decals(
         if !asset["extras"].is_object() {
             asset["extras"] = serde_json::json!({});
         }
-        asset["extras"]["sculta_unit"] = serde_json::json!(unit.symbol());
-        asset["extras"]["sculta_version"] = serde_json::json!(env!("CARGO_PKG_VERSION"));
+        asset["extras"]["alchemesh_unit"] = serde_json::json!(unit.symbol());
+        asset["extras"]["alchemesh_version"] = serde_json::json!(env!("CARGO_PKG_VERSION"));
         if !asset_decals.is_empty() {
-            asset["extras"]["sculta_decals"] = serde_json::json!(asset_decals);
+            asset["extras"]["alchemesh_decals"] = serde_json::json!(asset_decals);
         }
         if node_extras.is_empty() {
             return;
@@ -259,10 +259,10 @@ fn write_glb_nodes_with_mode(
     add_glb_provenance(&glb, opts.unit, &extras)
 }
 
-/// Serialize one PolyMesh to `.glb` bytes as a single `sculta_mesh` node, honouring export settings
+/// Serialize one PolyMesh to `.glb` bytes as a single `alchemesh_mesh` node, honouring export settings
 /// (pivot, smoothing default).
 pub fn write_glb_bytes_opts(mesh: &PolyMesh, opts: &GlbOptions) -> Result<Vec<u8>, String> {
-    write_glb_bytes_opts_named(mesh, opts, "sculta_mesh")
+    write_glb_bytes_opts_named(mesh, opts, "alchemesh_mesh")
 }
 
 /// [`write_glb_bytes_opts`] with the node (and mesh) named `name`, so a single exported part keeps
@@ -285,7 +285,7 @@ pub fn write_glb_bytes_opts_named(
                     .iter()
                     .map(|a| a.to_gltf_json(opts.yup, mpu, None))
                     .collect();
-                serde_json::json!({ "sculta": { "decal_anchors": local } })
+                serde_json::json!({ "alchemesh": { "decal_anchors": local } })
             });
             let asset_decals: Vec<serde_json::Value> = mesh
                 .decal_anchors()
@@ -359,7 +359,7 @@ pub fn export_mesh_with_options(
     path: &Path,
     opts: &GlbOptions,
 ) -> Result<(), String> {
-    export_mesh_with_options_named(mesh, path, opts, "sculta_mesh")
+    export_mesh_with_options_named(mesh, path, opts, "alchemesh_mesh")
 }
 
 /// [`export_mesh_with_options`] with the `.glb` node or `.blend` object named `name`.

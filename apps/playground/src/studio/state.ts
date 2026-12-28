@@ -3,7 +3,7 @@ import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
+import type { Extent, Part, Rounding, ScriptError, Trouble } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
@@ -68,6 +68,12 @@ export interface State {
   unit: string;
   warnings: string[];
   error: ScriptError | null;
+  /** The images that the script asks for and this page does not have. Grey takes their place. */
+  absent: string[];
+  /** Why the last file for one of them is not it, for who has no conversation. */
+  absentWhy: string | null;
+  /** The image on the selected part, and how wide it is when that is a number. */
+  image: { file: string; width: number | null } | null;
   /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
   opening: "soon" | "late" | null;
   /** What takes long enough to say so. */
@@ -82,6 +88,8 @@ export interface State {
   shared: string | null;
   /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
+  extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
@@ -104,6 +112,8 @@ export interface State {
   gesture: string | null;
   /** The point that the hand gives to a part of a person, as the script gets it. */
   reached: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. */
+  stuck: string | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];
@@ -153,6 +163,10 @@ export interface State {
   operation: string | null;
   /** Where that operation is on the screen, while a person who asked reads what it does. */
   explained: Box | null;
+  /** The script has a camera. */
+  hasCamera: boolean;
+  /** The view goes with that camera. */
+  isThroughCamera: boolean;
 }
 
 /** The panel that makes a video. */
@@ -180,12 +194,16 @@ export const INITIAL: State = {
   unit: "m",
   warnings: [],
   error: null,
+  absent: [],
+  absentWhy: null,
+  image: null,
   work: null,
   trouble: null,
   selection: [],
   selected: null,
   shared: null,
   fields: null,
+  extent: null,
   also: new Map(),
   piece: null,
   refusal: null,
@@ -198,6 +216,7 @@ export const INITIAL: State = {
   video: null,
   gesture: null,
   reached: null,
+  stuck: null,
   canUndo: false,
   canRedo: false,
   log: [],
@@ -226,6 +245,8 @@ export const INITIAL: State = {
   listing: false,
   operation: null,
   explained: null,
+  hasCamera: false,
+  isThroughCamera: false,
 };
 
 /** A message can go to the model now. */

@@ -8,10 +8,17 @@
 use std::env::VarError;
 use std::path::{Component, Path, PathBuf};
 
+/// The name that the variable had. A program that is given only this one stops, because without the
+/// limit that somebody asked for it would open other folders, or all of them.
+const OLD_ROOT_VARIABLE: &str = "SCULTA_MCP_ROOT";
+
 /// The allowed roots in `ALCHEMESH_MCP_ROOT`, separated like `PATH`. `None` when it is not set.
 pub fn root_env() -> Result<Option<String>, String> {
-    match crate::env::var("MCP_ROOT") {
+    match std::env::var("ALCHEMESH_MCP_ROOT") {
         Ok(roots) => Ok(Some(roots)),
+        Err(VarError::NotPresent) if std::env::var_os(OLD_ROOT_VARIABLE).is_some() => {
+            Err(format!("{OLD_ROOT_VARIABLE} is not read anymore: name the folders in ALCHEMESH_MCP_ROOT"))
+        }
         Err(VarError::NotPresent) => Ok(None),
         Err(VarError::NotUnicode(_)) => Err("ALCHEMESH_MCP_ROOT is not valid UTF-8".into()),
     }

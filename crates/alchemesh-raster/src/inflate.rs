@@ -27,7 +27,7 @@ impl<'a> BitReader<'a> {
         }
     }
 
-    fn read_bits(&mut self, n: u32) -> Result<u32, String> {
+    fn read_bits(&mut self, n: u32) -> Result<u32, &'static str> {
         if n == 0 {
             return Ok(0);
         }
@@ -35,7 +35,7 @@ impl<'a> BitReader<'a> {
             self.refill();
         }
         if self.bit_count < n {
-            return Err("unexpected end of DEFLATE stream".into());
+            return Err("unexpected end of DEFLATE stream");
         }
         let val = (self.bit_buf & ((1u64 << n) - 1)) as u32;
         self.bit_buf >>= n;
@@ -49,7 +49,7 @@ impl<'a> BitReader<'a> {
         self.bit_count -= discard;
     }
 
-    fn read_exact_bytes(&mut self, len: usize) -> Result<Vec<u8>, String> {
+    fn read_exact_bytes(&mut self, len: usize) -> Result<Vec<u8>, &'static str> {
         self.align_byte();
         let mut out = Vec::with_capacity(len);
         while out.len() < len && self.bit_count >= 8 {
@@ -61,9 +61,9 @@ impl<'a> BitReader<'a> {
         let end = self
             .byte_pos
             .checked_add(rem)
-            .ok_or_else(|| "DEFLATE stored block length overflow".to_string())?;
+            .ok_or("DEFLATE stored block length overflow")?;
         if end > self.data.len() {
-            return Err("truncated DEFLATE stored block".into());
+            return Err("truncated DEFLATE stored block");
         }
         out.extend_from_slice(&self.data[self.byte_pos..end]);
         self.byte_pos = end;
@@ -78,18 +78,18 @@ struct HuffmanTree {
 }
 
 impl HuffmanTree {
-    fn from_lengths(lengths: &[u8]) -> Result<Self, String> {
+    fn from_lengths(lengths: &[u8]) -> Result<Self, &'static str> {
         let mut counts = [0u16; MAX_HUFF_BITS + 1];
         let mut max_bits = 0usize;
         for &len in lengths {
             let l = usize::from(len);
             if l > MAX_HUFF_BITS {
-                return Err("DEFLATE Huffman code length exceeds 15 bits".into());
+                return Err("DEFLATE Huffman code length exceeds 15 bits");
             }
             if l > 0 {
                 counts[l] = counts[l]
                     .checked_add(1)
-                    .ok_or_else(|| "DEFLATE Huffman count overflow".to_string())?;
+                    .ok_or("DEFLATE Huffman count overflow")?;
                 if l > max_bits {
                     max_bits = l;
                 }
@@ -107,7 +107,7 @@ impl HuffmanTree {
         for &c in &counts[1..=max_bits] {
             left = (left << 1) - i32::from(c);
             if left < 0 {
-                return Err("over-subscribed DEFLATE Huffman tree".into());
+                return Err("over-subscribed DEFLATE Huffman tree");
             }
         }
         let mut offsets = [0usize; MAX_HUFF_BITS + 1];
@@ -131,9 +131,9 @@ impl HuffmanTree {
         })
     }
 
-    fn decode(&self, br: &mut BitReader<'_>) -> Result<u16, String> {
+    fn decode(&self, br: &mut BitReader<'_>) -> Result<u16, &'static str> {
         if self.max_bits == 0 {
-            return Err("empty DEFLATE Huffman tree".into());
+            return Err("empty DEFLATE Huffman tree");
         }
         let mut code: i32 = 0;
         let mut first: i32 = 0;
@@ -146,17 +146,17 @@ impl HuffmanTree {
                     .symbols
                     .get(index + (code - first) as usize)
                     .copied()
-                    .ok_or_else(|| "DEFLATE Huffman symbol out of bounds".into());
+                    .ok_or("DEFLATE Huffman symbol out of bounds");
             }
             index += count as usize;
             first = (first + count) << 1;
             code <<= 1;
         }
-        Err("invalid DEFLATE Huffman code".into())
+        Err("invalid DEFLATE Huffman code")
     }
 }
 
-fn fixed_trees() -> Result<(HuffmanTree, HuffmanTree), String> {
+fn fixed_trees() -> Result<(HuffmanTree, HuffmanTree), &'static str> {
     let mut lit_lengths = [0u8; 288];
     lit_lengths[0..144].fill(8);
     lit_lengths[144..256].fill(9);
@@ -169,7 +169,7 @@ fn fixed_trees() -> Result<(HuffmanTree, HuffmanTree), String> {
     ))
 }
 
-fn read_dynamic_trees(br: &mut BitReader<'_>) -> Result<(HuffmanTree, HuffmanTree), String> {
+fn read_dynamic_trees(br: &mut BitReader<'_>) -> Result<(HuffmanTree, HuffmanTree), &'static str> {
     const CL_ORDER: [usize; 19] = [
         16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
     ];
@@ -177,7 +177,7 @@ fn read_dynamic_trees(br: &mut BitReader<'_>) -> Result<(HuffmanTree, HuffmanTre
     let hdist = br.read_bits(5)? as usize + 1;
     let hclen = br.read_bits(4)? as usize + 4;
     if hlit > 286 || hdist > 30 {
-        return Err("DEFLATE dynamic Huffman header out of range".into());
+        return Err("DEFLATE dynamic Huffman header out of range");
     }
     let mut cl_lengths = [0u8; 19];
     for &idx in &CL_ORDER[..hclen] {
@@ -192,29 +192,29 @@ fn read_dynamic_trees(br: &mut BitReader<'_>) -> Result<(HuffmanTree, HuffmanTre
             0..=15 => lengths.push(sym as u8),
             16 => {
                 let Some(&prev) = lengths.last() else {
-                    return Err("DEFLATE repeat code 16 with no previous length".into());
+                    return Err("DEFLATE repeat code 16 with no previous length");
                 };
                 let repeat = br.read_bits(2)? as usize + 3;
                 if lengths.len() + repeat > total {
-                    return Err("DEFLATE code length repeat overflow".into());
+                    return Err("DEFLATE code length repeat overflow");
                 }
                 lengths.resize(lengths.len() + repeat, prev);
             }
             17 => {
                 let repeat = br.read_bits(3)? as usize + 3;
                 if lengths.len() + repeat > total {
-                    return Err("DEFLATE zero length repeat overflow".into());
+                    return Err("DEFLATE zero length repeat overflow");
                 }
                 lengths.resize(lengths.len() + repeat, 0);
             }
             18 => {
                 let repeat = br.read_bits(7)? as usize + 11;
                 if lengths.len() + repeat > total {
-                    return Err("DEFLATE long zero length repeat overflow".into());
+                    return Err("DEFLATE long zero length repeat overflow");
                 }
                 lengths.resize(lengths.len() + repeat, 0);
             }
-            _ => return Err("invalid DEFLATE code-length symbol".into()),
+            _ => return Err("invalid DEFLATE code-length symbol"),
         }
     }
     let lit_tree = HuffmanTree::from_lengths(&lengths[..hlit])?;
@@ -223,7 +223,7 @@ fn read_dynamic_trees(br: &mut BitReader<'_>) -> Result<(HuffmanTree, HuffmanTre
 }
 
 /// Decompress a raw RFC 1951 DEFLATE stream (as stored in ZIP method 8), enforcing `max_output`.
-pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
+pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, &'static str> {
     const LEN_BASE: [usize; 29] = [
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
         131, 163, 195, 227, 258,
@@ -240,6 +240,7 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
         13, 13,
     ];
 
+    const TOO_BIG: &str = "DEFLATE output exceeds max size";
     let mut br = BitReader::new(data);
     let mut out = Vec::with_capacity(data.len().saturating_mul(2).min(max_output));
 
@@ -252,12 +253,10 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
                 let len = u16::from_le_bytes([hdr[0], hdr[1]]) as usize;
                 let nlen = u16::from_le_bytes([hdr[2], hdr[3]]);
                 if (len as u16) != !nlen {
-                    return Err("DEFLATE stored block length complement mismatch".into());
+                    return Err("DEFLATE stored block length complement mismatch");
                 }
                 if out.len().saturating_add(len) > max_output {
-                    return Err(format!(
-                        "DEFLATE output exceeds max size ({max_output} bytes)"
-                    ));
+                    return Err(TOO_BIG);
                 }
                 let raw = br.read_exact_bytes(len)?;
                 out.extend_from_slice(&raw);
@@ -272,9 +271,7 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
                     let sym = lit_tree.decode(&mut br)?;
                     if sym < 256 {
                         if out.len() >= max_output {
-                            return Err(format!(
-                                "DEFLATE output exceeds max size ({max_output} bytes)"
-                            ));
+                            return Err(TOO_BIG);
                         }
                         out.push(sym as u8);
                     } else if sym == 256 {
@@ -282,22 +279,20 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
                     } else {
                         let len_idx = usize::from(sym - 257);
                         if len_idx >= LEN_BASE.len() {
-                            return Err(format!("invalid DEFLATE length symbol {sym}"));
+                            return Err("invalid DEFLATE length symbol");
                         }
                         let length = LEN_BASE[len_idx] + br.read_bits(LEN_EXTRA[len_idx])? as usize;
                         let dist_sym = usize::from(dist_tree.decode(&mut br)?);
                         if dist_sym >= DIST_BASE.len() {
-                            return Err(format!("invalid DEFLATE distance symbol {dist_sym}"));
+                            return Err("invalid DEFLATE distance symbol");
                         }
                         let dist =
                             DIST_BASE[dist_sym] + br.read_bits(DIST_EXTRA[dist_sym])? as usize;
                         if dist > out.len() {
-                            return Err("DEFLATE back-reference before start of output".into());
+                            return Err("DEFLATE back-reference before start of output");
                         }
                         if out.len().saturating_add(length) > max_output {
-                            return Err(format!(
-                                "DEFLATE output exceeds max size ({max_output} bytes)"
-                            ));
+                            return Err(TOO_BIG);
                         }
                         for _ in 0..length {
                             let b = out[out.len() - dist];
@@ -306,7 +301,7 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, String> {
                     }
                 }
             }
-            _ => return Err("invalid DEFLATE block type 3".into()),
+            _ => return Err("invalid DEFLATE block type 3"),
         }
         if bfinal != 0 {
             break;
@@ -373,9 +368,7 @@ mod tests {
         let stored = [0x01u8, 0x05, 0x00, 0xFA, 0xFF, b'h', b'e', b'l', b'l', b'o'];
         assert_eq!(inflate_raw(&stored, 64).expect("stored"), b"hello");
 
-        // 2. Fixed Huffman (zlib/python raw deflate of "Hello, Sculta! Hello, Sculta!")
-        // Verified raw RFC 1951 bytes for b"Hello, Sculta! Hello, Sculta!" (fixed Huffman, method 8):
-        // Generated via standard deflate:
+        // 2. Fixed Huffman:
         // "aaaaa" in fixed Huffman: literal 'a' (97 -> 8-bit code 0x91 rev = 0b10001001), len=4 (sym 258 -> 7-bit 0b0000010), dist=1 (5-bit 0b00000), EOB (sym 256 -> 7-bit 0b0000000)
         // Let's also verify a known RFC 1951 fixed-Huffman stream for "hello":
         // Python zlib.compressobj(wbits=-15).compress(b"hello") + flush():

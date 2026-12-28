@@ -7,8 +7,9 @@ import { Session } from "../../src/engine/session.ts";
 import type { Box, Vec3 } from "../../src/engine/types.ts";
 import { kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind } from "../../src/files/files.ts";
 import { whole } from "../../src/files/gltf.ts";
-import { type Dropped, write } from "../../src/files/lines.ts";
-import { readTable, writeTable } from "../../src/files/table.ts";
+import { sidesOf } from "../../src/files/image.ts";
+import { type Dropped, write, writePlate } from "../../src/files/lines.ts";
+import { readTable, type Table, writeTable } from "../../src/files/table.ts";
 import { edit, isYUp } from "../../src/language/change.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
@@ -36,7 +37,7 @@ const dxf = (side: number, unit: number) =>
 const near = (a: number, b: number, by: number) => Math.abs(a - b) <= by;
 
 test("a file is known by its name, in any case, and the others are refused", () => {
-  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["Sales.CSV", "table"], ["part.step", null], ["notes.txt", null], ["glb", null]];
+  const names: [string, string | null][] = [["chair.glb", "model"], ["CHAIR.STL", "model"], ["logo.svg", "drawing"], ["plan.dxf", "drawing"], ["Inter Bold.TTF", "font"], ["Sales.CSV", "table"], ["brick.png", "image"], ["Foto.JPEG", "image"], ["photo.webp", null], ["part.step", null], ["notes.txt", null], ["glb", null]];
   for (const [name, kind] of names) assert.equal(kindOf(name), kind, name);
 });
 
@@ -387,6 +388,8 @@ test("an OBJ of a program that puts Y up stands, and its line says so", () => {
   }
 });
 
+const countOf = ({ rows, separator, hasHeader }: Table) => rows(separator).length - Number(hasHeader);
+
 test("a table is read as the person sees it: its numbers, without the names of the columns", () => {
   // The file, its rows, and a cell with the number that a person reads there.
   const tables: [string, string, number, string, number][] = [
@@ -398,12 +401,22 @@ test("a table is read as the person sees it: its numbers, without the names of t
     ["notes and empty lines", "# from the shop\n\nmonth,value\n\nJan,23\n# end\n", 1, "[0][1]", 23],
     ["numbers in quotes", '"month","value"\n"Jan","23"\n', 1, "[0][1]", 23],
     ["a comma in a name over semicolons", "place, city;value\nBar, Rio;7\n", 1, "[0][1]", 7],
+    ["a comma in a name in quotes", 'place,value\nOslo,3\n"Rio, RJ",7\n', 2, "[1][1]", 7],
+    ["a semicolon in a name in quotes", '"Rio; RJ",7\n"Oslo; NO",3\n', 2, "[1][1]", 3],
+    ["a quote and a line break in a name in quotes", 'a,b\n"he said ""hi,\nyou""",5\n', 1, "[0][1]", 5],
+    ["an inch, which is no quote", 'pipe,size\nshort 5",7\nlong 9",8\n', 2, "[1][1]", 8],
+    ["decimal commas", "mes;valor\nJan;23\nFev;1.234,5\n", 2, "[1][1]", 1234.5],
+    ["decimal commas in quotes, after tabs", 'mes\tvalor\nJan\t"23,5"\n', 1, "[0][1]", 23.5],
+    ["decimal commas in a single column", "valor\n23,5\n24,1\n", 2, "[1][0]", 24.1],
+    ["whole numbers on both sides of a comma", "x,y\n23,5\n", 1, "[0][1]", 5],
   ];
   for (const [what, body, rows, cell, value] of tables) {
     const session = new Session(engine);
     const table = readTable(bytes(body));
-    assert.equal(table.rows, rows, what);
-    session.give("my sales.csv", table.bytes);
+    assert.equal(countOf(table), rows, what);
+    const [, row, column] = cell.match(/\[(\d+)\]\[(\d+)\]/)!;
+    assert.equal(table.rows(table.separator)[Number(row) + Number(table.hasHeader)][Number(column)], value, `${what}, on the page`);
+    session.give("my sales.csv", bytes(body));
     const { script, part } = writeTable("a = box(1, 1, 1)", "my sales.csv", table);
     assert.equal(part, "my_sales", what);
     const box = boxOf(session, `${script}bar = box(my_sales${cell}, len(my_sales), 1)\n`, "bar");
@@ -411,25 +424,12 @@ test("a table is read as the person sees it: its numbers, without the names of t
   }
 });
 
-test("a number with a decimal comma is refused, because the engine reads it as text", () => {
-  for (const body of ["mes;valor\nJan;23,5\n", "mes;valor\nJan;23\nFev;-1.234,50\n", 'mes\tvalor\nJan\t"23,5"\n', "valor\n23,5\n24,1\n", `mes;valor\n${"Jan;23\n".repeat(50)}Dez;23,5\n`])
-    assert.throws(() => readTable(bytes(body)), /decimal comma.*decimal point/s, body);
-  // These commas are in words, or between two whole numbers.
-  for (const [body, rows] of [["place;value\nRio, RJ;7\n", 1], ["a;b\nroom 1,2;7\n", 1], ["23,5\n24,1\n", 2], ["x,y\n23,5\n", 1]] as const) assert.equal(readTable(bytes(body)).rows, rows, body);
-});
-
-test("a separator or a line break inside quotes is refused, because the engine cuts the cell there", () => {
-  for (const body of ['"Rio, RJ",7\n', 'place,value\nOslo,3\n"Rio, RJ",7\n', 'a;b\n"x; y";1\n', 'a,b\n"he said ""hi, you""",1\n', 'a,b\n"two\nlines",1\n', `a,b\n${"Oslo,3\n".repeat(50)}"Rio, RJ",7\n`])
-    assert.throws(() => readTable(bytes(body)), /inside quotes/, body);
-  // Another separator in quotes cuts nothing, also when every row has one.
-  const { separator, rows } = readTable(bytes('"Rio; RJ",7\n"Oslo; NO",3\n'));
-  assert.deepEqual([separator, rows], [",", 2]);
-  // An inch is no quote.
-  assert.equal(readTable(bytes('pipe,size\nshort,5"\n')).rows, 1);
+test("a quote that never closes is refused, because the rest of the table would be one cell", () => {
+  assert.throws(() => readTable(bytes('a,1\n"b,2\nc,3\n')), /row 2 and never closes/);
 });
 
 test("a table of words keeps its first row, because nothing says that it is another thing", () => {
-  assert.equal(readTable(bytes("Ana,Rio\nBo,Oslo\n")).rows, 2);
+  assert.equal(countOf(readTable(bytes("Ana,Rio\nBo,Oslo\n"))), 2);
   assert.equal(writeTable("", "people.csv", readTable(bytes("Ana,Rio\nBo,Oslo\n"))).script, 'people = load_csv("people.csv")\n');
 });
 
@@ -445,4 +445,43 @@ test("what is no table is refused before the script has it", () => {
   const utf16 = Uint8Array.of(0xff, 0xfe, 0x61, 0, 0x2c, 0, 0x31, 0);
   for (const body of [photo, windows, utf16, bytes("a\0b,1\n")]) assert.throws(() => readTable(body), /not text in UTF-8/);
   for (const body of ["", "\n \n", "# only a note\n"]) assert.throws(() => readTable(bytes(body)), /no rows/);
+});
+
+/** The start of a PNG with these sides. */
+const png = (width: number, height: number) => {
+  const file = new Uint8Array(33);
+  file.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(file.buffer).setUint32(16, width);
+  new DataView(file.buffer).setUint32(20, height);
+  return file;
+};
+
+test("an image says how large it is, and one that no script can use says why", () => {
+  assert.deepEqual(sidesOf(png(640, 480)), { width: 640, height: 480 });
+  // A JPEG of a camera has a block about the camera before the one with its size.
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 6, 1, 2, 3, 4, 0xff, 0xff, 0xc2, 0, 17, 8, 0x04, 0x38, 0x07, 0x80, 3, 0, 0]);
+  assert.deepEqual(sidesOf(jpeg), { width: 1920, height: 1080 });
+  assert.throws(() => sidesOf(png(9000, 100)), /9000 × 100 points\. Make it 8,192 or less/);
+  assert.throws(() => sidesOf(bytes("hello")), /no PNG or JPEG inside/);
+  assert.throws(() => sidesOf(jpeg.slice(0, 12)), /no PNG or JPEG inside/);
+});
+
+test("an image beside the scene is a plate with its proportion, on the same ground", () => {
+  const { script, part, fills } = writePlate("lamp = box(0.4, 0.2, 0.5)\n", "Capa do disco.png", { width: 1000, height: 500 }, LAMP);
+  assert.equal(part, "Capa_do_disco");
+  const [width, , height] = fills.max.map((value, axis) => value - fills.min[axis]);
+  assert.ok(near(width / height, 2, 1e-6) && near(fills.min[2], LAMP.min[2], 1e-9) && fills.min[0] > LAMP.max[0], JSON.stringify(fills));
+  assert.match(script, /^lamp = .*\nCapa_do_disco = box\(.*\) \| box_uv\(rect=\(0, 0, 1, 1\), faces="front"\) \| mat\(.*texture="Capa do disco\.png".*faces="front"\)\n$/);
+});
+
+test("a scene opens without its image, says which one it is, and takes it when it comes", () => {
+  const session = new Session(engine);
+  const script = 'wall = box(1, 1, 1) | box_uv() | mat("brick", texture="brick.png")\npost = box(1, 1, 3) | mat("oak", color=(1, 0, 0))';
+  const before = run(session, script);
+  assert.deepEqual([before.absent, before.parts.map(({ name }) => name)], [["brick.png"], ["post", "wall"]]);
+  session.give("brick.png", png(4, 4));
+  assert.deepEqual(run(session, script).absent, []);
+  // A model is no surface: the scene cannot do without it.
+  const other = session.run('chair = load("chair.glb")');
+  assert.ok(!other.ok && other.file === "chair.glb");
 });

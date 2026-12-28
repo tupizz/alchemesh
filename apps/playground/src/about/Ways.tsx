@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { EDITOR, TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 
 /** Each of these was run in an empty folder, as it stands here. There is no package on npm or crates.io yet, so they come from GitHub. */
@@ -15,7 +16,6 @@ END
 node cup.mjs`;
 const WAYS = [
   { where: "In a terminal", lines: `${INSTALL}\necho 'cup = cyl(40, 90) | shell(4, open_top=true)' > cup.alchemesh\nnpx alchemesh eval cup.alchemesh --unit mm --out cup.glb` },
-  { where: "In Claude Code", lines: `${INSTALL}\nclaude mcp add alchemesh -- \\\n  node "$PWD/node_modules/alchemesh/bin/alchemesh-mcp.mjs" --root "$PWD"` },
   { where: "In JavaScript", lines: `${INSTALL}\n${MAKE}` },
   { where: "In Rust", lines: "cargo add --git https://github.com/tupizz/alchemesh alchemesh-core alchemesh-lang" },
 ];
@@ -32,7 +32,7 @@ export function Ways() {
         <li>
           <h3>In the browser</h3>
           <div>
-            <a href="/">alchemesh.dev</a>
+            <a href={TO_EDITOR}>{new URL(EDITOR).hostname}</a>
           </div>
         </li>
         {WAYS.map(({ where, lines }) => (

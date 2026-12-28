@@ -8,7 +8,8 @@ use crate::instancing::{select_canonical_frame, solve_trs_between, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, PERSON};
 use crate::rig::Motion;
-use crate::scene::{after, back, slerp, Timeline, MOMENTS_PER_SECOND};
+use crate::scene::{after, back, motion_of, on, slerp, Timeline, Track, MOMENTS_PER_SECOND};
+use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 struct Reader<'a>(&'a [u8]);
@@ -111,12 +112,80 @@ pub(crate) struct Skin {
     pub follows: Vec<[u8; 8]>,
     /// For each moment the place of the first bone and the turn of each one
     pub moments: Vec<f32>,
+    /// What their hands do, in the order of the moves
+    pub deeds: Vec<Deed>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    Reach,
+    Take,
+    Put,
+}
+
+/// What a hand does for one of the moves.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deed {
+    pub verb: Verb,
+    /// As in "left hand"
+    pub hand: String,
+    /// How many metres the hand is from where it should be, or 0 when it gets there
+    pub far: f64,
+    /// The name of the part that is taken or put down
+    pub thing: Option<String>,
+    /// Where the hand should take or put it, in metres and from the person
+    at: Vec3,
+    /// When the hand closes or opens. `None` when it does not get there.
+    moment: Option<usize>,
+}
+
+/// What the hands of someone do. `asked` has the moves, and `answer` which hand it was, when and how near.
+pub fn deeds(asked: &str, answer: &[u8]) -> Vec<Deed> {
+    Skin::read(asked, answer).map_or_else(Vec::new, |skin| skin.deeds)
+}
+
+fn read_deeds(asked: &str, hands: &[(&str, Vec3, f64)], mut grips: Reader) -> Option<Vec<Deed>> {
+    let mut hands = hands.iter();
+    let (mut deeds, mut held) = (Vec::new(), None);
+    let moves = asked.split(';').find_map(|pair| pair.strip_prefix("moves=")).unwrap_or_default();
+    for one in moves.split(',') {
+        let mut words = one.split(' ');
+        let verb = match words.next()? {
+            "reach" => Verb::Reach,
+            "take" => Verb::Take,
+            "put" => Verb::Put,
+            _ => continue,
+        };
+        let mut number = || words.next()?.parse().ok();
+        let at = Vec3::new(number()?, number()?, number()?);
+        let mut moment = None;
+        if verb != Verb::Reach {
+            // The hand is also in the parts.
+            moment = grips.take(5).map(|grip| word(&grip[1..]) as usize).filter(|moment| *moment < u32::MAX as usize);
+        }
+        match verb {
+            Verb::Take => held = words.nth(1).map(str::to_string),
+            // The thing was too far to take, so nothing is put down.
+            Verb::Put if held.is_none() => continue,
+            _ => {}
+        }
+        let &(hand, _, far) = hands.next()?;
+        let thing = if verb == Verb::Reach { None } else { held.clone() };
+        deeds.push(Deed { verb, hand: hand.replace('_', " "), far, thing, at, moment });
+        // A hand that does not get there takes nothing, and keeps what it has.
+        held = held.filter(|_| match verb {
+            Verb::Reach => true,
+            Verb::Take => moment.is_some(),
+            Verb::Put => moment.is_none(),
+        });
+    }
+    Some(deeds)
 }
 
 impl Skin {
     /// `None` for someone who stands still.
-    fn read(answer: &[u8]) -> Option<Self> {
-        let Head { mut left, verts, faces, .. } = Head::read(answer)?;
+    fn read(asked: &str, answer: &[u8]) -> Option<Self> {
+        let Head { mut left, parts, verts, faces, .. } = Head::read(answer)?;
         left.take(faces.checked_mul(17)?)?;
         let (count, moments) = (left.count()?, left.count()?);
         let mut bones: Vec<Bone> = Vec::with_capacity(count.min(256));
@@ -130,7 +199,8 @@ impl Skin {
             return None;
         }
         let numbers = left.take(moments.checked_mul(4 * (3 + 4 * count))?)?;
-        Some(Self { verts, bones, follows, moments: numbers.chunks_exact(4).map(|bytes| f32::from_bits(word(bytes))).collect() })
+        let moments = numbers.chunks_exact(4).map(|bytes| f32::from_bits(word(bytes))).collect();
+        Some(Self { verts, bones, follows, moments, deeds: read_deeds(asked, &parts, left)? })
     }
 
     /// How many numbers a moment has.
@@ -278,6 +348,9 @@ impl Standing {
 /// The people of a scene who move, by what was asked for each of them.
 pub(crate) type People = Vec<(String, Arc<Skin>)>;
 
+/// The parts that people take, with the track that this gives them.
+pub(crate) type Things = Vec<(String, Track)>;
+
 /// What was asked for the person that a mesh is, when they move.
 fn moves_of(mesh: &PolyMesh) -> Option<&String> {
     mesh.intents.iter().find(|intent| intent.starts_with(PERSON) && intent.contains(";moves="))
@@ -298,6 +371,7 @@ impl crate::Scene {
     /// # Errors
     /// Asks the host for a person, as [`Self::made`] does.
     pub fn gather_people(&mut self) -> Result<(), String> {
+        self.let_go();
         let known = self.timeline().map(|timeline| timeline.people.clone()).unwrap_or_default();
         let (mut people, mut still) = (People::new(), Vec::new());
         for node in self.placed_nodes() {
@@ -305,7 +379,7 @@ impl crate::Scene {
             if people.iter().all(|(there, _)| there != asked) {
                 let skin = match known.iter().find(|(there, _)| there == asked) {
                     Some((_, skin)) => Arc::clone(skin),
-                    None => Arc::new(Skin::read(&self.made(asked)?).ok_or("the moves of a person are cut short")?),
+                    None => Arc::new(Skin::read(asked, &self.made(asked)?).ok_or("the moves of a person are cut short")?),
                 };
                 people.push((asked.clone(), skin));
             }
@@ -316,7 +390,96 @@ impl crate::Scene {
         }
         still.into_iter().for_each(|words| self.push_warning(words));
         self.set_people(people);
+        let (taken, lost) = self.things_in_hands()?;
+        lost.into_iter().for_each(|words| self.push_warning(words));
+        self.set_taken(taken);
         Ok(())
+    }
+
+    /// How every thing goes that someone takes, and what to say of those that are not there any more.
+    fn things_in_hands(&self) -> Result<(Things, Vec<String>), String> {
+        let (mut taken, mut lost) = (Things::new(), Vec::new());
+        let Some(timeline) = self.timeline() else { return Ok((taken, lost)) };
+        let mut owners: Vec<(&str, &str)> = Vec::new();
+        for (person, person_track) in self.nodes_in_time() {
+            // A copy of someone does the same without the thing.
+            let Some((skin, place)) = timeline.person(person.mesh).filter(|_| self.get_part(person.name).is_ok()) else { continue };
+            let mut names: Vec<&str> = skin.deeds.iter().filter(|deed| deed.verb == Verb::Take && deed.moment.is_some()).filter_map(|deed| deed.thing.as_deref()).collect();
+            names.sort_unstable();
+            names.dedup();
+            let there = |moment: usize| {
+                let own = after(&motion_of(&person.trs), &motion_of(&place));
+                person_track.map_or_else(|| own, |track| after(&motion_of(on(track, moment)), &own))
+            };
+            for name in names {
+                if let Some((_, other)) = owners.iter().find(|(known, _)| *known == name) {
+                    return Err(format!("{other} and {} both take {name}, and one of them can. Take \"take\" out of the other line", person.name));
+                }
+                let Some((thing, track)) = self.nodes_in_time().find(|(node, _)| node.name == name && self.get_part(name).is_ok()) else {
+                    lost.push(format!("{} takes '{name}', which is not in the scene any more", person.name));
+                    continue;
+                };
+                if track.is_some() || self.is_on_a_joint(name) {
+                    let by = if track.is_some() { "animate()" } else { "a joint" };
+                    return Err(format!("{name} already moves with {by}, so {} cannot take it. Take {by} out of its line, or \"take\" out of the line of {}", person.name, person.name));
+                }
+                let bounds = thing.mesh.aabb();
+                let middle = thing.trs.apply_point((bounds.min + bounds.max) * 0.5);
+                let from_them = back(&there(0)).map(|back| middle.mul_mat3(&back.turn) + Vec3::from_array(back.shift));
+                let first = skin.deeds.iter().find(|deed| deed.verb == Verb::Take && deed.thing.as_deref() == Some(name));
+                if first.zip(from_them).is_none_or(|(deed, middle)| (deed.at - middle).len() > SAME_PLACE) {
+                    lost.push(format!("{name} is not where {} takes it, so it stays where it is. Run the line of {} again, after the last change of {name}", person.name, person.name));
+                    continue;
+                }
+                owners.push((name, person.name));
+                let moments = skin.moments().max(person_track.map_or(0, |track| track.len()));
+                taken.push((name.to_string(), skin.track_of(name, middle, moments, &there)));
+            }
+        }
+        Ok((taken, lost))
+    }
+}
+
+/// How far a thing can be from where someone takes it, in metres. The numbers of the question are rounded.
+const SAME_PLACE: f64 = 2e-3;
+
+impl Skin {
+    /// How a thing goes with the hands that take it. It stands upright and turns with the hand, as a full cup.
+    /// `middle` is where it is first, and `there` takes the body to the scene at each moment.
+    fn track_of(&self, name: &str, middle: Vec3, moments: usize, there: &dyn Fn(usize) -> Motion) -> Track {
+        let mut grips = self.deeds.iter().filter(|deed| deed.thing.as_deref() == Some(name)).filter_map(|deed| Some((deed.moment?, deed))).peekable();
+        // The middle now, how far it turned, and the hand with where the middle is in it
+        let (mut now, mut turned) = (middle, 0.0);
+        let mut held: Option<(usize, Vec3, f64)> = None;
+        (0..moments).map(|moment| {
+            let hand = held.map(|(bone, ..)| self.hand(bone, moment, there));
+            if let (Some((_, inside, yaw)), Some((motion, heading))) = (&mut held, &hand) {
+                now = inside.mul_mat3(&motion.turn) + Vec3::from_array(motion.shift);
+                turned += (heading - *yaw + PI).rem_euclid(TAU) - PI;
+                *yaw = *heading;
+            }
+            while let Some((_, deed)) = grips.next_if(|(when, _)| *when <= moment) {
+                held = None;
+                if deed.verb == Verb::Take {
+                    let Some(bone) = self.bones.iter().position(|bone| bone.name == deed.hand.replace(' ', "_")) else { continue };
+                    let (motion, heading) = self.hand(bone, moment, there);
+                    held = back(&motion).map(|back| (bone, now.mul_mat3(&back.turn) + Vec3::from_array(back.shift), heading));
+                }
+            }
+            let (sin, cos) = (0.5 * turned).sin_cos();
+            let mut trs = Trs { rotation: [0.0, 0.0, sin, cos], ..Trs::IDENTITY };
+            trs.translation = (now - trs.apply_point(middle)).to_array();
+            trs
+        }).collect()
+    }
+
+    /// Where a hand is in the scene, and to which side its fingers point.
+    fn hand(&self, bone: usize, moment: usize, there: &dyn Fn(usize) -> Motion) -> (Motion, f64) {
+        let motion = after(&there(moment), &self.motions(moment as f64 / MOMENTS_PER_SECOND)[bone]);
+        let knuckle = format!("{}_middle_1", self.bones[bone].name);
+        let fingers = self.bones.iter().find(|bone| bone.name == knuckle).map_or(Vec3::ZERO, |knuckle| knuckle.at - self.bones[bone].at);
+        let way = fingers.mul_mat3(&motion.turn);
+        (motion, way.y.atan2(way.x))
     }
 }
 

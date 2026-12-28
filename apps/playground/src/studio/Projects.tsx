@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { lockOf } from "../projects/open-project.ts";
+import { Bring } from "../handover/Bring.tsx";
+import { hold, lockOf } from "../projects/open-project.ts";
 import { type Project, type Removed, type Shelf, whyNotKept } from "../projects/shelf.ts";
 import { Cross, Duplicate, Plus, Trash } from "./icons.tsx";
 import type { State } from "./state.ts";
@@ -27,12 +28,16 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
 
   const read = async () => {
     const next = await toCards(shelf, state.project?.id);
-    if (!dialog.current?.open) return forget(next);
+    if (!dialog.current?.open) {
+      forget(next);
+      return next;
+    }
     setCards((before) => {
       const gone = (before ?? []).flatMap((card, at) => (card.removed && next.every(({ project }) => project.id !== card.project.id) ? [{ card, at }] : []));
       forget((before ?? []).filter((card) => !gone.some((one) => one.card === card)));
       return gone.reduce((cards, { card, at }) => cards.toSpliced(at, 0, card), next);
     });
+    return next;
   };
   useEffect(() => {
     if (!listing) return;
@@ -78,14 +83,21 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     if (await attempt(shelf.duplicate(id).then((copy) => copy && studio.kept.copy(id, copy)))) await read();
   };
   const remove = async ({ id }: Project) => {
-    if (await isElsewhere(id, state.project?.id)) return read();
+    let release: (() => void) | null = null;
     if (id === state.project?.id) studio.project!.drop();
+    else
+      // A tab that closes gives its project back a moment later. A click is lost only when the list shows why.
+      while (!(release = await hold(id))) {
+        const shown = (await read()).find(({ project }) => project.id === id);
+        if (!shown || shown.isElsewhere) return;
+      }
     await attempt(
-      shelf.remove(id).then((removed) => {
-        if (!removed) return read();
+      shelf.remove(id).then(async (removed) => {
+        if (!removed) return void (await read());
         setCards((before) => before?.map((card) => (card.project.id === id ? { ...card, removed } : card)) ?? null);
       }),
     );
+    release?.();
   };
   const bringBack = async ({ project, removed }: Card) => {
     const work = isOpen(project) ? studio.project!.take(removed!) : shelf.putBack(removed!);
@@ -108,6 +120,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
             </button>
           </div>
           {problem && <p role="alert">{problem}</p>}
+          <Bring />
           <div className="shelf">
             <button
               type="button"
@@ -189,8 +202,6 @@ async function heldNow(): Promise<Set<string | undefined>> {
   const locks = await navigator.locks?.query().catch(() => null);
   return new Set(locks?.held?.map(({ name }) => name));
 }
-
-const isElsewhere = async (id: string, open: string | undefined) => id !== open && (await heldNow()).has(lockOf(id));
 
 async function toCards(shelf: Shelf, open: string | undefined): Promise<Card[]> {
   const [projects, held] = await Promise.all([shelf.all().catch(() => []), heldNow()]);

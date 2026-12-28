@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { closed, COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
 import { INITIAL, type State } from "../../src/studio/state.ts";
 
-const LAMP: State["parts"][number] = { name: "lamp", geometry: "lamp", matrices: [[]], measures: null };
+const LAMP: State["parts"][number] = { name: "lamp", geometry: "lamp", matrices: [[]], triangles: 12, measures: null };
 const editing: State = { ...INITIAL, project: { id: "1", name: "Stool", remembers: false }, ready: true, parts: [LAMP], selected: "lamp", selection: ["lamp"], fields: [], canUndo: true, canRedo: true };
 const press = (key: string, options: Partial<KeyboardEvent> = {}, apple = true) =>
   commandOf({ key, code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...options } as KeyboardEvent, apple);
@@ -18,6 +18,7 @@ test("the keys that people bring from Blender still work", () => {
   const expected: Record<string, CommandId> = { g: "move", r: "rotate", s: "scale", h: "hide", a: "select-all", x: "delete", 1: "front", 3: "right", 7: "top", 0: "corner", 5: "perspective" };
   for (const [key, id] of Object.entries(expected)) assert.equal(press(key), id, key);
   assert.equal(press("1", { code: "Numpad1" }), "front");
+  assert.equal(press("0", { code: "Numpad0" }), "camera");
   assert.equal(press("7", { ctrlKey: true }), "bottom");
   assert.equal(press(".", { code: "NumpadDecimal" }), "frame-part");
   assert.equal(press("Home", { code: "Home" }), "frame");
@@ -139,7 +140,7 @@ test("what a hand cannot change says why, and names the part", () => {
 test("every name is different, and every action can be found by its own name", () => {
   const all = Object.entries(COMMANDS);
   assert.equal(new Set(all.map(([, { name }]) => name)).size, all.length);
-  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, time: { length: 6, isPlaying: true } }, { ...editing, log: [{ id: "1", kind: "answer", text: "A stool." }] }, { ...editing, room: { canEdit: true } as State["room"] }];
+  const states: State[] = [{ ...editing, canInvite: true }, { ...editing, busy: true }, { ...editing, work: "calculating" }, { ...editing, trouble: "stopped" }, { ...editing, time: { length: 6, isPlaying: true } }, { ...editing, log: [{ id: "1", kind: "answer", text: "A stool." }] }, { ...editing, hasCamera: true }, { ...editing, room: { canEdit: true } as State["room"] }];
   for (const [id, { name }] of all) {
     // The search is where the person already is, and it shows every shape.
     if (id === "search" || id === "add") continue;

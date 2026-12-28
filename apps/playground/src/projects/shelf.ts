@@ -1,6 +1,7 @@
 /** The projects that this browser keeps. Nothing of them goes to a server. */
 import type { Said } from "../agent/prompt.ts";
-import { openDatabase, whenDone } from "./database.ts";
+import type { Given } from "../handover/words.ts";
+import { openDatabase, Opening, whenDone } from "./database.ts";
 import { FileShelf, type KeptFile } from "./file-shelf.ts";
 
 export interface Project {
@@ -23,6 +24,8 @@ export interface Project {
   conversation?: Remembered | null;
   /** The demo that wrote it, and the script as the demo left it. */
   demo?: Played | null;
+  /** Which state of a project at the first address it was when it came. */
+  came?: string;
 }
 
 export interface Played {
@@ -53,7 +56,7 @@ export interface Removed {
 /** `full` has no space for it. `newer` belongs to a later version of this page. */
 export type NotKept = "full" | "newer" | "lost";
 
-const NAME = "alchemesh";
+export const NAME = "alchemesh";
 const VERSION = 1;
 const PROJECTS = "projects";
 const PICTURES = "pictures";
@@ -61,25 +64,35 @@ const PICTURES = "pictures";
 const LEFT = "alchemesh.left.";
 
 export class Shelf {
-  readonly #data: IDBDatabase;
-  readonly #files: FileShelf | null;
+  readonly #data: Opening<IDBDatabase>;
+  /** `null` in it when this browser has no place for files. The page keeps the projects then, and asks for the files again. */
+  readonly #place: Opening<FileShelf | null>;
 
-  private constructor(data: IDBDatabase, files: FileShelf | null) {
-    this.#data = data;
-    this.#files = files;
-  }
-
-  /** Fails when this browser keeps nothing, for example because the person turned that off. */
-  static async open(): Promise<Shelf> {
+  /** What somebody writes before the browser has opened it waits for that. */
+  constructor() {
     const make = (data: IDBDatabase) => {
       data.createObjectStore(PROJECTS, { keyPath: "id" });
       data.createObjectStore(PICTURES);
     };
-    // Without a place for files the page keeps the projects, and asks for the files again.
-    const [data, files] = await Promise.all([openDatabase(NAME, VERSION, make), FileShelf.open().catch(() => null)]);
-    const shelf = new Shelf(data, files);
-    void shelf.#sweep().catch(() => {});
-    return shelf;
+    this.#data = new Opening(openDatabase(NAME, VERSION, make));
+    this.#place = new Opening(FileShelf.open().catch(() => null));
+    // Later, somebody can have deleted a project that "Undo" brings back.
+    void Promise.all([this.#data.isSoon(), this.#place.isSoon()]).then((soon) => (soon.every(Boolean) ? this.#sweep() : undefined)).catch(() => {});
+  }
+
+  /** The projects. What somebody writes before they are here waits for them. */
+  get projects(): Omit<Opening<unknown>, "soon"> {
+    return this.#data;
+  }
+
+  /** The files of the projects, which can come later than the projects. */
+  get place(): Omit<Opening<unknown>, "soon"> {
+    return this.#place;
+  }
+
+  /** Fails while the browser is late with them, so that nobody takes that for a project without files. */
+  get #files(): Promise<FileShelf | null> {
+    return this.#place.soon();
   }
 
   /**
@@ -87,8 +100,8 @@ export class Shelf {
    * A project is always there before its files, so asking for the files first spares one that somebody just made.
    */
   async #sweep(): Promise<void> {
-    const owners = (await this.#files?.owners()) ?? [];
-    for (const id of owners) if (!(await this.read(id))) await this.#files!.remove(id);
+    const files = await this.#files;
+    for (const id of (await files?.owners()) ?? []) if (!(await this.read(id))) await files!.remove(id);
   }
 
   async read(id: string): Promise<Project | undefined> {
@@ -105,10 +118,10 @@ export class Shelf {
     return this.#do("readonly", (_, pictures) => pictures.get(id));
   }
 
-  /** What the script of a project can load. */
-  async files({ id, script }: Project): Promise<Map<string, Uint8Array>> {
+  /** What the script of a project can load, as far as it is here. */
+  async files({ id, script }: Pick<Project, "id" | "script">): Promise<Map<string, Uint8Array>> {
     const files = new Map<string, Uint8Array>();
-    for (const { name, bytes } of (await this.#files?.read(id).catch(() => [])) ?? []) {
+    for (const { name, bytes } of (await this.#files.then((files) => files?.read(id)).catch(() => [])) ?? []) {
       // One that the disk lost is asked for again.
       if (script.includes(name)) await bytes.arrayBuffer().then((buffer) => files.set(name, new Uint8Array(buffer)), () => {});
     }
@@ -117,11 +130,12 @@ export class Shelf {
 
   /** Lets go of the files that the script does not name any more. Only for the page that has the project. */
   async tidy({ id, script }: Project): Promise<void> {
-    for (const { name } of (await this.#files?.read(id)) ?? []) if (!script.includes(name)) await this.#files!.remove(id, name);
+    const files = await this.#files;
+    for (const { name } of (await files?.read(id)) ?? []) if (!script.includes(name)) await files!.remove(id, name);
   }
 
   async fill(id: string, name: string, bytes: Uint8Array): Promise<void> {
-    await this.#files?.write([{ project: id, name, bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]) }]);
+    await (await this.#files)?.write([{ project: id, name, bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]) }]);
   }
 
   /** Keeps it at once, for a page that goes away before the disk has it. The next page writes it. */
@@ -149,8 +163,9 @@ export class Shelf {
       const { project } = unsaved;
       try {
         if ((await this.write(unsaved)) === null && (await this.read(project.id))) {
+          const files = await this.#files;
           await this.write({ project: copyOf(project, copy), change: {} });
-          await this.#files?.copy(project.id, copy).catch(() => {});
+          await files?.copy(project.id, copy).catch(() => {});
         }
         this.#throwAway(key);
       } catch {}
@@ -200,7 +215,7 @@ export class Shelf {
     const copy = { ...copyOf(project), room: null, changed: Date.now() };
     await this.write({ project: copy, change: {} });
     try {
-      await this.#files?.copy(id, copy.id);
+      await (await this.#files)?.copy(id, copy.id);
     } catch (error) {
       // A copy without its files would not be one.
       await this.remove(copy.id);
@@ -214,11 +229,14 @@ export class Shelf {
     await this.#edit(id, (now) => now && { ...now, name, isNamed: true });
   }
 
-  /** Resolves with what the disk had, or with `null` when it was gone already. */
+  /**
+   * Resolves with what the disk had, or with `null` when it was gone already. Files that the browser is late
+   * with stay there for "Undo", and the next page deletes them.
+   */
   async remove(id: string): Promise<Removed | null> {
     let removed: Omit<Removed, "files"> | null = null;
     // Nothing may wait before the delete: who asks for the projects right after it must not find this one.
-    const reading = this.#files?.read(id).catch(() => []);
+    const reading = this.#files.then((files) => files?.read(id)).catch(() => []);
     await this.#do("readwrite", (projects, pictures) => {
       const project = projects.get(id);
       const picture = pictures.get(id);
@@ -229,14 +247,33 @@ export class Shelf {
     });
     for (const [key, { project }] of leftBehind()) if (project.id === id) this.#throwAway(key);
     const files = (await reading) ?? [];
-    await this.#files?.remove(id).catch(() => {});
+    await this.#files.then((files) => files?.remove(id)).catch(() => {});
     return removed && { ...(removed as Omit<Removed, "files">), files };
   }
 
   async putBack({ project, picture, files }: Removed): Promise<void> {
     await this.#edit(project.id, (now) => now ?? project);
     if (picture) await this.paint(project.id, picture, project.script);
-    await this.#files?.write(files);
+    if (files.length) await (await this.#files)?.write(files);
+  }
+
+  /**
+   * Takes in a project of the first address. To take the same one again changes nothing. When this address has
+   * another state of it, both stay.
+   */
+  async adopt({ project, stamp, picture, files }: Given): Promise<void> {
+    // Without its files it would not be whole, and the first address still has all of it.
+    const place = files.length ? await this.#files : null;
+    if (files.length && !place) throw new Error("There is no place for files.");
+    const now = await this.read(project.id);
+    const isOther = now && now.came !== stamp;
+    const own = { ...(isOther ? { ...copyOf(project, `${project.id}.${stamp}`), room: null, version: 1 } : project), came: stamp };
+    const kept = files.map(({ name, bytes }) => ({ project: own.id, name, bytes: new Blob([bytes]) }));
+    // Before it, so that nobody opens it without them. Again after it, because another page deletes files without a project.
+    await place?.add(own.id, kept);
+    await this.#edit(own.id, (now) => (now ? null : own));
+    await place?.add(own.id, kept);
+    if (picture && !(await this.picture(own.id))) await this.paint(own.id, new Blob([picture.bytes], { type: picture.type }), own.script);
   }
 
   /** Reads and writes in one transaction, so no other page comes between. `null` writes nothing. */
@@ -260,7 +297,9 @@ export class Shelf {
   }
 
   async #do<T>(mode: IDBTransactionMode, work: (projects: IDBObjectStore, pictures: IDBObjectStore) => IDBRequest): Promise<T> {
-    const transaction = this.#data.transaction([PROJECTS, PICTURES], mode);
+    // Nothing waits once it is here, so that what a page writes last still starts before the page is gone.
+    const data = this.#data.now ?? (await this.#data.whole);
+    const transaction = data.transaction([PROJECTS, PICTURES], mode);
     return whenDone(transaction, work(transaction.objectStore(PROJECTS), transaction.objectStore(PICTURES)));
   }
 }

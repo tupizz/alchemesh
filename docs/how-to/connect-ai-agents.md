@@ -6,7 +6,138 @@ Use this guide to connect an AI coding agent, cloud VM, or local LLM to Alchemes
 
 Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`). CI keeps their descriptions under 4,200 bytes.
 
-Both setups below run from a clone of this repository.
+### Paste one of these
+
+You need Node.js 18 or newer, except for the chat in the browser.
+`alchemesh setup` shows the change in the settings of your assistant and asks before it makes it.
+When it works, start with "Make a mug, 90 mm tall, and show me it in the online editor."
+
+<!-- assistants:all -->
+
+#### Claude Code
+
+```bash
+claude plugin install alchemesh --marketplace tupizz/alchemesh
+```
+
+In a terminal.
+It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
+
+#### Claude Desktop
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup claude-desktop
+```
+
+In a terminal.
+Then quit Claude Desktop and open it again.
+It works when + > Connectors > Manage connectors shows alchemesh, with four tools.
+
+#### ChatGPT and Codex
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup codex
+```
+
+In a terminal.
+Then open the ChatGPT desktop app or Codex again.
+It works when `/mcp` in Codex shows alchemesh.
+
+#### Cursor
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup cursor
+```
+
+In a terminal.
+It works when the MCP servers in the settings of Cursor include alchemesh, with four tools.
+
+#### VS Code with Copilot
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup vscode
+```
+
+In a terminal.
+It works when Chat: Open Customizations > MCP Servers shows alchemesh.
+
+#### Antigravity
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup antigravity
+```
+
+In a terminal.
+It works when `/mcp` shows alchemesh as connected.
+
+#### Grok Build
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup grok
+```
+
+In a terminal.
+It works when `grok mcp doctor alchemesh` finds four tools.
+
+#### Gemini CLI
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup gemini
+```
+
+In a terminal.
+It works when `gemini mcp list` shows alchemesh as connected, in a folder that you trust.
+
+#### OpenCode
+
+```bash
+npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
+alchemesh setup opencode
+```
+
+In a terminal.
+It works when `opencode mcp list` shows alchemesh as connected. The first time, wait some seconds and run it again.
+
+#### A chat in the browser
+
+```text
+Write a script in the language below for what I ask. Answer with the whole script in one code block. I will paste it in the script panel of https://editor.alchemesh.dev, so use only what the language has, and start it with units("mm").
+
+Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
+name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in range(n)], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
+Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
+box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) torus(R,r,segs=32,rings=) pipe(ro,ri,h)
+revolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
+arc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d("T",height=,depth=)
+Ops (| or op(m,...); add/cut take at=):
+add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
+bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|seam(face)|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
+move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
+mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
+Limits: 4096 stmts, 200k faces/part, 80000000 work units, 512 at/batch, 16 macro depth, 256 array (64 overlap); inst() for copies.
+Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,walk,wave,smile) limits
+
+Make a mug, 90 mm tall.
+```
+
+In a new chat of claude.ai, ChatGPT, Grok or Gemini.
+Then paste its script in the editor.
+It works when the mug is in the 3D view.
+
+<!-- end of assistants -->
+
+A chat in the browser cannot start a program on your computer, so there the script goes to the editor by hand.
+Without `--root`, the server keeps to the folder that the assistant started it in.
+When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.
+
+The setups below run from a clone of this repository.
 Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
 
 ### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
@@ -53,6 +184,27 @@ printf '%s\n%s\n' \
 
 Expected result: two JSON-RPC response lines where `id: 2` lists `eval`, `inspect`, `tx`, and `export`.
 
+### Open each change in the online editor
+
+After every change of the scene, the answer of either server ends with a line for the person:
+
+```text
+editor: http://127.0.0.1:53124/HjEV0… (offer it: opens a copy of this scene, changes there do not come back)
+```
+
+The server also tells the assistant, in its `instructions`, to offer that address every time.
+Whoever opens it gets the scene of that moment in [the editor](https://editor.alchemesh.dev/), with no account and nothing to install.
+
+- **It is a copy.** What you change in the editor does not reach the assistant. To go on from it, paste its script in the conversation.
+- **The address works while the conversation is open.** It is always the same one, and shows the last state of the scene. For a link to keep or to send to somebody, use [`alchemesh eval --editor-link`](../reference/cli.md#eval-options), or the copy button of the editor.
+  A run of one question, such as `claude -p`, ends before you can open the address. Start the server with `--editor-link=full` there.
+- **Your files stay on your computer.** When the scene uses one, a second line names it, as in `drop in the editor: logo.svg`. The link has the name of that file, and neither its content nor its folder.
+- **Some scenes cannot travel**, such as one with an `include()`. The page then says why.
+
+`--editor-link=full` puts the whole scene in the link of each answer, for a browser on another computer.
+The servers choose it themselves over SSH and in a container.
+`--no-editor-link` leaves the line and the instructions out, and no port is opened.
+
 ## Token-efficient agent sessions (batching, checkpoints, and progressive topic specs)
 
 1. **Batch complete parts or assemblies into 1–2 `eval` calls** with `{"code": "...", "strict": true}`. Scalar variables persist across MCP `eval` calls (and roll back with `tx`), `def name(p1, p2=default) = expr` and `[expr for i in range(n)]` avoid repetitive code, `_`-prefixed mesh variables (`_tmp = ...`) stay local without polluting `scene.parts`, and `del("name")` removes obsolete parts. If any statement fails or violates watertightness (`WT!=ok`, `NM>0`, `NaN`, or degenerate volume), Alchemesh automatically rolls back both geometry and scalars.
@@ -77,7 +229,7 @@ Agents with terminal access (Claude Code, Codex, `boat.dev`, E2B, Modal, Daytona
 
 In offline containers without outbound internet (such as ChatGPT Code Interpreter), upload `alchemesh-sandbox-linux-x86_64.zip`.
 There is no release to download it from yet, so [make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
-It has a static `alchemesh`, the zero-dependency [`sandbox/alchemesh.py`](../../sandbox/alchemesh.py), and `SKILL.md`:
+It has a static `alchemesh`, the zero-dependency [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and `SKILL.md`:
 
 ```python
 import sys, zipfile

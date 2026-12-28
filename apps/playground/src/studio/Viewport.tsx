@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Frame, Material, Move, Pause, Perspective, Play, Plus, Pose, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Camera, Frame, Material, Move, Pause, Perspective, Play, Plus, Pose, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Said } from "./Said.tsx";
 import { Segments } from "./Segments.tsx";
 import { Shapes } from "./Shapes.tsx";
@@ -40,13 +40,13 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
 
   const isPosing = state.canPose && state.tool === "pose";
   const isFilmed = state.video?.done === null;
-  const triangles = state.parts.reduce((sum, part) => sum + (part.measures?.triangles ?? 0), 0);
+  const triangles = state.parts.reduce((sum, { triangles }) => sum + triangles, 0);
   return (
     <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed} data-poses={isPosing}>
       <div className="canvas" ref={container} data-ready={state.ready} />
-      {state.gesture ? (
+      {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
-          {state.gesture}
+          {state.gesture ?? state.stuck}
           {state.reached && <span>{state.reached}</span>}
         </p>
       ) : (
@@ -70,13 +70,18 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
       {state.time && <TimeBar studio={studio} state={state} length={state.time.length} clock={clock.current} />}
       {studio && state.video && state.video.done !== null && <VideoProgress studio={studio} done={state.video.done} />}
       <div className="view-side">
-        <Compass rotation={rotation} studio={studio} />
+        <Compass rotation={rotation} studio={studio} isHidden={state.isThroughCamera || Boolean(state.video?.setup.camera)} />
         <CommandButton id="frame" studio={studio} state={state} className="round">
           <Frame />
         </CommandButton>
         <CommandButton id="perspective" studio={studio} state={state} className="round">
           <Perspective />
         </CommandButton>
+        {state.hasCamera && !state.video && (
+          <CommandButton id="camera" studio={studio} state={state} className="round" isPressed={state.isThroughCamera}>
+            <Camera />
+          </CommandButton>
+        )}
       </div>
     </section>
   );
@@ -159,8 +164,8 @@ const AXES: { axis: "x" | "y" | "z"; label: string; at: number; plus: Axial; min
   { axis: "z", label: "Z", at: 8, plus: "top", minus: "bottom" },
 ];
 
-/** The axes as they lie on the screen. A click looks along one of them. */
-function Compass({ rotation, studio }: { rotation: number[] | null; studio: Studio | null }) {
+/** The axes as they lie on the screen. A click looks along one of them. Hidden, it keeps its place, so that the buttons under it do not move. */
+function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; studio: Studio | null; isHidden: boolean }) {
   const ends = useCallback(() => {
     if (!rotation) return [];
     return AXES.flatMap(({ axis, label, at, plus, minus }) => {
@@ -173,7 +178,7 @@ function Compass({ rotation, studio }: { rotation: number[] | null; studio: Stud
   }, [rotation]);
 
   return (
-    <svg className="compass" width="84" height="84" viewBox="-42 -42 84 84" role="group" aria-label="View direction">
+    <svg className="compass" visibility={isHidden ? "hidden" : undefined} width="84" height="84" viewBox="-42 -42 84 84" role="group" aria-label="View direction">
       {ends().map(({ key, axis, label, x, y, z, view, positive }) => (
         <g key={key} className={`axis ${axis}`} style={{ opacity: 0.72 + z * 0.28 }}>
           {positive && <line x1="0" y1="0" x2={x * 21} y2={-y * 21} />}

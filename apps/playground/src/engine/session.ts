@@ -2,20 +2,27 @@
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import type { AlchemeshPeople } from "../../../../lib/person";
 import { personIn } from "../../../../lib/person.mjs";
-import { kindOf } from "../files/files.ts";
+import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { roundAfter, steps } from "../language/change.ts";
-import { camerasIn, type ScriptCamera } from "./cameras.ts";
+import { another, type Field, roundAfter, steps } from "../language/change.ts";
+import { only } from "../language/shape.ts";
+import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { originOf, placed, type Solid } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
+import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, EdgePlace, Format, Limb, Measured, Measures, Origin, Part, Place, Points, Rounding, RunResult, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, EdgePlace, Extent, Format, Geometry, Limb, Measured, Measures, Origin, Part, Place, Points, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
+/** One grey point. It takes the place of an image that the page does not have, so that the scene still opens. */
+const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
+
+/** Ends a turn, and is no error. */
+const LATER = Symbol("later");
 
 export class Session {
   /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
@@ -26,12 +33,16 @@ export class Session {
   #bench: AlchemeshSession | null = null;
   /** What scripts can load. */
   #files = new Map<string, Uint8Array>();
+  /** The images that a script names and the page does not have. */
+  #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
   #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
-  /** The geometries that the interface already has. */
-  #known = new Set<string>();
+  /** The geometries that the interface already has, and the triangles of each. */
+  #known = new Map<string, number>();
+  /** The images of each of them. */
+  #images = new Map<string, string[]>();
 
   constructor(engine: AlchemeshEngine) {
     this.#engine = engine;
@@ -78,7 +89,11 @@ export class Session {
   }
 
   run(script: string): RunResult {
-    const start = performance.now();
+    return this.#runWith(script, performance.now(), new Set());
+  }
+
+  /** `asked` has the images that already got their grey one in this run. */
+  #runWith(script: string, start: number, asked: Set<string>): RunResult {
     const scene = this.#live;
     try {
       const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
@@ -88,19 +103,29 @@ export class Session {
         const key = copy_of === null ? name : `${copy_of} copies`;
         const part = parts.get(key);
         if (part) part.matrices.push(matrix);
-        else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], measures: copy_of === null ? measures(measured[name]) : null });
+        else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], triangles: 0, measures: copy_of === null ? measures(measured[name]) : null });
         places.set(name, { part: key, copy: part ? part.matrices.length - 1 : 0 });
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
-      this.#known = used;
+      const had = new Set([...this.#images.values()].flat());
+      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []);
+      const images = new Map([...this.#images].filter(([id]) => used.has(id)));
+      for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
+      const next = new Set([...images.values()].flat());
+      for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
+      this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
+      for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
       this.#source = { script, unit, nodes };
+      this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
         ok: true,
         unit,
         parts: [...parts.values()].sort((a, b) => ORDER.compare(a.name, b.name)),
         geometries,
+        images: [...next].filter((id) => !had.has(id)).map((id) => ({ id, ...scene.image(id) })),
+        absent: missingFrom(script, this.#files).filter((name) => kindOf(name) === "image"),
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
         warnings,
@@ -112,9 +137,15 @@ export class Session {
       if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
-      const missing = /sandboxed mode; upload '([^']+)'/.exec(message)?.[1];
+      const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
       const at = { ok: false, line: line ? Number(line) : null } as const;
       if (!missing) return { ...at, message: rest ?? message };
+      if (kindOf(missing) === "image" && !asked.has(missing)) {
+        asked.add(missing);
+        this.#grey.add(missing);
+        for (const session of [scene, this.#bench]) session?.insertAsset(missing, GREY);
+        return this.#runWith(script, start, asked);
+      }
       if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
       return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };
     }
@@ -131,15 +162,16 @@ export class Session {
 
   /**
    * Measures the last scene that worked. What is `expected` has a limit of time, and the first one always gets its answer.
-   * With the script of the scene `before` a change, it says what was already true there.
+   * With the scripts that can be the scene `before` a change, it says what was already true there.
    */
-  check(part: string | undefined, expected: readonly string[] = [], before = "", limitMs = 1000): string {
+  check(part: string | undefined, expected: readonly string[] = [], earlier: readonly string[] = [], limitMs = 1000): string {
     const start = performance.now();
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const subject = { bench: this.#workbench, script };
     let answers = compare(subject, expected, limitMs);
     const left = limitMs - (performance.now() - start);
+    const before = this.#firstThatRuns(earlier);
     if (before && before !== script && left > 0) answers = markHeld(answers, { ...subject, script: before }, expected, left);
     if (part) {
       // Whether a picture or a file is up to date means nothing here.
@@ -153,10 +185,26 @@ export class Session {
     return shorten(answers.join("\n"));
   }
 
-  /** What the last scene that worked has other than the one of the script `before`, and what that did to the parts around it. */
-  effects(before: string): string {
+  /** A person can write something, and send a message about it, before anybody knows whether it runs. The last script always does. */
+  #firstThatRuns(scripts: readonly string[]): string {
+    const isGood = (script: string) => {
+      if (script === this.#source.script) return true;
+      try {
+        this.#workbench.run(script, { strict: false });
+        return true;
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+        return false;
+      }
+    };
+    return scripts.slice(0, -1).find(isGood) ?? scripts.at(-1) ?? "";
+  }
+
+  /** What the last scene that worked has other than the one `before`, and what that did to the parts around it. */
+  effects(earlier: readonly string[]): string {
     const scene = this.#current();
     const { script, nodes } = this.#source;
+    const before = this.#firstThatRuns(earlier);
     if (!before.trim() || before === script) return "";
     const bench = this.#workbench;
     if (this.#earlier?.script !== before) {
@@ -223,6 +271,52 @@ export class Session {
     }
   }
 
+  /**
+   * How wide, deep and high the part is, and which of these a person can change. `fields` are its numbers.
+   * It makes the part many times. After `turnMs` it says "later" and keeps what it knows, so whoever asks
+   * again goes on from there.
+   */
+  extent(script: string, part: string, fields: readonly Field[], turnMs = Infinity): Extent | "later" | null {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      const found = extentOf(asked);
+      if (!found) return null;
+      const { uses, ...extent } = found;
+      // A number that only this part has can still shape the ones that stand on it, and people expect that.
+      const also = uses.map((field, side) => (field?.variable ? asked.once(`also ${side}`, () => this.shares(script, part, field.from, another(script, field))) : []));
+      return { ...extent, also: also as Extent["also"] };
+    } catch (error) {
+      if (error === LATER) return "later";
+      throw error;
+    }
+  }
+
+  /** The script where this side of the part is that long. `null` when no change does only that. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
+    return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */
+  #answers: { script: string; part: string; known: Map<string, unknown> } | null = null;
+
+  #asked(script: string, part: string, fields: readonly Field[], turnMs = Infinity) {
+    if (this.#answers?.script !== script || this.#answers.part !== part) this.#answers = { script, part, known: new Map() };
+    const { known } = this.#answers;
+    const start = performance.now();
+    let isFirst = true;
+    const once = <T>(question: string, work: () => T): T => {
+      if (known.has(question)) return known.get(question) as T;
+      if (!isFirst && performance.now() - start >= turnMs) throw LATER;
+      isFirst = false;
+      const answer = work();
+      known.set(question, answer);
+      return answer;
+    };
+    const build = (text: string) => this.#try(only(text, part), part);
+    const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
+    return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
+  }
+
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
   width(script: string, part: string, step: number, width: number): WidthAnswer {
     const all = steps(script, part);
@@ -285,7 +379,7 @@ export class Session {
   /** The cameras of the last scene that worked, as the script has them. */
   cameras(): ScriptCamera[] {
     // The file has every mesh, so a script without cameras does not write one.
-    if (!/\bcamera\s*\(/.test(this.#source.script)) return [];
+    if (!hasCamera(this.#source.script)) return [];
     return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
   }
 
@@ -297,6 +391,7 @@ export class Session {
   get #workbench(): AlchemeshSession {
     if (!this.#bench) {
       this.#bench = this.#open();
+      for (const name of this.#grey) this.#bench.insertAsset(name, GREY);
       for (const [name, bytes] of this.#files) this.#bench.insertAsset(name, bytes);
     }
     return this.#bench;
@@ -324,7 +419,6 @@ function measures(part: AlchemeshObservation["parts"][string]): Measures {
     size: part.size as Vec3,
     volume: part.volume,
     area: part.surface_area,
-    triangles: part.tris,
     watertight: part.watertight,
   };
 }

@@ -70,7 +70,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `person` | function | `person(pose="stand", height=1.7, smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("stop", 1), ("wave", 2)], turn=0, at=)` | `pose`, `height`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `left_hand`, `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, `moves`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
+| `person` | function | `person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=)` | `pose`, `height`, `build`, `shoulders`, `chest`, `waist`, `hip_width`, `legs`, `arms`, `face`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `hair`, `haircut`, `eyes`, `left_hand`, `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, `moves`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
 
 ## `alchemesh spec --topic deform`
 
@@ -122,7 +122,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `box_uv` | function or step | `box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`<br>step: `scale`/`s`, `rect`/`atlas`, `axis` |
+| `box_uv` | function or step | `box_uv(size=(width, height), faces=) or box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=, faces=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`, `size`, `faces`<br>step: `scale`/`s`, `rect`/`atlas`, `axis`, `size`, `faces` |
 | `decimate`, `lod` | step | `decimate(ratio=0.5) or decimate(faces=500)` | `ratio`, `faces`/`target_faces` |
 | `slope` | function | `slope(min_deg, max_deg)` | `min`/`min_deg`, `max`/`max_deg` |
 | `tangents` | function or step | `tangents(mode="mikk"\|"radial", origin=(x,y,z), axis=z)` | function: `mode`, `origin`/`at`, `axis`<br>step: `mode`, `origin`/`at`, `axis` |
@@ -222,6 +222,8 @@ An option with the value `false` counts as not given.
 | Operation | Arguments | Refused |
 |---|---|---|
 | `box_uv` | `scale` | with `rect` |
+| `box_uv` | `scale`, `rect`, `axis` | with `size` |
+| `box_uv` | `axis` | with `faces` |
 | `decimate` | `ratio` | with `faces` |
 | `deform` | `axis`, `subdivs` | with `mode="lattice"` or `mode="noise"` |
 | `deform` | `angle` | with `mode="taper"` or `mode="curve"` or `mode="lattice"` or `mode="noise"` |

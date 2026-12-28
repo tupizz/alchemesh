@@ -15,10 +15,11 @@ mod number;
 mod pack;
 mod points;
 mod poses;
+mod room;
 mod shape;
 
 pub use bend::{Pose, Side};
-pub use moves::Move;
+pub use moves::{Act, Hands, Move};
 pub use points::Part;
 pub use shape::{Shape, Shaped};
 
@@ -26,6 +27,8 @@ use alchemesh_geometry::math::Vec3;
 
 /// How many joints one vertex can follow: what glTF, the engines and the graphics cards have in one set.
 pub const MOST_JOINTS: usize = 4;
+/// The bones that a vertex follows and how much, in parts of 255.
+type Follows = [(u8, u8); MOST_JOINTS];
 
 /// The joint of a person that a pose turns.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,12 +50,36 @@ struct Twist {
     share: f64,
 }
 
-/// How far every vertex goes, for one whole step in one direction.
+/// How far every vertex goes, for one whole step in one direction. A person has forty of these, so the
+/// numbers stay as small as they are in the pack.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Moves {
+    /// The size of 1, in metres
+    step: f64,
+    ways: Vec<[i16; 3]>,
+}
+
+/// One way in which bodies differ.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Direction {
+    moves: Moves,
+    /// How far every joint goes with it
+    joints: Vec<Vec3>,
+}
+
+/// Hair and brows, which are skin that goes further out and has a region of its own.
 #[derive(Debug, Clone, PartialEq)]
-struct Moves(Vec<Vec3>);
+struct Haircut {
+    name: String,
+    moves: Moves,
+    /// The region of each face that is one of these, and 0 for the others
+    regions: Vec<u8>,
+    /// The faces that lie over an ear
+    over_ears: Vec<[u32; 4]>,
+}
 
 /// Everything that `assets/person/person.bin` has.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Body {
     joints: Vec<Joint>,
     bones: usize,
@@ -62,9 +89,15 @@ pub struct Body {
     quads: Vec<[u32; 4]>,
     regions: Vec<String>,
     region_of: Vec<u8>,
-    weights: Vec<[(u8, u8); MOST_JOINTS]>,
-    taller: Moves,
-    taller_joints: Vec<Vec3>,
+    weights: Vec<Follows>,
+    /// One more metre of skeleton
+    taller: Direction,
+    /// From -1 to 1
+    proportions: Vec<(String, Direction)>,
+    haircuts: Vec<Haircut>,
+    face_parts: Vec<Direction>,
+    /// For each face how much of every part, one face after the other
+    mixes: Vec<f64>,
     expressions: Vec<(String, Moves)>,
 }
 
@@ -88,7 +121,28 @@ impl Body {
         self.joints.iter().position(|joint| joint.name == name).expect("a joint of the pack")
     }
 
-    /// The names of the expressions, for [`Shape::face`].
+    /// The same for parts of an arm or a leg.
+    pub(crate) fn limb<const N: usize>(&self, side: Side, parts: [&str; N]) -> [usize; N] {
+        parts.map(|part| self.joint(&format!("{}_{part}", side.name())))
+    }
+
+    /// The names of the proportions, for [`Shape::proportions`].
+    pub fn proportions(&self) -> impl Iterator<Item = &str> {
+        self.proportions.iter().map(|(name, _)| &**name)
+    }
+
+    /// The names of the haircuts, for [`Shape::haircut`].
+    pub fn haircuts(&self) -> impl Iterator<Item = &str> {
+        self.haircuts.iter().map(|cut| &*cut.name)
+    }
+
+    /// How many faces there are after the first one, for [`Shape::face`].
+    #[must_use]
+    pub fn faces(&self) -> usize {
+        self.mixes.len() / self.face_parts.len().max(1)
+    }
+
+    /// The names of the expressions, for [`Shape::expression`].
     pub fn expressions(&self) -> impl Iterator<Item = &str> {
         self.expressions.iter().map(|(name, _)| &**name)
     }

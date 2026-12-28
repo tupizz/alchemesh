@@ -58,6 +58,7 @@ The name states the behaviour, and the expected value comes from geometry: a pla
 | Crate API | Geometry, language, files. Most tests live here. | `crates/<crate>/tests/` |
 | Program | Flags, exit codes, files written, MCP messages. A few per command. | `crates/alchemesh-cli/tests/`, `crates/alchemesh-mcp/tests/` |
 | Every interface | The same request answered by CLI, MCP, HTTP and npm. A case is a row in a table, and so is an interface. | `tests/interfaces.mjs` |
+| Printing | The `alchemesh-print` program, used from outside, and the research base. | `tests/e2e/run_e2e.py` |
 | npm package | What the JavaScript package does differently from the native one. | `tests/*.mjs` |
 
 Run the program for real, with `env!("CARGO_BIN_EXE_...")`, instead of calling a private function from `main.rs`.
@@ -75,12 +76,27 @@ A change that touches a file format needs a round trip: write, read back, compar
 Use `expect("why this must work")` or `unwrap()` inside `#[test]` functions.
 Clippy refuses them in helper functions of a test file, so return a `Result` or handle the case there.
 
+## A flaky test is a defect
+
+On GitHub, a browser test that fails runs once more, and only that test.
+When it passes the second time the job is green, and the run has a warning, "Flaky test", with its file and line.
+The trace of the failure is in the artifacts of the run for 14 days.
+On your machine nothing runs twice.
+
+The second try saves a wait for the others.
+It does not make the result acceptable, because the same failure can be what a visitor on a slow machine sees.
+
+1. Open the trace and find out what happened, before you change a wait or a limit.
+2. Reproduce it: slow the page with `SLOW=6 npm run test:e2e -w apps/playground -- panel`, or repeat the test with `--repeat-each`.
+3. If the page is wrong, repair the page. If the test looks too early, wait for something that the page shows.
+
 ## Run them
 
 ```bash
 cargo test -p alchemesh-core --test feature_extraction   # one file, while you work
 cargo test -p alchemesh-core                             # the crate you changed
 node tests/interfaces.mjs target/ci                      # every interface, after cargo build --profile ci --workspace
+uv run --no-project --with tiktoken python tests/e2e/run_e2e.py   # printing, after cargo build --release -p alchemesh-cli -p alchemesh-mcp -p alchemesh-print
 ```
 
 `cargo test` with no arguments covers only the five default crates.

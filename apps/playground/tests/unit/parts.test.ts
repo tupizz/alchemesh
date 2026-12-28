@@ -9,7 +9,7 @@ import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
 import { type Change, edit, fields } from "../../src/language/change.ts";
 import { describe } from "../../src/language/operations.ts";
-import { add, beside, carry, copy, remove, rename, SHAPES } from "../../src/language/parts.ts";
+import { add, carry, copy, isJointed, remove, rename, SHAPES, spotFor } from "../../src/language/parts.ts";
 
 const session = new Session((await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never);
 session.people = await loadPeople();
@@ -68,6 +68,21 @@ test("a group follows the names of its parts", () => {
   assert.equal(remove(script, ["leg"]), 'seat = box(5, 5, 1)\ngroup("leg", ["seat"])\n');
   assert.equal(remove(script, ["seat"]), 'leg = box(1, 1, 9)\ngroup("leg", ["leg"])\n');
   assert.deepEqual(parts(remove(script, ["leg", "seat"])), []);
+});
+
+test("a thing that someone takes keeps its new name in their moves, and leaves them when it is deleted", () => {
+  const scene = (moves: string) => `cup = cyl(0.04, 0.1)\nana = person(moves=${moves})\n`;
+  const all = scene('[("walk", (0, 1, 0)), ("take", "cup"), ("wave", 1), ("put", (0, 0.6, 1)), ("stop", 1), (\'take\', "cup"), ("put", (0, 0.6, (1 + 1) / 2))]');
+  assert.equal(rename(all, "cup", "mug"), all.replaceAll('"cup"', '"mug"').replace("cup =", "mug ="));
+  assert.equal(remove(all, ["cup"]), 'ana = person(moves=[("walk", (0, 1, 0)), ("wave", 1), ("stop", 1)])\n');
+  assert.equal(remove(scene('("take", "cup")'), ["cup"]), "ana = person(moves=())\n");
+  assert.equal(remove(scene('[("take", "cup")]'), ["cup"]), "ana = person(moves=[])\n");
+  // The thing of somebody else, and a name that is no thing, stay.
+  const two = scene('[("take", "pen"), ("put", (0, 0.6, 1))]') + 'bob = text3d("cup", size=1)\n';
+  assert.equal(remove(two, ["cup"]), two.replace(/^.*\n/, ""));
+  // Another part is made from it, so it stays in the script out of sight, and nobody can take it.
+  const kept = remove(scene('[("take", "cup"), ("wave", 1)]') + "lid = cup | move(0, 0, 1)\n", ["cup"]);
+  assert.equal(kept, '_cup = cyl(0.04, 0.1)\nana = person(moves=[("wave", 1)])\nlid = _cup | move(0, 0, 1)\n');
 });
 
 test("a name that a macro gives to its own argument stays", () => {
@@ -144,7 +159,7 @@ test("new shapes do not take the names of others, and are written as a person wo
   assert.equal(second.script, "box_1 = box(1, 1, 1, at=(0, 0, 0.5))\nbox_2 = box(0.2, 0.2, 0.2, at=(1.2, 0, 0.1))\n");
 });
 
-type Motion = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "up" }>;
+type Motion = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
 type Point = [number, number, number];
 
 /** Every corner of a part, where it is in the scene. */
@@ -259,14 +274,14 @@ test("a hundred parts follow the hand", () => {
 });
 
 test("a new shape goes beside the scene, on its ground, and is not lost in it or bigger than it", () => {
-  assert.deepEqual(beside(null), { size: 1, at: [0, 0, 0] });
+  assert.deepEqual(spotFor(null), { size: 1, at: [0, 0, 0] });
   const scenes: [Vec3, Vec3][] = [
     [[-0.5, -0.5, 0], [0.5, 0.5, 1]],
     [[-3000, 10, -20], [4000, 910, 2400]],
     [[0.001, 0.001, 0.001], [0.013, 0.004, 0.002]],
   ];
   for (const [min, max] of scenes) {
-    const { size, at } = beside({ min, max });
+    const { size, at } = spotFor({ min, max });
     const largest = Math.max(...max.map((value, i) => value - min[i]));
     assert.ok(size <= largest / 4 && size >= largest / 10, `${size} in a scene of ${largest}`);
     assert.ok(at[0] - size / 2 > max[0] && at[0] - size / 2 < max[0] + size, "beside, and near");
@@ -275,6 +290,18 @@ test("a new shape goes beside the scene, on its ground, and is not lost in it or
     const { script } = add("", "box", { size, at });
     assert.ok(script.length < 70, script);
   }
+});
+
+test("a new shape on a part stands on its top, in the middle of it, and a person needs no room beside it", () => {
+  const scene = { min: [-1, -1, 0] as Vec3, max: [3, 1, 2] as Vec3 };
+  const place = spotFor(scene, { min: [1.5, -0.5, 0.45], max: [2.5, 0.5, 0.55] });
+  assert.deepEqual(place, { size: 1, at: [2, 0, 0.55], isOn: true });
+  assert.equal(add("", "person", place).script, "person_1 = person(at=(2, 0, 0.55))\n");
+});
+
+test("a part that a joint holds is known by its name, and not by the name of the joint", () => {
+  const script = 'head = box(1, 1, 1)\nshade = box(1, 1, 1)\nbulb = box(1, 1, 1)\njoint("head", ["shade", \'bulb\'], at=(0, 0, 1))\n# joint("x", "head")\n';
+  assert.deepEqual(["head", "shade", "bulb"].map((part) => isJointed(script, part)), [false, true, true]);
 });
 
 test("a part whose name begins like a definition is a part, and a definition is not", () => {

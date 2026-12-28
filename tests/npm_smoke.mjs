@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, statSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadAlchemesh, evalPipe, exportMesh, renderPng, drawSvg, getSpec, getSpecTopic } from "../lib/index.mjs";
 import {
@@ -23,6 +23,37 @@ function sceneNodeNames(path) {
   const glb = readFileSync(path);
   const doc = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
   return doc.scenes[doc.scene].nodes.map((index) => doc.nodes[index].name).sort();
+}
+
+/** A page of the package reaches a file that the package leaves out through GitHub, and each link has its file. */
+function checkPackageLinks() {
+  const listing = JSON.parse(
+    execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
+      cwd: ROOT,
+      encoding: "utf-8",
+      shell: process.platform === "win32",
+    }),
+  );
+  const packed = Object.values(listing)[0].files.map((file) => file.path);
+  const github = /^https:\/\/(?:github\.com\/tupizz\/alchemesh\/(?:blob|tree)|raw\.githubusercontent\.com\/tupizz\/alchemesh)\/main\/([^#]+)/;
+  const broken = [];
+  let checked = 0;
+  for (const page of packed.filter((path) => /\.(md|txt)$/.test(path))) {
+    const text = readFileSync(join(ROOT, page), "utf-8");
+    for (const [, inText, inTag] of text.matchAll(/\]\(([^)\s]+)|(?:src|href)="([^"]+)"/g)) {
+      const link = inText ?? inTag;
+      const onGitHub = link.match(github)?.[1];
+      if (!onGitHub && /^([a-z][a-z0-9+.-]*:|#)/i.test(link)) continue;
+      checked += 1;
+      const target = onGitHub ?? posix.join(posix.dirname(page), link.split("#")[0]);
+      const found = onGitHub
+        ? existsSync(join(ROOT, target))
+        : packed.some((path) => path === target || path.startsWith(`${target.replace(/\/$/, "")}/`));
+      if (!found) broken.push(`${page}: ${link}`);
+    }
+  }
+  assert.ok(checked > 50, `only ${checked} links found in the pages of the package`);
+  assert.deepEqual(broken, [], "links that lead nowhere from the installed package");
 }
 
 try {
@@ -874,12 +905,7 @@ section(flange, 0.0)
   assert.ok(docsReadme.includes("five smoke-tested `Alchemesh-Pipe` recipes"), "docs/README.md recipe count matches SKILL.md");
   const pkgJson = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf-8"));
   assert.ok(pkgJson.files.includes("docs/"), "package.json files must include docs/ so llms.txt links resolve");
-  const llmsTxt = readFileSync(join(ROOT, "llms.txt"), "utf-8");
-  const docsLinks = [...llmsTxt.matchAll(/\]\((docs\/[^)]+)\)/g)].map((m) => m[1]);
-  assert.ok(docsLinks.length >= 6, "llms.txt links docs/ pages");
-  for (const rel of docsLinks) {
-    assert.ok(statSync(join(ROOT, rel)).isFile(), `llms.txt link target missing: ${rel}`);
-  }
+  checkPackageLinks();
   for (let i = 0; i < recipes.length; i++) {
     const out = execFileSync(process.execPath, [cli, "eval", "--strict"], {
       input: recipes[i],
@@ -968,8 +994,8 @@ section(flange, 0.0)
   assert.ok(mcpResponses[2].result.content[0].text.includes("WT=ok"));
   assert.ok(!mcpResponses[2].result.content[0].text.includes("lint["));
   assert.ok(mcpResponses[2].result.content[0].text.includes("scene iso preview"));
-  assert.equal(mcpResponses[2].result.content.length, 2);
-  assert.equal(mcpResponses[2].result.content[1].type, "image");
+  // The text, the picture, and the link to the online editor
+  assert.deepEqual(mcpResponses[2].result.content.map(({ type }) => type), ["text", "image", "text"]);
   assert.ok(mcpResponses[3].result.content[0].text.includes("solidify"));
   // Single-part drill-down omits p0/p1, reports sync status, and includes compiled CAD features
   const partText = mcpResponses[4].result.content[0].text;
@@ -1445,30 +1471,6 @@ section(flange, 0.0)
   assert.equal(prResps[5].result.resources.length, 7);
   assert.ok(prResps[6].result.contents[0].text.includes("deform("));
   assert.equal(prResps[7].error.code, -32602);
-  // Settings and files made for Sculta: the old root variable still limits the server, the old
-  // resource scheme answers, and a .sculta script runs.
-  const oldEnv = { ...process.env, SCULTA_MCP_ROOT: rootDir, SCULTA_MCP_LOG: join(tmp, "old-name.jsonl") };
-  delete oldEnv.ALCHEMESH_MCP_ROOT;
-  delete oldEnv.ALCHEMESH_MCP_LOG;
-  const oldReqs = [
-    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "eval", arguments: { code: "b = box(1,1,1)", out: [join(tmp, "old-escape.glb")] } } },
-    { jsonrpc: "2.0", id: 2, method: "resources/read", params: { uri: "sculta://spec/deform" } },
-  ];
-  const oldRun = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh-mcp.mjs")], {
-    input: oldReqs.map((r) => JSON.stringify(r)).join("\n") + "\n",
-    encoding: "utf-8",
-    env: oldEnv,
-  });
-  const [oldEscape, oldSpec] = oldRun.stdout.trim().split("\n").map((l) => JSON.parse(l));
-  assert.match(oldEscape.result.content[0].text, /outside the allowed --root/);
-  assert.equal(existsSync(join(tmp, "old-escape.glb")), false);
-  assert.ok(existsSync(join(tmp, "old-name.jsonl")));
-  assert.equal(oldSpec.result.contents[0].uri, "sculta://spec/deform");
-  assert.equal(oldSpec.result.contents[0].text, prResps[6].result.contents[0].text);
-  const oldScript = join(tmp, "old.sculta");
-  writeFileSync(oldScript, "p = box(1,1,1)\n");
-  const oldEval = spawnSync(process.execPath, [join(ROOT, "bin", "alchemesh.mjs"), "eval", "--json", oldScript], { encoding: "utf-8" });
-  assert.equal(JSON.parse(oldEval.stdout).ok, true, oldEval.stderr);
   console.log("PASS 6/6: MCP --root confinement (writes, symlinks, dangling symlinks, '..' after a symlink, .blend, load())");
 } finally {
   rmSync(tmp, { recursive: true, force: true });

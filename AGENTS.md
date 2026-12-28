@@ -27,6 +27,8 @@ Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) â€
 
 > Also see [`docs/agent-setup.md`](docs/agent-setup.md) for an agent-driven interactive setup runbook and [`skills/alchemesh/SKILL.md`](skills/alchemesh/SKILL.md) for a compact, drop-in Agent Skill file ready for LLM skill loaders.
 
+After every change, the answer ends with `editor: <address>`. Give the person that link and say that it opens a copy of the scene in the online editor. `alchemesh eval --editor-link` prints one too.
+
 ### Exposed Tools
 | Tool | Purpose |
 |---|---|
@@ -137,7 +139,7 @@ alchemesh spec --gbnf > alchemesh_pipe.gbnf
 The sections above are for agents that use the program.
 If you were asked to change its code, read these first:
 
-1. [`CONTRIBUTING.md`](CONTRIBUTING.md): how a pull request is made, and the budgets.
+1. [`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md): how a pull request is made, and the budgets.
 2. [Engineering principles](docs/explanation/engineering-principles.md): where a change belongs.
 3. [How to write tests](docs/how-to/write-tests.md): the failing test comes first, and its output goes in the pull request.
 4. [How to review a change](docs/how-to/review-a-change.md): answer the questions that match your diff before you open the pull request.

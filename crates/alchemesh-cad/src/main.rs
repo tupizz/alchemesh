@@ -103,7 +103,7 @@ fn main() {
     }
     if args[0] == "--mcp" {
         let (log_path, root_args) =
-            match mcp::extract_log_arg(&args[1..], alchemesh_core::env::var("MCP_LOG").ok()) {
+            match mcp::extract_log_arg(&args[1..], std::env::var("ALCHEMESH_MCP_LOG").ok()) {
                 Ok(v) => v,
                 Err(e) => {
                     eprintln!("error: {e}");

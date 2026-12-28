@@ -26,17 +26,19 @@ import {
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
-import type { ScriptCamera } from "../engine/cameras.ts";
+import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
+import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
+import { IN_A_METRE } from "../files/lines.ts";
 import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
+import { dropFew, Far, isFar, withFew } from "./far/far.ts";
 import { Film, toCanvas } from "./film.ts";
 import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
-import { describe, Grab, type Motion } from "./grab.ts";
+import { describe, type Footing, Grab, type Motion, rayFrom } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
 import { ENVIRONMENTS } from "./lighting/environments.ts";
 import { Lighting } from "./lighting/lighting.ts";
@@ -70,6 +72,10 @@ export interface ViewerEvents {
   grabbed: (motion: Motion | null, words: string) => void;
   /** The gesture ended. `null` means that the person took it back. */
   dropped: (motion: Motion | null) => void;
+  /** The person drags the selection. Returns true when it cannot move, after saying why. */
+  refuses: () => boolean;
+  /** The hand left the view, whatever it did there. */
+  released: () => void;
   /** The target of a joint is in the hand. `at` is `null` when the joint cannot get there. */
   aiming: (joint: string, at: Vec3 | null, words: string) => void;
   /** The person let go of the target of a joint in another place. */
@@ -86,6 +92,12 @@ export interface ViewerEvents {
   ticked: (second: number) => void;
 }
 
+/** How much a surface may lean and still carry something: under a degree. */
+const LEVEL = 0.9999;
+/** A view that is flatter than this sees the ground from its side, and a pointer has no place on it. */
+const FLAT_VIEW = 0.12;
+/** Near the horizon the ground has no end. A part goes this many times as far as what the camera looks at. */
+const FURTHEST = 4;
 const ARRIVAL_MS = 280;
 /**
  * What is seen through glass in a saved picture, as a part of its size. Without a graphics card it takes
@@ -114,18 +126,25 @@ const CALM_MS = 150;
 /** At how many moments of a motion the parts must be in the view, and how many matrices that may take. */
 const MOMENTS_IN_VIEW = 16;
 const MOST_IN_VIEW = 20_000;
+/** A part with fewer triangles than this, in all its copies, is quick to draw anyway. */
+const HEAVY = 20_000;
+/** What is far away may be this much beside its place, in metres. */
+const FAR_ERROR = 0.001;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
 /**
  * What the camera goes after by itself: a scene while it is being built, only the changes that end
- * out of sight, or nothing, because a person is working on what they see.
+ * out of sight, a scene that was whole in the view and would not be any more, or nothing, because a
+ * person is working on what they see.
  */
-export type Following = "scene" | "changes" | "nothing";
+export type Following = "scene" | "changes" | "whole" | "nothing";
 
 interface Shape {
   source: Geometry;
   mesh: BufferGeometry;
+  /** The same corners with fewer triangles, once they are there. */
+  far: BufferGeometry | null;
   edges: BufferGeometry | null;
   /** Its faces, once somebody looked for one. */
   pieces: Pieces | null;
@@ -151,6 +170,7 @@ interface Hit {
   distance: number;
   point: Vector3;
   triangle: number;
+  copy: number;
 }
 
 interface Shown {
@@ -159,6 +179,8 @@ interface Shown {
   /** Where the copies are drawn, also while a joint moves them. */
   places: Matrix4[];
   box: Box3;
+  /** Fewer triangles look the same from where the camera is. */
+  isFar: boolean;
   arrived: number;
   /** A joint or the time moved it since the scene came. */
   isPosed: boolean;
@@ -171,6 +193,8 @@ export interface Filmed {
   look: LookId;
   aspect: number;
   camera: ScriptCamera | null;
+  /** A click gives the view back, as a drag does. */
+  endsWithClick?: boolean;
 }
 
 interface Preview extends Filmed {
@@ -232,7 +256,22 @@ export class Viewer {
   #movement: Movement | null = null;
   #player = new Player();
   #overlay = new ThreeScene();
-  #materials = new Materials();
+  #materials = new Materials(() => {
+    // The photographer has the materials that were there before.
+    this.#isPosed = false;
+    this.#draw();
+  });
+  #far = new Far(
+    () => new Worker(new URL("./far/far.worker.ts", import.meta.url), { type: "module" }),
+    (id, few) => {
+      const shape = this.#shapes.get(id);
+      if (!shape) return;
+      shape.far = withFew(drawnOf(shape), few);
+      this.#draw();
+    },
+  );
+  /** Whether the graphics card can move the points of a skin by itself. */
+  #canBend = true;
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -243,9 +282,12 @@ export class Viewer {
   /** The face that the panels are about, and the one under the pointer. */
   #chosen: Mark | null = null;
   #hovered: Mark | null = null;
+  #receiver: string | null = null;
   #tool: Mode = "move";
   #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
+  /** A drag from here moves the selection. */
+  #isOverSelection = false;
   #unit = "";
   #shading: Shading = "material";
   #following: Following = "scene";
@@ -275,6 +317,11 @@ export class Viewer {
     const renderer = (this.#renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
+    this.#canBend = renderer.capabilities.maxVertexTextures > 0;
+    renderer.debug.onShaderError = (card, program, corners, surfaces) => {
+      if (card.getShaderSource(corners)?.includes("#define USE_SKINNING")) this.#canBend = false;
+      else console.error("The graphics card refused a program.", card.getProgramInfoLog(program), card.getShaderInfoLog(corners), card.getShaderInfoLog(surfaces));
+    };
     renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
     container.append(renderer.domElement);
     this.#others = new Others(container);
@@ -290,16 +337,23 @@ export class Viewer {
     this.#overlay.add(this.#gizmo, this.#targets, this.#limbs);
     const stopHands = this.#listen(renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
+      taken: () => this.#takeCamera(),
       moved: (reframed) => {
         if (reframed) this.#following = "nothing";
         this.#draw();
         events.steered();
       },
       clicked: (x, y, adds) => {
-        if (this.#filmed) return;
+        if (this.#filmed) {
+          if (!this.#filmed.endsWithClick) return;
+          this.#takeCamera();
+          return events.steered();
+        }
         const hit = this.#hit(this.#rayAt(x, y));
         events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
+      dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
+      released: () => this.#events.released(),
     });
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
@@ -311,16 +365,17 @@ export class Viewer {
     this.#resize();
   }
 
-  /** Shows these parts. `geometries` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
-  show(parts: Part[], geometries: Geometry[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
+  /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
+  show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
     if (this.#grab && hand) this.#selection = hand;
+    const isSameUnit = unit === this.#unit;
     this.#unit = unit;
     this.#isPosed = false;
     for (const source of geometries) {
       this.#drop(source.id);
       const mesh = toBuffer(source);
       const person = movement?.person(source.id);
-      this.#shapes.set(source.id, { source, mesh, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
+      this.#shapes.set(source.id, { source, mesh, far: null, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
     }
     const now = performance.now();
     const before = this.#shown;
@@ -345,6 +400,14 @@ export class Viewer {
     for (const gone of before.values()) this.#remove(gone);
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
+    // The same numbers in another unit may lose more, or less.
+    if (!isSameUnit) for (const shape of this.#shapes.values()) this.#dropFar(shape);
+    this.#far.keep(new Set(isSameUnit ? [...used].filter((id) => !geometries.some((geometry) => geometry.id === id)) : []));
+    const seen = [...this.#shapes.values()].flatMap(({ source }) => source.materials).flatMap(({ image, glow }) => [image, glow]);
+    // The card draws copies from one list of points, so it cannot also bend them.
+    const copied = new Set(parts.flatMap(({ geometry, matrices }) => (matrices.length > 1 ? [geometry] : [])));
+    for (const [id, shape] of this.#shapes) this.#bendOnCard(shape, this.#canBend && !copied.has(id));
+    this.#materials.take(images, new Set(seen.flatMap((one) => one?.id ?? [])));
     this.#movement = movement;
     this.#player.take(movement?.seconds ?? 0, this.#moves);
     this.#sweep();
@@ -353,6 +416,7 @@ export class Viewer {
     this.#keepHold();
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
+    else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
   }
 
   /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
@@ -404,6 +468,31 @@ export class Viewer {
     this.#movable = movable;
     if (this.#hovered?.part !== this.#opened) this.#hovered = this.#mark(this.#hovered, null);
     this.#refresh();
+  }
+
+  /** What is under a point of the page: a part and one of its triangles, or `null` beside them. `undefined` outside of the view. */
+  under(clientX: number, clientY: number): { part: string; triangle: number } | null | undefined {
+    if (document.elementFromPoint(clientX, clientY) !== this.#renderer.domElement) return undefined;
+    const hit = this.#hit(this.#rayAt(clientX, clientY));
+    return hit && { part: hit.name, triangle: hit.triangle };
+  }
+
+  /** Marks the part that gets what the hand holds over the page. */
+  mark(part: string | null): void {
+    if (part === this.#receiver) return;
+    this.#receiver = part;
+    this.#draw();
+  }
+
+  /** How large a part is where the script makes it, whatever its copies do. */
+  sizeOf(part: string): Vec3 | null {
+    const shape = this.#shapes.get(this.#shown.get(part)?.part.geometry ?? "");
+    return shape ? filledBy(shape).getSize(new Vector3()).toArray() : null;
+  }
+
+  /** The word of the language for only this face. */
+  sideOf({ part, face }: Piece): string | null {
+    return this.#piecesOf(part)?.sideOf(face) ?? null;
   }
 
   /** The face at this place of the page, and the edge that is near. */
@@ -513,7 +602,25 @@ export class Viewer {
     this.#draw();
   }
 
+  /** The person takes the camera from the script, and goes on from where it is. */
+  #takeCamera(): void {
+    const filmed = this.#filmed;
+    if (!filmed?.camera) return;
+    const { eye, turn } = at(filmed.camera, this.#player.second);
+    const view = this.#size;
+    const ahead = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...turn));
+    const ray = new Raycaster(new Vector3(...eye), ahead);
+    ray.layers.enableAll();
+    // Beside every part it turns around what is as far away as the middle of the scene.
+    const middle = this.#bounds().getCenter(new Vector3()).sub(ray.ray.origin);
+    const distance = this.#hit(ray)?.distance ?? Math.max(middle.dot(ahead), middle.length() * 0.1);
+    this.#camera.takeFrom({ eye, turn, fov: filmed.camera.fov, frame: frameIn(view, filmed.aspect), view }, distance);
+    this.#following = "nothing";
+    filmed.camera = null;
+  }
+
   look(view: ViewName): void {
+    this.#takeCamera();
     this.#camera.isOrthographic = view !== "iso";
     this.#camera.look(view, this.#moves);
     if (this.#following === "scene") this.#camera.frame(this.#solids, this.#moves);
@@ -522,6 +629,7 @@ export class Viewer {
   }
 
   toggleProjection(): void {
+    this.#takeCamera();
     this.#camera.isOrthographic = !this.#camera.isOrthographic;
     this.#draw();
     this.#events.steered();
@@ -529,7 +637,14 @@ export class Viewer {
 
   /** Fits the selection, or the whole scene, in the view. */
   frame(selection = false): void {
+    this.#takeCamera();
     this.#fit(selection);
+    if (!selection && this.#camera.height < this.#ground) {
+      // Nobody finds the way back from under the ground.
+      this.#camera.isOrthographic = false;
+      this.#camera.look("iso", this.#moves);
+      this.#fit(false);
+    }
     this.#events.steered();
   }
 
@@ -543,6 +658,11 @@ export class Viewer {
 
   follow(what: Following): void {
     this.#following = what;
+  }
+
+  /** The scene comes later. Whoever looks at a detail until then keeps it. */
+  waitForScene(): void {
+    if (this.#following === "nothing") this.#following = "whole";
   }
 
   /**
@@ -560,7 +680,11 @@ export class Viewer {
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
     this.#isPosed = true;
     this.#bend(0);
-    const photo = this.#photographer.take(view, name);
+    let photo = this.#photographer.take(view, name);
+    if (this.#standsIn()) {
+      this.#bend(0);
+      photo = this.#photographer.take(view, name);
+    }
     this.#bend();
     const took = performance.now() - start;
     this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
@@ -587,7 +711,7 @@ export class Viewer {
       // Nobody keeps a picture of a part that still grows.
       this.#arrive(Infinity);
       this.#place(performance.now());
-      this.#bend();
+      this.#shade();
       const { active: camera, distance } = this.#camera;
       const images: ImageData[] = [];
       this.#renderer.setRenderTarget(film.target);
@@ -632,12 +756,12 @@ export class Viewer {
     const { stage, edges } = this.#stageOf(look, frame);
     const active = this.#camera.active;
     const source: Source = camera ? { script: camera } : { view: active.clone(), share: frame.height / this.#size.height };
-    const meshes = [...this.#shapes.values()].map(({ mesh }) => mesh);
+    const shapes = [...this.#shapes.values()];
     return new Recording(this.#renderer, stage, source, size, frames, () => {
       edges?.dispose();
       // The card got the meshes again when the scene of the view had already let go of them.
-      const used = new Set([...this.#shapes.values()].map(({ mesh }) => mesh));
-      for (const mesh of meshes) if (!used.has(mesh)) mesh.dispose();
+      const used = new Set(this.#shapes.values());
+      for (const shape of shapes) if (!used.has(shape)) letGo(shape);
     });
   }
 
@@ -651,6 +775,7 @@ export class Viewer {
     clearTimeout(this.#calm);
     clearTimeout(this.#pointing);
     this.#others.dispose();
+    this.#far.dispose();
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
     this.#materials.dispose();
     this.#outline.dispose();
@@ -696,7 +821,7 @@ export class Viewer {
     const box = seen.reduce((all, [, { box, sweep }]) => all.union(sweep?.box ?? box), new Box3());
     const skins = new Set(seen.flatMap(([, { part }]) => this.#shapes.get(part.geometry)!.skin ?? []));
     const bend = (second: number) => {
-      for (const skin of skins) skin.bend(second);
+      for (const one of skins) one.bend(second, edges !== null);
       if (skins.size) edges?.follow();
     };
     return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box, bend), edges };
@@ -733,6 +858,17 @@ export class Viewer {
     return around(this.#handled).getCenter(new Vector3());
   }
 
+  /** The middle of the lowest side of what moves, where the view shows it. One that still grows gets its whole size at once in the hand. */
+  get #base(): Vector3 {
+    const box = this.#handled.reduce((all, shown) => all.union(shown.arrived ? shown.box : drawnBox(shown)), new Box3());
+    return box.getCenter(new Vector3()).setZ(tidy(box.min.z));
+  }
+
+  /** What the scene stands on: the grid, or its lowest point when that is under the grid. */
+  get #ground(): number {
+    return Math.min(0, tidy(this.#bounds().min.z));
+  }
+
   #carryTo(motion: Motion | null): void {
     for (const shown of this.#handled) {
       // A new part that still arrives would leave the hand.
@@ -754,12 +890,16 @@ export class Viewer {
     const down = (event: PointerEvent) => {
       this.#pointer = at(event);
       if (this.#grab) {
+        // Two fingers are for the camera, also when the first one landed on a part.
+        if (this.#grab.hand.stands) return this.#release(false);
         mine(event);
         this.#release(event.button === 0);
         return;
       }
-      const handle = event.button === 0 ? this.#handleAt(event) : null;
       const limb = event.button === 0 ? this.#limbAt(event) : null;
+      const picked = event.button === 0 ? this.#handleAt(event) : null;
+      // The middle of the arrows is a part of what they move: a click there is a click on it.
+      const handle = this.#tool === "move" && picked === "all" ? null : picked;
       const joint = event.button === 0 && handle === null && limb === null ? this.#jointAt(event) : null;
       if (handle === null && joint === null && limb === null) return;
       mine(event);
@@ -778,6 +918,8 @@ export class Viewer {
         const hit = this.#hit(ray);
         this.#hover(last.pointerType === "touch" || last.buttons || this.#handleAt(last) !== null || this.#limbAt(last) !== null || this.#jointAt(last) !== null ? null : hit, last.clientX, last.clientY);
         this.#events.pointed(this.#placeAt(ray, hit));
+        this.#isOverSelection = this.#tool === "move" && this.#handled.some(({ part }) => part.name === hit?.name);
+        if (!last.buttons && this.#isOverSelection) element.style.cursor = "grab";
       }, POINT_MS);
     };
     const left = () => {
@@ -786,13 +928,15 @@ export class Viewer {
       this.#tagged = null;
       this.#limbs.hover(null);
       this.#hover(null);
+      this.#isOverSelection = false;
       this.#events.pointed(null);
     };
     const move = (event: PointerEvent) => {
       this.#pointer = at(event);
       point(event);
       if (this.#grab) {
-        mine(event);
+        // The navigation keeps count of the fingers.
+        if (!this.#grab.hand.stands) mine(event);
         if (this.#grab.pointer !== null && this.#grab.pointer !== event.pointerId) return;
         this.#grab.hand.follow(this.#pointer);
         this.#carry(event.ctrlKey || event.metaKey);
@@ -800,15 +944,15 @@ export class Viewer {
         const handle = this.#handleAt(event);
         const limb = this.#limbAt(event);
         const joint = handle === null && limb === null ? this.#jointAt(event) : null;
-        element.style.cursor = handle === null && joint === null && limb === null ? "" : "grab";
+        element.style.cursor = handle === null && joint === null && limb === null && !this.#isOverSelection ? "" : "grab";
         this.#tagged = limb;
         const isOther = [this.#gizmo.hover(handle), this.#targets.hover(joint), this.#limbs.hover(limb)];
         if (isOther.includes(true)) this.#draw();
       }
     };
     const up = (event: PointerEvent) => {
-      if (this.#grab?.pointer !== event.pointerId) return;
-      mine(event);
+      if (!this.#grab || this.#grab.pointer !== event.pointerId) return;
+      if (!this.#grab.hand.stands) mine(event);
       this.#release(event.type === "pointerup");
     };
     const wheel = (event: WheelEvent) => this.#grab && mine(event);
@@ -834,10 +978,51 @@ export class Viewer {
     this.#take("move", "all", pointer, { joint, from, earlier: this.#aimed.get(joint), isLimb: false });
   }
 
-  #take(tool: Tool, handle: Handle, pointer: number | null, lead: Lead | null = null): void {
+  /** The hand drags from this place of the page. Returns true when it has the selection from now on. */
+  #takeSelection(x: number, y: number, pointer: number): boolean {
+    if (this.#filmed || this.#grab || this.#tool !== "move") return false;
+    const isHandle = this.#handleAt({ clientX: x, clientY: y }) === "all";
+    if (!isHandle && !this.#selection.includes(this.#hit(this.#rayAt(x, y))?.name ?? "")) return false;
+    if (this.#events.refuses() || !this.#handled.length) return false;
+    const now = this.#pointer;
+    const { left, top } = this.#renderer.domElement.getBoundingClientRect();
+    this.#pointer = { x: x - left, y: y - top };
+    const ground = this.#ground;
+    this.#take("move", "all", pointer, null, { base: this.#base, under: (line) => this.#standAt(line, ground) });
+    this.#pointer = now;
+    this.#grab!.hand.follow(now);
+    this.#carry(false);
+    return true;
+  }
+
+  /** On a level surface of another part, or on the ground. `null` on a slope or a wall, and where the view has no ground. */
+  #standAt(line: Raycaster, ground: number): Vector3 | null {
+    const hit = this.#hit(line, new Set(this.#handled));
+    if (hit) {
+      const top = this.#levelAt(hit);
+      return top === null ? null : hit.point.setZ(top);
+    }
+    const { origin, direction } = line.ray;
+    const { active, isOrthographic, distance } = this.#camera;
+    if (origin.z <= ground || active.getWorldDirection(new Vector3()).z > -FLAT_VIEW) return null;
+    const far = direction.z < 0 ? (ground - origin.z) / direction.z : Infinity;
+    return line.ray.at(isOrthographic ? far : Math.min(far, distance * FURTHEST), new Vector3()).setZ(ground);
+  }
+
+  /** How high the surface is there, or `null` when it leans or looks down. */
+  #levelAt({ name, triangle, copy }: Hit): number | null {
+    const { part, places } = this.#shown.get(name)!;
+    const { positions, indices } = this.#shapes.get(part.geometry)!.source;
+    const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromArray(positions, indices[triangle * 3 + k] * 3).applyMatrix4(places[copy]));
+    const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    // A copy that is mirrored has its corners the other way round.
+    return normal.z * Math.sign(places[copy].determinant()) > LEVEL ? tidy(Math.max(a.z, b.z, c.z)) : null;
+  }
+
+  #take(tool: Tool, handle: Handle, pointer: number | null, lead: Lead | null = null, footing: Footing | null = null): void {
     const { clientWidth, clientHeight } = this.#container;
     const center = lead ? new Vector3(...lead.from) : this.#center;
-    const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer);
+    const hand = new Grab(tool, handle, center, this.#camera.active, new Vector2(clientWidth, clientHeight), this.#pointer, footing);
     this.#grab = { hand, motion: null, pointer, coarse: false, lead };
     this.#hover(null);
     if (pointer === null) this.#carry(false);
@@ -915,7 +1100,23 @@ export class Viewer {
 
   /** Puts the skin of the people where it is at a second. A photo or a video can have left it at another one. */
   #bend(second = this.#player.second): void {
-    for (const { skin } of this.#shapes.values()) skin?.bend(second);
+    for (const { skin } of this.#shapes.values()) skin?.bend(second, this.#shading === "wire");
+  }
+
+  #bendOnCard(shape: Shape, isOnCard: boolean): void {
+    if (!shape.skin || shape.skin.isOnCard === isOnCard) return;
+    shape.skin.isOnCard = isOnCard;
+    if (!shape.far) return;
+    const few = { indices: shape.far.getIndex()!.array as Uint32Array, groups: shape.far.groups.map(({ start, count, materialIndex }) => ({ start, count, material: materialIndex! })) };
+    this.#dropFar(shape);
+    shape.far = withFew(drawnOf(shape), few);
+  }
+
+  /** The card refused the program that bends a skin, so it draws the people as it did all the rest. Returns true when that is new. */
+  #standsIn(): boolean {
+    if (this.#canBend || ![...this.#shapes.values()].some(({ skin }) => skin?.isOnCard)) return false;
+    for (const shape of this.#shapes.values()) this.#bendOnCard(shape, false);
+    return true;
   }
 
   /** Finds out where the parts go while the scene plays. The camera, the light and the floor are set for all of it, so they stay still. */
@@ -966,12 +1167,13 @@ export class Viewer {
       const from = this.#targets.at(lead.joint);
       if (!from) return this.#release(false);
       [lead.from, lead.earlier] = [from, undefined];
-      this.#grab.hand.recenter(new Vector3(...from));
+      const at = new Vector3(...from);
+      this.#grab.hand.recenter(at, at);
       if (this.#grab.motion) this.#carry(this.#grab.coarse);
       return;
     }
     if (!this.#handled.length) return this.#release(false);
-    this.#grab.hand.recenter(this.#center);
+    this.#grab.hand.recenter(this.#center, this.#base);
     if (this.#grab.motion) this.#carry(this.#grab.coarse);
   }
 
@@ -1028,8 +1230,8 @@ export class Viewer {
     mesh.userData.solid = true;
     group.add(mesh);
     this.#scene.add(group);
-    shape.mesh.computeBoundingBox();
-    return { part, group, places, box: boxOf(shape, places), arrived, isPosed: false, sweep: null };
+    if (!shape.skin) shape.mesh.computeBoundingBox();
+    return { part, group, places, box: boxOf(shape, places), isFar: false, arrived, isPosed: false, sweep: null };
   }
 
   /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
@@ -1063,9 +1265,16 @@ export class Viewer {
 
   #drop(id: string): void {
     const shape = this.#shapes.get(id);
-    shape?.mesh.dispose();
-    shape?.edges?.dispose();
+    if (!shape) return;
+    this.#dropFar(shape);
+    letGo(shape);
+    shape.edges?.dispose();
     this.#shapes.delete(id);
+  }
+
+  #dropFar(shape: Shape): void {
+    if (shape.far) dropFew(shape.far);
+    shape.far = null;
   }
 
   #refresh(): void {
@@ -1101,13 +1310,7 @@ export class Viewer {
 
   /** What the parts fill where they are drawn now, which is not `#bounds` while one is in the hand or grows. */
   #filled(): Box3 {
-    const all = new Box3();
-    for (const { group, box, sweep } of this.#shown.values()) {
-      if (!group.visible) continue;
-      group.updateMatrix();
-      all.union((sweep?.box ?? box).clone().applyMatrix4(group.matrix));
-    }
-    return all;
+    return [...this.#shown.values()].reduce((all, shown) => (shown.group.visible ? all.union(drawnBox(shown, shown.sweep?.box)) : all), new Box3());
   }
 
   /** Whether the whole part is in the view. */
@@ -1132,7 +1335,7 @@ export class Viewer {
   }
 
   /** None once the part is let go, also before the next frame takes the handles away. */
-  #handleAt({ clientX, clientY }: PointerEvent): Handle | null {
+  #handleAt({ clientX, clientY }: Pick<PointerEvent, "clientX" | "clientY">): Handle | null {
     return this.#handled.length && !this.#poses ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
   }
 
@@ -1188,13 +1391,13 @@ export class Viewer {
     if (this.#hovered !== before) this.#draw();
   }
 
-  /** The nearest part that the ray meets. */
-  #hit(ray: Raycaster): Hit | null {
+  /** The nearest part that the ray meets, apart from the ones that it goes through. */
+  #hit(ray: Raycaster, through?: ReadonlySet<Shown>): Hit | null {
     let nearest: Hit | null = null;
-    for (const [name, { group }] of this.#shown) {
-      const solid = group.visible && solidOf(group);
+    for (const [name, shown] of this.#shown) {
+      const solid = shown.group.visible && !through?.has(shown) && solidOf(shown.group);
       const hit = solid && ray.intersectObject(solid, false)[0];
-      if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point, triangle: hit.faceIndex! };
+      if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point, triangle: hit.faceIndex!, copy: hit.instanceId ?? 0 };
     }
     return nearest;
   }
@@ -1210,15 +1413,7 @@ export class Viewer {
 
   #rayAt(clientX: number, clientY: number): Raycaster {
     const rect = this.#renderer.domElement.getBoundingClientRect();
-    const ray = new Raycaster();
-    ray.layers.enableAll();
-    ray.setFromCamera(
-      new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2),
-      this.#camera.active,
-    );
-    // The flat view also shows what is on this side of its camera.
-    if (this.#camera.isOrthographic) ray.ray.recast(this.#camera.orthographic.near);
-    return ray;
+    return rayFrom(this.#camera.active, ((clientX - rect.left) / rect.width) * 2 - 1, 1 - ((clientY - rect.top) / rect.height) * 2);
   }
 
   #resize(): void {
@@ -1246,16 +1441,49 @@ export class Viewer {
     });
   }
 
-  /** Puts the camera, the parts and the shadows where they are at this moment. Returns true while something moves. */
+  /** Puts the camera and the parts where they are at this moment. Returns true while something moves. */
   #place(now: number): boolean {
     const moving = this.#camera.update(now);
     if (this.#player.tick(now, this.#grab !== null)) this.#showMoment();
     const arriving = this.#arrive(now);
-    if (this.#shadowIsOld && !this.#filmed) {
-      this.#shadowIsOld = false;
-      this.#lighting.fit(this.#filled());
-    }
     return moving || arriving || (this.#player.isPlaying && !this.#grab);
+  }
+
+  /** Puts the shadows and the skin of the people where the parts are. */
+  #shade(): void {
+    this.#bend();
+    if (!this.#shadowIsOld) return;
+    this.#shadowIsOld = false;
+    this.#lighting.fit(this.#filled());
+  }
+
+  /** Gives fewer triangles to what is far away, until the result is called. Only the view has them: a click, a photo, a video and a saved picture meet the whole shape. */
+  #thin(camera: TurntableCamera["active"]): () => void {
+    if (this.#shading === "wire") return () => {};
+    if (this.#grab) this.#far.wait();
+    const { height } = this.#renderer.getDrawingBufferSize(new Vector2());
+    const error = FAR_ERROR * (IN_A_METRE[this.#unit] ?? 1);
+    const thinned: { solid: Mesh; mesh: BufferGeometry }[] = [];
+    for (const shown of this.#shown.values()) {
+      const shape = this.#shapes.get(shown.part.geometry)!;
+      if (!shown.group.visible || (shape.source.indices.length / 3) * shown.places.length < HEAVY) continue;
+      shown.isFar = isFar(camera, height, drawnBox(shown), shown.places, error, shown.isFar);
+      if (!shown.isFar) continue;
+      if (!shape.far) {
+        this.#far.want(shape.source.id, shape.source, error);
+        continue;
+      }
+      const solid = solidOf(shown.group)!;
+      // three.js looks for it in every picture. The skin of someone who moves has another one for each scene.
+      const mesh = drawnOf(shape);
+      if (!mesh.boundingSphere) mesh.computeBoundingSphere();
+      shape.far.boundingSphere = mesh.boundingSphere;
+      solid.geometry = shape.far;
+      thinned.push({ solid, mesh });
+    }
+    return () => {
+      for (const { solid, mesh } of thinned) solid.geometry = mesh;
+    };
   }
 
   get #isSlow(): boolean {
@@ -1276,7 +1504,6 @@ export class Viewer {
     clearTimeout(this.#calm);
     const moving = this.#place(now);
     if (this.#filmed) return this.#renderFilmed(this.#filmed, moving, isSlow && moving);
-    this.#bend();
     const camera = this.#camera.active;
     camera.updateMatrixWorld();
     const view = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
@@ -1287,10 +1514,18 @@ export class Viewer {
     this.#view = view;
     this.#isChanging = false;
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
-    this.#lighting.draw(camera, this.#camera.distance, isInHurry);
+    const thick = this.#thin(camera);
+    try {
+      this.#shade();
+      this.#lighting.draw(camera, this.#camera.distance, isInHurry);
+    } finally {
+      thick();
+    }
+    if (this.#standsIn()) return this.#render(now, isSlow);
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
+    if (this.#receiver) this.#drawOutline([this.#receiver], SELECTION, camera);
     if (!this.#hovered || !this.#chosen || !isSame(this.#hovered, this.#chosen)) this.#drawMark(this.#hovered, HOVERED, camera);
     this.#drawMark(this.#chosen, 1, camera);
     this.#drawHandles(camera);
@@ -1308,6 +1543,7 @@ export class Viewer {
     stage.goTo(second);
     const source: Source = filmed.camera ? { script: filmed.camera } : { view: this.#camera.active, share: frame.height / size.height };
     stage.draw(this.#shot.aim(source, second, filmed.aspect, stage.box), { ...frame, whole: size }, isInHurry);
+    if (this.#standsIn()) return this.#renderFilmed(filmed, moving, isInHurry);
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
     Object.assign(this.#border.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
     if (moving) this.#draw();
@@ -1389,13 +1625,34 @@ function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boole
 }
 
 /** The surface of a part, which is there in every shading. */
-const solidOf = (group: Group): Object3D | undefined => group.children.find((child) => child.userData.solid);
+const solidOf = (group: Group): Mesh | undefined => group.children.find((child): child is Mesh => child.userData.solid);
 
 const edgesOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.edges() ?? new EdgesGeometry(mesh, 1);
 
-function boxOf({ mesh }: Shape, places: readonly Matrix4[]): Box3 {
-  return places.reduce((box, place) => box.union(mesh.boundingBox!.clone().applyMatrix4(place)), new Box3());
+/** Without any place, as it is now */
+const filledBy = ({ skin, mesh }: Shape): Box3 => skin?.box ?? mesh.boundingBox!;
+
+/** The corners that the graphics card has */
+const drawnOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.drawn ?? mesh;
+
+function letGo({ skin, mesh }: Shape): void {
+  mesh.dispose();
+  skin?.dispose();
 }
+
+function boxOf(shape: Shape, places: readonly Matrix4[]): Box3 {
+  const own = filledBy(shape);
+  return places.reduce((box, place) => box.union(own.clone().applyMatrix4(place)), new Box3());
+}
+
+/** What a part fills where it is drawn now, which is not its `box` while it is in the hand or grows. */
+function drawnBox({ group, box }: Shown, whole = box): Box3 {
+  group.updateMatrix();
+  return whole.clone().applyMatrix4(group.matrix);
+}
+
+/** Corners are stored with seven digits, and what comes after those is noise. */
+const tidy = (value: number) => Number(value.toPrecision(7));
 
 /** Shows a motion before the engine makes it real. */
 function place(group: Group, motion: Motion | null): void {
@@ -1425,6 +1682,7 @@ function toBuffer(source: Geometry): BufferGeometry {
   geometry.setAttribute("position", new BufferAttribute(source.positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(source.normals, 3));
   if (source.colors) geometry.setAttribute("color", new BufferAttribute(source.colors, 4));
+  if (source.uvs) geometry.setAttribute("uv", new BufferAttribute(source.uvs, 2));
   geometry.setIndex(new BufferAttribute(source.indices, 1));
   for (const { start, count, material } of source.groups) geometry.addGroup(start, count, material);
   return geometry;

@@ -6,6 +6,7 @@
 //!   3. `tx`      — Copy-on-write snapshot control (`checkpoint`, `rollback`, `undo`, `reset`)
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
+use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
 use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
@@ -204,11 +205,7 @@ fn resources_list() -> Value {
 }
 
 fn resource_read(uri: &str) -> Result<Value, String> {
-    // `sculta://` is the scheme these resources had before the rename.
-    let path = uri
-        .strip_prefix("alchemesh://")
-        .or_else(|| uri.strip_prefix("sculta://"))
-        .unwrap_or_default();
+    let path = uri.strip_prefix("alchemesh://").unwrap_or_default();
     if path == "spec" {
         return Ok(json!({
             "contents": [{
@@ -824,7 +821,7 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
-    let mut log_path = parse_log_path_from(std::env::args().skip(1), alchemesh_core::env::var("MCP_LOG").ok());
+    let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would leave another limit than the one asked for.
     let roots = match roots_from_start() {
         Ok(roots) => roots,
@@ -837,12 +834,20 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
+    let link_mode = match Mode::parse(std::env::args().skip(1)) {
+        Ok(mode) => mode,
+        Err(e) => {
+            eprintln!("ERR: {e}");
+            std::process::exit(2);
+        }
+    };
+    let mut link = EditorLink::new(link_mode);
     let _ = ROOTS.set(roots.clone());
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut scene = Scene::new();
     // Agents resend a whole script for every small edit: recompute only what changed.
-    if alchemesh_core::env::var("OP_CACHE").as_deref() != Ok("0") {
+    if std::env::var("ALCHEMESH_OP_CACHE").as_deref() != Ok("0") {
         scene.enable_op_cache(OP_CACHE_BYTES);
     }
     scene.set_fs_import_roots(roots);
@@ -903,15 +908,17 @@ fn main() {
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
 
         let resp = match method {
-            "initialize" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
+            "initialize" => {
+                let mut result = json!({
                     "protocolVersion": "2024-11-05",
                     "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
                     "serverInfo": { "name": "alchemesh-mcp", "version": env!("CARGO_PKG_VERSION") }
+                });
+                if link_mode != Mode::Off {
+                    result["instructions"] = INSTRUCTIONS.into();
                 }
-            }),
+                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+            }
             "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
             "tools/list" => json!({
                 "jsonrpc": "2.0",
@@ -974,6 +981,7 @@ fn main() {
                         ToolCallResult::err(format!("ERR: internal panic in tool '{name}': {msg}"))
                     }
                 };
+                let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 let is_retry = prev_call_failed && !call_res.is_error;
                 prev_call_failed = call_res.is_error;
                 if let Some(ref lp) = log_path {
@@ -985,7 +993,7 @@ fn main() {
                             args: &args,
                             scene: &scene,
                             res: &call_res,
-                            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+                            elapsed_ms,
                             is_retry,
                         },
                     ) {
@@ -999,7 +1007,9 @@ fn main() {
                         }
                     }
                 }
-                let (content, is_err) = tool_call_content(call_res);
+                let editor_line = link.after(&scene, name, &args, call_res.is_error, elapsed_ms);
+                let (mut content, is_err) = tool_call_content(call_res);
+                content.extend(editor_line.map(|text| json!({ "type": "text", "text": text })));
                 json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -1092,13 +1102,6 @@ mod tests {
             let body = resource_read(uri).unwrap();
             assert_eq!(body["contents"][0]["uri"], uri);
             assert!(!body["contents"][0]["text"].as_str().unwrap().is_empty());
-        }
-        // Clients configured for Sculta ask for the old scheme and get an answer under that name.
-        for old in ["sculta://spec", "sculta://spec/deform"] {
-            let body = resource_read(old).unwrap();
-            let new = resource_read(&old.replace("sculta", "alchemesh")).unwrap();
-            assert_eq!(body["contents"][0]["uri"], old);
-            assert_eq!(body["contents"][0]["text"], new["contents"][0]["text"]);
         }
         let bad_u = resource_read("alchemesh://spec/bogus").unwrap_err();
         assert!(bad_u.contains("alchemesh://spec/deform"));

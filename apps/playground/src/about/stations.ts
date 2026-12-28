@@ -12,18 +12,16 @@ export interface Station {
 }
 
 export const STATIONS: readonly Station[] = [
-  { id: "flange", title: "Drag a number. The part follows.", numbers: { holes: { min: 3, max: 16 }, bore: { min: 8, max: 26 }, collar: { min: 16, max: 80 } }, lines: /^(holes|bore|collar|flange)|add|cut|at=around|bevel/, turn: 0.2 },
-  { id: "gear", title: "One word makes a gear.", numbers: { teeth: { min: 16, max: 34 }, helix: { min: -30, max: 30 } }, lines: /^(teeth|helix|gear)|module/, turn: 0.3 },
-  { id: "vase", title: "A formula can be a shape.", numbers: { waves: { min: 0, max: 11 }, twist: { min: -180, max: 180 } }, lines: /^(waves|twist|def (belly|wave)|vase| +for)/, turn: 0 },
-  { id: "duck", title: "Round shapes melt into each other.", numbers: { soft: { min: 6, max: 18 } }, lines: /^(soft|_)|^ +at=|smooth_add\(_/, turn: -0.5 },
-  { id: "lamp", title: "Move the head. The arm bends to reach it.", numbers: { left: { min: -60, max: 220 }, height: { min: 300, max: 480 } }, lines: /^(left|height|goal|joint\("(sh|el)|reach)|^ +(at|tip)=/, turn: 0.15 },
+  { id: "engine", title: "Drag a number. The engine follows.", numbers: { cylinders: { min: 3, max: 7 }, throw: { min: 8, max: 20 } }, lines: /^(cylinders|throw|crank =|def (side|up|along|reach))/, turn: 0.38 },
+  { id: "clock", title: "Move an axle. The teeth still meet.", numbers: { to_wheel: { min: 40, max: 80 }, to_escape: { min: 0, max: 40 } }, lines: /^(to_|barrel_(at|to)|wheel_(at|to)|escape_at)|^ {4}(barrel|wheel)_(at|t)\b/, turn: 0.3 },
+  { id: "arm", title: "Move the cup. The arm follows.", numbers: { cup_x: { min: 240, max: 400 }, cup_y: { min: -200, max: 200 } }, lines: /^(cup_[xy]|far|heading|reach\()|^ +bend/, turn: Math.PI + 0.42 },
   { id: "person", title: "People come with ten poses.", numbers: { pose: { min: 0, max: 9 }, height: { min: 150, max: 200 } }, lines: /^(pose|height|ana|stool)|^ +("|poses)/, turn: 0.35 },
-  { id: "mug", title: "Save it for Blender, a 3D printer or CAD.", numbers: {}, lines: /^(_|mug|coaster)|shell|rx=|add/, turn: 0.5, canSave: true },
+  { id: "van", title: "Save it for Blender, a 3D printer or CAD.", numbers: { wheel_r: { min: 12, max: 19 } }, lines: /^(wheel_r|floor_z|inst)/, turn: -0.62, canSave: true },
 ];
 
 export type Numbers = Record<string, number>;
 
-const LINE = /^([a-z]+) = (-?[\d.]+)$/;
+const LINE = /^([a-z_]+) = (-?[\d.]+)$/;
 
 /** What to show of a script: text, and the numbers that can be dragged. One "…" stands for the lines between two that are shown. */
 export function pieces(script: string, { numbers, lines }: Station): (string | { name: string; value: number })[] {

@@ -1,6 +1,7 @@
 "use client";
 import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { FORMATS, type Format } from "../engine/types.ts";
+import { TO_EDITOR } from "../addresses.ts";
 import { toLink } from "../studio/share.ts";
 import styles from "./about.module.css";
 import type { Stage } from "./stage.ts";
@@ -23,7 +24,8 @@ export function Workshop({ scripts }: { scripts: string[] }) {
   // The 3D and the engine come when the reader is one screen away.
   useEffect(() => {
     const near = new IntersectionObserver(
-      ([{ isIntersecting }]) => {
+      (seen) => {
+        const { isIntersecting } = seen.at(-1)!;
         if (!isIntersecting) return;
         near.disconnect();
         stage.current = import("./stage.ts").then(({ openStage }) => openStage(frame.current!));
@@ -35,7 +37,8 @@ export function Workshop({ scripts }: { scripts: string[] }) {
           },
         );
       },
-      { rootMargin: "100% 0px" },
+      // The page scrolls in its own box, and a margin counts only around the box that scrolls.
+      { root: root.current!.closest("main"), rootMargin: "100% 0px" },
     );
     near.observe(root.current!);
     // The station in the middle of the screen has the stage.
@@ -124,6 +127,7 @@ function Handle({ name, value, min, max, change }: { name: string; value: number
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
+      data-end={value === min ? "min" : value === max ? "max" : undefined}
       onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={({ clientX }) => from.current && to(from.current.value + ((clientX - from.current.x) / WAY) * (max - min))}
@@ -164,10 +168,10 @@ function Save({ save, name }: { save: (format: Format) => Promise<Uint8Array<Arr
 
 /** The address is made again after each change, so it also works in a new tab. */
 function Open({ script }: { script: string }) {
-  const [address, setAddress] = useState("/");
+  const [address, setAddress] = useState(TO_EDITOR);
   useEffect(() => {
     let isOld = false;
-    void toLink(script, "/").then((link) => isOld || setAddress(link));
+    void toLink(script, TO_EDITOR).then((link) => isOld || setAddress(link));
     return () => {
       isOld = true;
     };

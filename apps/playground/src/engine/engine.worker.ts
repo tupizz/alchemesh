@@ -5,6 +5,9 @@ import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import type { Gift, Replies, Reply, Request } from "./types.ts";
 
+/** What takes long gives its turn after this, and nobody notices the wait. */
+const TURN_MS = 30;
+
 const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
 session.then(
   (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
@@ -31,6 +34,10 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.origin(request.script, request.part, request.spot);
     case "rounding":
       return on.rounding(request.script, request.part, request.edge);
+    case "extent":
+      return on.extent(request.script, request.part, request.fields, TURN_MS);
+    case "resize":
+      return on.resize(request.script, request.part, request.fields, request.side, request.length);
     case "width":
       return on.width(request.script, request.part, request.step, request.width);
     case "shares":
@@ -71,9 +78,9 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "refusal" in value || "hips" in value) return [];
   if ("bytes" in value) return [value.bytes.buffer];
   if (!value.ok) return [];
-  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, follows }) => [positions, normals, indices, colors, follows]);
+  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);
   const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
-  return [...arrays, ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
+  return [...arrays, ...value.images.map(({ bytes }) => bytes), ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
 }
 
 /** Each worker gets the files of the last one. Nobody waits for that, so it only says what went wrong. */
