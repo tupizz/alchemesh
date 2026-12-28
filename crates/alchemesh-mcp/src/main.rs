@@ -205,11 +205,7 @@ fn resources_list() -> Value {
 }
 
 fn resource_read(uri: &str) -> Result<Value, String> {
-    // `sculta://` is the scheme these resources had before the rename.
-    let path = uri
-        .strip_prefix("alchemesh://")
-        .or_else(|| uri.strip_prefix("sculta://"))
-        .unwrap_or_default();
+    let path = uri.strip_prefix("alchemesh://").unwrap_or_default();
     if path == "spec" {
         return Ok(json!({
             "contents": [{
@@ -825,7 +821,7 @@ fn main() {
         eprintln!("ERR: {e}");
         std::process::exit(2);
     }
-    let mut log_path = parse_log_path_from(std::env::args().skip(1), alchemesh_core::env::var("MCP_LOG").ok());
+    let mut log_path = parse_log_path_from(std::env::args().skip(1), std::env::var("ALCHEMESH_MCP_LOG").ok());
     // A blank, bare or missing --root stops the server: dropping it would leave another limit than the one asked for.
     let roots = match roots_from_start() {
         Ok(roots) => roots,
@@ -851,7 +847,7 @@ fn main() {
     let stdout = io::stdout();
     let mut scene = Scene::new();
     // Agents resend a whole script for every small edit: recompute only what changed.
-    if alchemesh_core::env::var("OP_CACHE").as_deref() != Ok("0") {
+    if std::env::var("ALCHEMESH_OP_CACHE").as_deref() != Ok("0") {
         scene.enable_op_cache(OP_CACHE_BYTES);
     }
     scene.set_fs_import_roots(roots);
@@ -1106,13 +1102,6 @@ mod tests {
             let body = resource_read(uri).unwrap();
             assert_eq!(body["contents"][0]["uri"], uri);
             assert!(!body["contents"][0]["text"].as_str().unwrap().is_empty());
-        }
-        // Clients configured for Sculta ask for the old scheme and get an answer under that name.
-        for old in ["sculta://spec", "sculta://spec/deform"] {
-            let body = resource_read(old).unwrap();
-            let new = resource_read(&old.replace("sculta", "alchemesh")).unwrap();
-            assert_eq!(body["contents"][0]["uri"], old);
-            assert_eq!(body["contents"][0]["text"], new["contents"][0]["text"]);
         }
         let bad_u = resource_read("alchemesh://spec/bogus").unwrap_err();
         assert!(bad_u.contains("alchemesh://spec/deform"));

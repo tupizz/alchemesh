@@ -3,9 +3,6 @@
 Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
 Pull requests are welcome, and so are issues with a clear example.
 
-Alchemesh is derived from [Sculta](https://github.com/wrong-nebula/sculta) and is an independent project.
-Report Alchemesh problems here, not there.
-
 ## Your first change
 
 You need Git, [rustup](https://rustup.rs) and a C linker, which Rust uses.
