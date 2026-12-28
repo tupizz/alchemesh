@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { pasteOf } from "../docs/assistants.mjs";
 
 const setups = JSON.parse(readFileSync(new URL("../docs/assistants.json", import.meta.url), "utf8"));
-const { address, assistants } = setups;
+const { assistants } = setups;
+const { name: NAME } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const SERVER = fileURLToPath(new URL("alchemesh-mcp.mjs", import.meta.url));
 
 export const PROGRAMS = assistants.filter(({ setup }) => setup).map(({ id }) => id);
@@ -35,6 +36,20 @@ function nodePath() {
   return found.find((path) => existsSync(path) && realpathSync(path) === realpathSync(process.execPath)) ?? process.execPath;
 }
 
+/**
+ * How an assistant starts this server. Whoever came with npx has nothing installed, so the assistant uses npx too,
+ * and gets each new version. An app that a person did not open from a terminal does not know where Node is:
+ * that is why the paths are whole, and `npx` needs them in PATH once more.
+ */
+function serverEntry() {
+  const command = nodePath();
+  if (!SERVER.includes(`${sep}_npx${sep}`)) return { command, args: [SERVER] };
+  const npx = join(dirname(process.env.npm_execpath ?? ""), "npx-cli.js");
+  if (!existsSync(npx)) throw new Error(`this npx cannot be used by an assistant. Install the program first: npm install -g ${NAME}`);
+  const system = process.platform === "win32" ? [join(process.env.SystemRoot ?? "C:\\Windows", "System32")] : ["/usr/local/bin", "/usr/bin", "/bin"];
+  return { command, args: [npx, "-y", NAME, "mcp"], env: { PATH: [...new Set([dirname(command), ...system])].join(delimiter) } };
+}
+
 function fileOf({ home, ...places }) {
   const file = places.file ?? places[process.platform] ?? places.linux;
   const own = home && process.env[home];
@@ -45,15 +60,14 @@ function fileOf({ home, ...places }) {
 
 /** The new text of the file, with the lines that the person sees. `null` when nothing changes, and `byHand` when this program cannot do it safely. */
 function change(format, extra, text) {
-  const command = nodePath();
-  const args = [SERVER];
+  const { command, args, env } = serverEntry();
   if (format === "toml") {
-    const lines = `[mcp_servers.alchemesh]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`;
+    const lines = `[mcp_servers.alchemesh]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n${env ? `env = { PATH = ${JSON.stringify(env.PATH)} }\n` : ""}`;
     if (text.includes(lines)) return null;
     if (/^\s*(\[\s*mcp_servers\s*\.\s*["']?alchemesh\b|mcp_servers\s*[.=])/m.test(text)) return { lines, byHand: "it already has other settings for MCP servers" };
     return { lines, text: text && text.replace(/\n*$/, "\n\n") + lines || lines };
   }
-  const entry = format === "opencode" ? { type: "local", command: [command, ...args] } : { ...extra, command, args };
+  const entry = format === "opencode" ? { type: "local", command: [command, ...args], ...(env && { environment: env }) } : { ...extra, command, args, ...(env && { env }) };
   const lines = `"alchemesh": ${JSON.stringify(entry, null, 2)}\n`;
   const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
   let all;
@@ -84,7 +98,6 @@ export async function setup(program) {
     process.stdout.write(`${one.name} has a command of its own:\n\n${indented(pasteOf(setups, one))}\n`);
     return 1;
   }
-  if (SERVER.includes(`${sep}_npx${sep}`)) throw new Error(`npx takes this program away again. Install it first: npm install -g ${address}`);
   const { format, entry, ...places } = one.setup;
   const named = fileOf(places);
   // Whoever keeps the settings in another folder has a link here, and the link stays.
