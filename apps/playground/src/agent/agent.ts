@@ -37,8 +37,9 @@ export type AgentEvent =
   | { kind: "result"; id: string; ok: boolean; image?: Picture }
   | { kind: "cost"; dollars: number };
 
+/** `script` means that the answer ended, and its last script does not run. */
 export class AgentError extends Error {
-  readonly reason: "refusal" | "length" | "steps" | "input";
+  readonly reason: "refusal" | "length" | "steps" | "input" | "script";
   constructor(reason: AgentError["reason"]) {
     super(reason);
     this.reason = reason;
@@ -53,6 +54,8 @@ export class Agent {
   #system: string | null = null;
   #workspace: Workspace;
   #emit: (event: AgentEvent) => void;
+  /** The conversation has the last message, because an answer to it began. */
+  #isHeard = false;
 
   constructor(workspace: Workspace, emit: (event: AgentEvent) => void, before?: Before) {
     this.#workspace = workspace;
@@ -73,6 +76,11 @@ export class Agent {
     this.#conversation.see(scene);
   }
 
+  /** What the person read about an answer that did not reach its end. The model reads it with the next message. */
+  told(words: string): void {
+    if (this.#isHeard) this.#conversation.end(words);
+  }
+
   /** Another account or another company gets another agent, because the messages carry thinking that only the first one can read. */
   async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
     const { limits } = line;
@@ -80,6 +88,7 @@ export class Agent {
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
     const takeBack = this.#conversation.ask(text, page(), limits);
 
+    this.#isHeard = false;
     let isAnswered = false;
     let told = "";
     for (let request = 0; request < MAX_REQUESTS; request++) {
@@ -95,8 +104,10 @@ export class Agent {
           this.#conversation.startAgain(page());
           continue;
         }
-        // Nobody answered this message, so asking again must not send it twice.
-        if (request === 0 || this.#conversation.isFresh) takeBack();
+        // The next message must not bring along one that nobody answered, that is too long, or that the model declined.
+        const isDeclined = request === 0 && error instanceof AgentError && error.reason === "refusal";
+        if (isDeclined || isTooLong(error)) this.#isHeard = false;
+        if (!this.#isHeard) takeBack();
         throw error;
       }
       this.#conversation.answer(message.content);
@@ -141,6 +152,7 @@ export class Agent {
             thought = null;
           }
           if (event.type !== "content_block_start") return;
+          this.#isHeard = true;
           if (event.content_block.type === "thinking") this.#emit({ kind: "thinking", text: (thought = ""), done: false });
           const block = event.content_block;
           json = "";
