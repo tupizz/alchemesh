@@ -1,0 +1,95 @@
+/** One side of a part goes out or in by a number of the script, and all the rest of the part stays where it is. */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
+import type { Spot, Vec3 } from "../../src/engine/types.ts";
+import { fields } from "../../src/language/change.ts";
+import { describe, readRows } from "../../src/language/operations.ts";
+
+const session = new Session((await loadAlchemesh()) as never);
+const page = async (name: string) => (await readFile(new URL(`../../../../docs/reference/${name}.md`, import.meta.url))).toString();
+const OPERATIONS = describe(readRows(await page("operations"), await page("language-and-formats")), session.reference());
+
+/** The corners of the part, each of them once. */
+function corners(script: string): Vec3[] {
+  const run = new Session(engineOf()).run(script);
+  assert.ok(run.ok, "message" in run ? `${run.message}\n${script}` : "");
+  const part = run.parts.find(({ name }) => name === "p")!;
+  const { positions } = run.geometries.find(({ id }) => id === part.geometry)!;
+  const m = part.matrices[0];
+  const all = new Map<string, Vec3>();
+  for (let i = 0; i < positions.length; i += 3) {
+    const [x, y, z] = positions.subarray(i, i + 3);
+    const at = [0, 1, 2].map((k) => m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]) as Vec3;
+    all.set(at.map((value) => (Math.round(value * 1e3) / 1e3 + 0).toFixed(3)).join(), at);
+  }
+  return [...all.values()];
+}
+const shared = await loadAlchemesh();
+const engineOf = () => shared as never;
+const range = (script: string) => [0, 1, 2].map((k) => {
+  const all = corners(script).map((at) => at[k]);
+  return [Math.min(...all), Math.max(...all)].map((value) => Number(value.toFixed(3)));
+});
+const pull = (script: string, spot: Spot, by: number) => session.pull(script, "p", fields(script, "p", OPERATIONS), spot, by);
+const RIGHT: Spot = { at: [30, 1, 1], normal: [1, 0, 0] };
+
+test("the right side of a box goes out, and the left one stays", () => {
+  assert.equal(pull("p = box(60, 40, 24)", RIGHT, 10), "p = box(70, 40, 24, at=(5, 0, 0))");
+  assert.equal(pull("p = box(60, 40, 24, at=(5, 0, 12))", { at: [35, 1, 1], normal: [1, 0, 0] }, 10), "p = box(70, 40, 24, at=(10, 0, 12))");
+  assert.equal(pull("p = box(60, 40, 24)", { at: [-30, 1, 1], normal: [-1, 0, 0] }, 10), "p = box(70, 40, 24, at=(-5, 0, 0))");
+  assert.equal(pull("p = box(60, 40, 24)", RIGHT, -20), "p = box(40, 40, 24, at=(-10, 0, 0))");
+});
+
+test("the top of a box on the ground is only its height, and its lower side goes down", () => {
+  assert.equal(pull("p = box(60, 40, 24, z0=0)", { at: [1, 1, 24], normal: [0, 0, 1] }, 6), "p = box(60, 40, 30, z0=0)");
+  assert.equal(pull("p = box(60, 40, 24, z0=0)", { at: [1, 1, 0], normal: [0, 0, -1] }, 6), "p = box(60, 40, 30, z0=-6)");
+  const drawn = "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], -10, 0)";
+  assert.equal(pull(drawn, { at: [10, 9, 0], normal: [0, 0, 1] }, 6), drawn.replace("-10, 0)", "-10, 6)"));
+  assert.equal(pull(drawn, { at: [10, 9, -10], normal: [0, 0, -1] }, 6), drawn.replace("-10, 0)", "-16, 0)"));
+  assert.equal(pull(drawn, { at: [10, 9, -10], normal: [0, 0, -1] }, -10), null);
+  assert.equal(pull("p = cyl(10, 24, z0=0)", { at: [1, 1, 24], normal: [0, 0, 1] }, 6), "p = cyl(10, 30, z0=0)");
+});
+
+test("holes, rounds, colours, a move and a turn of the part stay as they are", () => {
+  const cases: [string, Spot, Vec3][] = [
+    ["p = box(60, 40, 24) | cut(cyl(5, 30) | move(10, 0, 0))", RIGHT, [1, 0, 0]],
+    ["p = box(60, 40, 24) | bevel(vertical, 6, segs=8)", RIGHT, [1, 0, 0]],
+    ['p = box(60, 40, 24) | color(1, 0, 0) | color(1, 1, 1, faces="max_z")', RIGHT, [1, 0, 0]],
+    ["p = box(60, 40, 24) | move(100, 0, 0)", { at: [130, 1, 1], normal: [1, 0, 0] }, [1, 0, 0]],
+    ["p = box(60, 40, 24) | rot(0, 0, 90)", { at: [1, 30, 1], normal: [0, 1, 0] }, [0, 1, 0]],
+    ["p = box(60, 40, 24) | rot(0, 0, 30)", { at: [30 * Math.cos(Math.PI / 6), 15, 1], normal: [Math.cos(Math.PI / 6), 0.5, 0] }, [Math.cos(Math.PI / 6), 0.5, 0]],
+  ];
+  for (const [script, spot, way] of cases) {
+    const after = pull(script, spot, 8);
+    assert.ok(after, script);
+    const [old, now] = [corners(script), corners(after)];
+    assert.equal(now.length, old.length, after);
+    const far = Math.max(...old.map((at) => at.reduce((sum, value, k) => sum + value * way[k], 0)));
+    const has = (all: Vec3[], at: Vec3) => all.some((one) => Math.hypot(...one.map((value, k) => value - at[k])) < 1e-2);
+    for (const at of old) {
+      const isOut = at.reduce((sum, value, k) => sum + value * way[k], 0) > far - 0.01;
+      const moved = at.map((value, k) => value + 8 * way[k]) as Vec3;
+      assert.ok(isOut ? has(now, moved) && !has(now, at) : has(now, at) || has(now, moved), `${after}: ${at}`);
+    }
+  }
+});
+
+test("a side that no number moves alone cannot be pulled", () => {
+  // The wall of a hole goes with both sides, and a part without numbers has none to change.
+  assert.equal(pull("p = box(60, 40, 24) | scale(2, 1, 1)", { at: [60, 1, 1], normal: [1, 0, 0] }, 8), null);
+  assert.equal(pull("p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10)", { at: [30, 10, 5], normal: [1, 0, 0] }, 8), null);
+  // Past the other side.
+  assert.equal(pull("p = box(60, 40, 24)", RIGHT, -60), null);
+  assert.equal(pull("p = box(60, 40, 24)", RIGHT, -80), null);
+  // The hole would come out through the side.
+  assert.equal(pull("p = box(60, 40, 24) | cut(cyl(5, 30) | move(20, 0, 0))", RIGHT, -8), null);
+});
+
+test("a length that several parts share changes for all of them, and only this one is put back", () => {
+  const script = "w = 60\np = box(w, 40, 24)\nq = box(w, 10, 5, at=(0, 50, 0))\n";
+  assert.equal(pull(script, RIGHT, 10), "w = 70\np = box(w, 40, 24, at=(5, 0, 0))\nq = box(w, 10, 5, at=(0, 50, 0))\n");
+  assert.deepEqual(range("p = box(70, 40, 24, at=(5, 0, 0))")[0], [-30, 40]);
+});

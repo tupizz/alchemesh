@@ -13,6 +13,7 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
+import { pulled } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
@@ -362,6 +363,16 @@ export class Session {
   /** The script where this side of the part is that long. `null` when no change does only that. */
   resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
     return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number): string | null {
+    const asked = this.#asked(script, part, fields);
+    return pulled(asked, this.#madeSpot(script, part, asked.build(script), spot), by);
+  }
+
+  #madeSpot(script: string, part: string, made: Solid | null, spot: Spot): Spot {
+    return spotThrough(this.#unmoved(script, part, made), spot);
   }
 
   /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */
