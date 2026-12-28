@@ -29,17 +29,17 @@ const countDraws = (page: Page) =>
   });
 const draws = (page: Page) => page.evaluate(() => (globalThis as unknown as { draws: number }).draws);
 
-/** Every picture seems to take a 60th of a second, so a computer without a graphics card is not slow for the page. */
-const drawSteadily = (page: Page) =>
-  page.addInitScript(() => {
+/** Every picture seems to take as long, so a computer without a graphics card is not slow for the page. In milliseconds, and the page calls 50 slow. */
+const drawSteadily = (page: Page, each = 1000 / 60) =>
+  page.addInitScript((each) => {
     const ask = requestAnimationFrame;
     let [last, pictures] = [0, 0];
     globalThis.requestAnimationFrame = (draw) =>
       ask((time) => {
         if (time !== last) [last, pictures] = [time, pictures + 1];
-        draw((pictures * 1000) / 60);
+        draw(pictures * each);
       });
-  });
+  }, each);
 
 /** The objects that the lamp lit, one after the other. */
 const countLit = (page: Page) =>
@@ -85,7 +85,9 @@ test.describe("with a pointer", () => {
   });
 
   test("the lamp goes round once, and then the page draws nothing", async ({ page }) => {
-    await drawSteadily(page);
+    // The way home takes some 20 pictures, and without a graphics card each one can take a second.
+    await page.setViewportSize({ width: 1000, height: 600 });
+    await drawSteadily(page, 48);
     await countLit(page);
     await countDraws(page);
     // Every wait takes an eighth of its time.
@@ -121,7 +123,7 @@ test.describe("with a pointer", () => {
   });
 
   test("on a slow computer the lamp ends its round", async ({ page }) => {
-    await drawSlowly(page);
+    await drawSlowly(page, 15);
     await countLit(page);
     await page.goto("/about");
     await live(page).waitFor();
@@ -129,6 +131,32 @@ test.describe("with a pointer", () => {
     await page.waitForTimeout(6000);
     expect((await lit(page)).length).toBeLessThan(3);
     await expect(page.locator("[data-object][data-lit]")).toHaveCount(0);
+  });
+
+  test("after a slow moment the lamp moves again for somebody who moves", async ({ page }) => {
+    // At first a picture takes a quarter of a second, and later as long as the page still takes for good.
+    await page.addInitScript(() => {
+      const ask = requestAnimationFrame;
+      let [last, now] = [0, 0];
+      Object.assign(globalThis, { each: 250 });
+      globalThis.requestAnimationFrame = (draw) =>
+        ask((time) => {
+          if (time !== last) [last, now] = [time, now + (globalThis as unknown as { each: number }).each];
+          draw(now);
+        });
+    });
+    await countDraws(page);
+    await page.goto("/about");
+    await live(page).waitFor();
+    // The stage of the next section draws too, until its first object is there.
+    await page.locator('[data-shows="flange"]').waitFor();
+    await page.waitForTimeout(1000);
+    // It goes there at once, because the pictures are slow.
+    expect(await picturesOf(page, () => page.mouse.move(900, 720))).toBeLessThan(8);
+    await page.evaluate(() => Object.assign(globalThis, { each: 48 }));
+    // Longer than the lamp rests.
+    await page.waitForTimeout(4000);
+    expect(await picturesOf(page, () => page.mouse.move(500, 720))).toBeGreaterThan(8);
   });
 
   test("an object that the lamp lit on its own goes quiet when the pointer leaves it", async ({ page }) => {
@@ -232,12 +260,12 @@ test("with less motion the pointer moves nothing, and a click still moves the li
   expect(await draws(page)).toBe(once);
 });
 
-/** Between two pictures the page sees 15 times the time that passed. With 60 a second, that is as slow as 4. */
-const drawSlowly = async (page: Page) => {
-  await page.addInitScript(() => {
+/** Between two pictures the page sees many times the time that passed. With 60 a second, 2.9 times that is as slow as 21, which the page does not yet call slow. */
+const drawSlowly = async (page: Page, times = 2.9) => {
+  await page.addInitScript((times) => {
     const ask = requestAnimationFrame;
-    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * 15));
-  });
+    globalThis.requestAnimationFrame = (draw) => ask((time) => draw(time * times));
+  }, times);
   await countDraws(page);
 };
 /**
@@ -278,8 +306,8 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
   // Somebody who moves stops the round of the lamp.
   await page.mouse.move(900, 720);
   await page.waitForTimeout(1500);
-  // Two seconds.
-  expect(await picturesOf(page, () => page.mouse.move(500, 720))).toBeLessThanOrEqual(8);
+  // One second. A lamp that counts pictures needs 45.
+  expect(await picturesOf(page, () => page.mouse.move(500, 720))).toBeLessThanOrEqual(24);
 });
 
 /** As in a browser that has it off. */
@@ -351,7 +379,7 @@ test.describe("an object in the hands of the reader", () => {
     const box = (await stage(page).locator("canvas").boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
-    expect(await picturesOf(page, () => page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2))).toBeLessThanOrEqual(8);
+    expect(await picturesOf(page, () => page.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2))).toBeLessThanOrEqual(24);
   });
 
   test("the keys change a number, and stop at its ends", async ({ page }) => {

@@ -13,8 +13,11 @@ const LIMIT = (75 * Math.PI) / 180;
 const HEAD = ["wrist", "shade", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
-/** This many pictures in a row that took longer than this, in seconds, and the lamp goes everywhere at once: each picture is work that the rest of the page waits for. */
-const SLOW = { pictures: 8, each: 0.05 };
+/**
+ * Each picture is work that the rest of the page waits for. When some in a row are slow, the lamp goes everywhere at once for a while.
+ * In seconds: from where on a picture is slow, how long they take together, and how long until the lamp tries again. One slow picture alone is nothing.
+ */
+const SLOW = { each: 0.05, pictures: 3, together: 0.4, rest: 3 };
 /** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
 const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
@@ -188,15 +191,23 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
 
   let last = 0;
   let haste = HASTE;
-  /** The pictures in a row that took too long. */
-  let slow = 0;
+  /** The slow pictures in a row. */
+  let slow = { pictures: 0, seconds: 0 };
+  let restsUntil = 0;
+  let isRoundOver = false;
   const step = (time: number) => {
     const isGoing = last > 0;
     const passed = isGoing ? (time - last) / 1000 : 1 / 60;
     last = time;
-    if (isGoing) slow = passed > SLOW.each ? slow + 1 : 0;
+    if (isGoing) slow = passed > SLOW.each ? { pictures: slow.pictures + 1, seconds: slow.seconds + passed } : { pictures: 0, seconds: 0 };
+    const isSlow = slow.pictures >= SLOW.pictures && slow.seconds > SLOW.together;
+    if (isSlow) {
+      slow = { pictures: 0, seconds: 0 };
+      restsUntil = performance.now() + SLOW.rest * 1000;
+      isRoundOver = true;
+    }
     now.lerp(goal, 1 - Math.exp(-haste * passed));
-    if (now.distanceTo(goal) < 0.0004 || slow === SLOW.pictures) {
+    if (now.distanceTo(goal) < 0.0004 || isSlow) {
       now.copy(goal);
       renderer.setAnimationLoop(null);
       last = 0;
@@ -205,7 +216,7 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   };
   const lookAt = (point: Vector3) => {
     goal.copy(point);
-    if (!isStill.matches && slow < SLOW.pictures) return renderer.setAnimationLoop(step);
+    if (!isStill.matches && performance.now() >= restsUntil) return renderer.setAnimationLoop(step);
     now.copy(goal);
     draw();
   };
@@ -237,7 +248,8 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   let next = 0;
   const goRound = () => {
     const thing = things.filter(({ body }) => body.visible)[next];
-    if (!thing || slow === SLOW.pictures) {
+    if (!thing || isRoundOver) {
+      haste = HASTE;
       for (const { link } of things) delete link.dataset.lit;
       return lookAt(home());
     }
