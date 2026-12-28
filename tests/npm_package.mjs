@@ -19,8 +19,9 @@ const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8"));
 
 let server;
 try {
-  execFileSync("npm", ["pack", "--pack-destination", home], { cwd: root, stdio: "ignore", shell: isWindows });
-  const tarball = readFileSync(join(home, readdirSync(home).find((name) => name.endsWith(".tgz"))));
+  // The release tests the same file that it publishes.
+  if (!process.env.ALCHEMESH_TARBALL) execFileSync("npm", ["pack", "--pack-destination", home], { cwd: root, stdio: "ignore", shell: isWindows });
+  const tarball = readFileSync(process.env.ALCHEMESH_TARBALL ?? join(home, readdirSync(home).find((name) => name.endsWith(".tgz"))));
 
   server = createServer(({ url }, response) => {
     if (url === "/a.tgz") return response.end(tarball);
