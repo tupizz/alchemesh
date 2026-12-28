@@ -12,13 +12,17 @@ use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
-use alchemesh_core::scene::{second, Copies, Origin, Recorder, SceneMark, Timeline};
+use alchemesh_core::scene::{in_order, instants, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Two minutes are 3600 moments.
 const MAX_SECONDS: f64 = 120.0;
+/// A step between two keys is a cut when it is this many times as large as what comes right before and after it.
+const JUMP: f64 = 10.0;
+/// Two seconds that are closer than this are the same one.
+const SAME: f64 = 1e-9;
 
 /// A mesh that an operation made.
 #[derive(Clone)]
@@ -59,6 +63,10 @@ pub(crate) struct Moments {
     now: f64,
     /// How long the longest `animate` takes
     pub(crate) seconds: f64,
+    /// When a value changes at once
+    cuts: Vec<f64>,
+    /// Whether some moves are nearly as sudden
+    is_quick: bool,
     /// Whether the statement of now depends on time, and the names that do
     is_moving: bool,
     moving: HashSet<String>,
@@ -190,10 +198,10 @@ impl Moments {
     }
 
     /// Goes to a moment, and forgets the meshes that the last one did not use.
-    fn go_to(&mut self, moment: usize) {
+    fn go_to(&mut self, moment: usize, now: f64) {
         self.lines.clear();
         self.moment = Some(moment);
-        self.now = second(self.seconds, moment);
+        self.now = now;
         self.moving.clear();
         self.made.retain(|_, made| made.moment + 1 >= moment);
     }
@@ -203,8 +211,9 @@ impl Moments {
         let mut recorder = Recorder::default();
         // The angle and the distance are others at every moment, and it is the same problem.
         let mut problems = Vec::new();
-        for moment in 0..Timeline::moments(self.seconds) {
-            self.go_to(moment);
+        let cuts = in_order(std::mem::take(&mut self.cuts));
+        for (moment, instant) in instants(self.seconds, &cuts).iter().enumerate() {
+            self.go_to(moment, instant.asked);
             let when = format!("at {} s", (self.now * 100.0).round() / 100.0);
             let mut now = start.clone();
             let mut evaluator = Evaluator::new(&mut now, None);
@@ -237,7 +246,7 @@ impl Moments {
         for name in &recorder.repainted {
             scene.push_warning(format!("'{name}' changes its material or its light with time. The motion has the one of the first moment"));
         }
-        scene.set_motion(start, self.seconds, recorder);
+        scene.set_motion(start, self.seconds, cuts, self.is_quick, recorder);
         Ok(())
     }
 }
@@ -249,7 +258,8 @@ fn eased(ease: &str, part: f64, ctx: &str) -> Result<f64, String> {
         "in" => part * part,
         "out" => part * (2.0 - part),
         "in_out" => part * part * (3.0 - 2.0 * part),
-        _ => return Err(format!("{ctx}: ease is \"linear\", \"in\", \"out\" or \"in_out\", not \"{ease}\"")),
+        "hold" => f64::from(part >= 1.0),
+        _ => return Err(format!("{ctx}: ease is \"linear\", \"in\", \"out\", \"in_out\" or \"hold\", not \"{ease}\"")),
     })
 }
 
@@ -262,6 +272,43 @@ fn mix(from: &Val, to: &Val, part: f64, ctx: &str) -> Result<Val, String> {
         }
         _ => Err(format!("{ctx}: every value is a number, or every value is a point (x, y, z)")),
     }
+}
+
+/// How far it is from one value to another.
+fn distance(from: &Val, to: &Val, ctx: &str) -> Result<f64, String> {
+    // It says what is wrong with two values that do not go together.
+    mix(from, to, 0.0, ctx)?;
+    Ok(match (from, to) {
+        (Val::Num(from), Val::Num(to)) => (to - from).abs(),
+        _ => (to.as_vec3(ctx)? - from.as_vec3(ctx)?).len(),
+    })
+}
+
+/// How something goes from one key to the next.
+#[derive(Clone, Copy, PartialEq)]
+enum Step {
+    Move,
+    /// A move that is nearly as sudden as a cut
+    Quick,
+    Cut,
+}
+
+/// With "hold" every step is a cut. The others are one when they take no longer than a moment, and go much
+/// farther than what is right before and after them goes in a moment.
+fn steps_of(keys: &[(f64, Val)], ease: &str, ctx: &str) -> Result<Vec<Step>, String> {
+    const MOMENT: f64 = 1.0 / MOMENTS_PER_SECOND;
+    let ways = keys.windows(2).map(|pair| Ok((pair[1].0 - pair[0].0, distance(&pair[0].1, &pair[1].1, ctx)?))).collect::<Result<Vec<_>, String>>()?;
+    let in_a_moment = |at: usize| ways.get(at).map_or(0.0, |(seconds, far)| far * (MOMENT / seconds).min(1.0));
+    let step = |(at, (seconds, far)): (usize, &(f64, f64))| {
+        let is_sudden = *far > JUMP * in_a_moment(at.wrapping_sub(1)).max(in_a_moment(at + 1));
+        match () {
+            () if *far == 0.0 => Step::Move,
+            () if ease == "hold" || is_sudden && *seconds <= MOMENT + SAME => Step::Cut,
+            () if is_sudden && *seconds < 3.0 * MOMENT => Step::Quick,
+            () => Step::Move,
+        }
+    };
+    Ok(ways.iter().enumerate().map(step).collect())
 }
 
 /// The seconds and the values of `keys=[(0, value), (1, value)]`.
@@ -313,10 +360,19 @@ impl Evaluator<'_> {
         });
         // Every value is read, so a wrong one is not found later.
         let mut result = mix(&keys[0].1, &keys[0].1, 0.0, ctx)?;
-        for pair in keys.windows(2) {
+        eased(ease, 0.0, ctx)?;
+        for (pair, step) in keys.windows(2).zip(steps_of(&keys, ease, ctx)?) {
             let [(start, from), (end, to)] = pair else { continue };
-            let part = ((now - start) / (end - start)).clamp(0.0, 1.0);
-            let value = mix(from, to, eased(ease, part, ctx)?, ctx)?;
+            let is_cut = step == Step::Cut;
+            let part = if is_cut { f64::from(now + SAME >= *end) } else { ((now - start) / (end - start)).clamp(0.0, 1.0) };
+            let value = mix(from, to, eased(if is_cut { "hold" } else { ease }, part, ctx)?, ctx)?;
+            if let Some(moments) = self.moments.as_deref_mut().filter(|moments| moments.moment.is_none()) {
+                match step {
+                    Step::Move => {}
+                    Step::Quick => moments.is_quick = true,
+                    Step::Cut => moments.cuts.push(*end),
+                }
+            }
             if now >= *start {
                 result = value;
             }

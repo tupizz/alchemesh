@@ -5456,7 +5456,7 @@ pub(crate) fn eval_pipe_inner(
 /// Gives the scene the movement of the script that made it from `start`.
 fn give_motion(start: &Scene, scene: &mut Scene, moments: Option<Moments>, work: &mut usize) -> Result<(), String> {
     let Some(mut moments) = moments else {
-        scene.set_motion(start, 0.0, Recorder::default());
+        scene.set_motion(start, 0.0, Vec::new(), false, Recorder::default());
         return Ok(());
     };
     moments.play(start, scene, work)?;
