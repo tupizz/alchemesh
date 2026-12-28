@@ -44,7 +44,7 @@ export class OpenProject {
   #project: Project;
   #isKept: boolean;
   #isDropped = false;
-  /** The script that its picture shows. */
+  /** The script that its picture shows, as far as this page knows. The page before it can have gone without taking one. */
   #painted: string | null = null;
   /** What the disk does not have yet. */
   #unsaved: Partial<Project> = {};
@@ -91,7 +91,6 @@ export class OpenProject {
     await shelf.tidy(project).catch(() => {});
     const open = new OpenProject(shelf, project, engine, true, await shelf.files(project));
     open.#release = release;
-    open.#painted = project.script;
     void open.awaitFiles(project);
     remember(project.id);
     return open;
@@ -215,9 +214,11 @@ export class OpenProject {
     return this.#isKept && this.#shelf.projects.isHere && this.#painted !== this.#project.script;
   }
 
-  async paint(picture: Blob, script: string): Promise<void> {
+  /** One of a scene that still waits for a file, so not `isWhole`, takes no place of a better one. */
+  async paint(picture: Blob, script: string, isWhole: boolean): Promise<void> {
     if (!this.#isKept) return;
-    this.#painted = script;
+    if (isWhole) this.#painted = script;
+    else if (await this.#shelf.picture(this.#project.id).catch(() => undefined)) return;
     await this.#shelf.paint(this.#project.id, picture, script).catch(() => {});
   }
 

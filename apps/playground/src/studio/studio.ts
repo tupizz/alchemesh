@@ -447,7 +447,10 @@ export class Studio {
   /** The browser gave the projects after the page had started, or refused to. This page goes on with what it has. */
   hearShelf(refused: NotKept | null): void {
     if (refused === "newer") this.#set({ notKept: refused });
-    else if (!refused) this.#project?.said();
+    if (refused) return;
+    this.#project?.said();
+    // There was no place for it when the scene came.
+    this.#paintLater();
   }
 
   /** Says something that the person should know. */
@@ -530,8 +533,15 @@ export class Studio {
     const script = this.document.settled;
     const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
+    const isWhole = !this.#state.absent.length;
     const { bytes, type } = await toPicture(photo.canvas);
-    await this.#project.paint(new Blob([bytes], { type }), script);
+    await this.#project.paint(new Blob([bytes], { type }), script, isWhole);
+  }
+
+  /** Once the scene stays as it is. */
+  #paintLater(): void {
+    clearTimeout(this.#latePicture);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
   }
 
   #unlink: (() => void) | null = null;
@@ -1900,6 +1910,8 @@ export class Studio {
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
+    // The answer goes on after its last change to the scene, and nothing takes a picture until it ends.
+    this.#paintLater();
     this.#noteHistory();
     this.#choose(this.#state.selection, false);
     // A site without a free trial asks for a connection as if it had never tried.
@@ -2125,8 +2137,7 @@ export class Studio {
     this.materials = materials;
     const { selection } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
-    clearTimeout(this.#latePicture);
-    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
+    this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
     // The scene from before a new part can come after it, and the part is still on its way.
