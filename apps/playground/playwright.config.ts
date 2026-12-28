@@ -18,9 +18,6 @@ const TRIAL = {
 // Never an old server: it would serve the page of an earlier build.
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
-/** Rooms, files and videos take almost half of the time of all tests. A shard counts tests and not seconds, so these have their own. */
-const LONG = ["rooms.spec.ts", "save.spec.ts", "video.spec.ts"];
-
 /** These use the names of the site, and other browsers. */
 const ADDRESSES = "addresses*.spec.ts";
 
@@ -35,12 +32,11 @@ export default defineConfig({
   reporter: [["list"]],
   // The full browser draws WebGL as a visitor sees it. The headless shell does not have the same graphics.
   use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
-  // CI runs each project in its own shards. A new file is part of "page" without a change here.
+  // CI deals out the tests of "page" and "undo" to its jobs. A new file is part of "page" without a change here.
   projects: [
-    { name: "page", testIgnore: ["undo.spec.ts", ADDRESSES, ...LONG] },
+    { name: "page", testIgnore: ["undo.spec.ts", ADDRESSES] },
     // Two or three pages one after the other, each of which loads the engine.
     { name: "addresses", testMatch: ADDRESSES, timeout: 120_000 },
-    { name: "long", testMatch: LONG },
     // Dozens of steps each, which a machine without a graphics card draws one by one.
     { name: "undo", testMatch: "undo.spec.ts", timeout: 180_000 },
   ],
