@@ -114,6 +114,7 @@ impl Added {
     fn animate(&mut self, root: &mut Value, timeline: &Timeline, tracks: &Tracks) -> Result<(), String> {
         let instants = timeline.instants();
         let moments: Vec<Instant> = instants.iter().copied().filter(|instant| instant.is_moment).collect();
+        let apart = apart(&instants);
         let (mut samplers, mut channels) = (Vec::new(), Vec::new());
         // Without a cut they are the same seconds, and they are in the file once.
         let mut inputs: [Option<usize>; 2] = [None; 2];
@@ -149,8 +150,12 @@ impl Added {
                     numbers = keys.iter().flat_map(|at| numbers[at * width..][..width].to_vec()).collect();
                     (self.seconds(&keys.iter().map(|at| instants[*at].second).collect::<Vec<_>>(), root), "STEP")
                 } else {
+                    if kind == 1 {
+                        numbers = apart.iter().flat_map(|(at, _)| numbers[at * width..][..width].to_vec()).collect();
+                    }
                     let input = match inputs[kind] {
                         Some(input) => input,
+                        None if kind == 1 => *inputs[kind].insert(self.seconds(&apart.iter().map(|(_, second)| *second).collect::<Vec<_>>(), root)),
                         None => *inputs[kind].insert(self.seconds(&instants.iter().map(|instant| instant.second).collect::<Vec<_>>(), root)),
                     };
                     (input, "LINEAR")
@@ -168,4 +173,35 @@ impl Added {
         root["animations"] = serde_json::from_str(&text).map_err(|why| format!("glTF JSON: {why}"))?;
         Ok(())
     }
+}
+
+/// How long before a cut the key before it is, in seconds. Blender makes one key of two that are less than a
+/// hundredth of a frame apart, and then what moves goes straight through the cut.
+const BEFORE_A_CUT: f64 = 5e-4;
+
+/// The instants that get a key, with its second. A moment that is too close to a cut has none: the keys of the
+/// cut say the same.
+fn apart(instants: &[Instant]) -> Vec<(usize, f64)> {
+    let mut keys: Vec<(usize, f64)> = Vec::with_capacity(instants.len());
+    let is_free = |at: usize| at > 0 && at + 1 < instants.len() && instants[at].is_moment && !instants[at].is_cut;
+    for (at, instant) in instants.iter().enumerate() {
+        let is_before = !instant.is_cut && !instant.is_moment;
+        let Some(&(last, known)) = keys.last() else {
+            keys.push((at, instant.second));
+            continue;
+        };
+        if !is_before {
+            if !(is_free(at) && instants[last].is_cut && instant.second - known < BEFORE_A_CUT) {
+                keys.push((at, instant.second));
+            }
+            continue;
+        }
+        let second = instant.second - BEFORE_A_CUT;
+        if is_free(last) && second - known < BEFORE_A_CUT {
+            keys.pop();
+        }
+        let known = keys.last().map_or(0.0, |(_, second)| *second);
+        keys.push((at, if second > known { second } else { 0.5 * (known + instant.second) }));
+    }
+    keys
 }

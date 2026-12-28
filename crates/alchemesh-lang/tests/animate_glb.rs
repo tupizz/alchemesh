@@ -236,12 +236,33 @@ fn what_also_moves_has_a_key_right_before_the_cut_and_one_on_it() {
     assert_eq!(seconds.len(), 91 + 2 * 2 - 1, "2.2 s is one of the moments");
     for (cut, before, after) in [(1.37, 0.0, 6.0), (2.2, 6.0, 2.0)] {
         let at = seconds.iter().position(|second| (second - cut).abs() < 1e-6 && *second as f32 >= cut as f32).expect("the cut");
-        assert!(seconds[at] - seconds[at - 1] < 1e-6, "{} s", seconds[at] - seconds[at - 1]);
-        assert!((places[at - 1][0] - before - cut / 3.0).abs() < 1e-4, "{:?}", places[at - 1]);
+        assert!((seconds[at] - seconds[at - 1] - 5e-4).abs() < 1e-6, "{} s", seconds[at] - seconds[at - 1]);
+        assert!((places[at - 1][0] - before - cut / 3.0).abs() < 2e-4, "{:?}", places[at - 1]);
         assert!((places[at][0] - after - cut / 3.0).abs() < 1e-4, "{:?}", places[at]);
     }
     let (_, _, way) = keys(&file, "bird", "translation");
     assert_eq!(way, "LINEAR");
+}
+
+/// Blender makes one key of two that are less than a hundredth of a frame apart, which is 0.42 ms at 24 frames in a second.
+#[test]
+fn no_two_keys_around_a_cut_are_too_close_for_another_program() {
+    for cut in [1.37, 1.3997, 1.4, 1.4003, 1.4008, 1.4331, 2.0] {
+        let file = File::of(&format!(
+            "slow = animate(0, 1, seconds=3)\ncart = box(1, 1, 1) | move(animate(keys=[(0, 0), ({cut}, 6), (3, 6)], ease=\"hold\") + slow, 0, 0)\n"
+        ));
+        let (seconds, places, _) = keys(&file, "cart", "translation");
+        assert!(seconds.windows(2).all(|pair| pair[1] - pair[0] > 4.3e-4), "{cut}: {seconds:?}");
+        let at = seconds.iter().position(|second| (second - cut).abs() < 1e-6).expect("the cut");
+        // Every key is on the one path or on the other.
+        for (key, (second, place)) in seconds.iter().zip(&places).enumerate() {
+            let there = second / 3.0 + if key < at { 0.0 } else { 6.0 };
+            assert!((place[0] - there).abs() < 3e-4, "{cut}: {} at {second} s and not {there}", place[0]);
+        }
+        assert_eq!(seconds.last(), Some(&3.0));
+    }
+    // Cuts that are closer than that are still in order.
+    keys(&File::of("slow = animate(0, 1, seconds=2)\ncart = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 6), (1.0002, 3), (2, 3)], ease=\"hold\") + slow, 0, 0)\n"), "cart", "translation");
 }
 
 /// Two keys that are close together say the same as "hold".

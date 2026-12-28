@@ -39,6 +39,8 @@ export const hasCamera = (script: string): boolean => [...script.matchAll(TEXT_C
 
 const NUMBERS: Record<string, number> = { SCALAR: 1, VEC3: 3, VEC4: 4 };
 const QUARTER = Math.SQRT1_2;
+/** In a file, two keys that are closer than this are the two sides of a cut. */
+const BEFORE_A_CUT = 6e-4;
 
 /** What moves one half of a camera: its keys, and whether it waits at each of them and then jumps to the next. */
 interface Track {
@@ -86,7 +88,10 @@ export function camerasIn(glb: Uint8Array, metres: number, knowsCuts = false): S
       const channel = motion?.channels.find(({ target }) => target.node === index && target.path === path);
       if (!channel) return { seconds: [0], values: still, jumps: false };
       const { input, output, interpolation } = motion.samplers[channel.sampler];
-      return { seconds: read(input), values: read(output), jumps: interpolation === "STEP" };
+      const seconds = read(input);
+      // The file has the key before a cut a little early, for other programs.
+      if (knowsCuts) for (let key = 1; key < seconds.length; key++) if (seconds[key] - seconds[key - 1] < BEFORE_A_CUT) seconds[key - 1] = seconds[key] - SAME_MOMENT / 2;
+      return { seconds, values: read(output), jumps: interpolation === "STEP" };
     };
     const [places, rotations] = [track("translation", node.translation ?? [0, 0, 0]), track("rotation", node.rotation ?? [0, 0, 0, 1])];
     const seconds = [...new Set([...secondsOf(places), ...secondsOf(rotations)])].sort((a, b) => a - b);
