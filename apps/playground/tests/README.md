@@ -132,6 +132,7 @@ Written before the code. Each line names the test that covers it.
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
 | Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
+| Undo comes before the engine has answered the gesture, and takes the step before it too, or the answer writes the gesture again | Only the gesture goes back, and a late answer is for nobody. Redo brings back a side that was pulled | `e2e/undo-early` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
 | Someone drags the target of a hand, and the arm waits for the script or leaves a step for every pixel | The arm bends at once. The script changes once, when the hand lets go, and only in the words of the target | `unit/session`, `e2e/reach` |
