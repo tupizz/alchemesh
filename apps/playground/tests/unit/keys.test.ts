@@ -1,0 +1,217 @@
+/** The keys of `animate(...)` in the text of a script: what the sheet says about them, and how a hand changes them there. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
+import { type Channel, channels, insertKeys, moveKeys, type Picked, removeKeys, valueAt } from "../../src/language/keys.ts";
+
+const ARM = `units("mm")
+# The arm turns, and waits a little
+turn = animate(keys=[(0, 0), (1.2, 70), (2.1, 70), (3.4, -35), (5, 0)], ease="in_out")  # degrees
+lift = animate(keys=[(0, 0), (1.2, 18), (5, 0)])
+base = cyl(26, 8)
+arm = box(70, 12, 10) | rot(0, 0, turn) | move(0, 0, lift)
+`;
+
+const only = (script: string): Channel => {
+  const all = channels(script);
+  assert.equal(all.length, 1, JSON.stringify(all.map(({ name }) => name)));
+  return all[0];
+};
+const pick = (script: string, name: string, ...frames: number[]): Picked[] => {
+  const { id } = channels(script).find((channel) => channel.name === name)!;
+  return frames.map((frame) => ({ channel: id, second: frame / 30 }));
+};
+const frames = (script: string, name: string) => channels(script).find((channel) => channel.name === name)?.keys?.map(({ frame }) => frame);
+/** What a change left as it was: every line but these. */
+const differing = (before: string, after: string) => {
+  const [a, b] = [before.split("\n"), after.split("\n")];
+  assert.equal(a.length, b.length);
+  return b.filter((line, i) => line !== a[i]);
+};
+const runs = async (script: string) => {
+  const result = new Session((await loadAlchemesh()) as never).run(script);
+  assert.ok(result.ok, "message" in result ? `${result.message}\n${script}` : "");
+  return result;
+};
+
+test("a value that goes straight into a step has the name of its axis, under its part", () => {
+  const all = channels(ARM);
+  assert.deepEqual(all.map(({ group, name, axis }) => [group, name, axis]), [["arm", "Z Rotation", 2], ["arm", "Z Location", 2]]);
+  assert.deepEqual(all[0].keys!.map(({ frame, value }) => [frame, value]), [[0, 0], [36, 70], [63, 70], [102, -35], [150, 0]]);
+});
+
+test("an animate inside the step counts as well, and so does a size", () => {
+  const all = channels("a = box(1, 1, 1) | move(animate(0, 4, seconds=2), 0, 0) | scale(1, animate(1, 2, seconds=1), 1)\nb = box(1, 1, 1) | move(animate(0, 9, seconds=3), 0, 0)");
+  assert.deepEqual(all.map(({ group, name }) => [group, name]), [["a", "X Location"], ["a", "Y Scale"], ["b", "X Location"]]);
+  assert.equal(new Set(all.map(({ id }) => id)).size, 3);
+});
+
+test("the camera has its place and its aim", () => {
+  const all = channels("eye = animate(keys=[(0, (0, -2, 1)), (2, (1, -2, 1))])\naim = animate(keys=[(0, (0, 0, 0)), (2, (0, 0, 1))])\ncamera(eye=eye, target=aim, fov=animate(30, 50, seconds=2))");
+  assert.deepEqual(all.map(({ group, name, axis }) => [group, name, axis]), [["Camera", "Location", null], ["Camera", "Target", null], ["Camera", "Field of view", null]]);
+  assert.deepEqual(all[0].keys![1].value, [1, -2, 1]);
+});
+
+test("a value with a calculation on its way keeps the name of the script", () => {
+  const script = "bend = animate(0, 40, seconds=2)\narm = box(1, 1, 1) | rot(0, bend + 5, 0)";
+  assert.deepEqual([only(script).group, only(script).name], ["arm", "bend"]);
+});
+
+test("a value that moves several parts is there once, under none of them, and says which they are", () => {
+  const script = "t = animate(0, 360, seconds=12)\nsun = cyl(1, 1) | rot(0, 0, t)\n_planet = cyl(1, 1) | rot(0, 0, -t)\nplanet_1 = _planet | move(3, 0, 0)\nplanet_2 = _planet | move(-3, 0, 0)\nring = cyl(9, 1)";
+  const channel = only(script);
+  assert.deepEqual([channel.group, channel.name, channel.parts], [null, "t", ["sun", "planet_1", "planet_2"]]);
+});
+
+test("a comment, a text and another word have no keys", () => {
+  assert.deepEqual(channels('# turn = animate(0, 1, seconds=2)\na = text3d("animate(0, 1, seconds=2)", 1, 1)\nreanimate = 5\nb = box(reanimate, 1, 1)'), []);
+});
+
+test("keys that a loop or a function makes are only there to see", () => {
+  const loop = only("t = animate(keys=[(i, i * i) for i in range(4)])\na = box(1, 1, 1) | move(t, 0, 0)");
+  assert.equal(loop.keys, null);
+  const call = only("def path(z) = [(0, z), (2, 3)]\nt = animate(keys=path(4))\na = box(1, 1, 1) | move(t, 0, 0)");
+  assert.equal(call.keys, null);
+});
+
+test("a time from a variable has its place, and is held by its words", () => {
+  const { keys } = only("seconds = 6\nlift = animate(keys=[(0, 0), (2.5, 4), (seconds / 2, 5), (seconds, 0)])\na = box(1, 1, 1) | move(0, 0, lift)");
+  assert.deepEqual(keys!.map(({ frame, held }) => [frame, held]), [[0, null], [75, null], [90, "seconds / 2"], [180, "seconds"]]);
+});
+
+test("a key goes to another frame, and nothing else in the text changes", () => {
+  const moved = moveKeys(ARM, pick(ARM, "Z Rotation", 36), 12)!;
+  assert.deepEqual(differing(ARM, moved.script), ['turn = animate(keys=[(0, 0), (1.6, 70), (2.1, 70), (3.4, -35), (5, 0)], ease="in_out")  # degrees']);
+  assert.deepEqual(moved.picked, pick(moved.script, "Z Rotation", 48));
+});
+
+test("a frame is written so that the motion has it exactly", () => {
+  const moved = moveKeys(ARM, pick(ARM, "Z Location", 36), 14)!;
+  assert.match(moved.script, /\(1\.66667, 18\)/);
+  assert.deepEqual(frames(moved.script, "Z Location"), [0, 50, 150]);
+});
+
+test("a key between two frames keeps its distance to them", () => {
+  const script = "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (4.668, 2), (9, 3)]), 0, 0)";
+  const id = only(script).id;
+  assert.match(moveKeys(script, [{ channel: id, second: 4.668 }], 30)!.script, /\(5\.668, 2\)/);
+});
+
+test("a key that passes another one takes its words along, and the text stays in order", () => {
+  const script = "h = 7\na = box(1, 1, 1) | move(animate(keys=[\n  (0, 0), # start\n  (1, h * 2),\n  (2, 5),\n  (3, 0),\n]), 0, 0)";
+  const { script: after } = moveKeys(script, pick(script, "X Location", 30), 45)!;
+  assert.equal(after, "h = 7\na = box(1, 1, 1) | move(animate(keys=[\n  (0, 0), # start\n  (2, 5),\n  (2.5, h * 2),\n  (3, 0),\n]), 0, 0)");
+});
+
+test("a key that lands on another one takes its place", () => {
+  const { script, picked } = moveKeys(ARM, pick(ARM, "Z Rotation", 36), 27)!;
+  assert.match(script, /turn = animate\(keys=\[\(0, 0\), \(2\.1, 70\), \(3\.4, -35\), \(5, 0\)\], ease="in_out"\) {2}# degrees/);
+  assert.equal(picked.length, 1);
+});
+
+test("the last two keys of a value never become one by moving", () => {
+  const script = "a = box(1, 1, 1) | move(animate(keys=[(0, 3), (1, 5)]), 0, 0)";
+  assert.deepEqual(frames(moveKeys(script, pick(script, "X Location", 30), -30)?.script ?? script, "X Location")?.length, 2);
+});
+
+test("no key goes before the start, and those of one gesture stay together", () => {
+  const { script } = moveKeys(ARM, [...pick(ARM, "Z Rotation", 36, 63), ...pick(ARM, "Z Location", 150)], -50)!;
+  assert.deepEqual(frames(script, "Z Rotation"), [0, 27, 102, 150]);
+  assert.deepEqual(frames(script, "Z Location"), [0, 36, 114]);
+});
+
+test("a time that is a formula stays, and the change says so", () => {
+  const script = "seconds = 6\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (2, 4), (seconds, 0)]), 0, 0)";
+  const moved = moveKeys(script, pick(script, "X Location", 60, 180), 15)!;
+  assert.match(moved.script, /\(2\.5, 4\), \(seconds, 0\)/);
+  assert.deepEqual(moved.held, ["seconds"]);
+  assert.equal(moveKeys(script, pick(script, "X Location", 180), 15)!.script, script);
+});
+
+test("a value that is a formula goes along as it is", () => {
+  const script = "up = 150\na = box(1, 1, 1) | move(0, 0, animate(keys=[(0, 0), (1, up), (3, up / 2)]))";
+  assert.match(moveKeys(script, pick(script, "Z Location", 30), 30)!.script, /\(2, up\), \(3, up \/ 2\)/);
+});
+
+test("the short form keeps its words while it can, and becomes a list when it cannot", () => {
+  const script = 'full = 360\nturn = animate(0, full, seconds=2, ease="in")\na = box(1, 1, 1) | rot(0, 0, turn)';
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 60), 30)!.script, /turn = animate\(0, full, seconds=3, ease="in"\)/);
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 0), 30)!.script, /turn = animate\(keys=\[\(1, 0\), \(2, full\)\], ease="in"\)/);
+});
+
+test("a new key has the value that the motion has there, so nothing moves", async () => {
+  const inserted = insertKeys(ARM, [channels(ARM)[1].id], 2)!;
+  // From 18 at 1.2 s to 0 at 5 s, straight.
+  assert.match(inserted.script, /lift = animate\(keys=\[\(0, 0\), \(1\.2, 18\), \(2, 14\.2105\), \(5, 0\)\]\)/);
+  assert.deepEqual(inserted.picked, [{ channel: channels(ARM)[1].id, second: 2 }]);
+  await runs(inserted.script);
+});
+
+test("a new key goes into the short form, after the last key, and into a point", () => {
+  assert.match(insertKeys("a = box(1, 1, 1) | rot(0, 0, animate(0, 360, seconds=2))", ["a.Z Rotation"], 1)!.script, /animate\(keys=\[\(0, 0\), \(1, 180\), \(2, 360\)\]\)/);
+  assert.match(insertKeys(ARM, [channels(ARM)[1].id], 6)!.script, /\(5, 0\), \(6, 0\)\]/);
+  const eye = "eye = animate(keys=[(0, (0, -2, 1)), (2, (1, -2, 2))])\ncamera(eye=eye, target=(0, 0, 0))";
+  assert.match(insertKeys(eye, [only(eye).id], 1)!.script, /\(1, \(0\.5, -2, 1\.5\)\)/);
+});
+
+test("where there is a key already, a new one changes nothing", () => {
+  assert.equal(insertKeys(ARM, [channels(ARM)[0].id], 1.2)!.script, ARM);
+});
+
+test("keys go away with the comma of each, and what is around stays", async () => {
+  const { script } = removeKeys(ARM, pick(ARM, "Z Rotation", 0, 63, 150), 0)!;
+  assert.deepEqual(differing(ARM, script), ['turn = animate(keys=[(1.2, 70), (3.4, -35)], ease="in_out")  # degrees']);
+  await runs(script);
+});
+
+test("the last key that is left is the value, with its words", async () => {
+  const script = "up = 4\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, up), (3, 0)]), 0, 0)";
+  const { script: one } = removeKeys(script, pick(script, "X Location", 0, 90), 0)!;
+  assert.equal(one, "up = 4\na = box(1, 1, 1) | move(up, 0, 0)");
+  // Without any key it stays as it is now, between 0 and 4.
+  assert.match(removeKeys(script, pick(script, "X Location", 0, 30, 90), 0.5)!.script, /move\(2, 0, 0\)/);
+  await runs(one);
+});
+
+test("a value on the way is the one of the engine, for each way to go there", async () => {
+  for (const ease of ["linear", "in", "out", "in_out", "hold"]) {
+    const script = `a = box(1, 1, 1) | move(animate(keys=[(0.2, 1), (1, 9), (2.5, -3), (3, -3)], ease="${ease}"), 0, 0)`;
+    const { moving } = await runs(script);
+    const { Movement } = await import("../../src/engine/movement.ts");
+    const movement = new Movement(moving!);
+    const [{ matrix }] = movement.at(0);
+    const start = matrix[12];
+    for (const frame of [0, 3, 10, 29, 30, 44, 75, 80, 90]) {
+      const x = movement.at(frame / 30)[0].matrix[12] - start + 1;
+      const value = valueAt(only(script), frame / 30) as number;
+      assert.ok(Math.abs(value - x) < 1e-4, `${ease} at frame ${frame}: ${value}, and the engine has ${x}`);
+    }
+  }
+});
+
+test("someone else's line before it moves the text, and the picked keys stay the same ones", () => {
+  const picked = pick(ARM, "Z Rotation", 36);
+  const later = `# a new first line\n${ARM.replace("base = cyl(26, 8)", "base = cyl(30, 8)")}`;
+  assert.match(moveKeys(later, picked, 3)!.script, /\(1\.3, 70\)/);
+  assert.equal(moveKeys(later.replace("(1.2, 70)", "(1.25, 70)"), picked, 3), null);
+});
+
+test("a call that stands at another place of the text is changed there, also after many changes", () => {
+  const lines = (first: string) => `${first}\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 5), (2, 0)], ease="hold"), 0, 0)\nb = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 5), (2, 0)], ease="hold"), 3, 0)\n`;
+  let script = lines("n = 1");
+  for (const [first, frame] of [["n = 1", 31], ["name = 100", 32], ["", 33]] as const) {
+    script = lines(first);
+    const id = channels(script).find(({ group }) => group === "b")!.id;
+    const changed = moveKeys(script, [{ channel: id, second: 1 }], frame - 30)!;
+    const at = script.lastIndexOf("(1, 5)");
+    assert.equal(changed.script, `${script.slice(0, at)}(${+(frame / 30).toFixed(5)}, 5)${script.slice(at + 6)}`);
+    assert.deepEqual(channels(changed.script).find(({ group }) => group === "b")!.keys!.map(({ frame }) => frame), [0, frame, 60]);
+    assert.deepEqual(channels(changed.script).find(({ group }) => group === "a")!.keys!.map(({ frame }) => frame), [0, 30, 60]);
+  }
+});
+
+test("the same words mean another motion when the name in them has another value", () => {
+  const script = (wait: number) => `wait = ${wait}\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (wait, 5), (9, 0)]), 0, 0)`;
+  assert.deepEqual([2, 3].map((wait) => channels(script(wait))[0].keys![1].frame), [60, 90]);
+});
