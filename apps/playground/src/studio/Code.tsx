@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { greyIn } from "./plain.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
@@ -10,8 +11,9 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
     container.current.append(studio.document.view.dom);
   }, [studio]);
 
-  const { error, warnings } = state;
-  const warning = error ? null : warnings[0];
+  const { error, warnings, absent } = state;
+  const isGrey = !error && absent.length > 0;
+  const warning = error || isGrey ? null : warnings[0];
   return (
     <section className="area code" aria-label="Script" data-writing={state.busy}>
       <div className="editor" ref={container} />
@@ -20,6 +22,13 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
           {error.line && <b>Line {error.line}</b>}
           <span>{readable(error.message)}</span>
         </button>
+      )}
+      {isGrey && (
+        <div className="message warning" role="status">
+          <button type="button" onClick={() => studio?.pickFiles()}>
+            {greyIn(state)} Drop {absent.length > 1 ? "them" : "it"}, or choose {absent.length > 1 ? "them" : "it"} here.
+          </button>
+        </div>
       )}
       {warning && (
         <p className="message warning">

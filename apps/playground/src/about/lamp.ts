@@ -4,7 +4,7 @@ import { beam, type Beam, glow } from "./room.ts";
 
 /** As in the script of the lamp. */
 const LIMIT = (75 * Math.PI) / 180;
-const HEAD = ["wrist", "shade", "socket", "bulb"];
+const HEAD = ["wrist", "shade", "lining", "socket", "bulb"];
 const DOWN = new Vector3(0, -1, 0);
 
 export class Lamp {
@@ -49,7 +49,7 @@ export class Lamp {
     shadow.camera.near = 0.03;
     this.#light.position.copy(this.#rest).multiplyScalar(reach);
     this.#light.target.position.copy(this.#rest);
-    this.#inside.position.copy(this.#rest).multiplyScalar(reach + 0.03);
+    this.#inside.position.copy(this.#rest).multiplyScalar(reach);
     this.#beam = beam(this.#rest.clone().multiplyScalar(reach * 0.9), dots, pixels);
     for (const part of this.#beam.parts) part.quaternion.setFromUnitVectors(DOWN, this.#rest);
     this.#head.add(this.#light, this.#light.target, this.#inside, ...this.#beam.parts);

@@ -66,7 +66,10 @@ export class Machine {
     this.#pose();
   }
 
-  put([x, z]: readonly [number, number]): void {
+  put(isNarrow: boolean): void {
+    const { at, narrow, isAside = false } = this.standing;
+    const [x, z] = isNarrow ? narrow : at;
+    this.link.hidden = isNarrow && isAside;
     [this.body.position.x, this.body.position.z] = [x, z];
     // Where two links meet, the click is for the machine in front.
     this.link.style.setProperty("--front", `${Math.round(100 * (1 + z))}`);

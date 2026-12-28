@@ -122,7 +122,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `box_uv` | function or step | `box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`<br>step: `scale`/`s`, `rect`/`atlas`, `axis` |
+| `box_uv` | function or step | `box_uv(size=(width, height), faces=) or box_uv(scale=1, axis=) or box_uv(rect=(u0,v0,u1,v1), axis=, faces=)` | function: `mesh`/`part`, `scale`/`s`, `rect`/`atlas`, `axis`, `size`, `faces`<br>step: `scale`/`s`, `rect`/`atlas`, `axis`, `size`, `faces` |
 | `decimate`, `lod` | step | `decimate(ratio=0.5) or decimate(faces=500)` | `ratio`, `faces`/`target_faces` |
 | `slope` | function | `slope(min_deg, max_deg)` | `min`/`min_deg`, `max`/`max_deg` |
 | `tangents` | function or step | `tangents(mode="mikk"\|"radial", origin=(x,y,z), axis=z)` | function: `mode`, `origin`/`at`, `axis`<br>step: `mode`, `origin`/`at`, `axis` |
@@ -222,6 +222,8 @@ An option with the value `false` counts as not given.
 | Operation | Arguments | Refused |
 |---|---|---|
 | `box_uv` | `scale` | with `rect` |
+| `box_uv` | `scale`, `rect`, `axis` | with `size` |
+| `box_uv` | `axis` | with `faces` |
 | `decimate` | `ratio` | with `faces` |
 | `deform` | `axis`, `subdivs` | with `mode="lattice"` or `mode="noise"` |
 | `deform` | `angle` | with `mode="taper"` or `mode="curve"` or `mode="lattice"` or `mode="noise"` |

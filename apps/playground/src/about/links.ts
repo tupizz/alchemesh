@@ -48,11 +48,12 @@ export function follow({ screen, machines, camera, left, signal, isStill, isStuc
   let next = 0;
   const goRound = () => {
     isRound = true;
-    if (next === machines.length || isStuck()) {
+    const there = machines.filter(({ link }) => !link.hidden);
+    if (next >= there.length || isStuck()) {
       goQuiet();
       return lookAt(home(), null, true);
     }
-    if (!isStill() && isSeen() && !document.hidden) show(machines[next++], true);
+    if (!isStill() && isSeen() && !document.hidden) show(there[next++], true);
     timer = setTimeout(goRound, ROUND.stay);
   };
   let timer = setTimeout(goRound, wait + ROUND.wait);

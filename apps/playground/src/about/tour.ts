@@ -102,7 +102,7 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, signal: AbortSi
     lamp.model.position.set(x, 0, z);
     lamp.angle = isNarrow ? 0.7 : 0.92;
     lamp.model.updateMatrixWorld(true);
-    for (const machine of machines) machine.put(isNarrow ? machine.standing.narrow : machine.standing.at);
+    for (const machine of machines) machine.put(isNarrow);
     const sharp = Math.min(devicePixelRatio, pace.isLight ? 1 : SHARP);
     renderer.setPixelRatio(sharp);
     renderer.setSize(width, height, false);

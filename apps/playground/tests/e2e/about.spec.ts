@@ -344,7 +344,7 @@ test.describe("on a phone", () => {
     await page.goto("/about");
     await live(page).waitFor();
     await page.touchscreen.tap(195, 20);
-    for (const name of ["Clock", "Engine", "Robot arm", "Camper van", "Person"]) {
+    for (const name of ["Clock", "Engine", "Camper van", "Person"]) {
       // The person walks, and `tap` waits for what stands still.
       const box = (await object(page, name).boundingBox())!;
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
@@ -412,7 +412,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
   await page.goto("/about");
   await live(page).waitFor();
   // Somebody who moves stops the round of the lamp.
-  await page.mouse.move(1100, 700);
+  await page.mouse.move(560, 700);
   await page.waitForTimeout(1500);
   // How bright an empty place on the table is, in each picture. The machines go on, so the pictures never end.
   await page.evaluate(() => {
@@ -422,7 +422,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
     const wide = canvas.width / canvas.clientWidth;
     const ends = new Promise<number[]>((resolve) => {
       const look = () => {
-        context.drawImage(canvas, 600 * wide, 640 * wide, 24 * wide, 24 * wide, 0, 0, 8, 8);
+        context.drawImage(canvas, 1140 * wide, 740 * wide, 24 * wide, 24 * wide, 0, 0, 8, 8);
         seen.push(context.getImageData(0, 0, 8, 8).data.reduce((sum, value) => sum + value, 0) / 64);
         if (seen.length < 150) requestAnimationFrame(look);
         else resolve(seen);
@@ -431,7 +431,7 @@ test("the lamp gets there as soon when the computer draws slowly", async ({ page
     });
     Object.assign(globalThis, { ends });
   });
-  await page.mouse.move(600, 630);
+  await page.mouse.move(1150, 730);
   const seen = await page.evaluate(() => (globalThis as unknown as { ends: Promise<number[]> }).ends);
   const [first, last] = [seen[0], seen.at(-1)!];
   expect(last - first).toBeGreaterThan(40);

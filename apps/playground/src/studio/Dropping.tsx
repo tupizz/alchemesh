@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Studio } from "./studio.ts";
+import { ON, type Studio } from "./studio.ts";
 
 /** Takes the files that a person drops anywhere on the page. Without this, the browser would leave the page to show them. */
 export function Dropping({ studio }: { studio: Studio }) {
@@ -11,18 +11,23 @@ export function Dropping({ studio }: { studio: Studio }) {
       event.stopPropagation();
       const why = studio.takesNoFiles;
       event.dataTransfer.dropEffect = why ? "none" : "copy";
-      setWords(why ?? "Drop to add");
+      const items = [...event.dataTransfer.items];
+      const isImage = items.length > 0 && items.every(({ type }) => type === "image/png" || type === "image/jpeg");
+      setWords(why ?? (isImage ? studio.offer(event.clientX, event.clientY) : "Drop to add"));
     };
     const left = (event: DragEvent) => {
-      if (!event.relatedTarget) setWords("");
+      if (event.relatedTarget) return;
+      setWords("");
+      studio.viewer?.mark(null);
     };
     const drop = (event: DragEvent) => {
       setWords("");
+      studio.viewer?.mark(null);
       const files = [...(event.dataTransfer?.files ?? [])];
       if (!files.length) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!studio.takesNoFiles) void studio.take(files);
+      if (!studio.takesNoFiles) void studio.take(files, studio.spotAt(event.clientX, event.clientY));
     };
     // Before the script, which would write a dropped text file in the middle of a line.
     const options = { capture: true };
@@ -35,5 +40,10 @@ export function Dropping({ studio }: { studio: Studio }) {
       removeEventListener("drop", drop, options);
     };
   }, [studio]);
-  return words ? <div className="dropping">{words}</div> : null;
+  // The part that gets it stays in sight.
+  return words ? (
+    <div className="dropping" data-on={words.startsWith(ON)}>
+      <span>{words}</span>
+    </div>
+  ) : null;
 }

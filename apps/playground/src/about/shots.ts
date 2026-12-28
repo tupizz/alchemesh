@@ -34,9 +34,9 @@ interface Near {
 const NEAR: Record<string, Near & { onPhone?: Partial<Near> }> = {
   engine: { height: 0.165, turn: 0.12, up: 0.05, far: 0.78, fov: 27, power: 0.42 },
   // Nearer than where the person walks.
-  clock: { height: 0.115, turn: -0.12, up: 0.04, far: 0.31, fov: 45, power: 1.2, fill: 2, onPhone: { turn: -0.95, far: 0.42, fov: 28 } },
+  clock: { height: 0.115, turn: -0.12, up: 0.04, far: 0.31, fov: 45, power: 1.2, fill: 2, onPhone: { turn: -0.45, far: 0.42, fov: 28 } },
   // From where the lamp does not stand before the cup.
-  arm: { height: 0.14, turn: -3.61, up: 0.07, far: 0.95, fov: 25, middle: [-0.13, 0.03], power: 0.42, fill: 1.3, onPhone: { turn: -2.56 } },
+  arm: { height: 0.14, turn: -3.61, up: 0.07, far: 0.95, fov: 25, middle: [-0.13, 0.03], power: 0.42, fill: 1.3 },
   walker: { height: 0.07, turn: 0.1, up: 0.04, far: 0.6, fov: 28, power: 0.7, fill: 1.6 },
   van: { height: 0.045, turn: 0.75, up: 0.07, far: 0.5, fov: 27, power: 0.7 },
 };

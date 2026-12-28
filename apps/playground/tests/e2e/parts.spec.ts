@@ -14,7 +14,7 @@ const textOf = (page: Page) => page.locator(".cm-line").evaluateAll((lines) => l
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 const move = (page: Page) => page.getByRole("status").filter({ hasText: "Move" });
 
-test("a new shape comes from the keyboard, stands beside the scene and is ready to move", async ({ playground, page }) => {
+test("a new shape comes from the keyboard and is ready to move", async ({ playground, page }) => {
   await playground.work(TABLE, "vase");
   await page.keyboard.press("Shift+A");
   await expect(page.getByRole("combobox", { name: "Search actions" })).toHaveValue("Add ");

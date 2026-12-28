@@ -85,7 +85,7 @@ button {
 }
 
 /* What opens a menu answers with the menu, and a row of a list with its colour. */
-button:active:not(:disabled, [aria-disabled="true"], [popovertarget], .part, .message, .tabs button) {
+button:active:not(:disabled, [aria-disabled="true"], [popovertarget], .part, .message, .message button, .tabs button) {
   scale: 0.96;
 }
 
@@ -612,6 +612,18 @@ h2 {
   animation: appear 0.15s;
 }
 
+.dropping[data-on="true"] {
+  align-items: start;
+  background: none;
+}
+
+.dropping[data-on="true"] span {
+  margin-top: 64px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgb(29 29 29 / 0.9);
+}
+
 .waits {
   position: absolute;
   left: 50%;
@@ -654,6 +666,10 @@ h2 {
 
 .said[role="alert"] button {
   color: var(--text);
+}
+
+.said button:not(:last-child) {
+  margin-right: 0;
 }
 
 .said > .icon {
@@ -1038,6 +1054,11 @@ h2 {
   position: relative;
 }
 
+.round[aria-pressed="true"] {
+  background: var(--select);
+  color: #fff;
+}
+
 .round::after {
   content: "";
   position: absolute;
@@ -1142,6 +1163,16 @@ h2 {
   flex: none;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.message:has(> button) {
+  padding: 0;
+}
+
+.message > button {
+  flex: 1;
+  padding: 8px 12px;
+  text-align: left;
 }
 
 .message.warning {
@@ -2458,7 +2489,7 @@ kbd {
     color: var(--text);
   }
 
-  .round:hover,
+  .round:not([aria-pressed="true"]):hover,
   .problem > button:hover,
   .way:not(:disabled):hover {
     background: var(--widget-hover);

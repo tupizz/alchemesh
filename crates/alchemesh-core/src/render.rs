@@ -620,8 +620,13 @@ fn render_framebuffer(
             places: vertices.map(|v| materials::array(mesh.verts[v] - center)),
             normals: normals.map(|n| materials::array(n * flip)),
             paint,
-            // As in a GLB, an image needs the coordinates of the face.
-            uvs: (texture.is_some() && f.uvs.len() == f.verts.len()).then(|| t.corners.map(|c| f.uvs[c as usize])),
+            // As in a GLB, an image needs the coordinates of the face. They start at its lowest row, and the image at its top.
+            uvs: (texture.is_some() && f.uvs.len() == f.verts.len()).then(|| {
+                t.corners.map(|c| {
+                    let [u, v] = f.uvs[c as usize];
+                    [u, 1.0 - v]
+                })
+            }),
             wrap,
             sharp,
             stripes: is_cap.then_some([[238, 146, 108], [72, 38, 30]]),

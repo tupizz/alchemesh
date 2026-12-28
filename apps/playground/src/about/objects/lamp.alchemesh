@@ -28,13 +28,15 @@ tip = 84 + 2*arm
 # The head hangs where the arm ends.
 wrist = brass(cyl(14, 32, axis=y, segs=64, at=goal) | bevel(sharp, 2, segs=2))
 shade = enamel(revolve([(0, 26), (24, 26), (32, 18), (36, -14), (78, -92), (78, -96), (74, -96), (33, -17), (0, -17)], segs=128) | move(goal[0], goal[1], goal[2]))
-socket = iron(cyl(17, 22, segs=48, at=(goal[0], goal[1], goal[2] - 28)))
-bulb = sphere(23, segs=64, at=(goal[0], goal[1], goal[2] - 56)) | cut(socket) | mat("bulb", color=(1, 0.93, 0.8), emissive=(1, 0.82, 0.55), emissive_strength=4)
+# Inside it is white, so the light of the bulb runs down from the neck to the rim.
+lining = revolve([(0, -17), (32, -17), (73, -93), (0, -93)], segs=128) | cut(revolve([(0, -18), (31, -18), (72, -94), (0, -94)], segs=128)) | move(goal[0], goal[1], goal[2]) | mat("white enamel", color=(0.95, 0.92, 0.86), roughness=0.5)
+socket = iron(cyl(15, 36, segs=48, at=(goal[0], goal[1], goal[2] - 35)))
+bulb = sphere(25, segs=64, at=(goal[0], goal[1], goal[2] - 74)) | cut(socket) | mat("bulb", color=(1, 0.93, 0.8), emissive=(1, 0.82, 0.55), emissive_strength=4)
 
 joint("shoulder", ["lower", "knee"],
     at=(0, 0, 84))
 joint("elbow", "upper", at=(0, 0, 84 + arm))
 reach("elbow", goal, from="shoulder",
     tip=(0, 0, tip), bend=(1, 0, 0))
-joint("head", ["wrist", "shade", "socket", "bulb"], at=goal, limit=75)
+joint("head", ["wrist", "shade", "lining", "socket", "bulb"], at=goal, limit=75)
 aim("head", spot, along=(0, 0, -1))
