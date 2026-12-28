@@ -708,17 +708,18 @@ fn test_heatmap_orient_3mf_deflate_and_step_e2e() {
     assert!(step_str.trim_end().ends_with("END-ISO-10303-21;"));
 }
 
+/// Without a folder this server opens every one, so it must not ignore the name that the variable had.
 #[test]
-fn sculta_scripts_load_like_alchemesh_scripts() {
-    let dir = TempDirGuard::new("old_script");
-    let step = |name: &str| {
-        let path = dir.join(name);
-        std::fs::write(&path, "units(\"mm\")\np = box(20, 10, 5) | cut(cyl(2, 10))\n").unwrap();
-        let loaded = load_input_path(path.to_str().unwrap()).unwrap();
-        assert!(loaded.is_alchemesh_source);
-        export_step_mm_bytes(&loaded.to_merged_mesh()).unwrap()
-    };
-    assert!(step("part.sculta") == step("part.alchemesh"));
+fn the_old_name_of_the_root_variable_stops_the_server() {
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_alchemesh-print"))
+        .arg("--mcp")
+        .env_remove("ALCHEMESH_MCP_ROOT")
+        .env("SCULTA_MCP_ROOT", std::env::temp_dir())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stderr);
+    assert!(!run.status.success() && said.contains("name the folders in ALCHEMESH_MCP_ROOT"), "{said}");
 }
 
 #[test]

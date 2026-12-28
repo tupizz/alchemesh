@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 fn start(options: &[&str], workers_variable: Option<&str>) -> (String, Option<i32>) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_alchemesh-server"));
     command.args(["--bind", "127.0.0.1:0"]).args(options).stdout(Stdio::null()).stderr(Stdio::piped());
-    command.env_remove("ALCHEMESH_WORKERS").env_remove("SCULTA_WORKERS");
+    command.env_remove("ALCHEMESH_WORKERS");
     if let Some(value) = workers_variable {
         command.env("ALCHEMESH_WORKERS", value);
     }
