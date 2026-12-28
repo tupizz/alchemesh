@@ -15,6 +15,7 @@ use crate::operations::{self, names_of, Operation, Run};
 use crate::ops::Work;
 use crate::pipe_expr;
 use crate::placement::Placement;
+use crate::plain_parts::give_material;
 use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
@@ -3759,6 +3760,7 @@ impl Evaluator<'_> {
                 if meshes.is_empty() {
                     return Ok(Arc::new(first));
                 }
+                give_material(&mut meshes, &first, BoolOp::Union);
                 let op_id = self.scene.next_op();
                 let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
                     .map_err(|e| format!("{ctx}: {e}"))?;
@@ -3988,6 +3990,7 @@ impl Evaluator<'_> {
             .map_err(|e| format!("{ctx}: {e}"))?;
             others = vec![u];
         }
+        give_material(&mut others, &mesh, kind);
         let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
