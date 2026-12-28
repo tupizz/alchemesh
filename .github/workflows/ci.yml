@@ -134,6 +134,18 @@ jobs:
           path: apps/playground/test-results
           retention-days: 14
 
+  remote-service:
+    name: Service for assistants in a browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps --no-shell chromium
+      - run: npm test -w apps/mcp
+
   # Seconds each. A job of its own would take one of the few machines from the browser tests.
   files:
     name: Workflow files and local paths
@@ -149,6 +161,12 @@ jobs:
       - name: Check tracked files for hardcoded local paths
         if: always()
         run: python3 scripts/check_local_paths.py
+      - name: Check that no file has the marks of a merge conflict
+        if: always()
+        run: |
+          # git grep answers 1 when it finds nothing, and more than that when it could not look.
+          git grep -nIE '^(<{7}|>{7}|[|]{7})( |$)' && status=0 || status=$?
+          [ "$status" = 1 ]
 
   docker-image:
     name: Docker image
