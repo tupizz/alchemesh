@@ -439,6 +439,35 @@ test("what a friend writes in the middle of a drag stays when the hand of a pers
   await bo.leave();
 });
 
+test("a friend writes in the line of a key that is in the hand, and both changes stay", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  const keys = (list: string, more = "") => `units("mm")\ngo = animate(keys=${list})${more}\ntop = box(120, 80, 6) | move(go, 0, 0)\n`;
+  await ana.replaceScript(keys("[(0, 0), (2, 40), (4, 0)]"));
+  await expect(bo.script).toContainText("(2, 40)");
+  await ana.page.getByRole("button", { name: "Dope Sheet" }).click();
+  const sheet = ana.page.getByRole("region", { name: "Dope Sheet" });
+  await sheet.getByRole("listitem").getByRole("button", { name: "X Location", exact: true }).focus();
+  await ana.page.mouse.move(2, 2);
+  await ana.page.keyboard.press("ArrowRight");
+  await ana.page.keyboard.press("Home");
+  await ana.page.keyboard.press("ArrowRight");
+  await ana.page.keyboard.press("g");
+  for (let i = 0; i < 3; i++) await ana.page.keyboard.press("ArrowRight");
+  await expect(bo.script).toContainText("(2.1, 40)");
+
+  await bo.writeAtEndOf("go = animate", "  # slower");
+  await expect(ana.script).toContainText("# slower");
+  await ana.page.keyboard.press("Enter");
+  await expect(bo.script).toContainText("(2.1, 40), (4, 0)])  # slower");
+  await same(ana, bo);
+  await ana.page.keyboard.press("ControlOrMeta+z");
+  await expect(bo.script).toContainText("(2, 40), (4, 0)])  # slower");
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
 test("a copy in the hand leaves alone what a friend gives the same name, and undo takes back only the copy", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);
   await ana.page.goto("/");
