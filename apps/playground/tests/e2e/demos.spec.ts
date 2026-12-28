@@ -155,16 +155,22 @@ test.describe("the film on the large card", () => {
     });
 });
 
-/** It has a million triangles, so only its first two requests are played, and only here. */
+/** Whether the view moves does not depend on who stands in the scene, and without a graphics card fifteen people take minutes. Here a box stands for each of them. */
 for (const [name, reducedMotion, isThrough] of [["goes with the camera that a demo brings", null, true], ["stays with who asks for less motion", "reduce", false]] as const)
   test(`the view ${name}`, async ({ playground, page }) => {
-    test.setTimeout(180_000);
     const { demo } = await FIRST[0].load();
+    let boxes = 0;
+    await page.route("**/*.js", async (route) => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/= person\((?:(?!\\n|[\n'`]).)*\)/g, () => (boxes++, "= box(0.4, 0.3, 1.7)"));
+      await route.fulfill({ response, body });
+    });
     await page.emulateMedia({ reducedMotion });
+    await page.reload();
     await page.getByRole("button", { name: FIRST[0].ask }).click();
-    const button = page.getByRole("button", { name: "Look through the camera" });
-    await expect(playground.conversation.locator(".person").filter({ hasText: demo.then[1].ask })).toBeVisible({ timeout: 150_000 });
-    await expect(button).toHaveAttribute("aria-pressed", String(isThrough));
+    await expect(playground.conversation.locator(".person").filter({ hasText: demo.then[1].ask })).toBeVisible({ timeout: 40_000 });
+    expect(boxes).toBeGreaterThanOrEqual(15);
+    await expect(page.getByRole("button", { name: "Look through the camera" })).toHaveAttribute("aria-pressed", String(isThrough));
     await expect(page.locator(".film")).toBeVisible({ visible: isThrough });
     await playground.stop.click();
   });
