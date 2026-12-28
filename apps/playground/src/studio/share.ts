@@ -6,6 +6,10 @@ const PREFIX = "#s=";
 const VIEW = "&view=";
 /** Far more than a script, and far less than a file made to fill the memory. */
 const LONGEST = 400_000;
+/** Straight above or below. */
+const STEEPEST = Math.PI / 2;
+/** What five digits can add to it: a link says 1.5708. */
+const ROUNDING = 5e-5;
 
 /** How a scene was on the screen of whoever made the link. */
 export interface Seen {
@@ -47,8 +51,8 @@ function toSeen(text: string): Seen | null {
 function toPose(said: Partial<Pose> | null | undefined): Pose | null {
   const { yaw, pitch, distance, target, isOrthographic } = said ?? {};
   const numbers = [yaw, pitch, distance, ...(Array.isArray(target) ? target : [])];
-  if (numbers.length !== 6 || !numbers.every(Number.isFinite) || distance! <= 0 || Math.abs(pitch!) > Math.PI / 2) return null;
-  return { yaw: yaw!, pitch: pitch!, distance: distance!, target: target!, isOrthographic: isOrthographic === true };
+  if (numbers.length !== 6 || !numbers.every(Number.isFinite) || distance! <= 0 || Math.abs(pitch!) > STEEPEST + ROUNDING) return null;
+  return { yaw: yaw!, pitch: Math.max(-STEEPEST, Math.min(STEEPEST, pitch!)), distance: distance!, target: target!, isOrthographic: isOrthographic === true };
 }
 
 async function pack(text: string): Promise<string> {

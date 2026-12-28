@@ -1,5 +1,6 @@
 /** One side of a part goes out or in, by its arrow or by a number, and the rest stays. */
 import { type Page } from "@playwright/test";
+import { hold, isHeld, letGo, passOne, withGate } from "./held-engine.ts";
 import { expect, type Playground, test } from "./playground.ts";
 
 const CASE = `units("mm")
@@ -100,6 +101,61 @@ test("a hand that goes too far leaves the side at the last place, and the number
   const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
   await page.mouse.up();
   await wanted(playground, CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`));
+});
+
+test("a heavy part goes after the hand, one place at a time, and does not wait until the hand is still", async ({ playground, page }) => {
+  await withGate(page);
+  await playground.open();
+  await open(playground);
+  const { x, y } = await take(page);
+  await hold(page, "pull");
+  await page.mouse.move(x, y - 30);
+  await isHeld(page);
+  await page.mouse.move(x, y - 90);
+  // The engine has the first place only now, and the hand is further.
+  await passOne(page);
+  await isHeld(page);
+  await expect.poll(() => text(playground)).not.toBe(CASE);
+  const first = await text(playground);
+  await letGo(page);
+  await expect.poll(() => text(playground)).not.toBe(first);
+  const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
+  await expect(field(playground)).toHaveValue(String(by));
+  await page.mouse.up();
+  await wanted(playground, CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`));
+});
+
+test("a heavy part follows a hand on its width too", async ({ playground, page }) => {
+  await withGate(page);
+  await playground.open();
+  await playground.work(CASE, "case");
+  const width = playground.properties.getByLabel("Width", { exact: true });
+  await expect(width).toBeEnabled();
+  const box = (await width.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await hold(page, "resize");
+  await page.mouse.move(x + 12, y, { steps: 3 });
+  await isHeld(page);
+  await page.mouse.move(x + 60, y, { steps: 3 });
+  await passOne(page);
+  await isHeld(page);
+  await expect.poll(() => text(playground)).not.toBe(CASE);
+  const first = await text(playground);
+  await letGo(page);
+  await expect.poll(() => text(playground)).not.toBe(first);
+  await page.mouse.up();
+  await expect(playground.properties).toContainText(`${await width.inputValue()} × 40 × 10 mm`);
+});
+
+test("a quick hand that lets go too far leaves the side at the last place too", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x, y + 250);
+  await page.mouse.up();
+  await expect.poll(() => text(playground)).toMatch(/box\(60, 40, 0\.\d+, z0=0\)/);
+  await expect(playground.properties.getByRole("alert")).toBeHidden();
 });
 
 test("a number pulls the side, and one that is too far says so and changes nothing", async ({ playground, page }) => {

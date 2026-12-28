@@ -31,6 +31,17 @@ test("the view makes a link less than 200 letters longer", async () => {
   assert.ok(longer < 200, `${longer}`);
 });
 
+test("a link from straight above or below opens there", async () => {
+  const from = async (pitch: number) => (await fromHash(await withView(JSON.stringify({ ...SEEN, pose: { ...SEEN.pose, pitch } }))))!.seen!.pose;
+  for (const pitch of [Math.PI / 2, -Math.PI / 2]) {
+    const seen = { ...SEEN, pose: { ...SEEN.pose!, pitch } };
+    assert.deepEqual(await fromHash(hashOf(await toLink(SCRIPT, PAGE, seen))), { script: SCRIPT, seen });
+    // As it is in the links that people already have.
+    assert.deepEqual(await from(Math.sign(pitch) * 1.5708), seen.pose);
+    assert.equal(await from(Math.sign(pitch) * 1.58), null);
+  }
+});
+
 test("a view that lost its end or makes no sense is left out, and the scene still opens", async () => {
   const whole = hashOf(await toLink(SCRIPT, PAGE, SEEN));
   const { pose } = SEEN;

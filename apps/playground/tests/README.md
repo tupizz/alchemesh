@@ -118,6 +118,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
 | A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
 | A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
+| A heavy part stands still until the hand does, or goes on for seconds after it | It goes after the hand, one place at a time, and of the places that wait only the newest one is asked for | `unit/engine`, `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -132,6 +133,7 @@ Written before the code. Each line names the test that covers it.
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
 | Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
+| Undo comes before the engine has answered the gesture, and takes the step before it too, or the answer writes the gesture again | Only the gesture goes back, and a late answer is for nobody. Redo brings back a side that was pulled | `e2e/undo-early` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
 | Someone drags the target of a hand, and the arm waits for the script or leaves a step for every pixel | The arm bends at once. The script changes once, when the hand lets go, and only in the words of the target | `unit/session`, `e2e/reach` |
@@ -409,13 +411,29 @@ Written before the code. Each line names the test that covers it.
 | A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
+| The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
+| A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |
+| A page that was open since the mark changed, or a browser that remembers it, asks for the old icon | It gets the new one | `e2e/brand` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
 | The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
 | The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
 | The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
 | Someone looks through the camera of the script and does not see what the video will have, or part of the picture is out of a small window | The view shows the same picture as the video, whole, also on a phone | `e2e/video`, `e2e/camera` |
-| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
+| The wheel of a mouse orbits, zooms a little of the time, or has steps of another size than in Blender | Every step zooms by 1.2, on a Mac, Windows and Linux, in Chrome, Safari and Firefox | `unit/wheel`, `e2e/wheel` |
+| Two strong fingers on a trackpad start to orbit and then zoom, or their inertia does something else | One gesture does one thing, from the first touch to the end of its inertia | `unit/wheel`, `e2e/wheel` |
+| The first event of a gesture is small, and is taken for the other device | What tells the two apart is not the size | `unit/wheel` |
+| The page has a zoom of its own, or the screen has a scale, and the numbers of the wheel are others | The steps are the same | `unit/wheel` |
+| A fine wheel sends an eighth of a step, and each zooms as a whole one, or none does | The parts add up to a step | `unit/wheel` |
+| Someone goes from the mouse to the trackpad, and it still zooms | Each does its own thing at once | `unit/wheel` |
+| A mouse and a trackpad send the same event | It goes on with what the hand was doing. Alone it is a step of a wheel | `unit/wheel` |
+| A Mac turns the wheel on its side while Shift is down, and nothing zooms | It zooms | `unit/wheel` |
+| Shift or Ctrl goes down in the inertia of a gesture, and the view jumps to another movement | The key counts from the next gesture | `unit/wheel` |
+| A pinch right after two fingers that orbit goes on orbiting, or Safari zooms the page and not the scene | It zooms the scene | `unit/wheel`, `e2e/wheel`, `e2e/wheel-safari` |
+| The pointer is over the ball or the arrow of a side, and the wheel does nothing or another thing | It does what it does beside them | `e2e/wheel` |
+| The wheel turns while a hand drags a part, and the part jumps | The camera stands still until the hand lets go | `e2e/wheel` |
+| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or two fingers give the view back from where the camera was | `e2e/camera`, `unit/camera` |
 | The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
 | A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
 | A camera is only in a comment, a text or a function that nothing calls, and the button does nothing. Or a text with `#` before it hides one that is there | The page reads past texts and comments, and what the engine does not have gives the view back | `unit/video`, `e2e/camera` |

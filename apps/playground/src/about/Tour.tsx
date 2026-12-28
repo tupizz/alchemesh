@@ -1,6 +1,7 @@
 "use client";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TO_EDITOR } from "../addresses.ts";
+import { Mark } from "../brand/Mark.tsx";
 import styles from "./about.module.css";
 import type { Hands } from "./hands.ts";
 import { Open, Save, Script } from "./Script.tsx";
@@ -97,9 +98,7 @@ export function Tour({ links, scripts, children }: { links: string[]; scripts: s
       <div className={styles.first} data-first="">
         <div className={styles.words}>
           <p className={styles.brand}>
-            <svg viewBox="4 4 24 23" aria-hidden="true">
-              <path d="M16 6 27 25H5L16 6Zm0 0v12.500M5 25l11-6.500L27 25" />
-            </svg>
+            <Mark size={28} />
             Alchemesh
           </p>
           <h1>3D models from short scripts, by you or an AI agent.</h1>

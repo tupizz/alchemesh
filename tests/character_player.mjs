@@ -3,8 +3,8 @@
  * Plays the characters of `alchemesh-edit` in three.js, and measures them there.
  *
  * The checks inside the program read a file with the code that wrote it. These have another reader and
- * another player. Both examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
- * a rig make, and a hand on a handle that an edit moves.
+ * another player. Two examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
+ * a rig make, and a hand on a handle that an edit moves. The others are the characters of `examples/characters`.
  *
  * node tests/character_player.mjs target/ci      (needs `npm ci`, for three.js)
  */
@@ -13,7 +13,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AnimationMixer, Vector3 } from "three";
+import { fileURLToPath } from "node:url";
+import { AnimationMixer, Raycaster, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const [PROGRAM, ENGINE] = ["alchemesh-edit", "alchemesh"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
@@ -21,6 +22,9 @@ const README = readFileSync(new URL("../crates/alchemesh-edit/README.md", import
 const EXAMPLE = README.match(/```json\n(\{\s*"motion"[^]*?)```/)[1];
 const RIG = README.match(/```json\n(\{\s*"bends"[^]*?)```/)[1];
 const PUPPET = README.match(/```text\n(units[^]*?)```/)[1];
+
+/** How low the hands and feet of Tuck are in the script, and how low the pad under them is. */
+const PAD_BOTTOM = [0, -0.0075];
 
 const CLIP = "Open the gate";
 /** The first point of each mesh is the one to measure: the palm, and the middle of the handle. */
@@ -147,9 +151,144 @@ async function puppet(folder) {
   }
 }
 
+const own = (name, file) => fileURLToPath(new URL(`../examples/characters/${name}/${name}${file}`, import.meta.url));
+
+/** Makes a character with the three commands of its README. */
+function example(folder, name) {
+  const [scene, moves, holds] = ["", "-moves", "-holds"].map((step) => join(folder, `${name}${step}.glb`));
+  const quiet = { stdio: ["ignore", "ignore", "inherit"] };
+  execFileSync(ENGINE, ["eval", "--scene", "--out", scene, own(name, ".alchemesh")], quiet);
+  execFileSync(PROGRAM, ["--input", scene, "--rig", own(name, ".rig.json"), "--output", moves], quiet);
+  execFileSync(PROGRAM, ["--input", moves, "--motion", own(name, ".motion.json"), "--output", holds], quiet);
+  return holds;
+}
+
+/** Whoever looks at Tuck sees the pupil in an open eye and only clay in a closed one, and its feet are on the pad. */
+async function tuck(folder) {
+  const holds = example(folder, "tuck");
+  const { scene: frog, animations } = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(holds)).buffer, "");
+
+  // Open, and closed. The times are when a blink of the clip is at its end.
+  const looks = { "Jump to the far pad": [[1, 3.5], [0.33, 1.68, 2.71, 4.27]], Croak: [[1, 3.5], [0.39, 2.49, 2.71]], "Wave from the pad": [[1.5, 3.6], [0.51, 2.96]] };
+  const head = frog.getObjectByName("head"), ray = new Raycaster();
+  for (const [name, [open, closed]] of Object.entries(looks)) {
+    const mixer = new AnimationMixer(frog);
+    mixer.clipAction(animations.find((clip) => clip.name === name)).play();
+    for (const time of [...open, ...closed]) {
+      mixer.setTime(time);
+      frog.updateMatrixWorld(true);
+      for (const side of ["r", "l"]) {
+        const middle = frog.getObjectByName(`lid_${side}`).getWorldPosition(new Vector3());
+        // What somebody sees who looks at the eye from here, in degrees from the front and up.
+        const seen = (around, up) => {
+          const [a, b] = [around, up].map((degrees) => (degrees * Math.PI) / 180);
+          const from = new Vector3(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).transformDirection(head.matrixWorld);
+          ray.set(middle.clone().addScaledVector(from, 0.3), from.negate());
+          return ray.intersectObject(head, true)[0].object.name;
+        };
+        if (open.includes(time)) assert.match(seen(side === "r" ? -17 : 17, 3), /^(pupil|glint)_/, `${name} at ${time} s: the open eye has no pupil`);
+        else for (let around = -90; around <= 90; around += 10) for (const up of [-10, 0, 15, 30, 60]) assert.doesNotMatch(seen(around, up), /^(eye|pupil|glint)_/, `${name} at ${time} s: the closed eye shows from ${around} degrees`);
+      }
+    }
+    mixer.uncacheRoot(frog);
+  }
+
+  const points = await player(readFileSync(holds), "Croak");
+  const low = (time, node) => Math.min(...points(time, node).map((p) => p.y));
+  for (const time of [0, 0.8, 2, 3.3]) for (const part of ["palm", "toe_tips"]) for (const side of ["r", "l"]) {
+    // Both lie on the pad at rest, so they go down as far as it does.
+    const [foot, pad] = [`${part}_${side}`, "far_pad"].map((node) => low(time, node) - PAD_BOTTOM[node.startsWith("far") ? 1 : 0]);
+    assert(Math.abs(foot - pad) < 5e-4, `${part}_${side} is ${1000 * (foot - pad)} mm from the pad at ${time} s`);
+  }
+  console.log("Tuck in three.js: nine blinks close both eyes, and the hands and feet stay on the pad");
+}
+
+/** The pieces that Fig is cut into, each with the one that comes after it. */
+const CUTS = [["rump", "waist"], ["waist", "ribs"], ["ribs", "nape"], ["nape", "neck_top"], ["tail_a", "tail_b"], ["tail_b", "tail_c"], ["tail_c", "tail_d"], ["tail_d", "tail_tip"], ...["l", "r"].flatMap((side) => [["ear_top", "ear_mid"], ["ear_mid", "ear_tip"], ["arm", "wrist"], ["haunch", "heel"]].map((pair) => pair.map((name) => `${name}_${side}`)))];
+
+/** The points that two pieces have in common at a cut, while the character is still. */
+async function pairs(file, cuts) {
+  const still = await player(file), key = (p) => p.toArray().map((v) => v.toFixed(5)).join();
+  return cuts.map(([one, other]) => {
+    const places = new Map(still(0, other).map((p, i) => [key(p), i]));
+    const both = still(0, one).map((p, i) => [i, places.get(key(p))]).filter(([, there]) => there !== undefined);
+    assert(both.length >= 12, `${one} and ${other} have no cut in common`);
+    return [one, other, both];
+  });
+}
+
+/** How far these points are from each other at the widest, in millimetres. */
+const gap = (points, cuts, times) => Math.max(...times.flatMap((time) => cuts.flatMap(([one, other, both]) => {
+  const [now, next] = [points(time, one), points(time, other)];
+  return both.map(([i, j]) => now[i].distanceTo(next[j]) * 1000);
+})));
+
+/** The body of Fig is smooth lumps in pieces, and no cut opens. The paws that stand are on the ground, or on the step. */
+async function fig(folder) {
+  const file = readFileSync(example(folder, "fig"));
+  const { motion: { clips } } = JSON.parse(readFileSync(own("fig", ".motion.json"), "utf8"));
+  const cuts = await pairs(file, CUTS);
+  let [widest, stands] = [0, 0];
+  for (const { clip, contacts } of clips) {
+    const points = await player(file, clip);
+    const seconds = clip === "Over the step" ? 5.4 : 1.5;
+    const times = Array.from({ length: 28 }, (_, i) => (i * seconds) / 28);
+    widest = Math.max(widest, gap(points, cuts, times));
+    for (const { name, keys } of contacts) {
+      const [side, which] = name.split(" ");
+      keys.forEach(({ time, hold, lift }, i) => {
+        if (lift !== undefined) return;
+        const until = keys[i + 1]?.time ?? time + 0.4;
+        const low = Math.min(...points((time + until) / 2, `foot_${which}_${side[0]}`).map((p) => p.y));
+        const top = hold.on === "step" ? 0.06 : 0;
+        stands++;
+        assert(Math.abs(low - top) < 5e-4, `the ${name} is ${1000 * (low - top)} mm over what it stands on after ${time} s of ${clip}`);
+      });
+    }
+  }
+  console.log(`Fig in three.js: ${CUTS.length} cuts open by at most ${widest.toFixed(4)} mm in three clips, and the paws stand where they should ${stands} times`);
+  assert(widest < 0.05, `a cut opens by ${widest} mm`);
+}
+
+/** Moss takes the crate by its bars and carries it. Its hands stay on the bars, its boots stay on the ground, and no cut opens. */
+async function moss(folder) {
+  const file = readFileSync(example(folder, "moss")), rest = await player(file);
+  const cuts = await pairs(file, [["throat", "nape"], ["trouser_l", "knee_l"], ["trouser_r", "knee_r"]]);
+  // A bar is 23 mm thick, and its axis goes through the middle of its two halves. The left one has x over zero.
+  const bars = rest(0, "bars"), middle = (points, list) => list.reduce((sum, i) => sum.add(points[i]), new Vector3()).divideScalar(list.length);
+  const half = (side, up) => bars.flatMap((p, i) => (p.x > 0 === (side === "l") && p.y > 0.185 === up ? [i] : []));
+  const soles = Object.fromEntries(["l", "r"].map((side) => [side, rest(0, `sole_${side}`).flatMap((p, i) => (p.y < 1e-5 ? [i] : []))]));
+  let [widest, sunk, off, slid, rises] = [0, 0, 0, 0, 0];
+  for (const [clip, seconds, held] of [["Lift the pears", 5.6, 1.5], ["Catch a breath", 4.4, 0]]) {
+    const points = await player(file, clip), times = Array.from({ length: 28 }, (_, i) => (i * seconds) / 28);
+    widest = Math.max(widest, gap(points, cuts, times));
+    for (const side of ["l", "r"]) {
+      const start = points(0, `sole_${side}`);
+      for (const time of times) {
+        const sole = points(time, `sole_${side}`);
+        slid = Math.max(slid, ...soles[side].map((i) => Math.max(sole[i].distanceTo(start[i]), Math.abs(sole[i].y)) * 1000));
+        if (time < held) continue;
+        const now = points(time, "bars"), [low, high] = [false, true].map((up) => middle(now, half(side, up)));
+        const [center, axis] = [low.clone().add(high).divideScalar(2), high.clone().sub(low).normalize()];
+        rises = Math.max(rises, center.y - 0.185);
+        const near = points(time, `palm_${side}`).map((p) => p.sub(center)).filter((p) => Math.abs(p.dot(axis)) < 0.05).map((p) => p.addScaledVector(axis, -p.dot(axis)).length() * 1000 - 11.5);
+        [sunk, off] = [Math.max(sunk, -Math.min(...near)), Math.max(off, Math.min(...near))];
+      }
+    }
+  }
+  console.log(`Moss in three.js: the crate goes up ${(rises * 1000).toFixed(0)} mm, with the palms between ${sunk.toFixed(2)} mm in and ${off.toFixed(2)} mm off the bars, the soles slide ${slid.toFixed(3)} mm, and 3 cuts open by at most ${widest.toFixed(4)} mm`);
+  assert(rises > 0.3, "the crate has to go up, or this measures nothing");
+  assert(off < 2 && sunk < 1, "the palms do not stay on the bars");
+  assert(slid < 0.1, `a sole slides by ${slid} mm`);
+  assert(widest < 0.05, `a cut opens by ${widest} mm`);
+}
+
 const folder = mkdtempSync(join(tmpdir(), "alchemesh-character-"));
 try {
   await puppet(folder);
+  await tuck(folder);
+  await fig(folder);
+  await moss(folder);
 
   const [input, motion, output] = ["gate.glb", "gate.json", "gate-2.glb"].map((name) => join(folder, name));
   writeFileSync(input, character());

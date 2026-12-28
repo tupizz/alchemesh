@@ -28,6 +28,8 @@ interface Job {
   isLimited: boolean;
   /** The script still arrives, and more lines come. */
   isPiece: boolean;
+  /** A place of a hand that goes on. Its next place makes this one useless. */
+  isPassing: boolean;
   resolve: (value: never) => void;
   reject: (error: Error) => void;
 }
@@ -110,11 +112,7 @@ export class Engine {
     if (this.#measuring?.script !== script) this.#measuring = null;
     if (this.#coating?.script !== script) this.#coating = null;
     if (!isNew) this.#refused = null;
-    this.#queue = this.#queue.filter((job) => {
-      if (!isRun(job)) return true;
-      job.resolve(null as never);
-      return false;
-    });
+    this.#drop(isRun);
     if (isRun(this.#active) && !this.#isRestoring) {
       const { script: before } = this.#active.request;
       // It goes on when the new script starts from it: from the last good scene, or, without a limit, from a part of itself.
@@ -175,11 +173,7 @@ export class Engine {
 
   /** The step that made the face with this spot. `null` when no step of the part has it, or when somebody asks for another face first. */
   origin(script: string, part: string, spot: Spot): Promise<Origin | null> {
-    this.#queue = this.#queue.filter((job) => {
-      if (job.request?.kind !== "origin") return true;
-      job.resolve(null as never);
-      return false;
-    });
+    this.#drop(({ request }) => request?.kind === "origin");
     return this.#ask({ kind: "origin", script, part, spot }, true);
   }
 
@@ -206,9 +200,12 @@ export class Engine {
     }
   }
 
-  /** The script where this side is `by` further out. `null` when no number does only that. `isOnWay` takes the last place before one that it cannot have. */
-  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean): Promise<Pulled | null> {
-    return this.#ask({ kind: "pull", script, part, fields, spot, by, isOnWay }, true);
+  /**
+   * The script where this side is `by` further out. `null` when no number does only that, or when the
+   * hand was only `isPassing` there and went on. `isOnWay` takes the last place before one that it cannot have.
+   */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean, isPassing: boolean): Promise<Pulled | null> {
+    return this.#askInHand({ kind: "pull", script, part, fields, spot, by, isOnWay }, isPassing);
   }
 
   /** How the script can round this edge and no other. `null` when no step of the part has it. */
@@ -229,9 +226,9 @@ export class Engine {
     }
   }
 
-  /** The script where this side of the part is that long. `null` when no change does only that. */
-  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): Promise<string | null> {
-    return this.#ask({ kind: "resize", script, part, fields, side, length }, true);
+  /** The script where this side of the part is that long. `null` as for `pull`. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isPassing: boolean): Promise<string | null> {
+    return this.#askInHand({ kind: "resize", script, part, fields, side, length }, isPassing);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */
@@ -284,12 +281,28 @@ export class Engine {
     this.#empty();
   }
 
+  /** A hand moves faster than the engine answers, so of the places that it passes only the newest one waits. */
+  #askInHand<K extends "pull" | "resize">(request: Extract<Request, { kind: K }>, isPassing: boolean): Promise<Replies[K]> {
+    const { kind }: Request = request;
+    this.#drop((job) => job.isPassing && job.request?.kind === kind);
+    return this.#ask(request, true, false, isPassing);
+  }
+
+  /** Takes these out of the queue. Who asked hears `null`. */
+  #drop(isOld: (job: Job) => boolean): void {
+    this.#queue = this.#queue.filter((job) => {
+      if (!isOld(job)) return true;
+      job.resolve(null as never);
+      return false;
+    });
+  }
+
   #ask(request: null): Promise<void>;
-  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean): Promise<Replies[K]>;
-  #ask(request: Request | null, isLimited = false, isPiece = false): Promise<unknown> {
+  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean, isPassing?: boolean): Promise<Replies[K]>;
+  #ask(request: Request | null, isLimited = false, isPiece = false, isPassing = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (this.#isOver) return;
-      this.#queue.push({ request, isLimited, isPiece, resolve: resolve as Job["resolve"], reject });
+      this.#queue.push({ request, isLimited, isPiece, isPassing, resolve: resolve as Job["resolve"], reject });
       this.#next();
     });
   }
@@ -306,7 +319,7 @@ export class Engine {
       this.#load();
       if (!this.#isLoaded) return;
       this.#isRestoring = this.#needsScene(job);
-      if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isPiece: false, resolve: () => {}, reject: () => {} };
+      if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isPiece: false, isPassing: false, resolve: () => {}, reject: () => {} };
       else this.#active = this.#queue.shift()!;
       this.#worker!.postMessage({ id: ++this.#id, request: this.#active.request! });
       if (this.#hasLimit) this.#startLimit();
