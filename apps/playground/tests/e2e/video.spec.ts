@@ -22,7 +22,8 @@ const PARTS = ["plate", "post", "unseen"];
 const isRed = (r: number, g: number, b: number) => r > 110 && g < r / 2.5 && b < r / 2.5;
 const isGreen = (r: number, g: number, b: number) => g > 70 && r < g * 0.7 && b < g * 0.7;
 const isBlue = (r: number, g: number, b: number) => b > 90 && r < b / 2 && g < b * 0.75;
-const isOutline = (r: number, g: number, b: number) => r > 210 && g > 80 && g < 200 && b < 90;
+/** Orange. The edge of something red can come out of the encoder pink, with as much blue as green. */
+const isOutline = (r: number, g: number, b: number) => r > 210 && g > 80 && g < 200 && b < 90 && g - b > 40;
 
 const panel = (page: Page) => page.getByRole("region", { name: "Video" });
 const make = (page: Page) => panel(page).getByRole("button", { name: "Make video" });
@@ -149,6 +150,19 @@ for (const { name, shape, look, shading, camera, size } of VIEWS)
     // One gray behind everything: a line of the floor would be another one.
     if (shading === "Solid") for (const x of [0.02, 0.98]) for (let y = 0.02; y < 1; y += 0.01) expect(Math.abs(frame.colour(x, y, 1)[1] - 59)).toBeLessThan(4);
   });
+
+test("someone who looks through the camera of the script sees the picture of the video", async ({ playground, page }) => {
+  await playground.replaceScript(scene(0.5).replace(`eye=(5, ${-EYE}, 2)`, `eye=(5 + 4 * t, ${-EYE}, 2 + 3 * t)`));
+  await expect(playground.partNames).toHaveText(PARTS);
+  await page.getByRole("button", { name: "Look through the camera" }).click();
+  await expect(page.locator(".film")).toBeVisible();
+  await page.getByRole("slider", { name: "Time" }).fill("0.25");
+  await playground.cameraStops();
+  const screen = await framed(page);
+  await openPanel(page);
+  const [frame] = await (await save(page)).frames([6]);
+  expect(apart(screen, frame)).toBeLessThan(8);
+});
 
 test("1080p at 30 frames per second is that", async ({ playground, page }) => {
   await open(playground, page, scene(0.3));
