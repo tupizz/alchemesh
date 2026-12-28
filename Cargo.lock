@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "alchemesh-app"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-core",
  "alchemesh-lang",
@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-cli"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-app",
  "alchemesh-core",
@@ -48,7 +48,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-core"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "alchemesh-modeling",
@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-geometry"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-lang"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-core",
  "alchemesh-person",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-mcp"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-app",
  "alchemesh-core",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-modeling"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "alchemesh-surface",
@@ -122,7 +122,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-person"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "alchemesh-raster",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-person-wasm"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-person",
 ]
@@ -153,14 +153,14 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-raster"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
 ]
 
 [[package]]
 name = "alchemesh-rig"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "serde",
@@ -168,14 +168,14 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-rig-wasm"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-rig",
 ]
 
 [[package]]
 name = "alchemesh-server"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-app",
  "alchemesh-core",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-surface"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-geometry",
  "serde",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "alchemesh-wasm"
-version = "0.4.8"
+version = "0.4.8-dev"
 dependencies = [
  "alchemesh-app",
  "alchemesh-core",
