@@ -38,3 +38,29 @@ test("whoever opens a link looks from the same place, with the same part hidden"
   await expect(guest.page.getByRole("button", { name: "Show leg" })).toBeVisible();
   await context.close();
 });
+
+for (const [name, key] of [["above", "7"], ["below", "Control+7"]]) {
+  test(`a link from straight ${name} opens there`, async ({ playground, page, browser }) => {
+    await playground.work(TABLE, "vase");
+    // What is chosen is not a part of the link.
+    await page.keyboard.press("Escape");
+    await playground.cameraStops();
+    const start = await Picture.take(page);
+    await page.keyboard.press(key);
+    await playground.cameraStops();
+    const seen = await Picture.take(page);
+    await page.getByRole("button", { name: "Copy link" }).first().click();
+    await expect(page).toHaveURL(/#s=.+&view=/);
+
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const guest = new Playground(await context.newPage());
+    await guest.page.goto(page.url());
+    await expect(guest.partNames).toHaveText(["leg", "top", "vase"]);
+    await guest.cameraStops();
+    const theirs = await Picture.take(guest.page);
+
+    expect(seen.apart(start, 8)).toBeGreaterThan(40);
+    expect(theirs.apart(seen, 8)).toBeLessThan(4);
+    await context.close();
+  });
+}
