@@ -41,6 +41,8 @@ import { Gizmo, type Handle, type Tool } from "./gizmo.ts";
 import { describe, type Footing, Grab, type Motion, rayFrom } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
 import { ENVIRONMENTS } from "./lighting/environments.ts";
+import type { AlchemeshLight } from "../../../../lib/index";
+import { type Lamp, lampsOf } from "./lighting/lamps.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { type LookId, LOOKS } from "./looks.ts";
 import { Materials, type Shading } from "./materials.ts";
@@ -293,6 +295,8 @@ export class Viewer {
   #unit = "";
   #shading: Shading = "material";
   #following: Following = "scene";
+  /** The lamps of the script. */
+  #lamps: readonly Lamp[] = [];
   #framed = new Box3();
   #frame = 0;
   #pace = new Pace();
@@ -368,7 +372,7 @@ export class Viewer {
   }
 
   /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
-  show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
+  show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null, lights: readonly AlchemeshLight[] = []): void {
     if (this.#grab && hand) this.#selection = hand;
     this.unbend();
     const isSameUnit = unit === this.#unit;
@@ -413,6 +417,8 @@ export class Viewer {
     this.#materials.take(images, new Set(seen.flatMap((one) => one?.id ?? [])));
     this.#movement = movement;
     this.#player.take(movement?.seconds ?? 0, this.#moves);
+    this.#lamps = lampsOf(lights, IN_A_METRE[unit] ?? 1);
+    this.#lighting.use(ENVIRONMENTS[this.#shading], this.#lamps);
     this.#sweep();
     this.#showMoment();
     this.#refresh();
@@ -585,6 +591,11 @@ export class Viewer {
     return true;
   }
 
+  /** The person wrote a number for what is in the hand. */
+  get isNumbered(): boolean {
+    return Boolean(this.#grab?.hand.typed);
+  }
+
   /** The keys that mean something while the selection is in the hand. */
   key(key: string, coarse: boolean): boolean {
     if (!this.#grab) return false;
@@ -613,7 +624,7 @@ export class Viewer {
   shade(shading: Shading): void {
     if (shading === this.#shading) return;
     this.#shading = shading;
-    this.#lighting.use(ENVIRONMENTS[shading]);
+    this.#lighting.use(ENVIRONMENTS[shading], this.#lamps);
     for (const [name, shown] of this.#shown) {
       this.#remove(shown);
       this.#shown.set(name, this.#build(shown.part, 0));
@@ -715,7 +726,7 @@ export class Viewer {
     if (start < this.#restsUntil || (this.#isSlowAtPhotos && !isAsked)) return null;
     const isFirst = this.#photographer === null;
     this.#photographer ??= new Photographer(this.#renderer, this.#backdrops);
-    if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
+    if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)), this.#lamps);
     this.#isPosed = true;
     this.#bend(0);
     let photo = this.#photographer.take(view, name);
@@ -862,7 +873,7 @@ export class Viewer {
       for (const one of skins) one.bend(second, edges !== null);
       if (skins.size) edges?.follow();
     };
-    return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box, bend), edges };
+    return { stage: new Stage(this.#renderer, this.#backdrops, environment, this.#lamps, actors, this.#movement, box, bend), edges };
   }
 
   /** The scene changed, so the next picture needs another stage. */

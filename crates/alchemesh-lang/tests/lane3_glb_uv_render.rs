@@ -118,6 +118,28 @@ light("point", at=(-2, 2, 3), color=(0.4, 0.6, 1.0), intensity=15.0, name="fill_
         .is_some_and(|a| a.iter().any(|v| v == "KHR_lights_punctual")));
 }
 
+/// glTF keeps colours in linear light: a lamp and a part that a script paints alike are alike in the file.
+#[test]
+fn a_light_has_the_colour_of_a_part_painted_alike() {
+    let script = r#"
+units("m")
+a = box(1, 1, 1) | mat("paint", color=(1.0, 0.8, 0.5))
+light("point", at=(-2, 2, 3), color=(1.0, 0.8, 0.5), intensity=2.0)
+"#;
+    let mut scene = Scene::new();
+    eval_script_typed(&mut scene, Dialect::Pipe, script).expect("script");
+    let root = parse_glb_json(&scene.export_scene_bytes("glb").expect("glb export"));
+    let light = &root["extensions"]["KHR_lights_punctual"]["lights"][0];
+    let paint = &root["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"];
+    for (channel, linear) in [1.0, 0.6038, 0.2140].into_iter().enumerate() {
+        for colour in [&light["color"], paint] {
+            let kept = colour[channel].as_f64().expect("a colour channel");
+            assert!((kept - linear).abs() < 1e-3, "channel {channel}: {colour}");
+        }
+    }
+    assert_eq!(light["intensity"], 2.0);
+}
+
 /// Regression for #473: importing a GLB with Draco/meshopt in `extensionsRequired` returns a
 /// clear diagnostic pointing to `gltf-transform copy`.
 #[test]

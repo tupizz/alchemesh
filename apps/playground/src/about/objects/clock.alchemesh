@@ -29,7 +29,8 @@ to_escape = 20
 barrel_at = (-30, -48)
 barrel_to_wheel = big/2*(
     barrel_t + large_pinion_t)
-wheel_to_escape = fine*(wheel_t + pinion_t)/2
+wheel_to_escape = fine/2*(
+    wheel_t + pinion_t)
 wheel_at = polar(
     barrel_at, barrel_to_wheel, to_wheel)
 escape_at = polar(
@@ -88,5 +89,5 @@ hairspring = stand(blue(tube(spline([polar((0, 0), 4 + 13*k/84, 30*k) + (0,) for
 cock = stand(brass(extrude2d([(-6, 5), (-7, 0), (-5, -5), (0, -7), (5, -5), (7, 0), (6, 5), (9, 26), (16, 44), (-16, 44), (-9, 26)] | fillet2d(3, segs=5), 50, 54)
   | bevel(top_rim, 0.9, segs=2) | add(box(26, 10, 47, at=(0, 39, 0), z0=5))), balance_at, 0)
 jewel = stand(ruby(cyl(3.6, 2, z0=53, segs=48) | bevel(top_rim, 0.6)), balance_at, 0)
-_screw = steel(cyl(5, 3.4, z0=0, segs=48) | cut(box(12, 1.5, 2.4, at=(0, 0, 3.4))) | bevel(sharp, 0.3))
+_screw = steel(cyl(5, 3.4, z0=0, segs=48) | bevel(top_rim, 0.3) | cut(box(12, 1.5, 2.4, at=(0, 0, 3.4))))
 screws = inst(_screw, at=[(balance_at[0] + x, -54, balance_at[1] + 178) for x in [-9, 9]] + [(x, -6, z) for (x, z) in [(-76, 210), (60, 210), (-76, 70), (60, 70)]], rot=[(90, 25*k, 0) for k in range(6)], name="screw")

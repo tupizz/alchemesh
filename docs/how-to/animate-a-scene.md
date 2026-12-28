@@ -263,6 +263,7 @@ Materials and lights keep the ones of the first moment, and the answer warns whe
 ## Limits
 
 - A motion takes at most 120 seconds, with 30 moments in each second. A player goes straight between two of them, so a part that turns more than half a turn in one of those moments seems to turn the other way.
+- Two keys at most 1/30 of a second apart are a cut, such as `keys=[(0, a), (2, a), (2.01, b)]`. The playground, its videos and `openMotion()` show the place before or the one after, and nothing between them. A move of a tenth of a second or more is always smooth. A `.glb` file still goes straight between the two places, in 1/30 of a second.
 - In the file of a scene that moves, every part has its origin at its center, and turns around it between two moments. `| pivot(...)` chooses another place, and a wheel with an origin away from its axle shakes.
 - The playground plays the motion, and `openMotion()` [plays it in your own page](embed-wasm-js.md#play-a-scene-that-moves).
 - In the playground, the handle of a joint shows only at the start of the motion, with the time stopped. In a shared scene each person has their own time.

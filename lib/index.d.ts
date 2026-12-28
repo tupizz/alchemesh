@@ -174,6 +174,22 @@ export interface AlchemeshRun extends AlchemeshObservation {
   rig?: AlchemeshRigData;
   /** Only for a script with an `animate(...)` that moves something, or with a person who does. `openMotion` of `alchemesh/motion` plays it. */
   motion?: AlchemeshMotionData;
+  /** Only for a script with a `light(...)` or a `sun(...)`. */
+  lights?: AlchemeshLight[];
+}
+
+/** A light of a script, in its unit and with Z up. */
+export interface AlchemeshLight {
+  /** `sun(...)` gives a `directional` one. */
+  kind: "directional" | "point" | "spot";
+  /** From 0 to 1, as the script has it. */
+  color: [number, number, number];
+  /** In candela, or in lux for a `directional` one. */
+  intensity: number;
+  at: [number, number, number];
+  target: [number, number, number];
+  /** Half of the angle of a `spot` in degrees: where its light begins to fade, and where it ends. */
+  cone?: [number, number];
 }
 
 /** How the parts of a scene move. The matrices of `nodes` in the run are the ones of its start. */

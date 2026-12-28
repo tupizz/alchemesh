@@ -103,7 +103,10 @@ Written before the code. Each line names the test that covers it.
 | Nobody can reach a face or an edge without a mouse | F goes through the faces and E through the edges, Shift goes the other way, and Escape goes back one level | `e2e/faces`, `e2e/edges` |
 | Somebody rounds one edge, and the script rounds others too | The page tries the name first, and writes it only when it changes that edge alone | `unit/rounding`, `e2e/edges` |
 | Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
-| An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
+| An edge has no name that takes it alone, and the fields are gone without a word, or the panel answers with words of the script | They stay, turned off, and the panel says in plain words what would change too and what to do | `unit/rounding`, `e2e/edges` |
+| A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
+| A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
+| The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -175,7 +178,6 @@ Written before the code. Each line names the test that covers it.
 | A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
-| The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
@@ -277,6 +279,8 @@ Written before the code. Each line names the test that covers it.
 | A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
 | A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
 | A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
+| Someone puts a lamp in a room, and nothing on the page changes, or everything goes black | The day ends there: the lamp and its light on the floor are the brightest, and one still reads the shape of what is far from it. A script with a sun keeps the day | `e2e/light` |
+| The light of a lamp goes through its shade | The shade keeps it in, unless it glows itself, as paper or a bulb does | `e2e/light` |
 | The last part goes, and its shadow stays on the floor | An empty scene has no shadow | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
@@ -367,11 +371,27 @@ Written before the code. Each line names the test that covers it.
 | The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
+| A machine of the about page opens in the editor with a warning | The engine has nothing to say about it, at both ends of every number | `unit/about` |
+| A number of the about page seems dead, because the engine is still on its way | The page says that it works on it, until the machine has changed | `e2e/about` |
+| The link of the person moves all the time, and nobody can open it without a pointer | The keyboard and a screen reader open it on the way | `e2e/about` |
+| The words of the van on the about page lie over its lamps or over the arm | They stand on the free table before it, also while the camera comes | `e2e/about` |
+| The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
+| On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
+| In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
+| Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |
+| A still picture of the about page shows something else than its scene, and nobody with 3D sees it | The picture is like the scene that it stands for, wide and on a phone, and the first one is dark | `e2e/about` |
+| The about page downloads the same machine for the table and again for its own part | Every file is asked for once, down to the end of the page | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
-| Everyone who opens the about page downloads the body of a person | It comes when a pose or the height changes | `e2e/about` |
-| On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
+| Everyone who opens the about page downloads the engine | It comes when the first number is near | `e2e/about` |
+| The opening of the about page hides the title, takes long or flashes | The words and the button work from the first moment, the lamp is on in less than four seconds, and no picture is much brighter than the one before | `e2e/about` |
+| Somebody opens the about page in its middle, and stands in the dark until the opening is over | The light is on and the camera is there at once | `e2e/about` |
+| The camera of the about page takes the scroll away, or comes back to another place | The page scrolls as any other, and the way back ends where it began | `e2e/about` |
+| A machine of the about page loses the numbers of the reader when the camera leaves it | It stands there as the reader left it | `e2e/about` |
+| The machine that was in focus on the about page stays on the glass when the camera leaves it, and is there twice | It stays on the table, and the picture has it once | `e2e/about` |
+| On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |

@@ -22,7 +22,7 @@ export function Conversation({ studio, state, isOpen, leave }: { studio: Studio;
         <div className="sheet">
           <div className="title">
             <h2 id="conversation-title">Conversation</h2>
-            <button type="button" className="icon" aria-label="Close" onClick={leave}>
+            <button type="button" className="icon" aria-label="Close" data-tip data-keys="Escape" onClick={leave}>
               <Cross />
             </button>
           </div>

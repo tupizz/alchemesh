@@ -32,6 +32,21 @@ test("a button with its name on it gets no tip, and a disabled one says why", as
   await expect(tip(page)).toContainText("Nothing to undo");
 });
 
+test("the three tools say their names, and the tip adds only the key", async ({ playground, page }) => {
+  await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
+  const tools = page.getByRole("radiogroup", { name: "Tool" });
+  await tools.getByRole("radio", { name: "Rotate" }).hover();
+  await expect(tip(page).locator("kbd")).toHaveText(["R"]);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of ["Move", "Rotate", "Scale"]) {
+      const word = tools.getByText(name, { exact: true });
+      await expect(word).toBeInViewport({ ratio: 1 });
+      expect(await word.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("the keyboard opens a tip, and Escape closes only the tip", async ({ playground, page }) => {
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
   await page.waitForTimeout(LONG);
@@ -75,6 +90,45 @@ test("a tip covers no other control, and stays on the screen", async ({ playgrou
   }
   expect(shown).toBeGreaterThan(15);
   expect(covered).toEqual([]);
+});
+
+test("the cross of a window says its key, and the key closes the window from there", async ({ playground: _, page }) => {
+  for (const [name, title] of [[/^Projects/, "Projects"], ["Connect Claude or GPT", "Connect"]] as const) {
+    await page.getByRole("button", { name, exact: typeof name === "string" }).click();
+    const window = page.getByRole("dialog", { name: title });
+    await window.getByRole("button", { name: "Close" }).hover();
+    await expect(tip(page)).toContainText("Close");
+    await expect(tip(page).locator("kbd")).toHaveText(["Esc"]);
+    await page.keyboard.press("Escape");
+    await expect(window).toBeHidden();
+    await expect(tip(page)).toBeHidden();
+  }
+});
+
+test("whoever comes to the script with the keyboard reads how to leave it, and that works", async ({ playground, page }) => {
+  await page.getByRole("button", { name: "Script", exact: true }).focus();
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(playground.script).toBeFocused({ timeout: 100 });
+  }).toPass({ intervals: [0] });
+  await expect(tip(page)).toContainText("Esc, then Tab, leaves it");
+  await expect(playground.script).toHaveAccessibleDescription("Esc, then Tab, leaves it");
+  const before = await playground.script.innerText();
+  await page.keyboard.press("Escape");
+  await expect(tip(page)).toBeHidden();
+  await page.keyboard.press("Tab");
+  await expect(playground.script).not.toBeFocused();
+  expect(await playground.script.innerText()).toBe(before);
+  // A click is for writing, and needs no such words.
+  await playground.script.click();
+  await page.waitForTimeout(LONG);
+  await expect(tip(page).filter({ hasText: "leaves it" })).toBeHidden();
+});
+
+test("on a phone nothing invisible lies between the scene and the panel", async ({ playground: _, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("tab", { name: "Parts" })).toBeVisible();
+  await expect(page.getByRole("separator")).toHaveCount(0);
 });
 
 test("the script says what an operation does and how to write it", async ({ playground, page }) => {

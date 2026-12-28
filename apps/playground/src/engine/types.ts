@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshStanding, AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshLight, AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshRigData, AlchemeshStanding } from "../../../../lib/index";
 import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
@@ -128,6 +128,7 @@ export interface Scene {
   absent: string[];
   rig: Rig | null;
   moving: Moving | null;
+  lights: AlchemeshLight[];
   warnings: string[];
   /** The engine's own summary, written for agents. */
   report: string;

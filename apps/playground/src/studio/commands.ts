@@ -5,6 +5,7 @@
 import type { Format } from "../engine/types.ts";
 import type { Shape } from "../language/parts.ts";
 import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
+import { openShapes } from "./shapes-menu.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
@@ -125,8 +126,8 @@ const table = {
     run: (studio) => studio.use("pose"),
   },
   "add-file": { name: "Import a file", words: "open upload insert new model logo svg font image picture texture photo label", blocked: (state) => closed(state, !state.error?.file && !state.absent.length), run: (studio) => studio.pickFiles() },
-  // Its buttons open the pictures of `Shapes.tsx`. Its key opens the search, for who writes faster than they point.
-  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => studio.search("Add ") },
+  // Its buttons and its key open the pictures of `Shapes.tsx`, which go on to the search when somebody writes.
+  add: { name: "Add a shape", words: "new create insert", keys: "Shift+A", offered: () => false, blocked: (state) => closed(state), run: () => {}, press: (studio) => void (openShapes() || studio.search("Add ")) },
   "add-box": shape("box", "cube block square"),
   "add-cylinder": shape("cylinder", "tube round column pole"),
   "add-sphere": shape("sphere", "ball round globe"),

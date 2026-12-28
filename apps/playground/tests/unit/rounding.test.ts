@@ -17,7 +17,11 @@ function edgesOf(script: string): { session: Session; places: EdgePlace[] } {
   const part = scene.parts.find(({ name }) => name === "p")!;
   const geometry = scene.geometries.find(({ id }) => id === part.geometry) as Geometry;
   const faces = new Faces(geometry);
-  const point = (i: number) => [...geometry.positions.subarray(3 * i, 3 * i + 3)] as Vec3;
+  const m = part.matrices[0];
+  const point = (i: number) => {
+    const [x, y, z] = geometry.positions.subarray(3 * i, 3 * i + 3);
+    return [0, 1, 2].map((k) => m[k] * x + m[k + 4] * y + m[k + 8] * z + m[k + 12]) as Vec3;
+  };
   const all: Edge[] = Array.from({ length: faces.count }, (_, face) => [...faces.around(face), faces.roundedBy(face)]).flat().filter((edge) => edge !== null);
   const spot = (face: number) => {
     const [triangle] = faces.triangles(face);
@@ -65,10 +69,24 @@ test("the name is that of the edge where it was made, also when the part turns l
   assert.equal(name("p = box(60, 40, 10) | rot(0, 0, 90)", ([x, , z]) => near(x, 20) && near(z, 5)).name, "between(front, top)");
 });
 
+test("an edge of a part that a joint moved has the name that it has where the script makes it", () => {
+  const script = `units("m")
+upper = box(0.5, 0.5, 3, at=(0, 0, 8.5))
+p = box(0.5, 0.5, 4, at=(0, 0, 5))
+joint("shoulder", "upper", at=(0, 0, 10))
+joint("elbow", "p", at=(0, 0, 7))
+reach("elbow", (3, 0, 6), from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))
+`;
+  const { session, places } = edgesOf(script);
+  const names = places.map((place) => session.rounding(script, "p", place)?.name);
+  assert.equal(new Set(names).size, 12);
+  assert.ok(names.every(Boolean), `${names}`);
+});
+
 test("one of many holes of the same step says why it has no name", () => {
   const { name: none, why } = name("p = box(60, 40, 10) | cut(cyl(3, 20), at=[(-15, 0, 0), (15, 0, 0)])", rim(15, 0, 3, 5));
   assert.equal(none, null);
-  assert.match(why!, /takes other edges too/);
+  assert.equal(why, "Other edges would change too. Ask in the chat to change only this edge");
 });
 
 test("a refusal of the engine says nothing about the width of the trial, which nobody asked for", () => {
@@ -140,5 +158,5 @@ test("a round edge that shares its name with another one says so without the wor
   const script = "p = extrude2d([(-40, -30), (40, -30), (40, 0), (0, 0), (0, 30), (-40, 30)], 0, 36) | bevel(all, 3, segs=4)";
   const { name: none, why } = name(script, ([x, y, z]) => (near(x, 40) || near(x, 37)) && y > -28 && y < -2 && z > 30);
   assert.equal(none, null);
-  assert.equal(why, "Another round edge would change with this one");
+  assert.equal(why, "Another round edge would change too. Ask in the chat to change only this edge");
 });
