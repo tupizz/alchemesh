@@ -374,29 +374,29 @@ impl Body {
                 if half.is_none() {
                     goal = Some(there);
                 } else {
-                let carry = |is_closed: bool| Some(Goal { point: Vec3::new([CARRY.x, -CARRY.x][side], CARRY.y, CARRY.z) * walker.size, along: true, is_closed, ..there });
-                let (ways, seconds) = match is_put {
-                    false => ([carry(false), Some(there), if is_there { carry(true) } else { None }], TO_TAKE),
-                    true => ([Some(there), carry(!is_there), if is_there { None } else { carry(true) }], TO_PUT),
-                };
-                let mut turns_back = first;
-                for (nth, (next, seconds)) in ways.into_iter().zip(seconds).enumerate() {
-                    let start = moments.len();
-                    if nth == 2 - usize::from(is_put) {
-                        turns_back = start;
-                        grips.push((HANDS[side], is_there.then_some(start)));
+                    let carry = |is_closed: bool| Some(Goal { point: Vec3::new([CARRY.x, -CARRY.x][side], CARRY.y, CARRY.z) * walker.size, along: true, is_closed, ..there });
+                    let (ways, seconds) = match is_put {
+                        false => ([carry(false), Some(there), if is_there { carry(true) } else { None }], TO_TAKE),
+                        true => ([Some(there), carry(!is_there), if is_there { None } else { carry(true) }], TO_PUT),
+                    };
+                    let mut turns_back = first;
+                    for (nth, (next, seconds)) in ways.into_iter().zip(seconds).enumerate() {
+                        let start = moments.len();
+                        if nth == 2 - usize::from(is_put) {
+                            turns_back = start;
+                            grips.push((HANDS[side], is_there.then_some(start)));
+                        }
+                        film(&mut moments, &mut late, seconds, &|_| walker.staying(place, held.as_ref()));
+                        let long = (moments.len() - start) as f64;
+                        for (now, moment) in moments.iter_mut().skip(start).enumerate() {
+                            moment.reach[1] = ([thing, next], now as f64 / long);
+                        }
+                        thing = next;
                     }
-                    film(&mut moments, &mut late, seconds, &|_| walker.staying(place, held.as_ref()));
-                    let long = (moments.len() - start) as f64;
-                    for (now, moment) in moments.iter_mut().skip(start).enumerate() {
-                        moment.reach[1] = ([thing, next], now as f64 / long);
-                    }
-                    thing = next;
-                }
-                let aim = look.or(Some(point));
-                fill(&mut moments, first, [look, aim], [came, goal]);
-                fill(&mut moments, turns_back, [aim, look], [goal; 2]);
-                continue;
+                    let aim = look.or(Some(point));
+                    fill(&mut moments, first, [look, aim], [came, goal]);
+                    fill(&mut moments, turns_back, [aim, look], [goal; 2]);
+                    continue;
                 }
             }
             let (mut one, before, looks) = (*one, look, matches!(one, Move::Look(_)));
