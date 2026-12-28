@@ -11,6 +11,8 @@ const EDGE = new OctahedronGeometry(0.1);
 const LEAST_HEIGHT = 850;
 /** How many pixels from its middle a handle can be hit. */
 const REACH = { mouse: 16, touch: 22 };
+/** What a camera leaves free over and under them, as a part of the height they have together. */
+const ROOM = 0.03;
 
 export interface Target {
   name: string;
@@ -40,9 +42,11 @@ export class Targets extends Group {
     }
   }
 
-  /** Their middles, for a camera that has to see them all. */
+  /** Their middles, and some room over and under them, for a camera that has to see them all. */
   get solid(): Solid {
-    const points = this.children.map(({ position }) => position);
+    const middles = this.children.map(({ position }) => position);
+    const room = ROOM * new Box3().setFromPoints(middles).getSize(new Vector3()).z;
+    const points = [-room, 0, room].flatMap((by) => middles.map(({ x, y, z }) => new Vector3(x, y, z + by)));
     return { positions: new Float32Array(points.flatMap((point) => point.toArray())), matrices: [new Matrix4().toArray()], box: new Box3().setFromPoints(points) };
   }
 

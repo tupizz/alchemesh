@@ -202,6 +202,24 @@ test("only someone with handles has the tool, and a move keeps the pose", async 
   await expect(tool).toBeChecked();
 });
 
+for (const [width, height] of [[1280, 800], [390, 844], [360, 640], [320, 568], [740, 340]] as const) {
+  test(`the four tools of a person are in the view, and nothing is on them, in ${width} by ${height}`, async ({ playground, page }) => {
+    await playground.work(scene("m", ""), "ana");
+    await page.setViewportSize({ width, height });
+    const tool = page.getByRole("radio", { name: "Pose" });
+    await expect(tool).toHaveText("Pose");
+    // A click would scroll to a button that the edge hides.
+    const isThere = () =>
+      page.getByRole("radiogroup", { name: "Tool" }).getByRole("radio").evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const { left, right, top, bottom } = button.getBoundingClientRect();
+          return [[left + 2, top + 2], [right - 2, bottom - 2]].every(([x, y]) => button.contains(document.elementFromPoint(x, y)));
+        }),
+      );
+    await expect.poll(isThere).toEqual([true, true, true, true]);
+  });
+}
+
 test.describe("on a phone", () => {
   test.use({ hasTouch: true, isMobile: true });
 

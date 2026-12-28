@@ -3051,6 +3051,30 @@ kbd {
   }
 }
 
+/* Under the button for a new part a low scene has room for three tools, and a person has a fourth. */
+@container view (max-width: 600px) and (max-height: 280px) {
+  .tools:has(button:nth-of-type(4)) {
+    top: 10px;
+    left: 70px;
+  }
+
+  .viewport:has(.tools button:nth-of-type(4)) {
+    > .add {
+      top: 10px;
+    }
+
+    > .view-tools {
+      right: 10px;
+      left: auto;
+      translate: none;
+    }
+
+    .stats {
+      display: none;
+    }
+  }
+}
+
 /* Between two panels of a small window there is room for the icons alone. */
 @container view (max-width: 200px) {
   .tools button {
