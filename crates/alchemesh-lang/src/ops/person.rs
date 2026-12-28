@@ -100,6 +100,13 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
             return Err(String::from_utf8(answer.to_vec()).unwrap_or_else(|_| "the body is cut short".to_string()));
         };
         for (part, far) in missed(&answer) {
+            if asked.contains(";moves=") {
+                // This is the hand of every "reach", with 0 for the ones that get there.
+                if far > 0.0 {
+                    work.warn(format!("person(): a point of \"reach\" is too far for the {}, which stops {far:.2} m from it", part.replace('_', " ")));
+                }
+                continue;
+            }
             work.warn(format!("person(): {part}= is out of reach, and stops {far:.2} m from its point"));
         }
         for material in &mut person.materials {
@@ -122,7 +129,7 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
 /// What the script writes as `moves=[("walk", (3, 0, 0)), ("wave", 2)]`, for the host. A point of the scene is
 /// for the host in metres and from the person, who looks along -y there.
 fn moves(given: &Given, metre: f64) -> Result<String, String> {
-    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene for "walk" and "look", degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
+    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene for "walk", "look" and "reach", degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
     let moves: Vec<Val> = given.get("moves");
     if moves.is_empty() {
         return Ok(String::new());
@@ -148,11 +155,11 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
         let Val::List(step) = step else { return Err(HOW.to_string()) };
         let [Val::Str(name), value] = &step[..] else { return Err(HOW.to_string()) };
         words.push(match &**name {
-            "walk" | "look" => {
+            "walk" | "look" | "reach" => {
                 let way = value.as_vec3(name)? - start;
                 let [x, y, z] = [way.x * cos + way.y * sin, way.y * cos - way.x * sin, way.z].map(|part| rounded(part / metre));
                 match &**name {
-                    "look" => format!("look {x} {y} {z}"),
+                    name @ ("look" | "reach") => format!("{name} {x} {y} {z}"),
                     _ if way.z.abs() > 1e-6 * metre => {
                         return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}", way.z + start.z, start.z));
                     }
@@ -164,7 +171,7 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
                 degrees => return Err(format!("a turn goes from -360 to 360 degrees, and this one is {degrees}")),
             },
             // The host knows the poses, and says which ones there are when this is none.
-            _ => match value.as_num(name).map_err(|_| format!("\"{name}\" takes seconds, and only \"walk\" and \"look\" have a point"))? {
+            _ => match value.as_num(name).map_err(|_| format!("\"{name}\" takes seconds, and only \"walk\", \"look\" and \"reach\" have a point"))? {
                 seconds if seconds > 0.0 => format!("{name} {}", rounded(seconds)),
                 seconds => return Err(format!("\"{name}\" takes more than 0 seconds, and this one is {seconds}")),
             },

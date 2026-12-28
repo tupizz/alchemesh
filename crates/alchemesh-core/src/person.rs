@@ -60,7 +60,8 @@ impl<'a> Head<'a> {
     }
 }
 
-/// The parts of a person that could not have their point, and how many metres they are from it.
+/// The parts of a person that could not have their point, and how many metres they are from it. For someone who
+/// moves it is the hand of each point that they reach for, with 0 when it gets there.
 pub fn missed(answer: &[u8]) -> Vec<(&str, f64)> {
     Head::read(answer).map_or_else(Vec::new, |head| head.missed)
 }
@@ -110,12 +111,14 @@ pub(crate) struct Skin {
     pub follows: Vec<[u8; 8]>,
     /// For each moment the place of the first bone and the turn of each one
     pub moments: Vec<f32>,
+    /// The hand of each point that they reach for, as in "left hand"
+    pub hands: Vec<String>,
 }
 
 impl Skin {
     /// `None` for someone who stands still.
     fn read(answer: &[u8]) -> Option<Self> {
-        let Head { mut left, verts, faces, .. } = Head::read(answer)?;
+        let Head { mut left, missed, verts, faces, .. } = Head::read(answer)?;
         left.take(faces.checked_mul(17)?)?;
         let (count, moments) = (left.count()?, left.count()?);
         let mut bones: Vec<Bone> = Vec::with_capacity(count.min(256));
@@ -129,7 +132,8 @@ impl Skin {
             return None;
         }
         let numbers = left.take(moments.checked_mul(4 * (3 + 4 * count))?)?;
-        Some(Self { verts, bones, follows, moments: numbers.chunks_exact(4).map(|bytes| f32::from_bits(word(bytes))).collect() })
+        let moments = numbers.chunks_exact(4).map(|bytes| f32::from_bits(word(bytes))).collect();
+        Some(Self { verts, bones, follows, moments, hands: missed.iter().map(|(hand, _)| hand.replace('_', " ")).collect() })
     }
 
     /// How many numbers a moment has.
