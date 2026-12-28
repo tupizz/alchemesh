@@ -206,7 +206,7 @@
 }
 
 .stage {
-  grid-area: 1 / 2 / span 6 / auto;
+  grid-area: 1 / 2 / span 5 / auto;
 }
 
 .stage > div {

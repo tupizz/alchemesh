@@ -1,8 +1,8 @@
 units("mm")
 
 # The arm bends until the head is there.
-left = 60
-height = 430
+left = 230
+height = 400
 goal = (-left, 0, height)
 
 arm = 230
