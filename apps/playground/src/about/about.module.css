@@ -196,6 +196,12 @@
   opacity: 1;
 }
 
+/* These stand in front of others, which the words would cover. The table before them is free. */
+.objects a:is([data-object="walker"], [data-object="van"]) span {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+
 .first svg {
   flex: none;
   fill: none;
@@ -359,6 +365,14 @@
   border-radius: 8px;
   outline: 2px solid #ffd6a0;
   outline-offset: -2px;
+}
+
+/* Beside the number, so nothing moves. */
+.working {
+  position: absolute;
+  margin: 9px 0 0 14px;
+  color: #a8a29a;
+  font: 14px/1 var(--font-sans, sans-serif);
 }
 
 .open {
@@ -612,6 +626,12 @@
 }
 
 @media (max-width: 760px), (max-aspect-ratio: 1) {
+  /* Here the person walks before the van, and no arm is behind it. */
+  .objects a[data-object="van"] span {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+
   .words {
     left: 24px;
     width: calc(100% - 48px);
@@ -754,7 +774,8 @@
     padding: 0 24px;
     max-width: none;
     align-self: stretch;
-    font-size: 13.5px;
+    /* The longest line has 42 letters. */
+    font-size: min(13.5px, (100vw - 48px) / 25.4);
   }
 }
 

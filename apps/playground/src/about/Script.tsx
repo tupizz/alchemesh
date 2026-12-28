@@ -1,5 +1,5 @@
 "use client";
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { TO_EDITOR } from "../addresses.ts";
 import { FORMATS, type Format } from "../engine/types.ts";
 import { toLink } from "../studio/share.ts";
@@ -10,11 +10,20 @@ import { type Numbers, pieces, type Station } from "./stations.ts";
 const WAY = 260;
 
 /** The lines of a script that matter here, with the numbers that a hand can take. */
-export function Script({ station, script, numbers, change }: { station: Station; script: string; numbers: Numbers; change: (name: string, value: number) => void }) {
+export function Script({ station, script, numbers, working, change }: { station: Station; script: string; numbers: Numbers; /** The number that the engine is at, when it takes long. */ working: string | null; change: (name: string, value: number) => void }) {
   return (
     <pre className={styles.script}>
       {pieces(script, station).map((piece) =>
-        typeof piece === "string" ? piece : <Handle key={piece.name} name={piece.name} value={numbers[piece.name] ?? piece.value} {...station.numbers[piece.name]} change={(value) => change(piece.name, value)} />,
+        typeof piece === "string" ? (
+          piece
+        ) : (
+          <Fragment key={piece.name}>
+            <Handle name={piece.name} value={numbers[piece.name] ?? piece.value} {...station.numbers[piece.name]} change={(value) => change(piece.name, value)} />
+            <span className={styles.working} role="status">
+              {piece.name === working && "Updating…"}
+            </span>
+          </Fragment>
+        ),
       )}
     </pre>
   );

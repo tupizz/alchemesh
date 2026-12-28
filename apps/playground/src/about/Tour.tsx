@@ -9,6 +9,8 @@ import { NARROW, TABLE } from "./table.ts";
 import type { Tour as Scene } from "./tour.ts";
 
 const LESS = "(prefers-reduced-motion: reduce)";
+/** After how many milliseconds somebody asks whether a number did anything. */
+const LONG = 400;
 
 /** The workshop: the whole table first, and then one machine after the other, each beside its script. */
 export function Tour({ links, scripts }: { links: string[]; scripts: string[] }) {
@@ -19,6 +21,9 @@ export function Tour({ links, scripts }: { links: string[]; scripts: string[] })
   /** Without WebGL the pictures stay, and there is no engine to save with. */
   const [isStill, setStill] = useState(false);
   const [hasScrolled, setScrolled] = useState(false);
+  /** The number that the engine has been at for long, and how many there were. */
+  const [working, setWorking] = useState<{ id: string; name: string } | null>(null);
+  const newest = useRef(0);
   const engine = () => (hands.current ??= import("./hands.ts").then(({ Hands }) => new Hands()));
 
   useEffect(() => {
@@ -60,15 +65,20 @@ export function Tour({ links, scripts }: { links: string[]; scripts: string[] })
     };
   }, []);
 
-  const change = async (i: number, changed: Numbers) => {
+  const change = async (i: number, name: string, value: number) => {
     const { id } = STATIONS[i];
+    const changed = { ...numbers[id], [name]: value };
     setNumbers((all) => ({ ...all, [id]: changed }));
     if (!scene.current) return;
     const script = withNumbers(scripts[i], changed);
+    const mine = ++newest.current;
+    const long = setTimeout(() => newest.current === mine && setWorking({ id, name }), LONG);
     const trouble = await (await engine()).make(id, script, matchMedia(LESS).matches, (model) => {
       scene.current!.replace(id, model);
       root.current!.dataset.made = script;
     });
+    clearTimeout(long);
+    if (newest.current === mine) setWorking(null);
     if (trouble) console.info("The engine did not take a number:", trouble);
   };
 
@@ -120,7 +130,7 @@ export function Tour({ links, scripts }: { links: string[]; scripts: string[] })
           <article key={id} id={id} data-station={i}>
             <div>
               <h2>{title}</h2>
-              <Script station={station} script={scripts[i]} numbers={numbers[id] ?? {}} change={(name, value) => void change(i, { ...numbers[id], [name]: value })} />
+              <Script station={station} script={scripts[i]} numbers={numbers[id] ?? {}} working={working?.id === id ? working.name : null} change={(name, value) => void change(i, name, value)} />
               {canSave && !isStill && <Save save={async (format) => (await engine()).save(withNumbers(scripts[i], numbers[id] ?? {}), format)} name={id} />}
               <Open script={withNumbers(scripts[i], numbers[id] ?? {})} />
             </div>
