@@ -13,6 +13,9 @@ npm ci                              # in the root of the repository
 npm run dev -w apps/playground      # http://localhost:3000
 ```
 
+The editor is at `/` and the presentation at `/about`.
+Only alchemesh.dev shows the presentation at `/`, and its editor is at editor.alchemesh.dev.
+
 ## Edit one local project from MCP
 
 Use Node 22 or later and a local checkout.
@@ -64,6 +67,8 @@ Without `--editor`, the server keeps its independent scene and normal tools.
 | `src/studio` | The state of the page and its panels |
 | `src/video` | What a person chooses for a video, its colours and its file |
 | `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
+| `src/addresses.ts` | The two names of the site, and what each of them shows |
+| `src/handover` | Copies the projects of alchemesh.dev to the editor, which has an address of its own |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
 | `src/room` | Shared scenes: what the page and the server say to each other, and both sides of it |
 | `scripts/serve.mjs` | Runs the page outside Vercel, with shared scenes |

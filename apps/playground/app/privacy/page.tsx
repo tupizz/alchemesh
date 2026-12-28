@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { MOST_SAID } from "../../src/agent/prompt.ts";
+import { EDITOR, HOME } from "../../src/addresses.ts";
 import { LIMITS } from "../../src/room/protocol.ts";
 import { KEPT_DAYS } from "../../src/visits/visits.ts";
 
@@ -13,7 +14,7 @@ export default function Privacy() {
       <article>
         <h1>Privacy</h1>
         <p>
-          This is about alchemesh.dev. A copy that someone else runs may work differently.
+          This is about {new URL(HOME).hostname} and {new URL(EDITOR).hostname}. A copy that someone else runs may work differently.
         </p>
         <p>
           There are no accounts, cookies or ads. Visits are counted without anything about you. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
@@ -41,6 +42,9 @@ export default function Privacy() {
         <h2>Your projects</h2>
         <p>
           A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is only kept if you turn on “Remember in this browser” for a project. It then has your last messages and the answers, up to {MOST_SAID.toLocaleString("en")} characters, the parts they were about and a random name for the account they went to. When you come back, they go out with your next message as described above. Turning it off, clearing the conversation or deleting the project takes them out. Links, shared scenes and copies never have them. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
+        </p>
+        <p>
+          The editor used to be at {new URL(HOME).hostname}. The first time that you open it at {new URL(EDITOR).hostname}, it copies the projects that this browser has there, with their files, pictures and conversations, and keeps a note that this is done. They go from one page to the other inside your browser, and to no server. The first ones stay where they are. Your key does not go along.
         </p>
         <p>A scene that you only looked at leaves nothing behind. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
 

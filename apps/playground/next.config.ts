@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { EDITOR, HANDOVER, HOME, redirects, rewrites, unlisted } from "./src/addresses.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -8,7 +9,7 @@ const repository = fileURLToPath(new URL("../..", import.meta.url));
  * src/agent/providers.ts and to itself.
  * `scripts/lock-scripts.mjs` adds the rule for scripts, which needs the hashes of the built page.
  */
-const policy = [
+const policyFor = (around: string) => [
   "default-src 'none'",
   "connect-src 'self' https://api.anthropic.com https://openrouter.ai",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
@@ -17,10 +18,12 @@ const policy = [
   "img-src 'self' blob: data:",
   "media-src 'self'",
   "font-src 'self'",
+  // The page that gives the editor what this browser has at the first address.
+  `frame-src ${HOME}${HANDOVER}`,
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
-  "frame-ancestors 'none'",
+  `frame-ancestors ${around}`,
 ].join("; ");
 
 const config: NextConfig = {
@@ -36,14 +39,20 @@ const config: NextConfig = {
           {
             source: "/:path*",
             headers: [
-              { key: "Content-Security-Policy", value: policy },
+              { key: "Content-Security-Policy", value: policyFor("'none'") },
               { key: "Referrer-Policy", value: "no-referrer" },
               { key: "X-Content-Type-Options", value: "nosniff" },
               { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
             ],
           },
+          // The later rule counts. Only the editor can have this page in a frame.
+          { source: HANDOVER, headers: [{ key: "Content-Security-Policy", value: policyFor(EDITOR) }] },
+          unlisted,
         ]
       : [],
+  redirects: async () => redirects,
+  // Before the files, because `/` is one.
+  rewrites: async () => ({ beforeFiles: rewrites, afterFiles: [], fallback: [] }),
 };
 
 export default config;

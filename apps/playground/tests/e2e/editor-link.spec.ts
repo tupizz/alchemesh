@@ -44,6 +44,8 @@ async function assistant(root: string) {
 
 /** The real page answers for the address of the site. */
 async function siteIsThisBuild(page: Page, baseURL: string) {
+  // The editor asks the first address for projects. The tests stay on this computer.
+  await page.route("https://alchemesh.dev/**", (route) => route.abort());
   await page.route("https://editor.alchemesh.dev/**", async (route) => {
     const { pathname, search } = new URL(route.request().url());
     await route.fulfill({ response: await route.fetch({ url: baseURL + pathname + search }) });
