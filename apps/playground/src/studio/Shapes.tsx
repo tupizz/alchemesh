@@ -18,7 +18,15 @@ const TILES: { adds: CommandId; name: string }[] = [...(Object.keys(SHAPES) as S
 /** Everything that a click puts in the scene. It opens beside the button that asked for it. */
 export function Shapes({ studio }: { studio: Studio | null }) {
   const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => studio ? handsOf(menu.current!, (tile) => studio.perform(tile.dataset.adds as CommandId)) : undefined, [studio]);
+  useEffect(() => {
+    if (!studio) return;
+    return handsOf(menu.current!, (tile) => {
+      // Closed first, because the browser then gives the focus back to what had it, such as the script. The next key is for the new part.
+      menu.current!.hidePopover();
+      document.querySelector<HTMLElement>(".viewport")?.focus({ focusVisible: false } as FocusOptions);
+      studio.perform(tile.dataset.adds as CommandId);
+    });
+  }, [studio]);
   const walk = (event: KeyboardEvent<HTMLElement>) => {
     const { key, currentTarget, ctrlKey, metaKey, altKey } = event;
     if (ctrlKey || metaKey || altKey || event.nativeEvent.isComposing) return;
@@ -37,7 +45,7 @@ export function Shapes({ studio }: { studio: Studio | null }) {
   return (
     <div ref={menu} id="shapes" popover="auto" role="group" aria-label="Add a shape" onKeyDown={walk}>
       {TILES.map(({ adds, name }, i) => (
-        <button key={name} ref={i === 0 ? first : undefined} type="button" data-adds={adds} aria-keyshortcuts={String(i + 1)} popoverTarget="shapes" popoverTargetAction="hide" onClick={() => studio?.perform(adds)}>
+        <button key={name} ref={i === 0 ? first : undefined} type="button" data-adds={adds} aria-keyshortcuts={String(i + 1)}>
           {name === "file" ? <File /> : <img src={`/shapes/${name}.webp`} alt="" width={64} height={64} loading="lazy" decoding="async" />}
           <span>{name}</span>
           <kbd aria-hidden="true">{i + 1}</kbd>

@@ -14,7 +14,7 @@ export function openShapes(): boolean {
   return button !== null;
 }
 
-/** Gives the menu its other ways to open. `choose` gets the picture that a finger was lifted from. Returns what ends it. */
+/** Gives the menu its other ways to open. `choose` gets the picture that was clicked, or that a finger was lifted from. Returns what ends it. */
 export function handsOf(menu: HTMLElement, choose: (tile: HTMLElement) => void): () => void {
   /** What opened it before anybody clicked. Such a menu does not take the focus, and the first click keeps it. */
   let opened: { by: "rest" | "finger"; button: HTMLElement } | null = null;
@@ -66,7 +66,12 @@ export function handsOf(menu: HTMLElement, choose: (tile: HTMLElement) => void):
     if (isBetween(clientX, clientY, opened.button)) {
       clearTimeout(away);
       away = 0;
-    } else away ||= window.setTimeout(() => opened?.by === "rest" && menu.hidePopover(), AWAY_MS);
+    } else away ||= window.setTimeout(() => {
+      if (opened?.by !== "rest") return;
+      // The pointer is somewhere else, so the next time over the button is a new one.
+      resting = null;
+      menu.hidePopover();
+    }, AWAY_MS);
   };
   const pressed = ({ target, pointerType, pointerId, isPrimary }: PointerEvent) => {
     clearTimeout(rest);
@@ -81,7 +86,6 @@ export function handsOf(menu: HTMLElement, choose: (tile: HTMLElement) => void):
     const tile = under;
     mark(null);
     if (!tile || type === "pointercancel") return;
-    menu.hidePopover();
     choose(tile);
   };
   const clicked = (event: MouseEvent) => {
@@ -109,6 +113,10 @@ export function handsOf(menu: HTMLElement, choose: (tile: HTMLElement) => void):
   document.addEventListener("pointerup", lifted, options);
   document.addEventListener("pointercancel", lifted, options);
   document.addEventListener("click", clicked, options);
+  menu.addEventListener("click", ({ target }) => {
+    const tile = (target as Element).closest<HTMLElement>("button");
+    if (tile) choose(tile);
+  }, { signal });
   menu.addEventListener("toggle", toggled as EventListener, { signal });
   return () => {
     clearTimeout(rest);

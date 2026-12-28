@@ -28,7 +28,8 @@ fingers = dark(box(76, 7, 26, at=(90, 41, 530)) | bevel(sharp, 3, segs=2) | mirr
 joint("shoulder", ["upper", "elbow_cap", "shoulder_cap"], at=(0, 0, 105))
 joint("elbow", ["fore"], at=(0, 0, 330))
 joint("wrist", ["wrist_cap", "palm", "fingers"], at=(0, 0, 530))
-reach("elbow", grip, from="shoulder", tip="wrist",
+reach("elbow", grip, from="shoulder",
+    tip="wrist",
     bend=(-1, 0, 0), turn=(0, 0, heading))
 
 cup = revolve([(0, 0), (26, 0), (30, 4), (36.5, 90), (33.5, 90), (27.5, 7), (0, 7)], segs=96)

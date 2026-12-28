@@ -1,0 +1,6 @@
+units("mm")
+_profile = [(30*sin(pi*k/256), -30*cos(pi*k/256)) for k in range(257)]
+ball = revolve(_profile, segs=128)
+  | cut(cyl(9, 80, segs=96))
+  | cut(cyl(9, 80, segs=96, axis=x))
+  | cut(cyl(9, 80, segs=96, axis=y))

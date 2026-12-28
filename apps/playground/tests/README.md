@@ -178,7 +178,6 @@ Written before the code. Each line names the test that covers it.
 | A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
-| The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
@@ -302,6 +301,7 @@ Written before the code. Each line names the test that covers it.
 | A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
 | Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
 | A drawing of 100 mm lands in an empty project in millimetres and is half a millimetre wide | It has the size that it says, in any unit. One that says none gets the same one in every unit, which a person can see | `unit/files`, `e2e/drop` |
+| A drawing that says 20 mm lands beside a part of 6 mm and comes in ten times smaller | It keeps the size that it says. One that says none still gets a size that fits the scene | `unit/files`, `e2e/drop` |
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
@@ -372,11 +372,27 @@ Written before the code. Each line names the test that covers it.
 | The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
+| A machine of the about page opens in the editor with a warning | The engine has nothing to say about it, at both ends of every number | `unit/about` |
+| A number of the about page seems dead, because the engine is still on its way | The page says that it works on it, until the machine has changed | `e2e/about` |
+| The link of the person moves all the time, and nobody can open it without a pointer | The keyboard and a screen reader open it on the way | `e2e/about` |
+| The words of the van on the about page lie over its lamps or over the arm | They stand on the free table before it, also while the camera comes | `e2e/about` |
+| The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
+| On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
+| In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
+| Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |
+| A still picture of the about page shows something else than its scene, and nobody with 3D sees it | The picture is like the scene that it stands for, wide and on a phone, and the first one is dark | `e2e/about` |
+| The about page downloads the same machine for the table and again for its own part | Every file is asked for once, down to the end of the page | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
-| Everyone who opens the about page downloads the body of a person | It comes when a pose or the height changes | `e2e/about` |
-| On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
+| Everyone who opens the about page downloads the engine | It comes when the first number is near | `e2e/about` |
+| The opening of the about page hides the title, takes long or flashes | The words and the button work from the first moment, the lamp is on in less than four seconds, and no picture is much brighter than the one before | `e2e/about` |
+| Somebody opens the about page in its middle, and stands in the dark until the opening is over | The light is on and the camera is there at once | `e2e/about` |
+| The camera of the about page takes the scroll away, or comes back to another place | The page scrolls as any other, and the way back ends where it began | `e2e/about` |
+| A machine of the about page loses the numbers of the reader when the camera leaves it | It stands there as the reader left it | `e2e/about` |
+| The machine that was in focus on the about page stays on the glass when the camera leaves it, and is there twice | It stays on the table, and the picture has it once | `e2e/about` |
+| On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
