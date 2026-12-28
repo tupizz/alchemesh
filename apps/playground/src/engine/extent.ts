@@ -32,6 +32,8 @@ interface Asked {
   metre: number;
   /** The part that a script makes, or `null`. */
   build: (script: string) => Solid | null;
+  /** Gives the answer of an earlier turn, or does the work. It may throw to give the turn to somebody else. */
+  once: <T>(question: string, work: () => T) => T;
 }
 
 /** `uses` is the number behind each side. */
@@ -54,7 +56,11 @@ export function extentOf(asked: Asked): (Omit<Extent, "also"> & { uses: (Field |
 export function resized(asked: Asked, side: Side, length: number): string | null {
   const { script, part, fields } = asked;
   if (!(length > 0) || !Number.isFinite(length)) return null;
-  if (heightOf(script, part, asked.metre) !== null) return side === 2 ? withHeight(script, part, write(length)) : null;
+  if (heightOf(script, part, asked.metre) !== null) {
+    const other = side === 2 ? withHeight(script, part, write(length / asked.metre)) : null;
+    // Nobody is taller than the engine can make them.
+    return other !== null && around(asked, other) ? other : null;
+  }
   const [own, world] = [ownBox(asked, script), around(asked, script)];
   if (!own || !world) return null;
   const now = sizeOf(own)[side];
@@ -123,10 +129,12 @@ function recipesOf(asked: Asked, fields: readonly Field[], own: Box): [Recipe | 
 }
 
 /** Whether the scale tool makes one side longer and leaves the rest of the shape as people know it: no oval, no other hole or corner. */
-function scales({ script, part, build }: Asked): boolean {
+function scales({ script, part, build, once }: Asked): boolean {
   if (straight(script, part).isTurned || isDelicate(script, part)) return false;
-  const solid = attempt(() => build(script));
-  return solid !== null && !isRound(solid);
+  return once("sharp", () => {
+    const solid = attempt(() => build(script));
+    return solid !== null && !isRound(solid);
+  });
 }
 
 /** Whether some of its surface bends. Two flat sides meet in a sharp edge, and the strips of a round one do not. */
@@ -149,8 +157,9 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0
 
 const ownBox = (asked: Asked, script: string) => around(asked, straight(script, asked.part).script);
 
-function around({ build }: Asked, script: string): Box | null {
-  const positions = attempt(() => build(script))?.positions;
+const around = ({ build, once }: Asked, script: string): Box | null => once(`box ${script}`, () => boxOf(attempt(() => build(script))?.positions));
+
+function boxOf(positions: Solid["positions"] | undefined): Box | null {
   if (!positions?.length) return null;
   const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   positions.forEach((value, i) => {

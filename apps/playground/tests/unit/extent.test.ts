@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople } from "../../../../lib/person.mjs";
 import { Session } from "../../src/engine/session.ts";
+import type { Extent } from "../../src/engine/types.ts";
 import { fields } from "../../src/language/change.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
 
@@ -15,7 +16,7 @@ const page = async (name: string) => (await read(`docs/reference/${name}.md`)).t
 const OPERATIONS = describe(readRows(await page("operations"), await page("language-and-formats")), session.reference());
 
 const [WIDTH, DEPTH, HEIGHT] = [0, 1, 2] as const;
-const extent = (script: string, part = "a") => session.extent(script, part, fields(script, part, OPERATIONS))!;
+const extent = (script: string, part = "a") => session.extent(script, part, fields(script, part, OPERATIONS)) as Extent;
 const resize = (script: string, side: 0 | 1 | 2, value: number, part = "a") => session.resize(script, part, fields(script, part, OPERATIONS), side, value);
 const near = (a: number[], b: number[], within = 1e-5) => a.forEach((value, i) => assert.ok(Math.abs(value - b[i]) < within, `${a} is not ${b}`));
 
@@ -103,13 +104,58 @@ test("a person has only a height, which is the number that the script gives", ()
   assert.equal(resize(walks, HEIGHT, 1.5), 'a = person(height=1.5, moves=[("walk", (2, 0, 0)), ("stop", 1)])\n');
 });
 
+test("the height of a person is in the unit of the scene, and the script has it in metres", () => {
+  for (const [unit, metre] of [["mm", 1000], ["cm", 100], ["m", 1]] as const) {
+    for (const [text, height, after] of [["person()", 1.7, "person(height=1.6)"], ["person(height=1.8)", 1.8, "person(height=1.6)"], ['person(pose="sit", height=1.8)', 1.8, 'person(pose="sit", height=1.6)']] as const) {
+      const script = (person: string) => `units("${unit}")\na = ${person}\n`;
+      near([extent(script(text)).size[2]], [height * metre]);
+      const shorter = resize(script(text), HEIGHT, 1.6 * metre)!;
+      assert.equal(shorter, script(after));
+      const scene = session.run(shorter);
+      assert.ok(scene.ok, "message" in scene ? scene.message : "");
+      const { size } = scene.parts[0].measures!;
+      if (!text.includes("sit")) assert.ok(Math.abs(size[2] / metre - 1.6) < 0.03, `${size[2]} ${unit}`);
+      for (const wrong of [1.2, 2.5]) assert.equal(resize(script(text), HEIGHT, wrong * metre), null);
+    }
+  }
+});
+
+test("a person that somebody scaled has another height than the script says, and it cannot be edited here", () => {
+  const giant = "a = person(height=1.8) | scale(2)\n";
+  const { size, can } = extent(giant);
+  assert.ok(Math.abs(size[2] - 3.6) < 0.1, `${size[2]}`);
+  assert.deepEqual(can, [null, null, false]);
+  assert.equal(resize(giant, HEIGHT, 1.7), null);
+});
+
+test("the question comes in turns, so something else can go between two tries, and it ends with the same answer", () => {
+  const script = "a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n";
+  const numbers = fields(script, "a", OPERATIONS);
+  let turns = 0;
+  const one = () => session.extent(script, "a", numbers, 0);
+  let answer = one();
+  for (; answer === "later" && turns < 100; turns++) {
+    // Another script and another part in between do no harm.
+    if (turns === 1) assert.equal(session.run("b = box(1, 2, 3)\n").ok, true);
+    answer = one();
+  }
+  assert.ok(turns >= 5 && turns < 100, `${turns} turns`);
+  assert.deepEqual(answer, session.extent(script, "a", numbers));
+  near((answer as Extent).size, [20, 20, 40], 0.5);
+});
+
 test("the question is about one part, so the rest of a large scene costs nothing", () => {
   const heavy = Array.from({ length: 60 }, (_, i) => `p${i} = sphere(1, segs=${100 + i}) | cut(cyl(0.3, 3, segs=${90 + i})) | move(${i * 3}, 0, 0)`).join("\n");
   const script = `units("mm")\nw = 2\n${heavy}\n_base = box(w, 1, 1)\ngroup("all", ["p1", "p2"])\na = _base | move(0, 9, 0)\n`;
-  const start = performance.now();
-  near(extent(script).size, [2, 1, 1]);
+  const time = (work: () => void) => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  };
+  const scene = time(() => assert.equal(session.run(script).ok, true));
+  const measures = time(() => near(extent(script).size, [2, 1, 1]));
   assert.match(resize(script, HEIGHT, 3)!, /a = _base \| (?:scale|move)/);
-  assert.ok(performance.now() - start < 400, `it took ${(performance.now() - start).toFixed(0)} ms`);
+  assert.ok(measures < scene / 2, `the measures took ${measures.toFixed(0)} ms, and the scene ${scene.toFixed(0)} ms`);
 });
 
 test("a part with an image has its measures, also while the page does not have the image", () => {

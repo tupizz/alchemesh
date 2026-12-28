@@ -79,6 +79,8 @@ export class Engine {
   #said: Work | null = null;
   #id = 0;
   #isOver = false;
+  /** How many times somebody asked for the measures of a part. */
+  #extents = 0;
   /** What scripts can load. Each new worker gets them all. */
   #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
@@ -177,8 +179,14 @@ export class Engine {
   }
 
   /** How wide, deep and high the part is. `null` when no statement makes it. */
-  extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | null> {
-    return this.#ask({ kind: "extent", script, part, fields }, true);
+  async extent(script: string, part: string, fields: readonly Field[]): Promise<Extent | null> {
+    const mine = ++this.#extents;
+    for (;;) {
+      // Each time it waits behind everything that came since, and a newer question takes its place.
+      const answer = await this.#ask({ kind: "extent", script, part, fields }, true);
+      if (answer !== "later") return answer;
+      if (mine !== this.#extents) return null;
+    }
   }
 
   /** The script where this side of the part is that long. `null` when no change does only that. */

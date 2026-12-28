@@ -72,6 +72,48 @@ test("what would make an oval of a hole is shown and not offered, and a person h
   await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
 });
 
+test("the height of a person is in the unit of the scene, and one that nobody has changes nothing", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work('units("mm")\nana = person()\n', "ana");
+  await expect(field(playground, "Height")).toHaveValue("1700");
+  await write(playground, "Height", "1600");
+  await expect(playground.script).toContainText("person(height=1.6)");
+  await expect(field(playground, "Height")).toHaveValue("1600");
+  const before = await textOf(page);
+  await write(playground, "Height", "2500");
+  await expect(field(playground, "Height")).toHaveValue("1600");
+  expect(await textOf(page)).toBe(before);
+  await expect(playground.scriptError).toBeHidden();
+});
+
+test("a change of the script does not wait for the measures of a heavy part", async ({ playground, page }) => {
+  await playground.open();
+  const heavy = "a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n";
+  await playground.replaceScript(`${heavy}b = box(1, 1, 1, at=(30, 0, 0))\n`);
+  await expect(playground.partNames).toHaveText(["a", "b"]);
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage;
+    const asked: string[] = ((window as unknown as { asked: string[] }).asked = []);
+    Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+      const { request } = message[0] as { request?: { kind: string; script?: string } };
+      if (request) asked.push(`${request.kind}${request.script?.includes("c = ") ? " of the new script" : ""}`);
+      Reflect.apply(post, this, message);
+    };
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { asked: string[] }).asked);
+  await playground.parts.getByRole("button", { name: "a", exact: true }).click();
+  await expect.poll(asked).toContain("extent");
+  await playground.replaceScript(`${heavy}c = box(1, 1, 1, at=(30, 0, 0))\n`);
+  await expect(playground.partNames).toHaveText(["a", "c"]);
+  // The answer about the old script never came to its end: at most one more turn was on its way.
+  const order = await asked();
+  const change = order.indexOf("run of the new script");
+  expect(change).toBeGreaterThan(0);
+  expect(order.slice(change + 1).filter((one) => one === "extent").length).toBeLessThan(2);
+  await expect(playground.properties.locator(".look")).toContainText("Width20.06 m");
+  expect((await asked()).filter((one) => one === "extent of the new script").length).toBeGreaterThan(4);
+});
+
 test("all the numbers are one click away, and stay open for the next part and the next visit", async ({ playground, page }) => {
   await playground.open();
   await playground.work(`${SLAB}cup = cyl(0.1, 0.2)\n`, "table");

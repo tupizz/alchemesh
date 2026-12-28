@@ -245,7 +245,8 @@ export interface Replies {
   aim: Aimed;
   origin: Origin | null;
   rounding: Rounding | null;
-  extent: Extent | null;
+  /** "later" means that there is more to do, and that somebody else can go first. */
+  extent: Extent | "later" | null;
   resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */

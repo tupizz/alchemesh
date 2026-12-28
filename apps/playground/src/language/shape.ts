@@ -54,36 +54,43 @@ export function only(script: string, part: string): string {
 }
 
 /** Where a person has their height. `argument` is `null` when the script leaves it to the engine. */
-export function personOf(script: string, part: string): { argument: Argument | null; at: number; isAlone: boolean } | null {
+export function personOf(script: string, part: string): { argument: Argument | null; at: number; isAlone: boolean; isScaled: boolean } | null {
   let name: string | null = part;
+  let isScaled = false;
   while (name) {
-    const [first] = stepsOf(script, makerOf(script, name)) ?? [];
+    const [first, ...rest] = stepsOf(script, makerOf(script, name)) ?? [];
+    isScaled ||= rest.some((step) => step.name === "scale");
     if (first?.name === "person") {
       const { args } = first;
       const named = args.findIndex((argument) => argument.name !== null);
       const argument = args.find((one) => one.name === "height") ?? (args[1]?.name === null ? args[1] : null);
       // Before the arguments with a name, which start where their name does.
       const head = first.from + /^person\s*\(\s*/.exec(script.slice(first.from, first.to))![0].length;
-      return { argument, at: named === 0 || !args.length ? head : args[(named < 0 ? args.length : named) - 1].to, isAlone: !args.length };
+      return { argument, at: named === 0 || !args.length ? head : args[(named < 0 ? args.length : named) - 1].to, isAlone: !args.length, isScaled };
     }
     name = earlierOf(script, name);
   }
   return null;
 }
 
+/** In metres, as `height=` always is, whatever the unit of the scene. */
 const PERSON = 1.7;
 
-/** How tall the person is, or `null` for any other part. `metre` is how long that is in the script. */
+/**
+ * How tall the person is, or `null` for any other part. `metre` is how long that is in the script. It is
+ * no number when the script does not say it: a formula, or a scale after it.
+ */
 export function heightOf(script: string, part: string, metre: number): number | null {
   const person = personOf(script, part);
   if (!person) return null;
-  return person.argument ? Number(person.argument.text) : PERSON * metre;
+  if (person.isScaled) return Number.NaN;
+  return Number(((person.argument ? Number(person.argument.text) : PERSON) * metre).toPrecision(6));
 }
 
-/** The script with another height for a person, or `null` when a formula gives it. */
+/** The script with another height for a person, in metres, or `null` when a formula or a scale gives it. */
 export function withHeight(script: string, part: string, height: string): string | null {
   const person = personOf(script, part);
-  if (!person) return null;
+  if (!person || person.isScaled) return null;
   const { argument, at, isAlone } = person;
   if (argument) return NUMBER.test(argument.text) ? script.slice(0, argument.from) + height + script.slice(argument.to) : null;
   const isFirst = /\(\s*$/.test(script.slice(0, at));

@@ -21,6 +21,9 @@ const ORDER = new Intl.Collator("en", { numeric: true });
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
+/** Ends a turn, and is no error. */
+const LATER = Symbol("later");
+
 export class Session {
   /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
   people: AlchemeshPeople | null = null;
@@ -236,14 +239,24 @@ export class Session {
     }
   }
 
-  /** How wide, deep and high the part is, and which of these a person can change. `fields` are its numbers. */
-  extent(script: string, part: string, fields: readonly Field[]): Extent | null {
-    const found = extentOf(this.#asked(script, part, fields));
-    if (!found) return null;
-    const { uses, ...extent } = found;
-    // A number that only this part has can still shape the ones that stand on it, and people expect that.
-    const also = uses.map((field) => (field?.variable ? this.shares(script, part, field.from, another(script, field)) : []));
-    return { ...extent, also: also as Extent["also"] };
+  /**
+   * How wide, deep and high the part is, and which of these a person can change. `fields` are its numbers.
+   * It makes the part many times. After `turnMs` it says "later" and keeps what it knows, so whoever asks
+   * again goes on from there.
+   */
+  extent(script: string, part: string, fields: readonly Field[], turnMs = Infinity): Extent | "later" | null {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      const found = extentOf(asked);
+      if (!found) return null;
+      const { uses, ...extent } = found;
+      // A number that only this part has can still shape the ones that stand on it, and people expect that.
+      const also = uses.map((field, side) => (field?.variable ? asked.once(`also ${side}`, () => this.shares(script, part, field.from, another(script, field))) : []));
+      return { ...extent, also: also as Extent["also"] };
+    } catch (error) {
+      if (error === LATER) return "later";
+      throw error;
+    }
   }
 
   /** The script where this side of the part is that long. `null` when no change does only that. */
@@ -251,10 +264,25 @@ export class Session {
     return resized(this.#asked(script, part, fields), side, length);
   }
 
-  #asked(script: string, part: string, fields: readonly Field[]) {
+  /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */
+  #answers: { script: string; part: string; known: Map<string, unknown> } | null = null;
+
+  #asked(script: string, part: string, fields: readonly Field[], turnMs = Infinity) {
+    if (this.#answers?.script !== script || this.#answers.part !== part) this.#answers = { script, part, known: new Map() };
+    const { known } = this.#answers;
+    const start = performance.now();
+    let isFirst = true;
+    const once = <T>(question: string, work: () => T): T => {
+      if (known.has(question)) return known.get(question) as T;
+      if (!isFirst && performance.now() - start >= turnMs) throw LATER;
+      isFirst = false;
+      const answer = work();
+      known.set(question, answer);
+      return answer;
+    };
     const build = (text: string) => this.#try(only(text, part), part);
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
-    return { script, part, fields, build, metre: IN_A_METRE[unit] ?? 1 };
+    return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
   }
 
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
