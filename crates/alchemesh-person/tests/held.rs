@@ -67,8 +67,9 @@ fn still(shape: &Shape, pose: &str) -> Skin {
     let word = |at: usize| answer[at..at + 4].try_into().expect("four bytes");
     let [verts, regions] = [8, 16].map(|at| u32::from_le_bytes(word(at)) as usize);
     let names = (0..regions).fold(20, |at, _| at + 1 + usize::from(answer[at]));
-    assert_eq!(answer[names], 0, "nobody asked for a point");
-    let side = |at: usize| f64::from(f32::from_le_bytes(word(names + 1 + 4 * at)));
+    // For each part its name, its place and how far it is from its point.
+    let start = (0..answer[names]).fold(names + 1, |at, _| at + 1 + usize::from(answer[at]) + 16);
+    let side = |at: usize| f64::from(f32::from_le_bytes(word(start + 4 * at)));
     (0..verts).map(|at| Vec3::new(side(3 * at), side(3 * at + 1), side(3 * at + 2))).collect()
 }
 

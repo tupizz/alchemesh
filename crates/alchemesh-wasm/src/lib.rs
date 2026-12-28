@@ -2,7 +2,7 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
-use alchemesh_app::edit::{edit_script, numbers};
+use alchemesh_app::edit::{edit_script, numbers, points};
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
@@ -541,8 +541,8 @@ pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, 
 }
 
 /// The script with one part changed, and the names of the other parts that change with it.
-/// `change_ptr` is the change in JSON, or nothing: then the result is the list of the numbers that
-/// shape the part.
+/// `change_ptr` is the change in JSON. With nothing the result is the list of the numbers that shape
+/// the part, and with `points` it is where a person has the hands, the feet, the hips and the head.
 ///
 /// # Safety
 ///
@@ -575,6 +575,7 @@ pub unsafe extern "C" fn alchemesh_session_edit(
         };
         let answer = match change.is_empty() {
             true => numbers(live, &code, &part),
+            false if change == "points" => points(live, &code, &part),
             false => serde_json::from_str(&change)
                 .map_err(|e| format!("the change is not JSON: {e}"))
                 .and_then(|change| edit_script(live, &code, &part, &change)),

@@ -42,14 +42,14 @@ impl Session {
             _ => None,
         };
         let Some((statement, edit)) = edit else {
-            return Ok(Edited { script: script.to_string(), also: Vec::new() });
+            return Ok(Edited { script: script.to_string(), also: Vec::new(), is_far: false });
         };
         let changed = apply(script, vec![edit])?;
         let after = self.run_changed(&changed, &before, statement, joint)?;
         if let (Change::Target(_), Some(problem)) = (change, after.problem_of(joint)) {
             return Err(problem.to_string());
         }
-        Ok(Edited { script: changed, also: changed_nodes(&before.scene, &after) })
+        Ok(Edited { script: changed, also: changed_nodes(&before.scene, &after), is_far: false })
     }
 }
 
@@ -76,7 +76,7 @@ fn point_of<'a>(tree: &'a Script, statement: &'a Statement, target: &'a Expr, is
 }
 
 /// An argument by its name, or by its place among the ones without a name.
-fn argument<'a>(call: &'a Call, name: &str, place: Option<usize>) -> Option<&'a Argument> {
+pub(super) fn argument<'a>(call: &'a Call, name: &str, place: Option<usize>) -> Option<&'a Argument> {
     let mut unnamed = call.arguments.iter().filter(|argument| argument.name.is_none());
     call.arguments.iter().find(|argument| argument.name.as_deref() == Some(name)).or_else(|| unnamed.nth(place?))
 }

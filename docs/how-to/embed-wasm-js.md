@@ -264,6 +264,31 @@ session.free();
 Draw `ana.positions` and `ana.normals` in place of the ones of the mesh, with the same `indices`, and send them to the graphics card again after each `at()`.
 The matrix of the node says where the person is, as for every other part.
 
+### Drag a hand of a person
+
+`points()` says where the hands, the feet, the hips and the head of a person are in the scene, and `{ point, at }` puts one of them somewhere else:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadPeople } from "alchemesh/person";
+
+const [engine, people] = await Promise.all([loadAlchemesh(), loadPeople()]);
+const session = engine.createSession();
+const script = 'units("m")\nana = person(at=(1, 0, 0))';
+
+people.during(session, () => {
+  const { points } = session.points(script, "ana");
+  const [x, y, z] = points.left_hand;
+  const edited = session.edit(script, "ana", { point: "left_hand", at: [x, y - 0.3, z + 0.4] });
+  console.log(edited.script); // ana = person(at=(1, 0, 0), left_hand=(...))
+  console.log(edited.far); // undefined
+});
+session.free();
+```
+
+`at` is a point of the scene, wherever the person stands. The script gets it in metres from the person, rounded to a centimetre.
+When they cannot reach it, `far` is `true` and the script has the place where the hand stops.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.

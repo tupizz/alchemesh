@@ -79,6 +79,11 @@ impl Session {
         result
     }
 
+    /// What has the files that a script can load.
+    pub(crate) fn files(&self) -> &Scene {
+        &self.start
+    }
+
     /// The scene that a script makes, and which statements made it. The scene of now stays, and the
     /// results are kept for the next run.
     pub(crate) fn scene_of(&mut self, src: &str) -> Result<(Scene, Makers), String> {
