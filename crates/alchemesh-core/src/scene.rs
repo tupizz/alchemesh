@@ -40,7 +40,7 @@ mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
-pub use timeline::{in_order, instants, second, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -1933,6 +1933,9 @@ impl Scene {
     /// The same file with the movement of the scene in it.
     fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
+        if timeline.near.is_some() {
+            return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
+        }
         let scale = self.unit.meters_per_unit();
         let groups = self.group_transforms();
         // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.
