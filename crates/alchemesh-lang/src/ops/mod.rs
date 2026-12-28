@@ -25,6 +25,7 @@ operations! {
     inset,
     mirror,
     person,
+    pull,
 }
 
 /// What an operation can ask besides its arguments. A part of the scene comes as an argument, or by its name

@@ -82,6 +82,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `imprint` | step | `imprint([(x,y),...], faces=top, tag="name", closed=)` | `curves`/`curve`/`profile`/`text`, `faces`, `tag`, `closed` |
 | `noise` | function | `noise(x, y=0, z=0, seed=0)` | `x`, `y`, `z`, `seed` |
 | `offset` | function or step | `offset(d)` | function: `mesh`/`part`, `d`/`dist`/`distance`/`offset`<br>step: `d`/`dist`/`distance`/`offset` |
+| `pull` | step | `pull(side, by, from=)` | `side`, `by`, `from` |
 | `scatter` | function | `scatter(part, count, seed=0, faces=)` | `part`/`mesh`/`p`, `count`/`n`, `seed`, `faces`/`tag` |
 | `smooth_add`, `sadd` | function or step | `smooth_add(other, r, voxel_size=0.0, at=)` | function: `a`, `b`/`other`, `r`/`radius`/`k`, `voxel_size`/`size`<br>step: `other`/`b`, `r`/`radius`/`k`, `voxel_size`/`size`, `at` |
 | `smooth_cut`, `scut` | function or step | `smooth_cut(other, r, voxel_size=0.0, at=)` | function: `a`, `b`/`other`, `r`/`radius`/`k`, `voxel_size`/`size`<br>step: `other`/`b`, `r`/`radius`/`k`, `voxel_size`/`size`, `at` |
