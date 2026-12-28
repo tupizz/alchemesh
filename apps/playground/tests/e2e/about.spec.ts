@@ -24,10 +24,13 @@ async function light(page: Page, name: string): Promise<number> {
 const countDraws = (page: Page, hasPixels = true) =>
   page.addInitScript((hasPixels) => {
     const { drawElements, drawArrays } = WebGL2RenderingContext.prototype;
-    const it = Object.assign(globalThis, { draws: 0, hasPixels });
+    const it = Object.assign(globalThis, { draws: 0, hasPixels, asked: null as unknown, drawn: () => {} });
     WebGL2RenderingContext.prototype.drawElements = function (...what) {
       it.draws++;
-      if (it.hasPixels) drawElements.apply(this, what);
+      if (!it.hasPixels) return;
+      drawElements.apply(this, what);
+      // After everything the page draws for this picture, and before the browser takes it away.
+      if (this.canvas === it.asked) queueMicrotask(it.drawn);
     };
     WebGL2RenderingContext.prototype.drawArrays = function (...what) {
       if (it.hasPixels) drawArrays.apply(this, what);
@@ -41,20 +44,22 @@ type Place = { x: number; y: number; width: number; height: number };
 const pointsOf = (page: Page, canvas: string, places: Place[]): Promise<string[]> =>
   page.evaluate(
     async ({ canvas, places }) => {
-      const it = globalThis as unknown as { hasPixels: boolean };
+      const it = globalThis as unknown as { hasPixels: boolean; asked: unknown; drawn(): void };
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d", { willReadFrequently: true })!;
       const seen = document.querySelector<HTMLCanvasElement>(canvas)!;
       const { x, y, width, height } = seen.getBoundingClientRect();
-      // Asked for within a picture, so the next one of the page comes before it.
-      await new Promise(requestAnimationFrame);
-      it.hasPixels = true;
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
+      const had = it.hasPixels;
+      // The page may leave a picture out, so this one is taken when it has drawn, and not after a number of pictures.
+      await new Promise<void>((resolve) => {
+        it.drawn = () => {
+          it.drawn = () => {};
           context.drawImage(seen, x, y, width, height);
           resolve();
-        }),
-      );
-      it.hasPixels = false;
+        };
+        it.asked = seen;
+        it.hasPixels = true;
+      });
+      it.hasPixels = had;
       return places.map((place) => context.getImageData(place.x, place.y, place.width, place.height).data.join());
     },
     { canvas, places },
