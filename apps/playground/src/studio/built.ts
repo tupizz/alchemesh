@@ -37,9 +37,13 @@ export class Built {
     this.#lines = lines;
   }
 
-  /** The lines that ended are worth more than the start lamp, and less than a scene that someone made. */
-  get keepsLines(): boolean {
-    return this.#kind === "script" && this.#version === null && !this.isShared && isStart(this.#before);
+  /**
+   * The finished lines of a script that broke off are worth more than the start lamp, and less than
+   * a scene that someone made. Who stopped it has seen them, and keeps them in any case.
+   */
+  keepsLines(isStopped: boolean): boolean {
+    if (this.#kind !== "script" || this.isShared) return false;
+    return isStopped || (this.#version === null && isStart(this.#before));
   }
 
   /** What goes back in the place of a script that does not run. `null` when `script` stays. */

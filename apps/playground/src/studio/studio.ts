@@ -2450,7 +2450,7 @@ export class Studio {
       interrupted: () => {
         if (!this.#arriving) return;
         const built = this.#built;
-        const lines = built?.keepsLines ? runnablePrefix(document().text) : null;
+        const lines = built?.keepsLines(this.#abort?.signal.aborted ?? false) ? runnablePrefix(document().text) : null;
         write(lines ?? document().settled);
         const { text } = document();
         if (lines !== null) built?.leaves(text);

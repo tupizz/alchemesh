@@ -36,7 +36,7 @@ test("a script that runs, or that nobody knows about yet, stays", () => {
 
 test("the finished lines of a first scene stay in place of the start lamp, unless they do not run", () => {
   const built = answer(FIRST_SCRIPT);
-  assert.equal(built.keepsLines, true);
+  assert.equal(built.keepsLines(false), true);
   built.leaves(WALLS);
   assert.equal(built.insteadOf(WALLS), null);
   assert.equal(built.stays(WALLS), "lines");
@@ -48,15 +48,25 @@ test("the finished lines of a first scene stay in place of the start lamp, unles
 test("a lamp that someone only played with is still the start lamp, and so is an empty page", () => {
   const moved = FIRST_SCRIPT.replace("emissive=(1, 0.8, 0.5))", "emissive=(1, 0.8, 0.5))\n  | move(0, 0, 12)");
   assert.notEqual(moved, FIRST_SCRIPT);
-  for (const before of [FIRST_SCRIPT.replace("tall = 330", "tall = 410"), moved, "", "# nothing yet\n"]) assert.equal(answer(before).keepsLines, true, JSON.stringify(before.slice(0, 40)));
+  for (const before of [FIRST_SCRIPT.replace("tall = 330", "tall = 410"), moved, "", "# nothing yet\n"]) assert.equal(answer(before).keepsLines(false), true, JSON.stringify(before.slice(0, 40)));
 });
 
 test("finished lines never take the place of a scene that was there, or half of an edit of one", () => {
-  for (const before of [HOUSE, `${FIRST_SCRIPT}desk = box(900, 500, 20)\n`]) assert.equal(answer(before).keepsLines, false);
-  assert.equal(answer(FIRST_SCRIPT, "edit").keepsLines, false);
+  for (const before of [HOUSE, `${FIRST_SCRIPT}desk = box(900, 500, 20)\n`]) assert.equal(answer(before).keepsLines(false), false);
+  assert.equal(answer(FIRST_SCRIPT, "edit").keepsLines(false), false);
   const built = answer(FIRST_SCRIPT);
   built.ran(HOUSE);
-  assert.equal(built.keepsLines, false);
+  assert.equal(built.keepsLines(false), false);
+});
+
+test("who stops an answer has seen its finished lines and keeps them, also in place of a scene that was there", () => {
+  assert.equal(answer(HOUSE).keepsLines(true), true);
+  const built = answer(FIRST_SCRIPT);
+  built.ran(HOUSE);
+  assert.equal(built.keepsLines(true), true);
+  assert.equal(answer(HOUSE, "edit").keepsLines(true), false);
+  built.isShared = true;
+  assert.equal(built.keepsLines(true), false);
 });
 
 test("a script with an error that the person left stays as they left it", () => {
@@ -77,7 +87,7 @@ test("nothing takes away what a friend wrote in the meantime", () => {
   assert.equal(built.stays(HOUSE), null);
   const first = answer("");
   first.isShared = true;
-  assert.equal(first.keepsLines, false);
+  assert.equal(first.keepsLines(false), false);
 });
 
 test("an answer that wrote nothing says nothing about the scene", () => {

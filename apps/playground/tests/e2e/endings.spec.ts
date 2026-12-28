@@ -160,7 +160,7 @@ test("a script that only waits for a file of the person stays", async ({ playgro
   expect(await scriptOf(page)).toBe(waits);
 });
 
-test("who stops a new version keeps the one before, and reads so", async ({ playground, page, claude }) => {
+test("who stops a new version keeps what they saw of it, reads so, and gets the one before back with undo", async ({ playground, page, claude }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
   claude.willAnswer({ ...write(`units("mm")\nfloor = box(900, 900, 4)\nwall = box(900, 4, 900)\n`), holdAfter: "wall = box(900" });
@@ -168,8 +168,10 @@ test("who stops a new version keeps the one before, and reads so", async ({ play
   await playground.giveKey();
   await claude.held;
   await playground.stop.click();
-  await expect(playground.notices).toHaveText("You stopped the answer, so the scene is as it was before your message.");
+  await expect(playground.notices).toHaveText("You stopped the answer, but the parts that were finished stay.");
+  await expect(playground.partNames).toHaveText(["floor"]);
+  claude.resume();
+  await page.getByRole("button", { name: "Undo" }).click();
   await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
   expect(await scriptOf(page)).toBe(STOOL);
-  claude.resume();
 });
