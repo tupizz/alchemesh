@@ -10,15 +10,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        page: [camera, main]
-        part: [1]
+        include:
+          - { page: camera, part: hold }
+          - { page: main, part: hold }
+          - { page: camera, part: way-1 }
+          - { page: camera, part: way-2 }
+          - { page: camera, part: way-3 }
+          - { page: camera, part: 1/3 }
+          - { page: camera, part: 2/3 }
+          - { page: camera, part: 3/3 }
+          - { page: before, part: name }
     steps:
       - uses: actions/checkout@v4
       - if: matrix.page == 'main'
         run: |
-          git fetch -q --depth 1 origin d918a90a71c128fd3fedebce9b36deecf356b811
-          git rm -rq apps/playground/src apps/playground/public
-          git checkout FETCH_HEAD -- apps/playground/src apps/playground/public
+          git fetch -q --depth 1 origin cb7632f50d096e5b8dbb494154733369c2b42d87
+          git rm -rq apps/playground/src apps/playground/public apps/playground/app
+          git checkout FETCH_HEAD -- apps/playground
+      - if: matrix.page == 'before'
+        run: |
+          sed -i 's/ || isDrawnByHand(context)//' apps/playground/src/about/tour.ts
+          git diff --stat
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -28,4 +40,9 @@ jobs:
         run: |
           npx playwright install --with-deps firefox
           npx playwright install --with-deps --no-shell chromium
-          node scripts/serve.mjs -p 4397 & sleep 6; xvfb-run -a node diag.mjs
+          case "${{ matrix.part }}" in
+            hold) node scripts/serve.mjs -p 4397 & sleep 6; xvfb-run -a node diag.mjs ;;
+            way-*) xvfb-run -a npx playwright test addresses-firefox --project addresses -g "the line of the presentation opens" --repeat-each 12 --trace off --retries 0 ;;
+            name) npx playwright test about.spec.ts --project page -g "only by a name" --repeat-each 2 --trace off --retries 0 ;;
+            */3) npx playwright test about.spec.ts --project page --shard ${{ matrix.part }} --trace off --retries 0 ;;
+          esac
