@@ -833,6 +833,28 @@ test("a friend watches Claude build, and can write in the meantime", async ({ br
   await bo.leave();
 });
 
+test("what a friend writes stays when the change of the model does not run", async ({ browser, claude }) => {
+  claude.willAnswer(
+    { blocks: [{ tool: "edit_script", input: { old_text: "leg = cyl(5, 57)\n", new_text: "leg = cylinder_of_doom(5, 57)\nfoot = cyl(9, 3)\n" } }], holdAfter: "foot = cyl(9" },
+    { blocks: [{ text: "Better legs." }] },
+  );
+  const { ana, bo } = await together(browser);
+  await ana.ask("Better legs");
+  await ana.giveKey();
+  await claude.held;
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 9)");
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+
+  claude.resume();
+  await expect(ana.conversation).toContainText("Better legs.");
+  await expect(ana.send).toBeVisible();
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+  await expect(ana.scriptError).toContainText("cylinder_of_doom");
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
 test("a click on a person looks through their eyes, until the camera moves by hand", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);

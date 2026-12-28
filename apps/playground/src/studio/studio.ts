@@ -2,7 +2,7 @@
 import { wornBy } from "../language/person.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
-import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { Agent, AgentError, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
@@ -39,6 +39,7 @@ import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Mode, nameOf, type Piece, type Shading, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
+import { Built, type Stays } from "./built.ts";
 import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
@@ -73,6 +74,8 @@ const PICTURE_MS = 1500;
 const OUTCOME_MS = 1800;
 /** The browser draws at least one frame in it. */
 const BREATH_MS = 50;
+/** The lines that a broken answer left show by then whether they run. A slow one goes on without the person. */
+const ENDING_MS = 1000;
 /** What goes with a hand is worth showing when it comes ten times in a second. */
 const LEAD_MS = 100;
 /** A person needs more time than a joint, and nothing moves without it. */
@@ -554,7 +557,7 @@ export class Studio {
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
-    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: who === "model" ? "answer" : "notice", text });
     this.#noteSpoken();
   }
 
@@ -1655,6 +1658,7 @@ export class Studio {
   /** Someone else changed the script. */
   #received(at: number): void {
     this.#project?.note({ script: this.document.settled });
+    if (this.#built) this.#built.isShared = true;
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
@@ -2299,21 +2303,27 @@ export class Studio {
     // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
     this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
     if (this.#typing) void this.#run(this.document.text);
+    const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
-    let nobody = false;
-    let isDone = false;
+    let error: unknown = null;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
-      isDone = true;
-    } catch (error) {
-      nobody = hasNoTrial(error);
-      const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
-      if (problem) this.#log({ kind: "problem", ...problem });
+    } catch (thrown) {
+      error = thrown;
+    }
+    const { stays, wentBack } = await this.#leaveWhole(built);
+    if (wentBack) error ??= new AgentError("script");
+    const isStopped = abort.signal.aborted;
+    const nobody = hasNoTrial(error);
+    const problem = error && !nobody ? await explain(error, isStopped, { maker: modelOf(model).maker, provider, stays }) : null;
+    if (problem && !(isStopped && this.#state.scripted)) {
+      this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
+      agent.told(problem.text);
     }
     if (this.#disposed) return false;
     this.#set({
@@ -2331,8 +2341,30 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return isDone;
+    return !error;
   }
+
+  /** What the answer that goes on now did to the script. */
+  #built: Built | null = null;
+
+  /** An answer can end anywhere, and leaves a script that runs. One that the person broke stays as they left it. */
+  async #leaveWhole(built: Built): Promise<{ stays: Stays | null; wentBack: boolean }> {
+    // The last lines may still have to show whether they run.
+    if (this.#ending) await Promise.race([this.#ending, new Promise((late) => setTimeout(late, ENDING_MS))]);
+    this.#ending = null;
+    this.#built = null;
+    const before = this.#disposed ? null : built.insteadOf(this.document.text);
+    if (before !== null) {
+      const played = this.#played;
+      this.document.write(before, this.#turn);
+      this.#keep(played);
+      void this.#run(this.document.text, false);
+    }
+    return { stays: built.stays(this.document.text), wentBack: before !== null };
+  }
+
+  /** The scene of the lines that a broken answer left. */
+  #ending: Promise<unknown> | null = null;
 
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
@@ -2377,7 +2409,11 @@ export class Studio {
     const settle = async (script: string) => {
       write(script);
       this.#keep();
-      const result = await this.#run(document().text);
+      const { text } = document();
+      const built = this.#built;
+      const result = await this.#run(text);
+      if (result?.ok) built?.ran(text);
+      else if (result && !result.trouble && !this.#isWaiting) built?.failed(text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
     };
@@ -2388,12 +2424,14 @@ export class Studio {
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
         this.#arriving = "script";
+        this.#built?.begins("script");
         document().preview(script, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
         if (!this.#arriving) this.#viewer?.follow("changes");
         this.#arriving = "edit";
+        this.#built?.begins("edit");
         const before = document().settled;
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
@@ -2411,10 +2449,18 @@ export class Studio {
       },
       interrupted: () => {
         if (!this.#arriving) return;
-        write(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
+        const built = this.#built;
+        const lines = built?.keepsLines(this.#abort?.signal.aborted ?? false) ? runnablePrefix(document().text) : null;
+        write(lines ?? document().settled);
+        const { text } = document();
+        if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        void this.#run(document().text).then(() => this.#disposed || this.#keep(played));
+        this.#ending = this.#run(text).then((result) => {
+          const isEmpty = result?.ok && !result.parts.length;
+          if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
+          if (!this.#disposed) this.#keep(played);
+        });
       },
       look: async (view, part) => {
         // A change by hand may still be on its way.
