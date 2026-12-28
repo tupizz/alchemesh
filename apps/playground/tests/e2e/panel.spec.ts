@@ -86,6 +86,22 @@ test("the height of a person is in the unit of the scene, and one that nobody ha
   await expect(playground.scriptError).toBeHidden();
 });
 
+test("a person with a body and a hand of their own has each number in the list, and still one height", async ({ playground }) => {
+  await playground.open();
+  await playground.work('units("cm")\nana = person("sit", build=0.4, legs=0.5, waist=-0.3, face=7, hair=(0.2, 0.13, 0.08), haircut="full", left_hand=(0.3, -0.4, 1.1), turn=30, at=(50, 0, 0))\n', "ana");
+  await expect(field(playground, "Height")).toHaveValue("170");
+  await numbers(playground).click();
+  for (const [name, value] of [["build", "0.4"], ["legs", "0.5"], ["waist", "-0.3"], ["face", "7"], ["hair x", "0.2"], ["left hand z", "1.1"], ["turn", "30"]])
+    await expect(field(playground, `person ${name}`)).toHaveValue(value);
+  await write(playground, "person legs", "-0.5");
+  await expect(playground.script).toContainText("legs=-0.5,");
+  await write(playground, "Height", "160");
+  await expect(playground.script).toContainText('person("sit", height=1.6, build=0.4, legs=-0.5,');
+  await expect(field(playground, "Height")).toHaveValue("160");
+  await expect(field(playground, "person left hand z")).toHaveValue("1.1");
+  await expect(playground.scriptError).toBeHidden();
+});
+
 test("a change of the script does not wait for the measures of a heavy part", async ({ playground, page }) => {
   await playground.open();
   const heavy = "a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n";
