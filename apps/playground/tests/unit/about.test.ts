@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople } from "../../../../lib/person.mjs";
+import { CARDS } from "../../src/about/cards.ts";
 import { STATIONS, withNumbers } from "../../src/about/stations.ts";
+import { cardScript } from "../../src/demo/steps.ts";
 
 const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
 const people = await loadPeople();
@@ -35,3 +38,9 @@ for (const { id, numbers } of STATIONS) {
     }
   });
 }
+
+test("the cards of the about page show their demos as they are now", async () => {
+  const taken = JSON.parse(await readFile(new URL("../../public/about/cards.json", import.meta.url), "utf8"));
+  const now = await Promise.all(CARDS.map(async ({ id, load }) => [id, createHash("sha256").update(cardScript((await load()).demo)).digest("hex").slice(0, 12)]));
+  assert.deepEqual(taken, Object.fromEntries(now), "run scripts/about-cards.ts again");
+});
