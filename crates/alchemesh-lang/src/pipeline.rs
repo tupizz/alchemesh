@@ -3957,6 +3957,8 @@ impl Evaluator<'_> {
             Val::List(items) => mesh_list(items.clone(), &ctx)?,
             v => vec![v.as_mesh(&ctx)?],
         };
+        // Before the union of a list, where a plain part would take the material of its neighbor.
+        give_material(&mut others, &mesh, kind);
         if kind == BoolOp::Intersect && others.len() > 1 {
             let first = others.remove(0);
             let (u, _) = alchemesh_core::boolean::boolean_batch_owned_certified(
@@ -3970,7 +3972,6 @@ impl Evaluator<'_> {
             .map_err(|e| format!("{ctx}: {e}"))?;
             others = vec![u];
         }
-        give_material(&mut others, &mesh, kind);
         let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
