@@ -78,9 +78,10 @@ flowchart LR
 | `alchemesh-sheet` | Sheet metal bends and flat patterns | `alchemesh-core` |
 | `alchemesh-fem` | Static stress and deflection | `alchemesh-core` |
 | `alchemesh-edit` | Moves one node of an existing GLB | `alchemesh-core`, `alchemesh-verify` |
+| `alchemesh-character` | Edits a recorded GLB character, keeps its hands and feet on what they hold, and saves it again | `alchemesh-geometry`, `alchemesh-rig` |
 | `alchemesh-verify` | Checks a saved GLB against the file it came from | nothing here, on purpose |
 
-Each one is a program of its own.
+Each one is a program of its own, except `alchemesh-character`, which is a library.
 To build one, name it: `cargo build --release -p alchemesh-print`.
 It goes to `target/release`, and its `--help` lists the commands.
 
