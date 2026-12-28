@@ -306,8 +306,10 @@ fn place_in(body: &[Vec3], mesh: &PolyMesh) -> Option<Trs> {
 
 /// Someone who stands still, and the parts of them that a script can bring to a point.
 pub struct Standing {
+    /// What the host was asked for, as [`crate::Scene::made`] has it
+    pub body: String,
     /// From the axes of the person, in metres, to the scene
-    place: Trs,
+    pub place: Trs,
     parts: Vec<(String, Vec3, f64)>,
 }
 
@@ -325,7 +327,7 @@ impl Standing {
         let answer = files.made(asked)?;
         let Head { parts, verts, .. } = Head::read(&answer).ok_or("the body is cut short")?;
         let place = place_in(&verts, mesh).ok_or_else(other)?;
-        Ok(Self { place, parts: parts.into_iter().map(|(part, at, far)| (part.to_string(), at, far)).collect() })
+        Ok(Self { body: asked.clone(), place, parts: parts.into_iter().map(|(part, at, far)| (part.to_string(), at, far)).collect() })
     }
 
     /// Where each part is in the scene.

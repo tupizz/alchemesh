@@ -80,7 +80,7 @@ for (const [asked, size, sum] of [
 // A page drags a hand of someone who stands elsewhere: the place is of the scene, and the script gets it from the person.
 {
   const script = 'units("cm")\nana = person(turn=90, at=(100, 0, 0))';
-  const points = (text) => people.during(session, () => session.points(text, "ana"));
+  const points = (text) => people.during(session, () => session.points(text, "ana").points);
   const drag = (text, at) => people.during(session, () => session.edit(text, "ana", { point: "left_hand", at }));
   // At rest their left hand is to their left, which is now the far side.
   assert.ok(points(script).left_hand[1] > 15 && Object.keys(points(script)).length === 6);

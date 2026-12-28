@@ -15,11 +15,11 @@ use alchemesh_core::Scene;
 const IN_A_METRE: f64 = 100.0;
 
 impl Session {
-    /// Where the hands, the feet, the hips and the head of a person are in the scene of a script. An error
-    /// says why this part has none.
-    pub fn points(&mut self, script: &str, name: &str) -> Result<Vec<(String, [f64; 3])>, String> {
+    /// Where a person is in the scene of a script, with their hands, feet, hips and head. An error says why
+    /// this part has none.
+    pub fn points(&mut self, script: &str, name: &str) -> Result<Standing, String> {
         let known = self.run_what_works(script)?;
-        Ok(self.standing(&known.scene, name)?.points())
+        self.standing(&known.scene, name)
     }
 
     fn standing(&self, scene: &Scene, name: &str) -> Result<Standing, String> {

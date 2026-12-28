@@ -23,8 +23,11 @@ pub fn edit_script(session: &mut Session, script: &str, part: &str, change: &Val
 }
 
 /// Where the hands, the feet, the hips and the head of a person are in the scene, by their names in `person(...)`.
+/// `body` is what the host was asked for, and `matrix` brings that body, in metres, to where it is in the scene.
 pub fn points(session: &mut Session, script: &str, part: &str) -> Result<Value, String> {
-    Ok(session.points(script, part)?.into_iter().map(|(name, at)| (name, json!(at))).collect::<serde_json::Map<_, _>>().into())
+    let person = session.points(script, part)?;
+    let points: serde_json::Map<_, _> = person.points().into_iter().map(|(name, at)| (name, json!(at))).collect();
+    Ok(json!({ "points": points, "body": person.body, "matrix": person.place.to_matrix() }))
 }
 
 fn read_change(change: &Value) -> Result<Change, String> {

@@ -277,7 +277,8 @@ const session = engine.createSession();
 const script = 'units("m")\nana = person(at=(1, 0, 0))';
 
 people.during(session, () => {
-  const { left_hand: [x, y, z] } = session.points(script, "ana");
+  const { points } = session.points(script, "ana");
+  const [x, y, z] = points.left_hand;
   const edited = session.edit(script, "ana", { point: "left_hand", at: [x, y - 0.3, z + 0.4] });
   console.log(edited.script); // ana = person(at=(1, 0, 0), left_hand=(...))
   console.log(edited.far); // undefined

@@ -20,7 +20,7 @@ fn put(part: &str, at: Vec3) -> Change {
 }
 
 fn point(session: &mut Session, script: &str, part: &str) -> Vec3 {
-    let points = session.points(script, "ana").expect("the points of a person");
+    let points = session.points(script, "ana").expect("the points of a person").points();
     Vec3::from_array(points.iter().find(|(name, _)| name == part).expect("a part").1)
 }
 
@@ -51,7 +51,7 @@ fn places() -> [(&'static str, f64, f64, Vec3); 4] {
 #[test]
 fn every_part_says_where_it_is_in_the_scene() {
     for (script, turn, size, at) in places() {
-        let points = session().points(script, "ana").expect("points");
+        let points = session().points(script, "ana").expect("points").points();
         assert_eq!(points.len(), Part::ALL.len(), "{script}");
         for part in Part::ALL {
             let (_, found) = points.iter().find(|(name, _)| name == part.name()).expect("a part");

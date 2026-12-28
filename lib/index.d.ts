@@ -261,6 +261,15 @@ export type AlchemeshChange =
 /** Where the parts of a person are in the scene, by the names that `person(...)` has for them. */
 export type AlchemeshPersonPoints = Record<"left_hand" | "right_hand" | "left_foot" | "right_foot" | "hips" | "head", [number, number, number]>;
 
+/** Someone who stands still in a scene. */
+export interface AlchemeshStanding {
+  points: AlchemeshPersonPoints;
+  /** The name that `make()` of `alchemesh/person` takes for their body. */
+  body: string;
+  /** From that body, in metres, to the scene. Column-major. */
+  matrix: number[];
+}
+
 /** What {@link AlchemeshSession.edit} answers. */
 export interface AlchemeshEdit {
   /** The new script. */
@@ -408,7 +417,7 @@ export class AlchemeshSession {
   /** The numbers that shape a part, in the order of the text. */
   numbers(code: string, part: string): AlchemeshNumber[];
   /** Where a person has the hands, the feet, the hips and the head, for `{ point, at }`. An error says why a part has none, as for someone who moves. */
-  points(code: string, part: string): AlchemeshPersonPoints;
+  points(code: string, part: string): AlchemeshStanding;
   /** Inspect current scene invariants without mutating state. */
   inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */
