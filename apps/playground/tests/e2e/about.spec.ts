@@ -14,6 +14,18 @@ const brightness = (page: Page, picture: Buffer): Promise<number> =>
     return data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75);
   }, [...picture]);
 
+/** How much more red than blue the brightest twentieth of a picture has, from 0 to 255. */
+const warmth = (page: Page, picture: Buffer): Promise<number> =>
+  page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    const points = Array.from({ length: data.length / 4 }, (_, i) => data.subarray(i * 4, i * 4 + 3)).sort((one, other) => other[0] + other[1] + other[2] - one[0] - one[1] - one[2]);
+    const brightest = points.slice(0, points.length / 20);
+    return brightest.reduce((sum, [red, , blue]) => sum + red - blue, 0) / brightest.length;
+  }, [...picture]);
+
 /** How bright the table is beside an object, from 0 to 255. */
 async function light(page: Page, name: string): Promise<number> {
   const box = (await object(page, name).boundingBox())!;
@@ -1139,6 +1151,27 @@ test.describe("the films", () => {
     await film(page).getByRole("button", { name: "Play" }).click();
     await expect.poll(() => time(page)).toBeGreaterThan(0.2);
   });
+});
+
+test("the cards of the about page stand in the light of the workshop, and apart from the film below", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/about");
+  const cards = page.getByRole("region", { name: "Watch a scripted demo." }).getByRole("link");
+  await expect(cards).toHaveText([/people/, /crosses the street/, /planetary gear/]);
+  for (const card of await cards.all()) {
+    const picture = card.locator("img");
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBeGreaterThan(0);
+    // The gray room of the editor has more than 170, and the dark of the page has 11.
+    const shot = await picture.screenshot();
+    const bright = await brightness(page, shot);
+    expect(bright).toBeGreaterThan(25);
+    expect(bright).toBeLessThan(120);
+    expect(await warmth(page, shot)).toBeGreaterThan(30);
+  }
+  const words = (await cards.first().boundingBox())!;
+  const film = (await page.locator('video[src="/about/editor.mp4"]').boundingBox())!;
+  expect(film.y - words.y - words.height).toBeGreaterThan(40);
 });
 
 test("a card of the about page plays its demo in the editor", async ({ page }) => {

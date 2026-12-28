@@ -193,3 +193,92 @@ inst(_blade, at=[(0, 0, 0)], name="blade") | rot(0, 0, TIME) | move(0, 7000, 0)
 fn a_still_scene_has_no_animation() {
     assert!(File::of("a = box(1, 1, 1)\n").root.get("animations").is_none());
 }
+
+/// What a player has for a node: the seconds and the values of its keys, and how it goes between them.
+fn keys(file: &File, name: &str, path: &str) -> (Vec<f64>, Vec<Vec<f64>>, String) {
+    let nodes = file.root["nodes"].as_array().expect("a list");
+    let node = nodes.iter().position(|node| node["name"] == name).expect("a node");
+    let channel = file.channels().iter().find(|channel| channel["target"]["node"] == node && channel["target"]["path"] == path).expect("it moves");
+    let sampler = &file.root["animations"][0]["samplers"][channel["sampler"].as_u64().expect("a number") as usize];
+    let seconds = file.numbers(&sampler["input"]).concat();
+    assert!(seconds.windows(2).all(|pair| pair[0] < pair[1]), "a file has its keys in order: {seconds:?}");
+    let limits = &file.root["accessors"][sampler["input"].as_u64().expect("a number") as usize];
+    assert_eq!(limits["max"][0].as_f64().expect("a number") as f32, *seconds.last().expect("a key") as f32);
+    (seconds, file.numbers(&sampler["output"]), sampler["interpolation"].as_str().expect("a text").to_string())
+}
+
+const SHOTS: &str = r#"
+units("m")
+x = animate(keys=[(0, 0), (1.37, 6), (2.2, 2), (3, 2)], ease="hold")
+slow = animate(0, 1, seconds=3)
+sign = box(1, 1, 1) | move(x, 0, 0)
+cart = box(1, 1, 1) | move(x + slow, 0, 0)
+bird = box(1, 1, 1) | move(0, slow, 0)
+camera(eye=(x, -9, 3), target=(x, 0, 3), name="eye")
+"#;
+
+#[test]
+fn what_only_jumps_has_one_key_for_each_place() {
+    let file = File::of(SHOTS);
+    for name in ["sign", "eye"] {
+        let (seconds, places, way) = keys(&file, name, "translation");
+        assert_eq!(way, "STEP");
+        assert_eq!(seconds.iter().map(|second| (second * 1e4).round() / 1e4).collect::<Vec<_>>(), [0.0, 1.37, 2.2, 3.0]);
+        assert_eq!(places.iter().map(|place| place[0].round()).collect::<Vec<_>>(), [0.0, 6.0, 2.0, 2.0]);
+    }
+}
+
+#[test]
+fn what_also_moves_has_a_key_right_before_the_cut_and_one_on_it() {
+    let file = File::of(SHOTS);
+    let (seconds, places, way) = keys(&file, "cart", "translation");
+    assert_eq!(way, "LINEAR");
+    assert_eq!(seconds.len(), 91 + 2 * 2 - 1, "2.2 s is one of the moments");
+    for (cut, before, after) in [(1.37, 0.0, 6.0), (2.2, 6.0, 2.0)] {
+        let at = seconds.iter().position(|second| (second - cut).abs() < 1e-6 && *second as f32 >= cut as f32).expect("the cut");
+        assert!((seconds[at] - seconds[at - 1] - 5e-4).abs() < 1e-6, "{} s", seconds[at] - seconds[at - 1]);
+        assert!((places[at - 1][0] - before - cut / 3.0).abs() < 2e-4, "{:?}", places[at - 1]);
+        assert!((places[at][0] - after - cut / 3.0).abs() < 1e-4, "{:?}", places[at]);
+    }
+    let (_, _, way) = keys(&file, "bird", "translation");
+    assert_eq!(way, "LINEAR");
+}
+
+/// Blender makes one key of two that are less than a hundredth of a frame apart, which is 0.42 ms at 24 frames in a second.
+#[test]
+fn no_two_keys_around_a_cut_are_too_close_for_another_program() {
+    for cut in [1.37, 1.3997, 1.4, 1.4003, 1.4008, 1.4331, 2.0] {
+        let file = File::of(&format!(
+            "slow = animate(0, 1, seconds=3)\ncart = box(1, 1, 1) | move(animate(keys=[(0, 0), ({cut}, 6), (3, 6)], ease=\"hold\") + slow, 0, 0)\n"
+        ));
+        let (seconds, places, _) = keys(&file, "cart", "translation");
+        assert!(seconds.windows(2).all(|pair| pair[1] - pair[0] > 4.3e-4), "{cut}: {seconds:?}");
+        let at = seconds.iter().position(|second| (second - cut).abs() < 1e-6).expect("the cut");
+        // Every key is on the one path or on the other.
+        for (key, (second, place)) in seconds.iter().zip(&places).enumerate() {
+            let there = second / 3.0 + if key < at { 0.0 } else { 6.0 };
+            assert!((place[0] - there).abs() < 3e-4, "{cut}: {} at {second} s and not {there}", place[0]);
+        }
+        assert_eq!(seconds.last(), Some(&3.0));
+    }
+    // Cuts that are closer than that are still in order.
+    keys(&File::of("slow = animate(0, 1, seconds=2)\ncart = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 6), (1.0002, 3), (2, 3)], ease=\"hold\") + slow, 0, 0)\n"), "cart", "translation");
+}
+
+/// Two keys that are close together say the same as "hold".
+#[test]
+fn a_cut_of_two_keys_has_no_place_between_them_in_a_file() {
+    let file = File::of("a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1.395, 0), (1.405, 6), (3, 6)]), 0, 0) | rot(0, 0, animate(keys=[(0, 0), (1.395, 0), (1.405, 90), (3, 90)]))\n");
+    let (seconds, places, way) = keys(&file, "a", "translation");
+    assert_eq!((way.as_str(), seconds.len(), places.len()), ("STEP", 3, 3));
+    assert!((seconds[1] - 1.405).abs() < 1e-6);
+}
+
+#[test]
+fn a_file_without_a_cut_is_the_one_of_before() {
+    for script in [include_str!("scenes/piston.alchemesh").replace("TIME", "animate(0, 360, seconds=6)"), "a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1, 5), (1.05, 6), (2, 6)]), 0, 0)\n".to_string()] {
+        let file = File::of(&script);
+        let samplers = file.root["animations"][0]["samplers"].as_array().expect("a list");
+        assert!(samplers.iter().all(|sampler| sampler["interpolation"] == "LINEAR" && sampler["input"] == samplers[0]["input"]));
+    }
+}

@@ -15,9 +15,10 @@ import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
 import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
+import { Bending } from "./bending.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Limb, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -40,7 +41,7 @@ export class Session {
   /** The images that a script names and the page does not have. */
   #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"]; knowsCuts: boolean } = { script: "", unit: "m", nodes: [], knowsCuts: false };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has, and the triangles of each. */
@@ -124,7 +125,7 @@ export class Session {
       for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
       this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
-      this.#source = { script, unit, nodes };
+      this.#source = { script, unit, nodes, knowsCuts: motion?.cuts !== undefined };
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -232,6 +233,51 @@ export class Session {
   /** Only the words of the target change, and nothing on the screen does. */
   aim(script: string, joint: string, target: Vec3): Aimed {
     return this.#live.edit(script, joint, { target });
+  }
+
+  /** `null` for a part that is not a person, and for one who moves. */
+  points(script: string, part: string): Standing | null {
+    try {
+      return this.#live.points(script, part);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return null;
+    }
+  }
+
+  /** The script with a part of a person at a point of the scene, or as near to it as they reach. */
+  put(script: string, part: string, limb: Limb, at: Vec3): Aimed {
+    return this.#live.edit(script, part, { point: limb, at });
+  }
+
+  /** The last person that was asked for. `body` is `null` for one whom only a new scene can show. */
+  #bending: { script: string; part: string; mesh: string; body: Bending | null } | null = null;
+
+  /** Whether `bend` can show this person. It looks for each corner of their mesh in the body, which takes a moment. */
+  ready(script: string, part: string): boolean {
+    const node = script === this.#source.script ? this.#source.nodes.find(({ name }) => name === part) : undefined;
+    if (!node) return false;
+    const { mesh } = node;
+    if (this.#bending?.script !== script || this.#bending.part !== part || this.#bending.mesh !== mesh) this.#bending = { script, part, mesh, body: this.#bendingOf(script, node) };
+    return this.#bending.body !== null;
+  }
+
+  /** The same person with a part at another point, and no other script. `null` when only a new scene can show that. */
+  bend(script: string, part: string, limb: Limb, at: Vec3): Bent | null {
+    return this.ready(script, part) ? this.#bending!.body!.at(limb, at) : null;
+  }
+
+  #bendingOf(script: string, node: AlchemeshRun["nodes"][number]): Bending | null {
+    const { name: part, mesh } = node;
+    // The page has one mesh for two people with the same body.
+    if (!this.people || this.#source.nodes.some((other) => other !== node && other.mesh === mesh)) return null;
+    const person = this.points(script, part);
+    if (!person) return null;
+    // What the script measures from them needs a new scene.
+    const [x, y, z] = person.points.head;
+    const lower = 0.05 * Math.hypot(...person.matrix.slice(0, 3));
+    if (this.put(script, part, "head", [x, y, z - lower]).also.length) return null;
+    return Bending.of(node, this.#live.mesh(mesh), person, this.people);
   }
 
   /** The step of the part that made the face with this spot. */
@@ -482,7 +528,7 @@ export class Session {
   cameras(): ScriptCamera[] {
     // The file has every mesh, so a script without cameras does not write one.
     if (!hasCamera(this.#source.script)) return [];
-    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit], this.#source.knowsCuts);
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */
@@ -502,10 +548,11 @@ export class Session {
   /** A session of the engine where each script gets its people. */
   #open(): AlchemeshSession {
     const session = this.#engine.createSession();
-    const { run, edit } = session;
+    const { run, edit, points } = session;
     const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
     session.run = (...given) => during(() => run.apply(session, given));
     session.edit = (...given) => during(() => edit.apply(session, given));
+    session.points = (...given) => during(() => points.apply(session, given));
     return session;
   }
 

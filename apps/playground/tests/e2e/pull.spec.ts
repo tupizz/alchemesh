@@ -186,6 +186,33 @@ test("a side that no number takes out alone has no arrow and no field", async ({
   await expect(arrow(page)).toBeHidden();
 });
 
+for (const [name, width, height] of [["on a wide screen", 1280, 800], ["on a phone", 390, 844]] as const)
+  test(`the arrow of a side stays in the view when the part fills it, and a hand can take it: ${name}`, async ({ playground, page }) => {
+    await playground.work('units("mm")\nplate = box(60, 40, 10, z0=0)\n', "plate");
+    await playground.fit("3");
+    const middle = await playground.middle();
+    await page.mouse.click(middle.x + middle.height * 0.24, middle.y);
+    await expect(field(playground)).toBeVisible();
+    await playground.fit("1");
+    await page.setViewportSize({ width, height });
+    await playground.cameraStops();
+    await page.keyboard.press("Home");
+    await playground.cameraStops();
+    const [held, view] = [(await arrow(page).boundingBox())!, (await page.locator("canvas").boundingBox())!];
+    expect(held.x).toBeGreaterThanOrEqual(view.x);
+    expect(held.x + held.width).toBeLessThanOrEqual(view.x + view.width);
+    const { x, y } = await take(page);
+    await page.mouse.move(x - 30, y, { steps: 6 });
+    await expect(page.locator(".pulled")).toHaveText(/^-[1-9]\d*(\.\d+)? mm$/);
+    // The arrow goes as far as the hand did.
+    const now = (await arrow(page).boundingBox())!;
+    expect(Math.abs(now.x + now.width / 2 - (x - 30))).toBeLessThan(3);
+    await page.mouse.up();
+    // On a phone the numbers are behind a tab.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(playground.properties).toContainText(/[45]\d(\.\d+)? × 40 × 10 mm/);
+  });
+
 test("on a phone a finger has room for the arrow", async ({ playground, page }) => {
   await open(playground);
   await page.setViewportSize({ width: 390, height: 844 });

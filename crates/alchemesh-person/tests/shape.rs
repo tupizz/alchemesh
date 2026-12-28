@@ -127,9 +127,11 @@ fn somebody_without_new_numbers_is_the_same_as_before() {
     ];
     for (asked, size, numbers) in known {
         let answer = BODY.answer(asked);
-        assert_eq!(answer.len(), size, "{asked}");
+        // Since these were taken, the places of six parts come before the vertices of someone who stands still.
+        let places = if asked.contains("moves") { 0 } else { 148 };
+        assert_eq!(answer.len(), size + places, "{asked}");
         for (at, before) in numbers {
-            let now = f64::from(f32::from_le_bytes(answer[*at..at + 4].try_into().expect("four bytes")));
+            let now = f64::from(f32::from_le_bytes(answer[at + places..at + places + 4].try_into().expect("four bytes")));
             assert!((now - before).abs() < CLOSE, "{asked}: {now} and not {before} at {at}");
         }
     }

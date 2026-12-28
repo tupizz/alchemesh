@@ -4,7 +4,7 @@
 //! joints and weights, and adds a node with the bones beside each of them.
 
 use crate::export::pack_glb_primitives;
-use crate::export_motion::{append, Added, Tracks};
+use crate::export_motion::{append, Added, NodeTracks};
 use crate::instancing::Trs;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -25,7 +25,7 @@ pub(crate) struct Performer {
 
 /// Adds the skeletons. `bones` gets every bone with its places, and the result has for each person the node
 /// that carries the bones.
-pub(crate) fn add_people(glb: &[u8], people: &[Performer], yup: bool, scale: f64, bones: &mut Tracks) -> Result<(Vec<u8>, Vec<usize>), String> {
+pub(crate) fn add_people(glb: &[u8], people: &[Performer], yup: bool, scale: f64, bones: &mut NodeTracks) -> Result<(Vec<u8>, Vec<usize>), String> {
     let mut carriers = Vec::new();
     let out = append(glb, &mut |root, added| {
         for person in people {
@@ -43,7 +43,7 @@ fn list<'a>(root: &'a mut Value, name: &str) -> Option<&'a mut Vec<Value>> {
     root[name].as_array_mut()
 }
 
-fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale: f64, tracks: &mut Tracks) -> Option<usize> {
+fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale: f64, tracks: &mut NodeTracks) -> Option<usize> {
     let Performer { node, skin, place, world, mesh } = person;
     let own = root["nodes"][*node]["mesh"].as_u64()? as usize;
     // Copies of someone share a mesh.
@@ -90,7 +90,7 @@ fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale
         }
         nodes.push(node);
     }
-    let mut places: Tracks = (0..skin.bones.len()).map(|at| (first + at, Vec::with_capacity(skin.moments()))).collect();
+    let mut places: NodeTracks = (0..skin.bones.len()).map(|at| (first + at, Vec::with_capacity(skin.moments()))).collect();
     for moment in 0..skin.moments() {
         let (hips, turns) = skin.pose(moment);
         for (at, (_, places)) in places.iter_mut().enumerate() {

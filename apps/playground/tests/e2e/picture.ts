@@ -89,6 +89,14 @@ export class Picture {
     return found;
   }
 
+  /** Where another picture of the same size has another colour, by more than `least` of 255. */
+  unlike(other: Picture, least = 24): [column: number, row: number][] {
+    const data = this.#data;
+    const found: [number, number][] = [];
+    for (let at = 0; at < data.length; at += 4) if ([0, 1, 2].some((k) => Math.abs(data[at + k] - other.#data[at + k]) > least)) found.push([(at / 4) % this.width, Math.floor(at / 4 / this.width)]);
+    return found;
+  }
+
   /** How solid the least solid point of a small square is. */
   alpha(x: number, y: number, side: number): number {
     const [left, top] = [Math.round(x * this.width - side / 2), Math.round(y * this.height - side / 2)];

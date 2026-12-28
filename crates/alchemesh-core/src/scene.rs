@@ -40,7 +40,7 @@ mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
-pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -1967,8 +1967,8 @@ impl Scene {
             glb = with_people;
             carriers.extend(performers.iter().map(|person| person.node).zip(nodes));
         }
-        crate::export_motion::add_animation(&glb, timeline.seconds, &mut |nodes| {
-            let mut tracks = std::mem::take(&mut bones);
+        crate::export_motion::add_animation(&glb, timeline, &mut |nodes| {
+            let mut tracks = crate::export_motion::Tracks { people: std::mem::take(&mut bones), nodes: Vec::new() };
             for (at, (node, track)) in with_mesh(nodes).into_iter().zip(self.nodes_in_time()) {
                 let Some(track) = track else { continue };
                 if nodes[at]["name"] != node.name {
@@ -1978,7 +1978,7 @@ impl Scene {
                 // The skin of a person goes with the bones, wherever its own node is.
                 let (at, parent) = carriers.get(&at).map_or((at, parent), |carrier| (*carrier, Trs::IDENTITY));
                 let places = crate::export_motion::places(&nodes[at], track, &parent.to_gltf_space(yup, scale), yup, scale);
-                tracks.push((at, places.ok_or_else(|| {
+                tracks.nodes.push((at, places.ok_or_else(|| {
                     format!("'{}' would lean in a glTF file, which has no place for that. Give the same size in every axis", node.name)
                 })?));
             }
@@ -1992,7 +1992,7 @@ impl Scene {
                         scale: [1.0; 3],
                     })
                 };
-                tracks.push((at, timeline.cameras.iter().map_while(place).collect()));
+                tracks.nodes.push((at, timeline.cameras.iter().map_while(place).collect()));
             }
             Ok(tracks)
         })

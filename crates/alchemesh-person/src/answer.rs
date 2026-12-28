@@ -4,9 +4,10 @@
 //! the host answers with [`Body::answer`]: the same in a page, in the npm package and in the programs.
 //!
 //! The answer is `PERSON`, a zero, the version, three counts (vertices, faces, regions) and then the
-//! names of the regions, each with its length in one byte, the parts that could not have their point (how many
-//! in one byte, and for each its name and how far it is as `f32`), the vertices as three `f32`, the faces as four
-//! `u32` and the region of each face in one byte. A question that has no answer gets the reason as text.
+//! names of the regions, each with its length in one byte, the parts that have a point (how many in one byte, and for
+//! each its name, where it is as three `f32` and how far it is from where it should be), the vertices as three
+//! `f32`, the faces as four `u32` and the region of each face in one byte. Of someone who moves the parts are
+//! the hands of the moves that need one, in that order. A question that has no answer gets the reason as text.
 //!
 //! With `moves=walk 2 -1,sit 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
 //! how many there are and how many moments, both `u32`. For each bone its name as above, the bone that carries
@@ -33,7 +34,7 @@ const MOST_SECONDS: f64 = 120.0;
 /// Nobody walks faster, in metres each second.
 const FASTEST: f64 = 2.0;
 
-const START: &[u8] = b"PERSON\0\x02";
+const START: &[u8] = b"PERSON\0\x03";
 
 impl Body {
     /// The mesh of a person, or the text that says why there is none.
@@ -91,7 +92,8 @@ impl Body {
             let Some(Act { play, hands, grips }) = act.filter(|act| act.play.len() as f64 <= MOST_SECONDS * Self::MOMENTS) else {
                 return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
             };
-            let mut out = self.written(self.haircut(&shape), &hands, &self.skin(&shaped, &play[0]));
+            let parts: Vec<_> = hands.iter().map(|&(part, far)| (part, self.point(&shaped, &play[0], part), far)).collect();
+            let mut out = self.written(self.haircut(&shape), &parts, &self.skin(&shaped, &play[0]));
             self.write_play(&shaped, &play, &mut out);
             for (hand, moment) in grips {
                 out.push(u8::from(hand == Part::RightHand));
@@ -102,10 +104,14 @@ impl Body {
         self.make_room(&shaped, &mut pose);
         self.put_down(&shaped, &mut pose);
         let missed = self.bring(&shaped, &mut pose, &points);
-        Ok(self.written(self.haircut(&shape), &missed, &self.skin(&shaped, &pose)))
+        let parts = Part::ALL.map(|part| {
+            let far = missed.iter().find(|(there, _)| *there == part).map_or(0.0, |(_, far)| *far);
+            (part, self.point(&shaped, &pose, part), far)
+        });
+        Ok(self.written(self.haircut(&shape), &parts, &self.skin(&shaped, &pose)))
     }
 
-    fn written(&self, cut: Option<&Haircut>, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
+    fn written(&self, cut: Option<&Haircut>, parts: &[(Part, Vec3, f64)], verts: &[Vec3]) -> Vec<u8> {
         let mut out = START.to_vec();
         // The last region is the brows, which come with a haircut.
         let regions = self.regions.len() - usize::from(cut.is_none());
@@ -115,10 +121,10 @@ impl Body {
         for region in self.regions.iter().take(regions) {
             write_name(region, &mut out);
         }
-        out.push(missed.len() as u8);
-        for (part, far) in missed {
+        out.push(parts.len() as u8);
+        for (part, at, far) in parts {
             write_name(part.name(), &mut out);
-            out.extend(number(*far));
+            out.extend([at.x, at.y, at.z, *far].into_iter().flat_map(number));
         }
         out.extend(verts.iter().flat_map(|p| p.to_array()).flat_map(number));
         out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));
