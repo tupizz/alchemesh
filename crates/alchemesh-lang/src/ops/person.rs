@@ -14,7 +14,7 @@ const POINTS: [&str; 6] = ["left_hand", "right_hand", "left_foot", "right_foot",
 /// What has a colour, and the material of the body that gets it.
 const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers", "trousers"), ("shoes", "shoes"), ("hair", "hair"), ("eyes", "irises")];
 /// Brows are darker than the hair by the first, and the second is the share of skin that shows between them.
-const BROWS: [f32; 2] = [0.65, 0.3];
+const BROWS: [f32; 2] = [0.65, 0.2];
 
 const ARGUMENTS: &[&str] = &[
     "pose: text = stand",
