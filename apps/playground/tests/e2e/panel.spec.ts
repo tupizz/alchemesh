@@ -91,7 +91,7 @@ test("a person with a body and a hand of their own has each number in the list, 
   await playground.work('units("cm")\nana = person("sit", build=0.4, legs=0.5, waist=-0.3, face=7, hair=(0.2, 0.13, 0.08), haircut="full", left_hand=(0.3, -0.4, 1.1), turn=30, at=(50, 0, 0))\n', "ana");
   await expect(field(playground, "Height")).toHaveValue("170");
   await numbers(playground).click();
-  for (const [name, value] of [["build", "0.4"], ["legs", "0.5"], ["waist", "-0.3"], ["face", "7"], ["hair x", "0.2"], ["left hand z", "1.1"], ["turn", "30"]])
+  for (const [name, value] of [["build", "0.4"], ["legs", "0.5"], ["waist", "-0.3"], ["face", "7"], ["hair red", "0.2"], ["hair blue", "0.08"], ["left hand z", "1.1"], ["turn", "30"]])
     await expect(field(playground, `person ${name}`)).toHaveValue(value);
   await write(playground, "person legs", "-0.5");
   await expect(playground.script).toContainText("legs=-0.5,");
