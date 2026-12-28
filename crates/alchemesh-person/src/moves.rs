@@ -911,6 +911,8 @@ impl<'a> Walker<'a> {
         let own = pose.clone();
         // The same hand goes from point to point, and does not come down between them.
         let stays = from.map(|goal| goal.side) == to.map(|goal| goal.side);
+        // A thing that is all the way there asks for the arm once.
+        let from = from.filter(|goal| goal.half.is_none() || !stays || way < 1.0);
         for (goal, part) in [(from, if stays { 1.0 } else { 1.0 - way }), (to, way)] {
             let Some(goal) = goal else { continue };
             let there = self.there(own.clone(), goal, closed);
