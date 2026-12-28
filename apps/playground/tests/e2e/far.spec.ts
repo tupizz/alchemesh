@@ -51,9 +51,9 @@ const count = (page: Page) =>
     };
   });
 type Seen = { last: number; most: number };
-/** `last` is of the last frame on the screen, and `most` of everything since `forget`. */
+/** `last` is of the last frame on the screen, and `most` of everything. Both since `forget`. */
 const seen = (page: Page): Promise<Seen> => page.evaluate(() => ({ ...(globalThis as unknown as { seen: Seen }).seen }));
-const forget = (page: Page) => page.evaluate(() => void Object.assign((globalThis as unknown as { seen: Seen }).seen, { most: 0 }));
+const forget = (page: Page) => page.evaluate(() => void Object.assign((globalThis as unknown as { seen: Seen }).seen, { last: 0, most: 0 }));
 /** Waits for a count of the view. */
 const last = (page: Page) => expect.poll(async () => (await seen(page)).last);
 
@@ -97,7 +97,7 @@ test("someone far away has fewer triangles, and all of them when the camera is n
   expect(asked).toHaveLength(1);
 });
 
-test("a saved picture and a video have every triangle", async ({ playground, page }) => {
+test("someone who walks far away has fewer triangles, and a saved picture and a video have all of them", async ({ playground, page }) => {
   await count(page);
   await playground.replaceScript(PERSON.replace('"bob")', '"bob", moves=[("walk", (0.5, 0, 0)), ("wave", 1)])'));
   // The scene of before has a button for its own movement.
@@ -106,6 +106,13 @@ test("a saved picture and a video have every triangle", async ({ playground, pag
   await look(playground, "ana");
   await zoom(playground, 3);
   await last(page).toBeLessThan(FEWER);
+
+  // The soft shadow is drawn again only while something moves.
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await forget(page);
+  await last(page).toBeGreaterThan(0);
+  expect((await seen(page)).last, "the shadow too").toBeLessThan(FEWER);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
 
   await forget(page);
   await page.keyboard.press("ControlOrMeta+K");

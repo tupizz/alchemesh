@@ -51,7 +51,7 @@ try {
   assert.equal(exported.code, 0, exported.out);
   const glb = readFileSync(join(tmp, "version.glb"));
   const { asset } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
-  assert.equal(asset.extras.sculta_version, pkgVersion, "stale packed WASM engine");
+  assert.equal(asset.extras.alchemesh_version, pkgVersion, "stale packed WASM engine");
 
   // 3. Every ```alchemesh recipe in the shipped skills/alchemesh/SKILL.md evaluates strictly.
   const skill = readFileSync(join(pkgDir, "skills", "alchemesh", "SKILL.md"), "utf8");

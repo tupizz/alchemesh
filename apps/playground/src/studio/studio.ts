@@ -179,6 +179,8 @@ export class Studio {
   #early: string[] | null = null;
   /** The person put another scene in the place of the last one, and it is not on the screen yet. */
   #isAnother = false;
+  /** The script names a file that is not here, so its scene comes later. */
+  #isWaiting = false;
   #project: OpenProject | null = null;
   readonly shelf: Shelf | null;
   /** This page opened before the browser gave it the projects. */
@@ -193,8 +195,8 @@ export class Studio {
   #taking = Promise.resolve();
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
-  /** The last length that a person asked for, until the engine has the script for it. */
-  #sizing: { side: Side; length: number } | null = null;
+  /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
+  #sizing: { measured: State["extent"]; shown: State["extent"] } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
@@ -717,7 +719,12 @@ export class Studio {
   async resize(side: Side, length: number, moment: "preview" | "keep"): Promise<void> {
     const part = this.#state.selected;
     if (!part || this.#state.busy || !this.#canEdit) return;
-    const asked = (this.#sizing = { side, length });
+    const { extent } = this.#state;
+    const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
+    // The engine can take long to answer. Once the hand lets go, the panel has its length and not the one of before.
+    const shown = moment === "keep" && extent ? { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } : extent;
+    const asked = (this.#sizing = { measured, shown });
+    if (shown !== extent) this.#set({ extent: shown });
     this.#viewer?.follow("nothing");
     const before = this.document.settled;
     const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length).catch(() => null);
@@ -729,15 +736,8 @@ export class Studio {
       this.document.preview(script);
       return void this.#run(script);
     }
+    if (script === null || script === before) return this.cancelChange();
     this.#sizing = null;
-    // The panel has the last measure of the hand, and goes back to the one of the script.
-    if (script === null || script === before) {
-      this.cancelChange();
-      const { extent } = this.#state;
-      return this.#set({ extent: extent && { ...extent } });
-    }
-    const { extent } = this.#state;
-    if (extent) this.#set({ extent: { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } });
     void this.#write(script, this.#state.selection, false);
   }
 
@@ -1086,7 +1086,10 @@ export class Studio {
   }
 
   cancelChange(): void {
+    const sizing = this.#sizing;
     this.#sizing = null;
+    // The panel has the last measure of the hand, and goes back to the one of the script.
+    if (sizing?.measured && this.#state.extent === sizing.shown) this.#set({ extent: { ...sizing.measured } });
     const copying = this.#copying;
     this.#copying = this.#early = null;
     if (!this.document.restore()) return;
@@ -1998,7 +2001,7 @@ export class Studio {
     this.#set({ refusal: null });
     this.#keep();
     this.#isAnother ||= isAll;
-    this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
+    if (isAll || !this.#isWaiting) this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
     this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);
@@ -2033,6 +2036,10 @@ export class Studio {
     const result = await this.#engine.run(script, { isNew });
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
+    const wasWaiting = this.#isWaiting;
+    this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
+    // Only when it begins, so that a person who moves the camera in the meantime keeps it.
+    if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.follow("scene");
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;
