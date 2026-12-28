@@ -1527,6 +1527,8 @@ export class Studio {
     const cameras = await this.#engine.cameras().catch(() => []);
     if (this.#disposed) return;
     this.#cameras = cameras;
+    // Such as one in a function that nothing calls.
+    if (!cameras.length) this.#set({ hasCamera: false, isThroughCamera: false });
     const { video } = this.#state;
     if (!video) return this.#preview();
     const names = cameras.map(({ name }) => name);
