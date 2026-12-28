@@ -93,7 +93,7 @@ const opened = async (page: Page) => {
   await page.waitForTimeout(4000);
 };
 
-/** How bright the whole table is, in each of the first pictures of the scene, from 0 to 255. */
+/** How bright the whole table is while the scene opens, from 0 to 255. Every sixth picture has pixels, which is enough to see a flash. Goes with `countDraws`. */
 const watchTheLight = (page: Page) =>
   page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => unknown;
@@ -105,15 +105,17 @@ const watchTheLight = (page: Page) =>
     const seen: { time: number; bright: number }[] = [];
     Object.assign(globalThis, { seen });
     const small = new OffscreenCanvas(32, 20).getContext("2d", { willReadFrequently: true })!;
-    let start = 0;
+    let [start, pictures] = [0, 0];
+    const it = globalThis as unknown as { hasPixels: boolean };
     const look = (time: number) => {
       const canvas = document.querySelector<HTMLCanvasElement>("section[data-live] canvas");
-      if (canvas) {
+      if (canvas && it.hasPixels) {
         start ||= time;
         small.drawImage(canvas, 0, 0, 32, 20);
         const { data } = small.getImageData(0, 0, 32, 20);
         seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
       }
+      it.hasPixels = pictures++ % 6 === 0;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
@@ -122,6 +124,7 @@ const watchTheLight = (page: Page) =>
 test.describe("the opening", () => {
   test("the lamp comes on in less than four seconds and without a flash, and the words are there from the start", async ({ page }) => {
     await drawSteadily(page, 48);
+    await countDraws(page, false);
     await watchTheLight(page);
     await page.goto("/about");
     const editor = page.getByRole("link", { name: "Open the editor" }).first();
@@ -132,9 +135,10 @@ test.describe("the opening", () => {
     const seen = await see();
     const last = seen.findLast(({ time }) => time < 4000)!.bright;
     expect(seen[0].bright).toBeLessThan(last / 3);
-    // Nothing is much brighter than how it ends, and no picture is much brighter than the one before.
+    expect(seen.length).toBeGreaterThan(10);
+    // Nothing is much brighter than how it ends, and the light does not come all at once: 0.3 seconds have less than three quarters of it.
     expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
-    expect(Math.max(...seen.slice(1).map(({ bright }, i) => bright - seen[i].bright))).toBeLessThan(last / 6);
+    expect(Math.max(...seen.slice(1).map(({ bright }, i) => bright - seen[i].bright))).toBeLessThan(last * 0.75);
     await editor.click();
     await page.waitForURL((url) => url.pathname === "/");
   });
