@@ -47,7 +47,7 @@ const NAMES: [string[], string][] = [
   [["bore", "bore_r"], "bore"],
   [["amt", "amount"], "amount"],
   [["voxel_size", "size"], "voxel size"],
-  [["z0"], "z0"],
+  [["z0"], "bottom"],
 ];
 for (const [names, expected] of NAMES) test(`${names.join("/")} reads "${expected}"`, () => assert.equal(readable(names), expected));
 
