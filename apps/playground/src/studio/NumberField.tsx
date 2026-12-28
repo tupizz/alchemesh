@@ -1,4 +1,5 @@
 import { type PointerEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRunning } from "./running.ts";
 
 interface Props {
@@ -25,10 +26,11 @@ const DRAG_PX = 3;
 /** A number as in Blender: drag it sideways, or click it and type. */
 export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [isHeld, setHeld] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   /** The last value that this hand gave. It is already there, so it does not run to it. */
   const mine = useRef<number | null>(null);
-  const shown = useRunning(value, draft !== null || value === mine.current);
+  const shown = useRunning(value, isHeld || draft !== null || value === mine.current);
   const least = (next: number) => tidy(isLength ? Math.max(step, next) : next);
   const change = (next: number, moment: "preview" | "keep") => {
     mine.current = next;
@@ -89,7 +91,15 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       value={draft ?? String(tidy(shown))}
       onPointerDown={drag}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={type}
+      onFocus={({ currentTarget }) => {
+        // A number that still runs would mix with what the person types. It stops before they choose it.
+        flushSync(() => setHeld(true));
+        currentTarget.select();
+      }}
+      onBlur={() => {
+        setHeld(false);
+        type();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
         else if (event.key === "Escape") {
