@@ -160,6 +160,37 @@ test("the scene before is the one that the person sent the message about, also a
   expect(heard[5]).toMatch(/< 1: yes, as before the change\n/);
 });
 
+for (const [when, waits] of [["while its scene is still being made", 300], ["before its scene had its turn", 0]] as const) {
+  test(`a change by hand is not one of Claude's, also when the message goes ${when}`, async ({ playground, page, claude }) => {
+    const check = { blocks: [{ tool: "check", input: { expect: ["size_x(base) > 82"] } }] };
+    claude.willAnswer(say("Hello."), { blocks: [{ tool: "edit_script", input: { old_text: "cyl(6, 80", new_text: "cyl(8, 80" } }] }, check, say("Done."));
+    await playground.replaceScript(STOOL);
+    await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
+    await playground.ask("Hello");
+    await playground.giveKey();
+    await expect(playground.conversation).toContainText("Hello.");
+    // A slow computer: the engine gets everything a second late.
+    await page.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+        setTimeout(() => Reflect.apply(post, this, message), 1000);
+      };
+    });
+    if (!waits) {
+      await playground.replaceScript(`${STOOL}# still busy with this\n`);
+      await page.waitForTimeout(300);
+    }
+    await playground.replaceScript(STOOL.replace("cyl(40, 8", "cyl(42, 8"));
+    await page.waitForTimeout(waits);
+    await playground.ask("A thicker post");
+    await expect(playground.conversation).toContainText("Done.");
+
+    const heard = claude.received.map(({ body }) => String(body.messages.at(-1)!.content.at(-1)!.content));
+    expect(heard[2]).toContain("Since the message: changed post.");
+    expect(heard[3]).toMatch(/size_x\(base\) > 82: yes, as before the change/);
+  });
+}
+
 test("while the script has an error, the measures say that they are of the scene before it", async ({ playground, claude }) => {
   claude.willAnswer(
     write(STOOL),
