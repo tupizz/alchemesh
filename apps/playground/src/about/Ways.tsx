@@ -4,8 +4,8 @@ import { Film } from "./Film.tsx";
 import { Tabs } from "./Tabs.tsx";
 import styles from "./tabs.module.css";
 
-/** Each of these was run in an empty folder, as it stands here. There is no package on npm or crates.io yet, so they come from GitHub. */
-const INSTALL = "npm install github:tupizz/alchemesh";
+/** Each of these was run in an empty folder, as it stands here. There is no package on crates.io yet, so Rust gets it from GitHub. */
+const INSTALL = "npm install alchemesh";
 const MAKE = `cat > cup.mjs <<'END'
 import { writeFile } from "node:fs/promises";
 import { exportMesh } from "alchemesh";
