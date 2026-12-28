@@ -74,6 +74,8 @@ export interface Measured extends Box {
   isSized?: boolean;
   /** An OBJ of a program that usually puts Y up. This is what it fills when it stands. */
   isYUp?: boolean;
+  /** A drawing that is more than its outline: its colors come in, each in its place. */
+  hasColors?: boolean;
 }
 
 export interface Measures {

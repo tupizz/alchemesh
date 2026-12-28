@@ -306,7 +306,7 @@ test("a file that the engine cannot read says so before anything is written", ()
   const session = new Session(engine);
   assert.throws(() => session.measure("broken.glb", bytes("nope")), (error: Error) => /^GLB too short$/.test(error.message));
   assert.throws(() => session.measure("broken.ttf", bytes("nope")), /too short to be a TrueType/);
-  assert.throws(() => session.measure("empty.svg", bytes("<svg></svg>")), /no closed/);
+  assert.throws(() => session.measure("empty.svg", bytes("<svg></svg>")), /no shapes/);
 });
 
 test("measuring a file does not touch the scene", () => {
@@ -385,6 +385,25 @@ test("an OBJ of a program that puts Y up stands, and its line says so", () => {
     const box = boxOf(session, `units("mm")\n${script}`, part);
     assert.ok(near(box.max[2] - box.min[2], height, 1e-3), `${header}${box.max[2] - box.min[2]} high`);
     assert.ok(near(fills.max[2], box.max[2], 1e-3), "the next file finds its place beside it");
+  }
+});
+
+test("a drawing with colors comes in with them, and its line says so", () => {
+  const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">${inside}</svg>`;
+  for (const [what, drawing, call, width] of [
+    ["a white disc over a square", svg('<rect width="20" height="20" fill="#203040"/><circle cx="10" cy="10" r="6" fill="#fff"/>'), 'badge = load("badge.svg", colors=true)', 20],
+    ["shapes that cross, which had no solid", svg('<rect width="20" height="20" fill="#203040"/><rect x="15" y="5" width="25" height="10" fill="red"/>'), 'badge = load("badge.svg", colors=true)', 40],
+    ["a stroke over its fill", svg('<rect x="5" y="5" width="10" height="10" fill="red" stroke="#203040" stroke-width="4"/>'), 'badge = load("badge.svg", colors=true)', 14],
+    ["one color", svg('<path fill-rule="evenodd" d="M0 0h20v20H0z M5 5h9v9H5z"/>'), 'badge = load("badge.svg")', 20],
+    ["a plate with holes", svg('<rect width="20" height="20"/><circle cx="10" cy="10" r="6"/>'), 'badge = load("badge.svg")', 20],
+  ] as const) {
+    const session = new Session(engine);
+    const file = bytes(drawing);
+    session.give("badge.svg", file);
+    const { script, part, fills } = write("", { kind: "drawing", name: "badge.svg", box: session.measure("badge.svg", file, "mm") }, null, null, "mm");
+    assert.equal(script.split(" | ")[0], call, what);
+    const box = boxOf(session, `units("mm")\n${script}`, part);
+    assert.ok(near(box.max[0] - box.min[0], width, 1e-3) && near(fills.max[0] - fills.min[0], width, 1e-3), `${what}: ${box.max[0] - box.min[0]} wide`);
   }
 });
 

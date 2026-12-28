@@ -57,13 +57,17 @@ export class Session {
 
   /** What the shape in a file fills, or the word "Text" in letters of 1. Fails when the engine cannot read it. */
   measure(name: string, bytes: Uint8Array, unit = "m"): Measured {
-    const { box, warnings } = this.#boxOf(name, bytes, unit);
+    const { box: alone, warnings } = this.#boxOf(name, bytes, unit);
     // The engine knows the programs, and turns nothing that the script does not turn.
     if (warnings.some((warning) => warning.includes("yup=true"))) return { ...this.#boxOf(name, bytes, unit, ", yup=true").box, isYUp: true };
-    if (kindOf(name) !== "drawing") return box;
+    if (kindOf(name) !== "drawing") return alone;
+    // It also knows when a drawing shows more in its colors. A stroke then reaches farther than the outline.
+    const hasColors = warnings.some((warning) => warning.includes("colors=true"));
+    const options = hasColors ? ", colors=true" : "";
+    const box = hasColors ? this.#boxOf(name, bytes, unit, options).box : alone;
     // Only a size on paper is another number in another unit.
-    const { box: other } = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m");
-    return { ...box, isSized: box.max[0] - box.min[0] !== other.max[0] - other.min[0] };
+    const { box: other } = this.#boxOf(name, bytes, unit === "m" ? "mm" : "m", options);
+    return { ...box, isSized: box.max[0] - box.min[0] !== other.max[0] - other.min[0], hasColors };
   }
 
   #boxOf(name: string, bytes: Uint8Array, unit: string, options = ""): { box: Box; warnings: string[] } {
