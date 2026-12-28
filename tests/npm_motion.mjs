@@ -36,6 +36,9 @@ function corners(session, run, matrixOf) {
   });
 }
 
+/** Both matrices, the second one first. */
+const product = (a, b) => Array.from({ length: 16 }, (_, i) => [0, 1, 2, 3].reduce((sum, k) => sum + a[(i % 4) + 4 * k] * b[4 * (i >> 2) + k], 0));
+
 const session = engine.createSession();
 const run = session.run(script("animate(0, 1, seconds=2)"));
 assert.equal(run.motion.seconds, 2);
@@ -142,6 +145,33 @@ for (const [what, script] of [
     if (apart(before, after) < 1e-3) continue;
     assert.ok(apart(before, half) > 0 && apart(half, after) > 0, `${what} is taken for a cut at ${moment / 30} s`);
   }
+}
+
+// One second of a changed script, from the scene of the last run, is what its whole motion has there.
+{
+  const times = (dive) => script(`animate(keys=[(0, 0), (${dive}, 1), (4, 0.2)])`);
+  const shown = session.run(times(1));
+  for (const second of [0, 0.7, 2, 3.3, 9]) {
+    const { nodes, matrices } = session.at(times(2.5), second);
+    const seen = corners(session, { nodes: shown.nodes }, ({ name, matrix }) => {
+      const at = nodes.indexOf(name);
+      return at < 0 ? matrix : product(matrices.subarray(16 * at, 16 * at + 16), matrix);
+    });
+    const other = engine.createSession();
+    const run = other.run(times(2.5));
+    const motion = openMotion(run.motion, run.nodes);
+    motion.at(Math.round(second * 30) / 30);
+    corners(other, run, ({ name, matrix }) => {
+      const at = motion.nodes.indexOf(name);
+      return at < 0 ? matrix : motion.matrices.subarray(16 * at, 16 * at + 16);
+    }).forEach(({ name, all }, i) => {
+      assert.equal(seen[i].name, name);
+      assert.ok(apart(all, seen[i].all) < 2e-3, `${name} is ${apart(all, seen[i].all)} mm away at ${second} s`);
+    });
+    other.free();
+  }
+  assert.throws(() => session.at("a = nothing", 1), /line 1/);
+  assert.deepEqual(session.run(times(1)).nodes, shown.nodes);
 }
 session.free();
 console.log("npm motion: ok");
