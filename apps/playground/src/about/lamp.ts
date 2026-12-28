@@ -213,6 +213,7 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
 
   let second = 0;
   let isSeen = true;
+  let isRoundOver = false;
   /** The light stays with it, also when it walks. */
   let lit: Thing | null = null;
   let haste = HASTE;
@@ -223,6 +224,7 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
     if (lit) goal.copy(spotOf(lit));
     now.lerp(goal, 1 - Math.exp(-haste * passed));
     if (pace.isStuck) {
+      isRoundOver = true;
       now.copy(goal);
       run();
     }
@@ -264,7 +266,8 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   };
   let next = 0;
   const goRound = () => {
-    if (next === things.length || pace.isStuck) {
+    if (next === things.length || isRoundOver) {
+      haste = HASTE;
       for (const { link } of things) delete link.dataset.lit;
       return lookAt(home());
     }
@@ -286,7 +289,11 @@ async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: Abort
   signal.addEventListener("abort", () => clearTimeout(timer));
   for (const kind of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(kind, endRound, { ...heard, once: true, capture: true });
   // With less motion the light only goes where somebody asks: to a tap, a click or the focus.
-  screen.addEventListener("pointermove", (event) => (isStill.matches ? undefined : lookAt(under(event))), heard);
+  screen.addEventListener("pointermove", (event) => {
+    if (isStill.matches) return;
+    if (pace.retry()) run();
+    lookAt(under(event));
+  }, heard);
   screen.addEventListener("pointerdown", (event) => lookAt(under(event)), heard);
   for (const thing of things) {
     const { link } = thing;

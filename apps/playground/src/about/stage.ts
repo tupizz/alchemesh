@@ -171,6 +171,7 @@ export function openStage(frame: HTMLElement): Stage {
   }, heard);
   canvas.addEventListener("pointermove", ({ clientX }) => {
     if (from === null) return;
+    pace.retry();
     goal += (clientX - from) * 0.009;
     from = clientX;
     draw();
@@ -213,6 +214,7 @@ export function openStage(frame: HTMLElement): Stage {
       );
     },
     async change(script) {
+      pace.retry();
       const mine = visit;
       clearTimeout(rest);
       const make = async (now: string) => {

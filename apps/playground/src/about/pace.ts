@@ -1,25 +1,34 @@
-/** Slow pictures in a row before the scene gives something up. */
-const ROW = 8;
-/** A picture is slow when it takes longer than this, in seconds: first to draw less, then to stop. */
-const SLOW = [0.05, 0.1];
+/**
+ * What the scene gives up when pictures come slowly: first it draws less, then nothing moves by itself.
+ * In seconds: from where on a picture is slow, and how long the slow ones in a row take together.
+ */
+const STEPS = [
+  { each: 0.05, together: 1.2 },
+  { each: 0.1, together: 0.8 },
+];
+/** One or two slow pictures are nothing. */
+const PICTURES = 3;
+/** How long a scene that gave up waits before it tries again, in milliseconds. */
+const REST = 5000;
 
 /**
  * Counts the time between pictures, and finds out when a computer cannot draw them soon enough.
- * Each picture is work that the rest of the page waits for, so such a computer first gets a lighter scene, and then one that stands still.
+ * Each picture is work that the rest of the page waits for.
  */
 export class Pace {
   #last = 0;
-  #slow = 0;
+  #slow = { pictures: 0, seconds: 0 };
   #level = 0;
+  #restsUntil = 0;
   #lighten: () => void;
 
   constructor(lighten: () => void) {
     this.#lighten = lighten;
   }
 
-  /** Nothing should move by itself any more. */
+  /** Nothing should move by itself. */
   get isStuck(): boolean {
-    return this.#level === SLOW.length;
+    return this.#level === STEPS.length;
   }
 
   get isLight(): boolean {
@@ -29,18 +38,28 @@ export class Pace {
   /** The seconds since the last picture. */
   passed(time: number): number {
     const passed = this.#last ? (time - this.#last) / 1000 : 1 / 60;
-    if (this.#last && !this.isStuck) this.#slow = passed > SLOW[this.#level] ? this.#slow + 1 : 0;
+    const isFirst = !this.#last;
     this.#last = time;
-    if (this.#slow === ROW) {
-      this.#slow = 0;
-      this.#level++;
-      if (this.#level === 1) this.#lighten();
-    }
+    if (isFirst || this.isStuck) return passed;
+    const { each, together } = STEPS[this.#level];
+    this.#slow = passed > each ? { pictures: this.#slow.pictures + 1, seconds: this.#slow.seconds + passed } : { pictures: 0, seconds: 0 };
+    if (this.#slow.pictures < PICTURES || this.#slow.seconds < together) return passed;
+    this.#slow = { pictures: 0, seconds: 0 };
+    this.#level++;
+    if (this.isStuck) this.#restsUntil = performance.now() + REST;
+    else this.#lighten();
     return passed;
   }
 
   /** The next picture does not follow the last one. */
   rest(): void {
     this.#last = 0;
+  }
+
+  /** Somebody is there again: whatever was slow can be over. Says whether things may move again. */
+  retry(): boolean {
+    if (!this.isStuck || performance.now() < this.#restsUntil) return false;
+    this.#level--;
+    return true;
   }
 }
