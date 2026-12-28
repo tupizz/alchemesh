@@ -370,6 +370,7 @@ Written before the code. Each line names the test that covers it.
 | A number of the about page seems dead, because the engine is still on its way | The page says that it works on it, until the machine has changed | `e2e/about` |
 | The link of the person moves all the time, and nobody can open it without a pointer | The keyboard and a screen reader open it on the way | `e2e/about` |
 | The words of the van on the about page lie over its lamps or over the arm | They stand on the free table before it, also while the camera comes | `e2e/about` |
+| The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
 | On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
 | In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
 | Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |

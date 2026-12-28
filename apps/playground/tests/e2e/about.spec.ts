@@ -404,6 +404,64 @@ for (const [who, open] of Object.entries({
     await expect(page.locator(".cm-content")).toContainText("person(");
   });
 
+/**
+ * Gives every title, text, link and button a colour of its own, and looks for it in the picture of the screen: what covers a text may not
+ * answer a pointer, and for the browser the text is still visible. The scene is a black sheet here, so nothing waits for its pictures.
+ */
+for (const [width, height] of [[1440, 900], [1024, 768], [1440, 700], [390, 844]] as const)
+  test(`nothing covers a text or a button on the way down the page, at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await countDraws(page, false);
+    await drawSteadily(page);
+    await page.goto("/about");
+    await live(page).waitFor();
+    await page.addStyleTag({ content: "canvas { background: #000 } li b { display: block; font: inherit } *, ::before, ::after { transition: none !important }" });
+    const names = await page.evaluate(() => {
+      // The words of a card stand beside its picture, without an element of their own.
+      for (const card of document.querySelectorAll("main li > a:has(img)"))
+        for (const part of [...card.childNodes]) if (part instanceof Text) part.replaceWith(Object.assign(document.createElement("b"), { textContent: part.data }));
+      const all = [...document.querySelectorAll<HTMLElement>("main :is(h1, h2, h3, p, b, pre, figcaption, button, a:not([data-object], :has(img)))")];
+      const texts = all.filter((text) => text.checkVisibility() && !all.some((other) => other !== text && other.contains(text)));
+      return texts.map((text, i) => {
+        text.dataset.mark = String(i);
+        for (const part of [text, ...text.querySelectorAll<HTMLElement>("*")]) part.style.cssText += `; color: rgb(255 0 ${i}) !important; background: ${part === text ? `rgb(255 0 ${i})` : "none"} !important; border-radius: 0 !important`;
+        return `${text.localName} "${text.textContent!.trim().slice(0, 40)}"`;
+      });
+    });
+    const seen = new Set<number>();
+    const covered = new Set<string>();
+    const end = await page.evaluate(() => document.querySelector("main")!.scrollHeight - innerHeight);
+    for (let top = 0; ; top += height / 4) {
+      await page.evaluate((top) => {
+        document.querySelector("main")!.scrollTop = top;
+        return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }, top);
+      const shot = (await page.screenshot()).toString("base64");
+      const found = await page.evaluate(async (shot) => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (letter) => letter.charCodeAt(0))]));
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true })!;
+        context.drawImage(image, 0, 0);
+        return [...document.querySelectorAll<HTMLElement>("[data-mark]")].flatMap((text) => {
+          const place = text.getBoundingClientRect();
+          const [x, y] = [place.x + place.width / 2, place.y + place.height / 2];
+          // On a phone the machine stands over the upper half, and the words of the tour go by under it.
+          const isUnder = innerWidth < 761 && text.closest("article") && y < innerHeight * 0.6;
+          if (!text.checkVisibility({ opacityProperty: true }) || isUnder || y < 8 || y > innerHeight - 8) return [];
+          const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+          return [{ mark: Number(text.dataset.mark), isThere: red === 255 && green === 0 && blue === Number(text.dataset.mark) }];
+        });
+      }, shot);
+      for (const { mark, isThere } of found) {
+        seen.add(mark);
+        if (!isThere) covered.add(names[mark]);
+      }
+      if (top >= end) break;
+    }
+    expect([...covered]).toEqual([]);
+    expect(names.filter((_, i) => !seen.has(i))).toEqual([]);
+    expect(names.length).toBeGreaterThan(30);
+  });
+
 test("the machines work and the person walks as long as the first screen is seen", async ({ page }) => {
   await drawSteadily(page, 48);
   await countDraws(page, false);

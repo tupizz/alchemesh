@@ -24,7 +24,11 @@
 .tour[data-live] .view {
   position: sticky;
   top: 0;
-  margin-bottom: calc(-1 * max(100svh, 560px));
+}
+
+/* The words begin where the scene does. A margin of the scene itself would let it stay one screen longer, over the next part. */
+.tour[data-live] .first {
+  margin-top: calc(-1 * max(100svh, 560px));
 }
 
 .view canvas {
