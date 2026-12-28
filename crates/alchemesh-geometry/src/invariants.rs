@@ -998,36 +998,23 @@ pub fn lint_part(
     dims.sort_shared_by(|a, b| a.total_cmp(b));
     let diag = (dims[0] * dims[0] + dims[1] * dims[1] + dims[2] * dims[2]).sqrt();
     if diag > 1e-12 && inv.surface_area > 1e-18 {
-        let wall_proxy = (2.0 * inv.volume / inv.surface_area) / diag;
-        if wall_proxy < opts.wall_proxy_min {
-            let thin_intent = if intents.contains("display") {
-                Some("display")
-            } else if intents.contains("sheet") {
-                Some("sheet")
-            } else {
-                None
-            };
-            if let Some(tag) = thin_intent {
-                out.push(LintFinding {
-                    severity: LintSeverity::Info,
-                    code: "THIN_WALL".into(),
-                    part: name.into(),
-                    message: format!(
-                        "paper-thin geometry (wall_proxy={wall_proxy:.4} < {:.4}; intended: {tag})",
-                        opts.wall_proxy_min
-                    ),
-                });
-            } else {
-                out.push(LintFinding {
-                    severity: LintSeverity::Warn,
-                    code: "THIN_WALL".into(),
-                    part: name.into(),
-                    message: format!(
-                        "paper-thin geometry (wall_proxy={wall_proxy:.4} < {:.4})",
-                        opts.wall_proxy_min
-                    ),
-                });
-            }
+        // Twice the volume over the area is the thickness of a thin part.
+        let wall = 2.0 * inv.volume / inv.surface_area;
+        let limit = opts.wall_proxy_min * diag;
+        if wall < limit {
+            let intent = ["display", "sheet"].into_iter().find(|tag| intents.contains(*tag));
+            out.push(LintFinding {
+                severity: if intent.is_some() { LintSeverity::Info } else { LintSeverity::Warn },
+                code: "THIN_WALL".into(),
+                part: name.into(),
+                message: format!(
+                    "paper-thin: mean wall {} < {} ({}% of the diagonal{})",
+                    length_text(wall, diag, 4),
+                    length_text(limit, diag, 4),
+                    (opts.wall_proxy_min * 1e4).round() / 1e2,
+                    intent.map_or(String::new(), |tag| format!("; intended: {tag}")),
+                ),
+            });
         }
     }
     if dims[0] > 1e-12 {
