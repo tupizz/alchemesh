@@ -3,13 +3,15 @@ import { DEMOS, type Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { taker } from "../handover/take.ts";
 import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
-import { fromHash } from "../studio/share.ts";
+import { fromHash, type Seen } from "../studio/share.ts";
 import { OpenProject, remember, remembered } from "./open-project.ts";
 import { type NotKept, type Project, Shelf, whyNotKept } from "./shelf.ts";
 
 export interface Start {
   script: string;
   problem: string | null;
+  /** How whoever made the link saw the scene. */
+  seen: Seen | null;
   /** The room to go into. Its script comes later. */
   invited: Key | null;
   /** `null` when this browser keeps nothing. */
@@ -49,7 +51,7 @@ export async function start(wanted: Wanted, engine: string): Promise<Start> {
     if (whyNotKept(error) === "newer") notKept = "newer";
   }
   const first = await firstOf(wanted, kept, isLate, engine);
-  return { problem: null, invited: null, ...first, shelf: kept, isLate, notKept };
+  return { problem: null, seen: null, invited: null, ...first, shelf: kept, isLate, notKept };
 }
 
 type First = Pick<Start, "script" | "project"> & Partial<Start>;
@@ -102,10 +104,11 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
       return { ...first, invited };
     }
     try {
-      const script = await fromHash(location.hash);
-      if (script !== null) {
+      const linked = await fromHash(location.hash);
+      if (linked) {
+        const { script, seen } = linked;
         const known = (await all()).find((project) => project.script === script);
-        return (known && (await open(known))) || begin({ name: UNTITLED, script });
+        return { ...((known && (await open(known))) || begin({ name: UNTITLED, script })), seen };
       }
     } catch {
       return { ...begin(LAMP), problem: "This link is damaged, so its scene cannot be opened." };

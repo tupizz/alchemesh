@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 import type { Hands } from "./hands.ts";
@@ -12,8 +12,8 @@ const LESS = "(prefers-reduced-motion: reduce)";
 /** After how many milliseconds somebody asks whether a number did anything. */
 const LONG = 400;
 
-/** The workshop: the whole table first, and then one machine after the other, each beside its script. */
-export function Tour({ links, scripts }: { links: string[]; scripts: string[] }) {
+/** The workshop: the whole table first, then one machine after the other, each beside its script, and the table again at the end. The other parts of the page go over it. */
+export function Tour({ links, scripts, children }: { links: string[]; scripts: string[]; children: ReactNode }) {
   const root = useRef<HTMLElement>(null);
   const scene = useRef<Scene | null>(null);
   const hands = useRef<Promise<Hands> | null>(null);
@@ -138,6 +138,26 @@ export function Tour({ links, scripts }: { links: string[]; scripts: string[] })
           </article>
         );
       })}
+      <div className={styles.cover} data-cover="">
+        {children}
+      </div>
+      <div className={styles.end}>
+        <picture>
+          <source media={NARROW} srcSet="/about/table-narrow.webp" />
+          <img src="/about/table.webp" alt="" loading="lazy" />
+        </picture>
+        <div className={styles.words}>
+          <h2>Start with a sentence or a number.</h2>
+          <a className={styles.go} href={TO_EDITOR}>
+            Open the editor
+          </a>
+        </div>
+        <footer>
+          <a href="https://github.com/tupizz/alchemesh">Source</a>
+          <a href="https://github.com/tupizz/alchemesh/blob/main/LICENSE">GPL-3.0-or-later</a>
+          <a href="/privacy">Privacy</a>
+        </footer>
+      </div>
     </section>
   );
 }
