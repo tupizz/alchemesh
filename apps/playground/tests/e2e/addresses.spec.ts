@@ -31,10 +31,14 @@ test.describe("each address", () => {
   for (const part of [0, 1, 2])
     test(`every way from the presentation into the editor ends there, part ${part + 1} of 3`, async ({ at, page }) => {
       await page.goto(at.home);
-      const links = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
-      const ways = [...new Set(links)];
-      // Five machines on the table, and one in each of the five sections.
-      expect(ways.length).toBeGreaterThanOrEqual(10);
+      let ways: string[] = [];
+      const look = async () => {
+        const links = await page.locator("main a").evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href).filter((href) => href.startsWith(location.origin) && !href.endsWith("/privacy") && !/#[a-z]+$/.test(href)));
+        ways = [...new Set(links)];
+        return ways.length;
+      };
+      // The editor, three demos, five machines on the table, and the person with a chair. The links of the sections get their scene when the page is alive.
+      await expect.poll(look).toBe(10);
       for (const way of ways.filter((_, i) => i % 3 === part)) {
         const { hash, search } = new URL(way);
         await page.goto(way);
