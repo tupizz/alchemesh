@@ -18,6 +18,7 @@ mod arguments;
 mod bare_expr;
 mod budget;
 pub mod compact;
+mod csv;
 pub mod edit;
 mod evaluate;
 mod faces;
