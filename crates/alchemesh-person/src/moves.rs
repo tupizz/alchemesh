@@ -1,4 +1,4 @@
-//! A person who moves: walks to a point, turns, looks, stops, waves, talks, listens and takes a pose.
+//! A person who moves: walks to a point, turns, looks, reaches, stops, waves, talks, listens and takes a pose.
 //!
 //! A walk is a list of footprints and a formula between them. A foot keeps its print from the moment it
 //! lands to the moment it leaves, and only the hips, the knees and the arms follow from there. So a foot
@@ -15,7 +15,8 @@ use alchemesh_rig::reach;
 
 use crate::bend::{SIDES, Turn, after, around, back, between, lowest, mix, turn};
 use crate::number::sin_cos;
-use crate::{Body, Pose, Shaped};
+use crate::points::THERE;
+use crate::{Body, Part, Pose, Shaped};
 
 /// One thing that a person does.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,6 +28,8 @@ pub enum Move {
     /// Looks at a point, with the eyes and the head, until the next walk or turn. The body turns too for
     /// what is behind them.
     Look([f64; 3]),
+    /// Brings the nearest hand to a point, until the next walk, turn or pose. Nobody walks or leans for that.
+    Reach([f64; 3]),
     /// Stays as they are for some seconds
     Stop(f64),
     /// Waves for some seconds with the right hand
@@ -38,6 +41,9 @@ pub enum Move {
     /// Takes one of the poses of [`Pose::names`], and stays in it for some seconds
     Pose(&'static str, f64),
 }
+
+/// The hand that went to each point, and how far it stays from there, with 0 when it is there.
+pub type Hands = Vec<(Part, f64)>;
 
 const LEFT: Vec3 = Vec3::new(1.0, 0.0, 0.0);
 const BEHIND: Vec3 = Vec3::new(0.0, 1.0, 0.0);
@@ -63,6 +69,10 @@ const HIPS_WAIT: f64 = 0.12;
 const AROUND_BELLY: f64 = 12.0;
 /// How long the head takes to a point, in seconds
 const TO_LOOK: f64 = 0.6;
+/// How long a hand takes to a point, in seconds
+const TO_REACH: f64 = 0.8;
+/// A point is for the left hand when that one is nearer by this much, in metres. The right one has the others.
+const NEARER: f64 = 0.001;
 /// How far to a side someone looks without a turn of the body
 const ASIDE: f64 = 100.0 * PI / 180.0;
 /// The part of a look that the head does, and how far up or down it goes at most, as a chin does not go into
@@ -135,6 +145,9 @@ struct Held {
     lean: f64,
 }
 
+/// The side of a hand, and the point where it goes.
+type Goal = (usize, Vec3);
+
 /// A person at some moment, before the legs are on the feet.
 struct Moment {
     /// The arms, the back and the head
@@ -146,10 +159,19 @@ struct Moment {
     stretch: f64,
     /// The points where the eyes come from and go to, and how much of the way is over
     gaze: ([Option<Vec3>; 2], f64),
+    /// The hands that come from a point and go to one, and how much of the way is over
+    reach: ([Option<Goal>; 2], f64),
     /// How much a hand holds the head, from 0 to 1
     holds: f64,
     /// How a gesture turns the head from there: down, to their left, and over to that shoulder, in degrees
     nod: [f64; 3],
+}
+
+impl Moment {
+    #[inline(never)]
+    fn new(pose: Pose, hips: Vec3, tilt: Turn, legs: [Leg; 2]) -> Self {
+        Self { pose, hips, tilt, legs, stretch: 1.0, gaze: ([None; 2], 0.0), reach: ([None; 2], 0.0), holds: 0.0, nod: [0.0; 3] }
+    }
 }
 
 /// What a body has to know to stand and walk.
@@ -157,7 +179,8 @@ struct Walker<'a> {
     body: &'a Body,
     shaped: &'a Shaped,
     stand: Pose,
-    wave: Pose,
+    /// Where they go of someone who waves with the left hand, and with the right one
+    waves: [OnceCell<Pose>; 2],
     /// Where the arms go of someone who talks, for those who do
     talk: OnceCell<Pose>,
     /// How every bone is turned in `stand`, and where it is
@@ -234,12 +257,22 @@ impl Body {
     /// with them, from the origin, and the feet stay on z = 0.
     #[must_use]
     pub fn play(&self, shaped: &Shaped, moves: &[Move]) -> Vec<Pose> {
+        self.act(shaped, moves).map(|(play, _)| play).unwrap_or_default()
+    }
+
+    /// The same poses, and for each point the hand that went there with how far it stays from it.
+    ///
+    /// # Errors
+    /// Says which hand a pose needs when it has to go to a point.
+    #[inline(never)]
+    pub fn act(&self, shaped: &Shaped, moves: &[Move]) -> Result<(Vec<Pose>, Hands), String> {
         let walker = Walker::new(self, shaped);
         let mut place = Place { at: Vec3::ZERO, yaw: 0.0 };
         let mut moments = Vec::new();
         let mut late = 0.0;
         let mut held: Option<Held> = None;
-        let mut look = None;
+        let (mut look, mut goal) = (None, None);
+        let mut hands = Hands::new();
         for one in moves {
             let first = moments.len();
             let mut film = |seconds: f64, at: &dyn Fn(f64) -> Moment| {
@@ -260,10 +293,28 @@ impl Body {
                     one = Move::Turn(turned(place.yaw, towards(point - place.at)));
                 }
             }
+            let came = goal;
+            match one {
+                Move::Reach(point) => {
+                    let point = Vec3::from_array(point);
+                    let mut stays = walker.staying(place, held.as_ref());
+                    let side = walker.nearest(&walker.gone(walker.staying(place, held.as_ref())), point);
+                    if side == 1 && stays.holds > 0.0 {
+                        return Err("in \"think\" the right hand is on the chin, and this point is nearest to it. Give one to their left".to_string());
+                    }
+                    goal = Some((side, point));
+                    stays.reach = ([goal; 2], 1.0);
+                    let part = [Part::LeftHand, Part::RightHand][side];
+                    let far = (self.point(shaped, &walker.posed(stays), part) - point).len();
+                    hands.push((part, if far > THERE { far } else { 0.0 }));
+                }
+                Move::Walk(_) | Move::Turn(_) | Move::Pose(..) => goal = None,
+                _ => {}
+            }
             let was = held.as_ref().map(|held| held.name);
             let next = match one {
                 Move::Pose(name, _) => Some(name).filter(|name| *name != "stand"),
-                Move::Stop(_) | Move::Wave(_) | Move::Talk(_) | Move::Listen(_) | Move::Look(_) => was,
+                Move::Stop(_) | Move::Wave(_) | Move::Talk(_) | Move::Listen(_) | Move::Look(_) | Move::Reach(_) => was,
                 Move::Walk(_) | Move::Turn(_) => None,
             };
             if next != was {
@@ -277,34 +328,40 @@ impl Body {
                 held = goal;
             }
             let start = place;
+            let busy = goal.map(|(side, _)| side);
             let steps = walker.steps(&mut place, one);
-            match one {
-                Move::Walk(_) | Move::Turn(_) => {
-                    let seconds = steps.last().map_or(0.0, |step| step.lands + 0.2 * walker.step_time());
-                    film(seconds, &|now| walker.walking(start, &steps, now));
-                    if !looks && !steps.is_empty() {
-                        look = None;
-                    }
+            let seconds = match one {
+                Move::Walk(_) | Move::Turn(_) => steps.last().map_or(0.0, |step| step.lands + 0.2 * walker.step_time()),
+                Move::Look(_) => TO_LOOK,
+                Move::Reach(_) => TO_REACH,
+                Move::Stop(seconds) | Move::Pose(_, seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) => seconds,
+            };
+            film(seconds, &|now| {
+                if let Move::Walk(_) | Move::Turn(_) = one {
+                    return walker.walking(start, &steps, now);
                 }
-                Move::Look(_) => film(TO_LOOK, &|_| walker.staying(place, held.as_ref())),
-                Move::Stop(seconds) | Move::Pose(_, seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) => film(seconds, &|now| {
-                    let moment = walker.staying(place, held.as_ref());
-                    let much = much(now, seconds);
-                    match one {
-                        Move::Wave(_) => walker.waving(moment, now, much),
-                        // One short word does not lift the hands all the way.
-                        Move::Talk(_) => walker.talking(moment, now, much * seconds.min(1.0)),
-                        Move::Listen(_) => walker.listening(moment, now, much),
-                        _ => moment,
-                    }
-                }),
+                let moment = walker.staying(place, held.as_ref());
+                let much = much(now, seconds);
+                match one {
+                    Move::Wave(_) => walker.waving(moment, now, much, busy),
+                    // One short word does not lift the hands all the way.
+                    Move::Talk(_) => walker.talking(moment, now, much * seconds.min(1.0), busy),
+                    Move::Listen(_) => walker.listening(moment, now, much),
+                    _ => moment,
+                }
+            });
+            if !looks && !steps.is_empty() {
+                look = None;
             }
+            let long = (moments.len() - first) as f64;
             for (nth, moment) in moments.iter_mut().skip(first).enumerate() {
+                moment.reach = ([came, goal], smooth(nth as f64 / long.min(TO_REACH * Self::MOMENTS)));
                 moment.gaze = ([before, look], smooth(nth as f64 / (TO_LOOK * Self::MOMENTS)));
             }
         }
         let mut last = walker.staying(place, held.as_ref());
         last.gaze = ([look; 2], 1.0);
+        last.reach = ([goal; 2], 1.0);
         moments.push(last);
 
         // The hips come down where a leg would be too short. They start before that and end after it.
@@ -315,7 +372,7 @@ impl Body {
             let around = &wide[near(at)];
             moment.hips.z -= around.iter().sum::<f64>() / around.len() as f64;
         }
-        moments.into_iter().map(|moment| walker.posed(moment)).collect()
+        Ok((moments.into_iter().map(|moment| walker.posed(moment)).collect(), hands))
     }
 
     /// How many poses [`Body::play`] has in a second
@@ -346,7 +403,7 @@ impl<'a> Walker<'a> {
         let mut walker = Self {
             body,
             shaped,
-            wave: named(body, shaped, "wave"),
+            waves: [OnceCell::new(), OnceCell::new()],
             talk: OnceCell::new(),
             up: Vec::new(),
             size: shaped.verts.iter().map(|p| p.z).fold(0.0, f64::max) / 1.7,
@@ -381,7 +438,7 @@ impl<'a> Walker<'a> {
                 (way, turned(place.yaw, towards(way)))
             }
             Move::Turn(by) => (Vec3::ZERO, by),
-            Move::Stop(_) | Move::Wave(_) | Move::Talk(_) | Move::Listen(_) | Move::Look(_) | Move::Pose(..) => return steps,
+            Move::Stop(_) | Move::Wave(_) | Move::Talk(_) | Move::Listen(_) | Move::Look(_) | Move::Reach(_) | Move::Pose(..) => return steps,
         };
         let far = way.len();
         let walks = far >= 0.02;
@@ -431,7 +488,8 @@ impl<'a> Walker<'a> {
             let Print { ankle, yaw } = self.print(foot, place, 1.0);
             Foot { ankle, pitch: 0.0, toes: 0.0, yaw }.into()
         });
-        Moment { pose: self.stand.clone(), hips: place.at + turn(yawed(place.yaw), self.hips), tilt: yawed(place.yaw), legs, stretch: 1.0, gaze: ([None; 2], 0.0), holds: 0.0, nod: [0.0; 3] }
+        let level = yawed(place.yaw);
+        Moment::new(self.stand.clone(), place.at + turn(level, self.hips), level, legs)
     }
 
     fn staying(&self, place: Place, held: Option<&Held>) -> Moment {
@@ -502,7 +560,8 @@ impl<'a> Walker<'a> {
                 ahead: turn(level, side_of * much - BEHIND * (1.0 - much)),
             }
         });
-        Moment { pose, hips: there(hips), tilt: after(level, tilt), legs, stretch: 1.0, gaze: ([None; 2], 0.0), holds: if held.name == THINK { much } else { 0.0 }, nod: [0.0; 3] }
+        let holds = if held.name == THINK { much } else { 0.0 };
+        Moment { holds, ..Moment::new(pose, there(hips), after(level, tilt), legs) }
     }
 
     /// A foot on its print with the heel or the toes up. It turns around the part that stays on the floor.
@@ -581,7 +640,7 @@ impl<'a> Walker<'a> {
         let nth = ((now / time) as usize).min(steps.len());
         let knot = |count: isize| {
             let mut on = first;
-            for step in &steps[..count.clamp(0, steps.len() as isize) as usize] {
+            for step in steps.iter().take(count.max(0) as usize) {
                 on[step.foot] = step.print;
             }
             let yaw = on[0].yaw + 0.5 * turned(on[0].yaw, on[1].yaw);
@@ -644,15 +703,18 @@ impl<'a> Walker<'a> {
             let forearm = (self.shaped.joints[hand] - self.shaped.joints[elbow]).normalized();
             pose.turns[hand] = after(around(forearm, own * (35.0 * much).to_radians()), pose.turns[hand]);
         }
-        Moment { pose, hips, tilt: after(yawed(yaw), tilt), legs, stretch: 0.998, gaze: ([None; 2], 0.0), holds: 0.0, nod: [0.0; 3] }
+        Moment { stretch: 0.998, ..Moment::new(pose, hips, after(yawed(yaw), tilt), legs) }
     }
 
-    fn waving(&self, mut moment: Moment, now: f64, much: f64) -> Moment {
+    /// A hand that is at a point leaves it to the other one.
+    fn waving(&self, mut moment: Moment, now: f64, much: f64, busy: Option<usize>) -> Moment {
+        let side = usize::from(busy != Some(1));
+        let wave = self.waves[side].get_or_init(|| roomy(self.body, self.shaped, Pose::wave(self.body, side)));
         let pose = &mut moment.pose;
-        let [shoulder, arm, elbow, hand] = self.joints.arms[1];
+        let [shoulder, arm, elbow, hand] = self.joints.arms[side];
         for joint in 0..pose.turns.len() {
             if joint != self.joints.hips && !self.joints.legs.iter().flatten().any(|leg| *leg == joint) {
-                pose.turns[joint] = mix(pose.turns[joint], self.wave.turns[joint], much);
+                pose.turns[joint] = mix(pose.turns[joint], wave.turns[joint], much);
             }
         }
         // The forearm goes from side to side, and the hand is a little late.
@@ -667,21 +729,18 @@ impl<'a> Walker<'a> {
     }
 
     /// Words come in groups with a breath between them, and the hands go along, one more than the other.
-    fn talking(&self, mut moment: Moment, now: f64, much: f64) -> Moment {
+    fn talking(&self, mut moment: Moment, now: f64, much: f64, busy: Option<usize>) -> Moment {
         let group = smooth(0.9 + 1.4 * swing(0.42, 0.4, now));
         let talk = self.talk.get_or_init(|| roomy(self.body, self.shaped, Pose::talk(self.body)));
         let pose = &mut moment.pose;
         pose.mouth = much * group * (0.2 + 0.42 * swing(2.1, 0.0, now).abs() * (0.75 + 0.25 * swing(1.3, 1.0, now)));
         let shares = [0.45 + 0.4 * swing(0.21, 2.0, now), 0.8 + 0.2 * swing(0.17, 0.0, now)];
-        for ((side, share), arm) in shares.into_iter().enumerate().zip(self.joints.arms) {
+        for ((side, share), arm) in shares.into_iter().enumerate().zip(self.joints.arms).filter(|((side, _), _)| busy != Some(*side)) {
             for joint in arm {
                 pose.turns[joint] = mix(pose.turns[joint], talk.turns[joint], much * share);
             }
             let [shoulder, arm, elbow, _] = arm;
-            // On the way up and down the elbow goes around the belly.
-            let half_way = 4.0 * much * share * (1.0 - much * share);
-            let out = [-AROUND_BELLY, AROUND_BELLY][side] * half_way;
-            pose.turns[arm] = after(around(BEHIND, out.to_radians()), pose.turns[arm]);
+            self.around_belly(pose, side, much * share);
             let beat = much * share * 11.0 * swing(0.84, 0.7 * side as f64, now);
             let across = turn(back(after(pose.turns[shoulder], pose.turns[arm])), LEFT);
             pose.turns[elbow] = after(around(across, beat.to_radians()), pose.turns[elbow]);
@@ -711,6 +770,38 @@ impl<'a> Walker<'a> {
 
     fn gone(&self, moment: Moment) -> Vec<(Turn, Vec3)> {
         self.body.gone(self.shaped, &self.posed(moment))
+    }
+
+    /// The side whose shoulder is nearest to a point.
+    fn nearest(&self, gone: &[(Turn, Vec3)], point: Vec3) -> usize {
+        let [left, right] = self.joints.arms.map(|arm| (gone[arm[1]].1 - point).len());
+        usize::from(left + NEARER > right)
+    }
+
+    /// On the way up and down an elbow goes around the belly.
+    #[inline(never)]
+    fn around_belly(&self, pose: &mut Pose, side: usize, part: f64) {
+        let arm = self.joints.arms[side][1];
+        let half_way = 4.0 * part * (1.0 - part);
+        let out = [-AROUND_BELLY, AROUND_BELLY][side] * half_way;
+        pose.turns[arm] = after(around(BEHIND, out.to_radians()), pose.turns[arm]);
+    }
+
+    /// Takes the arms from one point to the next. Without a point they are where the pose has them.
+    #[inline(never)]
+    fn reaching(&self, pose: &mut Pose, [from, to]: [Option<Goal>; 2], part: f64) {
+        let own = pose.clone();
+        // The same hand goes from point to point, and does not come down between them.
+        let stays = from.map(|(side, _)| side) == to.map(|(side, _)| side);
+        for (goal, part) in [(from, if stays { 1.0 } else { 1.0 - part }), (to, part)] {
+            let Some((side, point)) = goal else { continue };
+            let mut there = own.clone();
+            self.body.bring_arm(self.shaped, &mut there, SIDES[side], point);
+            for joint in self.joints.arms[side] {
+                pose.turns[joint] = mix(pose.turns[joint], there.turns[joint], part);
+            }
+            self.around_belly(pose, side, if stays { 0.0 } else { part });
+        }
     }
 
     /// Turns the head and the eyes from one point to the next. Without a point they are where the pose has them.
@@ -747,7 +838,7 @@ impl<'a> Walker<'a> {
     }
 
     /// Puts the hips in their place and the legs on their feet.
-    fn posed(&self, Moment { mut pose, hips, tilt, legs, gaze: (points, part), holds, nod, .. }: Moment) -> Pose {
+    fn posed(&self, Moment { mut pose, hips, tilt, legs, gaze: (points, part), reach: (goals, reached), holds, nod, .. }: Moment) -> Pose {
         let rest = |joint: usize| self.shaped.joints[joint];
         pose.shift = hips - rest(self.joints.hips);
         pose.turns[self.joints.hips] = tilt;
@@ -763,6 +854,7 @@ impl<'a> Walker<'a> {
             pose.turns[foot] = after(back(shin), goal.foot);
             pose.turns[toes] = around(LEFT, -goal.toes);
         }
+        self.reaching(&mut pose, goals, reached);
         self.looking(&mut pose, points, part, holds);
         let [down, left, over] = nod.map(f64::to_radians);
         let way = crate::bend::half(after(yawed(left), after(around(BEHIND, over), around(LEFT, down))));

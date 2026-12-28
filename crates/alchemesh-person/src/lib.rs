@@ -19,7 +19,7 @@ mod room;
 mod shape;
 
 pub use bend::{Pose, Side};
-pub use moves::Move;
+pub use moves::{Hands, Move};
 pub use points::Part;
 pub use shape::{Shape, Shaped};
 

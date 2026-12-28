@@ -54,6 +54,8 @@ const CLOSED: f64 = 85.0 * std::f64::consts::PI / 180.0;
 /// The hands before the belly with the palms half up. Nobody stays in it: whoever talks comes to it and goes back.
 const TALK: Named = Named { name: "talk", arms: [Arm { upper: [24, -22, -100], fore: [-18, -100, 14], palm: -35 }; 2], ..STAND };
 
+const WAVE: Named = Named { name: "wave", head: [0, 8], arms: [DOWN, Arm { upper: [100, -25, 5], fore: [28, -25, 100], palm: 0 }], fists: [RELAXED, [0; 2]], ..STAND };
+
 const POSES: [Named; 10] = [
     STAND,
     Named {
@@ -78,7 +80,7 @@ const POSES: [Named; 10] = [
         arms: [Arm { upper: [14, -45, -100], fore: [-12, -100, -42], palm: 70 }, DOWN],
         ..STAND
     },
-    Named { name: "wave", head: [0, 8], arms: [DOWN, Arm { upper: [100, -25, 5], fore: [28, -25, 100], palm: 0 }], fists: [RELAXED, [0; 2]], ..STAND },
+    WAVE,
     Named { name: "point", arms: [DOWN, Arm { upper: [18, -100, -5], fore: [5, -100, 6], palm: 60 }], fists: [RELAXED, [0, 95]], ..STAND },
     Named {
         name: "think",
@@ -123,6 +125,17 @@ impl Pose {
     /// Where the arms of someone go who talks.
     pub(crate) fn talk(body: &Body) -> Self {
         Self::made(body, &TALK)
+    }
+
+    /// Someone who waves with this hand.
+    pub(crate) fn wave(body: &Body, side: usize) -> Self {
+        let mut wave = WAVE;
+        if side == 0 {
+            wave.head[1] = -wave.head[1];
+            wave.arms.swap(0, 1);
+            wave.fists.swap(0, 1);
+        }
+        Self::made(body, &wave)
     }
 
     fn made(body: &Body, named: &Named) -> Self {

@@ -23,6 +23,12 @@ export interface AlchemeshPerson {
   /** They take the place of the ones in the mesh. `at` changes them in place. The normals are not of length 1. */
   readonly positions: Float32Array;
   readonly normals: Float32Array;
+  /** The body before any pose, for who bends the skin on the graphics card: with `bones`, and `follows` of the mesh. */
+  readonly rest: { readonly positions: Float32Array; readonly normals: Float32Array };
+  /** From that body to the mesh at the second, 16 numbers for each bone, column by column. `pose` and `at` change them in place. */
+  readonly bones: Float32Array;
+  /** Puts only `bones` where they are at a second. It takes a small part of the time of `at`. */
+  pose(seconds: number): void;
   /** Bends the skin as it is at a second. After the end of the moves it stays as it is there. */
   at(seconds: number): void;
 }

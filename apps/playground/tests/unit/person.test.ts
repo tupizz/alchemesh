@@ -61,6 +61,7 @@ for (const [what, script, metres] of [
   ["who sits down and gets up for a walk", 'ana = person(moves=[("sit", 0.1), ("walk", (1, 0, 0))])', 1],
   ["who talks with a smile and then listens", 'ana = person(smile=0.6, turn=30, moves=[("talk", 1), ("listen", 0.8)])', 1],
   ["who sits, looks to a side and talks", 'ana = person(turn=30, moves=[("sit", 0.1), ("look", (1, 0.4, 1.2)), ("talk", 0.4)])', 1],
+  ["who reaches with one hand and waves with the other", 'ana = person(turn=30, moves=[("reach", (0.05, -0.45, 1.1)), ("wave", 1)])', 1],
   ["who is also carried, in centimetres", `units("cm")\nana = person(moves=[("walk", (90, 0, 0))]) | scale(1.2) | move(animate(0, 40, seconds=2), 5, 0)`, 0.01],
 ] as const) {
   test(`the page and three.js show the same of someone ${what}`, async () => {
@@ -104,6 +105,40 @@ test("a person at the start is the mesh of the scene, and a wrong second changes
     assert.ok(person.normals.every((value, i) => Math.abs(value - source.normals[i]) < 1e-3));
   }
 });
+
+for (const [what, script] of [
+  ["who walks, turns and waves", `ana = person(at=(1, 2, 0), turn=90, ${WALK})`],
+  ["who sits down and gets up", 'ana = person(moves=[("sit", 0.6), ("walk", (1, 0, 0))])'],
+  ["with another body, in centimetres", `units("cm")\nana = person(height=1.92, build=1, chest=1, arms=1, moves=[("wave", 1), ("turn", -170)])`],
+] as const) {
+  test(`the bones take each point of someone ${what} to where the skin has it`, () => {
+    const scene = run(script);
+    const [source] = scene.geometries;
+    const person = openPerson(scene.moving!.data.people![0], source);
+    const size = source.positions.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    for (const second of [0, 0.37, 1.02, 1.61, scene.moving!.data.seconds, -1, 99]) {
+      person.at(second);
+      const [positions, normals] = [person.positions.slice(), person.normals.slice()];
+      person.at(0.5);
+      person.pose(second);
+      let [far, bent] = [0, 0];
+      for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+        const [point, side] = [new Vector3(), new Vector3()];
+        for (let i = 0; i < 4; i++) {
+          const bone = new Matrix4().fromArray(person.bones, 16 * source.follows![8 * vertex + i]);
+          const part = source.follows![8 * vertex + 4 + i] / 255;
+          point.addScaledVector(new Vector3().fromArray(person.rest.positions, 3 * vertex).applyMatrix4(bone), part);
+          const from = new Vector3().fromArray(person.rest.normals, 3 * vertex).applyMatrix4(bone);
+          side.addScaledVector(from.sub(new Vector3().setFromMatrixPosition(bone)), part);
+        }
+        far = Math.max(far, point.distanceTo(new Vector3().fromArray(positions, 3 * vertex)));
+        bent = Math.max(bent, side.distanceTo(new Vector3().fromArray(normals, 3 * vertex)));
+      }
+      assert.ok(far < 1e-6 * size, `second ${second}: a point is ${far} away`);
+      assert.ok(bent < 1e-5, `second ${second}: a normal is ${bent} away`);
+    }
+  });
+}
 
 test("two people who move in other ways are two geometries, also when they start alike", () => {
   const scene = run('ana = person(moves=("wave", 1))\nleo = person(moves=("stop", 1))\nmia = person()');
