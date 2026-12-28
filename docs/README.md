@@ -1,7 +1,7 @@
 # Alchemesh Documentation
 
 Alchemesh is a 3D modelling program in Rust that makes models from short scripts.
-You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the package of a clone](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](../sandbox/alchemesh.py), and in the browser at [alchemesh.dev](https://alchemesh.dev).
+You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the package of a clone](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and in the browser at [alchemesh.dev](https://alchemesh.dev).
 The [README](../README.md) has the first part, in one minute.
 
 ```mermaid
@@ -71,9 +71,9 @@ These root files are packaged inside the `alchemesh` npm tarball and tuned for c
 
 ## Contributor docs and blueprints
 
-- [`CONTRIBUTING.md`](../CONTRIBUTING.md): Hard budgets for binary size, MCP tokens, strict manifoldness, and opt-in crates.
-- [`ROADMAP.md`](../ROADMAP.md): Project roadmap and milestone status.
-- [`contribute/README.md`](../contribute/README.md): Design blueprints for planned opt-in addons (`alchemesh-print`, `alchemesh-ue`, craftsmanship, retopology feasibility).
+- [`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md): Hard budgets for binary size, MCP tokens, strict manifoldness, and opt-in crates.
+- [`ROADMAP.md`](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md): Project roadmap and milestone status.
+- [`contribute/README.md`](https://github.com/tupizz/alchemesh/blob/main/contribute/README.md): Design blueprints for planned opt-in addons (`alchemesh-print`, `alchemesh-ue`, craftsmanship, retopology feasibility).
 
 ## Archived benchmark and engineering reports
 

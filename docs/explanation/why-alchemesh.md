@@ -33,7 +33,7 @@ Instead of returning silent success or forcing an agent to render and decode ima
 
 ## Why Alchemesh enforces strict contributor budgets
 
-Alchemesh's [`CONTRIBUTING.md`](../../CONTRIBUTING.md) sets the [budgets](../../CONTRIBUTING.md#budgets), and CI enforces them. The reasons behind each one:
+Alchemesh's [`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md) sets the [budgets](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets), and CI enforces them. The reasons behind each one:
 
 - **Small binary footprint**: Zero heavy C++ geometry kernels, no GPU driver stack, and no runtime dependencies in the npm package keep cold starts in milliseconds across laptops, edge workers, AWS Lambda, CI containers, and air-gapped VMs.
 - **Small MCP surface**: Every tool schema attached to an MCP session consumes context on every turn of a conversation. Keeping the core MCP interface to four tools (`eval`, `inspect`, `tx`, `export`) and deferring niche operators behind on-demand `inspect(topic)` queries preserves context headroom for actual user tasks.

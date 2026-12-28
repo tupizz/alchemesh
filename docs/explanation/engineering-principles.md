@@ -77,8 +77,8 @@ Three subjects get a table:
 
 | Subject | State |
 | --- | --- |
-| File formats | [`formats/table.rs`](../../crates/alchemesh-core/src/formats/table.rs), used by the core and by every interface. [`formats/off.rs`](../../crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
-| Language operations | [`ops/`](../../crates/alchemesh-lang/src/ops/mod.rs) has one file per operation, with its row and its code. [How to add an operation](../how-to/add-an-operation.md) shows a complete one. Most rows are still in [`operations.rs`](../../crates/alchemesh-lang/src/operations.rs), with their code in the matches of `pipeline.rs`, and a test fails when a match and the table disagree. |
+| File formats | [`formats/table.rs`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-core/src/formats/table.rs), used by the core and by every interface. [`formats/off.rs`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-core/src/formats/off.rs) shows a complete format. No Cargo feature leaves one out yet. |
+| Language operations | [`ops/`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-lang/src/ops/mod.rs) has one file per operation, with its row and its code. [How to add an operation](../how-to/add-an-operation.md) shows a complete one. Most rows are still in [`operations.rs`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-lang/src/operations.rs), with their code in the matches of `pipeline.rs`, and a test fails when a match and the table disagree. |
 | Material words | Planned, in `look.rs`: one row per word, with its limits and its name in each file format. |
 
 **Where it stops.**
@@ -125,6 +125,6 @@ New names start with `alchemesh`.
 ## When principles disagree
 
 Correct geometry wins over everything.
-After that, prefer in this order: behaviour users can predict, the [budgets](../../CONTRIBUTING.md#budgets), code that reads well, code that is short.
+After that, prefer in this order: behaviour users can predict, the [budgets](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets), code that reads well, code that is short.
 
 Say in the pull request which one you gave up and why.
