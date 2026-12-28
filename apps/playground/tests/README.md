@@ -83,7 +83,7 @@ Written before the code. Each line names the test that covers it.
 | A part called `deflector` looks like a definition, because it starts with `def`, and no hand can change it | It is a part, and a definition stays as it is | `unit/parts`, `e2e/parts` |
 | A part is renamed to `PI` or `min`, and the script stops working | It gets the next name, `PI_2` | `unit/parts` |
 | The number at the end of a name is so long that adding one changes nothing, and the page stops | It is part of the name, and the copy gets a number of its own | `unit/parts` |
-| A new shape is inside another part, under the ground, or too small or large to see | It stands beside the scene, on its ground, at a fifth of its size or so | `unit/parts`, `e2e/parts` |
+| A new shape is inside another part, under the ground, or too small or large to see | It stands on the chosen part, or beside the scene when none is chosen, at a fifth of its size or so | `unit/parts`, `e2e/rest` |
 | A new part gets the name of a hidden one that was deleted, and nobody sees it | It is on the screen | `e2e/parts` |
 | Two parts move together, a third one that is not selected stands between them in the script, and the last one moves twice | Each one moves once, and the third one stays where it is | `unit/parts`, `e2e/parts` |
 | On a slow computer, the scene from before a new part comes after it, and the part is not selected any more | It stays selected, and its numbers come with its scene | `e2e/parts` |
@@ -103,6 +103,11 @@ Written before the code. Each line names the test that covers it.
 | Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
 | An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
+| Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
+| A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
+| Two fingers zoom, the first one lands on the chosen part, and the part moves | The part goes back, and the camera has both fingers | `e2e/rest` |
+| A copy, or a part on a joint, does not follow the hand, and nobody knows why | The scene turns, and the view says why | `e2e/rest` |
+| Somebody turns the camera under the ground, and "Frame all" shows the scene from below again | It goes back to the corner, and keeps every look from above | `e2e/rest` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
