@@ -4,14 +4,18 @@ on:
     branches: ["measure/**"]
 jobs:
   about:
-    name: ${{ matrix.kind }} ${{ matrix.part }}
+    name: ${{ matrix.kind }} ${{ matrix.headed && 'window' || 'hidden' }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         kind: [ours tool, ours real, plain tool, plain real]
+        headed: ["", "1"]
         part: [1, 2]
+        exclude:
+          - { kind: ours real, headed: "" }
+          - { kind: plain real, headed: "" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,4 +28,4 @@ jobs:
           npx playwright install --with-deps firefox
           npx playwright install --no-shell chromium
           sudo apt-get install -y xdotool
-          xvfb-run -a -s "-screen 0 1600x1200x24" npx playwright test addresses-probe -g "${{ matrix.kind }}" --project addresses --repeat-each 30 --trace off --retries 0 --workers 1
+          HEADED="${{ matrix.headed }}" xvfb-run -a -s "-screen 0 1600x1200x24" npx playwright test addresses-probe -g "${{ matrix.kind }}" --project addresses --repeat-each 30 --trace off --retries 0 --workers 1

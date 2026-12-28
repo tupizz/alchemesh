@@ -119,7 +119,7 @@ const PARTITION = "ThirdPartyStoragePartitioning";
  */
 async function launch(name: Exclude<BrowserName, "webkit">, server: string): Promise<Browser> {
   const proxy = { server };
-  if (name === "firefox") return firefox.launch({ proxy, ...OWN, firefoxUserPrefs: { "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
+  if (name === "firefox") return firefox.launch({ proxy, ...OWN, headless: !process.env.HEADED, firefoxUserPrefs: { "network.cookie.cookieBehavior": 5, "privacy.partition.always_partition_third_party_non_cookie_storage": true } });
   const first = await chromium.launch({ channel: "chromium" });
   const running = execSync("ps -axww -o command", { encoding: "utf8", maxBuffer: 2 ** 26 });
   await first.close();
