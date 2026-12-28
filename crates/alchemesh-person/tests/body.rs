@@ -355,6 +355,14 @@ fn a_person_at_rest_looks_friendly_and_an_expression_replaces_that() {
     assert!((0.15..0.7).contains(&(lift(&asked) / lift(&smiling))), "{} of a smile", lift(&asked) / lift(&smiling));
     assert!(asked.iter().zip(&plain).all(|(p, q)| p.z > 1.4 || (*p - *q).len() < 1e-5), "only the face changes");
 
-    let whole = answered(&body, "height=1.7;pose=stand;smile=1");
-    assert!(whole.iter().zip(&smiling).all(|(p, q)| (*p - *q).len() < 1e-5), "a whole smile is the one that was asked for");
+    let whole = answered(&body, "height=1.7;pose=stand;frown=1");
+    assert!(whole.iter().zip(&drawn(&[("frown", 1.0)])).all(|(p, q)| (*p - *q).len() < 1e-5), "a whole expression is the one that was asked for");
+
+    // A smile of the mouth alone looks like a grimace, so the cheeks and the lids come along.
+    let (squint, smile) = (drawn(&[("squint", 1.0)]), answered(&body, "height=1.7;pose=stand;smile=1"));
+    let mut lids: Vec<usize> = (0..plain.len()).collect();
+    lids.sort_by(|a, b| (squint[*b].z - plain[*b].z).total_cmp(&(squint[*a].z - plain[*a].z)));
+    let rise = |to: &[Vec3], from: &[Vec3]| lids[..60].iter().map(|at| to[*at].z - from[*at].z).sum::<f64>() / 60.0;
+    let share = rise(&smile, &smiling) / rise(&squint, &plain);
+    assert!((0.2..0.6).contains(&share), "{share} of a squint");
 }

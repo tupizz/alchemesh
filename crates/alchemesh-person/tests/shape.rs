@@ -85,7 +85,7 @@ fn measured(shaped: &Shaped) -> [f64; 7] {
 fn somebody_without_new_numbers_is_the_same_to_the_last_bit() {
     for (asked, size, sum) in [
         ("height=1.7;pose=stand", 1_053_534, 0x0bcf_062b),
-        ("height=1.85;pose=sit;smile=0.6", 1_053_534, 0x7045_b4e9),
+        ("height=1.85;pose=sit;frown=0.6", 1_053_534, 0x64e3_c236),
         ("height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aa_eb1d),
         ("height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800_e615),
     ] {

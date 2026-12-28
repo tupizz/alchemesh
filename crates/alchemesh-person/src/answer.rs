@@ -23,6 +23,9 @@ use crate::{number, Body, Haircut, Move, Part, Pose, Shape, Shaped};
 /// frowns. An expression takes its place as it grows.
 const CALM: [(&str, f64); 3] = [("smile", 0.3), ("frown", -0.8), ("shout", -0.1)];
 
+/// How much of a squint comes with a smile. The mouth alone looks like a grimace.
+const CHEEKS: f64 = 0.4;
+
 /// Two minutes, as for everything else that moves in a scene.
 const MOST_SECONDS: f64 = 120.0;
 /// Nobody walks faster, in metres each second.
@@ -59,8 +62,9 @@ impl Body {
         let mut pose = Pose::named(self, pose)?;
         self.check(&shape)?;
         let calm = 1.0 - shape.expression.iter().map(|(_, share)| *share).fold(0.0, f64::max);
+        let smile = shape.expression.iter().filter(|(name, _)| name == "smile").map(|(_, share)| share).sum::<f64>();
         let asked = shape.expression.iter().map(|(name, share)| (&**name, *share));
-        let shaped = self.shaped(&shape, asked.chain(CALM.map(|(name, share)| (name, share * calm))));
+        let shaped = self.shaped(&shape, asked.chain(CALM.map(|(name, share)| (name, share * calm))).chain([("squint", CHEEKS * smile)]));
         if !moves.is_empty() {
             // Someone who walks for hours is refused before all their steps are made.
             let mut at = Vec3::ZERO;
