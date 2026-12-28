@@ -328,12 +328,73 @@
   display: none;
 }
 
+.demos {
+  max-width: 1816px;
+  margin: 0 auto;
+  padding: 160px 48px 0;
+}
+
+.demos ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin: 56px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demos a {
+  display: block;
+  color: inherit;
+  font-size: 19px;
+  line-height: 1.4;
+  text-decoration: none;
+  text-wrap: pretty;
+}
+
+.demos a span {
+  position: relative;
+  display: block;
+  margin-bottom: 16px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #c6c9cd;
+}
+
+.demos img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.demos svg {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  padding: 9px 8px 9px 10px;
+  border-radius: 50%;
+  background: #161616d9;
+  color: #fff;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .demos a:hover svg {
+    background: var(--active);
+    color: #1a1206;
+  }
+}
+
 .ways {
   max-width: 1816px;
   margin: 0 auto;
   padding: 160px 48px;
 }
 
+.demos h2,
 .ways h2,
 .end h2 {
   font-size: clamp(36px, 4.6vw, 76px);
@@ -531,6 +592,16 @@
     padding: 12px 24px 0;
     color: var(--active);
     font-size: 14px;
+  }
+
+  .demos {
+    padding: 88px 24px 0;
+  }
+
+  .demos ul {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    margin-top: 32px;
   }
 
   .ways,

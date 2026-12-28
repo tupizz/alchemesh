@@ -79,7 +79,6 @@ export interface Measures {
   size: Vec3;
   volume: number;
   area: number;
-  triangles: number;
   watertight: boolean;
 }
 
@@ -88,6 +87,8 @@ export interface Part {
   geometry: string;
   /** Column-major matrices to the scene, which is Z-up and in the unit of the script. One per copy. */
   matrices: number[][];
+  /** What the scene draws for it, with every copy. */
+  triangles: number;
   /** Absent for the copies that `inst()` makes. */
   measures: Measures | null;
 }

@@ -35,7 +35,8 @@ export function Workshop({ scripts }: { scripts: string[] }) {
           },
         );
       },
-      { rootMargin: "100% 0px" },
+      // The page scrolls in its own box, and a margin counts only around the box that scrolls.
+      { root: root.current!.closest("main"), rootMargin: "100% 0px" },
     );
     near.observe(root.current!);
     // The station in the middle of the screen has the stage.

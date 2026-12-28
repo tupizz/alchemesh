@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import styles from "../../src/about/about.module.css";
+import { Demos } from "../../src/about/Demos.tsx";
 import { Film } from "../../src/about/Film.tsx";
 import { FirstScreen } from "../../src/about/FirstScreen.tsx";
 import { editorLink, readScript } from "../../src/about/scripts.ts";
@@ -21,6 +22,7 @@ export default async function About() {
   return (
     <main className={styles.page}>
       <FirstScreen links={links} />
+      <Demos />
       <Workshop scripts={scripts} />
       <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A toy camper van is made part by part. Then it is painted mint green, and gets a surfboard and bigger wheels." />
       <Ways />

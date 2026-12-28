@@ -27,8 +27,13 @@ test("a script that never ends is stopped, and the next one runs", async ({ play
 });
 
 test("four hundred copies are one part of the list, and the view still turns", async ({ playground, page }) => {
+  const drawn = async () => Number((await page.locator(".stats").innerText()).match(/([\d,]+) triangles/)![1].replaceAll(",", ""));
+  await playground.replaceScript("peg = cyl(2, 6)\n");
+  await expect(playground.partNames).toHaveText(["peg"]);
+  const one = await drawn();
   await playground.replaceScript("peg = cyl(2, 6)\npegs = inst(peg, at=[(x*6 + 6, y*6, 0) for x in range(20) for y in range(20)])\n");
   await expect(playground.parts.filter({ hasText: "copies" })).toContainText("400");
+  await expect.poll(drawn).toBe(401 * one);
 
   const top = page.getByRole("button", { name: "Top view" });
   const before = await top.getAttribute("transform");

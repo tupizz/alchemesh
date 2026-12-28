@@ -34,8 +34,8 @@ export class Session {
   #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
-  /** The geometries that the interface already has. */
-  #known = new Set<string>();
+  /** The geometries that the interface already has, and the triangles of each. */
+  #known = new Map<string, number>();
   /** The images of each of them. */
   #images = new Map<string, string[]>();
 
@@ -98,7 +98,7 @@ export class Session {
         const key = copy_of === null ? name : `${copy_of} copies`;
         const part = parts.get(key);
         if (part) part.matrices.push(matrix);
-        else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], measures: copy_of === null ? measures(measured[name]) : null });
+        else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], triangles: 0, measures: copy_of === null ? measures(measured[name]) : null });
         places.set(name, { part: key, copy: part ? part.matrices.length - 1 : 0 });
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
@@ -108,7 +108,9 @@ export class Session {
       const images = new Map([...this.#images].filter(([id]) => used.has(id)));
       for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
       const next = new Set([...images.values()].flat());
-      this.#known = used;
+      for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
+      this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
+      for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
       this.#source = { script, unit, nodes };
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
@@ -333,7 +335,6 @@ function measures(part: AlchemeshObservation["parts"][string]): Measures {
     size: part.size as Vec3,
     volume: part.volume,
     area: part.surface_area,
-    triangles: part.tris,
     watertight: part.watertight,
   };
 }
