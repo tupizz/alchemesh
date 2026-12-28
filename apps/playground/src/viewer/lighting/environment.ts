@@ -12,6 +12,6 @@ export interface Environment {
   contact: number;
   /** The light that throws the shadows. `towards` goes from the scene to it. */
   sun: { towards: Vec3; strength: number } | null;
-  /** What gives light from every side and is in every reflection. It is Y-up, as three.js is. */
-  around: (() => Object3D) | null;
+  /** What gives light from every side and is in every reflection. It is Y-up, as three.js is. `behind` is how much of their light the bright sheets at the back give. */
+  around: ((behind?: number) => Object3D) | null;
 }

@@ -1,5 +1,5 @@
 /** What is behind and around the scenes, painted and baked once. To bake a room is the slowest thing that the viewer does. */
-import { CanvasTexture, Mesh, type Object3D, PMREMGenerator, Scene, SRGBColorSpace, type Texture, type WebGLRenderer } from "three";
+import { CanvasTexture, Mesh, type Object3D, PMREMGenerator, Scene, SRGBColorSpace, type Texture, type WebGLRenderer, type WebGLRenderTarget } from "three";
 import type { Environment } from "./environment.ts";
 
 export interface Backdrop {
@@ -9,7 +9,9 @@ export interface Backdrop {
 
 export class Backdrops {
   #renderer: WebGLRenderer;
-  #made = new Map<Environment, Backdrop & { dispose: () => void }>();
+  #made = new Map<Environment, Backdrop>();
+  /** Two environments can stand in the same room. */
+  #rooms = new Map<() => Object3D, WebGLRenderTarget>();
 
   constructor(renderer: WebGLRenderer) {
     this.#renderer = renderer;
@@ -18,22 +20,20 @@ export class Backdrops {
   of(environment: Environment): Backdrop {
     const known = this.#made.get(environment);
     if (known) return known;
-    const background = gradient(environment.background);
-    const target = environment.around && this.#bake(environment.around());
-    const made = {
-      background,
-      around: target?.texture ?? null,
-      dispose: () => {
-        background.dispose();
-        target?.dispose();
-      },
-    };
+    const made = { background: gradient(environment.background), around: environment.around && this.#room(environment.around) };
     this.#made.set(environment, made);
     return made;
   }
 
   dispose(): void {
-    for (const made of this.#made.values()) made.dispose();
+    for (const { background } of this.#made.values()) background.dispose();
+    for (const room of this.#rooms.values()) room.dispose();
+  }
+
+  #room(around: () => Object3D): Texture {
+    const room = this.#rooms.get(around) ?? this.#bake(around());
+    this.#rooms.set(around, room);
+    return room.texture;
   }
 
   #bake(around: Object3D) {

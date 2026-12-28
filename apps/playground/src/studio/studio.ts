@@ -2133,7 +2133,7 @@ export class Studio {
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
     this.#hold(scene.rig, script === this.#ahead);
-    this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving));
+    this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving), scene.lights);
     this.#noteTime();
     this.#set({ hasCamera: hasCamera(script) });
     if (!this.#state.hasCamera) this.lookThroughCamera(false);
