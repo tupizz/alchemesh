@@ -325,8 +325,7 @@ export class Studio {
         this.change(motion, "keep");
       },
       refuses: () => {
-        const { selection } = this.#state;
-        const held = selection.find((part) => isJointed(this.document.text, part) || this.#rig?.places.some((place) => place.part === part));
+        const held = this.#heldByJoint(this.#state.selection);
         const why = untouchable(this.#state) ?? (held ? `A joint holds ${held}` : null);
         clearTimeout(this.#unstuck);
         this.#set({ stuck: why });
@@ -675,7 +674,7 @@ export class Studio {
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
     this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
-    this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
+    this.#viewer?.select(selection, canChange && !shared && !this.#state.busy, canChange && !shared && !this.#state.busy && !this.#heldByJoint(selection));
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
     const step = this.#stepOfPiece();
@@ -1032,6 +1031,11 @@ export class Studio {
     if (key === "Escape") this.cancelChange();
     else this.#early.push(key);
     return true;
+  }
+
+  /** The first of the parts that a joint holds. A turn or a size of it alone would take it out. */
+  #heldByJoint(parts: readonly string[]): string | undefined {
+    return parts.find((part) => isJointed(this.document.text, part) || this.#rig?.places.some((place) => place.part === part));
   }
 
   /** Opens the field with the name of the part, or closes it. */

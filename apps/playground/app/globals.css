@@ -575,6 +575,48 @@ h2 {
   display: none;
 }
 
+/* The hand of the ring around a part. A finger needs all of it, and an eye only the middle. */
+.pull {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.pull::before {
+  position: absolute;
+  inset: 14px;
+  border: 2px solid #1d1d1d;
+  border-radius: 50%;
+  background: #ffffff;
+  content: "";
+}
+
+.pull:is(:hover, [data-held])::before {
+  inset: 12px;
+}
+
+.pull[data-held] {
+  pointer-events: none;
+}
+
+.pulled {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: var(--over);
+  font-variant-numeric: tabular-nums;
+  line-height: 26px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
 .others path {
   fill: var(--person);
   stroke: rgb(0 0 0 / 0.55);
