@@ -1,3 +1,4 @@
+import { TO_EDITOR } from "../addresses.ts";
 import { FIRST } from "../demo/demos.ts";
 import { Play } from "../studio/icons.tsx";
 import styles from "./about.module.css";
@@ -10,7 +11,7 @@ export function Demos() {
       <ul>
         {FIRST.map(({ id, ask }) => (
           <li key={id}>
-            <a href={`/?demo=${id}`}>
+            <a href={`${TO_EDITOR}?demo=${id}`}>
               <span>
                 <img src={`/demos/${id}.webp`} alt="" width={480} height={360} loading="lazy" decoding="async" />
                 <Play />

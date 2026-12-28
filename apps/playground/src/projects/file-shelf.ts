@@ -38,6 +38,13 @@ export class FileShelf {
     if (files.length) await this.#do("readwrite", (store) => files.map((file) => store.put(file)).at(-1)!);
   }
 
+  /** Only those that the project does not have yet. */
+  async add(project: string, files: readonly KeptFile[]): Promise<void> {
+    if (!files.length) return;
+    const has = new Set((await this.read(project)).map(({ name }) => name));
+    await this.write(files.filter(({ name }) => !has.has(name)));
+  }
+
   async remove(project: string, name?: string): Promise<void> {
     await this.#do("readwrite", (files) => files.delete(name === undefined ? allOf(project) : [project, name]));
   }

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople } from "../../../../lib/person.mjs";
+import { TO_EDITOR } from "../addresses.ts";
 import { toLink } from "../studio/share.ts";
 import { STATIONS } from "./stations.ts";
 import { LAMP, TABLE } from "./table.ts";
@@ -13,7 +14,7 @@ export const FILES = [...new Set([LAMP, ...TABLE, ...STATIONS].map(({ id }) => i
 export const readScript = (id: string) => readFile(join(process.cwd(), "src/about/objects", `${id}.alchemesh`), "utf8");
 
 /** A link that opens the script in the editor. */
-export const editorLink = async (id: string) => toLink(await readScript(id), "/");
+export const editorLink = async (id: string) => toLink(await readScript(id), TO_EDITOR);
 
 const shipped = (path: string) => readFile(join(process.cwd(), "../..", path));
 

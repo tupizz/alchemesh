@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 import { NARROW, TABLE } from "./table.ts";
 
@@ -50,7 +51,7 @@ export function FirstScreen({ links }: { links: string[] }) {
           Alchemesh
         </p>
         <h1>3D models from short scripts, by you or an AI agent.</h1>
-        <a className={styles.go} href="/">
+        <a className={styles.go} href={TO_EDITOR}>
           Open the editor
         </a>
       </div>
