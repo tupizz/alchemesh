@@ -15,7 +15,7 @@ import {
   type WebGLRenderer,
 } from "three";
 import type { View } from "../engine/types.ts";
-import { TurntableCamera, type ViewName } from "./camera.ts";
+import { TurntableCamera } from "./camera.ts";
 import { Film, toCanvas } from "./film.ts";
 import { isGlass } from "./glass.ts";
 import type { Backdrops } from "./lighting/backdrops.ts";
@@ -32,20 +32,42 @@ export interface Thing {
 
 export interface Photo {
   canvas: OffscreenCanvas;
+  /** Not the one that was asked for, when the thing cannot be seen from there. */
+  view: View;
+  /** `null` for the whole scene, also when no view shows the thing. */
+  name: string | null;
   /** The other things hide the one that was asked for, so they are not in the picture. */
   isAlone: boolean;
+  /** Where the thing that was asked for cannot be seen from, even with nothing in front of it. */
+  unseenFrom: Side[];
 }
+
+type Side = Exclude<View, "quad">;
 
 /** A square in the picture. The place is of its upper left corner. */
 interface Frame {
-  from: ViewName;
+  from: Side;
   x: number;
   y: number;
   side: number;
 }
 
+/** The points of a frame that a thing covers, and the ones where nothing is in front of it. */
+interface Sight {
+  frame: Frame;
+  seen: number;
+  whole: number;
+  /** The points that it covers from edge to edge. */
+  full: number;
+}
+
 const SIDE = 640;
 const QUAD = ["front", "right", "top", "iso"] as const;
+const SIDES = [...QUAD, "back", "left"] as const;
+/** With fewer points than this, nobody finds a thing in the picture. */
+const PATCH = 12;
+/** Of 255. Between two colours that are nearer than this nobody sees a line. */
+const STEP = 6;
 /** With less than this part of a thing in sight, the picture would be about something else. */
 const ENOUGH = 0.4;
 
@@ -85,12 +107,24 @@ export class Photographer {
 
   /** Of one thing in its place, or of all of them. */
   take(view: View, name: string | null): Photo {
-    const views = view === "quad" ? QUAD : [view];
-    const columns = Math.sqrt(views.length);
-    const side = SIDE / columns;
-    const frames = views.map((from, i): Frame => ({ from, x: (i % columns) * side, y: Math.floor(i / columns) * side, side }));
-    const subject = this.#things.filter((thing) => name === null || thing.name === name).map(({ solid }) => solid);
-    const isAlone = name !== null && frames.some((frame) => this.#inSight(name, subject, frame) < ENOUGH);
+    if (name === null) return this.#print(view, null, false, []);
+    const sights = framesOf(view).map((frame) => this.#sight(name, frame));
+    const isAlone = sights.some(isHidden);
+    const unseenFrom = sights.filter((sight) => !this.#isClear(name, sight, isAlone)).map(({ frame }) => frame.from);
+    if (unseenFrom.length < sights.length) return this.#print(view, name, isAlone, unseenFrom);
+    const best = SIDES.flatMap(framesOf)
+      .map((frame) => this.#sight(name, frame))
+      .reduce((a, b) => (b.whole > a.whole ? b : a));
+    return this.#isClear(name, best, isHidden(best)) ? this.#print(best.frame.from, name, isHidden(best), unseenFrom) : this.#print(view, null, false, unseenFrom);
+  }
+
+  #solids(name: string | null): Solid[] {
+    return this.#things.filter((thing) => name === null || thing.name === name).map(({ solid }) => solid);
+  }
+
+  #print(view: View, name: string | null, isAlone: boolean, unseenFrom: Side[]): Photo {
+    const subject = this.#solids(name);
+    const frames = framesOf(view);
     this.#light(isAlone ? name : null);
     for (const frame of frames) {
       const camera = this.#aim(subject, frame);
@@ -98,7 +132,7 @@ export class Photographer {
     }
     const canvas = toCanvas(this.#film.develop());
     if (frames.length > 1) for (const frame of frames) label(canvas.getContext("2d")!, frame);
-    return { canvas, isAlone };
+    return { canvas, view, name, isAlone, unseenFrom };
   }
 
   dispose(): void {
@@ -129,10 +163,8 @@ export class Photographer {
     return camera;
   }
 
-  /** How much of a thing nothing else hides, from 0 to 1. What the picture is too small to show counts as hidden. */
-  #inSight(name: string, subject: Solid[], frame: Frame): number {
-    const camera = this.#aim(subject, frame);
-    const { x, y, side } = frame;
+  #sight(name: string, frame: Frame): Sight {
+    const camera = this.#aim(this.#solids(name), frame);
     const paint = (color: number, side: typeof FrontSide | typeof DoubleSide) => new MeshBasicMaterial({ color, side, toneMapped: false });
     const paints = [paint(0xffffff, FrontSide), paint(0xffffff, DoubleSide), paint(0, FrontSide), paint(0, DoubleSide)];
     const before = this.#things.map(({ mesh }) => ({ mesh, material: mesh.material, visible: mesh.visible }));
@@ -142,20 +174,58 @@ export class Photographer {
       mesh.material = materials.map((material) => paints[Number(material.side === DoubleSide) + (other === name ? 0 : 2)]);
     }
     const count = () => {
-      const pixels = new Uint8Array(side * side * 4);
       this.#renderer.render(this.#model, camera);
-      this.#renderer.readRenderTargetPixels(this.#film.target, x, SIDE - side - y, side, side, pixels);
-      let sum = 0;
-      for (let i = 0; i < pixels.length; i += 4) sum += pixels[i];
-      return sum;
+      const pixels = this.#read(frame);
+      let [sum, full] = [0, 0];
+      for (let i = 0; i < pixels.length; i += 4) {
+        sum += pixels[i] / 255;
+        full += Number(pixels[i] === 255);
+      }
+      return { sum, full };
     };
-    const seen = count();
+    const { sum: seen } = count();
     for (const { name: other, mesh } of this.#things) mesh.visible = other === name;
-    const whole = count();
+    const { sum: whole, full } = count();
     for (const { mesh, ...rest } of before) Object.assign(mesh, rest);
     for (const paint of paints) paint.dispose();
-    return whole ? seen / whole : 0;
+    return { frame, seen, whole, full };
   }
+
+  /** A thing that is thinner than a point can still be a line in the picture, but not if it is clear glass or has the colour of what is behind it. */
+  #isClear(name: string, { frame, whole, full }: Sight, isAlone: boolean): boolean {
+    return full >= PATCH || (whole >= PATCH && this.#trace(name, frame, isAlone) >= PATCH);
+  }
+
+  /** How many points look different without the thing. Its shadow stays. */
+  #trace(name: string, frame: Frame, isAlone: boolean): number {
+    this.#light(isAlone ? name : null);
+    const camera = this.#aim(this.#solids(name), frame);
+    const meshes = this.#things.filter((thing) => thing.name === name).map(({ mesh }) => mesh);
+    const [there, gone] = [true, false].map((isThere) => {
+      for (const mesh of meshes) mesh.visible = isThere;
+      this.#lighting.draw(camera, this.#turntable.distance);
+      return this.#read(frame);
+    });
+    for (const mesh of meshes) mesh.visible = true;
+    let sum = 0;
+    for (let i = 0; i < there.length; i += 4) sum += Number([i, i + 1, i + 2].some((k) => Math.abs(there[k] - gone[k]) > STEP));
+    return sum;
+  }
+
+  #read({ x, y, side }: Frame): Uint8Array {
+    const pixels = new Uint8Array(side * side * 4);
+    this.#renderer.readRenderTargetPixels(this.#film.target, x, SIDE - side - y, side, side, pixels);
+    return pixels;
+  }
+}
+
+const isHidden = ({ seen, whole }: Sight) => whole >= PATCH && seen < whole * ENOUGH;
+
+function framesOf(view: View): Frame[] {
+  const views = view === "quad" ? QUAD : [view];
+  const columns = Math.sqrt(views.length);
+  const side = SIDE / columns;
+  return views.map((from, i) => ({ from, x: (i % columns) * side, y: Math.floor(i / columns) * side, side }));
 }
 
 const boxOf = (things: Thing[]) => things.reduce((all, { solid }) => all.union(solid.box), new Box3());

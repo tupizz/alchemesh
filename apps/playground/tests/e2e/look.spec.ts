@@ -8,6 +8,8 @@ const BLOCK = 'units("mm")\nblock = box(40, 40, 120, z0=0) | mat("red", color=(0
 const RED = 'mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)';
 const BLUE = 'mat("blue", color=(0.05, 0.05, 0.8), roughness=0.9)';
 const isRed = ([red, green]: number[]) => red > green * 2 + 40;
+/** Something as thin as a point of the picture mixes with what is behind it. */
+const isReddish = ([red, green]: number[]) => red > green + 20;
 const isBlue = ([red, , blue]: number[]) => blue > red * 2 + 40;
 
 interface Seen {
@@ -167,6 +169,121 @@ inst(_arm, at=[(400, 0, 0), (440, 0, 0)], name="leg_1")
   expect(previews.map(({ failed }) => failed)).toEqual([false, false, false, true]);
   expect(isRed(previews[1].picture!.colour(0.5, 0.5))).toBe(true);
   expect(isBlue(previews[2].picture!.colour(0.5, 0.5))).toBe(true);
+  // The engine can only draw one of them.
+  for (const { words } of [previews[0], previews[1]]) expect(words).toContain("one of the 3 copies of leg");
+  expect(previews[2].words).toContain("one of the 2 copies of leg_1");
+});
+
+const pointsOf = (picture: Picture, is: typeof isRed) => Array.from({ length: picture.width }, (_, i) => picture.rows((i + 0.5) / picture.width, is).length).reduce((sum, rows) => sum + rows);
+
+/** Where a view is in the picture: its left, its top and its side. */
+const WHOLE = [0, 0, 1] as const;
+const LOWER_LEFT = [0, 0.5, 0.5] as const;
+
+test("small parts that stand apart are in the picture, alone when others hide them", async ({ playground, claude }) => {
+  const corners = (x: number, y: number) => `[(${x}, ${y}, 0), (-${x}, ${y}, 0), (${x}, -${y}, 0), (-${x}, -${y}, 0)]`;
+  await playground.work(
+    `units("mm")
+plate = box(200, 200, 10)
+_foot = sphere(2) | move(0, 0, -7) | ${RED}
+inst(_foot, at=${corners(90, 90)}, name="feet")
+_bolt = cyl(1.5, 14) | ${RED}
+inst(_bolt, at=${corners(96, 96)}, name="bolts")
+desk = box(1200, 600, 25) | move(2000, 0, 740)
+_leg = cyl(20, 725) | move(2000, 0, 365) | ${RED}
+inst(_leg, at=${corners(560, 260)}, name="legs")
+_pad = cyl(18, 5) | move(2000, 0, 0) | ${RED}
+inst(_pad, at=${corners(560, 260)}, name="pads")
+`,
+    "plate",
+  );
+  await playground.stopClock();
+  const [feet, fourFeet, bolts, legs, pads] = await look(playground, claude, { view: "top", part: "feet" }, { view: "quad", part: "feet" }, { view: "top", part: "bolts" }, { view: "quad", part: "legs" }, { view: "front", part: "pads" });
+  const edge = 0.5 / 1.12;
+  /** Where the picture has something red, of the places of four things from the top. */
+  const inCorners = ({ picture }: Seen, x: number, y: number, [left, top, side]: readonly [number, number, number] = WHOLE) =>
+    [[x, y], [-x, y], [x, -y], [-x, -y]].map(([x, y]) => isRed(picture!.colour(left + side * (0.5 + x * edge), top + side * (0.5 + y * edge), 1)));
+  const all = [true, true, true, true];
+  expect(inCorners(feet, 90 / 92, 90 / 92)).toEqual(all);
+  expect(inCorners(fourFeet, 90 / 92, 90 / 92, LOWER_LEFT)).toEqual(all);
+  expect(inCorners(bolts, 96 / 97.5, 96 / 97.5)).toEqual(all);
+  expect(inCorners(legs, 560 / 580, 260 / 580, LOWER_LEFT)).toEqual(all);
+  const alone = (name: string) => `This shows all 4 copies of ${name}. Other parts hide ${name} from here, so it is shown alone.`;
+  expect([feet, fourFeet, bolts, legs, pads].map(({ words }) => words)).toEqual([alone("feet"), alone("feet"), "This shows all 4 copies of bolts.", alone("legs"), "This shows all 4 copies of pads."]);
+});
+
+test("a thin line that a person sees in the picture is not called too thin", async ({ playground, claude }) => {
+  // One point of the picture is 0.1 mm here, and 0.2 mm when there are four views.
+  await playground.work(`units("mm")\nwire = cyl(0.05, 60) | ${RED}\nneedle = cyl(0.03, 60) | rot(50, 0, 40) | ${RED}\n`, "wire");
+  await playground.stopClock();
+  const seen = await look(playground, claude, { view: "front", part: "wire" }, { view: "front", part: "needle" }, { view: "quad", part: "needle" });
+  expect(seen.map(({ words }) => words)).toEqual(["", "", ""]);
+  expect(seen[0].picture!.rows(0.5, isReddish).length / 640).toBeGreaterThan(0.8);
+  for (const { picture } of seen) expect(pointsOf(picture!, isReddish)).toBeGreaterThan(100);
+});
+
+const WHY = "(too thin or too small, or a sheet with one side)";
+
+test("a part that cannot be seen from one side is shown from another, or in the whole scene", async ({ playground, claude }) => {
+  await playground.work(
+    `units("mm")
+table = box(400, 300, 20) | move(0, 0, -10.025) | mat("wood", color=(0.05, 0.05, 0.8), roughness=0.9)
+paper = box(297, 210, 0.05) | ${RED}
+mast = box(200, 200, 4000) | move(1000, 0, 0) | mat("green", color=(0.1, 0.6, 0.1))
+wire = cyl(0.3, 4000) | move(800, 0, 0) | ${RED}
+`,
+    "paper",
+  );
+  await playground.stopClock();
+  const [front, quad, top, wire] = await look(playground, claude, { view: "front", part: "paper" }, { view: "quad", part: "paper" }, { view: "top", part: "paper" }, { view: "front", part: "wire" });
+  for (const { words } of [front, quad, wire]) expect(words).not.toContain("hide");
+
+  expect(isRed(front.picture!.colour(0.5, 0.5))).toBe(true);
+  expect(front.words).toBe(`paper cannot be seen in the front view ${WHY}, so this is the top view.`);
+  // The table is still under it, in all four.
+  expect(isBlue(quad.picture!.colour(0.25, 0.26))).toBe(true);
+  expect(isRed(quad.picture!.colour(0.25, 0.75))).toBe(true);
+  expect(quad.words).toBe(`paper cannot be seen in the small front and right views ${WHY}.`);
+  expect(top.words).toBe("");
+  const isGreen = ([red, green]: number[]) => green > red * 1.5 + 20;
+  expect(Array.from({ length: 100 }, (_, i) => wire.picture!.rows((i + 0.5) / 100, isGreen).length).some((rows) => rows > wire.picture!.height / 2)).toBe(true);
+  expect(wire.words).toBe(`No view shows wire ${WHY}, so this is the whole scene.`);
+});
+
+test("an edge that covers as many points as a wire, but has no colour of its own, cannot be seen", async ({ playground, claude }) => {
+  await playground.work('units("mm")\npane = box(100, 0.05, 80) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)\nfilm = box(100, 100, 0.05) | move(300, 0, 0)\n', "pane");
+  await playground.stopClock();
+  const [pane, film] = await look(playground, claude, { view: "top", part: "pane" }, { view: "front", part: "film" });
+  expect(pane.words).toBe(`pane cannot be seen in the top view ${WHY}, so this is the front view.`);
+  expect(film.words).toBe(`film cannot be seen in the front view ${WHY}, so this is the top view.`);
+});
+
+test("a sheet with one side is shown from where that side is, and the answer says why", async ({ playground, claude }) => {
+  await playground.work(
+    `units("mm")
+curtain = sheet([[(-60,-60,-50),(60,-60,-50)],[(-60,-60,50),(60,-60,50)]], open=true) | ${RED}
+screen = sheet([[(60,60,-50),(-60,60,-50)],[(60,60,50),(-60,60,50)]], open=true) | ${BLUE}
+`,
+    "curtain",
+  );
+  await playground.stopClock();
+  const [back, front, quad] = await look(playground, claude, { view: "back", part: "curtain" }, { view: "front", part: "screen" }, { view: "quad", part: "curtain" });
+  expect(isRed(back.picture!.colour(0.5, 0.5))).toBe(true);
+  expect(isBlue(front.picture!.colour(0.5, 0.5))).toBe(true);
+  expect(back.words).toBe(`curtain cannot be seen in the back view ${WHY}, so this is the front view.`);
+  expect(front.words).toBe(`screen cannot be seen in the front view ${WHY}, so this is the back view.`);
+  expect(isRed(quad.picture!.colour(0.25, 0.25))).toBe(true);
+  expect(quad.words).toBe(`curtain cannot be seen in the small right and top views ${WHY}.`);
+});
+
+test("a part that is too small for four views is shown in a large one", async ({ playground, claude }) => {
+  // Three points wide in a large picture, and one and a half in a small one.
+  await playground.work(`units("mm")\nbeads = sphere(2.6) | move(500, 500, 500) | add(sphere(2.6), at=[(-500, -500, -500)]) | add(sphere(2.6), at=[(-500, 500, 0)]) | ${RED}\n`, "beads");
+  await playground.stopClock();
+  const [{ picture, words }] = await look(playground, claude, { view: "quad", part: "beads" });
+  // From the back it is as large as from the front.
+  expect(words.replace("large back", "large front")).toBe(`beads cannot be seen in the small front, right, top, and iso views ${WHY}, so this is the large front view.`);
+  expect(pointsOf(picture!, isReddish)).toBeGreaterThan(20);
 });
 
 test("a look right after a change by hand sees the change, or says that the scene is an earlier one", async ({ playground, claude }) => {
