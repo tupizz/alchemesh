@@ -1,0 +1,7 @@
+units("mm")
+corners = [(50, 29, 0), (-50, 29, 0), (-50, -29, 0), (50, -29, 0)]
+case = box(120, 80, 40, z0=0)
+  | cut(box(112, 72, 40, z0=4))
+  | add(cyl(5, 32, z0=2, segs=48), at=corners)
+  | cut(cyl(1.5, 24, z0=14, segs=48), at=corners)
+  | cut(box(4, 9, 20, at=(0, -39.5, 22)), at=[(-44 + 8*i, 0, 0) for i in range(12)])

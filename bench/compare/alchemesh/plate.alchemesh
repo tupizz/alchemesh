@@ -1,0 +1,3 @@
+units("mm")
+plate = box(120, 80, 6, z0=0)
+  | cut(cyl(3, 10, segs=48), at=[(-54 + 12*(i%10), -36 + 8*floor(i/10), 3) for i in range(100)])
