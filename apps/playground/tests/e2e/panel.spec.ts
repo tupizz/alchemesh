@@ -102,6 +102,24 @@ test("a person with a body and a hand of their own has each number in the list, 
   await expect(playground.scriptError).toBeHidden();
 });
 
+test("a part that is chosen again has its measures again", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work(SLAB, "table");
+  const look = playground.properties.locator(".look");
+  await expect(field(playground, "Height")).toBeEnabled();
+  for (let time = 0; time < 2; time++) {
+    await page.keyboard.press("Escape");
+    await expect(look).toHaveCount(0);
+    await playground.parts.getByRole("button", { name: "table", exact: true }).click();
+    for (const [side, value] of [["Width", "1"], ["Depth", "1"], ["Height", "0.1"]]) {
+      await expect(field(playground, side)).toHaveValue(value);
+      await expect(field(playground, side)).toBeEnabled();
+    }
+  }
+  await write(playground, "Height", "0.2");
+  await expect.poll(async () => (await boxesOf(await textOf(page))).get("table")!.max[2]).toBeCloseTo(0.65, 6);
+});
+
 test("a change of the script does not wait for the measures of a heavy part", async ({ playground, page }) => {
   await playground.open();
   const heavy = "a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n";

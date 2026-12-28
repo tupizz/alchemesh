@@ -637,7 +637,11 @@ export class Studio {
     if (isOwn) {
       void this.#noteShared(selected);
       void this.#noteExtent(selected);
-    } else if (this.#state.extent) this.#set({ extent: null });
+    } else {
+      // The same part can come back, with the same script, and then it needs its measures again.
+      this.#measured = null;
+      if (this.#state.extent) this.#set({ extent: null });
+    }
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
