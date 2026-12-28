@@ -110,6 +110,8 @@ test("a change of the script does not wait for the measures of a heavy part", as
   const change = order.indexOf("run of the new script");
   expect(change).toBeGreaterThan(0);
   expect(order.slice(change + 1).filter((one) => one === "extent").length).toBeLessThan(2);
+  // The click in the script chose what is written there.
+  await playground.parts.getByRole("button", { name: "a", exact: true }).click();
   await expect(playground.properties.locator(".look")).toContainText("Width20.06 m");
   expect((await asked()).filter((one) => one === "extent of the new script").length).toBeGreaterThan(4);
 });
