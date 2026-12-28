@@ -186,7 +186,7 @@ cat > shelf.alchemesh <<'ALCHEMESH'
 units("m")
 shelf = box(1.2, 0.25, 0.04, at=(0, 0, 0), z0=1.2) | mat("wood", color=(0.62, 0.4, 0.22))
 vase = cyl(0.05, 0.22, at=(0.2, 0, 0), z0=1.24) | color(0.2, 0.45, 0.6)
-ana = person(at=(0.9, 1.4, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("look", (0.2, 0, 1.35)), ("reach", (0.2, 0.08, 1.33)), ("talk", 3)])
+ana = person(at=(0.9, 1.4, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("turn", 45), ("look", (0.2, 0, 1.35)), ("reach", (0.2, 0.08, 1.33)), ("talk", 3)])
 ALCHEMESH
 
 alchemesh eval --scene --out shelf.glb shelf.alchemesh
