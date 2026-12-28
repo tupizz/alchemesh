@@ -85,7 +85,28 @@ export class Posed {
     return (await Picture.take(this.#page)).find(isSkin).filter(([x, y]) => Math.hypot(x - column, y - row) < 24).length;
   }
 
+  /** The view without what changes near a handle, which is lit under the pointer. */
+  async unlike(one: Picture, other: Picture): Promise<Pixel[]> {
+    const handles = await this.handles();
+    return one.unlike(other).filter(([column, row]) => handles.every(([x, y]) => Math.hypot(x - column, y - row) > 16));
+  }
+
   async hasHandleAt([column, row]: Pixel): Promise<boolean> {
     return (await this.handles()).some(([x, y]) => Math.hypot(x - column, y - row) < 5);
   }
+}
+
+/** What the page asks its engine for from now on. */
+export async function questions(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const kinds: string[] = [];
+    Object.assign(window, { kinds });
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (this: Worker, ...given: unknown[]) {
+      const { kind } = (given[0] as { request?: { kind: string } }).request ?? {};
+      if (kind) kinds.push(kind);
+      return postMessage.apply(this, given as [unknown]);
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { kinds: string[] }).kinds.splice(0));
 }

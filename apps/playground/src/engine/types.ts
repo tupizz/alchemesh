@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshStanding, AlchemeshRigData } from "../../../../lib/index";
 import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
@@ -213,6 +213,8 @@ export type Request =
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "points"; script: string; part: string }
   | { kind: "put"; script: string; part: string; limb: Limb; at: Vec3 }
+  | { kind: "ready"; script: string; part: string }
+  | { kind: "bend"; script: string; part: string; limb: Limb; at: Vec3 }
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
   | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
@@ -221,6 +223,8 @@ export type Request =
   | { kind: "cameras" }
   | { kind: "export"; format: Format };
 
+/** Someone who stands still in a scene */
+export type Standing = AlchemeshStanding;
 /** Where the parts of a person are that a hand can take, in the scene. */
 export type Points = AlchemeshPersonPoints;
 export type Limb = keyof Points;
@@ -234,6 +238,18 @@ export interface Extent extends Box {
   can: [boolean | null, boolean | null, boolean | null];
   /** The other parts that change with each of them. */
   also: [string[], string[], string[]];
+}
+
+/** The body of a person with a part at another point, for the mesh that the scene has. */
+export interface Bent {
+  /** The mesh that these are for */
+  geometry: string;
+  positions: Float32Array;
+  normals: Float32Array;
+  points: Points;
+  /** Where the part is for the person, as the script gets it. */
+  own: Vec3;
+  far: boolean;
 }
 
 /** The script with another target. */
@@ -251,8 +267,10 @@ export interface Replies {
   check: string;
   effects: string;
   aim: Aimed;
-  points: Points | null;
+  points: Standing | null;
   put: Aimed;
+  ready: boolean;
+  bend: Bent | null;
   origin: Origin | null;
   rounding: Rounding | null;
   /** "later" means that there is more to do, and that somebody else can go first. */

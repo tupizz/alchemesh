@@ -30,7 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
+import type { Bent, Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
@@ -253,6 +253,8 @@ export class Viewer {
   /** The scene has the target that is in the hand, from a moment ago. */
   #isAhead = false;
   #canAim = false;
+  /** The geometry of someone who has another body than the scene, while a hand drags them. */
+  #bent: string | null = null;
   #movement: Movement | null = null;
   #player = new Player();
   #overlay = new ThreeScene();
@@ -368,6 +370,7 @@ export class Viewer {
   /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
   show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
     if (this.#grab && hand) this.#selection = hand;
+    this.unbend();
     const isSameUnit = unit === this.#unit;
     this.#unit = unit;
     this.#isPosed = false;
@@ -417,6 +420,40 @@ export class Viewer {
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
     else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
+  }
+
+  /**
+   * Another body for a person of the scene, until `unbend` or the next `show`. Returns false when it cannot
+   * show that: the lines of the wireframe are made with the scene.
+   */
+  bend({ geometry, positions, normals }: Pick<Bent, "geometry" | "positions" | "normals">): boolean {
+    const shape = this.#shapes.get(geometry);
+    if (!shape || shape.skin || this.#shading === "wire") return false;
+    this.#bent = geometry;
+    this.#fill(shape, positions, normals);
+    this.#draw();
+    return true;
+  }
+
+  /** The person has the body of the scene again. */
+  unbend(): void {
+    const shape = this.#bent === null ? undefined : this.#shapes.get(this.#bent);
+    this.#bent = null;
+    if (!shape) return;
+    this.#fill(shape, shape.source.positions, shape.source.normals);
+    this.#draw();
+  }
+
+  #fill(shape: Shape, positions: Float32Array, normals: Float32Array): void {
+    for (const [name, array] of [["position", positions], ["normal", normals]] as const) {
+      const attribute = shape.mesh.getAttribute(name) as BufferAttribute;
+      attribute.array = array;
+      attribute.needsUpdate = true;
+    }
+    shape.mesh.computeBoundingBox();
+    shape.mesh.computeBoundingSphere();
+    for (const shown of this.#shown.values()) if (this.#shapes.get(shown.part.geometry) === shape) shown.box = boxOf(shape, shown.places);
+    this.#shadowIsOld = true;
   }
 
   /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
@@ -1285,8 +1322,7 @@ export class Viewer {
     this.#draw();
   }
 
-  /** The parts in the view. */
-  /** The handles of a person count too: the one of the head is over it. */
+  /** The parts in the view. The handles of a person count too: the one of the head is over it. */
   get #solids(): Solid[] {
     const shown = [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
     return this.#poses ? [...shown, this.#limbs.solid] : shown;

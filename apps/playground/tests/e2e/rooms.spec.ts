@@ -408,6 +408,37 @@ test("a friend gets the pose of a person once, when the hand lets go", async ({ 
   await bo.leave();
 });
 
+test("what a friend writes in the middle of a drag stays when the hand of a person lets go", async ({ browser }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  const script = scene("m", "");
+  const posed = await Posed.open(ana, ana.page, script);
+  const bo = await Guest.arrive(browser, await ana.invite());
+  await ana.page.keyboard.press("Escape");
+  await expect.poll(() => bo.text).toBe(script);
+  const from = await posed.handle("Left hand");
+  const to = posed.beside(from, 0.12, 0.35);
+  await posed.point(from);
+  await ana.page.mouse.down();
+  await posed.point(posed.beside(from, 0.05, 0.2));
+  await posed.point(to);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+
+  await bo.writeAtEndOf("ana = person(skin=(0, 1, 0)", ' | rot(0, 0, 0)');
+  await bo.writeAtEndOf("bar = box", ' | move(0, 0, 0.02)');
+  await expect(ana.script).toContainText("move(0, 0, 0.02)");
+  // The hand did not move, and the person still has theirs there.
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  await ana.page.mouse.up();
+  await expect(bo.script).toContainText("left_hand=(");
+  await expect(bo.script).toContainText("move(0, 0, 0.02)");
+  await expect(bo.script).toContainText("rot(0, 0, 0)");
+  await same(ana, bo);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  await ana.leave();
+  await bo.leave();
+});
+
 test("a copy in the hand leaves alone what a friend gives the same name, and undo takes back only the copy", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);
   await ana.page.goto("/");

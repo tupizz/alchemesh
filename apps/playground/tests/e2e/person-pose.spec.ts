@@ -1,6 +1,7 @@
 /** The handles on the hands, the feet, the hips and the head of a person: they go where the hand goes, and the script gets the point. */
 import type { Page } from "@playwright/test";
-import { type Pixel, pointOf, Posed, scene, text } from "./posed.ts";
+import { Picture } from "./picture.ts";
+import { type Pixel, pointOf, Posed, questions, scene, text } from "./posed.ts";
 import { expect, test } from "./playground.ts";
 
 const gesture = (page: Page) => page.getByRole("status").filter({ hasText: "Left hand" });
@@ -103,6 +104,88 @@ test("the handle of the head stays over the face, and the head goes as far as th
   expect(Math.abs(x - posed.place(to)[0])).toBeLessThan(0.015);
   expect(top - 0.05 - z).toBeGreaterThan(0.12);
   await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+});
+
+test("the body does not jump when the hand lets go, and Escape gives back the one of before", async ({ playground, page }) => {
+  const posed = await Posed.open(playground, page, scene("m", ', smile=0.5, hair=(0.3, 0.15, 0.1), haircut="bob", top=(0.8, 0.5, 0.2)'));
+  const from = await posed.handle("Left hand");
+  const asked = await questions(page);
+  const before = await Picture.take(page);
+  const to = posed.beside(from, 0.12, 0.45);
+  const drag = async () => {
+    await posed.point(from);
+    await page.mouse.down();
+    for (const part of [0.2, 0.5, 0.8, 1]) await posed.point(posed.beside(from, 0.12 * part, 0.45 * part));
+    await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  };
+  await drag();
+  // Nobody runs a script for that.
+  expect(new Set(await asked())).toEqual(new Set(["bend"]));
+  await page.keyboard.press("Escape");
+  await expect.poll(() => posed.hasHandleAt(from)).toBe(true);
+  await page.mouse.up();
+  await posed.point(from);
+  expect(await posed.unlike(before, await Picture.take(page))).toHaveLength(0);
+  expect(await asked()).not.toContain("run");
+  expect(await pointOf(playground, "left_hand")).toBeUndefined();
+
+  await drag();
+  const during = await Picture.take(page);
+  expect((await posed.unlike(before, during)).length).toBeGreaterThan(500);
+  await asked();
+  await page.mouse.up();
+  await expect.poll(() => pointOf(playground, "left_hand")).toHaveLength(3);
+  await expect.poll(async () => (await asked()).includes("ready")).toBe(true);
+  await playground.cameraStops();
+  // The label comes back with the pointer on the handle.
+  await posed.point([5, 5]);
+  await expect(page.locator(".tag:visible")).toHaveCount(0);
+  // The light in some creases is a little different. Nothing is somewhere else.
+  const other = await posed.unlike(during, await Picture.take(page));
+  expect(other.length).toBeLessThan(60);
+});
+
+test("only the one in the hand bends, among people of different bodies", async ({ playground, page }) => {
+  const posed = await Posed.open(playground, page, `${scene("m", ", turn=30, at=(0.5, 0.2, 0)")}leo = person(height=1.8, build=0.5, at=(-0.7, 0, 0), top=(0.8, 0.5, 0.2))\n`);
+  const from = await posed.handle("Left hand");
+  const asked = await questions(page);
+  const before = await Picture.take(page);
+  const to = posed.beside(from, 0.05, 0.35);
+  await posed.point(from);
+  await page.mouse.down();
+  await posed.point(posed.beside(from, 0.02, 0.2));
+  await posed.point(to);
+  await expect.poll(() => posed.hasHandleAt(to)).toBe(true);
+  expect(new Set(await asked())).toEqual(new Set(["bend"]));
+  const changed = await posed.unlike(before, await Picture.take(page));
+  expect(changed.length).toBeGreaterThan(300);
+  // The other one stands to the left of the middle.
+  expect(changed.filter((pixel) => posed.place(pixel)[0] < -0.1)).toHaveLength(0);
+  await page.mouse.up();
+  await expect.poll(() => pointOf(playground, "left_hand")).toHaveLength(3);
+});
+
+test("what the script measures from someone goes along in the drag", async ({ playground, page }) => {
+  const posed = await Posed.open(playground, page, `${scene("m", "")}hat = box(0.5, 0.3, 0.1, z0=size_z(ana)) | mat("red", color=(1, 0, 0))\n`);
+  const asked = await questions(page);
+  const from = await posed.handle("Head");
+  const hat = async () => Math.min(...(await Picture.take(page)).find((r, g, b) => r > 100 && g < r / 3 && b < r / 3).map(([, row]) => row));
+  const high = await hat();
+  await posed.point(from);
+  await page.mouse.down();
+  await posed.point(posed.beside(from, 0, -0.1));
+  await posed.point(posed.beside(from, 0, -0.2));
+  await expect.poll(async () => (await hat()) - high).toBeGreaterThan(10);
+  expect(await asked()).toContain("run");
+  await page.keyboard.press("Escape");
+  await expect.poll(hat).toBe(high);
+  await page.mouse.up();
+});
+
+test("someone with a piece cut out has no handles", async ({ playground, page }) => {
+  await playground.work('units("m")\nana = person() | cut(box(0.3, 1, 0.3, z0=1))\n', "ana");
+  await expect(page.getByRole("radio", { name: "Move" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Pose" })).toBeHidden();
 });
 
 test("only someone with handles has the tool, and a move keeps the pose", async ({ playground, page }) => {
