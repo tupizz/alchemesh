@@ -82,9 +82,17 @@ export class Materials {
     });
   }
 
-  dispose(): void {
+  /** What is asked for after this is made again. The images stay, because nobody brings them twice. */
+  forget(): void {
     for (const material of this.#made.values()) material.dispose();
+    this.#made.clear();
+    this.#waiting.clear();
     this.#studio?.dispose();
+    this.#studio = null;
+  }
+
+  dispose(): void {
+    this.forget();
     this.#images.dispose();
   }
 }

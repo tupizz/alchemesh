@@ -329,7 +329,8 @@ Written before the code. Each line names the test that covers it.
 | Feet, screws or a wire that a person sees in the picture are called too thin, and the model gets one without them | They are in it, alone when others hide them | `e2e/look` |
 | A sheet of paper that nothing hides, or an open sheet from behind, gives an empty picture and words that blame other parts | It is shown from the side where it is largest, or in the whole scene, and the answer says so. Of four views it names only the ones without it | `e2e/look` |
 | The engine draws one of many copies, and the model thinks that the others are missing | It reads how many there are | `e2e/look` |
-| The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| The page is in the background, or cannot draw, or loses the graphics card in the middle of it, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| The graphics card crashes or loses its memory, and what comes back has black metal, no shadows, no image or no background | The person and the model see the same as before | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
 | Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |

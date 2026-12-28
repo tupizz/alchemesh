@@ -1,7 +1,7 @@
 /** What a model gets when it looks at the scene. */
 import type { Engine } from "../engine/engine.ts";
 import { toPicture } from "../engine/picture.ts";
-import type { Part, Picture, Sight, View } from "../engine/types.ts";
+import type { Part, Sight, View } from "../engine/types.ts";
 import type { Photo } from "../viewer/photo.ts";
 import type { Viewer } from "../viewer/viewer.ts";
 
@@ -25,9 +25,9 @@ export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, v
   const words = isCurrent ? [] : [EARLIER];
   if (moves) words.push("The scene moves, and this is its first moment.");
   const photo = viewer?.photograph(view, part?.name ?? null);
-  let picture: Picture;
-  if (photo) {
-    picture = await toPicture(photo.canvas);
+  let picture = photo && (await toPicture(photo.canvas));
+  // A card that is lost in the middle of a photo makes it black, and the page only hears of it after a pause.
+  if (photo && picture && viewer?.canDraw) {
     if (photo.name?.endsWith(COPIES)) words.push(`This shows all ${part!.matrices.length} copies of ${baseOf(photo.name)}.`);
     if (photo.unseenFrom.length) words.push(unseen(name, view, photo));
     if (photo.isAlone) words.push(`Other parts hide ${name} from here, so it is shown alone.`);
