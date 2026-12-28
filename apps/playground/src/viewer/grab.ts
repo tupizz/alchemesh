@@ -168,7 +168,8 @@ export function describe(motion: Motion, axis: Handle, typed: string, unit: stri
     case "rotate":
       return `Rotate ${"XYZ"[motion.axis]} ${typed || show(motion.degrees)}°`;
     case "turn":
-      return `Rotate Z ${show(motion.degrees)}°, scale ${show(motion.factor)}`;
+      if (motion.factor === 1) return `Rotate Z ${show(motion.degrees)}°`;
+      return motion.degrees === 0 ? `Scale ${show(motion.factor)}` : `Rotate Z ${show(motion.degrees)}°, scale ${show(motion.factor)}`;
     case "scale":
       return `Scale${letter} ${typed || show(axis === "all" ? motion.by[0] : motion.by[axis])}`;
   }

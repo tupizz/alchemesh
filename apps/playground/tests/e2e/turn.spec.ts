@@ -25,6 +25,9 @@ async function ballAt(page: Page): Promise<Place> {
   return { x: x + width / 2, y: y + height / 2 };
 }
 
+/** What is read aloud while the hand pulls. */
+const corner = (page: Page) => page.locator(".stats[role=status]");
+
 const on = ({ x, y }: Place, angle: number, radius: number): Place => ({ x: x + Math.cos(angle) * radius, y: y - Math.sin(angle) * radius });
 
 test("a pull straight out sizes the part, and a hand that trembles does not turn it", async ({ playground, page }) => {
@@ -38,6 +41,7 @@ test("a pull straight out sizes the part, and a hand that trembles does not turn
     await expect(page.locator(".pulled")).not.toContainText(/[1-9]\d*°/);
   }
   await expect(page.locator(".pulled")).toContainText("×2");
+  await expect(corner(page)).toHaveText("Scale 2");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(2, 2, 2) | move(0, 0, 10)");
   await expect(playground.properties).toContainText("60 × 40 × 20 mm");
@@ -53,6 +57,7 @@ test("a pull around turns the part, and a hand that trembles does not size it", 
     await expect(page.locator(".pulled")).not.toContainText("×");
   }
   await expect(page.locator(".pulled")).toContainText("90°");
+  await expect(corner(page)).toHaveText("Rotate Z 90°");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | rot(0, 0, 90) | move(0, 0, 5)");
 });
@@ -64,6 +69,7 @@ test("one pull turns and sizes, and one undo takes all of it back", async ({ pla
   await page.mouse.down();
   await page.mouse.move(there.x, there.y, { steps: 6 });
   await expect(page.locator(".pulled")).toContainText("45° ×1.5");
+  await expect(corner(page)).toHaveText("Rotate Z 45°, scale 1.5");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(1.5, 1.5, 1.5) | rot(0, 0, 45) | move(0, 0, 7.5)");
 
@@ -114,6 +120,29 @@ test("the ring is not lit any more when the pointer goes on to the ball", async 
   await expect.poll(async () => (await page.screenshot({ clip: near })).equals(rest)).toBe(false);
   await page.mouse.move(ball.x, ball.y);
   await expect.poll(async () => (await page.screenshot({ clip: near })).equals(rest)).toBe(true);
+});
+
+test("the ring is not lit any more when the hand lets go far from it, nor after an undo", async ({ playground, page }) => {
+  const { middle, radius, angle } = await fromAbove(playground);
+  const line = on(middle, angle + 3, radius);
+  const near = { x: Math.round(line.x) - 6, y: Math.round(line.y) - 6, width: 12, height: 12 };
+  const isAtRest = async () => (await page.screenshot({ clip: near })).equals(rest);
+  await page.mouse.move(middle.x, middle.y - radius - 60);
+  await playground.cameraStops();
+  const rest = await page.screenshot({ clip: near });
+  const from = on(middle, angle + 1, radius);
+  const to = on(middle, angle + 1.4, radius + 70);
+  await page.mouse.move(from.x, from.y);
+  await expect.poll(isAtRest).toBe(false);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(playground.script).toContainText("rot(");
+  await expect.poll(isAtRest).toBe(true);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(playground.script).not.toContainText("rot(");
+  await playground.cameraStops();
+  expect(await isAtRest()).toBe(true);
 });
 
 test("what a variable turns still turns with it after a pull", async ({ playground, page }) => {
@@ -185,5 +214,25 @@ test.describe("on a phone", () => {
     await drag({ x: there.x + 14, y: there.y + 14 }, { x: 0, y: 50 });
     expect(await compass()).toBe(turned);
     expect(await written()).toMatch(/scale\(|rot\(/);
+  });
+
+  test("a finger that starts on the line of the ring turns the view, and not the part", async ({ playground, page }) => {
+    const small = 'units("mm")\nfloor = box(200, 200, 2, at=(0, 0, -1))\nblock = box(20, 20, 10) | move(0, 0, 5)\n';
+    await fromAbove(playground, small);
+    const script = await playground.script.textContent();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await playground.fit("7");
+    const [middle, ball] = [await playground.middle(), await ballAt(page)];
+    const radius = Math.hypot(ball.x - middle.x, ball.y - middle.y);
+    const from = on(middle, Math.atan2(middle.y - ball.y, ball.x - middle.x) + 2, radius);
+    const view = await page.locator(".compass").innerHTML();
+    const hand = await page.context().newCDPSession(page);
+    await hand.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    for (let i = 1; i <= 5; i++) await hand.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + i * 6, y: from.y - i * 8 }] });
+    await hand.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await playground.cameraStops();
+    expect(await page.locator(".compass").innerHTML()).not.toBe(view);
+    await page.getByRole("tab", { name: "Script" }).tap();
+    expect(await playground.script.textContent()).toBe(script);
   });
 });

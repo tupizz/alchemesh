@@ -1192,6 +1192,8 @@ export class Viewer {
     const { motion, lead, hand } = this.#grab!;
     this.#grab = null;
     this.#words.hide();
+    // The pointer can be far from the handle by now. It lights up again when it is over one.
+    this.#gizmo.hover(null);
     if (hand instanceof Turn && keep) this.#ball.leave(motion);
     if (lead) return this.#releaseTarget(lead, keep);
     const kept = keep && motion && moves(motion) ? motion : null;
@@ -1343,8 +1345,10 @@ export class Viewer {
   }
 
   /** None once the part is let go, also before the next frame takes the handles away. */
-  #handleAt({ clientX, clientY }: Pick<PointerEvent, "clientX" | "clientY">): Handle | "ring" | null {
-    return this.#handled.length ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
+  #handleAt({ clientX, clientY, pointerType }: Pick<PointerEvent, "clientX" | "clientY"> & Partial<PointerEvent>): Handle | "ring" | null {
+    const handle = this.#handled.length ? this.#gizmo.pick(this.#rayAt(clientX, clientY)) : null;
+    // On a small screen the line lies where a finger turns the view. The ball is there for it.
+    return handle === "ring" && pointerType === "touch" ? null : handle;
   }
 
   #jointAt({ clientX, clientY }: PointerEvent): string | null {
