@@ -168,6 +168,8 @@ Written before the code. Each line names the test that covers it.
 | A reload plays the demo again over what the person made of it | The address asks for the demo once | `e2e/demos` |
 | An old or wrong name of a demo in the address breaks the editor, or a demo takes the place of a scene that somebody sent | The editor opens as always, and what follows `#` goes first | `e2e/demos` |
 | A demo loses the file that came with its first request | It is in the project of the demo, also after a reload | `e2e/demos` |
+| The film on a card costs a phone data, or moves for who asks for less motion | It comes only for a large card, plays five seconds without sound, and stops | `e2e/demos` |
+| A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
 | The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
@@ -371,6 +373,7 @@ Written before the code. Each line names the test that covers it.
 | The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
 | The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
 | A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
+| A camera is only in a comment, a text or a function that nothing calls, and the button does nothing. Or a text with `#` before it hides one that is there | The page reads past texts and comments, and what the engine does not have gives the view back | `unit/video`, `e2e/camera` |
 | Someone goes on working, and the change is in the second half of the video | The video has the scene of the click | `e2e/video` |
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |

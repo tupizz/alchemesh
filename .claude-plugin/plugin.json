@@ -1,0 +1,10 @@
+{
+  "name": "alchemesh",
+  "description": "Make 3D models from a sentence, and open each change in the online editor.",
+  "homepage": "https://alchemesh.dev",
+  "repository": "https://github.com/tupizz/alchemesh",
+  "license": "GPL-3.0-or-later",
+  "mcpServers": {
+    "alchemesh": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/alchemesh-mcp.mjs"] }
+  }
+}
