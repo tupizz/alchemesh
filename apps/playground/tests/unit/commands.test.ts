@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { closed, COMMANDS, type CommandId, commandOf, find, showKeys } from "../../src/studio/commands.ts";
 import { INITIAL, type State } from "../../src/studio/state.ts";
 
-const LAMP: State["parts"][number] = { name: "lamp", geometry: "lamp", matrices: [[]], measures: null };
+const LAMP: State["parts"][number] = { name: "lamp", geometry: "lamp", matrices: [[]], triangles: 12, measures: null };
 const editing: State = { ...INITIAL, project: { id: "1", name: "Stool", remembers: false }, ready: true, parts: [LAMP], selected: "lamp", selection: ["lamp"], fields: [], canUndo: true, canRedo: true };
 const press = (key: string, options: Partial<KeyboardEvent> = {}, apple = true) =>
   commandOf({ key, code: /^\d$/.test(key) ? `Digit${key}` : `Key${key.toUpperCase()}`, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...options } as KeyboardEvent, apple);
