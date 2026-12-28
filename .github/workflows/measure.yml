@@ -4,24 +4,25 @@ on:
     branches: ["measure/**"]
 jobs:
   about:
-    name: ${{ matrix.test }} ${{ matrix.part }}
+    name: ${{ matrix.page }} page ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        test: [new, old]
-        part: [1, 2, 3, 4]
-        exclude:
-          - { test: old, part: 3 }
-          - { test: old, part: 4 }
+        include:
+          - { page: new, part: 1 }
+          - { page: new, part: 2 }
+          - { page: new, part: 3 }
+          - { page: new, part: 4 }
+          - { page: old, part: late }
     steps:
       - uses: actions/checkout@v4
-      - name: Take the test as it was
-        if: matrix.test == 'old'
+      - name: Take the page as it was
+        if: matrix.page == 'old'
         run: |
           git fetch -q --depth 1 origin f3d36a8ac100acf8f983ce9d28cb19a89728813c
-          git checkout FETCH_HEAD -- apps/playground/tests/e2e/about.spec.ts
+          git checkout FETCH_HEAD -- apps/playground/src
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,4 +31,5 @@ jobs:
       - working-directory: apps/playground
         run: |
           npx playwright install --with-deps --no-shell chromium
-          npx playwright test about.spec.ts --project page -g "a machine goes on after a number changed" --repeat-each 25 --trace off
+          npx playwright test about.spec.ts --project page -g "too busy to hear" --repeat-each 3 --trace off || test ${{ matrix.page }} = old
+          if [ ${{ matrix.page }} = new ]; then npx playwright test about.spec.ts --project page -g "a machine goes on after a number changed" --repeat-each 25 --trace off; fi
