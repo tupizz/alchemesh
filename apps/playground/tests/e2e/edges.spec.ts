@@ -68,8 +68,8 @@ test("an edge that the script cannot name alone says why", async ({ playground, 
   await expect(heading(playground)).toHaveText("plate cut edge");
   await expect(number(playground, "Round")).toBeDisabled();
   await expect(number(playground, "Chamfer")).toBeDisabled();
-  await expect(playground.properties).toContainText("seam(top) takes other edges too");
-  await expect(number(playground, "Chamfer")).toHaveAccessibleDescription(/takes other edges too/);
+  await expect(playground.properties).toContainText("Other edges would change too. Ask in the chat to change only this edge");
+  await expect(number(playground, "Chamfer")).toHaveAccessibleDescription(/Other edges would change too/);
 });
 
 test("the keyboard alone goes to an edge and rounds it", async ({ playground, page }) => {
@@ -148,6 +148,22 @@ test("a width that does not fit changes nothing, and one click takes the one tha
   await expect.poll(() => text(playground)).toBe(first);
   await page.keyboard.press("ControlOrMeta+Z");
   await expect.poll(() => text(playground)).toBe(PLATE);
+});
+
+test("a round that leaves little of the side beside it is still the one that is chosen", async ({ playground, page }) => {
+  await playground.work(`units("mm")\nblock = box(60, 40, 10)\n`, "block");
+  await playground.fit("7");
+  const { x, y } = await playground.middle();
+  const { width } = (await page.locator("canvas").boundingBox())!;
+  await page.mouse.click(x, y + 19.8 * ((width * 0.896) / 60));
+  await number(playground, "Round").fill("8");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => text(playground)).toContain("bevel(between(front, top), 8, segs=8)");
+  await expect(heading(playground)).toHaveText("block bevel");
+  await number(playground, "bevel width").fill("7");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => text(playground)).toContain("bevel(between(front, top), 7, segs=8)");
+  await expect(heading(playground)).toHaveText("block bevel");
 });
 
 test("a round edge keeps its width when the next one does not fit", async ({ playground, page }) => {
