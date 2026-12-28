@@ -44,6 +44,28 @@ for (const [first, second] of [[1.37, 1.38], [1.395, 1.405], [1.4, 1.41], [1.399
     }
   });
 
+for (const [name, keys] of [
+  ["two keys that are close together", `(0, ${written(HERE)}), (1.3769, ${written(HERE)}), (1.3869, ${written(THERE)}), (3, ${written(THERE)})`],
+  ["a value that holds", `(0, ${written(HERE)}), (1.3869, ${written(THERE)}), (3, ${written(THERE)})`],
+] as const)
+  for (const target of ["(0, 0, 0)", "(animate(0, 1, seconds=3), 0, 0)"])
+    test(`${name}: the camera cuts at its key, while it looks at ${target}`, () => {
+      const camera = filmed(`animate(keys=[${keys}]${name.includes("holds") ? ', ease="hold"' : ""})`, target);
+      for (const [time, place] of [[1.3667, HERE], [1.3868, HERE], [1.387, THERE], [1.4, THERE]] as const) assert.ok(apart(at(camera, time).eye, place) < 1e-4, `${at(camera, time).eye} at ${time} s`);
+      const turns = [1.3868, 1.387].map((time) => at(camera, time).turn);
+      assert.ok(apart(turns[0], turns[1]) > 0.1, "the turn cuts too");
+      assert.ok(apart(turns[0], at(camera, 1.38).turn) < 0.01 && apart(turns[1], at(camera, 1.39).turn) < 0.01);
+    });
+
+test("a camera that moves in a twentieth of a second moves, wherever it starts", () => {
+  for (let step = 0; step < 20; step++) {
+    const start = 1 + step / 600;
+    const camera = filmed(`animate(keys=[(0, ${written(HERE)}), (${start}, ${written(HERE)}), (${start + 0.05}, ${written(THERE)}), (3, ${written(THERE)})])`);
+    const seen = Array.from({ length: 144 }, (_, frame) => at(camera, 1 + frame / 1440).eye[0]).filter((x) => x > 0.5 && x < 5.5);
+    assert.ok(seen.length > 30, `it jumps when it starts at ${start} s`);
+  }
+});
+
 test("a cut where the camera only turns is a cut too", () => {
   const camera = filmed("(0, -9, 1)", "animate(keys=[(0, (-4, 0, 1)), (1.37, (-4, 0, 1)), (1.38, (4, 0, 1)), (3, (4, 0, 1))])");
   const [before, after] = [at(camera, 0).turn, at(camera, 3).turn];
@@ -138,14 +160,15 @@ function played(script: string, files: Record<string, string> = {}) {
   return { scene, cameras: session.cameras() };
 }
 
-test("the demos have the cuts that their scripts ask for, and no other", async () => {
+test("only the demo that is filmed in shots has cuts, and nothing that moves in the others is taken for one", async () => {
   let watched = 0;
   for (const { id, load } of DEMOS) {
     const { demo } = await load();
     const { scene, cameras } = played(cardScript(demo), demo.files);
     // The conversation is filmed in three shots, and comes back to the first one.
-    const cuts = id === "filmed-talk" ? [4.7, 7.533, 10.867] : [];
-    for (const camera of cameras) assert.deepEqual(jumpsIn(camera).map((second) => Math.round(second * 1000) / 1000), cuts, `${id}: ${camera.name}`);
+    const cuts = id === "filmed-talk" ? [4.668, 7.502, 10.835] : undefined;
+    assert.deepEqual(scene.moving?.data.cuts?.seconds, cuts, id);
+    if (!cuts) for (const camera of cameras) assert.deepEqual(jumpsIn(camera), [], `${id}: ${camera.name}`);
     for (const [name, rider] of scene.moving ? riders(scene.moving) : []) {
       watched++;
       assert.deepEqual(jumpsIn(rider), [], `${id}: ${name}`);
@@ -162,6 +185,7 @@ for (const [name, moves] of [
 ] as const)
   test(`someone who ${name} is never taken for a cut`, () => {
     const { scene } = played(`units("m")\nana = person(moves=[${moves}])\n`);
+    assert.equal("cuts" in scene.moving!.data, false);
     const all = [...riders(scene.moving!)];
     assert.ok(all.length > 0);
     for (const [name, rider] of all) assert.deepEqual(jumpsIn(rider), [], name);

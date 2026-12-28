@@ -20,12 +20,14 @@ export interface ScriptCamera {
   eyes: ArrayLike<number>;
   /** Four numbers for each place, from a camera that looks along -Z with Y up */
   turns: ArrayLike<number>;
+  /** Whether the engine said where the cuts are. Each of them then has a place right before it and one on it. */
+  knowsCuts?: boolean;
 }
 
 interface Gltf {
   nodes?: { name?: string; camera?: number; translation?: number[]; rotation?: number[] }[];
   cameras?: { perspective: { yfov: number; znear: number; zfar?: number } }[];
-  animations?: { channels: { sampler: number; target: { node: number; path: string } }[]; samplers: { input: number; output: number }[] }[];
+  animations?: { channels: { sampler: number; target: { node: number; path: string } }[]; samplers: { input: number; output: number; interpolation?: string }[] }[];
   accessors: { bufferView: number; byteOffset?: number; count: number; type: string }[];
   bufferViews: { byteOffset?: number }[];
 }
@@ -38,8 +40,34 @@ export const hasCamera = (script: string): boolean => [...script.matchAll(TEXT_C
 const NUMBERS: Record<string, number> = { SCALAR: 1, VEC3: 3, VEC4: 4 };
 const QUARTER = Math.SQRT1_2;
 
-/** `metres` is how long a unit of the script is. */
-export function camerasIn(glb: Uint8Array, metres: number): ScriptCamera[] {
+/** What moves one half of a camera: its keys, and whether it waits at each of them and then jumps to the next. */
+interface Track {
+  seconds: number[];
+  values: number[];
+  jumps: boolean;
+}
+
+/** The seconds where a track has a place. A jump has one right before it too. */
+const secondsOf = ({ seconds, jumps }: Track): number[] => (jumps ? seconds.flatMap((second, i) => (i ? [second - SAME_MOMENT / 2, second] : [second])) : seconds);
+
+/** What a track has at each of the seconds of the camera, which are in order. Another track can have some between two keys of this one. */
+function valuesAt({ seconds: keys, values, jumps }: Track, seconds: number[]): number[][] {
+  const width = values.length / keys.length;
+  const of = (key: number) => values.slice(key * width, (key + 1) * width);
+  let key = 0;
+  return seconds.map((second) => {
+    while (key < keys.length - 1 && keys[key + 1] <= second) key++;
+    if (jumps || keys[key] === second || key === keys.length - 1) return of(key);
+    const part = (second - keys[key]) / (keys[key + 1] - keys[key]);
+    const next = of(key + 1);
+    const mixed = of(key).map((value, i) => value + (next[i] - value) * part);
+    const size = width === 4 ? Math.hypot(...mixed) : 1;
+    return mixed.map((value) => value / size);
+  });
+}
+
+/** `metres` is how long a unit of the script is. `knowsCuts` when the engine said where the cuts of the scene are. */
+export function camerasIn(glb: Uint8Array, metres: number, knowsCuts = false): ScriptCamera[] {
   const view = new DataView(glb.buffer, glb.byteOffset, glb.byteLength);
   const length = view.getUint32(12, true);
   const gltf = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + length))) as Gltf;
@@ -54,36 +82,27 @@ export function camerasIn(glb: Uint8Array, metres: number): ScriptCamera[] {
   return (gltf.nodes ?? []).flatMap((node, index) => {
     if (node.camera === undefined) return [];
     const { yfov, znear, zfar } = gltf.cameras![node.camera].perspective;
-    const track = (path: string) => {
+    const track = (path: string, still: number[]): Track => {
       const channel = motion?.channels.find(({ target }) => target.node === index && target.path === path);
-      return channel && motion.samplers[channel.sampler];
+      if (!channel) return { seconds: [0], values: still, jumps: false };
+      const { input, output, interpolation } = motion.samplers[channel.sampler];
+      return { seconds: read(input), values: read(output), jumps: interpolation === "STEP" };
     };
-    const [places, turns] = [track("translation"), track("rotation")];
-    const eyes = places ? read(places.output) : (node.translation ?? [0, 0, 0]);
-    const rotations = turns ? read(turns.output) : (node.rotation ?? [0, 0, 0, 1]);
-    const moments = places ?? turns;
-    const seconds = moments ? read(moments.input) : [0];
+    const [places, rotations] = [track("translation", node.translation ?? [0, 0, 0]), track("rotation", node.rotation ?? [0, 0, 0, 1])];
+    const seconds = [...new Set([...secondsOf(places), ...secondsOf(rotations)])].sort((a, b) => a - b);
     return {
       name: node.name ?? `camera_${node.camera}`,
       fov: (yfov * 180) / Math.PI,
       near: znear / metres,
       far: zfar === undefined ? null : zfar / metres,
       seconds,
-      eyes: seconds.flatMap((_, i) => {
-        const [x, y, z] = pick(eyes, i, 3);
-        return [x, -z, y].map((value) => value / metres);
-      }),
-      turns: seconds.flatMap((_, i) => {
-        // A quarter around X comes after the turn of the file.
-        const [x, y, z, w] = pick(rotations, i, 4);
-        return [x + w, y - z, z + y, w - x].map((value) => value * QUARTER);
-      }),
+      eyes: valuesAt(places, seconds).flatMap(([x, y, z]) => [x, -z, y].map((value) => value / metres)),
+      // A quarter around X comes after the turn of the file.
+      turns: valuesAt(rotations, seconds).flatMap(([x, y, z, w]) => [x + w, y - z, z + y, w - x].map((value) => value * QUARTER)),
+      knowsCuts,
     };
   });
 }
-
-/** One place stands for all of them when only the other half of the camera moves. */
-const pick = (numbers: number[], i: number, width: number): number[] => (numbers.length === width ? numbers : numbers.slice(i * width, (i + 1) * width));
 
 /** The file has short numbers. What is smaller than this, as a part of the numbers, can be their rounding. */
 const ROUNDING = 1e-5;
@@ -91,6 +110,7 @@ const cuts = new WeakMap<ScriptCamera, Int32Array | null>();
 
 /** Which place a cut shows after each one, as for the parts. */
 function cutsOf(camera: ScriptCamera): Int32Array | null {
+  if (camera.knowsCuts) return null;
   const known = cuts.get(camera);
   if (known !== undefined) return known;
   const { seconds, eyes, turns } = camera;

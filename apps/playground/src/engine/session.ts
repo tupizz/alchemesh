@@ -36,7 +36,7 @@ export class Session {
   /** The images that a script names and the page does not have. */
   #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"] } = { script: "", unit: "m", nodes: [] };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"]; knowsCuts: boolean } = { script: "", unit: "m", nodes: [], knowsCuts: false };
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has, and the triangles of each. */
@@ -116,7 +116,7 @@ export class Session {
       for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
       this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
-      this.#source = { script, unit, nodes };
+      this.#source = { script, unit, nodes, knowsCuts: motion?.cuts !== undefined };
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -365,7 +365,7 @@ export class Session {
   cameras(): ScriptCamera[] {
     // The file has every mesh, so a script without cameras does not write one.
     if (!hasCamera(this.#source.script)) return [];
-    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit]);
+    return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit], this.#source.knowsCuts);
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */
