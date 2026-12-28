@@ -5,8 +5,13 @@ import { away } from "./pull.ts";
 import type { Pointer, Sight } from "./sight.ts";
 import { turned } from "./turn.ts";
 
-/** A finger needs this much, half of it on each side of the middle. In pixels. */
+/** Half of what a finger needs, in pixels. */
 const ROOM = 24;
+/**
+ * The same beside a button. A browser gives a finger to a button up to 16 pixels around it, also when
+ * it is on the ball. Under the view are the tabs, so its ends count too.
+ */
+const ROOM_BY_BUTTON = 38;
 const PLACES = 24;
 
 /** The ball on the ring. It is a part of the page, so that it has the size of a finger at every distance. */
@@ -56,14 +61,14 @@ export class Ball {
     };
     const furthest = Math.max(...places.map(far));
     const controls = this.#controls();
-    /** The pixels that are free around it. A ring that is seen from its side has its middle on the part, and there is no way out from there. */
+    /** The pixels that are free around it, over what a finger needs. A ring that is seen from its side has its middle on the part, and there is no way out from there. */
     const free = (angle: number) => {
       const at = on(angle, RING);
       const inside = Math.min(at.x, at.y, sight.size.x - at.x, sight.size.y - at.y);
-      if (far(angle) < furthest * 0.6) return -1;
-      return Math.min(inside, ...arrows.map((tip) => away(at, middle, tip)), ...controls.map((box) => outside(at, box)));
+      if (far(angle) < furthest * 0.6) return -Infinity;
+      return Math.min(...arrows.map((tip) => away(at, middle, tip) - ROOM), ...[inside, ...controls.map((box) => outside(at, box))].map((room) => room - ROOM_BY_BUTTON));
     };
-    if (free(this.#angle) >= ROOM) return;
+    if (free(this.#angle) >= 0) return;
     this.#angle = places.reduce((best, angle) => (free(angle) > free(best) ? angle : best));
   }
 
