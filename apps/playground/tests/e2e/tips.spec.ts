@@ -32,6 +32,21 @@ test("a button with its name on it gets no tip, and a disabled one says why", as
   await expect(tip(page)).toContainText("Nothing to undo");
 });
 
+test("the three tools say their names, and the tip adds only the key", async ({ playground, page }) => {
+  await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
+  const tools = page.getByRole("radiogroup", { name: "Tool" });
+  await tools.getByRole("radio", { name: "Rotate" }).hover();
+  await expect(tip(page).locator("kbd")).toHaveText(["R"]);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of ["Move", "Rotate", "Scale"]) {
+      const word = tools.getByText(name, { exact: true });
+      await expect(word).toBeInViewport({ ratio: 1 });
+      expect(await word.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
 test("the keyboard opens a tip, and Escape closes only the tip", async ({ playground, page }) => {
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
   await page.waitForTimeout(LONG);

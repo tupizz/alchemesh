@@ -980,8 +980,12 @@ h2 {
 }
 
 .tools button {
-  width: 30px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
   height: 30px;
+  padding: 0 10px 0 7px;
 }
 
 .tools button::after {
@@ -1759,7 +1763,7 @@ summary.line > svg:last-child {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-top: 4px;
+  margin-top: 8px;
 }
 
 .shelf input {
@@ -1773,8 +1777,17 @@ summary.line > svg:last-child {
   text-overflow: ellipsis;
 }
 
-.shelf input:focus {
+.shelf input:not(:read-only) {
+  background: var(--widget);
+}
+
+.shelf input:not(:read-only):focus {
   background: var(--field);
+}
+
+/* Safari puts the keyboard on the window itself, which says nothing. */
+dialog:focus-visible {
+  outline: none;
 }
 
 .connect::backdrop,
@@ -2810,7 +2823,7 @@ kbd {
   }
 
   .viewport > .add {
-    width: 44px;
+    width: 52px;
     height: 44px;
   }
 
@@ -2820,8 +2833,17 @@ kbd {
 
   .tools button,
   .tools::before {
-    width: 40px;
-    height: 40px;
+    height: 44px;
+  }
+
+  .tools button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    width: 48px;
+    padding: 0;
+    font-size: 11px;
+    line-height: 14px;
   }
 
   dl div {
@@ -2970,6 +2992,18 @@ kbd {
 
 @container view (max-width: 320px) {
   .stats span {
+    display: none;
+  }
+}
+
+/* Between two panels of a small window there is room for the icons alone. */
+@container view (max-width: 200px) {
+  .tools button {
+    width: 30px;
+    padding: 0 7px;
+  }
+
+  .tools span {
     display: none;
   }
 }

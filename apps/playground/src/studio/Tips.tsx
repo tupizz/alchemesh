@@ -203,8 +203,8 @@ function read(element: Element, studio: Studio, state: State): Omit<Tip, "isWarm
   if (!what) return null;
   const anchor = boxOf(element);
   if (what.isOperation) return { ...what, anchor, others: [under(anchor)] };
-  // The name is on the button, so only what it does not say is left.
-  if ((element as HTMLElement).innerText?.trim() && !what.blocked) return null;
+  // The name is on the button, so only what it does not say is left. A finger has no keys.
+  if ((element as HTMLElement).innerText?.trim() && !what.blocked && (!what.keys || matchMedia("(hover: none)").matches)) return null;
   const others = [...document.querySelectorAll(CONTROLS)].filter((other) => !element.contains(other) && !other.contains(element) && other.checkVisibility({ visibilityProperty: true })).map(contentOf);
   const panel = element.closest(".compass, .area:not(.viewport)");
   return { ...what, anchor, others, panel: panel ? boxOf(panel) : undefined };
