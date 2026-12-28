@@ -186,6 +186,23 @@ test("an OBJ of Blender comes in standing, and the page says how to lay it down"
   await expect(page.locator(".message.warning")).toHaveCount(0);
 });
 
+test("a badge of two colors comes in as it looks, and a saved script keeps the part it had", async ({ playground, page }) => {
+  const badge = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#203040"/><circle cx="50" cy="50" r="30" fill="#ff8800"/></svg>';
+  await emptyIn(playground, "mm");
+  await drop(page, { name: "badge.svg", body: badge });
+  await expect(playground.partNames).toHaveText(["badge"]);
+  await expect(playground.script).toContainText('load("badge.svg", colors=true)');
+  await expect(page.locator(".message.warning")).toHaveCount(0);
+  const volume = playground.properties.locator("dl div", { hasText: "Volume" });
+  const whole = await volume.textContent();
+  // The same file in a script from before this option.
+  await playground.replaceScript('units("mm")\nbadge = load("badge.svg") | scale(5)\n');
+  await expect(playground.scriptError).toBeHidden();
+  await expect(page.locator(".message.warning")).toContainText("colors=true");
+  await playground.parts.getByRole("button", { name: "badge", exact: true }).click();
+  await expect(volume).not.toHaveText(whole!);
+});
+
 test("a saved script with an OBJ of Blender keeps its result, and the page says what the file does not", async ({ playground, page }) => {
   await playground.replaceScript(`${STOOL}post = load("post.obj") | rotate(90, 0, 0)\n`);
   await expect(playground.scriptError).toContainText("This page does not have post.obj.");

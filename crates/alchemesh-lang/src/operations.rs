@@ -488,8 +488,8 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene").usage("undo()"),
 
     // Files
-    call(&["load", "import"], args(3, &["path file", "yup", "union", "rot rotate", "at center", "z0"]))
-        .topic("remesh").usage(r#"load("path.glb|obj|stl", yup=, union=false)"#),
+    call(&["load", "import"], args(3, &["path file", "yup", "union", "colors", "rot rotate", "at center", "z0"]))
+        .topic("remesh").usage(r#"load("path.glb|obj|stl", yup=, union=false, colors=)"#),
     call(&["load_solid"], args(2, &["path", "yup"]))
         .topic("remesh").usage(r#"load_solid("path.glb", yup=)"#),
     call(&["load_scene"], args(2, &["path", "yup", "frames"])).alone()

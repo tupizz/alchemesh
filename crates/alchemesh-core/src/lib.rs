@@ -41,7 +41,7 @@ use alchemesh_geometry::fasthash;
 #[doc(hidden)]
 pub use alchemesh_geometry::sorting;
 pub use alchemesh_modeling::{
-    boundary, box_grid, bridge, curves, deform, edge_split, features, ops, primitives,
+    boundary, box_grid, bridge, curves, deform, edge_split, features, ops, painted, primitives,
     quad_ring, repair, sketch2d, ttf,
 };
 pub use alchemesh_surface::{remesh, sdf_blend, uv, uv_policy};
