@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type CommandId, COMMANDS, find } from "./commands.ts";
 import { Keys } from "./Keys.tsx";
 import { canAsk, type State } from "./state.ts";
@@ -21,7 +21,8 @@ export function Palette({ studio, state, asked }: { studio: Studio; state: State
   const [chosen, setChosen] = useState<Row["id"] | null>(null);
   const { searching } = state;
 
-  useEffect(() => {
+  // Before the next key, which belongs to these words.
+  useLayoutEffect(() => {
     if (searching !== null) dialog.current?.showModal();
     else dialog.current?.close();
     setQuery(searching ?? "");

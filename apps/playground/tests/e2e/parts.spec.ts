@@ -17,9 +17,8 @@ const move = (page: Page) => page.getByRole("status").filter({ hasText: "Move" }
 test("a new shape comes from the keyboard and is ready to move", async ({ playground, page }) => {
   await playground.work(TABLE, "vase");
   await page.keyboard.press("Shift+A");
-  await expect(page.getByRole("combobox", { name: "Search actions" })).toHaveValue("Add ");
-  await expect(page.getByRole("option")).toHaveText([/Add box/, /Add cylinder/, /Add sphere/, /Add cone/, /Add ring/, /Add text/, /Add person/]);
   await page.keyboard.type("ball");
+  await expect(page.getByRole("combobox", { name: "Search actions" })).toHaveValue("Add ball");
   await page.keyboard.press("Enter");
   await expect(playground.script).toContainText("sphere_1 = sphere(");
   await expect(playground.partNames).toHaveText(["leg", "sphere_1", "top", "vase"]);
@@ -102,6 +101,24 @@ test("a copy that is taken back was never there", async ({ playground, page }) =
   await undo(page).click();
   await expect(playground.script).toContainText("Desk lamp");
 });
+
+for (const key of ["Delete", "Backspace"])
+  test(`${key} throws away the copy that is in the hand, and leaves nothing to undo`, async ({ playground, page }) => {
+    await playground.work(TABLE, "leg");
+    const before = await textOf(page);
+    await page.keyboard.press("Shift+D");
+    await expect(move(page)).toBeVisible();
+    // It takes back a digit before it takes back the copy.
+    for (const typed of key === "Backspace" ? ["x", "4", key] : ["x", "4"]) await page.keyboard.press(typed);
+    await expect(move(page)).toBeVisible();
+    await page.keyboard.press(key);
+    await expect(move(page)).toBeHidden();
+    await expect.poll(() => textOf(page)).toBe(before);
+    await expect(playground.partNames).toHaveText(["leg", "top", "vase"]);
+    await expect(playground.properties.getByRole("heading")).toHaveText("leg");
+    await undo(page).click();
+    await expect(playground.script).toContainText("Desk lamp");
+  });
 
 test("a part whose name begins like a definition is copied, moved, deleted and brought back like any other", async ({ playground, page }) => {
   const script = "deflector = box(10, 10, 10)\nstool = cyl(5, 20, at=(30, 0, 10))\n";
