@@ -1,7 +1,9 @@
 import type { Environment } from "./environment.ts";
 
 /** How much of its light a room keeps: the lamps are the brightest there, and one still reads the shape of what is far from them. */
-export const LEFT = 0.42;
+export const LEFT = 0.38;
+/** The last light of the sky. Without a sun nothing else reaches what faces up, and from above a thing would look like the floor. */
+export const SKY = 0.5;
 /** How much is left of the sheets at the back. In something dark that shines, a sheet behind the scene would look like a lamp that nobody put there. */
 const BEHIND = 0.1;
 

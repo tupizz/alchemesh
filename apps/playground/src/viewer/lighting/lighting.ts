@@ -3,6 +3,7 @@ import {
   Box3,
   type Color,
   DirectionalLight,
+  HemisphereLight,
   Matrix4,
   type OrthographicCamera,
   type PerspectiveCamera,
@@ -12,7 +13,7 @@ import {
 } from "three";
 import type { Backdrops } from "./backdrops.ts";
 import { ContactShadow } from "./contact-shadow.ts";
-import { duskOf, LEFT } from "./dusk.ts";
+import { duskOf, LEFT, SKY } from "./dusk.ts";
 import type { Environment } from "./environment.ts";
 import { Floor } from "./floor.ts";
 import { Glow } from "./glow.ts";
@@ -27,6 +28,8 @@ export class Lighting {
   #backdrops: Backdrops;
   #environment: Environment;
   #sun = new DirectionalLight();
+  /** It has no shadows and is in no reflection. */
+  #sky = new HemisphereLight("#dfe6f0", 0, SKY);
   #grid = new Grid();
   #contact = new ContactShadow();
   #floor = new Floor();
@@ -49,7 +52,7 @@ export class Lighting {
     this.#sun.shadow.radius = 3;
     // It draws every part once more, so it waits for `fit`.
     this.#sun.shadow.autoUpdate = false;
-    scene.add(this.#sun, this.#sun.target, this.#grid, this.#contact, this.#floor, this.#lamps, this.#pool);
+    scene.add(this.#sun, this.#sun.target, this.#sky, this.#grid, this.#contact, this.#floor, this.#lamps, this.#pool);
     this.use(environment, lamps);
   }
 
@@ -58,7 +61,7 @@ export class Lighting {
     const isDusk = lamps.length > 0 && day.around !== null;
     const environment = isDusk ? duskOf(day) : day;
     this.#lamps.show(isDusk ? lamps : []);
-    this.#pool.visible = isDusk;
+    this.#sky.visible = this.#pool.visible = isDusk;
     this.#pool.behind = environment.background;
     if (isDusk) this.#glow ??= new Glow();
     this.#scene.environmentIntensity = isDusk ? LEFT : 1;
