@@ -50,7 +50,7 @@ await Promise.all([
 ]);
 ```
 
-Supported `exportMesh` formats are `"glb"`, `"step"`, `"stp"`, `"3mf"`, `"stl"`, `"obj"`, `"svg"`, and `"png"`.
+`exportMesh` writes every format that `engine.formats()` marks with `write`, such as `"glb"`, `"step"`, `"3mf"`, `"usdz"` and `"pdf"`.
 
 ## Cloudflare Workers (zero boilerplate)
 
@@ -227,7 +227,7 @@ const script = `bench = box(1.6, 0.4, 0.42, z0=0)
 ana = person(pose="sit", smile=0.6, at=(0, 0, 0))`;
 
 const { nodes } = people.during(session, () => session.run(script));
-console.log(nodes.map(({ name }) => name)); // [ 'bench', 'ana' ]
+console.log(nodes.map(({ name }) => name)); // [ 'ana', 'bench' ]
 session.free();
 ```
 

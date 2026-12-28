@@ -102,12 +102,12 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 
 ### `spec`
 
-- Both CLIs: `spec [--dialect pipe|compact] [--topic <deform|curves|uv|normals|remesh|scene|stdlib|limits>] [--gbnf]` (also accepts topic as a positional argument, e.g. `alchemesh spec stdlib`).
+- Both CLIs: `spec [--dialect pipe|compact] [--topic <deform|curves|uv|normals|remesh|scene|stdlib|person|limits>] [--gbnf]` (also accepts topic as a positional argument, e.g. `alchemesh spec stdlib`).
 - Preview render mode flag on `eval`/`render`/`lint`/`draw`: `--mode shaded|section|wire|scale` (`section` = mid-plane cutaway with hatched cap; `wire` = clay + full mesh edge overlay; `scale` = orthographic ruler ticks + scale bar); pass `--aa` for opt-in 2x supersampled antialiasing on PNG previews.
 
 ### `doctor`
 
-- `alchemesh doctor [--json]`: offline environment self-check reporting CLI version/platform, bundled `wasm/alchemesh.wasm` status, optional `node`/`npm` versions, and `ALCHEMESH_MCP_ROOT` validation (using the same root rules as `alchemesh-mcp`). Missing optional tools are informational; an invalid `ALCHEMESH_MCP_ROOT` reports an error and exits `1`.
+- Native only: `alchemesh doctor [--json]`: offline environment self-check reporting CLI version/platform, bundled `wasm/alchemesh.wasm` status, optional `node`/`npm` versions, and `ALCHEMESH_MCP_ROOT` validation (using the same root rules as `alchemesh-mcp`). Missing optional tools are informational; an invalid `ALCHEMESH_MCP_ROOT` reports an error and exits `1`.
 
 ## Exit codes
 

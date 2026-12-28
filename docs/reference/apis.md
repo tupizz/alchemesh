@@ -9,7 +9,7 @@ The interfaces of Alchemesh, as these files define them: `crates/alchemesh-mcp/s
 - **Frame limit** (native server): a single request line larger than 16 MiB is rejected with JSON-RPC error `-32600`; the rest of the line is drained and the session stays usable.
 - **Protocol version**: `"2024-11-05"`.
 - **Server identity**: `{ "name": "alchemesh-mcp", "version": "0.4.8" }`.
-- **Supported methods**: `initialize`, `ping`, `tools/list`, `tools/call`.
+- **Supported methods**: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
 - **Size budget**: CI keeps the JSON of the four tool definitions under 4,200 bytes (`scripts/check_budgets.py`).
 - **File-access roots**: start either server with `--root DIR` (repeatable) or `ALCHEMESH_MCP_ROOT=DIR[:DIR]` to confine `eval.out`, `export.path`/`paths`, and `load()`/`import()` files to those folders. Symlinks (including dangling links) are resolved and `..` is collapsed before the check; a request with any path outside the roots is refused whole, before anything is written. With no root, `alchemesh-mcp` (native and npm) keeps to the folder it was started in. When that folder is a whole disk, or has your home folder in it, the server makes `alchemesh-workspace` in the home folder, or a new private folder in the temporary one if it cannot, keeps to it, and says so on stderr. The native `alchemesh-mcp`, `alchemesh-print --mcp` and `alchemesh-cad --mcp` exit 2 when a root is blank, a `--root` has no folder, or a root is not an existing folder. An `ALCHEMESH_MCP_ROOT` that is set and empty is a blank root, so `docker run -e ALCHEMESH_MCP_ROOT=$FOLDER` does not start an open server when `FOLDER` is missing. Recommended whenever an agent can be steered by untrusted content.
 - **Relative paths** in native and npm `alchemesh-mcp` resolve from the launch folder if it is inside any configured root. When launched outside all configured roots, the server uses the first root for exports and imports. For example, `out: ["b.glb"]` writes `<first-root>/b.glb`.
@@ -21,10 +21,10 @@ The interfaces of Alchemesh, as these files define them: `crates/alchemesh-mcp/s
 
 | Tool | Arguments | Defaults / behavior |
 | --- | --- | --- |
-| `eval` | `{ code: string, strict?: boolean, out?: string[], part?: string, scene?: boolean, size?: integer, view?: "quad" \| "front" \| "back" \| "right" \| "left" \| "top" \| "iso" }` | `strict` defaults to `true`. Executes `Alchemesh-Pipe` transactionally with auto-rollback on error or strict invariant failure. Scalar variables persist across calls (and roll back with `tx`); `_`-prefixed mesh vars stay local. Embeds `SPEC_PIPE` in the tool description. `out` exports or renders the listed paths in the same call (`.png` also returns inline). `scene: true` includes all named parts; `size` and `view` apply to fused previews. |
-| `inspect` | `{ topic?: "deform" \| "curves" \| "uv" \| "normals" \| "remesh" \| "scene", part?: string, lint?: boolean }` | With no `topic`, `part`, or `lint`, returns compact scene state, invariants, and tags. `part` returns that part's compiled features. `lint: true` runs Layer A craftsmanship checks and the pairwise contact graph. With `topic`, returns the domain specification for that topic. |
+| `eval` | `{ code: string, strict?: boolean, out?: string[], part?: string, scene?: boolean, size?: integer, view?: "quad" \| "front" \| "back" \| "right" \| "left" \| "top" \| "iso", mode?: "shaded" \| "section" \| "wire" \| "scale", inline?: boolean }` | `strict` defaults to `true`. Executes `Alchemesh-Pipe` transactionally with auto-rollback on error or strict invariant failure. Scalar variables persist across calls (and roll back with `tx`); `_`-prefixed mesh vars stay local. Embeds `SPEC_PIPE` in the tool description. `out` exports or renders the listed paths in the same call (`.png` also returns inline). `scene: true` includes all named parts; `size`, `view` and `mode` apply to fused previews, and `inline: false` leaves the picture out of the answer. |
+| `inspect` | `{ topic?: "deform" \| "curves" \| "uv" \| "normals" \| "remesh" \| "scene" \| "stdlib" \| "limits", part?: string, lint?: boolean }` | With no `topic`, `part`, or `lint`, returns compact scene state, invariants, and tags. `part` returns that part's compiled features. `lint: true` runs Layer A craftsmanship checks and the pairwise contact graph. With `topic`, returns the domain specification for that topic. |
 | `tx` | `{ action: "checkpoint" \| "rollback" \| "undo" \| "reset", tag?: string }` | `tag` defaults to `"default"`. Mutates or restores O(1) `Arc<PolyMesh>` scene snapshots (including scalar variables and `Scene.unit`). |
-| `export` | `{ path?: string, paths?: string[], part?: string, scene?: boolean, size?: integer, view?: "quad" \| "front" \| "back" \| "right" \| "left" \| "top" \| "iso" }` | Writes `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via local Blender bridge), or `.png` (`size` defaults to `512`). Provide `path` and/or a non-empty `paths` array; omitting both returns `ERR: missing 'path' or non-empty 'paths'`. Named `view` selects the PNG camera. When `scene: true`, exports or renders all named parts together. |
+| `export` | `{ path?: string, paths?: string[], part?: string, scene?: boolean, size?: integer, view?: "quad" \| "front" \| "back" \| "right" \| "left" \| "top" \| "iso", mode?: "shaded" \| "section" \| "wire" \| "scale", inline?: boolean }` | Writes `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.blend` (via local Blender bridge), or `.png` (`size` defaults to `512`). Provide `path` and/or a non-empty `paths` array; omitting both returns `ERR: missing 'path' or non-empty 'paths'`. Named `view` selects the PNG camera. When `scene: true`, exports or renders all named parts together. |
 
 Both servers reject unknown arguments and incorrect types before executing the tool. For example, `"scene": "true"` returns `ERR: 'scene' must be a boolean, got "true"`. Omit optional settings or pass `null` to use their defaults. For exports, choose either a named `part` or `scene: true`. A failed argument check leaves the scene and output files unchanged.
 
@@ -50,7 +50,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 | --- | --- | --- |
 | `loadAlchemesh` | `loadAlchemesh(wasmSource?: WasmSource, opts?: LoadAlchemeshOptions)` | `Promise<AlchemeshEngine>` |
 | `evalPipe` | `evalPipe(code: string, opts?: EvalOptions)` | `Promise<AlchemeshObservation>` |
-| `exportMesh` | `exportMesh(code: string, format?: "glb" \| "step" \| "stp" \| "3mf" \| "stl" \| "obj" \| "svg" \| "png", opts?: ExportOptions)` | `Promise<Uint8Array>` |
+| `exportMesh` | `exportMesh(code: string, format?: AlchemeshExportFormat, opts?: ExportOptions)` | `Promise<Uint8Array>` |
 | `renderPng` | `renderPng(code: string, size?: number, opts?: ExportOptions)` | `Promise<Uint8Array>` |
 | `drawSvg` | `drawSvg(code: string, opts?: ExportOptions)` | `Promise<string>` |
 | `getSpec` | `getSpec(opts?: SpecOptions)` | `Promise<string>` |
@@ -62,7 +62,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 - `LoadAlchemeshOptions`: `{ fresh?: boolean }` (`fresh: true` creates a new `WebAssembly.Instance` instead of reusing the cached engine).
 - `SessionEvalOptions`: `{ dialect?: AlchemeshDialect; strict?: boolean; unit?: AlchemeshUnit | string }` (`strict` defaults to `true`, `dialect` defaults to `"pipe"`).
 - `EvalOptions extends SessionEvalOptions`: adds `{ wasm?: WasmSource }`.
-- `ExportOptions extends EvalOptions`: adds `{ part?: string; size?: number }`.
+- `ExportOptions extends EvalOptions`: adds `{ part?: string; scene?: boolean; size?: number; view?: AlchemeshRenderView; mode?: "shaded" | "section" | "wire" | "scale" }`.
 - `EngineSpecOptions`: `{ dialect?: AlchemeshDialect; gbnf?: boolean }`; `SpecOptions extends EngineSpecOptions` adds `{ wasm?: WasmSource }`.
 - `TopicOptions`: `{ wasm?: WasmSource }`.
 - `AlchemeshObservation`: `{ ok: boolean; elapsed_ms: number; parts: Record<string, AlchemeshInvariants>; diff: string; warnings: string[]; text: string }`.
@@ -71,7 +71,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 ### `AlchemeshEngine`, `AlchemeshSession`, and isolate trap recovery
 
 - `engine.spec(opts?: EngineSpecOptions): string`: returns the compiled language specification or GBNF grammar.
-- `engine.specTopic(topic: string): string`: returns the domain specification for `"deform"`, `"curves"`, `"uv"` / `"normals"`, `"remesh"`, or `"scene"`.
+- `engine.specTopic(topic: string): string`: returns the domain specification for `"deform"`, `"curves"`, `"uv"` / `"normals"`, `"remesh"`, `"scene"`, `"stdlib"`, `"person"`, or `"limits"`.
 - `engine.formats(): AlchemeshFormat[]`: returns the extensions and MIME type of each file format, and whether the engine reads and writes it.
 - `engine.createSession(): AlchemeshSession`: allocates a stateful WASM scene session.
 - `session.setUnit(unit: AlchemeshUnit | string): string`: sets the session model unit (`m|cm|mm|um|in|ft`).

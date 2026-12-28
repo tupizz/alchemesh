@@ -44,7 +44,7 @@ Because the container requires zero GPU and ~15 MB RAM, it deploys directly to *
 
 ## Option C: Static Linux binaries & offline sandboxes (AWS Lambda, ChatGPT VM)
 
-There is no release to download yet, so make the files in your clone.
+Make the files in your clone.
 The `Dockerfile` builds them, and `--output` copies the static `alchemesh` and `alchemesh-server` to the folder `dist`:
 
 ```bash

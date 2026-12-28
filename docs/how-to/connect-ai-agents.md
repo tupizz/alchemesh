@@ -219,7 +219,7 @@ Agents with terminal access (Claude Code, Codex, `boat.dev`, E2B, Modal, Daytona
 ## Option C: Air-gapped / no-network sandboxes (ChatGPT VM & Custom GPTs)
 
 In offline containers without outbound internet (such as ChatGPT Code Interpreter), upload `alchemesh-sandbox-linux-x86_64.zip`.
-There is no release to download it from yet, so [make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
+[Make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
 It has a static `alchemesh`, the zero-dependency [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and `SKILL.md`:
 
 ```python

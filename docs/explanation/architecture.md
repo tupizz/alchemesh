@@ -2,9 +2,9 @@
 
 Alchemesh is organized as a single pure-Rust geometry and language core surrounded by four thin runtime surfaces: a native CLI, a stdio MCP server, a universal WebAssembly npm package (`alchemesh` for Node, Cloudflare Workers, Edge, and browsers), and an opt-in HTTP microservice (`alchemesh-server`). Every surface delegates parsing, execution, invariant verification, rendering, and export to the same underlying crates so a modeling script produces identical geometry regardless of where it runs.
 
-## Seventeen crates, two membership tiers
+## Two tiers of crates
 
-The Cargo workspace splits nineteen crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
+The Cargo workspace splits its crates into two explicit tiers to protect compile times, binary size, and zero-dependency portability.
 The diagram shows the core and the crates that ship it in another form; the domain crates are in the table below it.
 
 ```mermaid
@@ -63,7 +63,7 @@ flowchart LR
 - **`alchemesh-raster`**: Draws triangles, lines and labels into an image and writes it as PNG. It finds the nearest triangle of each pixel first, and then gives the pixel its colour once, from the material, its PNG or JPEG image and the studio light. It also packs and unpacks the DEFLATE data of images, 3MF files and links to the editor. It knows no mesh, camera or scene.
 - **`alchemesh-rig`**: The joints of a scene and where they take its parts. It has the one solver, which the engine uses for a file and a page uses for a drag, and it never sees a triangle.
 - **`alchemesh-person`**: A person to put in a scene. It reads `assets/person/person.bin`, gives the body a height, proportions, a face and a mix of expressions, and bends it with 64 joints. It knows no scene, language or file format. `person(...)` of the language only names a person: the host makes the mesh, with `alchemesh-app` in the programs and with `alchemesh-person-wasm` in a page.
-- **`alchemesh-core`**: The `Scene` transaction manager, all native exporters and importers, and the previews and SVG drawings. It also gives the five crates above their public names, so the crates above it depend on it alone.
+- **`alchemesh-core`**: The `Scene` transaction manager, all native exporters and importers, and the previews and SVG drawings. It also gives the geometry, surface, modeling, raster and rig crates their public names, so a crate that uses the engine names only this one for them.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
 - **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It also reads the options of a JSON request, for HTTP and MCP, and has the list of MCP tools, for the native and the npm server. Flags, status codes and the words of each answer stay in the interfaces, and `tests/interfaces.mjs` sends the same requests through all of them.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).

@@ -19,7 +19,7 @@ You are a coding agent with a shell, and the person is in this chat. Alchemesh i
 
 Ask these four questions together (some chat UIs cap multi-question prompts at four):
 
-1. **Install mode:** WebAssembly on Node 18+ (runs from a clone of the repository, no compiler needed) or native Rust release build (has `alchemesh convert`, and its `alchemesh inspect` also lists the flat faces and holes of a file)? Both open local files with `load()`.
+1. **Install mode:** WebAssembly on Node 18+ (runs with `npx` or from a clone, no compiler needed) or native Rust release build (has `alchemesh convert`, and its `alchemesh inspect` also lists the flat faces and holes of a file)? Both open local files with `load()`.
 2. **Integration:** MCP server (`alchemesh-mcp`), shell CLI (`alchemesh`), or both?
 3. **Client configuration** (if using MCP or Agent Skills): Which client should be configured — Claude Code, Cursor, Codex, Antigravity, or print the config snippet only without editing files?
 4. **Default model unit:** `mm` (recommended for 3D printing and mechanical CAD) or `m` (default for glTF / web / game engines)?
@@ -38,7 +38,7 @@ command -v cargo && cargo --version || true
 
 **Check:**
 - If `alchemesh` is already installed, report its version and path and ask whether to keep it or rebuild.
-- For **WebAssembly**, confirm `git` is installed and Node.js is `v18.0.0` or newer. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
+- For **WebAssembly**, confirm Node.js is `v18.0.0` or newer, and that `git` is installed if the person wants a clone. If Node is missing or too old, tell the person and ask before installing or switching to the native Rust build.
 - For **native Rust**, confirm `cargo`, `git` and a C linker (`cc`) are installed. If Cargo is missing, offer the WebAssembly path or ask before installing Rust (`rustup`).
 
 ---
@@ -46,6 +46,7 @@ command -v cargo && cargo --version || true
 ## 3. Get Alchemesh from its repository
 
 With `npx -y alchemesh` nothing has to be installed. A clone is for the native programs and for changes of the engine.
+Without a clone, go on to Step 4. In the later steps, write `npx -y alchemesh` in place of `node ~/src/alchemesh/bin/alchemesh.mjs`, and `npx -y alchemesh mcp` in place of `node ~/src/alchemesh/bin/alchemesh-mcp.mjs`. For `--root`, use the person's project folder.
 
 Ask the person where to clone the repo (suggest `~/src/alchemesh`). If that directory already exists, ask before touching or updating it.
 
@@ -84,7 +85,7 @@ Prints `alchemesh <version>` and the `Alchemesh-Pipe` header.
 
 ## 4. Wire up the MCP server (if requested)
 
-Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in under 800 tokens.
+Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in about 1,300 tokens.
 
 Choose the command matching Step 3 (pass `--root /path/to/project` to confine reads/writes to the project folder):
 - **Path A (WebAssembly):** command `"node"`, args `["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]`

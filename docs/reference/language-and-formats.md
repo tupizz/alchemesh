@@ -236,7 +236,7 @@ The requirements are for strict mode.
 
 ## Export and import formats
 
-Import and export support are tracked separately below for core Alchemesh (`alchemesh`, `alchemesh-mcp`, `alchemesh`, `alchemesh-server`):
+Import and export support are tracked separately below for core Alchemesh (`alchemesh`, `alchemesh-mcp`, the npm package and `alchemesh-server`):
 
 | Format | Extension | Import (core) | Export (core) | Unit handling | Axis / notes |
 | --- | --- | --- | --- | --- | --- |
@@ -342,4 +342,4 @@ Lights that a script adds with `light()` are in the `.glb`, and the preview does
 Alchemesh focuses on fast headless procedural solid/mesh modeling, strict-by-default manifold booleans, CAD/slicer exports, engineering blueprints, and lightweight studio previews:
 
 - **Use Alchemesh** to construct parametric geometry, run CSG booleans/bevels/shells, verify watertightness and clearances, and export `.glb`, `.step`, `.3mf`, `.stl`, `.obj`, `.svg`, `.png`, or hand-off `.blend` files.
-- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning, keyframe animation, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) for what Alchemesh will do itself, and the [Goal Planner guide](https://github.com/tupizz/alchemesh/blob/main/examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).
+- **Hand off to Blender or companion tools** for opening/editing existing `.blend` scenes, rigging and skinning of your own characters, organic sculpting, image texture painting / map baking, and final path-traced rendering. See [`ROADMAP.md`](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) for what Alchemesh will do itself, and the [Goal Planner guide](https://github.com/tupizz/alchemesh/blob/main/examples/goal-planner/README.md) for multi-engine pipelines (`Hullyeah` for mesh conditioning/colliders, `BoneDry` for rigging/animation, `Jolteon` for lighting/rendering).
