@@ -28,7 +28,7 @@ stand = cyl(0.03, table_height - 0.03, segs=48, z0=0) | add(cyl(0.2, 0.025, segs
 def cup(x, y) = cyl(0.036, 0.08, segs=64, z0=table_height) | cut(cyl(0.031, 0.09, segs=64, z0=table_height + 0.055)) | add(torus(0.022, 0.005) | rot(90, 0, 0) | move(0.04, 0, table_height + 0.042)) | color(0.92, 0.91, 0.88) | move(x, y, 0)
 cup_ana = cup(-0.14, 0.1)
 cup_leo = cup(0.05, 0.19)
-gift = box(0.12, 0.12, 0.13, at=gift_at, z0=table_height) | bevel(sharp, 0.004, segs=2) | mat("red paper", color=(0.75, 0.08, 0.08), roughness=0.45)
+gift = box(0.12, 0.12, 0.13, at=gift_at, z0=table_height) | bevel(sharp, 0.004, segs=2) | mat("wrapping paper", color=(0.75, 0.08, 0.08), roughness=0.45)
 ${RIBBON}
 `;
 
