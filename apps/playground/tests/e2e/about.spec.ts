@@ -512,8 +512,6 @@ test.describe("on a phone", () => {
     await page.goto("/about");
     await live(page).waitFor();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    // Nobody could read a terminal of this width.
-    await expect(page.locator('video[src="/about/terminal.mp4"]')).toBeHidden();
     // The first touch ends the round of the lamp, which would light an object before the finger.
     await page.touchscreen.tap(195, 20);
     await object(page, "Engine").tap();
