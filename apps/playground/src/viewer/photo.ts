@@ -19,6 +19,7 @@ import { TurntableCamera, type ViewName } from "./camera.ts";
 import { Film, toCanvas } from "./film.ts";
 import { isGlass } from "./glass.ts";
 import type { Backdrops } from "./lighting/backdrops.ts";
+import type { Lamp } from "./lighting/lamps.ts";
 import { Lighting } from "./lighting/lighting.ts";
 import { studio } from "./lighting/studio.ts";
 import type { Solid } from "./reach.ts";
@@ -72,7 +73,8 @@ export class Photographer {
   }
 
   /** The things that the next pictures show. */
-  place(things: Thing[]): void {
+  place(things: Thing[], lamps: readonly Lamp[] = []): void {
+    this.#lighting.use(studio, lamps);
     this.#model.clear();
     for (const { mesh } of this.#things) if (mesh instanceof InstancedMesh) mesh.dispose();
     this.#things = things;

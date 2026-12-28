@@ -8,11 +8,12 @@ import { STATIONS, withNumbers } from "../../src/about/stations.ts";
 const engine = await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)));
 const people = await loadPeople();
 
-/** The names of the parts. Strict refuses a script with a part that is open or empty. */
+/** The names of the parts. Strict refuses a script with a part that is open or empty. An example of ours opens in the editor without a warning. */
 function parts(script: string): string[] {
   const session = engine.createSession();
   try {
-    const { diff } = people.during(session, () => session.eval(script, { strict: true })) as { diff: string };
+    const { diff, warnings } = people.during(session, () => session.eval(script, { strict: true })) as { diff: string; warnings: string[] };
+    assert.deepEqual(warnings, []);
     return [...diff.matchAll(/\+(\w+)/g)].map(([, name]) => name).sort();
   } finally {
     session.free();
@@ -20,7 +21,7 @@ function parts(script: string): string[] {
 }
 
 for (const { id, numbers } of STATIONS) {
-  test(`the ${id} on the about page keeps every part at both ends of every number`, async () => {
+  test(`the ${id} on the about page keeps every part at both ends of every number, without a warning`, async () => {
     const script = await readFile(new URL(`../../src/about/objects/${id}.alchemesh`, import.meta.url), "utf8");
     const whole = parts(script);
     assert.ok(whole.length > 0);

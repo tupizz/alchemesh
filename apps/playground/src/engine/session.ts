@@ -99,7 +99,7 @@ export class Session {
   #runWith(script: string, start: number, asked: Set<string>): RunResult {
     const scene = this.#live;
     try {
-      const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
+      const { unit, nodes, parts: measured, warnings, text, rig, motion, lights = [] } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
       const places = new Map<string, Place>();
       for (const { name, copy_of, mesh, matrix } of nodes) {
@@ -131,6 +131,7 @@ export class Session {
         absent: missingFrom(script, this.#files).filter((name) => kindOf(name) === "image"),
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
+        lights,
         warnings,
         // The engine compares with an empty scene, so each part would be new.
         report: text.replace(/\ndiff: .*/, ""),
