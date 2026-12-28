@@ -21,6 +21,7 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
+use crate::proofs::{Proof, Proofs};
 use crate::ops;
 use crate::primitives;
 use crate::rig::Motion;
@@ -451,7 +452,11 @@ pub struct Scene {
     /// Persistent seam-wrinkle hints recorded by uncreased `subsurf()` for `lint()` (#764).
     pub subsurf_seam_warnings: Vec<String>,
     op_cache: Option<Arc<Mutex<OpCache>>>,
+    proofs: Arc<Mutex<Proofs>>,
 }
+
+/// No shell overlaps another, and no face crosses another.
+const ALL_CLEAR: (Option<OverlapCheck>, Option<OverlapCheck>) = (Some(OverlapCheck::Clear), Some(OverlapCheck::Clear));
 
 impl Default for Scene {
     fn default() -> Self {
@@ -484,6 +489,7 @@ impl Scene {
             eval_warnings: Vec::new(),
             subsurf_seam_warnings: Vec::new(),
             op_cache: None,
+            proofs: Arc::default(),
         }
     }
 
@@ -2712,8 +2718,16 @@ impl Scene {
             inv = MeshInvariants::compute_known(&mesh, manifold_ok);
         }
         let (final_certs, (cached_overlap, cached_self_ix)) = if self.strict_manifold {
+            let shape = mesh.geometry_fingerprint();
+            let known_checks = match known_checks {
+                (None, None) if self.proof_of(shape).is_clear => ALL_CLEAR,
+                known => known,
+            };
             let checks =
                 Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks)?;
+            if checks == ALL_CLEAR {
+                self.keep_proof(shape, Proof { is_clear: true, ..self.proof_of(shape) });
+            }
             // Later booleans on this part then only re-check the faces they create, and later
             // invariant passes skip the edge and vertex-fan checks just made.
             let newly_mf = !manifold_ok
@@ -2787,8 +2801,42 @@ impl Scene {
     pub fn fresh_with_same_cache(&self) -> Self {
         Self {
             op_cache: self.op_cache.clone(),
+            proofs: Arc::clone(&self.proofs),
             ..Self::new()
         }
+    }
+
+    fn proof_of(&self, shape: u128) -> Proof {
+        self.proofs.lock().map(|mut proofs| proofs.of(shape)).unwrap_or_default()
+    }
+
+    fn keep_proof(&self, shape: u128, proof: Proof) {
+        if let Ok(mut proofs) = self.proofs.lock() {
+            proofs.keep(shape, proof);
+        }
+    }
+
+    /// Whether a mesh is free of overlaps, and stays so wherever it is moved or turned and at any equal size.
+    /// It looks once for each shape.
+    #[doc(hidden)]
+    pub fn is_clear_at_every_place(&self, mesh: &PolyMesh) -> bool {
+        if mesh.is_person() {
+            return false;
+        }
+        let shape = mesh.geometry_fingerprint();
+        let known = self.proof_of(shape);
+        known.at_every_place.unwrap_or_else(|| {
+            let is_kept = crate::room::has_room_between_faces(mesh)
+                && (known.is_clear || crate::boolean::check_overlapping_components(mesh) == OverlapCheck::Clear);
+            self.keep_proof(shape, Proof { is_clear: known.is_clear || is_kept, at_every_place: Some(is_kept) });
+            is_kept
+        })
+    }
+
+    /// `mesh` is a shape that [`Scene::is_clear_at_every_place`], at another place.
+    #[doc(hidden)]
+    pub fn is_the_same_at_another_place(&self, mesh: &PolyMesh) {
+        self.keep_proof(mesh.geometry_fingerprint(), Proof { is_clear: true, at_every_place: Some(true) });
     }
 
     fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {

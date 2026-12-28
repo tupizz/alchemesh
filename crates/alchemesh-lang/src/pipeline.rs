@@ -24,6 +24,7 @@ use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
+use alchemesh_core::room::cuts_of_wide_faces;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::uv::ImageFit;
@@ -54,6 +55,25 @@ pub(crate) type CachedChecks = (
     Option<alchemesh_core::boolean::OverlapCheck>,
 );
 pub(crate) type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
+
+/// What is still known about a mesh after a step. A closed surface is about its faces, and not about places.
+#[derive(Clone, Copy)]
+pub(crate) enum Kept {
+    Nothing,
+    Closed(bool),
+    /// Free of overlaps at every place
+    Clear { is_closed: bool },
+}
+
+impl Kept {
+    pub(crate) fn is_clear(self) -> bool {
+        matches!(self, Self::Clear { .. })
+    }
+}
+
+/// A solid with fewer faces is checked again in less time than it takes to keep anything.
+const WORTH_A_PROOF: usize = 1000;
+
 type CertifiedMesh = (PolyMesh, Option<(bool, bool)>, CachedChecks);
 
 #[derive(Debug, Clone)]
@@ -3840,33 +3860,8 @@ impl Evaluator<'_> {
             return Ok(hit);
         }
         let mark = self.scene.op_mark();
-        // Carry cached overlap/self-intersection verdicts (and manifold cert) across similarity
-        // transforms (`move`, `rot`, positive uniform `scale`) unless a huge translation could
-        // lose enough f64 mantissa bits to collapse a tiny gap (#830).
-        let can_preserve = (known_checks.0.is_some()
-            || known_checks.1.is_some()
-            || known_certs.is_some())
-            && Placement::is_one(op_name);
-        let preserved = if can_preserve {
-            let preserve_checks = Placement::read(op_name, &pos, "").is_ok_and(|placement| placement.keeps_gaps(&mesh));
-            if preserve_checks {
-                let mf = known_certs.is_some_and(|(_, m)| m);
-                let si = known_certs.is_some_and(|(s, _)| s)
-                    || known_checks.1 == Some(alchemesh_core::boolean::OverlapCheck::Clear);
-                let checks = (
-                    known_checks.0,
-                    known_checks.1.or_else(|| {
-                        si.then_some(alchemesh_core::boolean::OverlapCheck::Clear)
-                    }),
-                );
-                let certs = (si || mf).then_some((si, mf));
-                (certs, checks)
-            } else {
-                (None, (None, None))
-            }
-        } else {
-            (None, (None, None))
-        };
+        let placed = self.kept_when_placed(&mesh, known_certs, known_checks, op_name, &pos);
+        let wide = placed.is_clear().then(|| cuts_of_wide_faces(&mesh)).unwrap_or_default();
 
         let if_unchanged = operations::advice_if_unchanged(op_name).map(|advice| (advice, ShapePrint::of(&mesh)));
         let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
@@ -3875,7 +3870,10 @@ impl Evaluator<'_> {
                     .map(|(m, certs)| (m, Some(certs), (None, None)))
             } else {
                 self.apply_pipe_op_inner(Arc::unwrap_or_clone(mesh), op_name, pos, kw, line)
-                    .map(|m| (m, preserved.0, preserved.1))
+                    .map(|m| {
+                        let (certs, checks) = self.known_after(placed, &wide, &m);
+                        (m, certs, checks)
+                    })
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
@@ -3903,6 +3901,45 @@ impl Evaluator<'_> {
             self.scene.store_op(key, &mark, &res);
         }
         Ok(res)
+    }
+
+    /// What a step that only takes another place keeps of what is known about a mesh. A large solid is proved
+    /// before it goes anywhere, because the proof is good for the next place too.
+    pub(crate) fn kept_when_placed(
+        &self,
+        mesh: &PolyMesh,
+        certs: Option<(bool, bool)>,
+        checks: CachedChecks,
+        name: &str,
+        values: &[Val],
+    ) -> Kept {
+        let keeps_shape = Placement::is_one(name)
+            && Placement::read(name, values, "").is_ok_and(|placement| placement.keeps_shape(mesh));
+        if !keeps_shape {
+            return Kept::Nothing;
+        }
+        let is_checked = !self.current_target.as_deref().is_some_and(|target| target.starts_with('_'));
+        let is_proved = certs.is_some_and(|(is_clear, _)| is_clear);
+        let is_worth_it = checks != (None, None)
+            || self.scene.strict_manifold && (is_proved || is_checked && mesh.faces.len() >= WORTH_A_PROOF);
+        let is_closed = certs.is_some_and(|(_, is_closed)| is_closed);
+        match is_worth_it && self.scene.is_clear_at_every_place(mesh) {
+            true => Kept::Clear { is_closed },
+            false => Kept::Closed(is_closed),
+        }
+    }
+
+    /// `wide` has the triangles that the faces of the mesh had before: the checks read them again here.
+    pub(crate) fn known_after(&self, kept: Kept, wide: &[[usize; 3]], mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
+        let clear = Some(alchemesh_core::boolean::OverlapCheck::Clear);
+        match kept {
+            Kept::Clear { is_closed } if cuts_of_wide_faces(mesh) == wide => {
+                self.scene.is_the_same_at_another_place(mesh);
+                (Some((true, is_closed)), (clear, clear))
+            }
+            Kept::Clear { is_closed: true } | Kept::Closed(true) => (Some((false, true)), (None, None)),
+            _ => (None, (None, None)),
+        }
     }
 
     /// Cache key of a pipe operation, when it is costly and its result depends only on its

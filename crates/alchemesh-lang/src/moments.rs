@@ -12,6 +12,7 @@ use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
+use alchemesh_core::room::cuts_of_wide_faces;
 use alchemesh_core::scene::{in_order, instants, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
@@ -423,13 +424,17 @@ impl Evaluator<'_> {
                     (made.origin, made.certs, made.checks) = ((source, place), certs, checks);
                 } else {
                     made.origin = (source, then(&place, Placement::read(name, &given.positional, "")?));
-                    (made.certs, made.checks) = known;
+                    made.certs = known.0.map(|(_, is_closed)| (false, is_closed));
                 }
                 if !is_passed_on {
                     let (source, place) = &made.origin;
                     let mut mesh = PolyMesh::clone(source);
                     mesh.turn(&place.turn);
                     mesh.translate(Vec3::from_array(place.shift));
+                    // The source is the solid that was proved, whatever the steps between.
+                    let kept = self.kept_when_placed(source, known.0, known.1, "move", &place.shift.map(Val::Num));
+                    let wide = if kept.is_clear() { cuts_of_wide_faces(source) } else { Vec::new() };
+                    (made.certs, made.checks) = self.known_after(kept, &wide, &mesh);
                     made.mesh = Arc::new(mesh);
                 }
             }
