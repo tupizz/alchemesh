@@ -258,3 +258,13 @@ for (const [name, options] of [["today", {}], ["that asks which version the serv
     await client.close();
   });
 }
+
+test("a program that waits for news of the tools is told at once that there will be none", { timeout: 20_000 }, async () => {
+  const client = new Client({ name: "test", version: "1" }, { versionNegotiation: { mode: "auto" } });
+  await client.connect(new StreamableHTTPClientTransport(new URL(service.url)));
+
+  const news = await client.listen({ toolsListChanged: true, resourcesListChanged: true });
+
+  assert.equal(await news.closed, "graceful");
+  await client.close();
+});
