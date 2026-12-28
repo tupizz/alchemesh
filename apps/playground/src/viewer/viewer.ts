@@ -30,7 +30,7 @@ import type { ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Box, Geometry, Part, Vec3, View } from "../engine/types.ts";
+import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
 import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
@@ -221,7 +221,11 @@ export class Viewer {
   #movement: Movement | null = null;
   #player = new Player();
   #overlay = new ThreeScene();
-  #materials = new Materials();
+  #materials = new Materials(() => {
+    // The photographer has the materials that were there before.
+    this.#isPosed = false;
+    this.#draw();
+  });
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -232,6 +236,7 @@ export class Viewer {
   /** The face that the panels are about, and the one under the pointer. */
   #chosen: Mark | null = null;
   #hovered: Mark | null = null;
+  #receiver: string | null = null;
   #tool: Tool = "move";
   #grab: { hand: Grab; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
@@ -301,8 +306,8 @@ export class Viewer {
     this.#resize();
   }
 
-  /** Shows these parts. `geometries` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
-  show(parts: Part[], geometries: Geometry[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
+  /** Shows these parts. `geometries` and `images` are the ones that earlier calls did not bring, and `hand` is what the parts in the hand are called now. */
+  show(parts: Part[], geometries: Geometry[], images: Image[], unit: string, hand: readonly string[] | null = null, movement: Movement | null = null): void {
     if (this.#grab && hand) this.#selection = hand;
     this.#unit = unit;
     this.#isPosed = false;
@@ -335,6 +340,8 @@ export class Viewer {
     for (const gone of before.values()) this.#remove(gone);
     const used = new Set(parts.map((part) => part.geometry));
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
+    const seen = [...this.#shapes.values()].flatMap(({ source }) => source.materials).flatMap(({ image, glow }) => [image, glow]);
+    this.#materials.take(images, new Set(seen.flatMap((one) => one?.id ?? [])));
     this.#movement = movement;
     this.#player.take(movement?.seconds ?? 0, this.#moves);
     this.#sweep();
@@ -394,6 +401,31 @@ export class Viewer {
     this.#movable = movable;
     if (this.#hovered?.part !== this.#opened) this.#hovered = this.#mark(this.#hovered, null);
     this.#refresh();
+  }
+
+  /** What is under a point of the page: a part and one of its triangles, or `null` beside them. `undefined` outside of the view. */
+  under(clientX: number, clientY: number): { part: string; triangle: number } | null | undefined {
+    if (document.elementFromPoint(clientX, clientY) !== this.#renderer.domElement) return undefined;
+    const hit = this.#hit(this.#rayAt(clientX, clientY));
+    return hit && { part: hit.name, triangle: hit.triangle };
+  }
+
+  /** Marks the part that gets what the hand holds over the page. */
+  mark(part: string | null): void {
+    if (part === this.#receiver) return;
+    this.#receiver = part;
+    this.#draw();
+  }
+
+  /** How large a part is where the script makes it, whatever its copies do. */
+  sizeOf(part: string): Vec3 | null {
+    const shape = this.#shapes.get(this.#shown.get(part)?.part.geometry ?? "");
+    return shape ? shape.mesh.boundingBox!.getSize(new Vector3()).toArray() : null;
+  }
+
+  /** The word of the language for only this face. */
+  sideOf({ part, face }: Piece): string | null {
+    return this.#piecesOf(part)?.sideOf(face) ?? null;
   }
 
   /** The face at this place of the page, and the edge that is near. */
@@ -1297,6 +1329,7 @@ export class Viewer {
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
+    if (this.#receiver) this.#drawOutline([this.#receiver], SELECTION, camera);
     if (!this.#hovered || !this.#chosen || !isSame(this.#hovered, this.#chosen)) this.#drawMark(this.#hovered, HOVERED, camera);
     this.#drawMark(this.#chosen, 1, camera);
     this.#drawHandles(camera);
@@ -1430,6 +1463,7 @@ function toBuffer(source: Geometry): BufferGeometry {
   geometry.setAttribute("position", new BufferAttribute(source.positions, 3));
   geometry.setAttribute("normal", new BufferAttribute(source.normals, 3));
   if (source.colors) geometry.setAttribute("color", new BufferAttribute(source.colors, 4));
+  if (source.uvs) geometry.setAttribute("uv", new BufferAttribute(source.uvs, 2));
   geometry.setIndex(new BufferAttribute(source.indices, 1));
   for (const { start, count, material } of source.groups) geometry.addGroup(start, count, material);
   return geometry;

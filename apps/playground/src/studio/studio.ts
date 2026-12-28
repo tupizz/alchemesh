@@ -17,11 +17,13 @@ import type { ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
-import { around, type Dropped, IN_A_METRE, write as lineFor } from "../files/lines.ts";
+import { sidesOf } from "../files/image.ts";
+import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
@@ -39,7 +41,7 @@ import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
-import { EARLIER, look } from "./look.ts";
+import { COPIES, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
@@ -113,7 +115,14 @@ interface Taken {
   part: string;
   fills: Box | null;
   isYUp?: boolean;
+  /** It is an image, and the part was there before. */
+  isOn?: boolean;
 }
+
+/** Where an image goes: on a part or on the chosen face of it, or `null` for a place of its own. */
+type ImageSpot = { part: string; piece: Piece | null } | null;
+/** How the words start that say so. */
+export const ON = "Put on ";
 
 /** The width that a change gives to an edge. */
 const widthIn = (change: Change): number | null =>
@@ -615,7 +624,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, ...(selected !== this.#state.selected && { also: new Map() }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy);
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -918,7 +927,7 @@ export class Studio {
     this.#viewer?.follow("nothing");
     this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
-    const isShape = isValue || change.kind === "round" || change.kind === "color";
+    const isShape = isValue || change.kind === "round" || change.kind === "color" || change.kind === "image";
     const { settled } = this.document;
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
@@ -1254,6 +1263,32 @@ export class Studio {
     return closed(this.#state, !missingFrom(this.document.settled, this.#files).length);
   }
 
+  /** Where an image goes that somebody drops here. Beside the view, that is the selected part. */
+  spotAt(x: number, y: number): ImageSpot {
+    const under = this.#viewer?.under(x, y);
+    if (under === undefined) return this.#selectedSpot;
+    if (!under) return null;
+    return { part: under.part, piece: this.#chosenFace?.part === under.part ? this.#chosenFace : null };
+  }
+
+  /** An edge has no place for an image. */
+  get #chosenFace(): Piece | null {
+    const piece = this.#chosen?.piece;
+    return piece && !piece.edge ? piece : null;
+  }
+
+  get #selectedSpot(): ImageSpot {
+    const { selected } = this.#state;
+    return selected === null ? null : { part: selected, piece: this.#chosenFace };
+  }
+
+  /** Marks what gets an image that is let go here, and says it in words. */
+  offer(x: number, y: number): string {
+    const spot = this.spotAt(x, y);
+    this.#viewer?.mark(spot?.part ?? null);
+    return spot ? `${ON}${spot.piece ? "the chosen face of " : ""}${spot.part}` : "Drop to add";
+  }
+
   /** Asks the person for files, as if they had dropped them. */
   pickFiles(): void {
     const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: ACCEPTED });
@@ -1262,12 +1297,12 @@ export class Studio {
   }
 
   /** Puts what is in the files beside the scene, after those of before, so each finds its own name and place. */
-  take(files: readonly File[]): Promise<void> {
+  take(files: readonly File[], spot = this.#selectedSpot): Promise<void> {
     // What went wrong with those does not stop these.
-    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files)));
+    return (this.#taking = this.#taking.catch(() => {}).then(() => this.#takeAll(files, spot)));
   }
 
-  async #takeAll(dropped: readonly File[]): Promise<void> {
+  async #takeAll(dropped: readonly File[], spot: ImageSpot): Promise<void> {
     const { files, refused } = await whole(dropped);
     for (const { name, why } of refused) this.#refuse(`${name}: ${why}`);
     const taken: Taken[] = [];
@@ -1277,7 +1312,8 @@ export class Studio {
     let isShown = true;
     for (const file of files) {
       try {
-        const one = await this.#take(file, like, taken);
+        // A part has room for one image, so the others get a place of their own.
+        const one = await this.#take(file, like, taken, taken.some(({ isOn }) => isOn) ? null : spot);
         if (one) taken.push(one);
         isShown = false;
       } catch (error) {
@@ -1290,7 +1326,7 @@ export class Studio {
       isShown = true;
     }
     const result = isShown ? null : await this.#runKept();
-    const last = taken.findLast(({ fills }) => fills)?.part;
+    const last = taken.findLast(({ fills, isOn }) => fills || isOn)?.part;
     // What the person has in the hand stays there.
     if (last && result?.ok !== false && this.#state.gesture === null && this.#state.parts.some(({ name }) => name === last)) this.select(last, true);
     const turned = taken.filter(({ isYUp }) => isYUp).map(({ name }) => name);
@@ -1305,18 +1341,21 @@ export class Studio {
   }
 
   #refuse(text: string): void {
-    const { room, error } = this.#state;
+    const { room, error, absent } = this.#state;
     // Who can only look has no conversation, and reads it where the script asks for the file.
     if (room && !room.canEdit && error?.file) this.#set({ error: { ...error, message: `${text.replace(/\.$/, "")}. Drop ${error.file}, or choose it here.` } });
+    else if (room && !room.canEdit && absent.length) this.#set({ absentWhy: `${text.replace(/\.$/, "")}.` });
     else this.#log({ kind: "problem", text, fix: null });
   }
 
   /** Writes a file that is new in the script, and gives nothing for one that the script waits for. Fails with why it cannot be used. */
-  async #take(file: File, like: Box | null, before: readonly Taken[]): Promise<Taken | null> {
+  async #take(file: File, like: Box | null, before: readonly Taken[], spot: ImageSpot): Promise<Taken | null> {
     const kind = kindOf(file.name);
-    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), a font (TTF) or a table (CSV).");
+    if (/\.webp$/i.test(file.name)) throw new Error("no script can use a WebP. Save it as PNG or JPEG.");
+    if (!kind) throw new Error("drop a model (GLB, OBJ, STL), a drawing (SVG, DXF), an image (PNG, JPEG), a font (TTF) or a table (CSV).");
     if (file.size > LARGEST_FILE) throw new Error(TOO_LARGE);
     const bytes = new Uint8Array(await file.arrayBuffer());
+    if (kind === "image") return this.#takeImage(file, bytes, like, before, spot);
     return kind === "table" ? this.#takeTable(file.name, bytes) : this.#takeShape(kind, file.name, bytes, like, before);
   }
 
@@ -1331,6 +1370,48 @@ export class Studio {
     this.#viewer?.follow(scene ? "changes" : "scene");
     this.#add(script);
     return { name, part, fills, isYUp: box.isYUp };
+  }
+
+  /** On the part that it was dropped on, or on a plate of its own. */
+  async #takeImage(file: File, bytes: Uint8Array, like: Box | null, before: readonly Taken[], spot: ImageSpot): Promise<Taken | null> {
+    sidesOf(bytes);
+    // The browser reads it beside the page, and turns a photo that says so.
+    const seen = await createImageBitmap(file).catch(() => {
+      throw new Error("it is damaged, and nobody can read it. Save it again.");
+    });
+    const { width, height } = seen;
+    seen.close();
+    const { name, isWanted } = this.#nameFor(file.name, bytes);
+    const on = spot && !isWanted ? this.#paintable(spot) : null;
+    if (!(await this.#isNew(name, bytes, isWanted))) return null;
+    if (on) {
+      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
+      if (script === null) throw new Error(`${on.part} is no longer in the script.`);
+      this.#viewer?.follow("nothing");
+      this.#add(script);
+      return { name, part: on.part, fills: null, isOn: true };
+    }
+    const scene = around([this.#viewer?.bounds() ?? [], before.flatMap(({ fills }) => fills ?? [])].flat());
+    const { script, part, fills } = writePlate(this.document.settled, name, { width, height }, scene, like, this.#state.unit);
+    this.#viewer?.follow(scene ? "changes" : "scene");
+    this.#add(script);
+    return { name, part, fills };
+  }
+
+  /** The part of the script that an image on this part goes to, and how wide it is there. Fails with why nobody can put one on it. */
+  #paintable({ part, piece }: NonNullable<ImageSpot>): { part: string; source: string; size: number; faces?: string } {
+    const script = this.document.settled;
+    const isCopied = part.endsWith(COPIES);
+    const name = isCopied ? part.slice(0, -COPIES.length) : part;
+    const source = isCopied ? copiedFrom(script, name) : this.#statementOf(part) ? part : null;
+    if (!source) {
+      throw new Error(isCopied ? `the script paints the copies of ${name} in their inst(). Take the color out of that line, and drop the image again.` : `no line of the script makes only ${part}, so there is no place to write the image.`);
+    }
+    const size = Math.max(...(this.#viewer?.sizeOf(part) ?? [1]));
+    if (!piece) return { part, source, size };
+    const faces = this.#viewer?.sideOf(piece);
+    if (!faces) throw new Error(`the script has no word for only this face of ${part}. Press Escape to let go of the face, and the image goes on the whole part.`);
+    return { part, source, size, faces };
   }
 
   /** The scene shows nothing of a table, so the page says that it is there. */
@@ -1381,10 +1462,10 @@ export class Studio {
   }
 
   /** A link and a shared scene only have the script. */
-  #noteFiles(who: string, files: Iterable<string> = this.#files.keys()): void {
+  #noteFiles(who: string, files: Iterable<string> = this.#files.keys(), then = "They can drop the same file on their page."): void {
     const used = missingFrom(this.document.settled, new Map());
     const names = [...files].filter((name) => used.includes(name));
-    const text = `${who} ${names.join(", ")}. They can drop the same file on their page.`;
+    const text = `${who} ${names.join(", ")}. ${then}`;
     const isSaid = this.#state.log.some((entry) => entry.kind === "notice" && entry.text === text);
     if (names.length && !isSaid) this.#log({ kind: "notice", text });
   }
@@ -1401,7 +1482,10 @@ export class Studio {
   }
 
   async download(format: Format): Promise<boolean> {
+    const { absent } = this.#state;
     save(new Blob([await this.#engine.export(format)]), format);
+    // The other formats have no images.
+    if (format === "glb") this.#noteFiles("The downloaded file does not get", absent, "It is grey there. Drop it on this page and download again.");
     count("downloaded");
     return true;
   }
@@ -1703,6 +1787,7 @@ export class Studio {
     let demo: Demo | null = null;
     const first = async () => {
       ({ demo } = await persist(listed.load));
+      for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
@@ -1960,14 +2045,14 @@ export class Studio {
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
     this.#hold(scene.rig, script === this.#ahead);
-    this.#viewer?.show(scene.parts, scene.geometries, scene.unit, hand, scene.moving && new Movement(scene.moving));
+    this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving));
     this.#noteTime();
     if (this.#state.video) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     clearTimeout(this.#latePicture);
     this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
     if (!selection.length) return;

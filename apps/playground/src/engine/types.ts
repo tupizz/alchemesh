@@ -10,6 +10,19 @@ import type { ScriptCamera } from "./cameras.ts";
 
 export type Vec3 = [number, number, number];
 
+/** Which image a material has, and what is beside it in each direction, as glTF writes it. */
+export interface MaterialImage {
+  id: string;
+  wrap: [number, number];
+}
+
+/** The file of an image. */
+export interface Image {
+  id: string;
+  type: "image/png" | "image/jpeg";
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
 /** Colours are linear RGB, as glTF stores them. */
 export interface Material {
   name: string;
@@ -20,6 +33,10 @@ export interface Material {
   emissive: Vec3;
   transmission: number;
   doubleSided: boolean;
+  /** It multiplies `color`. */
+  image: MaterialImage | null;
+  /** It multiplies `emissive`. */
+  glow: MaterialImage | null;
 }
 
 /** An image for a model to look at. */
@@ -36,6 +53,8 @@ export interface Geometry {
   indices: Uint32Array;
   /** Linear RGBA per vertex. */
   colors: Float32Array | null;
+  /** Where each vertex is in the images, from their upper left corner. */
+  uvs: Float32Array | null;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: Material[];
@@ -61,7 +80,6 @@ export interface Measures {
   size: Vec3;
   volume: number;
   area: number;
-  triangles: number;
   watertight: boolean;
 }
 
@@ -70,6 +88,8 @@ export interface Part {
   geometry: string;
   /** Column-major matrices to the scene, which is Z-up and in the unit of the script. One per copy. */
   matrices: number[][];
+  /** What the scene draws for it, with every copy. */
+  triangles: number;
   /** Absent for the copies that `inst()` makes. */
   measures: Measures | null;
 }
@@ -102,6 +122,10 @@ export interface Scene {
   parts: Part[];
   /** Only the geometries that the previous scene did not have. */
   geometries: Geometry[];
+  /** Only the images that the previous scene did not have. */
+  images: Image[];
+  /** The images that this page does not have. Grey takes their place. */
+  absent: string[];
   rig: Rig | null;
   moving: Moving | null;
   warnings: string[];

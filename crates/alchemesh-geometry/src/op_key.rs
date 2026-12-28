@@ -48,8 +48,12 @@ impl OpKeyBuilder {
     }
 
     pub fn text(&mut self, s: &str) {
-        self.word(s.len() as u64);
-        for chunk in s.as_bytes().chunks(8) {
+        self.bytes(s.as_bytes());
+    }
+
+    pub fn bytes(&mut self, bytes: &[u8]) {
+        self.word(bytes.len() as u64);
+        for chunk in bytes.chunks(8) {
             let mut b = [0u8; 8];
             b[..chunk.len()].copy_from_slice(chunk);
             self.word(u64::from_le_bytes(b));

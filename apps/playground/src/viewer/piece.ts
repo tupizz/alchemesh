@@ -1,5 +1,5 @@
 /** A face of a part in the 3D view: what a click finds, and how to find it again in the next scene. */
-import { Box3, BufferAttribute, BufferGeometry, LineSegments, type Matrix4, Mesh, Vector3 } from "three";
+import { Box3, BufferAttribute, BufferGeometry, LineSegments, Matrix4, Mesh, Vector3 } from "three";
 import { type Edge, Faces } from "../engine/faces.ts";
 import type { EdgePlace, Geometry, Spot, Vec3 } from "../engine/types.ts";
 import { OUTLINED } from "./outline.ts";
@@ -24,6 +24,16 @@ interface Look {
   normal: Vec3;
   size: number;
 }
+
+/** The words of the language for each axis: what looks that way, and what is the farthest there. */
+const SIDES = [
+  [["left", "min_x"], ["right", "max_x"]],
+  [["front", "min_y"], ["back", "max_y"]],
+  [["bottom", "min_z"], ["top", "max_z"]],
+] as const;
+/** How much of its normal a face has along an axis when the engine says that it looks that way. */
+const STEEP = 0.7;
+const HERE = new Matrix4();
 
 interface Measured {
   looks: Look[];
@@ -125,6 +135,27 @@ export class Pieces {
   #edge(part: string, place: Matrix4, face: number, edge: Edge, measured = this.#measure(place)): Piece {
     const { look, middle } = this.#lookOf(place, edge, measured);
     return { part, face, spot: { at: middle, normal: look.normal }, look, edge, rounds: this.#rounds(place, edge) };
+  }
+
+  /** The word of the language that chooses this face and no other. `null` when there is none. */
+  sideOf(face: number): string | null {
+    const { positions, indices } = this.#source;
+    const own = new Set(this.#faces.triangles(face));
+    const all = Array.from({ length: indices.length / 3 }, (_, triangle) => {
+      const { middle, across } = this.#triangle(HERE, triangle);
+      return { triangle, middle, normal: across.normalize() };
+    });
+    const isOnly = (found: typeof all) => found.length === own.size && found.every(({ triangle }) => own.has(triangle));
+    const box = new Box3().setFromArray(positions);
+    const near = box.getSize(new Vector3()).length() * 1e-4;
+    for (const [axis, [low, high]] of SIDES.entries()) {
+      for (const [sign, [side, extreme]] of [[-1, low], [1, high]] as const) {
+        if (isOnly(all.filter(({ normal }) => sign * normal.getComponent(axis) > STEEP))) return side;
+        const end = (sign < 0 ? box.min : box.max).getComponent(axis);
+        if (isOnly(all.filter(({ middle }) => Math.abs(middle.getComponent(axis) - end) < near))) return extreme;
+      }
+    }
+    return null;
   }
 
   #lookOf(place: Matrix4, edge: Edge, { looks, length, center }: Measured): { look: Look; middle: Vec3 } {

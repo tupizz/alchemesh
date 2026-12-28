@@ -88,6 +88,24 @@ test("all the numbers are one click away, and stay open for the next part and th
   await expect(field(playground, "cyl radius")).toBeHidden();
 });
 
+test("the image of a part is in sight too, takes no zero, and keeps its size when the part grows", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work('units("m")\nwall = box(2, 0.2, 2, at=(0, 0, 1)) | mat("brick", texture="brick.png") | box_uv(size=0.5)\n', "wall");
+  const before = await textOf(page);
+  await expect(field(playground, "Image width")).toHaveValue("0.5");
+  await expect(numbers(playground)).toHaveAttribute("aria-expanded", "false");
+  await write(playground, "Image width", "0");
+  await expect(field(playground, "Image width")).toHaveValue("0.5");
+  expect(await textOf(page)).toBe(before);
+  await write(playground, "Width", "3");
+  await expect(playground.script).toContainText('wall = box(3, 0.2, 2, at=(0, 0, 1)) | mat("brick", texture="brick.png") | box_uv(size=0.5)');
+  await write(playground, "Image width", "0.25");
+  await expect(playground.script).toContainText("box_uv(size=0.25)");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(playground.script).toContainText("box_uv(size=0.5)");
+  await expect(playground.script).toContainText("box(3, 0.2, 2");
+});
+
 test("the numbers of a chosen face are there without another click", async ({ playground, page }) => {
   await playground.open();
   await playground.work('units("m")\ncup = cyl(0.5, 1)\n', "cup");

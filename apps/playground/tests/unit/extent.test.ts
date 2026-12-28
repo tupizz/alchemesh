@@ -112,6 +112,14 @@ test("the question is about one part, so the rest of a large scene costs nothing
   assert.ok(performance.now() - start < 400, `it took ${(performance.now() - start).toFixed(0)} ms`);
 });
 
+test("a part with an image has its measures, also while the page does not have the image", () => {
+  const wall = 'a = box(2, 1, 1) | mat("brick", texture="brick.png") | box_uv(size=0.5)\n';
+  // The page always shows a scene before it asks, and grey takes the place of the image from there on.
+  assert.equal(session.run(wall).ok, true);
+  near(extent(wall).size, [2, 1, 1]);
+  assert.equal(resize(wall, WIDTH, 3), wall.replace("box(2", "box(3"));
+});
+
 test("nothing has no width, and nobody makes a part of it", () => {
   for (const value of [0, -1, Number.NaN]) assert.equal(resize("a = box(1, 1, 1)\n", WIDTH, value), null);
 });

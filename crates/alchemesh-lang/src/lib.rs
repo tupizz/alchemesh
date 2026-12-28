@@ -295,14 +295,15 @@ const TOPICS: [(&str, &str); 8] = [
             "Alchemesh-Pipe // Smooth Normals, Tangents & LSCM UVs:\n\
              - `smooth(angle=35, weighted=true)` / `flat()` — auto-smooth & area/angle-weighted normals in GLB\n\
              - Bare `smooth(50)` or bare `flat()` (no part) changes the default for every part that never calls `smooth()`/`flat()`\n\
-             - `unwrap(angle=45, margin=0.01)` — pure-Rust LSCM conformal UV unwrap + MaxRects atlas pack into [0,1]^2 (auto-emits MikkTSpace glTF `TANGENT`)\n\
-             - `tangents(mode=\"mikk\"|\"radial\", origin=, axis=)` — emit glTF `TANGENT` (`VEC4`); `\"radial\"` infers revolution axis for spun-metal anisotropy\n\
-             - `vcolor(color=, low=, high=, ramp=[(pos, color), ...], axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake per-corner vertex colors (model-unit height ramps, gradients, directional/toon ramps, base/underside AO) exported as glTF 2.0 `COLOR_0`\n\
-             - `decimate(ratio=0.5)` or `decimate(faces=500)` — Link-Condition QEM LOD reduction keeping WT=ok NM=0"
+             - `unwrap(angle=45, margin=0.01)` — LSCM UV unwrap, packed into [0,1]^2 (also emits glTF `TANGENT`)\n\
+             - `box_uv(size=(width, height))` — the size of one image, from a corner of the part; `box_uv(rect=(0, 0, 1, 1), faces=\"front\")` — one whole image on one face. Then `mat(\"brick\", texture=\"brick.png\", faces=)`\n\
+             - `tangents(mode=\"mikk\"|\"radial\", origin=, axis=)` — emit glTF `TANGENT` (`VEC4`); `\"radial\"` finds the axis of spun metal\n\
+             - `vcolor(color=, low=, high=, ramp=[(pos, color), ...], axis=z, sun=, shadow=, ambient=0.35, steps=0, ao=0, faces=, multiply=false)` — bake vertex colors: height ramps, sun and shadow, toon steps, ambient occlusion\n\
+             - `decimate(ratio=0.5)` or `decimate(faces=500)` — fewer triangles, still closed"
         ),
         ("remesh",
             "Alchemesh-Pipe // Remesh, Repair, Bisect & Import:\n\
-             - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — topology-preserving mesh healing (welds vertices, removes degenerate/duplicate faces, splits boundary T-junctions, prunes non-manifold fins, fixes winding, caps holes while keeping original sharp CAD edges)\n\
+             - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — welds vertices, removes degenerate and duplicate faces, splits T-junctions, prunes non-manifold fins, fixes winding and caps holes; sharp edges stay\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — plane cut with a planar cap unless an existing opening survives\n\
              - `load(\"path.glb|obj|stl\", union=false)` — import external 3D asset (pass `union=true` to union multi-shell imports into one solid)\n\

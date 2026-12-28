@@ -138,6 +138,7 @@ function Look({ studio, state, part, materials }: { studio: Studio; state: State
           </dd>
         </div>
       )}
+      <ImageLine studio={studio} state={state} />
       {extent &&
         SIDES.map((name, side) => {
           const also = extent.also[side];
@@ -166,6 +167,24 @@ function Look({ studio, state, part, materials }: { studio: Studio; state: State
         })}
       {part.measures && !part.measures.watertight && <Solid isClosed={false} />}
     </dl>
+  );
+}
+
+/** The image on the part, and how wide it is there. */
+function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | null; state: State }) {
+  return (
+    image && (
+      <div>
+        <dt>Image</dt>
+        <dd title={image.file}>
+          {image.width === null ? (
+            image.file
+          ) : (
+            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
+          )}
+        </dd>
+      </div>
+    )
   );
 }
 
@@ -288,6 +307,7 @@ function Measures({ studio, state, part, materials, isPlain }: { studio: Studio 
           </dd>
         </div>
       ))}
+      {!isPlain && <ImageLine studio={studio} state={state} />}
       {measures && (
         <>
           <Row name="Size">
