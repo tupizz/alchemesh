@@ -27,9 +27,44 @@ pub(crate) fn write(number: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
+/// The sine and the cosine. The ones of the standard library are ready for angles of any size, and that is
+/// six thousand bytes. A person turns a few times at most.
+#[inline(never)]
+pub(crate) fn sin_cos(angle: f64) -> (f64, f64) {
+    use std::f64::consts::FRAC_PI_2;
+    let quarters = (angle / FRAC_PI_2).round();
+    let near = angle - quarters * FRAC_PI_2;
+    // The series up to the 19th power, exact to the last digits within an eighth of a turn.
+    let series = |first: f64| {
+        let mut sum = 1.0;
+        let mut at = 18.0;
+        while at > 0.0 {
+            sum = 1.0 - sum * near * near / ((at + first) * (at + first - 1.0));
+            at -= 2.0;
+        }
+        sum
+    };
+    let (sin, cos) = (near * series(1.0), series(0.0));
+    match quarters as i64 & 3 {
+        0 => (sin, cos),
+        1 => (cos, -sin),
+        2 => (-sin, -cos),
+        _ => (-cos, sin),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{read, write};
+    use super::{read, sin_cos, write};
+
+    #[test]
+    fn turns_as_the_standard_library_does() {
+        for step in -4000..=4000 {
+            let angle = f64::from(step) * 0.01;
+            let ((sin, cos), (wants_sin, wants_cos)) = (sin_cos(angle), angle.sin_cos());
+            assert!((sin - wants_sin).abs() < 1e-14 && (cos - wants_cos).abs() < 1e-14, "{angle}: {sin} {cos}");
+        }
+    }
 
     #[test]
     fn reads_what_the_engine_writes() {

@@ -42,12 +42,22 @@ def cases(names: list[str]) -> list[dict]:
         {"name": "twisted limbs", "taller": 0.0, "face": {}, "turns": both("hand", (1, -1, 0), 80) | both("arm", (1, -1, 0), 75) | both("leg", (0, 1, 0), 40) | both("foot", (0, 1, 0), 30)},
         {"name": "every joint a little", "taller": 0.1, "face": {"surprise": 0.6}, "turns": anything(0.35), "shift": [0.3, -0.2, 0.5]},
         {"name": "every joint a lot", "taller": -0.1, "face": {}, "turns": anything(0.9)},
+        {"name": "heavy with short legs", "taller": 0.0, "face": {}, "turns": {}, "proportions": {"build": 1.0, "legs": -1.0, "hip_width": 0.5}},
+        {"name": "thin, with another face, and squats", "taller": 0.1, "face": {"smile": 0.5}, "turns": both("leg", (1, 0, 0), -110) | both("knee", (1, 0, 0), 130), "proportions": {"build": -1.0, "waist": -0.6, "arms": 1.0}, "looks": 5},
+        {"name": "wide shoulders and every joint", "taller": -0.1, "face": {}, "turns": anything(0.35), "proportions": {"shoulders": 1.0, "waist": 1.0, "hip_width": -1.0}, "looks": 12},
     ]
 
 
 def quaternion(rotation: np.ndarray) -> list[float]:
     angle = np.linalg.norm(rotation)
     return [*(rotation * np.sinc(angle / 2 / np.pi) / 2), np.cos(angle / 2)]
+
+
+def span(google: gnm_numpy.GNM, identity: np.ndarray, at: np.ndarray) -> float:
+    """From the sole to the top of the head, before any pose."""
+    still = np.zeros((google.num_joints, 3), np.float32)
+    verts = google(identity=identity, expression=np.zeros(google.expression_dim, np.float32), rotations=still, translation=np.zeros(3, np.float32))
+    return float(np.ptp(np.asarray(verts)[at, 1]))
 
 
 def main() -> None:
@@ -69,6 +79,13 @@ def main() -> None:
     fields["deformation_rig/skinning_weights"][:, at] = pack["weights"]
     fields["vertex_identity_basis"][0, at] = pack["taller"]
     fields["joint_identity_basis"][0] = pack["taller_joints"]
+    # Each proportion and each face takes the place of one of the directions after it.
+    ways = [str(name) for name in pack["proportion_names"]]
+    fields["vertex_identity_basis"][1 : 1 + len(ways), at] = pack["proportions"]
+    fields["joint_identity_basis"][1 : 1 + len(ways)] = pack["proportion_joints"]
+    first = 1 + len(ways)
+    fields["vertex_identity_basis"][first : first + len(pack["faces"]), at] = pack["faces"]
+    fields["joint_identity_basis"][first : first + len(pack["faces"])] = pack["face_joints"]
     fields["expression_basis"][: len(faces), at] = pack["expressions"]
     # The halves are equal now, so the bones that share out a twist point a little elsewhere.
     names = [str(name) for name in fields["joint_names"]]
@@ -104,6 +121,13 @@ def main() -> None:
             rotations[names.index(name)] = rotation
         identity = np.zeros(google.identity_dim, np.float32)
         identity[0] = case["taller"]
+        if case.get("looks"):
+            identity[first + case["looks"] - 1] = 1
+        height = span(google, identity, at)
+        for name, share in case.get("proportions", {}).items():
+            identity[1 + ways.index(name)] = share
+        # A proportion leaves the height, also where another point of the head is the highest one now.
+        identity[0] += height - span(google, identity, at)
         expression = np.zeros(google.expression_dim, np.float32)
         for name, share in case["face"].items():
             expression[faces.index(name)] = share
@@ -117,6 +141,8 @@ def main() -> None:
             "name": case["name"],
             "taller": case["taller"],
             "face": case["face"],
+            "proportions": case.get("proportions", {}),
+            "looks": case.get("looks", 0),
             "turns": {name: [round(float(q), 9) for q in quaternion(rotation)] for name, rotation in case["turns"].items()},
             "shift": case.get("shift", [0, 0, 0]),
             "verts": [[round(float(c), 6) for c in p] for p in np.asarray(verts)[at[chosen]]],

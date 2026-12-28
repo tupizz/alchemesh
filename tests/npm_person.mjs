@@ -1,5 +1,6 @@
 // People in a scene of the npm package: the engine asks for a body, and the small module makes it.
 import assert from "node:assert/strict";
+import { crc32 } from "node:zlib";
 import { loadAlchemesh } from "alchemesh";
 import { openPerson } from "alchemesh/motion";
 import { loadPeople, personIn } from "alchemesh/person";
@@ -13,6 +14,18 @@ const run = (script) => people.during(session, () => session.run(script));
   const alone = engine.createSession();
   assert.throws(() => alone.run('ana = person(pose="sit")'), (error) => personIn(error) === "person:height=1.7;pose=sit" && /alchemesh\/person/.test(error.message));
   alone.free();
+}
+
+// Somebody without a body, a face or hair of their own is the same to the last bit as before people had them.
+// These sums are of the module, which counts the same on every computer. A native build does not.
+for (const [asked, size, sum] of [
+  ["height=1.7;pose=stand", 1_053_534, 0x0bcf062b],
+  ["height=1.85;pose=sit;frown=0.6", 1_053_534, 0x64e3c236],
+  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aaeb1d],
+  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800e615],
+]) {
+  const answer = people.make(`person:${asked}`);
+  assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);
 }
 
 // Two people and a bench, and the bodies are where the script says.
