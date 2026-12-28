@@ -2018,7 +2018,7 @@ export class Studio {
     const wasWaiting = this.#isWaiting;
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
-    if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.follow("scene");
+    if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
       this.#isAnother = false;
