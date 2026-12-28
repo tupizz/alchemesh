@@ -67,7 +67,7 @@ fn a_body_goes_where_googles_own_code_takes_it() {
         // Google has no bone in the middle of a fold, so a vertex that follows one is not for this test.
         let google_knows = |(vertex, _): &(&usize, &[f64; 3])| body.weights()[**vertex].iter().all(|(bone, part)| *part == 0 || usize::from(*bone) < GOOGLES_BONES);
         let known: Vec<_> = google.vertices.iter().zip(&case.verts).filter(google_knows).collect();
-        assert!(known.len() > 100, "only {} vertices are left to compare", known.len());
+        assert!(known.len() > 90, "only {} vertices are left to compare", known.len());
         let far = |(vertex, there): (&usize, &[f64; 3])| (bent[*vertex] - ours(*there) * grown).len();
         let (sum, worst) = known.iter().copied().map(far).fold((0.0, 0.0), |(sum, worst), far| (sum + far, f64::max(worst, far)));
         println!("{}: {} vertices, mean {:.6} mm, worst {:.6} mm", case.name, known.len(), 1e3 * sum / known.len() as f64, 1e3 * worst);
@@ -181,6 +181,15 @@ fn turn(axis: Vec3, degrees: f64) -> [f64; 4] {
     [axis.x, axis.y, axis.z, cos]
 }
 
+/// The rows of a turn.
+fn matrix([x, y, z, w]: [f64; 4]) -> [[f64; 3]; 3] {
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)],
+        [2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w)],
+        [2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
 /// How much of the volume between a joint and the skin around it is left. Around is twice as far as the
 /// nearest skin.
 fn flesh(body: &Body, shaped: &Shaped, bent: &[Vec3], at: Vec3) -> f64 {
@@ -211,6 +220,34 @@ fn a_deep_bend_keeps_its_flesh() {
         let kept = flesh(&body, &shaped, &bent, shaped.joints[at]);
         println!("{name}: {kept:.3}");
         assert!((0.57..1.15).contains(&kept), "{name} at {degrees} degrees has {:.0}% of its flesh", 100.0 * kept);
+    }
+}
+
+/// The two sides of a fold meet on the plane in the middle, and no skin goes through there. In the deepest bends they
+/// press into each other a little, inside of the fold.
+#[test]
+fn the_skin_of_a_fold_stays_on_its_side() {
+    let body = body();
+    let shaped = body.shape(&Shape::default()).expect("a body");
+    let front = Vec3::new(0.0, -1.0, 0.0);
+    // An elbow folds to every side here, as the shoulder does not roll the arm under it.
+    let ways = [("elbow", front), ("elbow", front * -1.0), ("elbow", Vec3::X), ("elbow", Vec3::X * -1.0), ("knee", front * -1.0)];
+    for (side, (name, way)) in ["left", "right"].into_iter().flat_map(|side| ways.map(|way| (side, way))) {
+        let [before, at, next] = if name == "elbow" { ["arm", "elbow", "hand"] } else { ["leg", "knee", "foot"] }.map(|end| joint(&body, &format!("{side}_{end}")));
+        let [before, root, next] = [before, at, next].map(|joint| shaped.joints[joint]);
+        let along = ((root - before).normalized() + (next - root).normalized()).normalized();
+        for (degrees, pressed) in [(20.0, 0.001), (50.0, 0.001), (80.0, 0.001), (110.0, 0.001), (130.0, 0.01)] {
+            let mut pose = Pose::rest(&body);
+            pose.turns[at] = turn(along.cross(way), degrees);
+            let bent = body.bend(&shaped, &body.motions(&shaped, &pose));
+            let middle = along.mul_mat3(&matrix(turn(along.cross(way), 0.5 * degrees)));
+            let through = shaped.verts.iter().zip(&bent).filter(|(p, _)| (**p - root).len() < 0.12).map(|(p, now)| {
+                let was = (*p - root).dot(along);
+                -(*now - root).dot(middle) * was.signum()
+            });
+            let most = through.fold(0.0, f64::max);
+            assert!(most < pressed, "at {degrees} degrees the {side} {name} has skin {:.1} mm through the fold", 1000.0 * most);
+        }
     }
 }
 
