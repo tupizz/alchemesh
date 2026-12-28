@@ -86,6 +86,9 @@ class FakeWorker {
   static losses: (string | null)[] = [];
   /** A file that a worker cannot take: it says so, or it breaks. */
   static hard = new Map<string, "refuses" | "breaks">();
+  /** The scripts of the questions about measures, one for each turn. An answer takes this many turns. */
+  static measured: string[] = [];
+  static turns = 1;
   readonly files = new Set<string>();
   onmessage: (event: { data: Reply }) => void = () => {};
   onerror: (event: { message?: string; preventDefault: () => void }) => void = () => {};
@@ -127,6 +130,10 @@ class FakeWorker {
     const say = (value: unknown) => this.onmessage({ data: { id, value } as Reply });
     // The real one runs the script of the scene before, to know what it was.
     if (request.kind === "effects" && request.before.some((script) => calculate(script, this.known).end === "never")) return this.#later(1e12, () => {});
+    if (request.kind === "extent") {
+      FakeWorker.measured.push(request.script);
+      return this.#later(30, () => say(FakeWorker.measured.length % FakeWorker.turns ? "later" : { size: [1, 1, 1] }));
+    }
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
     FakeWorker.sent.push(script);
@@ -675,5 +682,33 @@ test("a script that never ends is no scene to compare with, and at most one ques
   ask([unknown, "lamp 10"]);
   await clock.pass(LOADING_MS + 500);
   assert.deepEqual(answers, ["desk 10", "no answer", "desk 10"]);
+  engine.dispose();
+});
+
+test("the question about the measures of a script ends when the script changes, and not when it runs again", async () => {
+  FakeWorker.turns = 20;
+  const engine = new Engine(() => {});
+  const ask = (script: string) => {
+    const heard: { said?: unknown } = {};
+    void engine.extent(script, "lamp", []).then((said) => (heard.said = said));
+    return heard;
+  };
+  void engine.run("lamp 10", { isNew: true });
+  await clock.pass(LOADING_MS + 100);
+  const same = ask("lamp 10");
+  await clock.pass(100);
+  void engine.run("lamp 10", { isNew: true });
+  await clock.pass(1000);
+  assert.deepEqual(same.said, { size: [1, 1, 1] });
+
+  const old = ask("lamp 10");
+  await clock.pass(100);
+  // The new scene takes long, so each turn about the old script would be for nothing.
+  void engine.run("lamp 3000", { isNew: true });
+  const turns = FakeWorker.measured.length;
+  await clock.pass(5000);
+  assert.equal(FakeWorker.measured.length, turns);
+  // It is not "there are no measures", which would empty the panel.
+  assert.equal(old.said, "later");
   engine.dispose();
 });

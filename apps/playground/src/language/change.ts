@@ -228,6 +228,7 @@ export function earlierOf(script: string, part: string): string | null {
   return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
 }
 
+/** The steps of a statement, with their arguments. */
 export function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
