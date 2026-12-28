@@ -128,6 +128,7 @@ To move one node without that loss, use the opt-in addon [`alchemesh-edit`](http
 It changes the translation of the node in a copy of the original GLB and saves the copy only if `alchemesh-verify` approves it.
 `list` shows the objects of a file, `prepare`, `review`, `confirm` and `discard` split the edit into steps, and `alchemesh-edit --mcp` offers the same as one tool in an MCP server of its own.
 With `--motion` it edits a [recorded character](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md#edit-a-recorded-character): the hands and feet follow what you moved.
+With `--rig` it [makes a character from a scene](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md#make-a-character-from-a-scene): the groups are the bones, and a JSON file has the clips.
 See [how to change one object in a GLB you already have](../how-to/edit-existing-glb.md).
 
 ## Lint codes

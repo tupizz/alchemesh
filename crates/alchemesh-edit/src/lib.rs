@@ -8,10 +8,12 @@
 //! the bytes has to verify them first. `proposal` does that, and it is the only way from here
 //! to a file on disk.
 //!
-//! `motion` is the other kind of edit, for a recorded character. `alchemesh-character` makes that file.
+//! `motion` edits a recorded character, and `rig` makes one from a still scene. `alchemesh-character` makes
+//! both files.
 mod motion;
 mod placement;
 pub mod proposal;
+mod rig;
 mod save;
 
 use placement::{add, distance, single, Affine, V3};

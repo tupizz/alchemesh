@@ -66,7 +66,7 @@ impl From<Problem> for Refusal {
     }
 }
 
-fn check(object: &str, role: &'static str, property: &str, status: Status) -> Check {
+pub(crate) fn check(object: &str, role: &'static str, property: &str, status: Status) -> Check {
     Check {
         object: object.into(),
         role,
@@ -139,12 +139,12 @@ pub(crate) fn verify(original: &[u8], project: &str, candidate: &[u8]) -> Result
 }
 
 /// The two parts of a GLB. The library has already refused one with more of them.
-struct Parts<'a> {
-    json: Map<String, Value>,
-    bytes: &'a [u8],
+pub(crate) struct Parts<'a> {
+    pub json: Map<String, Value>,
+    pub bytes: &'a [u8],
 }
 
-fn parts(glb: &[u8]) -> Result<Parts<'_>, String> {
+pub(crate) fn parts(glb: &[u8]) -> Result<Parts<'_>, String> {
     let (text, rest) = split(glb)?;
     let json = serde_json::from_str(text).map_err(|e| format!("invalid JSON chunk: {e}"))?;
     Ok(Parts {
@@ -153,7 +153,7 @@ fn parts(glb: &[u8]) -> Result<Parts<'_>, String> {
     })
 }
 
-fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value[key].as_array().map_or(&[], Vec::as_slice)
 }
 
@@ -282,7 +282,7 @@ fn take_mark(after: &mut Map<String, Value>, before: &Map<String, Value>, sha256
     found
 }
 
-fn starts_with(long: &Value, short: &Value) -> bool {
+pub(crate) fn starts_with(long: &Value, short: &Value) -> bool {
     match (long.as_array(), short.as_array()) {
         (Some(long), Some(short)) => long.starts_with(short),
         _ => long == short,
@@ -380,6 +380,17 @@ pub(crate) fn clips(file: &[u8]) -> (Vec<Clip>, Option<String>) {
     (clips, blocked)
 }
 
+/// The parts of the file with this outcome, by name.
+pub(crate) fn of_status(checks: &[Check], status: Status) -> String {
+    let parts = checks
+        .iter()
+        .filter(|c| c.role != "target" && c.status == status);
+    parts
+        .map(|c| plain(&c.object))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let verdict = format!("{:?}", self.verdict).to_uppercase();
@@ -388,17 +399,7 @@ impl fmt::Display for Report {
         for check in self.holds() {
             write_hold(f, check)?;
         }
-        let of = |status| {
-            let parts = self
-                .checks
-                .iter()
-                .filter(move |c| c.role != "target" && c.status == status);
-            parts
-                .map(|c| plain(&c.object))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let changed = of(Status::Rejected);
+        let changed = of_status(&self.checks, Status::Rejected);
         if !changed.is_empty() {
             writeln!(f, "changed outside the edits: {changed}")?;
         }
