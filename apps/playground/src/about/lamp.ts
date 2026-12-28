@@ -13,7 +13,9 @@ const LIMIT = (75 * Math.PI) / 180;
 const HEAD = ["wrist", "shade", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
-/** While nobody moves the lamp goes from object to object. In milliseconds: until the first one, and at each. */
+/** This many pictures in a row that took longer than this, in seconds, and the lamp goes everywhere at once: each picture is work that the rest of the page waits for. */
+const SLOW = { pictures: 8, each: 0.05 };
+/** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
 const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
 interface Thing {
@@ -35,7 +37,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
     renderer.dispose();
   };
   try {
-    await show(screen, renderer, stop.signal);
+    await start(screen, renderer, stop.signal);
   } catch (error) {
     close();
     throw error;
@@ -43,7 +45,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
   return close;
 }
 
-async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
+async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
   const [lamp, ...bodies] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
 
   Object.assign(renderer, { toneMapping: NeutralToneMapping, toneMappingExposure: 1 });
@@ -186,11 +188,15 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
 
   let last = 0;
   let haste = HASTE;
+  /** The pictures in a row that took too long. */
+  let slow = 0;
   const step = (time: number) => {
-    const passed = last ? (time - last) / 1000 : 1 / 60;
+    const isGoing = last > 0;
+    const passed = isGoing ? (time - last) / 1000 : 1 / 60;
     last = time;
+    if (isGoing) slow = passed > SLOW.each ? slow + 1 : 0;
     now.lerp(goal, 1 - Math.exp(-haste * passed));
-    if (now.distanceTo(goal) < 0.0004) {
+    if (now.distanceTo(goal) < 0.0004 || slow === SLOW.pictures) {
       now.copy(goal);
       renderer.setAnimationLoop(null);
       last = 0;
@@ -199,7 +205,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   };
   const lookAt = (point: Vector3) => {
     goal.copy(point);
-    if (!isStill.matches) return renderer.setAnimationLoop(step);
+    if (!isStill.matches && slow < SLOW.pictures) return renderer.setAnimationLoop(step);
     now.copy(goal);
     draw();
   };
@@ -224,22 +230,34 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     thing.link.dataset.lit = "";
     lookAt(spotOf(thing));
   };
+  let isSeen = true;
+  const sight = new IntersectionObserver(([{ isIntersecting }]) => (isSeen = isIntersecting));
+  sight.observe(screen);
+  signal.addEventListener("abort", () => sight.disconnect());
   let next = 0;
   const goRound = () => {
-    const seen = things.filter(({ body }) => body.visible);
-    if (!isStill.matches && !document.hidden) show(seen[next++ % seen.length]);
+    const thing = things.filter(({ body }) => body.visible)[next];
+    if (!thing || slow === SLOW.pictures) {
+      for (const { link } of things) delete link.dataset.lit;
+      return lookAt(home());
+    }
+    if (!isStill.matches && isSeen && !document.hidden) {
+      show(thing);
+      next++;
+    }
     timer = setTimeout(goRound, ROUND.stay);
   };
   let timer = setTimeout(() => {
     haste = ROUND.haste;
     goRound();
   }, ROUND.wait);
-  const endRound = ({ target }: Event) => {
+  const endRound = (event: Event) => {
     clearTimeout(timer);
     if (haste === HASTE) return;
     haste = HASTE;
-    // A tap on what says "Open" has to open.
-    for (const { link } of things) if (!link.contains(target as Node)) delete link.dataset.lit;
+    // A tap on what says "Open" has to open. A mouse shows the words of what is under it, and takes them along.
+    const isTap = (event as PointerEvent).pointerType === "touch";
+    for (const { link } of things) if (!isTap || !link.contains(event.target as Node)) delete link.dataset.lit;
   };
   signal.addEventListener("abort", () => clearTimeout(timer));
   for (const kind of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(kind, endRound, { ...heard, once: true, capture: true });

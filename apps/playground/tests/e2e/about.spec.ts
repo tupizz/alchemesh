@@ -29,6 +29,29 @@ const countDraws = (page: Page) =>
   });
 const draws = (page: Page) => page.evaluate(() => (globalThis as unknown as { draws: number }).draws);
 
+/** Every picture seems to take a 60th of a second, so a computer without a graphics card is not slow for the page. */
+const drawSteadily = (page: Page) =>
+  page.addInitScript(() => {
+    const ask = requestAnimationFrame;
+    let [last, pictures] = [0, 0];
+    globalThis.requestAnimationFrame = (draw) =>
+      ask((time) => {
+        if (time !== last) [last, pictures] = [time, pictures + 1];
+        draw((pictures * 1000) / 60);
+      });
+  });
+
+/** The objects that the lamp lit, one after the other. */
+const countLit = (page: Page) =>
+  page.addInitScript(() => {
+    const lit: string[] = [];
+    Object.assign(globalThis, { lit });
+    new MutationObserver((changes) => {
+      for (const { target } of changes) if (target instanceof HTMLElement && target.dataset.lit !== undefined) lit.push(target.dataset.object!);
+    }).observe(document, { subtree: true, attributeFilter: ["data-lit"] });
+  });
+const lit = (page: Page) => page.evaluate(() => (globalThis as unknown as { lit: string[] }).lit);
+
 test.describe("with a pointer", () => {
   test("the lamp turns to the pointer, and a click opens the object in the editor", async ({ page }) => {
     const broken: string[] = [];
@@ -47,16 +70,82 @@ test.describe("with a pointer", () => {
   });
 
   test("while nobody moves the lamp goes from object to object and says what a click does, until somebody moves", async ({ page }) => {
+    await drawSteadily(page);
+    await countLit(page);
     await page.goto("/about");
     await live(page).waitFor();
-    await expect(page.locator("[data-object][data-lit]")).toHaveAttribute("data-object", "spring");
-    await expect(object(page, "Spring").locator("span")).toHaveCSS("opacity", "1");
-    await expect(page.locator("[data-object][data-lit]")).toHaveAttribute("data-object", "mug");
+    await expect.poll(async () => (await lit(page)).length).toBeGreaterThan(1);
+    expect((await lit(page)).slice(0, 2)).toEqual(["spring", "mug"]);
+    await expect(page.locator("[data-object][data-lit] span")).toHaveCSS("opacity", "1");
     await page.mouse.move(700, 300);
     await expect(page.locator("[data-object][data-lit]")).toHaveCount(0);
     // Longer than the lamp stays with one object.
     await page.waitForTimeout(4000);
     await expect(page.locator("[data-object][data-lit]")).toHaveCount(0);
+  });
+
+  test("the lamp goes round once, and then the page draws nothing", async ({ page }) => {
+    await drawSteadily(page);
+    await countLit(page);
+    await countDraws(page);
+    // Every wait takes an eighth of its time.
+    await page.addInitScript(() => {
+      const wait = setTimeout;
+      Object.assign(globalThis, { setTimeout: (run: () => void, time = 0) => wait(run, time / 8) });
+    });
+    await page.goto("/about");
+    await live(page).waitFor();
+    await expect.poll(async () => (await lit(page)).length, { timeout: 40_000 }).toBe(8);
+    await expect(page.locator("[data-object][data-lit]")).toHaveCount(0);
+    const rests = async () => {
+      const before = await draws(page);
+      await page.waitForTimeout(1000);
+      return (await draws(page)) === before;
+    };
+    await expect.poll(rests, { timeout: 30_000 }).toBe(true);
+    expect(await lit(page)).toEqual(["spring", "mug", "die", "duck", "rook", "gear", "flange", "vase"]);
+  });
+
+  test("the lamp stands still while nobody sees the first screen", async ({ page }) => {
+    await drawSteadily(page);
+    await countLit(page);
+    await page.goto("/about");
+    await live(page).waitFor();
+    await expect.poll(async () => (await lit(page)).length).toBeGreaterThan(0);
+    await page.locator("footer").evaluate((element) => element.scrollIntoView());
+    await page.waitForTimeout(500);
+    const before = await lit(page);
+    // Longer than the lamp stays with one object.
+    await page.waitForTimeout(4000);
+    expect(await lit(page)).toEqual(before);
+  });
+
+  test("on a slow computer the lamp ends its round", async ({ page }) => {
+    await drawSlowly(page);
+    await countLit(page);
+    await page.goto("/about");
+    await live(page).waitFor();
+    await expect.poll(async () => (await lit(page)).length).toBeGreaterThan(0);
+    await page.waitForTimeout(6000);
+    expect((await lit(page)).length).toBeLessThan(3);
+    await expect(page.locator("[data-object][data-lit]")).toHaveCount(0);
+  });
+
+  test("an object that the lamp lit on its own goes quiet when the pointer leaves it", async ({ page }) => {
+    await page.goto("/about");
+    await live(page).waitFor();
+    // The pointer waits where the lamp comes.
+    const box = (await object(page, "Mug").boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await drawSteadily(page);
+    await page.reload();
+    await live(page).waitFor();
+    await expect(page.locator("[data-object][data-lit]")).toHaveAttribute("data-object", "mug");
+    await page.mouse.move(x + 4, y);
+    await expect(object(page, "Mug").locator("span")).toHaveCSS("opacity", "1");
+    await page.mouse.move(700, 300);
+    await expect(object(page, "Mug").locator("span")).toHaveCSS("opacity", "0");
   });
 
   test("the sign to scroll goes away when the reader scrolls, and stays away", async ({ page }) => {
@@ -99,6 +188,8 @@ test.describe("on a phone", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     // Nobody could read a terminal of this width.
     await expect(page.locator('video[src="/about/terminal.mp4"]')).toBeHidden();
+    // The first touch ends the round of the lamp, which would light an object before the finger.
+    await page.touchscreen.tap(195, 20);
     await object(page, "Rook").tap();
     await expect(object(page, "Rook").locator("span")).toHaveCSS("opacity", "1");
     expect(new URL(page.url()).pathname).toBe("/about");
@@ -113,6 +204,7 @@ test.describe("on a phone", () => {
   test("what an object says stays inside the screen", async ({ page }) => {
     await page.goto("/about");
     await live(page).waitFor();
+    await page.touchscreen.tap(195, 20);
     for (const name of ["Mug", "Die", "Duck", "Rook"]) {
       await object(page, name).tap();
       const { x, width } = (await object(page, name).locator("span").boundingBox())!;
