@@ -39,7 +39,7 @@ mod replay;
 mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
-pub(crate) use timeline::{after, back, moved_by, on, slerp};
+pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
 pub use timeline::{second, Misfit, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
@@ -1661,7 +1661,7 @@ impl Scene {
                     let mut entry = serde_json::json!({
                         "name": lt.name,
                         "type": lt.kind.as_str(),
-                        "color": lt.color,
+                        "color": lt.color.map(|c| crate::export::srgb_to_linear(c as f32)),
                         "intensity": lt.intensity,
                     });
                     if lt.kind == SceneLightKind::Spot {

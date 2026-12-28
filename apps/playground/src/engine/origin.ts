@@ -34,6 +34,23 @@ export function originOf(count: number, build: (step: number) => Solid | null, s
   return { step: 0, alike: 1 };
 }
 
+/**
+ * Takes a place of the scene to where the statement of the part made it. A joint that comes later can
+ * have moved the part from there to where it is `now`.
+ */
+export function unmoved(now: Solid | null, made: Solid | null): (point: Vec3) => Vec3 {
+  if (!now || !made || (now.positions.length === made.positions.length && now.positions.every((value, i) => value === made.positions[i]))) return (point) => point;
+  return motionOf(now, made) ?? ((point) => point);
+}
+
+/** The same for a spot, which also turns. */
+export function spotThrough(move: (point: Vec3) => Vec3, { at, normal }: Spot): Spot {
+  const moved = move(at);
+  const way = minus(move([at[0] + normal[0], at[1] + normal[1], at[2] + normal[2]]), moved);
+  const length = Math.hypot(...way) || 1;
+  return { at: moved, normal: way.map((value) => value / length) as Vec3 };
+}
+
 /** Where a spot was after an earlier step, before the later ones moved it. */
 export function spotBefore(count: number, build: (step: number) => Solid | null, spot: Spot, step: number): Spot {
   let place = spot;

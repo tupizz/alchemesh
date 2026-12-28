@@ -9,7 +9,7 @@ import { only } from "../language/shape.ts";
 import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
-import { originOf, placed, type Solid } from "./origin.ts";
+import { originOf, placed, type Solid, spotThrough, unmoved } from "./origin.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
@@ -96,7 +96,7 @@ export class Session {
   #runWith(script: string, start: number, asked: Set<string>): RunResult {
     const scene = this.#live;
     try {
-      const { unit, nodes, parts: measured, warnings, text, rig, motion } = scene.run(script, { strict: false });
+      const { unit, nodes, parts: measured, warnings, text, rig, motion, lights = [] } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
       const places = new Map<string, Place>();
       for (const { name, copy_of, mesh, matrix } of nodes) {
@@ -128,6 +128,7 @@ export class Session {
         absent: missingFrom(script, this.#files).filter((name) => kindOf(name) === "image"),
         rig: rig && [...rig.aims, ...rig.limbs].some(({ locked }) => !locked) ? { data: rig, places: rig.nodes.map(({ name }) => places.get(name)!) } : null,
         moving: motion ? { data: motion, nodes: motion.nodes.map((name) => byName.get(name)!), places: motion.nodes.map((name) => places.get(name)!) } : null,
+        lights,
         warnings,
         // The engine compares with an empty scene, so each part would be new.
         report: text.replace(/\ndiff: .*/, ""),
@@ -229,27 +230,41 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
+    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
     try {
-      return originOf(all.length, build, spot, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
+      const made = spotThrough(this.#unmoved(script, part, build(all.length - 1)), spot);
+      return originOf(all.length, build, made, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
   }
 
+  /** From the scene to where the statement of the part made it. */
+  #unmoved(script: string, part: string, made: Solid | null): (point: Vec3) => Vec3 {
+    // The page asks about the scene that it shows, which is there already.
+    const now = script === this.#source.script ? solidOf(this.#current(), this.#source.nodes, part) : this.#try(script, part);
+    return unmoved(now, made);
+  }
+
   /** How the script can round this edge and leave the others as they are. */
   rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = (step: number) => this.#try(script.slice(0, all[step].to), part);
+    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
     // What comes after the statement of the part has no say in its shape.
     const round = (step: number, name: string, width: number) => {
       const text = roundAfter(script, part, step, name, width, true)!;
       return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
     };
     try {
-      return roundingOf(all.length, build, round, edge);
+      const back = this.#unmoved(script, part, build(all.length - 1));
+      const made: EdgePlace = {
+        sides: [spotThrough(back, edge.sides[0]), spotThrough(back, edge.sides[1])],
+        round: edge.round && spotThrough(back, edge.round),
+        lines: edge.lines.map(([a, b]) => [back(a), back(b)]),
+      };
+      return roundingOf(all.length, build, round, made);
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
@@ -324,10 +339,7 @@ export class Session {
   #try(script: string, part: string): Solid | null {
     const bench = this.#workbench;
     const { nodes } = bench.run(`${script}\n`, { strict: false });
-    const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
-    if (!node) return null;
-    const { positions, indices } = bench.mesh(node.mesh);
-    return { positions: placed(positions, node.matrix), indices };
+    return solidOf(bench, nodes, part);
   }
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */
@@ -396,6 +408,23 @@ export class Session {
     if (!this.#scene) throw new Error("There is no scene yet.");
     return this.#scene;
   }
+}
+
+/** The same answers, and each of them is made only once. */
+function kept<T>(make: (step: number) => T): (step: number) => T {
+  const known = new Map<number, T>();
+  return (step) => {
+    if (!known.has(step)) known.set(step, make(step));
+    return known.get(step)!;
+  };
+}
+
+/** The part where a scene has it. */
+function solidOf(scene: AlchemeshSession, nodes: AlchemeshRun["nodes"], part: string): Solid | null {
+  const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
+  if (!node) return null;
+  const { positions, indices } = scene.mesh(node.mesh);
+  return { positions: placed(positions, node.matrix), indices };
 }
 
 function measures(part: AlchemeshObservation["parts"][string]): Measures {

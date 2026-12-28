@@ -9,7 +9,7 @@ import { edit, fields } from "../../src/language/change.ts";
 import { describe } from "../../src/language/operations.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
-const known = describe([{ names: ["text3d", "text"], usage: 'text3d("T", 1, 0.2)', keywords: [["text"], ["size", "h", "height"], ["depth", "d", "t"], ["font", "fontfile"]], about: "" }], new Session(engine).reference());
+const known = describe([{ names: ["text3d", "text"], usage: 'text3d("T", 1, 0.2)', keywords: [["text"], ["size", "h", "height"], ["depth", "d", "t"], ["font", "fontfile"]], first: [], about: "" }], new Session(engine).reference());
 const list = (script: string, part: string, tables?: ReadonlyMap<string, Rows>) => fields(script, part, known, undefined, tables);
 const said = (script: string, part: string) => list(script, part).map(({ step, label, value }) => `${step} ${label}: ${JSON.stringify(value)}`);
 /** The field with this value, and the script after somebody writes another one there. */

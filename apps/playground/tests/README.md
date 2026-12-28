@@ -103,7 +103,10 @@ Written before the code. Each line names the test that covers it.
 | Nobody can reach a face or an edge without a mouse | F goes through the faces and E through the edges, Shift goes the other way, and Escape goes back one level | `e2e/faces`, `e2e/edges` |
 | Somebody rounds one edge, and the script rounds others too | The page tries the name first, and writes it only when it changes that edge alone | `unit/rounding`, `e2e/edges` |
 | Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
-| An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
+| An edge has no name that takes it alone, and the fields are gone without a word, or the panel answers with words of the script | They stay, turned off, and the panel says in plain words what would change too and what to do | `unit/rounding`, `e2e/edges` |
+| A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
+| A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
+| The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -276,6 +279,8 @@ Written before the code. Each line names the test that covers it.
 | A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
 | A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
 | A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
+| Someone puts a lamp in a room, and nothing on the page changes, or everything goes black | The day ends there: the lamp and its light on the floor are the brightest, and one still reads the shape of what is far from it. A script with a sun keeps the day | `e2e/light` |
+| The light of a lamp goes through its shade | The shade keeps it in, unless it glows itself, as paper or a bulb does | `e2e/light` |
 | The last part goes, and its shadow stays on the floor | An empty scene has no shadow | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
