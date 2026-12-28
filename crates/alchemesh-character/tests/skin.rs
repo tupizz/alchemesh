@@ -4,7 +4,7 @@ mod common;
 
 use alchemesh_character::Model;
 use common::arm;
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn assert_near(found: [f64; 3], expected: [f64; 3]) {
     let far = found.iter().zip(expected).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
@@ -75,4 +75,57 @@ fn a_file_that_cannot_be_read_right_is_refused_with_its_reason() {
     assert!(reason(arm(|j| j["nodes"][2]["children"] = json!([0]))).contains("shoulder"));
     let unknown = Model::open(&whole).expect("a file").pose("dance", 0.0).expect_err("a refusal");
     assert!(unknown.contains("dance") && unknown.contains("bend"), "{unknown}");
+}
+
+/// In the clip "steps", the first track now sets the scale of a node, with the keys of an accessor.
+fn scaled_by_a_clip(node: usize, keys: impl Fn(&Value) -> usize) -> Vec<u8> {
+    arm(|gltf| {
+        let keys = keys(gltf);
+        let clip = &mut gltf["animations"][1];
+        clip["samplers"][0]["output"] = json!(keys);
+        clip["channels"][0]["target"] = json!({"node": node, "path": "scale"});
+    })
+}
+
+#[test]
+fn an_uneven_scale_of_a_node_with_children_is_refused_by_its_name() {
+    let refused = Model::open(&arm(|gltf| gltf["nodes"][1]["scale"] = json!([1, 2, 1]))).err().expect("a sheared forearm");
+
+    assert!(refused.contains("'elbow'") && refused.contains("scale"), "{refused}");
+}
+
+#[test]
+fn an_uneven_scale_that_only_a_clip_has_is_refused_by_the_node_and_the_clip() {
+    // The keys are (0, 0, 0) and (5, 0, 0).
+    let slide = |gltf: &Value| gltf["animations"][1]["samplers"][0]["output"].as_u64().expect("an accessor") as usize;
+
+    let refused = Model::open(&scaled_by_a_clip(0, slide)).err().expect("a sheared arm");
+
+    assert!(refused.contains("'shoulder'") && refused.contains("'steps'"), "{refused}");
+    Model::open(&scaled_by_a_clip(5, slide)).expect("nothing hangs from the knob");
+}
+
+#[test]
+fn an_even_scale_makes_the_whole_arm_larger_at_rest_and_in_a_clip() {
+    // The second one has the last digit that a file of 32 bits can be off by.
+    for scale in [json!([2, 2, 2]), json!([2, 2.000_000_2, 2])] {
+        let model = Model::open(&arm(|gltf| gltf["nodes"][1]["scale"] = scale)).expect("an even scale");
+        let pose = model.pose("bend", 1.0).expect("a clip");
+        let wrist = model.place("wrist", &pose).expect("a node").at;
+        // The forearm of 4 points up, twice as long.
+        assert_near(wrist, [3.0, 8.0, 0.0]);
+    }
+
+    let last = |gltf: &Value| gltf["accessors"].as_array().expect("accessors").len() - 1;
+    let model = Model::open(&scaled_by_a_clip(0, last)).expect("an even scale");
+    let pose = model.pose("steps", 1.0).expect("a clip");
+    assert_near(model.place("wrist", &pose).expect("a node").at, [14.0, 0.0, 0.0]);
+}
+
+#[test]
+fn an_uneven_scale_of_a_node_without_children_stays() {
+    let model = Model::open(&arm(|gltf| gltf["nodes"][5]["scale"] = json!([1, 2, 3]))).expect("a long knob");
+    let pose = model.pose("open", 0.0).expect("a clip");
+
+    assert_near(model.place("knob", &pose).expect("a node").at, [4.0, 1.0, 0.0]);
 }

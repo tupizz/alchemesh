@@ -57,6 +57,9 @@ pub fn arm(change: impl FnOnce(&mut Value)) -> Vec<u8> {
     let long = file.floats("SCALAR", 1, &[0.0, 1.0, 2.0, 4.0]);
     let door = file.floats("VEC4", 4, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.258_819_04, 0.0, 0.965_925_8, 0.0, 0.258_819_04, 0.0, 0.965_925_8]);
 
+    // For the tests of scale: twice as large after a second, the same along the three axes. It is the last accessor.
+    file.floats("VEC3", 3, &[1.0, 1.0, 1.0, 2.0, 2.0, 2.0]);
+
     let sampler = |input, output, way: &str| json!({"input": input, "output": output, "interpolation": way});
     let channel = |sampler, node, path: &str| json!({"sampler": sampler, "target": {"node": node, "path": path}});
     let mut gltf = json!({

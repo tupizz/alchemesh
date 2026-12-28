@@ -102,6 +102,12 @@ fn rows<const N: usize>(numbers: &[f64]) -> Vec<[f64; N]> {
     numbers.chunks_exact(N).map(|row| std::array::from_fn(|k| row[k])).collect()
 }
 
+/// Every three numbers are the same, up to the last digits of a file. A spline has its slopes among them.
+fn is_even(scales: &[f64]) -> bool {
+    let largest = scales.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
+    scales.chunks_exact(3).all(|scale| scale.iter().all(|value| (value - scale[0]).abs() <= 1e-5 * largest))
+}
+
 impl Model {
     pub fn open(file: &[u8]) -> Result<Self, String> {
         Self::from_glb(Glb::open(file)?)
@@ -113,7 +119,23 @@ impl Model {
         model.read_skins()?;
         model.read_meshes()?;
         model.read_clips()?;
+        model.refuse_shears()?;
         Ok(model)
+    }
+
+    /// Under an uneven scale a child that turns is sheared, and a [`Place`] cannot say that.
+    fn refuse_shears(&self) -> Result<(), String> {
+        let has_children = |node: usize| self.nodes.iter().any(|other| other.parent == Some(node));
+        let advice = "Apply the scale to its mesh, or make it the same along the three axes";
+        if let Some((_, node)) = self.nodes.iter().enumerate().find(|(at, node)| !is_even(&node.rest.scale) && has_children(*at)) {
+            return Err(format!("'{}' has an uneven scale, which would shear what hangs from it. {advice}", node.name));
+        }
+        for clip in &self.clips {
+            if let Some(channel) = clip.channels.iter().find(|channel| channel.what == What::Scale && !is_even(&channel.values) && has_children(channel.node)) {
+                return Err(format!("'{}' gets an uneven scale in the clip '{}', which would shear what hangs from it. {advice}", self.nodes[channel.node].name, clip.name));
+            }
+        }
+        Ok(())
     }
 
     fn read_skins(&mut self) -> Result<(), String> {

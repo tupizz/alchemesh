@@ -19,8 +19,8 @@ pub struct Place {
 impl Place {
     pub(crate) const ORIGIN: Self = Self { at: [0.0; 3], turn: STILL, scale: [1.0; 3] };
 
-    /// A place inside this one, seen from outside. Uneven scales of a turned parent have no such answer
-    /// without a shear, and [`crate::Model`] refuses them.
+    /// A place inside this one, seen from outside. Under an uneven scale it would need a shear, so
+    /// [`crate::Model`] refuses a file where something hangs from a node with one.
     pub(crate) fn of(&self, inner: &Self) -> Self {
         let scale = [0, 1, 2].map(|k| self.scale[k] * inner.scale[k]);
         Self { at: self.point(inner.at), turn: after(self.turn, inner.turn), scale }
