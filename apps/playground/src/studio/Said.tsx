@@ -30,7 +30,7 @@ export function Said({ studio, state }: { studio: Studio | null; state: State })
           {absent.length > 1 ? "Choose files" : "Choose file"}
         </button>
       )}
-      <button type="button" className="icon" aria-label="Close" onClick={() => setClosed(words)}>
+      <button type="button" className="icon" aria-label="Close" data-tip onClick={() => setClosed(words)}>
         <Cross />
       </button>
     </div>

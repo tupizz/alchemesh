@@ -1027,6 +1027,15 @@ h2 {
   fill: transparent;
 }
 
+.compass g:focus-visible {
+  outline: none;
+}
+
+.compass g:focus-visible .hit {
+  stroke: var(--select-hover);
+  stroke-width: 2;
+}
+
 .compass text {
   font-size: 10px;
   font-weight: 700;
@@ -2368,8 +2377,6 @@ dd.material {
 
 .divider.chat {
   bottom: calc(var(--chat) + 0px);
-  background: none;
-  display: block;
 }
 
 .tabs {
@@ -2866,6 +2873,11 @@ kbd {
   .look .number,
   .look input[type="color"] {
     height: 44px;
+  }
+
+  .material input[type="color"] {
+    width: 44px;
+    height: 32px;
   }
 
   .all {

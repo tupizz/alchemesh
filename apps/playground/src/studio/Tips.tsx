@@ -13,6 +13,8 @@ const LONG_TOUCH_MS = 500;
 const TOUCH_PX = 10;
 /** What has a tip: an action of the table, anything with `data-tip`, and an operation in the script or in the panel. */
 const ANCHORS = "[data-command], [data-tip], [data-operation], .code-call";
+/** Tab writes in it, so whoever came with Tab reads how to go on. A pointer needs no such words. */
+const SCRIPT = ".cm-content";
 const CONTROLS = "button, a[href], input, select, [role=button]";
 
 interface Touch {
@@ -88,6 +90,7 @@ export function Tips({ studio, state }: { studio: Studio; state: State }) {
         "pointerdown",
         ({ pointerType, target, clientX, clientY }: PointerEvent) => {
           close();
+          walks = false;
           touched = null;
           const next = pointerType === "touch" ? (target as Element).closest(ANCHORS) : null;
           if (!next) return;
@@ -117,7 +120,8 @@ export function Tips({ studio, state }: { studio: Studio; state: State }) {
       [
         "keydown",
         (event: KeyboardEvent) => {
-          if (event.key === "Escape" && (isOpen || now.current.explained)) {
+          // Where the tip names Escape, the first press already does what it says.
+          if (event.key === "Escape" && (isOpen || now.current.explained) && !anchor?.matches(`[data-keys=Escape], ${SCRIPT}`)) {
             event.preventDefault();
             event.stopPropagation();
           }
@@ -129,7 +133,7 @@ export function Tips({ studio, state }: { studio: Studio; state: State }) {
         "focusin",
         ({ target }: FocusEvent) => {
           const next = target as Element;
-          if (walks && next.matches(ANCHORS) && next.matches(":focus-visible")) {
+          if (walks && next.matches(`${ANCHORS}, ${SCRIPT}`) && next.matches(":focus-visible")) {
             anchor = next;
             open(next);
           }
@@ -193,6 +197,7 @@ function meaning(element: Element, studio: Studio, state: State): Meaning | null
   if (operation) return about(studio, operation);
   const id = element.getAttribute("data-command") as CommandId | null;
   const label = element.getAttribute("aria-label") ?? "";
+  if (element.matches(SCRIPT)) return { name: label, about: element.getAttribute("aria-description")!, isOperation: false };
   if (!id) return { name: label, keys: element.getAttribute("data-keys") ?? undefined, isOperation: false };
   const command = COMMANDS[id];
   return { name: command.name, keys: command.keys, about: command.about, blocked: command.blocked?.(state), isOperation: false };
@@ -201,10 +206,12 @@ function meaning(element: Element, studio: Studio, state: State): Meaning | null
 function read(element: Element, studio: Studio, state: State): Omit<Tip, "isWarm"> | null {
   const what = meaning(element, studio, state);
   if (!what) return null;
-  const anchor = boxOf(element);
+  // The script can fill the page, and the person looks at its line.
+  const anchor = boxOf(element.matches(SCRIPT) ? element.querySelector(".cm-activeLine, .cm-line")! : element);
   if (what.isOperation) return { ...what, anchor, others: [under(anchor)] };
   // The name is on the button, so only what it does not say is left. A finger has no keys.
-  if ((element as HTMLElement).innerText?.trim() && !what.blocked && (!what.keys || matchMedia("(hover: none)").matches)) return null;
+  const isSaid = !what.keys || matchMedia("(hover: none)").matches;
+  if ((element as HTMLElement).innerText?.trim() && isSaid && !what.blocked && !element.matches(SCRIPT)) return null;
   const others = [...document.querySelectorAll(CONTROLS)].filter((other) => !element.contains(other) && !other.contains(element) && other.checkVisibility({ visibilityProperty: true })).map(contentOf);
   const panel = element.closest(".compass, .area:not(.viewport)");
   return { ...what, anchor, others, panel: panel ? boxOf(panel) : undefined };
