@@ -24,7 +24,8 @@ export function Workshop({ scripts }: { scripts: string[] }) {
   // The 3D and the engine come when the reader is one screen away.
   useEffect(() => {
     const near = new IntersectionObserver(
-      ([{ isIntersecting }]) => {
+      (seen) => {
+        const { isIntersecting } = seen.at(-1)!;
         if (!isIntersecting) return;
         near.disconnect();
         stage.current = import("./stage.ts").then(({ openStage }) => openStage(frame.current!));
