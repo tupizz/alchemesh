@@ -2,12 +2,11 @@ import type { Metadata } from "next";
 import styles from "../../src/about/about.module.css";
 import { Demos } from "../../src/about/Demos.tsx";
 import { Film } from "../../src/about/Film.tsx";
-import { FirstScreen } from "../../src/about/FirstScreen.tsx";
 import { editorLink, readScript } from "../../src/about/scripts.ts";
 import { STATIONS } from "../../src/about/stations.ts";
 import { TABLE } from "../../src/about/table.ts";
+import { Tour } from "../../src/about/Tour.tsx";
 import { Ways } from "../../src/about/Ways.tsx";
-import { Workshop } from "../../src/about/Workshop.tsx";
 
 export const metadata: Metadata = {
   title: "Alchemesh - 3D models from short scripts",
@@ -21,9 +20,8 @@ export default async function About() {
   const scripts = await Promise.all(STATIONS.map(({ id }) => readScript(id)));
   return (
     <main className={styles.page}>
-      <FirstScreen links={links} />
+      <Tour links={links} scripts={scripts} />
       <Demos />
-      <Workshop scripts={scripts} />
       <Film name="editor" note="Scripted demo, not written by Claude" about="A scripted demo in the editor. A toy camper van is made part by part. Then it is painted mint green, and gets a surfboard and bigger wheels." />
       <Ways />
       <Film isWide name="terminal" about="In a terminal, a mug is made from its script and drawn. Its height changes from 90 to 140, and the same command draws the taller mug." />

@@ -6,25 +6,48 @@
   font-size: 17px;
 }
 
-.first {
+.tour {
   position: relative;
+}
+
+/* The scene stays while the words go by. Until there is one, its picture goes away with the first screen. */
+.view {
+  position: absolute;
+  inset: 0 0 auto;
   height: 100svh;
   min-height: 560px;
   overflow: hidden;
   container-type: size;
-  /* A finger still scrolls the page, and moves the light from side to side. */
-  touch-action: pan-y;
+  user-select: none;
 }
 
-.first canvas {
+.tour[data-live] .view {
+  position: sticky;
+  top: 0;
+  margin-bottom: calc(-1 * max(100svh, 560px));
+}
+
+.view canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  opacity: 0;
+  cursor: grab;
+  touch-action: pan-y;
 }
 
-/* The still picture is wider than the screen, and stands where the 3D picture will stand. */
-.first img {
+.view canvas:active {
+  cursor: grabbing;
+}
+
+.tour[data-live] canvas {
+  opacity: 1;
+  transition: opacity 400ms var(--ease-out);
+}
+
+/* The still picture is wider than the screen, and stands where the scene will stand. */
+.view img {
   --tall: min(100cqh, 62.5cqw);
   position: absolute;
   top: calc(50cqh - var(--tall) / 2);
@@ -35,13 +58,29 @@
   mask-image: linear-gradient(#000 88%, transparent);
 }
 
-.first canvas {
+/* The dark behind the words, when the camera is close. */
+.view::after {
+  content: "";
+  position: absolute;
+  inset: 0 45% 0 0;
+  background: linear-gradient(90deg, #0b0b0ce6, #0b0b0cb8 45%, transparent);
   opacity: 0;
+  pointer-events: none;
+  transition: opacity 400ms var(--ease-out);
 }
 
-.first[data-live] canvas {
+.tour[data-away] .view::after {
   opacity: 1;
-  transition: opacity 400ms var(--ease-out);
+}
+
+.first {
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+  container-type: size;
+  /* A finger still scrolls the page, and moves the light from side to side. */
+  touch-action: pan-y;
 }
 
 .words {
@@ -108,8 +147,14 @@
 }
 
 /* Without the 3D picture nobody can say where the objects are. */
-.first:not([data-live]) .objects {
+.tour:not([data-live]) .objects {
   display: none;
+}
+
+/* The camera has left the place where they are over the machines. A key that comes to one scrolls back to it. */
+.tour[data-away] .objects {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .objects a {
@@ -205,62 +250,34 @@
   outline-offset: 3px;
 }
 
-.workshop {
-  display: grid;
-  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+.tour article {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 150svh;
   max-width: 1816px;
   margin: 0 auto;
-  padding-left: 48px;
+  padding: 0 48px;
+  /* The machine is behind it, for a hand that turns it. */
+  pointer-events: none;
 }
 
-.stage {
-  grid-area: 1 / 2 / span 5 / auto;
-}
-
-.stage > div {
-  position: sticky;
-  top: 0;
-  height: 100svh;
-}
-
-.stage canvas,
-.stage img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.stage img {
-  object-fit: contain;
-}
-
-.stage canvas {
-  opacity: 0;
-  cursor: grab;
-  touch-action: pan-y;
-}
-
-.stage canvas:active {
-  cursor: grabbing;
-}
-
-.stage [data-shows] img {
-  display: none;
-}
-
-.stage [data-shows] canvas {
-  opacity: 1;
-}
-
-.workshop article {
-  grid-column: 1;
+.tour article > div {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
-  min-height: 100svh;
-  padding: 96px 0;
+  width: 40%;
+  pointer-events: auto;
+}
+
+.tour article img {
+  position: absolute;
+  right: 0;
+  width: 58%;
+}
+
+.tour[data-live] article img {
+  display: none;
 }
 
 /* A bar under a script would look like a part of it. */
@@ -278,7 +295,7 @@
   white-space: normal;
 }
 
-.workshop h2 {
+.tour h2 {
   font-size: clamp(30px, 3.4vw, 54px);
   font-weight: 600;
   line-height: 1.06;
@@ -598,7 +615,7 @@
     width: calc(100% - 48px);
   }
 
-  .first img {
+  .view img {
     top: 0;
     left: calc(50cqw - 60cqh);
     height: 100cqh;
@@ -623,38 +640,39 @@
     left: 24px;
   }
 
-  .workshop {
-    display: block;
-    padding: 0 24px;
+  .view::after {
+    content: none;
   }
 
-  /* The object stays in sight while the scripts go by under it. */
-  .stage {
-    position: sticky;
-    top: 0;
+  /* The machine stays in sight while the words go by under it. */
+  .tour[data-live] .view {
     z-index: 1;
-    margin: 0 -24px;
-    background: #0b0b0c;
-  }
-
-  .stage > div {
-    position: relative;
-    height: 44svh;
-  }
-
-  .stage::after {
-    content: "";
-    position: absolute;
-    inset: 100% 0 auto;
-    height: 28px;
-    background: linear-gradient(#0b0b0c, transparent);
+    mask-image: linear-gradient(#000 calc(var(--low) - 28px), transparent var(--low));
     pointer-events: none;
   }
 
-  .workshop article {
-    justify-content: flex-start;
-    min-height: 68svh;
-    padding: 40px 0 72px;
+  .first {
+    z-index: 2;
+  }
+
+  .tour[data-away] .first {
+    pointer-events: none;
+  }
+
+  .tour article {
+    display: block;
+    min-height: 100svh;
+    padding: 24px 24px 72px;
+  }
+
+  .tour article > div {
+    width: auto;
+  }
+
+  .tour article img {
+    position: static;
+    width: 100%;
+    margin-top: 32px;
   }
 
   .film {
@@ -764,7 +782,8 @@
     transition: opacity 140ms;
   }
 
-  .first[data-live] canvas {
+  .tour[data-live] canvas,
+  .view::after {
     transition: none;
   }
 }

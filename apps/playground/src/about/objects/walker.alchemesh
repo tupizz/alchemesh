@@ -1,7 +1,10 @@
 units("m")
+height = 172
+wave = 2
+
 # Out, a wave to whoever looks, and back.
 ana = person(
-    height=1.72,
+    height=height/100,
     skin=(0.62, 0.40, 0.28),
     top=(0.93, 0.42, 0.10),
     trousers=(0.24, 0.34, 0.50),
@@ -9,5 +12,5 @@ ana = person(
     at=(-1.6, 0, 0), turn=90,
     moves=[
         ("walk", (1.6, 0, 0)),
-        ("turn", -90), ("wave", 2.4),
+        ("turn", -90), ("wave", wave),
         ("walk", (-1.6, 0, 0)), ("turn", 180)])
