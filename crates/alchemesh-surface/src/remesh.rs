@@ -4,7 +4,7 @@
 use alchemesh_geometry::boolean::{boolean_op, BoolOp};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
-use alchemesh_geometry::mesh::PolyMesh;
+use alchemesh_geometry::mesh::{Face, PolyMesh};
 use alchemesh_geometry::plane_cut::bisect_plane_direct;
 use smallvec::smallvec;
 
@@ -15,6 +15,24 @@ pub fn voxel_limits(mesh: &PolyMesh) -> (f64, f64) {
     let coarsest = size.len().max(1e-4) * 2.0;
     let finest = size.x.max(size.y).max(size.z) / 128.0;
     (finest.min(coarsest), coarsest)
+}
+
+/// A place where a grid line goes through the surface of the mesh.
+#[derive(Clone, Copy)]
+struct Hit {
+    /// The coordinate along the line.
+    at: f64,
+    /// `1` where the line goes into the solid and `-1` where it comes out, along X.
+    winding: i32,
+    /// The material of the face that the line goes through.
+    mat_id: u16,
+}
+
+/// The material of the hit nearest to `at`, or `default` when the line goes through no face.
+fn material_near(hits: &[Hit], at: f64, default: u16) -> u16 {
+    hits.iter()
+        .min_by(|a, b| (a.at - at).abs().total_cmp(&(b.at - at).abs()))
+        .map_or(default, |hit| hit.mat_id)
 }
 
 /// Fast exact X-scanline Jordan-curve ray-triangle parity voxelizer + Surface Nets dual contourer.
@@ -89,9 +107,9 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
 
     // Collect triangles and project onto `(y, z)`, `(x, z)`, and `(x, y)` scanlines with tiny
     // deterministic jitter so rays never graze exact vertices or edges (SoS parity guarantee!).
-    let mut scanlines: Vec<Vec<(f64, i32)>> = vec![Vec::new(); ny * nz];
-    let mut scan_y: Vec<Vec<f64>> = vec![Vec::new(); nx * nz];
-    let mut scan_z: Vec<Vec<f64>> = vec![Vec::new(); nx * ny];
+    let mut scanlines: Vec<Vec<Hit>> = vec![Vec::new(); ny * nz];
+    let mut scan_y: Vec<Vec<Hit>> = vec![Vec::new(); nx * nz];
+    let mut scan_z: Vec<Vec<Hit>> = vec![Vec::new(); nx * ny];
     let eps_x = 1.793e-7 * h;
     let eps_y = 1.137e-7 * h;
     let eps_z = 2.713e-7 * h;
@@ -156,7 +174,10 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
         }
     }
 
+    // A face can keep the number of a material that the part no longer has.
+    let slot = |f: &Face| if (f.mat_id as usize) < mesh.materials.len() { f.mat_id } else { 0 };
     for fi in 0..mesh.faces.len() {
+        let mat_id = slot(&mesh.faces[fi]);
         for [ia, ib, ic] in mesh.triangulate_face(fi) {
             let v0 = mesh.verts[ia];
             let v1 = mesh.verts[ib];
@@ -165,17 +186,17 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
             project_tri_scanlines(
                 v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z,
                 origin.y, origin.z, ny, nz, eps_y, eps_z, h, inv_h,
-                |iy, iz, x_hit, delta| scanlines[iz * ny + iy].push((x_hit, delta)),
+                |iy, iz, at, winding| scanlines[iz * ny + iy].push(Hit { at, winding, mat_id }),
             );
             project_tri_scanlines(
                 v0.y, v0.x, v0.z, v1.y, v1.x, v1.z, v2.y, v2.x, v2.z,
                 origin.x, origin.z, nx, nz, eps_x, eps_z, h, inv_h,
-                |ix, iz, y_hit, _| scan_y[iz * nx + ix].push(y_hit),
+                |ix, iz, at, winding| scan_y[iz * nx + ix].push(Hit { at, winding, mat_id }),
             );
             project_tri_scanlines(
                 v0.z, v0.x, v0.y, v1.z, v1.x, v1.y, v2.z, v2.x, v2.y,
                 origin.x, origin.y, nx, ny, eps_x, eps_y, h, inv_h,
-                |ix, iy, z_hit, _| scan_z[iy * nx + ix].push(z_hit),
+                |ix, iy, at, winding| scan_z[iy * nx + ix].push(Hit { at, winding, mat_id }),
             );
         }
     }
@@ -189,14 +210,14 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
             if xs.len() < 2 {
                 continue;
             }
-            xs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            xs.sort_unstable_by(|a, b| a.at.total_cmp(&b.at));
             let base = (iz * ny + iy) * nx;
             let mut winding = 0i32;
             for k in 0..(xs.len() - 1) {
-                winding += xs[k].1;
+                winding += xs[k].winding;
                 if winding != 0 {
-                    let x_in = xs[k].0;
-                    let x_out = xs[k + 1].0;
+                    let x_in = xs[k].at;
+                    let x_out = xs[k + 1].at;
                     let ix0 = (((x_in - origin.x) * inv_h).ceil() as isize).clamp(1, nx as isize - 2) as usize;
                     let ix1 = (((x_out - origin.x) * inv_h).floor() as isize).clamp(1, nx as isize - 2) as usize;
                     if ix0 <= ix1 {
@@ -373,10 +394,10 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
                 for &(a, b) in &CUBE_EDGES {
                     if ((mask >> a) & 1) != ((mask >> b) & 1) {
                         let mut mid = (corners[a] + corners[b]) * 0.5;
-                        let snap = |hits: &[f64], lo: f64, hi: f64, def: f64| -> f64 {
+                        let snap = |hits: &[Hit], lo: f64, hi: f64, def: f64| -> f64 {
                             let mut best = def;
                             let mut best_d = h * 0.6;
-                            for &xh in hits {
+                            for &Hit { at: xh, .. } in hits {
                                 if xh >= lo - 1e-9 && xh <= hi + 1e-9 {
                                     let d = (xh - def).abs();
                                     if d < best_d {
@@ -394,7 +415,7 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
                                 let xs = &scanlines[(z + dz) * ny + (y + dy)];
                                 let mut best = mid.x;
                                 let mut best_d = h * 0.6;
-                                for &(xh, _) in xs {
+                                for &Hit { at: xh, .. } in xs {
                                     if xh >= px0 - 1e-9 && xh <= px0 + h + 1e-9 {
                                         let d = (xh - mid.x).abs();
                                         if d < best_d {
@@ -429,6 +450,11 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
         }
     }
 
+    // A new face stands for one grid edge, and takes the material of the face that the edge crosses.
+    let first = slot(&mesh.faces[0]);
+    let one_material = mesh.faces.iter().all(|f| slot(f) == first);
+    let pick = |hits: &[Hit], at: f64| if one_material { first } else { material_near(hits, at, first) };
+
     for z in 1..(nz - 1) {
         for y in 1..(ny - 1) {
             for x in 1..(nx - 1) {
@@ -444,7 +470,8 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
                         } else {
                             smallvec![v00 as usize, v01 as usize, v11 as usize, v10 as usize]
                         };
-                        out.add_face(q, op_id, Some("remesh"));
+                        let face = out.add_face(q, op_id, Some("remesh"));
+                        out.faces[face].mat_id = pick(&scanlines[z * ny + y], origin.x + (x as f64 + 0.5) * h);
                     }
                 }
                 if y + 1 < ny && s0 != inside[idx3(x, y + 1, z)] {
@@ -458,7 +485,8 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
                         } else {
                             smallvec![v00 as usize, v10 as usize, v11 as usize, v01 as usize]
                         };
-                        out.add_face(q, op_id, Some("remesh"));
+                        let face = out.add_face(q, op_id, Some("remesh"));
+                        out.faces[face].mat_id = pick(&scan_y[z * nx + x], origin.y + (y as f64 + 0.5) * h);
                     }
                 }
                 if z + 1 < nz && s0 != inside[idx3(x, y, z + 1)] {
@@ -472,7 +500,8 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
                         } else {
                             smallvec![v00 as usize, v01 as usize, v11 as usize, v10 as usize]
                         };
-                        out.add_face(q, op_id, Some("remesh"));
+                        let face = out.add_face(q, op_id, Some("remesh"));
+                        out.faces[face].mat_id = pick(&scan_z[y * nx + x], origin.z + (z as f64 + 0.5) * h);
                     }
                 }
             }
