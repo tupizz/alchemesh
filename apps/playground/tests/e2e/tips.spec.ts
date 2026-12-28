@@ -77,6 +77,45 @@ test("a tip covers no other control, and stays on the screen", async ({ playgrou
   expect(covered).toEqual([]);
 });
 
+test("the cross of a window says its key, and the key closes the window from there", async ({ playground: _, page }) => {
+  for (const [name, title] of [[/^Projects/, "Projects"], ["Connect Claude or GPT", "Connect"]] as const) {
+    await page.getByRole("button", { name, exact: typeof name === "string" }).click();
+    const window = page.getByRole("dialog", { name: title });
+    await window.getByRole("button", { name: "Close" }).hover();
+    await expect(tip(page)).toContainText("Close");
+    await expect(tip(page).locator("kbd")).toHaveText(["Esc"]);
+    await page.keyboard.press("Escape");
+    await expect(window).toBeHidden();
+    await expect(tip(page)).toBeHidden();
+  }
+});
+
+test("whoever comes to the script with the keyboard reads how to leave it, and that works", async ({ playground, page }) => {
+  await page.getByRole("button", { name: "Script", exact: true }).focus();
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(playground.script).toBeFocused({ timeout: 100 });
+  }).toPass({ intervals: [0] });
+  await expect(tip(page)).toContainText("Esc, then Tab, leaves it");
+  await expect(playground.script).toHaveAccessibleDescription("Esc, then Tab, leaves it");
+  const before = await playground.script.innerText();
+  await page.keyboard.press("Escape");
+  await expect(tip(page)).toBeHidden();
+  await page.keyboard.press("Tab");
+  await expect(playground.script).not.toBeFocused();
+  expect(await playground.script.innerText()).toBe(before);
+  // A click is for writing, and needs no such words.
+  await playground.script.click();
+  await page.waitForTimeout(LONG);
+  await expect(tip(page).filter({ hasText: "leaves it" })).toBeHidden();
+});
+
+test("on a phone nothing invisible lies between the scene and the panel", async ({ playground: _, page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("tab", { name: "Parts" })).toBeVisible();
+  await expect(page.getByRole("separator")).toHaveCount(0);
+});
+
 test("the script says what an operation does and how to write it", async ({ playground, page }) => {
   await playground.replaceScript('# cyl(1, 2)\ndef leg(h) = cyl(2, h)\na = leg(9) | bevel(all, 0.2)\nb = pipe(5, 4, 9)\n');
   const line = (text: string) => playground.script.locator(".cm-line").filter({ hasText: text });
