@@ -206,6 +206,11 @@ impl Moments {
         self.made.retain(|_, made| made.moment + 1 >= moment);
     }
 
+    /// Whether a name depends on time.
+    pub(crate) fn moves(&self, name: &str) -> bool {
+        self.moving.contains(name)
+    }
+
     /// Runs the script at every moment. `start` is the scene before it.
     pub(crate) fn play(&mut self, start: &Scene, scene: &mut Scene, work: &mut usize) -> Result<(), String> {
         let mut recorder = Recorder::default();

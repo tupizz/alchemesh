@@ -39,7 +39,7 @@ mod replay;
 mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
-pub(crate) use timeline::{after, back, moved_by, on, slerp};
+pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
 pub use timeline::{in_order, instants, second, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 

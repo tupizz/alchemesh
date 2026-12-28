@@ -9,7 +9,7 @@ use crate::instancing::{mat3_mul, select_canonical_frame, solve_trs_between, Sce
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::person::People;
+use crate::person::{Deed, People, Things, Verb};
 use crate::rig::Motion;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -89,6 +89,7 @@ pub struct Timeline {
     /// The cameras at every instant, or nothing when they stand still
     pub cameras: Vec<Vec<SceneCamera>>,
     pub(crate) people: People,
+    pub(crate) taken: Things,
 }
 
 impl Timeline {
@@ -197,7 +198,7 @@ pub(crate) fn back(motion: &Motion) -> Option<Motion> {
     Some(Motion { turn, shift: shift.to_array() })
 }
 
-fn motion_of(trs: &Trs) -> Motion {
+pub(crate) fn motion_of(trs: &Trs) -> Motion {
     Motion { turn: trs.linear_mat3(), shift: trs.translation }
 }
 
@@ -391,6 +392,8 @@ impl Scene {
     /// when this one did not make it again. `before` is the scene that the script started from.
     pub fn set_motion(&mut self, before: &Self, seconds: f64, cuts: Vec<f64>, is_quick: bool, new: Recorder) {
         let moments = new.cameras.len();
+        // The people take their things again after this, with the instants of both motions.
+        self.let_go(before.timeline().map(|old| old.taken.clone()).unwrap_or_default());
         let mut holders = new.holders.into_iter();
         let mut nodes_of = |name: &str| holders.next().filter(|holder| holder.name == name).map_or(Vec::new(), |holder| holder.nodes).into_iter();
         let now = self.clone();
@@ -410,7 +413,7 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, people: People::new() };
+        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, people: People::new(), taken: Things::new() };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
@@ -462,15 +465,41 @@ impl Scene {
     }
 
     pub(crate) fn set_people(&mut self, people: People) {
-        if people.is_empty() && self.timeline().is_none_or(|timeline| timeline.people.is_empty()) {
+        if people.is_empty() && self.timeline().is_none_or(|timeline| timeline.people.is_empty() && timeline.taken.is_empty()) {
             return;
         }
         let mut timeline = self.timeline().cloned().unwrap_or_default();
         let longest = people.iter().map(|(_, skin)| skin.moments() - 1).max().unwrap_or(0);
         timeline.seconds = timeline.seconds.max(longest as f64 / MOMENTS_PER_SECOND);
         timeline.people = people;
+        timeline.taken.clear();
         let moves = !timeline.people.is_empty() || !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
         self.meta.timeline = moves.then(|| Arc::new(timeline));
+    }
+
+    /// Takes away the tracks that people gave to the things in their hands.
+    pub(crate) fn let_go(&mut self, taken: Things) {
+        for (name, track) in taken {
+            if let Some(part) = self.parts.get_mut(&name).filter(|part| part.track.as_ref().is_some_and(|own| Arc::ptr_eq(own, &track))) {
+                Arc::make_mut(part).track = None;
+            }
+        }
+    }
+
+    /// Gives the things that people take their tracks.
+    pub(crate) fn set_taken(&mut self, taken: Things) {
+        for (name, track) in &taken {
+            if let Some(part) = self.parts.get_mut(name) {
+                Arc::make_mut(part).track = Some(Arc::clone(track));
+            }
+        }
+        if let Some(timeline) = self.meta.timeline.as_mut().filter(|_| !taken.is_empty()) {
+            Arc::make_mut(timeline).taken = taken;
+        }
+    }
+
+    pub(crate) fn is_on_a_joint(&self, part: &str) -> bool {
+        self.pose().of(part).is_some()
     }
 
     /// The same scene with everybody as they are at a time.
@@ -508,8 +537,8 @@ impl Scene {
             if count <= SHOWN {
                 names += if count > 1 { ", " } else { "" };
                 names += node.name;
-                if let Some((skin, _)) = person.filter(|(skin, _)| !skin.hands.is_empty()) {
-                    reaches += &format!("; {} reaches with the {}", node.name, skin.hands.join(", then the "));
+                if let Some(deeds) = person.and_then(|(skin, _)| words_of(&skin.deeds)) {
+                    reaches += &format!("; {} {deeds}", node.name);
                 }
             }
             let Some(track) = track else { continue };
@@ -569,6 +598,24 @@ impl Scene {
         moved.meta.timeline = None;
         scene
     }
+}
+
+/// What the hands of someone do, as in "reaches with the left hand, then takes cup with the right hand".
+fn words_of(deeds: &[Deed]) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut before = None;
+    for deed in deeds.iter().filter(|deed| deed.verb == Verb::Reach || deed.far == 0.0) {
+        let (hand, thing) = (&deed.hand, deed.thing.as_deref().unwrap_or_default());
+        words.push(match deed.verb {
+            Verb::Reach if before == Some(Verb::Reach) => format!("the {hand}"),
+            Verb::Reach => format!("reaches with the {hand}"),
+            Verb::Take => format!("takes {thing} with the {hand}"),
+            Verb::Put if before == Some(Verb::Take) => "puts it down".to_string(),
+            Verb::Put => format!("puts {thing} down"),
+        });
+        before = Some(deed.verb);
+    }
+    (!words.is_empty()).then(|| words.join(", then "))
 }
 
 fn short(number: f64) -> String {

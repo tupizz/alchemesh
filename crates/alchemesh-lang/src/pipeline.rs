@@ -2246,7 +2246,14 @@ impl Evaluator<'_> {
         let op_id = self.scene.next_op();
         if let Some(Operation { run: Run::Make(make), call: Some(args), .. }) = op {
             let given = Given::read(args, &pos, &kw, None, &ctx)?;
-            let mesh = make(&mut Work::new(self.scene, op_id), &given).map_err(|e| format!("{ctx}: {e}"))?;
+            for part in op.and_then(|op| op.parts).map_or(Vec::new(), |parts| parts(&given)) {
+                self.saw(Kind::Part, &part);
+                if self.moments.as_deref().is_some_and(|moments| moments.moves(&part)) {
+                    return Err(format!("{ctx}: {part} already moves with animate(), so nobody can take it. Take animate() out of its line, or \"take\" out of this one"));
+                }
+            }
+            let target = self.current_target.as_deref();
+            let mesh = make(&mut Work::new(self.scene, op_id, target), &given).map_err(|e| format!("{ctx}: {e}"))?;
             return self.place_shape(name, mesh, &kw, op_id, &ctx);
         }
         let mesh = match name {
@@ -4079,7 +4086,7 @@ impl Evaluator<'_> {
         let op_id = self.scene.next_op();
         if let Some(Operation { run: Run::Change(change), step: Some(args), .. }) = operations::find(op_name) {
             let given = Given::read(args, &pos, &kw, Some(&mesh), &ctx)?;
-            return change(&mut Work::new(self.scene, op_id), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
+            return change(&mut Work::new(self.scene, op_id, self.current_target.as_deref()), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
         }
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)

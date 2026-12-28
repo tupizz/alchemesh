@@ -226,7 +226,7 @@ export class ScriptDocument {
           this.#past.of(this.#history),
           keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
-          EditorView.contentAttributes.of({ "aria-label": "Script", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
+          EditorView.contentAttributes.of({ "aria-label": "Script", "aria-description": "Esc, then Tab, leaves it", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
           EditorView.updateListener.of((update) => {
             for (const transaction of update.transactions) if (transaction.docChanged && !transaction.annotation(received)) events.changed(transaction.changes);
             if (update.docChanged || update.selectionSet || update.focusChanged) events.focused(update.view.hasFocus ? update.state.selection.main : null);

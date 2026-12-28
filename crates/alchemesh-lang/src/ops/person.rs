@@ -3,9 +3,11 @@
 
 use crate::arguments::Given;
 use crate::operations::{args, call, Operation};
+use crate::ops::Work;
 use crate::pipeline::Val;
 use alchemesh_core::math::Vec3;
-use alchemesh_core::person::{mesh_of, missed};
+use alchemesh_core::person::{deeds, mesh_of, missed, Verb};
+use alchemesh_core::PolyMesh;
 
 /// The numbers that say how a body is and what its face does. The host knows them by the same names.
 const SHARES: [&str; 2] = [": -1..1 = 0", ": 0..1 = 0"];
@@ -13,6 +15,10 @@ const SHARES: [&str; 2] = [": -1..1 = 0", ": 0..1 = 0"];
 const POINTS: [&str; 6] = ["left_hand", "right_hand", "left_foot", "right_foot", "hips", "head"];
 /// What has a colour, and the material of the body that gets it.
 const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers", "trousers"), ("shoes", "shoes"), ("hair", "hair"), ("eyes", "irises")];
+/// How wide a thing is at most that goes in one hand, in metres. A mug with its handle does.
+const ONE_HAND: f64 = 0.15;
+/// How far a hand opens around a thing
+const OPEN_HAND: f64 = 0.12;
 /// Brows are darker than the hair by the first, and the second is the share of skin that shows between them.
 const BROWS: [f32; 2] = [0.65, 0.2];
 
@@ -67,6 +73,7 @@ const ARGUMENTS: &[&str] = &[
 pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
     .topic("person")
     .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=)"#)
+    .parts(taken)
     .make(|work, given| {
         let mut asked = format!("person:height={};pose={}", given.get::<f64>("height"), given.get::<String>("pose"));
         for argument in ARGUMENTS.iter().filter_map(|argument| SHARES.iter().find_map(|share| argument.strip_suffix(share))) {
@@ -93,20 +100,22 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
                 _ => return Err(format!("{part}= takes one point, in metres from the place on the floor under the person")),
             }
         }
-        asked += &moves(given, work.metre())?;
+        asked += &moves(given, work)?;
         let answer = work.made(&asked)?;
         let Some(mut person) = mesh_of(&answer, work.origin()) else {
             // The reason comes instead of the body.
             return Err(String::from_utf8(answer.to_vec()).unwrap_or_else(|_| "the body is cut short".to_string()));
         };
-        for (part, far) in missed(&answer) {
-            if asked.contains(";moves=") {
-                // This is the hand of every "reach", with 0 for the ones that get there.
-                if far > 0.0 {
-                    work.warn(format!("person(): a point of \"reach\" is too far for the {}, which stops {far:.2} m from it", part.replace('_', " ")));
-                }
-                continue;
-            }
+        for deed in deeds(&asked, &answer).into_iter().filter(|deed| deed.far > 0.0) {
+            let (hand, far) = (deed.hand, deed.far);
+            work.warn(match (deed.verb, deed.thing) {
+                (Verb::Take, Some(thing)) => format!("person(): {thing} is {far:.2} m too far for the {hand}, so it stays where it is. \"walk\" nearer before \"take\""),
+                (Verb::Put, Some(thing)) => format!("person(): a point of \"put\" is {far:.2} m too far for the {hand}, which keeps {thing}. \"walk\" nearer before \"put\""),
+                _ => format!("person(): a point of \"reach\" is too far for the {hand}, which stops {far:.2} m from it"),
+            });
+        }
+        // Someone who moves has these in what they do.
+        for (part, far) in missed(&answer).into_iter().filter(|_| !asked.contains(";moves=")) {
             work.warn(format!("person(): {part}= is out of reach, and stops {far:.2} m from its point"));
         }
         for material in &mut person.materials {
@@ -126,11 +135,47 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
         Ok(person)
     });
 
+/// The parts that `moves=` takes.
+fn taken(given: &Given) -> Vec<String> {
+    let moves: Vec<Val> = given.get("moves");
+    let of = |step: &[Val]| match step {
+        [Val::Str(name), Val::Str(part)] if name == "take" => Some(part.clone()),
+        _ => None,
+    };
+    let steps = moves.iter().filter_map(|step| if let Val::List(step) = step { of(step) } else { None });
+    steps.chain(of(&moves)).collect()
+}
+
+/// The middle of a thing, half of how wide a hand opens for it, and half of how high it is.
+fn grip(work: &Work, name: &str) -> Result<(Vec3, f64, f64), String> {
+    let measure = |mesh: &PolyMesh| {
+        let bounds = mesh.aabb();
+        let size = bounds.max - bounds.min;
+        let half = 0.5 * size.x.min(size.y).min(OPEN_HAND * work.metre());
+        (size.x.max(size.y) / work.metre(), ((bounds.min + bounds.max) * 0.5, half, 0.5 * size.z))
+    };
+    let why = match work.part(name) {
+        _ if work.target() == Some(name) => format!("{name} cannot take themselves"),
+        None => format!("there is no part '{name}' above this line"),
+        Some(part) if part.is_person() => format!("{name} is a person, and \"take\" is for a thing"),
+        Some(part) => match measure(part) {
+            (wide, grip) if wide <= ONE_HAND => return Ok(grip),
+            (wide, _) => format!("{name} is {} m wide, and what goes in one hand is at most {ONE_HAND} m", (wide * 100.0).round() / 100.0),
+        },
+    };
+    let fits = |name: &String| work.target() != Some(&**name) && work.part(name).is_some_and(|part| !part.is_person() && measure(part).0 <= ONE_HAND);
+    let known: Vec<String> = work.part_names().into_iter().filter(fits).collect();
+    Err(match known.is_empty() {
+        true => format!("{why}. No part above this line goes in one hand"),
+        false => format!("{why}. One hand can take {}", known.join(", ")),
+    })
+}
+
 /// What the script writes as `moves=[("walk", (3, 0, 0)), ("wave", 2)]`, for the host. A point of the scene is
 /// for the host in metres and from the person, who looks along -y there.
-fn moves(given: &Given, metre: f64) -> Result<String, String> {
-    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene for "walk", "look" and "reach", degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
-    let moves: Vec<Val> = given.get("moves");
+fn moves(given: &Given, work: &Work) -> Result<String, String> {
+    const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene for "walk", "look", "reach" and "put", the name of a part for "take", degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
+    let (metre, moves): (_, Vec<Val>) = (work.metre(), given.get("moves"));
     if moves.is_empty() {
         return Ok(String::new());
     }
@@ -149,6 +194,13 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
     };
     let (sin, cos) = given.get::<f64>("turn").to_radians().sin_cos();
     let mut words = Vec::with_capacity(moves.len());
+    let near = |point: Vec3| {
+        let way = point - start;
+        [way.x * cos + way.y * sin, way.y * cos - way.x * sin, way.z].map(|part| rounded(part / metre))
+    };
+    // What is in a hand, and where each thing was put
+    let mut held: Option<(&str, f64, f64)> = None;
+    let mut put: Vec<(&str, Vec3)> = Vec::new();
     // One move does not need a list around it.
     let one = [Val::List(moves.clone())];
     for step in if matches!(moves[0], Val::Str(_)) { &one[..] } else { &moves[..] } {
@@ -156,22 +208,45 @@ fn moves(given: &Given, metre: f64) -> Result<String, String> {
         let [Val::Str(name), value] = &step[..] else { return Err(HOW.to_string()) };
         words.push(match &**name {
             "walk" | "look" | "reach" => {
-                let way = value.as_vec3(name)? - start;
-                let [x, y, z] = [way.x * cos + way.y * sin, way.y * cos - way.x * sin, way.z].map(|part| rounded(part / metre));
+                let point = value.as_vec3(name)?;
+                let [x, y, z] = near(point);
                 match &**name {
                     name @ ("look" | "reach") => format!("{name} {x} {y} {z}"),
-                    _ if way.z.abs() > 1e-6 * metre => {
-                        return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}", way.z + start.z, start.z));
+                    _ if (point.z - start.z).abs() > 1e-6 * metre => {
+                        return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}", point.z, start.z));
                     }
                     _ => format!("walk {x} {y}"),
                 }
+            }
+            "take" => {
+                let Val::Str(thing) = value else {
+                    return Err("\"take\" takes the name of a part, as in (\"take\", \"cup\")".to_string());
+                };
+                if let Some((held, ..)) = held {
+                    return Err(format!("{held} is still in the hand. Put it down with (\"put\", (x, y, z)) before \"take\" takes {thing}"));
+                }
+                let (middle, half, high) = grip(work, thing)?;
+                let middle = put.iter().rfind(|(known, _)| known == thing).map_or(middle, |(_, there)| *there);
+                held = Some((thing, half, high));
+                let [x, y, z] = near(middle);
+                format!("take {x} {y} {z} {} {thing}", rounded(half / metre))
+            }
+            "put" => {
+                let Some((thing, half, high)) = held.take() else {
+                    return Err("\"put\" needs something in the hand. Take it before with (\"take\", \"cup\")".to_string());
+                };
+                // The point is where the thing stands.
+                let middle = value.as_vec3(name)? + Vec3::new(0.0, 0.0, high);
+                put.push((thing, middle));
+                let [x, y, z] = near(middle);
+                format!("put {x} {y} {z} {}", rounded(half / metre))
             }
             "turn" => match value.as_num("turn")? {
                 degrees if degrees.abs() <= 360.0 => format!("turn {}", rounded(degrees)),
                 degrees => return Err(format!("a turn goes from -360 to 360 degrees, and this one is {degrees}")),
             },
             // The host knows the poses, and says which ones there are when this is none.
-            _ => match value.as_num(name).map_err(|_| format!("\"{name}\" takes seconds, and only \"walk\", \"look\" and \"reach\" have a point"))? {
+            _ => match value.as_num(name).map_err(|_| format!("\"{name}\" takes seconds, and only \"walk\", \"look\", \"reach\" and \"put\" have a point"))? {
                 seconds if seconds > 0.0 => format!("{name} {}", rounded(seconds)),
                 seconds => return Err(format!("\"{name}\" takes more than 0 seconds, and this one is {seconds}")),
             },

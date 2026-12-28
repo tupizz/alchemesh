@@ -39,6 +39,8 @@ pub(crate) struct Operation {
     /// Whether errors end with the usage line.
     pub(crate) hints_usage: bool,
     pub(crate) run: Run,
+    /// The parts of the scene that its arguments name, for [`Work::part`]. The statement runs again when one changes.
+    pub(crate) parts: Option<fn(&Given) -> Vec<String>>,
     /// The arguments that the operation would ignore, and when.
     pub(crate) no_effect: &'static [NoEffect],
     /// Costly, and its result depends only on what it is given, so a scene with a cache keeps it.
@@ -146,6 +148,7 @@ const NOTHING: Operation = Operation {
     usage: None,
     hints_usage: true,
     run: Run::Match,
+    parts: None,
     no_effect: &[],
     cached: false,
     refines: false,
@@ -185,6 +188,11 @@ impl Operation {
         let first = self.call.as_ref().and_then(|args| args.arguments.first()).copied().unwrap_or_default();
         let is_of_the_step = self.step.as_ref().is_some_and(|args| args.arguments.contains(&first));
         if is_of_the_step { "" } else { first }
+    }
+
+    pub(crate) const fn parts(mut self, parts: fn(&Given) -> Vec<String>) -> Self {
+        self.parts = Some(parts);
+        self
     }
 
     pub(crate) const fn topic(mut self, topic: &'static str) -> Self {

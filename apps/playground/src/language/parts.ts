@@ -13,6 +13,8 @@ interface Use {
   to: number;
   /** In a list of names, as `group("chair", ["leg"])` has. */
   isText: boolean;
+  /** The steps of a person who takes it, from the last one: where they put it down, and where they take it. */
+  steps?: { from: number; to: number }[];
 }
 
 /** The calls that name parts in quotes. */
@@ -108,7 +110,7 @@ export function remove(script: string, parts: readonly string[]): string {
     const earlier = earlierOf(text, part);
     if (needed.has(part)) text = replace(text, part, free(namesIn(text), `_${part}`), true);
     else {
-      for (const { from, to } of listed(text, part).toReversed()) text = text.slice(0, from) + text.slice(to);
+      text = unlist(text, part);
       for (const statement of madeBy(text, part).toReversed()) text = cut(text, statement);
     }
     if (earlier) unused.push(earlier);
@@ -209,6 +211,10 @@ function usesIn(script: string, part: string, statement: Statement): Use[] {
     else if (token === part) {
       const isArgument = next === "=" && calls.length > 0;
       if (!isArgument && next !== "(") uses.push({ from, to: from + token.length, isText: false });
+    } else if (token.slice(1, -1) === part && /^["']/.test(token) && isStep(tokens, i - 3, "take")) {
+      const put = tokens.findIndex((_, at) => at > i && (isStep(tokens, at, "put") || isStep(tokens, at, "take")));
+      const steps = [i - 3, ...(isStep(tokens, put, "put") ? [put] : [])].map((at) => ({ from: statement.from + tokens[at].index, to: statement.from + endOf(tokens, at) }));
+      uses.push({ from: from + 1, to: from + token.length - 1, isText: true, steps: steps.toReversed() });
     } else if (token.slice(1, -1) === part && /^["']/.test(token) && LISTS.has(calls.at(-1) ?? "") && tokens[i - 1]?.[0] !== "(") {
       uses.push({ from: from + 1, to: from + token.length - 1, isText: true });
     }
@@ -216,23 +222,36 @@ function usesIn(script: string, part: string, statement: Statement): Use[] {
   return uses;
 }
 
-/** The places of the part in lists of names, with the comma that goes away with each. */
-function listed(script: string, part: string): { from: number; to: number }[] {
-  return usesOf(script, part)
-    .filter(({ isText }) => isText)
-    .map(({ from, to }) => {
-      const after = /^\s*,\s*/.exec(script.slice(to + 1))?.[0].length ?? 0;
-      const before = after ? 0 : (/,\s*$/.exec(script.slice(0, from - 1))?.[0].length ?? 0);
-      return { from: from - 1 - before, to: to + 1 + after };
-    });
+/** Whether a step such as `("take", "cup")` of the moves of a person starts here. */
+const isStep = (tokens: RegExpExecArray[], at: number, name: string): boolean => tokens[at]?.[0] === "(" && tokens[at + 1]?.[0].slice(1, -1) === name && tokens[at + 2]?.[0] === ",";
+
+/** Where what this bracket opens ends in the text. */
+function endOf(tokens: RegExpExecArray[], open: number): number {
+  let depth = 0;
+  const close = tokens.findIndex(({ 0: token }, at) => at >= open && (depth += "([{".includes(token) ? 1 : ")]}".includes(token) ? -1 : 0) === 0);
+  return close < 0 ? tokens[open].index + 1 : tokens[close].index + 1;
+}
+
+/** Takes the part out of the lists of names, and out of the hands of everybody. */
+function unlist(script: string, part: string): string {
+  let text = script;
+  for (let use; (use = usesOf(text, part).findLast(({ isText }) => isText)); ) {
+    for (const { from, to } of use.steps ?? [{ from: use.from - 1, to: use.to + 1 }]) {
+      const after = /^\s*,\s*/.exec(text.slice(to))?.[0].length ?? 0;
+      const before = after ? 0 : (/,\s*$/.exec(text.slice(0, from))?.[0].length ?? 0);
+      // One move can be there without a list around it.
+      const isAlone = use.steps && /=\s*$/.test(text.slice(0, from));
+      text = isAlone ? `${text.slice(0, from)}()${text.slice(to)}` : text.slice(0, from - before) + text.slice(to + after);
+    }
+  }
+  return text;
 }
 
 // Writing
 
 /** `isHidden` takes the part out of the lists, which only know what the scene shows. */
 function replace(script: string, part: string, name: string, isHidden = false): string {
-  let text = script;
-  if (isHidden) for (const { from, to } of listed(text, part).toReversed()) text = text.slice(0, from) + text.slice(to);
+  let text = isHidden ? unlist(script, part) : script;
   for (const { from, to } of usesOf(text, part).toReversed()) text = text.slice(0, from) + name + text.slice(to);
   return text;
 }

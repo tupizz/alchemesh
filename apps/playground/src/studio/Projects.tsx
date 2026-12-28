@@ -115,7 +115,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
         <div className="sheet">
           <div className="title">
             <h2>Projects</h2>
-            <button type="button" className="icon" aria-label="Close" onClick={leave}>
+            <button type="button" className="icon" aria-label="Close" data-tip data-keys="Escape" onClick={leave}>
               <Cross />
             </button>
           </div>
@@ -147,7 +147,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
                   );
                 return (
                   <li key={project.id} aria-label={project.name} aria-current={isOpen(project) || undefined}>
-                    <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} disabled={isElsewhere} onClick={() => open(project)}>
+                    <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} data-tip disabled={isElsewhere} onClick={() => open(project)}>
                       {address && <img src={address} alt="" />}
                       {isElsewhere && <span>In another tab</span>}
                     </button>

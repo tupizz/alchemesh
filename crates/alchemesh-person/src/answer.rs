@@ -12,13 +12,14 @@
 //! how many there are and how many moments, both `u32`. For each bone its name as above, the bone that carries
 //! it in one byte (255 for none) and its place before any pose as three `f32`. For each vertex the four bones
 //! that it follows, and how much, in bytes that add up to 255. For each moment the place of the first bone as
-//! three `f32`, and how each bone turns from the one that carries it, as a quaternion of `f32`.
+//! three `f32`, and how each bone turns from the one that carries it, as a quaternion of `f32`. For each take and put
+//! the hand in one byte (0 for the left one) and the moment when it closes or opens as `u32`, all ones for never.
 
 use alchemesh_geometry::math::Vec3;
 
 use crate::bend::Bone;
 use crate::shape::known;
-use crate::{number, Body, Haircut, Move, Part, Pose, Shape, Shaped};
+use crate::{number, Act, Body, Haircut, Move, Part, Pose, Shape, Shaped};
 
 /// The face of someone at rest: a little of a smile, a smooth forehead and a closed mouth. The body as drawn
 /// frowns. An expression takes its place as it grows.
@@ -48,16 +49,20 @@ impl Body {
         let mut moves = Vec::new();
         let mut points = Vec::new();
         for (name, value) in asked.split(';').filter_map(|pair| pair.split_once('=')) {
-            let number = || number::read(value).ok_or_else(|| format!("'{name}' is a number, and this one is '{value}'"));
             match name {
                 "pose" => pose = value,
-                "height" => shape.height = number()?,
-                "face" => shape.face = number()?,
                 "haircut" => shape.haircut = Some(value.to_string()),
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
                 _ if value.contains(' ') => points.push(read_point(name, value)?),
-                _ if self.proportions().any(|known| known == name) => shape.proportions.push((name.to_string(), number()?)),
-                _ => shape.expression.push((name.to_string(), number()?)),
+                _ => {
+                    let number = number::read(value).ok_or_else(|| format!("'{name}' is a number, and this one is '{value}'"))?;
+                    match name {
+                        "height" => shape.height = number,
+                        "face" => shape.face = number,
+                        _ if self.proportions().any(|known| known == name) => shape.proportions.push((name.to_string(), number)),
+                        _ => shape.expression.push((name.to_string(), number)),
+                    }
+                }
             }
         }
         let mut pose = Pose::named(self, pose)?;
@@ -76,17 +81,22 @@ impl Body {
                 Move::Stop(seconds) | Move::Wave(seconds) | Move::Talk(seconds) | Move::Listen(seconds) | Move::Pose(_, seconds) => *seconds,
                 Move::Turn(by) => 0.2 * by.abs(),
                 Move::Look(_) | Move::Reach(_) => 0.6,
+                Move::Take(..) | Move::Put(..) => 1.6,
                 Move::Walk([x, y]) => {
                     let to = Vec3::new(*x, *y, 0.0);
                     (to - std::mem::replace(&mut at, to)).len() / FASTEST
                 }
             };
-            let (play, hands) = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { Default::default() } else { self.act(&shaped, &moves)? };
-            if play.is_empty() || play.len() as f64 > MOST_SECONDS * Self::MOMENTS {
+            let act = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { None } else { Some(self.act(&shaped, &moves)?) };
+            let Some(Act { play, hands, grips }) = act.filter(|act| act.play.len() as f64 <= MOST_SECONDS * Self::MOMENTS) else {
                 return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
-            }
+            };
             let mut out = self.written(self.haircut(&shape), &hands, &self.skin(&shaped, &play[0]));
             self.write_play(&shaped, &play, &mut out);
+            for (hand, moment) in grips {
+                out.push(u8::from(hand == Part::RightHand));
+                out.extend(moment.map_or(u32::MAX, |moment| moment as u32).to_le_bytes());
+            }
             return Ok(out);
         }
         self.make_room(&shaped, &mut pose);
@@ -98,11 +108,11 @@ impl Body {
     fn written(&self, cut: Option<&Haircut>, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
         let mut out = START.to_vec();
         // The last region is the brows, which come with a haircut.
-        let regions = &self.regions[..self.regions.len() - usize::from(cut.is_none())];
-        for count in [verts.len(), self.quads.len(), regions.len()] {
+        let regions = self.regions.len() - usize::from(cut.is_none());
+        for count in [verts.len(), self.quads.len(), regions] {
             out.extend((count as u32).to_le_bytes());
         }
-        for region in regions {
+        for region in self.regions.iter().take(regions) {
             write_name(region, &mut out);
         }
         out.push(missed.len() as u8);
@@ -114,7 +124,7 @@ impl Body {
         out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));
         let start = out.len();
         out.extend(&self.region_of);
-        for (region, own) in out[start..].iter_mut().zip(cut.iter().flat_map(|cut| &cut.regions)) {
+        for (region, own) in out.iter_mut().skip(start).zip(cut.iter().flat_map(|cut| &cut.regions)) {
             if *own > 0 {
                 *region = *own;
             }
@@ -166,25 +176,32 @@ fn read_point(name: &str, value: &str) -> Result<(Part, Vec3), String> {
     }
 }
 
-/// `walk 2 -1` goes to a point in metres, `look 2 -1 1.6` is at one, `turn 90` is in degrees, and the others are in seconds, as every pose.
+/// `walk 2 -1` goes to a point in metres, `look 2 -1 1.6` is at one, `take 0.2 -0.3 1 0.04` has half of the width
+/// of the thing too, `turn 90` is in degrees, and the others are in seconds, as every pose.
 fn read_move(text: &str) -> Result<Move, String> {
     let mut words = text.split(' ');
     let name = words.next().unwrap_or_default();
-    let mut number = || words.next().and_then(number::read).ok_or_else(|| format!("'{text}' is not a move with its number"));
-    Ok(match name {
-        "walk" => Move::Walk([number()?, number()?]),
-        "turn" => Move::Turn(number()?.to_radians()),
-        "look" | "reach" => {
-            let point = [number()?, number()?, number()?];
-            if name == "look" { Move::Look(point) } else { Move::Reach(point) }
-        }
-        "stop" => Move::Stop(number()?),
-        "wave" => Move::Wave(number()?),
-        "talk" => Move::Talk(number()?),
-        "listen" => Move::Listen(number()?),
+    // A word that is no number, or none at all, is found where a number is needed.
+    let numbers: [f64; 4] = std::array::from_fn(|_| words.next().and_then(number::read).unwrap_or(f64::NAN));
+    let [x, y, z, half] = numbers;
+    let (one, needs) = match name {
+        "walk" => (Move::Walk([x, y]), 2),
+        "turn" => (Move::Turn(x.to_radians()), 1),
+        "look" => (Move::Look([x, y, z]), 3),
+        "reach" => (Move::Reach([x, y, z]), 3),
+        "take" => (Move::Take([x, y, z], half), 4),
+        "put" => (Move::Put([x, y, z], half), 4),
+        "stop" => (Move::Stop(x), 1),
+        "wave" => (Move::Wave(x), 1),
+        "talk" => (Move::Talk(x), 1),
+        "listen" => (Move::Listen(x), 1),
         _ => {
-            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, reach, stop, talk, listen"))?;
-            Move::Pose(Pose::names().nth(nth).unwrap_or_default(), number()?)
+            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, reach, take, put, stop, talk, listen"))?;
+            (Move::Pose(Pose::names().nth(nth).unwrap_or_default(), x), 1)
         }
-    })
+    };
+    if numbers.iter().take(needs).any(|number| number.is_nan()) {
+        return Err(format!("'{text}' is not a move with its number"));
+    }
+    Ok(one)
 }
