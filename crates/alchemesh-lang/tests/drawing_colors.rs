@@ -255,3 +255,20 @@ fn what_a_style_sheet_says_for_another_case_stays_out_and_the_rest_counts() {
         assert_colors(&styled(&sheet), &[(RED, 40.0), (DARK, 40.0)]);
     }
 }
+
+/// Large triangles at random places, each of them over most of the others.
+fn wild(count: u32) -> String {
+    let corner = |i: f64, a: f64, b: f64| format!("{} {}", (i * a).cos() * 100.0, (i * b).sin() * 100.0);
+    let shapes = (0..count).map(|n| {
+        let i = f64::from(n);
+        format!(r##"<path fill="#{n:03x}" d="M{}L{}L{}Z"/>"##, corner(i, 1.0, 1.7), corner(i, 3.0, 5.0), corner(i, 7.0, 11.0))
+    });
+    format!("<svg>{}</svg>", shapes.collect::<String>())
+}
+
+#[test]
+fn a_drawing_with_too_many_crossings_is_refused_and_not_waited_for() {
+    assert!(load(&wild(40), ", colors=true").shape.watertight);
+    let error = try_load(&wild(600), ", colors=true").err().expect("too many crossings");
+    assert!(error.contains("cross in too many places") && error.contains("Simplify"), "{error}");
+}
