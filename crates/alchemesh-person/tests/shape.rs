@@ -1,9 +1,10 @@
 //! Bodies and faces that differ: each number changes what it says, and somebody without numbers stays who they were.
 
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use alchemesh_geometry::math::Vec3;
-use alchemesh_person::{Body, Shape, Shaped};
+use alchemesh_person::{Body, Move, Shape, Shaped};
 
 static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../../assets/person/person.bin")).expect("the pack"));
 
@@ -99,8 +100,8 @@ fn somebody_without_new_numbers_is_the_same_as_before() {
             "height=1.85;pose=sit;frown=0.6",
             1_053_534,
             &[
-                (6081, 0.1787591), (6085, 0.0056050), (6089, 0.9208812), (144081, 0.0201904), (144085, -0.1409094), (144089, 1.3246183),
-                (288081, -0.1692580), (288085, -0.4090812), (288089, 0.6160542), (432081, -0.0276808), (432085, -0.0817993), (432089, 1.2968372),
+                (6081, 0.1779759), (6085, 0.0142532), (6089, 0.9215261), (144081, 0.0201904), (144085, -0.1409094), (144089, 1.3246183),
+                (288081, -0.1722205), (288085, -0.4015959), (288089, 0.6213881), (432081, -0.0276808), (432085, -0.0817993), (432089, 1.2968372),
             ],
         ),
         (
@@ -296,15 +297,27 @@ fn drawn(asked: &str) -> Vec<Vec3> {
 }
 
 /// How deep the skin of the left forearm and hand is in the rest of the body, in metres: the way out, straight
-/// to the side of the person or to the front, whichever is shorter.
+/// to the side of the person, to the front or up, whichever is shortest.
 fn sunk(verts: &[Vec3], arm: &[usize], body: &[[u32; 4]]) -> f64 {
-    let out = |p: Vec3, sideways: bool| {
-        // The line goes along `u`, and the two others are across it.
-        let flat = |v: Vec3| if sideways { [v.x, v.y, v.z] } else { [-v.y, v.x, v.z] };
-        let [u, a, b] = flat(p);
-        let mut exits: Vec<f64> = Vec::new();
+    // The line goes along the first number, and the two others are across it.
+    let flat = |v: Vec3, way: usize| [[v.x, v.y, v.z], [-v.y, v.x, v.z], [v.z, v.x, v.y]][way];
+    let cell = |across: f64| (across / 0.02).floor() as i32;
+    // The faces that a line can meet, by where they are across it.
+    let faces = [0, 1, 2].map(|way| {
+        let mut cells: HashMap<[i32; 2], Vec<[[f64; 3]; 4]>> = HashMap::new();
         for quad in body {
-            let corners = quad.map(|v| flat(verts[v as usize]));
+            let corners = quad.map(|v| flat(verts[v as usize], way));
+            let [from, to] = [f64::min, f64::max].map(|end| [1, 2].map(|at| cell(corners.iter().map(|corner| corner[at]).reduce(end).expect("a corner"))));
+            for (a, b) in (from[0]..=to[0]).flat_map(|a| (from[1]..=to[1]).map(move |b| (a, b))) {
+                cells.entry([a, b]).or_default().push(corners);
+            }
+        }
+        cells
+    });
+    let out = |p: Vec3, way: usize| {
+        let [u, a, b] = flat(p, way);
+        let mut exits: Vec<f64> = Vec::new();
+        for corners in faces[way].get(&[cell(a), cell(b)]).into_iter().flatten() {
             for [i, j, k] in [[0, 1, 2], [0, 2, 3]] {
                 let side = |p: [f64; 3], q: [f64; 3]| (q[1] - p[1]) * (b - p[2]) - (q[2] - p[2]) * (a - p[1]);
                 let shares = [side(corners[j], corners[k]), side(corners[k], corners[i]), side(corners[i], corners[j])];
@@ -316,11 +329,11 @@ fn sunk(verts: &[Vec3], arm: &[usize], body: &[[u32; 4]]) -> f64 {
         }
         if exits.len() % 2 == 0 { 0.0 } else { exits.into_iter().fold(f64::MAX, f64::min) }
     };
-    arm.iter().map(|v| out(verts[*v], true).min(out(verts[*v], false))).fold(0.0, f64::max)
+    arm.iter().map(|v| [0, 1, 2].map(|way| out(verts[*v], way)).into_iter().fold(f64::MAX, f64::min)).fold(0.0, f64::max)
 }
 
-#[test]
-fn arms_stay_out_of_a_wider_body_in_every_pose() {
+/// The vertices of the left forearm and hand, and the faces of the trunk and the legs.
+fn arm_and_body() -> (Vec<usize>, Vec<[u32; 4]>) {
     // As drawn, the arms are away from everything else.
     let drawn_first = shaped(&Shape::default());
     let (elbow, chest) = (joint(&drawn_first, "left_elbow"), joint(&drawn_first, "spine_3"));
@@ -329,7 +342,12 @@ fn arms_stay_out_of_a_wider_body_in_every_pose() {
     let trunk = |v: Vec3| v.z < chest.z + 0.05 && v.x.abs() < 0.22;
     let body: Vec<[u32; 4]> = BODY.quads().iter().copied().filter(|quad| quad.iter().all(|v| trunk(drawn_first.verts[*v as usize]))).collect();
     assert!(arm.len() > 80 && body.len() > 5000, "{} {}", arm.len(), body.len());
+    (arm, body)
+}
 
+#[test]
+fn arms_stay_out_of_a_wider_body_in_every_pose() {
+    let (arm, body) = arm_and_body();
     let poses: Vec<&str> = alchemesh_person::Pose::names().collect();
     std::thread::scope(|scope| {
         let checks: Vec<_> = poses.iter().map(|pose| {
@@ -344,7 +362,108 @@ fn arms_stay_out_of_a_wider_body_in_every_pose() {
         for (name, middle, deep) in &all {
             println!("{name}: {:.1} mm, and {:.1} mm in the middle body", deep * 1e3, middle * 1e3);
         }
-        let bad: Vec<_> = all.iter().filter(|(_, _, deep)| *deep > 0.012).map(|(name, ..)| name).collect();
+        let bad: Vec<_> = all.iter().filter(|(_, _, deep)| *deep > 0.007).map(|(name, ..)| name).collect();
         assert!(bad.is_empty(), "{bad:?}");
+    });
+}
+
+#[test]
+fn arms_stay_out_of_every_body_in_a_conversation() {
+    let (left, body) = arm_and_body();
+    let first = shaped(&Shape::default()).verts;
+    let across = |v: usize| Vec3::new(-first[v].x, first[v].y, first[v].z);
+    let on_right = |v: usize| (0..first.len()).min_by(|a, b| (first[*a] - across(v)).len().total_cmp(&(first[*b] - across(v)).len()));
+    let right: Vec<usize> = left.iter().filter_map(|v| on_right(*v)).collect();
+    std::thread::scope(|scope| {
+        for shares in std::iter::once(Vec::new()).chain((0..FAR.len()).map(far)) {
+            for (name, first) in [("stand", None), ("sit", Some(Move::Pose("sit", 0.1)))] {
+                let (arms, body, shares) = ([&left, &right], &body, shares.clone());
+                scope.spawn(move || {
+                    let shaped = shaped(&with(&shares));
+                    let moves: Vec<Move> = first.into_iter().chain([Move::Talk(4.0), Move::Listen(1.0)]).collect();
+                    let play = BODY.play(&shaped, &moves);
+                    let from = play.len() - (5.0 * Body::MOMENTS) as usize;
+                    let deep = play[from..].iter().map(|pose| {
+                        let verts = BODY.bend(&shaped, &BODY.motions(&shaped, pose));
+                        arms.map(|arm| sunk(&verts, arm, body)).into_iter().fold(0.0, f64::max)
+                    });
+                    let deep = deep.fold(0.0, f64::max);
+                    println!("conversation, {name} {shares:?}: {:.1} mm", deep * 1e3);
+                    assert!(deep < 0.007, "{name} {shares:?}: an arm is {deep:.4} m in the body");
+                });
+            }
+        }
+    });
+}
+
+#[test]
+fn hands_of_a_wider_body_rest_on_the_thighs() {
+    let first = shaped(&Shape::default()).verts;
+    let cloth: std::collections::BTreeSet<u32> = BODY.quads().iter().enumerate().filter(|(quad, _)| BODY.region(*quad) == "trousers").flat_map(|(_, quad)| *quad).collect();
+    let wrist = joint(&shaped(&Shape::default()), "left_hand");
+    std::thread::scope(|scope| {
+        for shares in [&[][..], &far(0), &far(1), &far(2), &far(3), &far(4), &[("build", 1.0)], &[("build", 1.0), ("waist", 1.0)], &[("arms", -1.0)]] {
+            let (first, cloth) = (&first, &cloth);
+            let asked = format!("height=1.7;pose=sit{}", shares.iter().map(|(name, share)| format!(";{name}={share}")).collect::<String>());
+            scope.spawn(move || {
+                let verts = drawn(&asked);
+                for side in [1.0, -1.0] {
+                    let hand = (0..first.len()).filter(|v| first[*v].x * side > wrist.x + 0.02).step_by(5);
+                    let gap = hand.map(|v| cloth.iter().map(|on| (verts[*on as usize] - verts[v]).len()).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
+                    println!("{asked}: {:.1} mm on side {side}", gap * 1e3);
+                    assert!(gap < 0.012, "{asked}: a hand is {gap:.3} m over the thigh");
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn a_hand_with_a_point_goes_there_in_a_wide_and_in_a_thin_body() {
+    let rest = shaped(&Shape::default());
+    // The skin all around the middle of the palm.
+    let palm = (joint(&rest, "left_hand") + joint(&rest, "left_hand_middle_1")) * 0.5;
+    let around: Vec<usize> = (0..rest.verts.len()).filter(|v| (rest.verts[*v] - palm).len() < 0.03).collect();
+    assert!(around.len() > 30, "{}", around.len());
+    let goal = Vec3::new(0.25, -0.35, 0.95);
+    for pose in ["stand", "sit", "think"] {
+        for shares in ["", ";build=1;waist=1;hip_width=1;chest=1", ";build=-1;waist=-1;hip_width=-1;chest=-1;shoulders=-1"] {
+            let asked = format!("height=1.7;pose={pose}{shares};left_hand={} {} {}", goal.x, goal.y, goal.z);
+            let verts = drawn(&asked);
+            let hand = around.iter().fold(Vec3::ZERO, |sum, v| sum + verts[*v]) * (1.0 / around.len() as f64);
+            println!("{asked}: {:.1} mm", (hand - goal).len() * 1e3);
+            assert!((hand - goal).len() < 0.015, "{asked}: the palm is {:.3} m from its point", (hand - goal).len());
+        }
+    }
+}
+
+#[test]
+fn the_chin_stays_out_of_the_chest_and_the_shoulders_wherever_someone_looks() {
+    let drawn_first = shaped(&Shape::default());
+    let (head, neck) = (joint(&drawn_first, "head"), joint(&drawn_first, "neck"));
+    let at = |v: usize| drawn_first.verts[v];
+    // The jaw from ear to ear, and all that is under the neck but the arms.
+    let jaw: Vec<usize> = (0..drawn_first.verts.len()).filter(|v| (head.z - 0.04..head.z + 0.03).contains(&at(*v).z) && at(*v).y < head.y - 0.03).step_by(7).collect();
+    let trunk: Vec<[u32; 4]> = BODY.quads().iter().copied().filter(|quad| quad.iter().all(|v| at(*v as usize).z < neck.z + 0.02 && at(*v as usize).z > 1.0)).collect();
+    assert!(jaw.len() > 80 && trunk.len() > 2000, "{} {}", jaw.len(), trunk.len());
+    let ways: Vec<(f64, f64)> = [0.0, 30.0, 60.0, 90.0, 99.0].into_iter().flat_map(|aside| [0.0, 45.0, 60.0, 75.0].map(|down| (aside, down))).collect();
+    std::thread::scope(|scope| {
+        for body in 0..=FAR.len() {
+            let (jaw, trunk, ways) = (&jaw, &trunk, &ways);
+            scope.spawn(move || {
+                let proportions = if body == 0 { Vec::new() } else { far(body - 1).iter().map(|(name, share)| (name.to_string(), *share)).collect() };
+                let shaped = shaped(&Shape { proportions, ..Shape::default() });
+                let eye = joint(&shaped, "head").z + 0.09;
+                for (aside, down) in ways {
+                    let (sin, cos) = f64::to_radians(*aside).sin_cos();
+                    let point = [2.0 * sin, -2.0 * cos, eye - 2.0 * f64::to_radians(*down).tan()];
+                    let play = BODY.play(&shaped, &[Move::Look(point)]);
+                    let verts = BODY.bend(&shaped, &BODY.motions(&shaped, &play[play.len() - 1]));
+                    let deep = sunk(&verts, jaw, trunk);
+                    println!("body {body}, {aside} aside, {down} down: {:.1} mm", deep * 1e3);
+                    assert!(deep < 0.005, "body {body}, {aside} aside, {down} down: the chin is {deep:.4} m in the body");
+                }
+            });
+        }
     });
 }

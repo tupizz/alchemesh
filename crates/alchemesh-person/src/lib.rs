@@ -27,6 +27,8 @@ use alchemesh_geometry::math::Vec3;
 
 /// How many joints one vertex can follow: what glTF, the engines and the graphics cards have in one set.
 pub const MOST_JOINTS: usize = 4;
+/// The bones that a vertex follows and how much, in parts of 255.
+type Follows = [(u8, u8); MOST_JOINTS];
 
 /// The joint of a person that a pose turns.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,7 +89,7 @@ pub struct Body {
     quads: Vec<[u32; 4]>,
     regions: Vec<String>,
     region_of: Vec<u8>,
-    weights: Vec<[(u8, u8); MOST_JOINTS]>,
+    weights: Vec<Follows>,
     /// One more metre of skeleton
     taller: Direction,
     /// From -1 to 1

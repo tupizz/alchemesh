@@ -1,6 +1,7 @@
 /** What the page opens with: a link, a shared scene, or the work of last time. */
 import { DEMOS, type Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
+import { taker } from "../handover/take.ts";
 import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
 import { fromHash } from "../studio/share.ts";
 import { OpenProject, remember, remembered } from "./open-project.ts";
@@ -14,6 +15,8 @@ export interface Start {
   /** `null` when this browser keeps nothing. */
   project: OpenProject | null;
   shelf: Shelf | null;
+  /** The browser has not given the projects yet. */
+  isLate: boolean;
   notKept: NotKept | null;
   /** The demo that plays in it at once. */
   demo?: Listed;
@@ -27,20 +30,26 @@ const NEW = "new";
 export const LAMP = { name: "Desk lamp", script: FIRST_SCRIPT };
 export const UNTITLED = "Untitled";
 
-let shelf: Promise<Shelf> | null = null;
+let shelf: Shelf | null = null;
 
 export async function start(wanted: Wanted, engine: string): Promise<Start> {
   let kept: Shelf | null = null;
   let notKept: NotKept | null = null;
+  let isLate = false;
   try {
-    kept = await (shelf ??= Shelf.open());
-    await kept.takeLeft().catch(() => {});
+    shelf ??= new Shelf();
+    isLate = !(await shelf.projects.isSoon());
+    kept = shelf;
+    if (!isLate) {
+      await kept.takeLeft().catch(() => {});
+      await taker.ahead(kept);
+    }
   } catch (error) {
     // Without a place to keep it, the page works as it always did.
     if (whyNotKept(error) === "newer") notKept = "newer";
   }
-  const first = await firstOf(wanted, kept, engine);
-  return { problem: null, invited: null, ...first, shelf: kept, notKept };
+  const first = await firstOf(wanted, kept, isLate, engine);
+  return { problem: null, invited: null, ...first, shelf: kept, isLate, notKept };
 }
 
 type First = Pick<Start, "script" | "project"> & Partial<Start>;
@@ -51,7 +60,8 @@ const demoOf = ({ hash, search }: Location): Listed | undefined => {
   return hash ? undefined : DEMOS.find((demo) => demo.id === id);
 };
 
-async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Promise<First> {
+/** While the browser is late with the projects it looks for none, and starts one of its own. */
+async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, engine: string): Promise<First> {
   const begin = (first: Pick<Project, "name" | "script"> & Partial<Project>, files?: ReadonlyMap<string, Uint8Array>): First => ({
     script: first.script,
     project: shelf && OpenProject.start(shelf, first, engine, files),
@@ -61,11 +71,15 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
     const open = await OpenProject.open(shelf!, project, engine);
     return open && { script: open.script, project: open, invited: open.room };
   };
-  const copy = async (project: Project) => begin({ name: `${project.name} copy`, isNamed: true, script: project.script }, await shelf!.files(project));
-  const all = () => shelf?.all().catch(() => []) ?? [];
+  const copy = async (project: Project) => {
+    const first = begin({ name: `${project.name} copy`, isNamed: true, script: project.script }, await shelf!.files(project));
+    void first.project!.awaitFiles(project);
+    return first;
+  };
+  const all = () => (isLate ? [] : (shelf?.all().catch(() => []) ?? []));
 
   const listed = wanted ? null : demoOf(location);
-  if (listed) return firstOf({ demo: listed }, shelf, engine);
+  if (listed) return firstOf({ demo: listed }, shelf, isLate, engine);
   if (wanted === "new") {
     remember(NEW);
     return begin({ name: UNTITLED, script: "" });
@@ -99,7 +113,7 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, engine: string): Pro
   }
   const id = wanted?.id ?? remembered();
   if (id === NEW) return begin({ name: UNTITLED, script: "" });
-  const project = id && (await shelf?.read(id).catch(() => undefined));
+  const project = id && !isLate && (await shelf?.read(id).catch(() => undefined));
   // A tab that was duplicated has the id of the first one.
   if (project) return (await open(project)) ?? copy(project);
   const [last] = await all();

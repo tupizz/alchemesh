@@ -6,6 +6,7 @@ import type { Row } from "../language/operations.ts";
 import { HOME } from "../addresses.ts";
 import { taker } from "../handover/take.ts";
 import { keepAwake } from "./awake.ts";
+import { whyNotKept } from "../projects/shelf.ts";
 import { addressOf, start, type Wanted } from "../projects/start.ts";
 import { isKeptOpen } from "./aside.ts";
 import { Chat } from "./Chat.tsx";
@@ -72,13 +73,26 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   const taken = useSyncExternalStore(taker.subscribe, () => taker.state, () => taker.state);
   const hasShownLast = useRef(false);
   useEffect(() => {
-    if (studio?.shelf) taker.start(studio.shelf);
+    const shelf = studio?.shelf;
+    if (!shelf) return;
+    if (shelf.projects.isHere) return taker.start(shelf);
+    let left = false;
+    const come = async () => {
+      await shelf.takeLeft().catch(() => {});
+      const projects = await shelf.all().catch(() => []);
+      if (left) return;
+      if (projects.length && studio.isUntouched) return studio.go(null);
+      studio.hearShelf(null);
+      taker.start(shelf);
+    };
+    void shelf.projects.whole.then(come, (error) => left || studio.hearShelf(whyNotKept(error)));
+    return () => void (left = true);
   }, [studio]);
   useEffect(() => {
-    const { count, problem } = taken;
+    const { count, isAhead, problem } = taken;
     if (!studio || count === null) return;
     // At the first address the last project would be open now.
-    if (count && !hasShownLast.current && studio.isUntouched) {
+    if (count && !isAhead && !hasShownLast.current && studio.isUntouched) {
       hasShownLast.current = true;
       return studio.go(null);
     }

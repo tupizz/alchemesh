@@ -108,7 +108,13 @@ alchemesh eval --scene --out door.glb door.alchemesh
 - `("wave", seconds)` waves with the right hand, and `("stop", seconds)` waits.
 - `("sit", seconds)` sits down and stays there for that time.
   Every other name for `pose=` works the same way, but for `walk` and `wave`, which are the moves above.
-- A person stays in a pose to wait and to wave, and gets up for a walk, a turn or another pose.
+- `("talk", seconds)` opens and closes the mouth and moves the hands, and `("listen", seconds)` leans the head and nods.
+  The mouth does not follow words, and there is no sound.
+- `("look", (x, y, z))` turns the head and the eyes to a point of the scene, and they stay on it until a walk or a turn.
+  The eyes of a person are at 0.94 of their height. When they sit, the eyes are at 0.73 of it, and 0.17 of it behind the point where they stood.
+  The body turns too for a point more than 100 degrees to a side, and someone who sits gets up for that.
+  In `think` a finger is on the chin, so the body turns from 35 degrees on.
+- A person stays in a pose to wait, to wave, to talk and to listen, and gets up for a walk, a turn or another pose.
   The last pose stays until the end.
 - The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
 - Each person who moves has a line of their own. `height`, the expressions and the colours work as for someone who stands still.
@@ -140,6 +146,31 @@ leo = person(height=tall, at=(-2, stop, 0), moves=[("walk", (0, stop, 0)), ("tur
 ALCHEMESH
 
 alchemesh eval --scene --out chair.glb chair.alchemesh
+```
+
+For a conversation, turn two people to each other, and let one listen while the other talks:
+
+```sh
+cat > talk.alchemesh <<'ALCHEMESH'
+units("m")
+ana = person(at=(-0.5, 0, 0), turn=90, smile=0.3, hair=(0.2, 0.13, 0.08), haircut="bob", moves=[("talk", 4), ("listen", 4)])
+leo = person(at=(0.5, 0, 0), turn=-90, height=1.8, hair=(0.1, 0.08, 0.07), moves=[("listen", 4), ("talk", 4)])
+ALCHEMESH
+
+alchemesh eval --scene --out talk.glb talk.alchemesh
+```
+
+Side by side on a bench there is no need to turn. Each one looks at the face of the other, and stays seated:
+
+```sh
+cat > bench.alchemesh <<'ALCHEMESH'
+units("m")
+bench = box(1.6, 0.4, 0.05, at=(0, 0.45, 0), z0=0.34) | add(box(0.06, 0.4, 0.34, at=[(-0.7, 0.45, 0), (0.7, 0.45, 0)], z0=0)) | mat("wood", color=(0.62, 0.4, 0.22))
+ana = person(at=(-0.4, 0, 0), smile=0.3, hair=(0.2, 0.13, 0.08), haircut="bob", moves=[("sit", 0.5), ("look", (0.4, 0.3, 1.25)), ("talk", 3), ("listen", 3)])
+leo = person(at=(0.4, 0, 0), hair=(0.1, 0.08, 0.07), moves=[("sit", 0.5), ("look", (-0.4, 0.3, 1.25)), ("listen", 3), ("talk", 3)])
+ALCHEMESH
+
+alchemesh eval --scene --out bench.glb bench.alchemesh
 ```
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.

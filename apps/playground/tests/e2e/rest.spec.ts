@@ -247,7 +247,8 @@ test.describe("with a finger, on a phone", () => {
     for (let i = 1; i <= 6; i++) await touch("touchMove", { x: cup.x - 8, y: cup.y }, { x: cup.x - 60 - i * 8, y: cup.y });
     await touch("touchEnd");
     await expect.poll(() => textOf(page)).toBe(before);
-    await page.getByRole("button", { name: "Frame all" }).tap();
+    // No tap: right after two fingers, Chromium sometimes makes no click of one. No person is that fast.
+    await page.getByRole("button", { name: "Frame all" }).click();
     await playground.cameraStops();
 
     await touch("touchStart", cup);

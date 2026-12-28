@@ -27,7 +27,7 @@ use crate::analytic::SurfaceRef;
 use crate::bvh4::Bvh4;
 use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Face, LineageId, PolyMesh, Tag};
+use crate::mesh::{Face, LineageId, PolyMesh, Tag, PERSON};
 use smallvec::SmallVec;
 use std::f64::consts::PI;
 
@@ -6217,7 +6217,11 @@ fn boolean_op_unchecked_core(
     op_id: u32,
     arrangement: bool,
 ) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
-    boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)
+    // The skin still touches itself, and who moved stands still now: the mark of the person says both.
+    let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(|intent| intent.starts_with(PERSON)).cloned().collect();
+    let mut made = boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)?;
+    made.0.intents.extend(people);
+    Ok(made)
 }
 
 // Retry before splicing into an owned operand. Keep the original inputs and strict
