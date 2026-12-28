@@ -115,6 +115,35 @@ A cut or an `add` to the person makes another shape: they then stand still, and 
 
 The file has a skin with bones, so another program can go on with it.
 
+## Put a hand of a person on something
+
+`left_hand`, `right_hand`, `left_foot`, `right_foot`, `hips` and `head` each take a point, and the body follows:
+
+```sh
+cat > handle.alchemesh <<'ALCHEMESH'
+units("m")
+door = box(0.9, 0.05, 2.05, at=(3, 0, 0), z0=0)
+handle = sphere(0.03, at=(2.65, -0.08, 1))
+ana = person(right_hand=(-0.25, -0.4, 1), turn=180, at=(2.4, -0.48, 0))
+ALCHEMESH
+
+alchemesh eval --scene --out handle.glb handle.alchemesh
+```
+
+These points and the one of `"walk"` are counted from different places:
+
+| In the script | Counted from | Its axes |
+| --- | --- | --- |
+| `right_hand=(-0.25, -0.4, 1)` | The floor under the person, before `turn` and `at` | X is their left, and minus Y is ahead of them. Always metres |
+| `("walk", (2.2, -0.3, 0))` | The origin of the scene | The ones of the scene, in its `units` |
+
+The handle is at `(2.65, -0.08, 1)` in the scene.
+Ana stands at `(2.4, -0.48, 0)` and has turned to the door, so for them it is 0.25 m to the right, 0.4 m ahead and 1 m up.
+When Ana moves with `at` or `turn`, the pose stays the same and the hand goes along.
+
+A point out of reach gets the nearest pose, and the answer says how far the part stops from it.
+`moves` starts from someone who stands, so it does not go with a point for a part.
+
 ## Keep the shape of each part
 
 A part can move, turn and change its size.

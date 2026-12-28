@@ -54,6 +54,11 @@ impl<'a> Work<'a> {
         self.scene.made(name)
     }
 
+    /// Says what a person should know about a shape that is made anyway.
+    pub(crate) fn warn(&mut self, text: String) {
+        self.scene.push_warning(text);
+    }
+
     /// How long a metre is in the unit of the script.
     pub(crate) fn metre(&self) -> f64 {
         1.0 / self.scene.unit.meters_per_unit()

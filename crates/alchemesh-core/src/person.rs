@@ -43,23 +43,31 @@ fn word(bytes: &[u8]) -> u32 {
 struct Head<'a> {
     left: Reader<'a>,
     regions: Vec<&'a str>,
+    missed: Vec<(&'a str, f64)>,
     verts: Vec<Vec3>,
     faces: usize,
 }
 
 impl<'a> Head<'a> {
     fn read(answer: &'a [u8]) -> Option<Self> {
-        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x01")?);
+        let mut left = Reader(answer.strip_prefix(b"PERSON\0\x02")?);
         let (verts, faces, regions) = (left.count()?, left.count()?, left.count()?);
         let regions = (0..regions).map(|_| left.name()).collect::<Option<_>>()?;
+        let parts = left.take(1)?[0];
+        let missed = (0..parts).map(|_| Some((left.name()?, f64::from(f32::from_bits(word(left.take(4)?)))))).collect::<Option<_>>()?;
         let verts = left.points(verts)?;
-        Some(Self { left, regions, verts, faces })
+        Some(Self { left, regions, missed, verts, faces })
     }
+}
+
+/// The parts of a person that could not have their point, and how many metres they are from it.
+pub fn missed(answer: &[u8]) -> Vec<(&str, f64)> {
+    Head::read(answer).map_or_else(Vec::new, |head| head.missed)
 }
 
 /// The mesh of a person in metres, each region with a material of its name. `None` when it is cut short.
 pub fn mesh_of(answer: &[u8], origin: u32) -> Option<PolyMesh> {
-    let Head { mut left, regions, verts, faces } = Head::read(answer)?;
+    let Head { mut left, regions, verts, faces, .. } = Head::read(answer)?;
     let mut person = PolyMesh::new();
     for name in &regions {
         let color = match *name {

@@ -16,8 +16,10 @@ What it changes in Google's data:
 - the clear front of the eyes is left out;
 - each vertex follows at most four joints;
 - numbers are rounded to fixed steps;
-- of 352 body directions and 383 face directions it keeps one for the height and the
-  expressions in EXPRESSIONS;
+- of 352 directions of a body and 383 of an expression it keeps one for the height, one for
+  each proportion in PROPORTIONS, the first FACE_PARTS of a face and the expressions in EXPRESSIONS;
+- FACES mixes of those face directions are chosen so that no two look alike;
+- the haircuts in HAIRCUTS and the brows are skin of the head that goes further out, inside of a line drawn here;
 - each face gets a region (top, trousers, shoes and so on), with borders on edge loops.
 """
 
@@ -71,13 +73,44 @@ EXPRESSIONS = {
     "mouth": (15, "whole"),
 }
 
-REGIONS = ["skin", "top", "trousers", "shoes", "hair", "eyes", "irises", "pupils", "teeth", "mouth"]
+# How far a proportion goes from the middle to 1, in standard deviations of the model. Its range is about 3
+# for each number, and here some of them add up.
+PROPORTIONS = {"build": 1.6, "shoulders": 2.0, "chest": 1.8, "waist": 1.0, "hip_width": 1.3, "legs": 2.0, "arms": 2.0}
+# How many directions a face mixes, how many faces there are beside the middle one, out of how many tries,
+# how far they are from the middle and the most in one direction, in standard deviations.
+FACE_PARTS, FACES, FACE_TRIES, FACE_SPREAD, FACE_MOST = 16, 32, 4000, 1.3, 2.5
+# A share of one direction is a whole number of this size.
+FACE_STEP = 0.02
+# In metres: how far the hair goes beyond the edge of the scalp over the forehead, at its corners, beside the ears
+# and down the neck; how thick it is above, over the forehead, at the sides and behind; how deep the locks are; how
+# far behind the forehead it is that thick; and whether it covers the ears.
+HAIRCUTS = {
+    "none": None,
+    "close": ((-0.010, -0.014, 0.0, 0.0), (0.005, 0.004, 0.003, 0.004), 0.0008, 0.010, False),
+    "short": ((-0.008, -0.013, 0.001, 0.0), (0.030, 0.034, 0.007, 0.009), 0.007, 0.022, False),
+    "full": ((-0.012, -0.004, 0.003, 0.034), (0.030, 0.026, 0.020, 0.026), 0.007, 0.030, False),
+    "bob": ((0.012, 0.010, 0.014, 0.052), (0.020, 0.010, 0.020, 0.022), 0.005, 0.010, True),
+}
+# The most that two quads of the hair turn from one to the next, in degrees. The engine shades more than 35 as a step.
+HAIR_BEND = 27
+# The middle line of a brow from the nose outwards, as places beside the nose and above the eye, and half of its
+# width along the way, in metres. A brow is this much further out than the skin.
+BROW = ((0.012, 0.0200), (0.022, 0.0225), (0.034, 0.0245), (0.046, 0.0235), (0.057, 0.0175))
+BROW_WIDTH, BROW_OUT = ((0, 0.0018), (0.2, 0.0036), (0.55, 0.0030), (1, 0.0003)), 0.0006
+# How far around the middle of an ear the head is made round under hair that covers it, in metres.
+UNDER_HAIR = 0.046
+# Added to the region of a quad of hair that lies over an ear. Each face has other ears, so the hair is made even there.
+COVERS = 128
+
+REGIONS = ["skin", "top", "trousers", "shoes", "hair", "eyes", "irises", "pupils", "teeth", "mouth", "brows"]
 
 # The cloth, in metres. The plain part of the trousers: how far it goes around the lowest point between
 # the legs, to each side between the buttocks and above the hips behind. The weights change over more of it.
 SPAN_BELOW, SPAN_BEHIND, SPAN_UP, SHARE_BELOW = 0.085, 0.055, 0.05, 0.14
 # The plain part of the shirt: in front of the spine, to each side, and below the middle of the back.
 CHEST_FRONT, CHEST_SIDE, CHEST_DOWN = 0.04, 0.15, 0.03
+# How many times the direction of `chest` is evened out.
+CHEST_SOFTEN = 12
 # How many times the shirt is pulled tight, how many rings of vertices it takes to begin at its
 # border, and how far from the joint of an arm.
 SHIRT_STEPS, SHIRT_FADE, SHIRT_ARM = 150, 4, 0.07
@@ -126,6 +159,17 @@ class Body:
         self.bone_joints = z["joint_identity_basis"][:scales].astype(np.float64)
         self.faces_basis = z["expression_basis"]
         self.growth = self.taller()
+        names = [str(n) for n in z["identity_names"]]
+        kind = lambda start: [at for at, name in enumerate(names) if name.startswith(start)]
+        part = lambda key, at: z[key][at].astype(np.float64)
+        # One standard deviation of each number that says how somebody is, with the bones as they vary together.
+        among = [(np.tensordot(self.skeleton, self.bone_verts, 1), np.tensordot(self.skeleton, self.bone_joints, 1))]
+        among.append((part("vertex_identity_basis", kind("body_")), part("joint_identity_basis", kind("body_"))))
+        self.people = [(self.even(verts), self.even_joints(joints)) for group in among for verts, joints in zip(*group)]
+        faces = kind("face_")[:FACE_PARTS]
+        self.face_parts = [(self.even(verts), self.even_joints(joints)) for verts, joints in zip(part("vertex_identity_basis", faces), part("joint_identity_basis", faces))]
+        self.proportions = proportions(self)
+        self.haircuts: dict[str, tuple[np.ndarray, np.ndarray]] = {}
 
     def even(self, moves: np.ndarray) -> np.ndarray:
         return (moves.astype(np.float64) + moves[self.twin] * FLIP) / 2
@@ -147,6 +191,73 @@ class Body:
             self.even(np.tensordot(scales, self.bone_verts, 1)),
             self.even_joints(np.tensordot(scales, self.bone_joints, 1)),
         )
+
+
+def proportions(body: Body) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """How vertices and joints move when one measure of a body changes and its height does not.
+
+    `build` is the most likely body of another volume, with everything that comes with it. Each of the
+    others is the most likely body where the rest of the measures stay.
+    """
+    quads = body.quads[body.groups["skin"][body.quads].all(1)]
+    joint = lambda joints, name: joints[body.names.index(name)]
+    around = lambda loop, verts: np.linalg.norm(verts[loop] - np.roll(verts[loop], 1, 0), axis=1).sum()
+    level = lambda loop: body.verts[loop].mean(0)[1]
+    top, sole = body.verts[:, 1].argmax(), body.verts[:, 1].argmin()
+    low, middle, high = (joint(body.joints, name)[1] for name in ("left_leg", "spine_1", "spine_3"))
+    trunk = [loop for loop in edge_loops(quads) if abs(body.verts[loop].mean(0)[0]) < 0.01 and low - 0.05 < level(loop) < high and around(loop, body.verts) > 0.55]
+    waist = min((loop for loop in trunk if level(loop) > middle), key=lambda loop: around(loop, body.verts))
+    hips = max((loop for loop in trunk if level(loop) < middle), key=lambda loop: around(loop, body.verts))
+
+    bust = joint(body.joints, "spine_3")[1] + 0.055
+    front = body.groups["skin"] & (body.verts[:, 2] > 0.02)
+    chest, above, below = (front & (np.hypot(body.verts[:, 0] - 0.09, body.verts[:, 1] - bust - up) < 0.03) for up in (0, 0.1, -0.09))
+
+    def volume(verts: np.ndarray) -> float:
+        a, b, c, d = verts[quads].transpose(1, 0, 2)
+        return ((a * np.cross(b, c)).sum() + (a * np.cross(c, d)).sum()) / 6
+
+    def arm(joints: np.ndarray) -> float:
+        at = [joint(joints, "left_" + name) for name in ("arm", "elbow", "hand")]
+        return np.linalg.norm(at[1] - at[0]) + np.linalg.norm(at[2] - at[1])
+
+    measures = {
+        "height": lambda verts, joints: verts[top, 1] - verts[sole, 1],
+        "build": lambda verts, joints: volume(verts),
+        "shoulders": lambda verts, joints: 2 * joint(joints, "left_arm")[0],
+        "chest": lambda verts, joints: verts[chest, 2].mean() - (verts[above, 2].mean() + verts[below, 2].mean()) / 2,
+        "waist": lambda verts, joints: around(waist, verts),
+        "hip_width": lambda verts, joints: around(hips, verts),
+        "legs": lambda verts, joints: joint(joints, "left_leg")[1] - verts[sole, 1],
+        "arms": lambda verts, joints: arm(joints),
+    }
+    change = {
+        name: np.array([measure(body.verts + verts / 2, body.joints + joints / 2) - measure(body.verts - verts / 2, body.joints - joints / 2) for verts, joints in body.people])
+        for name, measure in measures.items()
+    }
+    found = {}
+    for name, far in PROPORTIONS.items():
+        same = ["height"] if name == "build" else ["height", *(other for other in PROPORTIONS if other not in ("build", name))]
+        rows = np.array([change[name], *(change[other] for other in same)])
+        share = rows.T @ np.linalg.solve(rows @ rows.T, np.eye(len(rows))[0])
+        share *= far / np.linalg.norm(share)
+        found[name] = tuple(sum(part * moves[k] for part, moves in zip(share, body.people)) for k in range(2))
+    return found
+
+
+def faces_of(body: Body) -> np.ndarray:
+    """Mixes of the face directions, each one the furthest from all before it."""
+    seen = body.groups["hockey_mask"]
+    parts = np.array([verts[seen].ravel() for verts, _ in body.face_parts])
+    tries = np.random.default_rng(1).normal(0, FACE_SPREAD, (FACE_TRIES, FACE_PARTS))
+    tries = np.round(np.clip(tries, -FACE_MOST, FACE_MOST) / FACE_STEP).astype(np.int64)
+    # Vertices away from each other, from the directions alone.
+    apart = tries @ np.linalg.cholesky(parts @ parts.T)
+    far, chosen = np.linalg.norm(apart, axis=1), []
+    for _ in range(FACES):
+        chosen.append(int(far.argmax()))
+        far = np.minimum(far, np.linalg.norm(apart - apart[chosen[-1]], axis=1))
+    return tries[chosen]
 
 
 def mirrored(name: str) -> str:
@@ -224,7 +335,8 @@ def regions(body: Body) -> np.ndarray:
             border(side + "arm", side + "elbow", 0.6, 0.06),
             border(side + "knee", side + "foot", 0.9, 0.06),
         ]
-    cut = {frozenset((loop[i - 1], loop[i])) for loop in walls for i in range(len(loop))}
+    nape = border("neck", "head", 0.95, 0.2)
+    cut = {frozenset((loop[i - 1], loop[i])) for loop in (*walls, nape) for i in range(len(loop))}
 
     beside: dict[frozenset, list[int]] = {}
     for q in np.flatnonzero(skin).tolist():
@@ -234,15 +346,15 @@ def regions(body: Body) -> np.ndarray:
                 beside.setdefault(edge, []).append(q)
     middle = verts[quads].mean(1)
 
-    def flood(name: str, near: np.ndarray) -> None:
-        start = int(np.where(skin, np.linalg.norm(middle - near, axis=1), np.inf).argmin())
+    def flood(name: str, near: np.ndarray, over: np.ndarray = skin) -> None:
+        start = int(np.where(over, np.linalg.norm(middle - near, axis=1), np.inf).argmin())
         todo, value = deque([start]), REGIONS.index(name)
         region[start] = value
         while todo:
             q = todo.popleft()
             for k in range(4):
                 for other in beside.get(frozenset((int(quads[q][k - 1]), int(quads[q][k]))), ()):
-                    if region[other] != value:
+                    if over[other] and region[other] != value:
                         region[other] = value
                         todo.append(other)
 
@@ -250,6 +362,11 @@ def regions(body: Body) -> np.ndarray:
     flood("trousers", joint("hips"))
     for side in ("left_", "right_"):
         flood("shoes", joint(side + "toe_base"))
+    # The hair ends where the face and the ears begin, in front of the neck, and at a line around it.
+    ears = verts[body.groups["ears"]]
+    neck = (middle[:, 1] < ears[:, 1].min() + 0.015) & (middle[:, 2] > ears[:, 2].mean())
+    bare = whole("hockey_mask") | body.groups["ears"][quads].any(1) | neck
+    flood("hair", verts[verts[:, 1].argmax()], skin & ~bare)
     for group, name in (("eye_interiors", "eyes"), ("irises", "irises"), ("pupils", "pupils"), ("tongue", "mouth"), ("gums", "mouth"), ("teeth", "teeth")):
         region[whole(group)] = REGIONS.index(name)
     region[whole("mouth_sock")] = REGIONS.index("mouth")
@@ -289,16 +406,36 @@ def dress(body: Body, region: np.ndarray) -> None:
     seat = trousers & ((below < SPAN_BELOW) | behind)
     chest = top & (z > joint("spine_3")[2] + CHEST_FRONT) & (np.abs(x) < CHEST_SIDE) & (y > joint("spine_2")[1] - CHEST_DOWN)
 
-    moves, joints = body.growth
     for part in (seat, chest):
         smooth = Plain(pairs, part)
-        smooth.fill(body.verts, bends=True)
-        smooth.fill(moves, bends=True)
+        for values in (body.verts, body.growth[0], *(moves for name, (moves, _) in body.proportions.items() if part is seat or name != "chest")):
+            smooth.fill(values, bends=True)
+    # This one is about the front of the shirt, so it keeps its form there without the small ones of skin.
+    moves, joints = body.proportions["chest"]
+    mean = near_mean(pairs, body.count)
+    for _ in range(CHEST_SOFTEN):
+        moves = np.where(top[:, None], mean(moves), moves)
+    body.proportions["chest"] = moves, joints
     weights = body.weights.T.copy()
     Plain(pairs, trousers & ((below < SHARE_BELOW) | behind)).fill(weights, bends=False)
     body.weights = weights.T
-    body.verts, body.growth = body.even(body.verts), (body.even(moves), joints)
-    stretch_shirt(body, top, pairs)
+    body.verts, body.growth = body.even(body.verts), (body.even(body.growth[0]), body.growth[1])
+    shirt = Shirt(body, top, pairs)
+    for name, (moves, joints) in body.proportions.items():
+        # The cloth is not a sum of cloths, so this is right at both ends and close to it between them.
+        moves = (shirt.stretched(body.verts + moves) - shirt.stretched(body.verts - moves)) / 2
+        body.proportions[name] = body.even(moves), joints
+    body.verts = body.even(shirt.stretched(body.verts))
+
+
+def normals(quads: np.ndarray, verts: np.ndarray) -> np.ndarray:
+    a, b, c, d = verts[quads].transpose(1, 0, 2)
+    across = np.cross(c - a, d - b)
+    return unit(np.stack([np.bincount(quads.ravel(), np.repeat(axis, 4), len(verts)) for axis in across.T], 1))
+
+
+def unit(ways: np.ndarray) -> np.ndarray:
+    return ways / np.maximum(np.linalg.norm(ways, axis=1, keepdims=True), 1e-12)
 
 
 def soften(body: Body) -> None:
@@ -340,23 +477,166 @@ class Plain:
         values[self.near[self.free]] = np.linalg.solve(rule[:, self.free], -rule[:, ~self.free] @ known)
 
 
-def stretch_shirt(body: Body, top: np.ndarray, pairs: np.ndarray) -> None:
+class Shirt:
     """Cloth goes over a hollow and not into it, so the surface moves outwards only."""
+
+    def __init__(self, body: Body, top: np.ndarray, pairs: np.ndarray):
+        self.body, self.mean = body, near_mean(pairs, body.count)
+        loose = top.astype(float)[:, None]
+        for _ in range(SHIRT_FADE):
+            loose = np.where(top[:, None], np.minimum(loose, self.mean(loose)), 0)
+        for side in ("left_arm", "right_arm"):
+            far = np.linalg.norm(body.verts - body.joints[body.names.index(side)], axis=1)
+            loose = loose * np.clip((far - SHIRT_ARM) / SHIRT_ARM, 0, 1)[:, None]
+        self.loose = loose
+
+    def stretched(self, verts: np.ndarray) -> np.ndarray:
+        for _ in range(SHIRT_STEPS):
+            normal = normals(self.body.quads, verts)
+            out = ((self.mean(verts) - verts) * normal).sum(1, keepdims=True)
+            verts = verts + 0.5 * self.loose * np.maximum(out, 0) * normal
+        return verts
+
+
+# Hair
+
+
+def fade(low: float, high: float, values: np.ndarray) -> np.ndarray:
+    """From 0 at `low` to 1 at `high`, without a corner."""
+    share = np.clip((values - low) / (high - low), 0, 1)
+    return share * share * (3 - 2 * share)
+
+
+def outlined(body: Body, inner: np.ndarray, over: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The quads where `inner` is above zero, and how vertices go to the line where it is zero.
+
+    The quads do not follow that line. So the vertices of their border slide along the skin to it, and the
+    ones beside them go along.
+    """
+    quads, verts = body.quads, body.verts
+    inside = over & (inner[quads].mean(1) > 0)
+    rims = [set(map(tuple, edges(quads[part]).tolist())) for part in (inside, over & ~inside)]
+    rim = np.array(sorted(rims[0] & rims[1]))
+    line = np.isin(np.arange(body.count), rim)
+    pairs = edges(quads[over])
+    both = np.concatenate([pairs, pairs[:, ::-1]])
+    places = verts.copy()
+    for v in np.flatnonzero(line):
+        near = both[both[:, 0] == v, 1]
+        ways = verts[near] - verts[v]
+        slope = np.linalg.lstsq(ways, inner[near] - inner[v], rcond=1e-2)[0]
+        way = -inner[v] * slope / max(slope @ slope, 1e-6)
+        places[v] += way * min(1.0, 0.6 * np.linalg.norm(ways, axis=1).mean() / max(np.linalg.norm(way), 1e-9))
+    along, plain = near_mean(rim, body.count), np.bincount(rim.ravel(), minlength=body.count) == 2
+    for _ in range(6):
+        places = np.where(plain[:, None], (places + along(places)) / 2, places)
+    normal, moves = normals(quads, verts), places - verts
+    moves -= normal * (moves * normal).sum(1, keepdims=True)
+    mean, beside = near_mean(pairs, body.count), line.copy()
+    for _ in range(3):
+        beside[pairs[beside[pairs].any(1)]] = True
+    for _ in range(12):
+        moves = np.where((beside & ~line)[:, None], mean(moves), moves)
+    return inside, moves
+
+
+def rounded(quads: np.ndarray, verts: np.ndarray, loose: np.ndarray, most: float) -> np.ndarray:
+    """Evens the surface where two quads meet at more than `most` degrees, which would show as a step in the light."""
+    sides = np.sort(np.stack([quads, np.roll(quads, -1, 1)], 2).reshape(-1, 2), 1)
+    order = np.lexsort(sides.T)
+    sides, owner = sides[order], np.repeat(np.arange(len(quads)), 4)[order]
+    shared = np.flatnonzero((sides[1:] == sides[:-1]).all(1))
+    mean = near_mean(np.unique(sides, axis=0), len(verts))
+    for _ in range(200):
+        ways = unit(np.cross(verts[quads[:, 2]] - verts[quads[:, 0]], verts[quads[:, 3]] - verts[quads[:, 1]]))
+        sharp = (ways[owner[shared]] * ways[owner[shared + 1]]).sum(1) < np.cos(np.radians(most))
+        touched = np.zeros(len(verts), bool)
+        touched[quads[owner[np.concatenate([shared[sharp], shared[sharp] + 1])]]] = True
+        if not (touched & loose).any():
+            break
+        verts = np.where((touched & loose)[:, None], (verts + mean(verts)) / 2, verts)
+    return verts
+
+
+def haircuts(body: Body, region: np.ndarray) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """For each haircut how the skin of the head goes out, and the region of each quad that changes. All have brows."""
+    quads, verts = body.quads, body.verts
+    pairs = edges(quads)
     mean = near_mean(pairs, body.count)
-    loose = top.astype(float)[:, None]
-    for _ in range(SHIRT_FADE):
-        loose = np.where(top[:, None], np.minimum(loose, mean(loose)), 0)
-    for side in ("left_arm", "right_arm"):
-        far = np.linalg.norm(body.verts - body.joints[body.names.index(side)], axis=1)
-        loose = loose * np.clip((far - SHIRT_ARM) / SHIRT_ARM, 0, 1)[:, None]
-    for _ in range(SHIRT_STEPS):
-        a, b, c, d = body.verts[body.quads].transpose(1, 0, 2)
-        across = np.cross(c - a, d - b)
-        normal = np.stack([np.bincount(body.quads.ravel(), np.repeat(axis, 4), body.count) for axis in across.T], 1)
-        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
-        out = ((mean(body.verts) - body.verts) * normal).sum(1, keepdims=True)
-        body.verts = body.verts + 0.5 * loose * np.maximum(out, 0) * normal
-    body.verts = body.even(body.verts)
+    skin, scalp = body.groups["skin"][quads].all(1), region == REGIONS.index("hair")
+    within = lambda part: np.isin(np.arange(body.count), quads[part])
+    normal = normals(quads, verts)
+    eye = body.joints[body.names.index("left_eye")]
+    x, y, z = verts.T
+
+    share = np.linspace(0, 1, 60)
+    line = np.stack([np.interp(share, np.linspace(0, 1, len(BROW)), places) for places in zip(*BROW)], 1)
+    for _ in range(60):
+        line[1:-1] = (line[:-2] + 2 * line[1:-1] + line[2:]) / 4
+    far = np.hypot(np.abs(x)[:, None] - line[:, 0], (y - eye[1])[:, None] - line[:, 1])
+    inner = np.where(z > eye[2] - 0.02, np.interp(share, *zip(*BROW_WIDTH))[far.argmin(1)] - far.min(1), -1.0)
+    brows, brow_moves = outlined(body, inner, skin)
+    brow_moves = brow_moves + normal * (BROW_OUT * (within(brows) & ~within(skin & ~brows)))[:, None]
+
+    # How far each vertex of the head is inside of the edge of the scalp
+    edge = verts[within(scalp) & within(skin & ~scalp)]
+    head = body.groups["skin"] & (y > eye[1] - 0.17)
+    depth = np.full(body.count, -1.0)
+    depth[head] = np.where(within(scalp)[head], 1, -1) * np.sqrt(((verts[head][:, None] - edge) ** 2).sum(2).min(1))
+    for _ in range(4):
+        depth[head] = (depth[head] + mean(depth[:, None])[head, 0]) / 2
+
+    crown = np.array([0, y.max(), z[y.argmax()] - 0.03])
+    middle = np.array([0, eye[1] + 0.02, crown[2] + 0.02])
+    ears, left = body.groups["ears"], x > 0.03
+    ear = verts[ears & left].mean(0)
+    under = body.groups["skin"] & left & (np.hypot(y - ear[1], z - ear[2]) < UNDER_HAIR)
+    found = {}
+    for name, cut in HAIRCUTS.items():
+        kinds, moves = np.where(brows, REGIONS.index("brows"), 0), brow_moves
+        if cut:
+            (over_eyes, at_corners, beside, neck), (top, fore, sides, back), locks, rise, covers = cut
+            may, inner, shell = skin & ~brows & head[quads].all(1), depth, verts
+            if covers:
+                shell = verts.copy()
+                Plain(pairs, under).fill(shell, bends=False)
+                shell[body.twin[under]] = shell[under] * FLIP
+                inner = np.where(under | under[body.twin], np.maximum(inner, 0.02), inner)
+            else:
+                may &= ~ears[quads].any(1)
+            way = unit(shell - middle)
+            above, front, behind = fade(0.2, 0.85, way[:, 1]), fade(0.25, 0.75, way[:, 2]), fade(0.1, 0.7, -way[:, 2])
+            corner = np.exp(-(((np.arctan2(np.abs(shell[:, 0]), shell[:, 2] - middle[2]) - 0.62) / 0.2) ** 2)) * fade(0.1, 0.4, way[:, 1])
+            # The two halves meet at 0 and at pi. The angle is level there, or the locks would meet in a ridge.
+            around, down = np.arctan2(np.abs(shell[:, 0]), shell[:, 2] - crown[2]), np.linalg.norm(shell - crown, axis=1)
+            around = np.pi - np.hypot(np.pi - np.hypot(around, 0.25), 0.25)
+
+            reach = (over_eyes * front + neck * behind + beside * np.clip(1 - front - behind, 0, 1)) * (1 - corner) + at_corners * corner
+            uneven = 0.0024 * (np.sin(around * 13 + 1) + 0.8 * np.sin(around * 21 + 2.2))
+            inner = inner + reach + uneven
+            inside, slide = outlined(body, inner, may)
+
+            thick = (top * (1 - front) + fore * front) * above + (sides * (1 - behind) + back * behind) * (1 - above)
+            full = np.sqrt(np.clip(inner / (rise * front + 0.9 * np.maximum(thick, 0.004) * (1 - front)), 0, 1))
+            wave = around * 10 + 0.6 * np.sin(down * 34) + 1.4 * np.sin(around * 3)
+            lock = 0.65 * np.abs(np.sin(wave)) ** 0.7 + 0.35 * np.abs(np.sin(wave * 2.3 + down * 20))
+            grows = (within(inside) & ~within(skin & ~inside))[:, None]
+            out = np.where(grows, (full * (thick - locks * (1 - lock) * np.clip(down / 0.04, 0.3, 1)))[:, None], 0)
+            for _ in range(2):
+                out = np.where(grows, 0.7 * out + 0.3 * mean(out), 0)
+            to = normals(quads, shell)
+            for _ in range(6):
+                to = mean(to)
+            # Over the forehead it stands up, and hair that covers the ears falls forward instead.
+            stands = 0 if covers else 0.9 * front * above
+            to = unit(unit(to) + np.multiply.outer(np.broadcast_to(stands, body.count), (0, 1, -0.35)))
+            moves = brow_moves + slide + (shell - verts) + out * to
+            moves = rounded(quads[inside], verts + moves, grows[:, 0], HAIR_BEND) - verts
+            kinds = np.where(inside, REGIONS.index("hair"), kinds)
+            if covers:
+                kinds = np.where(inside & (under | under[body.twin])[quads].all(1), kinds + COVERS, kinds)
+        found[name] = body.even(moves), kinds
+    return found
 
 
 # Writing
@@ -372,11 +652,11 @@ class Half:
         assert (left | left[body.twin])[body.keep].all() and not (left & left[body.twin] & ~self.middle).any()
         inside = left[body.quads].all(1)
         across = body.keep[body.quads].all(1) & ~inside & ~left[body.twin][body.quads].all(1)
-        quads, kinds = walk(body.quads[inside], region[inside])
+        quads, kinds = walk(body.quads[inside], np.stack([region[inside], np.flatnonzero(inside)], 1))
         self.order = np.array(list(dict.fromkeys(quads.ravel().tolist() + np.flatnonzero(left).tolist())))
         place = np.full(body.count, -1)
         place[self.order] = np.arange(len(self.order))
-        self.quads, self.kinds = place[quads], kinds
+        self.quads, self.kinds, self.source = place[quads], kinds[:, 0], np.concatenate([kinds[:, 1], np.flatnonzero(across)])
         mirror = len(self.order) + np.cumsum(~self.middle[self.order]) - 1
         self.of_twin = np.where(self.middle[self.order], np.arange(len(self.order)), mirror)
         crossing = body.quads[across]
@@ -495,6 +775,11 @@ def write_model(path: Path, half: Half, body: Body, parts: dict) -> None:
         weights=weights.astype(np.float32),
         expression_names=names,
         expressions=np.array(faces),
+        proportion_names=[name for name, *_ in parts["proportions"]],
+        proportions=np.array([whole(moves) for _, moves, _ in parts["proportions"]]),
+        proportion_joints=np.array([joints for *_, joints in parts["proportions"]]).astype(np.float32),
+        faces=np.array([whole(moves) for moves, _ in parts["faces"]]),
+        face_joints=np.array([joints for _, joints in parts["faces"]]).astype(np.float32),
     )
 
 
@@ -509,6 +794,8 @@ def main() -> None:
     decoder = np.load(fetch(args.cache, "expression_decoder_model.npz"), allow_pickle=False)
     region = regions(body)
     dress(body, region)
+    body.haircuts = haircuts(body, region)
+    region[region == REGIONS.index("hair")] = REGIONS.index("skin")
     soften(body)
     half = Half(body, region)
     guess = guesses(half.quads, len(half.order))
@@ -533,7 +820,7 @@ def main() -> None:
     raw += planes(newest - corners) + half.across.astype("<u4").tobytes() + bytes(half.kinds.tolist()) + bytes(half.across_kinds.tolist())
     raw += np.packbits(half.middle[half.order], bitorder="little").tobytes()
     raw += bytes([len(REGIONS)]) + b"".join(map(text, REGIONS))
-    out.append(("faces", raw))
+    out.append(("quads", raw))
 
     raw, verts = steps(body.verts[half.order], POSITION_STEP, guess)
     out.append(("positions", struct.pack("<f", POSITION_STEP) + raw))
@@ -561,9 +848,32 @@ def main() -> None:
         faces.append((name, sides, read))
     out.append(("expressions", raw))
 
+    def direction(moves: tuple[np.ndarray, np.ndarray]) -> tuple[bytes, np.ndarray]:
+        packed, back = steps(moves[0][half.order], DIRECTION_STEP, guess)
+        return moves[1].astype("<f4").tobytes() + packed, back
+
+    raw, proportions = struct.pack("<fB", DIRECTION_STEP, len(body.proportions)), []
+    for name, moves in body.proportions.items():
+        packed, back = direction(moves)
+        raw += text(name) + packed
+        proportions.append((name, back, moves[1]))
+    out.append(("proportions", raw))
+    raw = struct.pack("<fB", DIRECTION_STEP, len(body.haircuts))
+    for name, (moves, kinds) in body.haircuts.items():
+        raw += text(name) + bytes(kinds[half.source].tolist()) + steps(moves[half.order], DIRECTION_STEP, guess)[0]
+    out.append(("haircuts", raw))
+    mixes = faces_of(body)
+    raw, parts = bytes([FACE_PARTS]), []
+    for moves in body.face_parts:
+        packed, back = direction(moves)
+        raw += packed
+        parts.append((back, moves[1]))
+    raw += struct.pack("<Bf", len(mixes), FACE_STEP) + mixes.astype(np.int8).tobytes()
+    out.append(("faces", raw))
+
     data = b"".join(part for _, part in out)
     squeeze = zlib.compressobj(9, zlib.DEFLATED, -15)
-    packed = b"PERSON\x00\x01" + struct.pack("<II", len(data), zlib.crc32(data)) + squeeze.compress(data) + squeeze.flush()
+    packed = b"PERSON\x00\x03" + struct.pack("<II", len(data), zlib.crc32(data)) + squeeze.compress(data) + squeeze.flush()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_bytes(packed)
     for name, part in out:
@@ -575,7 +885,14 @@ def main() -> None:
             args.model,
             half,
             body,
-            {"positions": verts, "weights": (top, share), "height": (taller, moved_joints), "expressions": faces},
+            {
+                "positions": verts,
+                "weights": (top, share),
+                "height": (taller, moved_joints),
+                "expressions": faces,
+                "proportions": proportions,
+                "faces": [(np.tensordot(mix, [moves for moves, _ in parts], 1), np.tensordot(mix, [joints for _, joints in parts], 1)) for mix in mixes * FACE_STEP],
+            },
         )
 
 
