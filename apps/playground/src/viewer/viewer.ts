@@ -131,9 +131,10 @@ const UNSEEN = 2;
 
 /**
  * What the camera goes after by itself: a scene while it is being built, only the changes that end
- * out of sight, or nothing, because a person is working on what they see.
+ * out of sight, a scene that was whole in the view and would not be any more, or nothing, because a
+ * person is working on what they see.
  */
-export type Following = "scene" | "changes" | "nothing";
+export type Following = "scene" | "changes" | "whole" | "nothing";
 
 interface Shape {
   source: Geometry;
@@ -243,10 +244,12 @@ export class Viewer {
     (id, few) => {
       const shape = this.#shapes.get(id);
       if (!shape) return;
-      shape.far = withFew(shape.mesh, few);
+      shape.far = withFew(drawnOf(shape), few);
       this.#draw();
     },
   );
+  /** Whether the graphics card can move the points of a skin by itself. */
+  #canBend = true;
   #wire = new LineBasicMaterial({ color: 0xc8c8c8, toneMapped: false });
   #shapes = new Map<string, Shape>();
   #shown = new Map<string, Shown>();
@@ -292,6 +295,11 @@ export class Viewer {
     const renderer = (this.#renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" }));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
+    this.#canBend = renderer.capabilities.maxVertexTextures > 0;
+    renderer.debug.onShaderError = (card, program, corners, surfaces) => {
+      if (card.getShaderSource(corners)?.includes("#define USE_SKINNING")) this.#canBend = false;
+      else console.error("The graphics card refused a program.", card.getProgramInfoLog(program), card.getShaderInfoLog(corners), card.getShaderInfoLog(surfaces));
+    };
     renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
     container.append(renderer.domElement);
     this.#others = new Others(container);
@@ -371,6 +379,9 @@ export class Viewer {
     if (!isSameUnit) for (const shape of this.#shapes.values()) this.#dropFar(shape);
     this.#far.keep(new Set(isSameUnit ? [...used].filter((id) => !geometries.some((geometry) => geometry.id === id)) : []));
     const seen = [...this.#shapes.values()].flatMap(({ source }) => source.materials).flatMap(({ image, glow }) => [image, glow]);
+    // The card draws copies from one list of points, so it cannot also bend them.
+    const copied = new Set(parts.flatMap(({ geometry, matrices }) => (matrices.length > 1 ? [geometry] : [])));
+    for (const [id, shape] of this.#shapes) this.#bendOnCard(shape, this.#canBend && !copied.has(id));
     this.#materials.take(images, new Set(seen.flatMap((one) => one?.id ?? [])));
     this.#movement = movement;
     this.#player.take(movement?.seconds ?? 0, this.#moves);
@@ -380,6 +391,7 @@ export class Viewer {
     this.#keepHold();
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
+    else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
   }
 
   /** The joints of the parts that `show` brings next. They are of this view from here on. `isAhead` is for a scene with the target that the hand still moves. */
@@ -450,7 +462,7 @@ export class Viewer {
   /** How large a part is where the script makes it, whatever its copies do. */
   sizeOf(part: string): Vec3 | null {
     const shape = this.#shapes.get(this.#shown.get(part)?.part.geometry ?? "");
-    return shape ? shape.mesh.boundingBox!.getSize(new Vector3()).toArray() : null;
+    return shape ? filledBy(shape).getSize(new Vector3()).toArray() : null;
   }
 
   /** The word of the language for only this face. */
@@ -614,6 +626,11 @@ export class Viewer {
     this.#following = what;
   }
 
+  /** The scene comes later. Whoever looks at a detail until then keeps it. */
+  waitForScene(): void {
+    if (this.#following === "nothing") this.#following = "whole";
+  }
+
   /**
    * A picture of what the script makes, for someone who is not at the screen. It has nothing of the
    * person in it, not even what they hid, and they see nothing of it. No name stands for the whole
@@ -629,7 +646,11 @@ export class Viewer {
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)));
     this.#isPosed = true;
     this.#bend(0);
-    const photo = this.#photographer.take(view, name);
+    let photo = this.#photographer.take(view, name);
+    if (this.#standsIn()) {
+      this.#bend(0);
+      photo = this.#photographer.take(view, name);
+    }
     this.#bend();
     const took = performance.now() - start;
     this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
@@ -701,12 +722,12 @@ export class Viewer {
     const { stage, edges } = this.#stageOf(look, frame);
     const active = this.#camera.active;
     const source: Source = camera ? { script: camera } : { view: active.clone(), share: frame.height / this.#size.height };
-    const meshes = [...this.#shapes.values()].map(({ mesh }) => mesh);
+    const shapes = [...this.#shapes.values()];
     return new Recording(this.#renderer, stage, source, size, frames, () => {
       edges?.dispose();
       // The card got the meshes again when the scene of the view had already let go of them.
-      const used = new Set([...this.#shapes.values()].map(({ mesh }) => mesh));
-      for (const mesh of meshes) if (!used.has(mesh)) mesh.dispose();
+      const used = new Set(this.#shapes.values());
+      for (const shape of shapes) if (!used.has(shape)) letGo(shape);
     });
   }
 
@@ -765,7 +786,7 @@ export class Viewer {
     const box = seen.reduce((all, [, { box, sweep }]) => all.union(sweep?.box ?? box), new Box3());
     const skins = new Set(seen.flatMap(([, { part }]) => this.#shapes.get(part.geometry)!.skin ?? []));
     const bend = (second: number) => {
-      for (const skin of skins) skin.bend(second);
+      for (const one of skins) one.bend(second, edges !== null);
       if (skins.size) edges?.follow();
     };
     return { stage: new Stage(this.#renderer, this.#backdrops, environment, actors, this.#movement, box, bend), edges };
@@ -1038,7 +1059,23 @@ export class Viewer {
 
   /** Puts the skin of the people where it is at a second. A photo or a video can have left it at another one. */
   #bend(second = this.#player.second): void {
-    for (const { skin } of this.#shapes.values()) skin?.bend(second);
+    for (const { skin } of this.#shapes.values()) skin?.bend(second, this.#shading === "wire");
+  }
+
+  #bendOnCard(shape: Shape, isOnCard: boolean): void {
+    if (!shape.skin || shape.skin.isOnCard === isOnCard) return;
+    shape.skin.isOnCard = isOnCard;
+    if (!shape.far) return;
+    const few = { indices: shape.far.getIndex()!.array as Uint32Array, groups: shape.far.groups.map(({ start, count, materialIndex }) => ({ start, count, material: materialIndex! })) };
+    this.#dropFar(shape);
+    shape.far = withFew(drawnOf(shape), few);
+  }
+
+  /** The card refused the program that bends a skin, so it draws the people as it did all the rest. Returns true when that is new. */
+  #standsIn(): boolean {
+    if (this.#canBend || ![...this.#shapes.values()].some(({ skin }) => skin?.isOnCard)) return false;
+    for (const shape of this.#shapes.values()) this.#bendOnCard(shape, false);
+    return true;
   }
 
   /** Finds out where the parts go while the scene plays. The camera, the light and the floor are set for all of it, so they stay still. */
@@ -1145,7 +1182,7 @@ export class Viewer {
     mesh.userData.solid = true;
     group.add(mesh);
     this.#scene.add(group);
-    shape.mesh.computeBoundingBox();
+    if (!shape.skin) shape.mesh.computeBoundingBox();
     return { part, group, places, box: boxOf(shape, places), isFar: false, arrived, isPosed: false, sweep: null };
   }
 
@@ -1182,7 +1219,7 @@ export class Viewer {
     const shape = this.#shapes.get(id);
     if (!shape) return;
     this.#dropFar(shape);
-    shape.mesh.dispose();
+    letGo(shape);
     shape.edges?.dispose();
     this.#shapes.delete(id);
   }
@@ -1376,10 +1413,11 @@ export class Viewer {
       }
       const solid = solidOf(shown.group)!;
       // three.js looks for it in every picture. The skin of someone who moves has another one for each scene.
-      if (!shape.mesh.boundingSphere) shape.mesh.computeBoundingSphere();
-      shape.far.boundingSphere = shape.mesh.boundingSphere;
+      const mesh = drawnOf(shape);
+      if (!mesh.boundingSphere) mesh.computeBoundingSphere();
+      shape.far.boundingSphere = mesh.boundingSphere;
       solid.geometry = shape.far;
-      thinned.push({ solid, mesh: shape.mesh });
+      thinned.push({ solid, mesh });
     }
     return () => {
       for (const { solid, mesh } of thinned) solid.geometry = mesh;
@@ -1421,6 +1459,7 @@ export class Viewer {
     } finally {
       thick();
     }
+    if (this.#standsIn()) return this.#render(now, isSlow);
     for (const { selected, color } of this.#others.all) if (selected) this.#drawOutline([selected], color, camera);
     this.#drawOutline(this.#selection.slice(0, -1), REST_OF_SELECTION, camera);
     this.#drawOutline(this.#selection.slice(-1), this.#chosen ? REST_OF_SELECTION : SELECTION, camera);
@@ -1442,6 +1481,7 @@ export class Viewer {
     stage.goTo(second);
     const source: Source = filmed.camera ? { script: filmed.camera } : { view: this.#camera.active, share: frame.height / size.height };
     stage.draw(this.#shot.aim(source, second, filmed.aspect, stage.box), { ...frame, whole: size }, isInHurry);
+    if (this.#standsIn()) return this.#renderFilmed(filmed, moving, isInHurry);
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
     Object.assign(this.#border.style, { left: `${frame.left}px`, top: `${frame.top}px`, width: `${frame.width}px`, height: `${frame.height}px` });
     if (moving) this.#draw();
@@ -1517,8 +1557,20 @@ const solidOf = (group: Group): Mesh | undefined => group.children.find((child):
 
 const edgesOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.edges() ?? new EdgesGeometry(mesh, 1);
 
-function boxOf({ mesh }: Shape, places: readonly Matrix4[]): Box3 {
-  return places.reduce((box, place) => box.union(mesh.boundingBox!.clone().applyMatrix4(place)), new Box3());
+/** Without any place, as it is now */
+const filledBy = ({ skin, mesh }: Shape): Box3 => skin?.box ?? mesh.boundingBox!;
+
+/** The corners that the graphics card has */
+const drawnOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.drawn ?? mesh;
+
+function letGo({ skin, mesh }: Shape): void {
+  mesh.dispose();
+  skin?.dispose();
+}
+
+function boxOf(shape: Shape, places: readonly Matrix4[]): Box3 {
+  const own = filledBy(shape);
+  return places.reduce((box, place) => box.union(own.clone().applyMatrix4(place)), new Box3());
 }
 
 /** What a part fills where it is drawn now, which is not its `box` while it is in the hand or grows. */

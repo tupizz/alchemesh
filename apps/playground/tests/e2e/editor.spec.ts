@@ -196,6 +196,22 @@ test.describe("a scene that waits for a file", () => {
     expect(await isFramed(playground, page)).toBe(true);
   });
 
+  test("leaves a near view alone when only the name of the file changed", async ({ playground, page }) => {
+    await started(playground);
+    await playground.replaceScript(CHART);
+    await come(playground, page, "first", "second");
+    await playground.cameraStops();
+    const { x, y } = await playground.middle();
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, -300);
+    await playground.script.getByText("sales.csv").dblclick({ position: { x: 20, y: 8 } });
+    await page.keyboard.insertText("shops");
+    await expect(playground.scriptError).toContainText("shops.csv");
+    await drop(page, { name: "shops.csv", body: "shop,value\nRio,24\nRecife,45\n" });
+    await expect(playground.scriptError).toHaveCount(0);
+    expect(await isFramed(playground, page)).toBe(false);
+  });
+
   test("leaves the camera to a person who moved it while they looked for the file", async ({ playground, page }) => {
     await started(playground);
     await playground.replaceScript(CHART);

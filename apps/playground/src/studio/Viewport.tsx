@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
@@ -160,7 +160,10 @@ const AXES: { axis: "x" | "y" | "z"; label: string; at: number; plus: Axial; min
   { axis: "z", label: "Z", at: 8, plus: "top", minus: "bottom" },
 ];
 
-/** The axes as they lie on the screen. A click looks along one of them. Hidden, it keeps its place, so that the buttons under it do not move. */
+const VIEWS = AXES.flatMap(({ plus, minus }) => [plus, minus]);
+const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+/** The axes as they lie on the screen. A click looks along one of them, and Tab comes to the one that was used last. Hidden, it keeps its place, so that the buttons under it do not move. */
 function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; studio: Studio | null; isHidden: boolean }) {
   const ends = useCallback(() => {
     if (!rotation) return [];
@@ -172,13 +175,21 @@ function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; st
       ];
     }).sort((a, b) => a.z - b.z);
   }, [rotation]);
+  const [last, setLast] = useState<Axial>(VIEWS[0]);
+  const walk = (event: KeyboardEvent<SVGSVGElement>) => {
+    const step = STEP[event.key];
+    if (step) event.currentTarget.querySelector<SVGGElement>(`[data-command=${VIEWS.at((VIEWS.indexOf(last) + step) % VIEWS.length)}]`)?.focus();
+    else if (event.key === "Enter" || event.key === " ") studio?.perform(last);
+    else return;
+    event.preventDefault();
+  };
 
   return (
-    <svg className="compass" visibility={isHidden ? "hidden" : undefined} width="84" height="84" viewBox="-42 -42 84 84" role="group" aria-label="View direction">
+    <svg className="compass" onKeyDown={walk} visibility={isHidden ? "hidden" : undefined} width="84" height="84" viewBox="-42 -42 84 84" role="group" aria-label="View direction">
       {ends().map(({ key, axis, label, x, y, z, view, positive }) => (
         <g key={key} className={`axis ${axis}`} style={{ opacity: 0.72 + z * 0.28 }}>
           {positive && <line x1="0" y1="0" x2={x * 21} y2={-y * 21} />}
-          <g role="button" tabIndex={-1} data-command={view} aria-label={COMMANDS[view].name} transform={`translate(${x * 30} ${-y * 30})`} onClick={() => studio?.perform(view)}>
+          <g role="button" tabIndex={view === last ? 0 : -1} data-command={view} aria-label={COMMANDS[view].name} onFocus={() => setLast(view)} transform={`translate(${x * 30} ${-y * 30})`} onClick={() => studio?.perform(view)}>
             <circle r="11" className="hit" />
             <circle r={positive ? 8.5 : 6.5} className={positive ? "ball" : "ball hollow"} />
             {label && (
