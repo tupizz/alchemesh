@@ -1,0 +1,174 @@
+.assistants {
+  max-width: 1816px;
+  margin: 0 auto;
+  padding: 160px 48px 0;
+}
+
+.assistants h2 {
+  font-size: clamp(36px, 4.6vw, 76px);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.both {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 24px;
+  margin-top: 72px;
+}
+
+.names {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  /* The words, and not their buttons, stand under the title. */
+  margin-left: -16px;
+}
+
+.names button {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: none;
+  color: #a9a49b;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.names button[aria-selected="true"] {
+  background: #1f1d1c;
+  color: #f2f0ec;
+}
+
+.assistants :is(button, pre):focus-visible {
+  outline: 2px solid #ffd6a0;
+  outline-offset: 2px;
+}
+
+.one {
+  min-width: 0;
+}
+
+.paste {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 12px 12px 12px 24px;
+  border-radius: 18px;
+  background: #161514;
+}
+
+.paste pre {
+  flex: 1;
+  min-width: 0;
+  max-height: 324px;
+  margin: 0;
+  padding: 6px 0;
+  color: #ddd8cf;
+  font: 15px/1.8 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+}
+
+.paste button {
+  flex: none;
+  min-width: 78px;
+  height: 40px;
+  border-radius: 6px;
+  background: #2b2927;
+  color: #f2f0ec;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.one dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 14px 24px;
+  margin: 28px 0 0;
+  padding: 0 24px;
+  line-height: 1.5;
+}
+
+.one dt {
+  color: #a9a49b;
+  text-align: left;
+}
+
+.one dd {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.one code {
+  font: 0.9em ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .names button:hover {
+    color: #f2f0ec;
+  }
+
+  .paste button:hover {
+    background: #3a3734;
+  }
+}
+
+@media (max-width: 760px), (max-aspect-ratio: 1) {
+  .assistants {
+    padding: 104px 24px 0;
+  }
+
+  .both {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    margin-top: 36px;
+  }
+
+  .names {
+    flex-flow: row wrap;
+    gap: 8px;
+    margin-left: 0;
+  }
+
+  .names button {
+    padding: 0 14px;
+    background: #161514;
+    font-size: 16px;
+  }
+
+  .names button[aria-selected="true"] {
+    background: #f2f0ec;
+    color: #141210;
+  }
+
+  .paste {
+    flex-direction: column;
+    padding: 12px 16px 16px;
+  }
+
+  .paste pre {
+    width: 100%;
+    font-size: 14px;
+  }
+
+  .paste button {
+    align-self: stretch;
+    height: 44px;
+  }
+
+  .one dl {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 0;
+  }
+
+  .one dd:not(:last-child) {
+    margin-bottom: 14px;
+  }
+}

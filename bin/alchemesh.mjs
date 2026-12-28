@@ -26,6 +26,7 @@ const commandUsage = new Map([
   ["inspect", "alchemesh inspect [--unit|-u UNIT] [--yup|--no-yup] [--json] <file>"],
   ["spec", "alchemesh spec [--dialect|-d pipe|compact] [--topic|-t TOPIC | TOPIC] [--gbnf]"],
   ["mcp", "alchemesh mcp [--root DIR]... [--log FILE] [--max-faces N] [--max-import-bytes N] [--editor-link=local|full|off | --no-editor-link]"],
+  ["setup", "alchemesh setup claude-desktop|codex|cursor|vscode|antigravity|grok|gemini|opencode"],
   ["version", "alchemesh version | alchemesh --version | alchemesh -V"],
 ]);
 
@@ -128,6 +129,12 @@ async function main() {
   if (!commandUsage.has(cmd)) unknownCommand(cmd);
   if (cmd === "mcp") {
     await import("./alchemesh-mcp.mjs");
+    return;
+  }
+  if (cmd === "setup") {
+    const { setup } = await import("./setup.mjs");
+    if (args.length > 2) usageErr(`unexpected argument '${args[2]}' for 'alchemesh setup'`);
+    process.exitCode = await setup(args[1]).catch((error) => usageErr(error.message));
     return;
   }
 

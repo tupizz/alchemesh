@@ -53,6 +53,9 @@ const countLit = (page: Page) =>
 const lit = (page: Page) => page.evaluate(() => (globalThis as unknown as { lit: string[] }).lit);
 
 test.describe("with a pointer", () => {
+  // Its first test can meet a cold server, and without a graphics card each picture of the page can take a second.
+  test.describe.configure({ timeout: 120_000 });
+
   test("the lamp turns to the pointer, and a click opens the object in the editor", async ({ page }) => {
     const broken: string[] = [];
     page.on("console", (message) => message.type() === "error" && broken.push(message.text()));
@@ -74,7 +77,7 @@ test.describe("with a pointer", () => {
     await countLit(page);
     await page.goto("/about");
     await live(page).waitFor();
-    await expect.poll(async () => (await lit(page)).length).toBeGreaterThan(1);
+    await expect.poll(async () => (await lit(page)).length, { timeout: 60_000 }).toBeGreaterThan(1);
     expect((await lit(page)).slice(0, 2)).toEqual(["spring", "mug"]);
     await expect(page.locator("[data-object][data-lit] span")).toHaveCSS("opacity", "1");
     await page.mouse.move(700, 300);

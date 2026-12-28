@@ -8,7 +8,7 @@
 //! in one byte, and for each its name and how far it is as `f32`), the vertices as three `f32`, the faces as four
 //! `u32` and the region of each face in one byte. A question that has no answer gets the reason as text.
 //!
-//! With `moves=walk 2 -1,stop 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
+//! With `moves=walk 2 -1,sit 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
 //! how many there are and how many moments, both `u32`. For each bone its name as above, the bone that carries
 //! it in one byte (255 for none) and its place before any pose as three `f32`. For each vertex the four bones
 //! that it follows, and how much, in bytes that add up to 255. For each moment the place of the first bone as
@@ -17,6 +17,7 @@
 use alchemesh_geometry::math::Vec3;
 
 use crate::bend::Bone;
+use crate::shape::known;
 use crate::{number, Body, Haircut, Move, Part, Pose, Shape, Shaped};
 
 /// The face of someone at rest: a little of a smile, a smooth forehead and a closed mouth. The body as drawn
@@ -69,7 +70,7 @@ impl Body {
             // Someone who walks for hours is refused before all their steps are made.
             let mut at = Vec3::ZERO;
             let least = |one: &Move| match one {
-                Move::Stop(seconds) | Move::Wave(seconds) => *seconds,
+                Move::Stop(seconds) | Move::Wave(seconds) | Move::Pose(_, seconds) => *seconds,
                 Move::Turn(by) => 0.2 * by.abs(),
                 Move::Walk([x, y]) => {
                     let to = Vec3::new(*x, *y, 0.0);
@@ -80,14 +81,14 @@ impl Body {
             if play.is_empty() || play.len() as f64 > MOST_SECONDS * Self::MOMENTS {
                 return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
             }
-            let mut out = self.written(self.haircut(&shape), &[], &self.bend(&shaped, &self.motions(&shaped, &play[0])));
+            let mut out = self.written(self.haircut(&shape), &[], &self.skin(&shaped, &play[0]));
             self.write_play(&shaped, &play, &mut out);
             return Ok(out);
         }
         self.make_room(&shaped, &mut pose);
         self.put_down(&shaped, &mut pose);
         let missed = self.bring(&shaped, &mut pose, &points);
-        Ok(self.written(self.haircut(&shape), &missed, &self.bend(&shaped, &self.motions(&shaped, &pose))))
+        Ok(self.written(self.haircut(&shape), &missed, &self.skin(&shaped, &pose)))
     }
 
     fn written(&self, cut: Option<&Haircut>, missed: &[(Part, f64)], verts: &[Vec3]) -> Vec<u8> {
@@ -161,7 +162,7 @@ fn read_point(name: &str, value: &str) -> Result<(Part, Vec3), String> {
     }
 }
 
-/// `walk 2 -1` goes to a point in metres, `turn 90` is in degrees, and the others are in seconds.
+/// `walk 2 -1` goes to a point in metres, `turn 90` is in degrees, and the others are in seconds, as every pose.
 fn read_move(text: &str) -> Result<Move, String> {
     let mut words = text.split(' ');
     let name = words.next().unwrap_or_default();
@@ -171,6 +172,9 @@ fn read_move(text: &str) -> Result<Move, String> {
         "turn" => Move::Turn(number()?.to_radians()),
         "stop" => Move::Stop(number()?),
         "wave" => Move::Wave(number()?),
-        _ => return Err(format!("a person has no move '{name}'. There are walk, turn, stop, wave")),
+        _ => {
+            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, stop"))?;
+            Move::Pose(Pose::names().nth(nth).unwrap_or_default(), number()?)
+        }
     })
 }

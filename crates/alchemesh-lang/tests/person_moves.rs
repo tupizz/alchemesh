@@ -4,7 +4,7 @@
 use alchemesh_core::math::Vec3;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
-use alchemesh_person::{Body, Move, Shape, Shaped};
+use alchemesh_person::{Body, Move, Pose, Shape, Shaped};
 use serde_json::Value;
 use std::sync::LazyLock;
 
@@ -56,6 +56,17 @@ fn a_person_does_in_the_scene_what_the_body_does_alone() {
         let ours = now.merged_mesh(Some("ana")).expect("the person");
         let off = far(&ours.verts, &body_at(1.6, &moves, moment, there), &which);
         assert!(off < 2e-5, "moment {moment}: {off}");
+    }
+}
+
+#[test]
+fn a_person_takes_every_pose_by_its_name_and_stays_in_it_at_the_end() {
+    for name in Pose::names().filter(|name| !["walk", "wave"].contains(name)) {
+        let scene = run(&format!("ana = person(height=1.6, at=(1, 2, 0), turn=90, moves=[(\"{name}\", 0.5)])")).expect("a person");
+        let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+        let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z);
+        let off = far(&ours.verts, &body_at(1.6, &[Move::Pose(name, 0.5)], 100_000, there), &under_the_neck(1.6));
+        assert!(off < 2e-5, "{name}: {off}");
     }
 }
 
@@ -117,11 +128,14 @@ fn the_answer_says_who_moves_and_who_cannot() {
 fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
-        ("moves=[(\"jump\", 2)]", "walk, turn, stop, wave"),
+        ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
+        ("moves=[(\"jump\", 2)]", "turn, stop"),
+        ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
+        ("moves=[(\"sit\", 0)]", "more than 0"),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),
         ("moves=[(\"wave\", 0)]", "more than 0"),
         ("moves=[(\"turn\", 900)]", "-360 to 360"),
-        ("moves=[\"wave\"]", "(\"stop\", 0.5)"),
+        ("moves=[\"wave\"]", "(\"sit\", 2)"),
         ("moves=[(\"stop\", 500)]", "120 seconds"),
         ("moves=[(\"walk\", (90000000, 0, 0))]", "120 seconds"),
         ("pose=\"sit\", moves=[(\"wave\", 2)]", "pose=\"stand\""),
@@ -245,6 +259,7 @@ fn in_file(p: Vec3, metres: f64) -> Vec3 {
 fn a_file_plays_the_same_as_the_scene() {
     for (script, name, metres) in [
         (format!("floor = box(9, 9, 0.1, z0=-0.1)\nana = person(at=(1, 2, 0), turn=90, {VISIT})"), "ana", 1.0),
+        ("ana = person(moves=[(\"sit\", 0.5), (\"walk\", (0, -1, 0))])".to_string(), "ana", 1.0),
         ("units(\"cm\")\nana = person(moves=[(\"walk\", (90, 0, 0)), (\"wave\", 1)]) | scale(1.1) | move(animate(0, 50, seconds=2), 0, 30)\ngroup(\"cast\", [\"ana\"])".to_string(), "ana", 0.01),
     ] {
         let scene = run(&script).expect("a scene");

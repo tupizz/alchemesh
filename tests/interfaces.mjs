@@ -430,7 +430,7 @@ function summary({ text = "", error, file, leftOut }, partNames) {
 
 function run(command, args, { cwd, input = "", env = {} }) {
   return new Promise((done, fail) => {
-    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ALCHEMESH|SCULTA)_/.test(k)));
+    const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^ALCHEMESH_/.test(k)));
     const child = spawn(command, args, { cwd, env: { ...clean, ...env } });
     let stdout = "";
     let stderr = "";
