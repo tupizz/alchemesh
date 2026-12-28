@@ -21,6 +21,7 @@ Written before the code. Each line names the test that covers it.
 | The disk is full, the browser keeps nothing, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
 | The browser needs seconds to open the projects, or never does, and the whole visit has none and keeps nothing | The page does not wait. When they come, the last one opens, or what somebody made until then becomes a project of its own. Until they come, a change says "Not saved" | `e2e/late`, `e2e/addresses-safari` |
 | Only the files of the projects come late, and the page takes them for lost | The project opens and asks for them, and is whole when they come. A file that somebody drops until then is kept too | `e2e/late` |
+| A link asks for a file, and asks again after each reload | Whoever gives it has the scene in their projects, with the file, and one who only looks keeps nothing | `e2e/projects` |
 | Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |

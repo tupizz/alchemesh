@@ -13,40 +13,52 @@ export interface Statement {
   to: number;
 }
 
+const BREAK = 10;
 const ASSIGNED = /^(?:def\s+([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*=(?!=))/;
 
 /** Calls `end` at every line break or `;` that is outside brackets and strings. */
 function scan(script: string, end: (at: number, lastCode: number) => void): { open: boolean; lastCode: number } {
   let depth = 0;
-  let quote = "";
+  let quote = 0;
   let comment = false;
   let lastCode = 0;
+  // A script with a long motion has millions of characters, and this is the page that people draw on.
   for (let i = 0; i < script.length; i++) {
-    const c = script[i];
+    const c = script.charCodeAt(i);
     if (comment) {
-      if (c !== "\n") continue;
+      if (c !== BREAK) continue;
       comment = false;
     } else if (quote) {
-      if (c === quote) quote = "";
+      if (c === quote) quote = 0;
       lastCode = i + 1;
       continue;
-    } else if (c === "#") {
+    } else if (c === 35) {
       comment = true;
       continue;
     }
-    if (c === '"' || c === "'") quote = c;
-    else if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth = Math.max(0, depth - 1);
-    if ((c === "\n" || c === ";") && depth === 0) end(i, lastCode);
-    else if (!/\s/.test(c)) lastCode = i + 1;
+    if (c === 34 || c === 39) quote = c;
+    // ( [ {
+    else if (c === 40 || c === 91 || c === 123) depth++;
+    // ) ] }
+    else if (c === 41 || c === 93 || c === 125) depth = Math.max(0, depth - 1);
+    if ((c === BREAK || c === 59) && depth === 0) end(i, lastCode);
+    else if (c > 32 ? c < 127 || !/\s/.test(script[i]) : c !== 32 && (c < 9 || c > 13)) lastCode = i + 1;
   }
-  return { open: depth > 0 || quote !== "", lastCode };
+  return { open: depth > 0 || quote !== 0, lastCode };
 }
 
 /** Whether a macro starts here. The name of a part can start with the same letters. */
 export const isDefinition = (script: string, from: number): boolean => /^def\s/.test(script.slice(from, from + 4));
 
-export function statements(script: string): Statement[] {
+/** The last script. Many readers ask about the same one, one after the other. */
+let last: { script: string; found: readonly Statement[] } = { script: "", found: [] };
+
+export function statements(script: string): readonly Statement[] {
+  if (last.script !== script) last = { script, found: read(script) };
+  return last.found;
+}
+
+function read(script: string): Statement[] {
   const found: Statement[] = [];
   let start = 0;
   const close = (at: number, lastCode: number) => {
