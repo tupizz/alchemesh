@@ -46,7 +46,7 @@ import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
 import { canWrite } from "../video/support.ts";
-import { isLink, toLink } from "./share.ts";
+import { isLink, type Seen, toLink } from "./share.ts";
 import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
@@ -215,6 +215,8 @@ export class Studio {
   #latePicture = 0;
   /** The page knows what the operations do. */
   #isTaught = false;
+  /** How whoever made the link saw the scene, until the first one is there. */
+  #seen: Seen | null = null;
   #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
   /** The cameras of the scene, while somebody looks through one or makes a video. */
   #cameras: ScriptCamera[] = [];
@@ -224,8 +226,9 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, seen, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
+    this.#seen = seen;
     this.shelf = shelf;
     this.#wasLate = isLate;
     this.kept = before?.kept ?? new KeptFiles();
@@ -1541,7 +1544,9 @@ export class Studio {
 
   /** Puts a link to this scene in the address bar and in the clipboard. Returns false when it is only in the first. */
   share(): Promise<boolean> {
-    const link = toLink(this.document.text, location.href).then((address) => {
+    const { parts, hidden, shading } = this.#state;
+    const seen = { pose: this.#viewer?.pose ?? null, shading, hidden: parts.map(({ name }) => name).filter((name) => hidden.has(name)) };
+    const link = toLink(this.document.text, location.href, seen).then((address) => {
       history.replaceState(null, "", address);
       count("shared");
       return address;
@@ -2071,6 +2076,7 @@ export class Studio {
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
+      this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
       const { about } = this.#agent;
@@ -2085,6 +2091,16 @@ export class Studio {
     this.#set({ trouble });
     if (trouble !== "missing") this.#begin();
     return result;
+  }
+
+  /** The first scene of a link starts as its maker saw it. */
+  #lookAsSeen(names: readonly string[]): void {
+    const seen = this.#seen;
+    this.#seen = null;
+    if (!seen) return;
+    this.shade(seen.shading);
+    this.#hide(new Set(names.filter((name) => seen.hidden.includes(name))));
+    if (seen.pose) this.#viewer?.goTo(seen.pose, false);
   }
 
   /** Plays the motion, or stops it at the second of now. */

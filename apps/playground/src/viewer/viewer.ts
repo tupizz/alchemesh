@@ -567,9 +567,9 @@ export class Viewer {
   }
 
   /** Goes where someone else looks from. */
-  goTo(pose: Pose): void {
+  goTo(pose: Pose, animate = this.#moves): void {
     this.#following = "nothing";
-    this.#camera.goTo(pose, this.#moves);
+    this.#camera.goTo(pose, animate);
     this.#draw();
   }
 
