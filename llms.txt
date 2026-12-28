@@ -4,21 +4,21 @@
 
 ## Repository Map
 
-- [Cross-engine goal planner](examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
+- [Cross-engine goal planner](https://github.com/tupizz/alchemesh/blob/main/examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
 - [skills/alchemesh/SKILL.md](skills/alchemesh/SKILL.md): Ready-to-use Agent Skill (`name: alchemesh`) with token-efficient workflow, full syntax cheat sheet, verified recipes, and troubleshooting
 - [docs/agent-setup.md](docs/agent-setup.md): Step-by-step agent-driven setup runbook (interactive install, MCP wiring, skill install, and verified smoke test)
 - [README.md](README.md): Overview, the first part in one minute, MCP setup, and JavaScript and HTTP examples
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
 - [grammar/alchemesh_pipe.gbnf](grammar/alchemesh_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
-- [crates/alchemesh-core](crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
-- [crates/alchemesh-lang](crates/alchemesh-lang): `Alchemesh-Pipe` declarative modeling language evaluator
-- [crates/alchemesh-cli](crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
-- [crates/alchemesh-mcp](crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, under 4,200 bytes)
-- [crates/alchemesh-server](crates/alchemesh-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
-- [crates/alchemesh-wasm](crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the JavaScript package; not published on npm, install it from a clone)
+- [crates/alchemesh-core](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
+- [crates/alchemesh-lang](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-lang): `Alchemesh-Pipe` declarative modeling language evaluator
+- [crates/alchemesh-cli](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
+- [crates/alchemesh-mcp](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, under 4,200 bytes)
+- [crates/alchemesh-server](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
+- [crates/alchemesh-wasm](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the JavaScript package; not published on npm, install it from a clone)
 - [lib/edge.mjs](lib/edge.mjs): Pure Web-standard WASM API with zero `node:*` imports and automatic trap-recovery eviction (browsers, Vercel/Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute)
 - [lib/workerd.mjs](lib/workerd.mjs): Zero-boilerplate Cloudflare Workers entry (`workerd` condition, statically imports `../wasm/alchemesh.wasm`)
-- [sandbox/alchemesh.py](sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts
+- [sandbox/alchemesh.py](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts
 - [docs/README.md](docs/README.md): Diataxis onboarding hub ([tutorial](docs/tutorials/first-part.md), [how-to guides](docs/how-to/embed-wasm-js.md), [CLI/API/format references](docs/reference/apis.md), [why Alchemesh & architecture](docs/explanation/architecture.md))
 - [docs/VERIFICATION_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
 - [docs/EXTENDED_BENCHMARK_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 9-lab cross-lab & reasoning-effort scaling study

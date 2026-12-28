@@ -120,11 +120,11 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 
 ## Checking an edited GLB
 
-The opt-in native Rust addon [`alchemesh-verify`](../../crates/alchemesh-verify/README.md) (`cargo build --release -p alchemesh-verify`, separate from the `alchemesh` npm package) opens a saved GLB and checks one requested node move against the original file.
+The opt-in native Rust addon [`alchemesh-verify`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-verify/README.md) (`cargo build --release -p alchemesh-verify`, separate from the `alchemesh` npm package) opens a saved GLB and checks one requested node move against the original file.
 It reports lost pivots, changed axes and new mesh sharing, which `inspect` and the `eval` diff do not show.
 `load_scene` followed by an export currently loses mesh pivots, so expect that route to be rejected when the original parts have their own pivots.
 
-To move one node without that loss, use the opt-in addon [`alchemesh-edit`](../../crates/alchemesh-edit/README.md) (`cargo build --release -p alchemesh-edit`).
+To move one node without that loss, use the opt-in addon [`alchemesh-edit`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md) (`cargo build --release -p alchemesh-edit`).
 It changes the translation of the node in a copy of the original GLB and saves the copy only if `alchemesh-verify` approves it.
 `list` shows the objects of a file, `prepare`, `review`, `confirm` and `discard` split the edit into steps, and `alchemesh-edit --mcp` offers the same as one tool in an MCP server of its own.
 See [how to change one object in a GLB you already have](../how-to/edit-existing-glb.md).
@@ -135,7 +135,7 @@ See [how to change one object in a GLB you already have](../how-to/edit-existing
 Thresholds appear in the order `general` (default), `mechanical` and `print`. Select a profile with `--profile`.
 
 Even a clean `alchemesh lint --profile print` report can miss an unsupported shelf.
-Use the opt-in native Rust addon [`alchemesh-print`](../../contribute/alchemesh-print.md) (`cargo build --release -p alchemesh-print`, separate from the `alchemesh` npm package) — e.g. `alchemesh-print check part.alchemesh` — to check overhangs, bridges, cantilevers and bed adhesion.
+Use the opt-in native Rust addon [`alchemesh-print`](https://github.com/tupizz/alchemesh/blob/main/contribute/alchemesh-print.md) (`cargo build --release -p alchemesh-print`, separate from the `alchemesh` npm package) — e.g. `alchemesh-print check part.alchemesh` — to check overhangs, bridges, cantilevers and bed adhesion.
 
 | Code | Severity | Reported when |
 | --- | --- | --- |

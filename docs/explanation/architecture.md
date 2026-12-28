@@ -67,7 +67,7 @@ flowchart LR
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
 - **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It also reads the options of a JSON request, for HTTP and MCP, and has the list of MCP tools, for the native and the npm server. Flags, status codes and the words of each answer stay in the interfaces, and `tests/interfaces.mjs` sends the same requests through all of them.
 - **`alchemesh-cli`**: The native command-line binary (`alchemesh`). It wires terminal flags and exit codes onto `alchemesh-lang` and `alchemesh-core` (including the `.blend` Blender bridge in `alchemesh-core::export`).
-- **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the [MCP budget](../../CONTRIBUTING.md#budgets).
+- **`alchemesh-mcp`**: The native stdio JSON-RPC 2.0 MCP server (`alchemesh-mcp`). It exposes exactly four tools (`eval`, `inspect`, `tx`, `export`) within the [MCP budget](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets).
 
 ### Opt-in domain crates (excluded from `default-members`)
 

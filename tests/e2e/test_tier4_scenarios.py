@@ -289,7 +289,7 @@ def t4_04() -> None:
         assert by_k_1["compression_ratio_vs_raw_corpus"] > 1.0
 
 
-@h.test_case(id="T4-05", tier=4, feature_id="#13", title="Tools of both MCP servers & workspace isolation", requires=("core_baseline", "alchemesh_print"))
+@h.test_case(id="T4-05", tier=4, feature_id="#13", title="Tools of both MCP servers, budget of the printing one & workspace isolation", requires=("core_baseline", "alchemesh_print"))
 def t4_05() -> None:
     with h.McpClient([str(h.find_alchemesh_mcp_bin())]) as core_mcp:
         core_mcp.initialize()
@@ -300,6 +300,7 @@ def t4_05() -> None:
         print_mcp.initialize()
         print_tools = print_mcp.tools_list()
     assert [t["name"] for t in print_tools] == ["print_check", "print_prep", "print_export", "print_profiles"]
+    h.assert_in_budget("--print-mcp", h.require_alchemesh_print())
 
     cargo_toml = (h.REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
     m_def = re.search(r"default-members\s*=\s*\[([^\]]*)\]", cargo_toml, re.DOTALL)
