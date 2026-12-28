@@ -15,7 +15,7 @@
 - [crates/alchemesh-cli](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-cli): `alchemesh` CLI (`eval`, `lint`, `inspect`, `convert`, `render`, `draw`, `spec`)
 - [crates/alchemesh-mcp](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-mcp): `alchemesh-mcp` stdio JSON-RPC 2.0 MCP server (4 tools, under 4,200 bytes)
 - [crates/alchemesh-server](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-server): Zero-dependency multi-threaded HTTP/1.1 headless microservice (`/health`, `/spec`, `/v1/eval`, `/v1/process`) + `Dockerfile`
-- [crates/alchemesh-wasm](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the JavaScript package; not published on npm, install it from a clone)
+- [crates/alchemesh-wasm](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-wasm): Zero-dependency WebAssembly core (`wasm/alchemesh.wasm`, powers the `alchemesh` npm package)
 - [lib/edge.mjs](lib/edge.mjs): Pure Web-standard WASM API with zero `node:*` imports and automatic trap-recovery eviction (browsers, Vercel/Netlify Edge, Deno Deploy, Supabase Edge Functions, Fastly Compute)
 - [lib/workerd.mjs](lib/workerd.mjs): Zero-boilerplate Cloudflare Workers entry (`workerd` condition, statically imports `../wasm/alchemesh.wasm`)
 - [sandbox/alchemesh.py](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts

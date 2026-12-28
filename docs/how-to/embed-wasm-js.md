@@ -4,16 +4,11 @@ Use this guide to evaluate `Alchemesh-Pipe` scripts, manage stateful modeling se
 
 ## Install the package
 
-Install it from a clone of this repository.
-Do not run `npm install alchemesh`: the project has not published a package on npm, so one with that name comes from someone else.
-
 ```bash
-git clone https://github.com/tupizz/alchemesh.git ~/src/alchemesh
-npm pack ~/src/alchemesh                 # writes alchemesh-<version>.tgz here
-npm install ./alchemesh-*.tgz
+npm install alchemesh
 ```
 
-The clone contains the compiled WebAssembly module, so this needs no Rust compiler.
+The package contains the compiled WebAssembly module, so this needs no Rust compiler.
 
 `alchemesh` has zero runtime dependencies and zero top-level `node:*` imports. Its `package.json` `exports` map automatically selects the right entry point per runtime:
 

@@ -3,8 +3,8 @@ import { useState } from "react";
 import { EDITOR, TO_EDITOR } from "../addresses.ts";
 import styles from "./about.module.css";
 
-/** Each of these was run in an empty folder, as it stands here. There is no package on npm or crates.io yet, so they come from GitHub. */
-const INSTALL = "npm install github:tupizz/alchemesh";
+/** Each of these was run in an empty folder, as it stands here. There is no package on crates.io yet, so Rust gets it from GitHub. */
+const INSTALL = "npm install alchemesh";
 const MAKE = `cat > cup.mjs <<'END'
 import { writeFile } from "node:fs/promises";
 import { exportMesh } from "alchemesh";

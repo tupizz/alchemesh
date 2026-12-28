@@ -13,7 +13,7 @@ Build the binary once:
 cargo build --release
 ```
 
-Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — pointing at the binary you just built. Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
+Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — pointing at the binary you just built.
 ```json
 {
   "mcpServers": {

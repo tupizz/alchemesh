@@ -28,7 +28,7 @@ curl -s http://127.0.0.1:8080/health
 Expected response:
 
 ```json
-{"status":"ok","version":"0.4.8-dev","workers":4}
+{"status":"ok","version":"0.4.8","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
@@ -62,7 +62,7 @@ zip -j alchemesh-sandbox-linux-x86_64.zip dist/alchemesh sandbox/alchemesh.py sk
 [`server-release.yml`](https://github.com/tupizz/alchemesh/blob/main/.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
 
 For **AWS Lambda**:
-- *Node.js runtime:* [install the package from a clone](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
+- *Node.js runtime:* [install the package](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
 - *Python runtime:* bundle the offline kit (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 

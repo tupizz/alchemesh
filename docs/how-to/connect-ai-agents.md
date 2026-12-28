@@ -26,8 +26,7 @@ It works when `claude mcp list` shows alchemesh as connected, in a folder that y
 #### Claude Desktop
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup claude-desktop
+npx -y alchemesh setup claude-desktop
 ```
 
 In a terminal.
@@ -37,8 +36,7 @@ It works when + > Connectors > Manage connectors shows alchemesh, with four tool
 #### ChatGPT and Codex
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup codex
+npx -y alchemesh setup codex
 ```
 
 In a terminal.
@@ -48,8 +46,7 @@ It works when `/mcp` in Codex shows alchemesh.
 #### Cursor
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup cursor
+npx -y alchemesh setup cursor
 ```
 
 In a terminal.
@@ -58,8 +55,7 @@ It works when the MCP servers in the settings of Cursor include alchemesh, with 
 #### VS Code with Copilot
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup vscode
+npx -y alchemesh setup vscode
 ```
 
 In a terminal.
@@ -68,8 +64,7 @@ It works when Chat: Open Customizations > MCP Servers shows alchemesh.
 #### Antigravity
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup antigravity
+npx -y alchemesh setup antigravity
 ```
 
 In a terminal.
@@ -78,8 +73,7 @@ It works when `/mcp` shows alchemesh as connected.
 #### Grok Build
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup grok
+npx -y alchemesh setup grok
 ```
 
 In a terminal.
@@ -88,8 +82,7 @@ It works when `grok mcp doctor alchemesh` finds four tools.
 #### Gemini CLI
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup gemini
+npx -y alchemesh setup gemini
 ```
 
 In a terminal.
@@ -98,8 +91,7 @@ It works when `gemini mcp list` shows alchemesh as connected, in a folder that y
 #### OpenCode
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup opencode
+npx -y alchemesh setup opencode
 ```
 
 In a terminal.
@@ -138,7 +130,6 @@ Without `--root`, the server keeps to the folder that the assistant started it i
 When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.
 
 The setups below run from a clone of this repository.
-Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
 
 ### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
 

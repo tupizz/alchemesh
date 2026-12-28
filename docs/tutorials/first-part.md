@@ -30,7 +30,7 @@ Check that `alchemesh` runs cleanly:
 alchemesh --version
 ```
 
-You should see `alchemesh 0.4.8-dev`.
+You should see `alchemesh 0.4.8`.
 
 ## Step 1: Create and verify a base plate
 

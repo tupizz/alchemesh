@@ -71,7 +71,7 @@ part = load("part.usda") | scale(1000)   # before: a file in metres came in 1000
 part = load("part.usda")                 # now
 ```
 
-Versions up to 0.4.8 ignored the unit of `.dxf` and `.svg`, and the same applies to them.
+Versions up to 0.4.7 ignored the unit of `.dxf` and `.svg`, and the same applies to them.
 For a drawing with a wrong unit, pass the right one to `alchemesh convert --from-unit`.
 
 ### Load a file that has the other axis up
@@ -89,7 +89,7 @@ Blender and Maya usually write it with Y up, so `load()`, `inspect` and `convert
 Nothing is turned until you say so: `yup=true` stands the part up, and `yup=false` keeps it and ends the warning.
 The playground writes `yup=true` in the line of a new file from these programs.
 
-Versions up to 0.4.8 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
+Versions up to 0.4.7 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
 If a script passes it for one of these formats and also turns the part by hand, remove one of the two.
 
 ### Operator checklist for dirty or high-poly meshes
