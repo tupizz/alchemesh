@@ -1,14 +1,20 @@
 //! A character with its motion and the edits of a person, in the last version that worked.
 
 use crate::bind::{Binding, Bound};
-use crate::contact::Motion;
+use crate::contact::{Motion, Part, Ready};
 use crate::model::{Channel, Clip, Model, Pose, Way, What};
-use crate::place::{between, Turn};
+use crate::place::{between, Place, Turn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The keys that a solved bone gets for each second.
 const RATE: f64 = 30.0;
+/// It gets more where a hand or a foot would leave its place by more than this between two of them.
+const SLIP: f64 = 2.5e-4;
+/// But none closer than this, for a hold that jumps.
+const SHORTEST: f64 = 1.0 / 960.0;
+/// The moments of each second in which a saved file is measured: eight for each key.
+const LOOKS: f64 = 240.0;
 /// A tenth of a millimetre for a character in metres. Less than that is not a miss.
 const CLOSE: f64 = 1e-4;
 
@@ -17,7 +23,7 @@ const SAME: f64 = 1e-5;
 
 /// One change, as a person says it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     /// Another place for a node, along the axes of its parent: a higher handle, a taller step.
     Move { node: String, by: [f64; 3] },
@@ -67,6 +73,7 @@ impl std::fmt::Display for Problem {
 impl std::error::Error for Problem {}
 
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Project {
     /// The file it was made with. A motion that nobody opened yet has none.
     #[serde(default)]
@@ -209,6 +216,36 @@ impl Take {
         Self::with(source, motion, edits, file.as_ref())
     }
 
+    /// How far each hand and foot of a saved file is from what it holds, at its worst moment. It looks between
+    /// the keys too, where a player only goes from one to the next.
+    pub fn slips(&self, saved: &[u8]) -> Result<Vec<Missed>, Problem> {
+        let mut model = Model::open(saved)?;
+        if model.nodes.len() != self.solved.nodes.len() {
+            return Err(Problem::Other("the saved file has other nodes".into()));
+        }
+        model.bound.clone_from(&self.free.model.bound);
+        let mut slips = Vec::new();
+        for Part { clip, .. } in &self.free.motion.clips {
+            let ready = self.free.motion.ready(&model, clip)?;
+            let channels = &model.clips[model.clip(clip)?].channels;
+            let whole = model.seconds(clip).unwrap_or(0.0);
+            let mut times: Vec<f64> = (0..=(whole * LOOKS).ceil() as usize).map(|look| (look as f64 / LOOKS).min(whole)).collect();
+            times.extend(ready.iter().flat_map(Ready::key_times).filter(|time| (0.0..=whole).contains(time)));
+            let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
+            for time in times {
+                let pose = model.pose_of(channels, time);
+                for (contact, worst) in ready.iter().zip(&mut worst) {
+                    let Some(missing) = contact.slip(&model, &pose, time) else { continue };
+                    if worst.as_ref().is_none_or(|worst| missing > worst.missing) {
+                        *worst = Some(Missed { clip: clip.clone(), contact: contact.contact.name.clone(), time, missing });
+                    }
+                }
+            }
+            slips.extend(worst.into_iter().flatten());
+        }
+        Ok(slips)
+    }
+
     /// A GLB that plays anywhere, with the edits and the contacts in its keys.
     pub fn save_glb(&self) -> Vec<u8> {
         self.solved.save()
@@ -224,6 +261,13 @@ struct Built {
 fn build(source: &[u8], motion: &Motion, edits: &[Edit], before: Option<&Binding>) -> Result<Built, Problem> {
     let model = Model::open(source)?;
     model.glb.editable()?;
+    let about = &model.json()["asset"]["extras"];
+    if let Some(original) = about["alchemesh"]["edited_from"].as_str() {
+        return Err(Problem::Other(format!("this file was saved from an edit of the one with SHA-256 {original}. Start from that one, with every edit in its project")));
+    }
+    if !about.is_null() && !(about.is_object() && (about["alchemesh"].is_null() || about["alchemesh"].is_object())) {
+        return Err(Problem::Other("asset.extras of the file has no place for the name of its original. Make it an object".into()));
+    }
     let names = motion.names().chain(edits.iter().flat_map(Edit::nodes)).cloned().collect();
     let binding = Binding::new(source, &model, names, before)?;
     let version = || -> Result<Version, Problem> {
@@ -242,6 +286,7 @@ fn build(source: &[u8], motion: &Motion, edits: &[Edit], before: Option<&Binding
         return Err(Problem::OutOfReach(missed));
     }
     solved.model.write_clips();
+    solved.model.glb.change()["asset"]["extras"]["alchemesh"]["edited_from"] = binding.sha256.clone().into();
     Ok(Built { binding, free, solved: solved.model })
 }
 
@@ -348,23 +393,54 @@ impl Version {
         let mut wanted: Vec<(usize, What)> = turns.chain(carried.iter().map(|carried| (carried.node, What::At))).collect();
         wanted.sort_unstable_by_key(|(node, what)| (*node, *what == What::Turn));
         wanted.dedup();
-        let mut keys = vec![Vec::with_capacity(4 * times.len()); wanted.len()];
-        let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
-        for time in &times {
-            let mut pose = model.pose_of(&model.clips[clip].channels, *time);
-            carried.iter().for_each(|carried| carried.apply(model, &mut pose, *time, moved));
-            for (contact, worst) in ready.iter().zip(&mut worst) {
-                let missing = contact.solve(model, &mut pose, *time)?;
-                if missing > worst.as_ref().map_or(CLOSE, |worst| worst.missing) {
-                    *worst = Some(Missed { clip: name.into(), contact: contact.contact.name.clone(), time: *time, missing });
+        let solve = |time: f64| -> Result<(Vec<Place>, Vec<f64>), Problem> {
+            let mut pose = model.pose_of(&model.clips[clip].channels, time);
+            carried.iter().for_each(|carried| carried.apply(model, &mut pose, time, moved));
+            let missing = ready.iter().map(|contact| contact.solve(model, &mut pose, time)).collect::<Result<_, _>>()?;
+            Ok((wanted.iter().map(|(node, _)| pose.nodes[*node]).collect(), missing))
+        };
+        // Halfway between two keys, where a player has each bone on its own way from one to the other.
+        let slips = |time: f64, before: &[Place], after: &[Place]| {
+            let mut pose = model.pose_of(&model.clips[clip].channels, time);
+            for ((node, what), (a, b)) in wanted.iter().zip(before.iter().zip(after)) {
+                match what {
+                    What::At => pose.nodes[*node].at = std::array::from_fn(|k| (a.at[k] + b.at[k]) / 2.0),
+                    _ => pose.nodes[*node].turn = between(a.turn, b.turn, 0.5),
                 }
             }
-            for ((node, what), keys) in wanted.iter().zip(&mut keys) {
+            ready.iter().any(|contact| contact.slip(model, &pose, time).is_some_and(|slip| slip > SLIP))
+        };
+        let mut solved = times.iter().map(|time| Ok((*time, solve(*time)?))).collect::<Result<Vec<_>, Problem>>()?;
+        let mut at = 0;
+        while at + 1 < solved.len() {
+            let (from, (before, short)) = &solved[at];
+            let (to, (after, short_after)) = &solved[at + 1];
+            let middle = (from + to) / 2.0;
+            // One that does not get there at a key slips anyway, and is refused below.
+            let there = short.iter().chain(short_after).all(|missing| *missing <= CLOSE);
+            if there && to - from > SHORTEST && slips(middle, before, after) {
+                let new = solve(middle)?;
+                solved.insert(at + 1, (middle, new));
+            } else {
+                at += 1;
+            }
+        }
+
+        let times: Vec<f64> = solved.iter().map(|(time, _)| *time).collect();
+        let mut keys = vec![Vec::with_capacity(4 * times.len()); wanted.len()];
+        let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
+        for (time, (places, short)) in &solved {
+            for ((contact, missing), worst) in ready.iter().zip(short).zip(&mut worst) {
+                if *missing > worst.as_ref().map_or(CLOSE, |worst| worst.missing) {
+                    *worst = Some(Missed { clip: name.into(), contact: contact.contact.name.clone(), time: *time, missing: *missing });
+                }
+            }
+            for (((_, what), place), keys) in wanted.iter().zip(places).zip(&mut keys) {
                 if *what == What::At {
-                    keys.extend(pose.nodes[*node].at);
+                    keys.extend(place.at);
                     continue;
                 }
-                let mut turn = pose.nodes[*node].turn;
+                let mut turn = place.turn;
                 // A player goes the short way on its own, but not every one does.
                 if keys.last_chunk::<4>().is_some_and(|last| last.iter().zip(turn).map(|(a, b)| a * b).sum::<f64>() < 0.0) {
                     turn = turn.map(|v: f64| -v);

@@ -123,7 +123,7 @@ impl fmt::Display for Outline {
             }
         }
         if !self.blocked.is_empty() {
-            write!(f, "\nany edit of this file is refused, because of")?;
+            write!(f, "\n--move is refused in this file, because of")?;
         }
         for why in self.blocked.iter().take(LISTED) {
             write!(f, "\n- {}", plain(why))?;

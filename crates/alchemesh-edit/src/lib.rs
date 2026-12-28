@@ -7,6 +7,9 @@
 //! reads the file with code of its own. `move_node` does not call it: a caller that keeps
 //! the bytes has to verify them first. `proposal` does that, and it is the only way from here
 //! to a file on disk.
+//!
+//! `motion` is the other kind of edit, for a recorded character. `alchemesh-character` makes that file.
+mod motion;
 mod placement;
 pub mod proposal;
 mod save;
