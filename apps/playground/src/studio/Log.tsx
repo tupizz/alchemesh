@@ -161,7 +161,7 @@ function Picture({ src }: { src: string }) {
   }, [isOpen]);
   return (
     <>
-      <button type="button" className="picture" aria-label="Open the picture" onClick={() => setOpen(true)}>
+      <button type="button" className="picture" aria-label="Open the picture" data-tip onClick={() => setOpen(true)}>
         <img src={src} alt="" width={640} height={640} />
       </button>
       {isOpen && (

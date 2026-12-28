@@ -1,5 +1,5 @@
 /**
- * What the page says about each operation of the language. Nothing is written here by hand: the names
+ * What the page says about each operation of the language. Almost nothing is written here by hand: the names
  * come from the reference pages in `docs/`, and how to write a call from the engine itself.
  */
 
@@ -10,6 +10,8 @@ export interface Row {
   usage: string;
   /** Each argument, with every name that it has. */
   keywords: string[][];
+  /** The names that it has only as a function, where the first argument is what a step gets from the chain. */
+  first: string[];
   about: string;
 }
 
@@ -21,6 +23,8 @@ export interface Operation {
   about: string;
   /** What each argument is, by its place in the call. */
   places: string[];
+  /** The same for a step in a chain. */
+  piped: string[];
   /** What each argument is, by any of its names. */
   words: Map<string, string>;
 }
@@ -40,6 +44,7 @@ export function readRows(operations: string, language: string): Row[] {
       // Some have more than one form, and the first one is enough to begin.
       usage: (ticks(usage)[0] ?? "").replaceAll("\\|", "|").split(/(?<=\)) (?:\||or) /)[0],
       keywords: keywords.split(/, |<br>/).map(ticks).filter((group) => group.length > 0),
+      first: firstOf(keywords),
       about: all.map((name) => about.get(name)).find(Boolean) ?? "",
     };
   });
@@ -60,22 +65,33 @@ export function describe(rows: Row[], reference: string): Operations {
     if (new Set(names).size === 1 && !lines.has(names[0])) lines.set(names[0], sentence(text));
   }
   const all = new Map<string, Operation>();
-  for (const { names, usage, keywords, about } of rows) {
+  for (const { names, usage, keywords, first, about } of rows) {
     const call = spaced(usage || (names.map((name) => calls.get(name)).find(Boolean) ?? ""));
     const words = new Map(keywords.flatMap((group) => group.map((name) => [name, readable(group)] as const)));
-    const places = argumentsOf(call).map((argument, i) => {
-      const name = /^[A-Za-z_]\w*(?=\s*(?:[=[]|$))/.exec(argument)?.[0] ?? keywords[i]?.[0];
-      return name ? (words.get(name) ?? readable([name])) : "";
-    });
-    const operation = { names, usage: call, about: about || (names.map((name) => lines.get(name)).find(Boolean) ?? ""), places, words };
+    const own = argumentsOf(call).map((argument, i) => /^[A-Za-z_]\w*(?=\s*(?:[=[]|$))/.exec(argument)?.[0] ?? keywords[i]?.[0]);
+    const places = own.map((name) => (name ? (words.get(name) ?? readable([name])) : ""));
+    const operation = { names, usage: call, about: about || (names.map((name) => lines.get(name)).find(Boolean) ?? ""), places, piped: first.includes(own[0]) ? places.slice(1) : places, words };
     for (const name of names) all.set(name, operation);
   }
   return all;
 }
 
+/** The names of the first argument, when a step does not have it: "function: `points`/`pts`, `z0`<br>step: `z0`". */
+function firstOf(keywords: string): string[] {
+  const [, asFunction, asStep] = /^function: (.*)<br>step: (.*)$/.exec(keywords) ?? [];
+  if (!asFunction) return [];
+  const [first] = asFunction.split(", ").map(ticks);
+  const others = ticks(asStep);
+  return first.some((name) => others.includes(name)) ? [] : first;
+}
+
+/** What the heights are that a shape starts and ends at. Their names in the script say nothing to anybody else. */
+const HEIGHTS: Record<string, string> = { z0: "bottom", z1: "top" };
+
 /** The name of an argument that says the most: `r` is also `radius`. The first one is the one that we teach. */
 export function readable(names: string[]): string {
   const [taught] = names;
+  if (HEIGHTS[taught]) return HEIGHTS[taught];
   const longest = (some: string[]) => some.reduce((best, name) => (name.length > best.length ? name : best), "");
   const whole = longest(names.filter((name) => !name.includes("_") && abbreviates(taught, name)));
   if (whole.length > taught.length) return whole;

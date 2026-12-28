@@ -4,6 +4,8 @@ import type { EdgePlace, Rounding, Spot, Vec3 } from "./types.ts";
 
 /** The first width to try, in sizes of the part. */
 const TRIAL = 1e-3;
+/** What a person who does not see the script can do about an edge that has no name of its own. */
+const ALONE = "Ask in the chat to change only this edge";
 /** The order that people say them in. */
 const SPOKEN = ["front", "back", "left", "right", "top", "bottom", "sides"];
 
@@ -32,9 +34,9 @@ export function roundingOf(
     for (const name of names) {
       try {
         const after = round(step, name, trial);
-        const trouble = after ? troubleOf(before, after, lines, reach, middle !== null) : "The part is gone with it";
+        const trouble = after ? troubleOf(before, after, lines, reach, middle !== null) : "The part would be gone";
         if (!trouble) return { step, name, why: null, width };
-        why ??= `${name} ${trouble}`;
+        why ??= trouble;
       } catch (error) {
         if (error instanceof WebAssembly.RuntimeError) throw error;
         // `matched 0 edges` says only that the name is a wrong guess.
@@ -44,14 +46,14 @@ export function roundingOf(
       }
     }
   }
-  return { step, name: null, why: why ?? "The script has no name for this edge", width };
+  return { step, name: null, why: why ?? ALONE, width };
 }
 
 /** What the engine says, for a person who does not see the script. */
 function plain(words: string): string {
-  if (words.includes("already round")) return words.includes("other round edges") ? "Another round edge would change with this one" : "This round edge cannot change on its own";
-  // The width in the words is that of the trial, which nobody asked for.
-  return words.includes("width=") ? "The engine cannot round this edge" : words.replace(/^.*\bbevel(?:\(\))?: /s, "");
+  if (words.includes("already round")) return words.includes("other round edges") ? `Another round edge would change too. ${ALONE}` : ALONE;
+  // The rest is about the trial, which nobody asked for, or about the mesh.
+  return "The engine cannot round this edge";
 }
 
 /** What the engine calls a side that looks this way, the narrowest name first. */
@@ -65,13 +67,13 @@ function namesOf([x, y, z]: Vec3): string[] {
 /** Why this is not the edge alone, or `null`. */
 function troubleOf(before: Solid, after: Solid, lines: [Vec3, Vec3][], reach: number, wasRound: boolean): string | null {
   const [old, now] = [apart(before, after), apart(after, before)];
-  if (!now.indices.length) return "changes nothing here";
+  if (!now.indices.length) return "The engine cannot round this edge";
   for (let triangle = 0; triangle < now.indices.length / 3; triangle++) {
     const spot = spotAt(now, { triangle, weights: [1 / 3, 1 / 3, 1 / 3] });
-    if (!find(old, spot, sizeOf(before)) && distance(spot.at, lines) > reach) return "takes other edges too";
+    if (!find(old, spot, sizeOf(before)) && distance(spot.at, lines) > reach) return `Other edges would change too. ${ALONE}`;
   }
   const isThere = ([a, b]: [Vec3, Vec3]) => holds(after, a.map((value, k) => (value + b[k]) / 2) as Vec3);
-  return !wasRound && lines.some(isThere) ? "takes only a piece of this edge" : null;
+  return !wasRound && lines.some(isThere) ? `Only a piece of this edge would change. ${ALONE}` : null;
 }
 
 /** The triangles that the other solid does not have. */

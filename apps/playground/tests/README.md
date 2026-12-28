@@ -103,7 +103,10 @@ Written before the code. Each line names the test that covers it.
 | Nobody can reach a face or an edge without a mouse | F goes through the faces and E through the edges, Shift goes the other way, and Escape goes back one level | `e2e/faces`, `e2e/edges` |
 | Somebody rounds one edge, and the script rounds others too | The page tries the name first, and writes it only when it changes that edge alone | `unit/rounding`, `e2e/edges` |
 | Somebody goes to the next edge and types at once, and the edge of before changes | The numbers are off until they are those of the new edge | `e2e/edges` |
-| An edge has no name that takes it alone, and the fields are gone without a word | They stay, turned off, and the panel says which other edges the name takes | `unit/rounding`, `e2e/edges` |
+| An edge has no name that takes it alone, and the fields are gone without a word, or the panel answers with words of the script | They stay, turned off, and the panel says in plain words what would change too and what to do | `unit/rounding`, `e2e/edges` |
+| A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
+| A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
+| The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -265,7 +268,7 @@ Written before the code. Each line names the test that covers it.
 | The page says "Copied" and nothing was copied | The button says what really happened | `e2e/touch` |
 | A number that runs to its new value stops next to it, or runs after the hand that typed it | It ends at the exact value, and the hand sees its own number at once | `e2e/touch`, `e2e/hands` |
 | Someone pastes another scene over the script, and the camera stays where the last one was | A script that is replaced whole is a new scene, and the camera goes to it. A smaller change leaves the camera alone | `e2e/editor` |
-| The script waits for a file, and when it comes the new scene is outside the view | The camera goes to it. A person who moved the camera in the meantime keeps it | `e2e/editor` |
+| The script waits for a file, and when it comes the new scene is outside the view | The camera goes to it if the last scene was whole in the view. A near view stays, and so does one that somebody chose in the meantime | `e2e/editor` |
 | The machine draws few frames, and a movement ends between two of them | The end is the same: the exact number, and the shadow of the place where the part is | `e2e/touch`, `e2e/editor` |
 | Movement bothers the person | With less motion in the system, everything is at its end at once | `e2e/touch` |
 | Everything has the same light, so a shape looks flat | One side is in the light and the other is not, the shadow lies on a bright floor, and metal shows something | `e2e/light` |
@@ -409,6 +412,11 @@ Written before the code. Each line names the test that covers it.
 | A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
 | Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
 | Fewer triangles for someone who stands leave the skin when they walk or wave | They stay on the skin in every pose | `unit/far` |
+| Someone who walks makes the view slow on a phone, because the page moves 40,000 points and sends them in each frame | The graphics card has the points once, and gets only the bones | `e2e/skin` |
+| The graphics card puts the skin, the face or its light beside where the person is in the file | Every point is where the downloaded file has it, at any second and in any order | `unit/skin`, `unit/person` |
+| A card has no room for the bones, or refuses the program that moves the skin, and people are gone | It gets the points of each frame, as before, and nobody sees a difference: with a shadow, an outline, in each look and far away | `unit/skin`, `e2e/skin` |
+| A click goes to where the hand was before it went up | It finds the hand where it is drawn | `unit/skin`, `e2e/skin` |
+| The box of someone who moves is of another moment, and the light, the camera or the outline miss them | It is that of all their points up to some millimetres, and exact at the start | `unit/skin` |
 | The work for the far parts makes a number that somebody drags slower, or goes on for a part that is gone | It waits until the scene is still, and what is not in the scene any more is stopped. A shape is worked out once for all its copies | `unit/far` |
 | The file for that work does not come, or it fails | Every part is drawn whole, and nobody reads an error | `unit/far`, `e2e/far` |
 | Everyone downloads it, also for a scene that is small or near | Only a scene with something heavy and far away asks for it | `e2e/far` |

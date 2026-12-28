@@ -104,7 +104,7 @@ test("a step gives the numbers inside of it, where the text has them", () => {
   const all = steps(COVER, "cover")!;
   const step = all.findIndex(({ from, to }) => COVER.slice(from, to).includes("cyl(4"));
   const found = fields(COVER, "cover", known, step);
-  assert.deepEqual(found.map(({ step, label, value }) => `${step} ${label} ${value}`), ["cyl radius 4", "cyl height 20", "cyl segments 64", "cyl z0 20", "move x 22", "move y 28", "move z 0"]);
+  assert.deepEqual(found.map(({ step, label, value }) => `${step} ${label} ${value}`), ["cyl radius 4", "cyl height 20", "cyl segments 64", "cyl bottom 20", "move x 22", "move y 28", "move z 0"]);
   for (const { from, to, value } of found) assert.equal(Number(COVER.slice(from, to)), value);
 });
 
@@ -121,4 +121,43 @@ lid = box(10, 10, 2) | move(0, 100, 0)
   assert.equal(radius.value, 3);
   assert.deepEqual(session.shares(script, "plate", radius.from, another(script, radius)), ["pin"]);
   assert.equal(readsOf(script, "plate", "r"), 2);
+});
+
+/** A forearm with a hole, which a reach takes to another place after the script has made it. */
+const ARM = `units("m")
+upper = box(0.5, 0.5, 3, at=(0, 0, 8.5))
+fore = box(0.5, 0.5, 4, at=(0, 0, 5)) | cut(cyl(0.1, 2) | rot(90, 0, 0) | move(0, 0, 5))
+joint("shoulder", "upper", at=(0, 0, 10))
+joint("elbow", "fore", at=(0, 0, 7))
+reach("elbow", (3, 0, 6), from="shoulder", tip=(0, 0, 3), bend=(-1, 0, 0))
+`;
+
+test("a face of a part that a joint moved knows the step that made it", () => {
+  const session = new Session(engine as never);
+  const surface = open(session, ARM, "fore");
+  const made = Array.from({ length: surface.faces.count }, (_, face) => session.origin(ARM, "fore", surface.at(surface.faces.triangles(face)[0]))?.step);
+  // The six sides of the box, and the wall of the hole.
+  assert.deepEqual(made.sort(), [0, 0, 0, 0, 0, 0, 1]);
+});
+
+test("a wide round is not one face with the narrow side that it leaves", () => {
+  // These widths leave 4, 2 and 1.5 of a side that was 10 high, about as much as one strip of the round.
+  for (const [width, segs] of [[6, 3], [8, 8], [8.5, 8]]) {
+    const script = `p = box(60, 40, 10) | bevel(between(front, top), ${width}, segs=${segs})`;
+    const session = new Session(engine as never);
+    const surface = open(session, script, "p");
+    const made = Array.from({ length: surface.faces.count }, (_, face) => surface.faces.triangles(face).map((triangle) => session.origin(script, "p", surface.at(triangle))?.step));
+    assert.equal(made.length, 7, `${width}`);
+    assert.equal(made.filter((steps) => steps.every((step) => step === 1)).length, 1, `${width}`);
+  }
+});
+
+test("the numbers of an extrusion have the same names in a chain as alone, and people know them", () => {
+  const labels = (script: string) => fields(script, "p", known, steps(script, "p")!.length - 1).map(({ label, value }) => `${label} ${value}`);
+  for (const script of [
+    "p = rect2d(134, 94) | extrude2d(24, 31)",
+    "p = rect2d(134, 94) | extrude2d(z0=24, z1=31)",
+    "p = extrude2d([(0, 0), (1, 0), (1, 1)], 24, 31)",
+    "p = extrude2d([(0, 0), (1, 0), (1, 1)], z0=24, z1=31)",
+  ]) assert.deepEqual(labels(script), ["bottom 24", "top 31"], script);
 });

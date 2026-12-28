@@ -45,6 +45,8 @@ struct Named {
 
 const DOWN: Arm = Arm { upper: [16, 3, -100], fore: [10, -16, -100], palm: 0 };
 const STRAIGHT: Leg = Leg { thigh: [5, -2, -100], shin: [3, 3, -100], toes: 0 };
+/// Both hands around a thing
+const FIST: &str = "fist";
 const STAND: Named = Named { name: "stand", lean: [0, 0], head: [0, 0], arms: [DOWN; 2], legs: [STRAIGHT; 2], wrists: 0, fists: [RELAXED; 2] };
 const RELAXED: [i16; 2] = [15, 25];
 
@@ -127,6 +129,11 @@ impl Pose {
         Self::made(body, &TALK)
     }
 
+    /// Both hands around a thing.
+    pub(crate) fn fist(body: &Body) -> Self {
+        Self::made(body, &Named { name: FIST, fists: [[90; 2]; 2], ..STAND })
+    }
+
     /// Someone who waves with this hand.
     pub(crate) fn wave(body: &Body, side: usize) -> Self {
         let mut wave = WAVE;
@@ -191,7 +198,12 @@ impl Pose {
             }
             // The thumb lies over the other fingers when they close.
             let (thumb, palm) = (bone("hand_thumb_2", "hand_thumb_4"), bone("hand_thumb_2", "hand_ring_2"));
-            pose.turns[body.joint(&name("hand_thumb_2"))] = around(thumb.cross(palm).normalized(), others * thumb.cross(palm).len().atan2(thumb.dot(palm)));
+            pose.turns[body.joint(&name("hand_thumb_2"))] = if named.name == FIST {
+                // Around a thing it is on the other side.
+                between(thumb, (across.cross(forearm) * inwards - forearm * 0.4).normalized())
+            } else {
+                around(thumb.cross(palm).normalized(), others * thumb.cross(palm).len().atan2(thumb.dot(palm)))
+            };
         }
         pose
     }

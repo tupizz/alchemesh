@@ -3,6 +3,7 @@ import { type BufferGeometry, Group, InstancedMesh, type Matrix4, Mesh } from "t
 import type { Placed } from "../engine/joints.ts";
 import type { Geometry } from "../engine/types.ts";
 import type { Materials, Surface } from "./materials.ts";
+import { type Skin, SkinMesh } from "./skin.ts";
 
 export interface Body {
   group: Group;
@@ -11,9 +12,9 @@ export interface Body {
 }
 
 /** One mesh for all the copies of a part. */
-export function surface({ source, mesh: geometry }: { source: Geometry; mesh: BufferGeometry }, places: Matrix4[], materials: Materials, look: Surface): Mesh {
+export function surface({ source, mesh: geometry, skin }: { source: Geometry; mesh: BufferGeometry; skin: Skin | null }, places: Matrix4[], materials: Materials, look: Surface): Mesh {
   const all = source.materials.map((material) => materials.get(material, look, source.colors !== null));
-  const mesh = places.length > 1 ? new InstancedMesh(geometry, all, places.length) : new Mesh(geometry, all);
+  const mesh = places.length > 1 ? new InstancedMesh(geometry, all, places.length) : skin ? new SkinMesh(skin, all) : new Mesh(geometry, all);
   if (mesh instanceof InstancedMesh) {
     places.forEach((place, i) => mesh.setMatrixAt(i, place));
     mesh.computeBoundingSphere();

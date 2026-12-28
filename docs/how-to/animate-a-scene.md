@@ -120,6 +120,8 @@ alchemesh eval --scene --out door.glb door.alchemesh
   An arm gets to 0.27 of the height before the person at the height of the waist, and to 0.34 at the shoulders. A person who sits gets to 0.10 before the place where they stood.
   They do not walk or lean for a point that is further. The hand stops on the way to it, and the answer says how far that is.
   In `think` the right hand is on the chin, so a point that is nearest to it is an error.
+- `("take", "cup")` closes the nearest hand around the part `cup`, which goes with the hand from then on, also through a walk. The line of the part comes first.
+- `("put", (x, y, z))` stands it on that point and lets it go.
 - A person stays in a pose to wait, to wave, to talk and to listen, and gets up for a walk, a turn or another pose.
   The last pose stays until the end.
 - The first move starts at `at`, where `turn` says that they look. They stand there, so `pose` does not go with `moves`.
@@ -191,6 +193,25 @@ ALCHEMESH
 
 alchemesh eval --scene --out shelf.glb shelf.alchemesh
 ```
+
+To carry something from one place to another, a person takes it by its name:
+
+```sh
+cat > cup.alchemesh <<'ALCHEMESH'
+units("m")
+table = box(0.7, 0.5, 0.9, at=(0, 0, 0), z0=0) | mat("wood", color=(0.62, 0.4, 0.22))
+shelf = box(0.7, 0.5, 1, at=(2.2, 0, 0), z0=0) | mat("stone", color=(0.6, 0.62, 0.64))
+cup = cyl(0.04, 0.1, at=(-0.15, 0.17, 0), z0=0.9) | color(0.75, 0.25, 0.18)
+ana = person(at=(0, 1.6, 0), hair=(0.2, 0.13, 0.08), moves=[("walk", (0, 0.5, 0)), ("take", "cup"), ("walk", (2.2, 0.5, 0)), ("turn", -90), ("put", (2.05, 0.17, 1)), ("stop", 1)])
+ALCHEMESH
+
+alchemesh eval --scene --out cup.glb cup.alchemesh
+```
+
+The cup stays upright, and the other hand is free to wave.
+One hand takes what is at most 0.15 m wide.
+A person does not walk or lean to a thing: when it is too far it stays where it is, and the answer says how far it was.
+A part moves in one way, so nobody takes one that has `animate` in its line, and two people do not take the same one.
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
 A cut or an `add` to the person makes another shape: they then stand still, and the answer says so.

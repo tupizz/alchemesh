@@ -136,7 +136,7 @@ export function fields(script: string, part: string, operations: Operations, wit
     if (!name) return follow(step, reach);
     if (PAINT.has(name)) return;
     const operation = operations.get(name);
-    const places = operation?.places ?? follower.names(name, isPiped);
+    const places = (isPiped ? operation?.piped : operation?.places) ?? follower.names(name, isPiped);
     const words = WRITES.has(name) ? wordsOf(args) : undefined;
     if (words) said(name, words, reach);
     // `align(x, min, 2)` says itself what its number is.
