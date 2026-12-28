@@ -20,6 +20,14 @@ test("someone who never connected anything asks for a stool and gets one", async
   expect(claude.received).toHaveLength(0);
 });
 
+test("a demo from its address leaves the only message of the day to the visitor", async ({ playground, page }) => {
+  await page.goto("/?demo=bearing-holder");
+  await expect(playground.conversation).toContainText("Wrote the script", { timeout: 40_000 });
+  await playground.stop.click();
+  await playground.ask("A stool");
+  await expect(playground.conversation).toContainText("A stool from anthropic/claude-haiku-5.5.");
+});
+
 test("when the free messages end, the message waits for a connection and then goes", async ({ playground, page, claude }) => {
   claude.willAnswer(say("Four legs now."));
   await playground.ask("A stool");

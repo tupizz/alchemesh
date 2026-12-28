@@ -19,7 +19,7 @@ interface Use {
 const LISTS = new Set(["group"]);
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|\d[\w.]*|[A-Za-z_]\w*|->|[=!<>]=|\S/g;
 
-/** Every shape, with the size of its largest side. `at` is where it stands. A person is as large as in life, and `metre` is how long that is in the script. */
+/** Every shape, with the size of its largest side. `at` is where it stands. A person is as large as in life. */
 export const SHAPES = {
   box: (size, [x, y, z]) => `box(${list(size, size, size)}, at=(${list(x, y, z + size / 2)}))`,
   cylinder: (size, [x, y, z]) => `cyl(${list(size / 2, size)}, at=(${list(x, y, z + size / 2)}))`,
@@ -27,27 +27,44 @@ export const SHAPES = {
   cone: (size, [x, y, z]) => `cone(${list(size / 2, 0, size)}, at=(${list(x, y, z + size / 2)}))`,
   ring: (size, [x, y, z]) => `torus(${list(size * 0.4, size * 0.1)}, at=(${list(x, y, z + size * 0.1)}))`,
   text: (size, [x, y, z]) => `text3d("Text", ${list(size * 0.4, size * 0.1)}) | move(${list(x, y, z)})`,
-  // Half a person is wider than the shapes that stand beside a small thing.
-  person: (size, [x, y, z], metre) => `person(at=(${list(x + Math.max(0, metre * 0.4 - size / 2), y, z)}))`,
-} satisfies Record<string, (size: number, at: Vec3, metre: number) => string>;
+  person: (_, at) => `person(at=(${list(...at)}))`,
+} satisfies Record<string, (size: number, at: Vec3) => string>;
 
 export type Shape = keyof typeof SHAPES;
 
-/** Next to everything that is there, on the same ground, and small enough to be a part of it. */
-export function beside(scene: { min: Vec3; max: Vec3 } | null): { size: number; at: Vec3 } {
+interface Filled {
+  min: Vec3;
+  max: Vec3;
+}
+
+/** Where a new shape stands, and how large it is. */
+interface Spot {
+  size: number;
+  at: Vec3;
+  /** It stands on a part, so it needs no room beside one. */
+  isOn?: boolean;
+}
+
+/** On top of a part, or next to everything that is there, on the same ground. It is small enough to be a part of the scene. */
+export function spotFor(scene: Filled | null, under: Filled | null = null): Spot {
   if (!scene) return { size: 1, at: [0, 0, 0] };
   const { min, max } = scene;
   const quarter = Math.max(...max.map((value, i) => value - min[i]), 1e-6) / 4;
   const power = 10 ** Math.floor(Math.log10(quarter));
   const size = power * [5, 2, 1].find((step) => step * power <= quarter * (1 + 1e-9))!;
   const step = size / 10;
-  return { size, at: [Math.ceil((max[0] + size) / step) * step, Math.round((min[1] + max[1]) / 2 / step) * step, min[2]] };
+  const middle = ({ min, max }: Filled, axis: 0 | 1) => Math.round((min[axis] + max[axis]) / 2 / step) * step;
+  if (under) return { size, at: [middle(under, 0), middle(under, 1), under.max[2]], isOn: true };
+  return { size, at: [Math.ceil((max[0] + size) / step) * step, middle(scene, 1), min[2]] };
 }
 
-export function add(script: string, shape: Shape, { size, at }: { size: number; at: Vec3 }, metre = 1): { script: string; name: string } {
+/** `metre` is how long a metre is in the script. */
+export function add(script: string, shape: Shape, { size, at: [x, y, z], isOn }: Spot, metre = 1): { script: string; name: string } {
   const name = free(namesIn(script), `${shape}_1`);
   const start = script && !script.endsWith("\n") ? `${script}\n` : script;
-  return { script: `${start}${name} = ${SHAPES[shape](size, at, metre)}\n`, name };
+  // Half a person is wider than the shapes that stand beside a small thing.
+  const room = shape === "person" && !isOn ? Math.max(0, metre * 0.4 - size / 2) : 0;
+  return { script: `${start}${name} = ${SHAPES[shape](size, [x + room, y, z])}\n`, name };
 }
 
 /** Another part for each of these, in the same place. */
@@ -149,6 +166,13 @@ function whole(script: string, part: string, statement: Statement): string {
   return before && !/\b(?:if|for)\b/.test(before) ? before + value.slice(earlier!.length) : value;
 }
 const valueOf = (script: string, { from, to }: Statement): string => script.slice(script.indexOf("=", from) + 1, to).trim();
+
+/** Whether a joint holds the part, so that a move of the part alone would take it out of the joint. */
+export const isJointed = (script: string, part: string): boolean =>
+  statements(script).some(({ from, to }) => {
+    const [, rest] = /^joint\s*\(\s*(?:"[^"]*"|'[^']*')\s*,([^]*)/.exec(script.slice(from, to)) ?? [];
+    return rest !== undefined && (rest.includes(`"${part}"`) || rest.includes(`'${part}'`));
+  });
 
 /** The statements that make a part. */
 export const madeBy = (script: string, part: string): Statement[] => statements(script).filter(({ name, from }) => name === part && !isDefinition(script, from));

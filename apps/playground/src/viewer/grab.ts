@@ -15,6 +15,14 @@ interface Pointer {
   y: number;
 }
 
+/** What stands on things while it moves. */
+export interface Footing {
+  /** The middle of its lowest side. */
+  base: Vector3;
+  /** Where it can stand along this line from the eye. `null` when there is no such place. */
+  under: (line: Raycaster) => Vector3 | null;
+}
+
 const UNITS = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)];
 /** Below this, an axis points at the eye and a pointer cannot follow it. */
 const EDGE = 0.12;
@@ -31,19 +39,29 @@ export class Grab {
   #start: Pointer;
   #now: Pointer;
   #turned = 0;
+  #footing: Footing | null;
+  /** The furthest that the pointer was from its start, in pixels. */
+  #went = 0;
 
-  constructor(tool: Tool, axis: Handle, center: Vector3, camera: PerspectiveCamera | OrthographicCamera, size: Vector2, start: Pointer) {
+  constructor(tool: Tool, axis: Handle, center: Vector3, camera: PerspectiveCamera | OrthographicCamera, size: Vector2, start: Pointer, footing: Footing | null = null) {
     this.tool = tool;
     this.axis = axis;
     this.#center = center.clone();
     this.#camera = camera.clone();
     this.#size = size;
     this.#start = this.#now = start;
+    this.#footing = footing;
+  }
+
+  /** The part looks for a place to stand, and does not only follow the pointer. */
+  get stands(): boolean {
+    return this.#footing !== null;
   }
 
   /** The part has a new middle, because the scene changed under the hand. */
-  recenter(center: Vector3): void {
+  recenter(center: Vector3, base: Vector3): void {
     this.#center = center.clone();
+    if (this.#footing) this.#footing.base = base;
   }
 
   follow(pointer: Pointer): void {
@@ -54,6 +72,7 @@ export class Grab {
     step -= Math.round(step / (2 * Math.PI)) * 2 * Math.PI;
     this.#turned += step;
     this.#now = pointer;
+    this.#went = Math.max(this.#went, Math.hypot(pointer.x - this.#start.x, pointer.y - this.#start.y));
   }
 
   /** `coarse` moves in big steps, for Ctrl. */
@@ -64,6 +83,7 @@ export class Grab {
       case "move": {
         const step = this.#step() * (coarse ? 10 : 1);
         if (typed !== null) return { kind: "move", by: along(this.axis === "all" ? 0 : this.axis, typed, 0) };
+        if (this.#footing && this.axis === "all") return { kind: "move", by: this.#toStand(this.#footing, step) };
         const by = this.axis === "all" ? this.#acrossView() : along(this.axis, this.#alongAxis(this.axis), 0);
         return { kind: "move", by: by.map((value) => round(value, step)) as Triple };
       }
@@ -91,20 +111,37 @@ export class Grab {
     return 10 ** Math.floor(Math.log10((2 * height) / this.#size.y));
   }
 
+  /**
+   * The base goes under the pointer. It is lower than where the hand took the part, and closes that
+   * distance on the way, so nothing jumps.
+   */
+  #toStand({ base, under }: Footing, step: number): Triple {
+    const foot = this.#onScreen(base);
+    const lag = { x: foot.x - this.#start.x, y: foot.y - this.#start.y };
+    const left = Math.max(0, 1 - this.#went / Math.max(1, 2 * Math.hypot(lag.x, lag.y)));
+    const aim = { x: this.#now.x + lag.x * left, y: this.#now.y + lag.y * left };
+    const place = under(this.#line(aim));
+    const by = (place ?? this.#across(aim, base)).sub(base);
+    // The height is exact, because a rounded one leaves a gap.
+    return [round(by.x, step), round(by.y, step), place ? Number(by.z.toPrecision(12)) : round(by.z, step)];
+  }
+
   #acrossView(): Triple {
+    return this.#across(this.#now, this.#center).sub(this.#across(this.#start, this.#center)).toArray() as Triple;
+  }
+
+  /** The place under the pointer that is as far from the eye as this one. */
+  #across(pointer: Pointer, place: Vector3): Vector3 {
     const normal = this.#back(this.#center);
-    const hit = (pointer: Pointer) => {
-      const { origin, direction } = this.#ray(pointer);
-      return origin.addScaledVector(direction, this.#center.clone().sub(origin).dot(normal) / direction.dot(normal));
-    };
-    return hit(this.#now).sub(hit(this.#start)).toArray() as Triple;
+    const { origin, direction } = this.#line(pointer).ray;
+    return origin.addScaledVector(direction, place.clone().sub(origin).dot(normal) / direction.dot(normal));
   }
 
   /** How far the point of the axis under the pointer went. */
   #alongAxis(axis: Axis): number {
     const unit = UNITS[axis];
     const place = (pointer: Pointer) => {
-      const { origin, direction } = this.#ray(pointer);
+      const { origin, direction } = this.#line(pointer).ray;
       const between = this.#center.clone().sub(origin);
       const b = unit.dot(direction);
       return (b * direction.dot(between) - unit.dot(between)) / (1 - b * b);
@@ -136,16 +173,24 @@ export class Grab {
     return this.#camera.position.clone().sub(point).normalize();
   }
 
-  #ray({ x, y }: Pointer) {
-    const ray = new Raycaster();
-    ray.setFromCamera(new Vector2((x / this.#size.x) * 2 - 1, 1 - (y / this.#size.y) * 2), this.#camera);
-    return ray.ray;
+  #line({ x, y }: Pointer): Raycaster {
+    return rayFrom(this.#camera, (x / this.#size.x) * 2 - 1, 1 - (y / this.#size.y) * 2);
   }
 
   #onScreen(point: Vector3): Pointer {
     const { x, y } = point.clone().project(this.#camera);
     return { x: ((x + 1) / 2) * this.#size.x, y: ((1 - y) / 2) * this.#size.y };
   }
+}
+
+/** From the eye through a place of the view, which goes from -1 to 1. */
+export function rayFrom(camera: PerspectiveCamera | OrthographicCamera, x: number, y: number): Raycaster {
+  const ray = new Raycaster();
+  ray.layers.enableAll();
+  ray.setFromCamera(new Vector2(x, y), camera);
+  // The flat view also shows what is on this side of its camera.
+  if ("isOrthographicCamera" in camera) ray.ray.recast(camera.near);
+  return ray;
 }
 
 const round = (value: number, step: number) => Number((Math.round(value / step) * step).toPrecision(12));

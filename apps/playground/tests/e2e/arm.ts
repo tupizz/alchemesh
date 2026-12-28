@@ -59,10 +59,11 @@ export class Front {
   /** The scene is already there, or on its way. */
   static async see(playground: Playground, page: Page, parts = ["floor", "fore", "upper"]): Promise<Front> {
     await expect(playground.partNames).toHaveText(parts);
-    await page.keyboard.press("Escape");
     const { x, y, height } = await playground.middle();
     // Beside the bar with the time.
     await page.mouse.click(x - height * 0.38, y + height * 0.48);
+    // While the camera is still on its way, a part can be there, and its handles would cover it.
+    await page.keyboard.press("Escape");
     await playground.fit("1");
     return new Front(page, (await page.locator("canvas").boundingBox())!, await Picture.take(page));
   }

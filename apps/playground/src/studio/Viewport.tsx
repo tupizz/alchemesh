@@ -37,13 +37,13 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
   }, [studio]);
 
   const isFilmed = state.video?.done === null;
-  const triangles = state.parts.reduce((sum, part) => sum + (part.measures?.triangles ?? 0), 0);
+  const triangles = state.parts.reduce((sum, { triangles }) => sum + triangles, 0);
   return (
     <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed}>
       <div className="canvas" ref={container} data-ready={state.ready} />
-      {state.gesture ? (
+      {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
-          {state.gesture}
+          {state.gesture ?? state.stuck}
         </p>
       ) : (
         <p className="stats">

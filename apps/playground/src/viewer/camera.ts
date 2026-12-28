@@ -114,6 +114,12 @@ export class TurntableCamera {
     this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1) }, animate);
   }
 
+  /** How high the eye is, or will be at the end of the movement. */
+  get height(): number {
+    const { target, distance, pitch } = this.#goal();
+    return target.z + distance * Math.sin(pitch);
+  }
+
   /** Writes the pose to the camera. Returns true while a movement is in progress. */
   update(now: number): boolean {
     if (this.#tween) {

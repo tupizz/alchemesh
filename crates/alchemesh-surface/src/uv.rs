@@ -3487,6 +3487,89 @@ pub fn box_uv_project_rect(
     box_uv_project_ex(mesh, scale, None, atlas_rect)
 }
 
+/// What each image of [`box_uv_fit`] fills.
+#[derive(Debug, Clone, Copy)]
+pub enum ImageFit {
+    /// This width and height, from the lower left corner of each side of the part, and again after it.
+    Size([f64; 2]),
+    /// The chosen faces together, with this `[u0, v0, u1, v1]` part of the image.
+    Faces([f64; 4]),
+}
+
+/// Projects `faces` onto the side of a box that each looks at, so that an image has a size and
+/// starts at a corner. The coordinates of the other faces stay.
+pub fn box_uv_fit(mesh: &mut PolyMesh, fit: ImageFit, faces: &[usize]) {
+    let all: Vec<_> = (0..mesh.verts.len()).collect();
+    // The lowest and the highest coordinates on each of the six sides
+    let mut bounds = [[[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]]; 6];
+    let sides: Vec<_> = faces.iter().map(|&face| box_side(newell(&mesh.verts, &mesh.faces[face].verts))).collect();
+    for (&face, &side) in faces.iter().zip(&sides) {
+        let corners: &[usize] = match fit {
+            ImageFit::Faces(_) => &mesh.faces[face].verts,
+            ImageFit::Size(_) if bounds[side][0][0].is_finite() => continue,
+            ImageFit::Size(_) => &all,
+        };
+        for &corner in corners {
+            let at = on_side(side, mesh.verts[corner]);
+            for k in 0..2 {
+                bounds[side][0][k] = bounds[side][0][k].min(at[k]);
+                bounds[side][1][k] = bounds[side][1][k].max(at[k]);
+            }
+        }
+    }
+    for (&face, &side) in faces.iter().zip(&sides) {
+        let [low, high] = bounds[side];
+        let (start, step) = match fit {
+            ImageFit::Size(size) => ([0.0; 2], size.map(f64::recip)),
+            ImageFit::Faces([u0, v0, u1, v1]) => (
+                [u0, v0],
+                [(u1 - u0) / (high[0] - low[0]).max(1e-9), (v1 - v0) / (high[1] - low[1]).max(1e-9)],
+            ),
+        };
+        let uvs = mesh.faces[face].verts.iter().map(|&corner| {
+            let at = on_side(side, mesh.verts[corner]);
+            [0, 1].map(|k| (start[k] + (at[k] - low[k]) * step[k]) as f32)
+        });
+        mesh.faces[face].uvs = uvs.collect();
+    }
+}
+
+/// The normal of a face by Newell's method, which also works for more than three corners.
+fn newell(verts: &[Vec3], corners: &[usize]) -> Vec3 {
+    let mut norm = Vec3::ZERO;
+    for (i, &corner) in corners.iter().enumerate() {
+        let a = verts[corner];
+        let b = verts[corners[(i + 1) % corners.len()]];
+        norm.x += (a.y - b.y) * (a.z + b.z);
+        norm.y += (a.z - b.z) * (a.x + b.x);
+        norm.z += (a.x - b.x) * (a.y + b.y);
+    }
+    norm
+}
+
+/// The side of a box that looks most like this normal: `+x -x +y -y +z -z`.
+fn box_side(norm: Vec3) -> usize {
+    let [x, y, z] = [norm.x.abs(), norm.y.abs(), norm.z.abs()];
+    let (axis, along) = match (z >= x && z >= y, x >= y) {
+        (true, _) => (2, norm.z),
+        (_, true) => (0, norm.x),
+        _ => (1, norm.y),
+    };
+    2 * axis + usize::from(along < 0.0)
+}
+
+/// Where a point is on a side, to the right and up for who looks at it.
+fn on_side(side: usize, p: Vec3) -> [f64; 2] {
+    match side {
+        0 => [p.y, p.z],
+        1 => [-p.y, p.z],
+        2 => [-p.x, p.z],
+        3 => [p.x, p.z],
+        4 => [p.x, p.y],
+        _ => [-p.x, p.y],
+    }
+}
+
 /// Box-project UVs with optional grain `axis` (`'x' | 'y' | 'z'`) and optional atlas sub-rectangle
 /// `rect=(u0, v0, u1, v1)` (#167).
 ///
@@ -3522,15 +3605,7 @@ pub fn box_uv_project_ex(
         if n < 3 {
             continue;
         }
-        // Compute face normal via Newell's method for robust non-triangular planar polygons.
-        let mut norm = Vec3::ZERO;
-        for i in 0..n {
-            let a = verts[f.verts[i]];
-            let b = verts[f.verts[(i + 1) % n]];
-            norm.x += (a.y - b.y) * (a.z + b.z);
-            norm.y += (a.z - b.z) * (a.x + b.x);
-            norm.z += (a.x - b.x) * (a.y + b.y);
-        }
+        let norm = newell(verts, &f.verts);
         let ax = norm.x.abs();
         let ay = norm.y.abs();
         let az = norm.z.abs();
@@ -3544,37 +3619,28 @@ pub fn box_uv_project_ex(
             };
             if !dom_along_grain {
                 is_grain_face = true;
+                // Across the grain, and the side that the face looks to
+                let (across, along, out) = match g {
+                    'x' if az >= ay => (1, 0, norm.z),
+                    'x' => (2, 0, norm.y),
+                    'y' if az >= ax => (0, 1, norm.z),
+                    'y' => (2, 1, norm.x),
+                    _ if ax >= ay => (1, 2, norm.x),
+                    _ => (0, 2, norm.y),
+                };
+                // Without this, half of the faces show the image in a mirror.
+                let right = if (along == (across + 1) % 3) == (out >= 0.0) { scale } else { -scale };
                 for &vi in &f.verts {
                     let p = verts[vi];
-                    let (u_c, v_c) = match g {
-                        'x' => (if az >= ay { p.y } else { p.z }, p.x),
-                        'y' => (if az >= ax { p.x } else { p.z }, p.y),
-                        _ => (if ax >= ay { p.y } else { p.x }, p.z),
-                    };
-                    raw_uvs.push((u_c * scale, v_c * scale));
+                    let p = [p.x, p.y, p.z];
+                    raw_uvs.push((p[across] * right, p[along] * scale));
                 }
             }
         }
         if raw_uvs.is_empty() {
             for &vi in &f.verts {
                 let p = verts[vi];
-                let (u, v) = if az >= ax && az >= ay {
-                    if norm.z >= 0.0 {
-                        (p.x * scale, p.y * scale)
-                    } else {
-                        (-p.x * scale, p.y * scale)
-                    }
-                } else if ax >= ay {
-                    if norm.x >= 0.0 {
-                        (p.y * scale, p.z * scale)
-                    } else {
-                        (-p.y * scale, p.z * scale)
-                    }
-                } else if norm.y >= 0.0 {
-                    (-p.x * scale, p.z * scale)
-                } else {
-                    (p.x * scale, p.z * scale)
-                };
+                let [u, v] = on_side(box_side(norm), p).map(|c| c * scale);
                 raw_uvs.push((u, v));
             }
         }

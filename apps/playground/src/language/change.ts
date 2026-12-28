@@ -4,6 +4,7 @@
  */
 import type { Vec3 } from "../engine/types.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
+import { widen } from "./image.ts";
 import type { Operations } from "./operations.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
@@ -32,6 +33,8 @@ export type Change =
   | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
   /** sRGB from 0 to 1, as scripts write it. */
   | { kind: "color"; color: Vec3 }
+  /** How wide the image on the part is. */
+  | { kind: "image"; width: number }
   /** Which way is up in the file that the part comes from. */
   | { kind: "up"; isY: boolean }
   | { kind: "move"; by: Vec3 }
@@ -44,7 +47,7 @@ const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
 const AXES = ["x", "y", "z"];
 /** Where a shape is, by both of its names. */
 const PLACE = new Set(["at", "center"]);
-const PAINT = new Set(["mat", "material", "color"]);
+export const PAINT = new Set(["mat", "material", "color"]);
 /** The operations that write their first argument in the scene. */
 const WRITES = new Set(["text3d", "text"]);
 /** Functions that call each other have no end. */
@@ -60,6 +63,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
   const steps = stepsOf(script, maker);
   if (!steps) return null;
+  if (change.kind === "image") return widen(script, steps, change.width);
   if (change.kind === "color") return paint(script, steps, change.color);
   if (change.kind === "up") return stand(script, steps, change.isY);
   return transform(script, steps, change);
@@ -137,7 +141,8 @@ export function fields(script: string, part: string, operations: Operations, wit
     // `z0` puts the lowest point of a shape at a height, after `at`. Next to `z1` it is where an extrusion starts.
     const isGrounded = !!operation?.words.has("z0") && !operation.words.has("z1") && args.some((argument) => argument.name === "z0");
     args.forEach((argument, i) => {
-      if (argument === words) return;
+      // The panel has one number for the size of an image, beside the image.
+      if (argument === words || (name === "box_uv" && ["size", "rect"].includes(argument.name ?? ""))) return;
       const label = against ?? (argument.name === null ? (places[i] ?? "") : (operation?.words.get(argument.name) ?? argument.name));
       const items = tuple(script, argument);
       const inside = stagesOf(script, argument);
@@ -223,7 +228,7 @@ export function earlierOf(script: string, part: string): string | null {
   return new RegExp(`^_${part}(?:_\\d+)?$`).test(name) ? name : null;
 }
 
-function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
+export function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
   const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
   return stagesOf(script, value);
@@ -231,7 +236,7 @@ function stepsOf(script: string, statement: Statement | undefined): Step[] | nul
 
 // Writing
 
-const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
+export const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
 
 /** The language has no way to write a quote inside the same quotes. */
 function quote(words: string, mark: string): string {
@@ -240,7 +245,7 @@ function quote(words: string, mark: string): string {
 }
 
 /** Short, and without the noise of floating point. */
-function write(value: number): string {
+export function write(value: number): string {
   const rounded = Number(value.toPrecision(6));
   if (Math.abs(rounded) < 1e-9) return "0";
   const text = String(rounded);
@@ -248,8 +253,12 @@ function write(value: number): string {
 }
 const list = (values: number[]) => values.map(write).join(", ");
 
+/** Whether the step paints the whole part, and not some of its faces. */
+export const paintsAll = ({ name, args }: Step) => !!name && PAINT.has(name) && !facesOf(args);
+export const facesOf = (args: Argument[]) => args.find(({ name }) => name === "faces" || name === "tag");
+
 function paint(script: string, steps: Step[], color: Vec3): string {
-  const whole = steps.filter(({ name, args }) => name && PAINT.has(name) && !args.some((argument) => argument.name === "faces" || argument.name === "tag"));
+  const whole = steps.filter(paintsAll);
   const last = whole.at(-1);
   if (!last) return insert(script, steps, steps.length, `color(${list(color)})`);
   if (last.name === "color") {
@@ -270,7 +279,7 @@ function stand(script: string, [load]: Step[], isY: boolean): string {
 }
 
 /** Puts a step before `steps[index]`, on a line of its own if the others have theirs. */
-function insert(script: string, steps: Step[], index: number, text: string): string {
+export function insert(script: string, steps: Step[], index: number, text: string): string {
   const before = steps[index - 1];
   let base = script;
   let at = before.to;
@@ -293,7 +302,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))

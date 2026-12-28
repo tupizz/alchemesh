@@ -16,9 +16,9 @@ export function* scriptsOf({ answers }: Reply, before: string): Generator<string
   }
 }
 
-/** The script at the end. */
-export function lastScript({ first, then }: Demo): string {
+/** The script of the scene on its card. */
+export function cardScript({ card, first, then }: Demo): string {
   let script = "";
-  for (const reply of [first, ...then]) for (const next of scriptsOf(reply, script)) script = next;
+  for (const reply of card === "first" ? [first] : [first, ...then]) for (const next of scriptsOf(reply, script)) script = next;
   return script;
 }

@@ -221,6 +221,18 @@ function Measures({ studio, state, part, materials }: { studio: Studio | null; s
           </dd>
         </div>
       ))}
+      {state.image && (
+        <div>
+          <dt>Image</dt>
+          <dd title={state.image.file}>
+            {state.image.width === null ? (
+              state.image.file
+            ) : (
+              <NumberField label="Image width" value={state.image.width} disabled={state.busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
+            )}
+          </dd>
+        </div>
+      )}
       {measures && (
         <>
           <Row name="Size">

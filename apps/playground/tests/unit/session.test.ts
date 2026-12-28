@@ -62,6 +62,19 @@ test("copies are one part with many places, and lights are left out", () => {
   assert.deepEqual(bounds(scene, part(scene, "bar copies"), 1), [[19, -1, -2], [21, 1, 2]]);
 });
 
+test("the triangles of a part are the ones on the screen, with each of its copies", () => {
+  const session = new Session(engine as never);
+  // A box has six sides of two triangles.
+  const alone = "a = box(1, 1, 1)\n";
+  const row = `${alone}row = inst(box(2, 2, 2), at=[(5, 0, 0), (10, 0, 0), (15, 0, 0)])\n`;
+  const count = (script: string) => run(script, session).parts.map(({ name, triangles }) => [name, triangles]);
+  assert.deepEqual(count(alone), [["a", 12]]);
+  const [, copies] = count(row);
+  assert.equal(copies[1], 3 * 12);
+  // The shapes are the ones of the last run, and only another place is new.
+  assert.deepEqual(count(row.replace("(15, 0, 0)", "(15, 0, 0), (20, 0, 0)")), [["a", 12], [copies[0], 4 * 12]]);
+});
+
 test("a part with two materials keeps both, each on its own triangles", () => {
   const scene = run(
     'a = box(1, 1, 1) | mat("red", color=(1, 0, 0)) | add(box(1, 1, 1, at=(3, 0, 0)) | mat("blue", color=(0, 0, 1), alpha=0.5))',
@@ -265,6 +278,35 @@ test("another target changes its own words and nothing else, and one that is too
   assert.equal(aimed.script, ARM.replace("(3, 0, 6)", "(5, 0, 10)"));
   assert.ok(aimed.also.includes("fore") && !aimed.also.includes("ball"));
   assert.throws(() => session.aim(ARM, "elbow", [50, 0, 10]), /cannot reach/);
+});
+
+for (const name of ["oak.png", "img/oak.png", "./oak.png", "../oak.png", "C:/photos/oak.png", "C:\\photos\\oak.png", "OAK.PNG", "https://example.com/oak.png", "Ana's oak.png", "carvalho são.png"])
+  test(`a scene that names ${name} shows grey in its place, the first time and the next ones`, () => {
+    const session = new Session(engine);
+    const script = `wall = box(2, 0.2, 1) | box_uv() | mat("m", texture="${name}")\n`;
+    for (const result of [session.run(script), session.run(script)]) {
+      assert.ok(result.ok, result.ok ? "" : result.message);
+      assert.deepEqual(result.absent, [name]);
+    }
+  });
+
+test("an image that the engine asks for again after it got the grey one is an error with its line", () => {
+  const deaf = { ...engine, createSession: () => Object.assign(engine.createSession(), { insertAsset() {} }) };
+  const session = new Session(deaf as never);
+  const script = 'post = box(1, 1, 1)\nwall = box(2, 0.2, 1) | box_uv() | mat("m", texture="oak.png")\n';
+  for (const result of [session.run(script), session.run(script)])
+    assert.deepEqual(result, { ok: false, line: 2, message: "This page does not have oak.png. Drop it, or choose it here.", file: "oak.png" });
+});
+
+test("a scene without one of its images can still be measured and changed", () => {
+  const session = new Session(engine);
+  const script = 'wall = box(2, 0.2, 1) | box_uv() | mat("brick", texture="brick.png")\n';
+  const result = session.run(script);
+  assert.ok(result.ok);
+  assert.deepEqual(result.absent, ["brick.png"]);
+  assert.match(session.check("wall", ["volume(wall) == 0.4"]), /volume\(wall\)/);
+  assert.doesNotMatch(session.check("wall", ["volume(wall) == 0.4"]), /brick\.png/);
+  assert.ok(session.origin(script, "wall", { at: [0, -0.1, 0], normal: [0, -1, 0] }) !== null);
 });
 
 test("a script with a person asks for the body, and then every question about it has an answer", async () => {
