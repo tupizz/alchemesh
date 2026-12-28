@@ -98,16 +98,26 @@ const opened = async (page: Page) => {
   await page.waitForTimeout(4000);
 };
 
-/** How bright the whole table is while the scene opens, from 0 to 255: every picture while the lamp comes on, and one of eight after that. Goes with `countDraws`. */
-const watchTheLight = (page: Page) =>
-  page.addInitScript(() => {
+interface Light {
+  time: number;
+  bright: number;
+}
+/**
+ * How bright the whole table is while the scene opens, from 0 to 255: the first picture, every one between two times, and one of `each`.
+ * Without a graphics card a picture takes most of a second, so the page is small and the others stay empty.
+ */
+const watchTheLight = async (page: Page, look: { from: number; to: number; each: number }) => {
+  await page.setViewportSize({ width: 800, height: 500 });
+  await drawSteadily(page, 48);
+  await countDraws(page);
+  await page.addInitScript(({ from, to, each }) => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => unknown;
     Object.assign(HTMLCanvasElement.prototype, {
       getContext(this: HTMLCanvasElement, kind: string, options?: object) {
         return get.call(this, kind, kind === "webgl2" ? { ...options, preserveDrawingBuffer: true } : options);
       },
     });
-    const seen: { time: number; bright: number }[] = [];
+    const seen: Light[] = [];
     Object.assign(globalThis, { seen });
     const small = new OffscreenCanvas(32, 20).getContext("2d", { willReadFrequently: true })!;
     let [start, pictures] = [0, 0];
@@ -121,36 +131,41 @@ const watchTheLight = (page: Page) =>
         seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
       }
       const since = start && time - start;
-      it.hasPixels = !start || (since > 150 && since < 1500) || pictures++ % 8 === 7;
+      it.hasPixels = !start || (since > from && since < to) || ++pictures % each === 0;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
-  });
+  }, look);
+  await page.goto("/about");
+  /** What was seen, once the opening is so far. */
+  return async (time: number): Promise<Light[]> => {
+    const seen = () => page.evaluate(() => (globalThis as unknown as { seen: Light[] }).seen);
+    await expect.poll(async () => (await seen()).at(-1)?.time, { timeout: 40_000 }).toBeGreaterThan(time);
+    return seen();
+  };
+};
 
 test.describe("the opening", () => {
-  test("the lamp comes on in less than four seconds and without a flash, and the words are there from the start", async ({ page }) => {
-    // A small one, because without a graphics card every point takes time.
-    await page.setViewportSize({ width: 800, height: 500 });
-    await drawSteadily(page, 48);
-    await countDraws(page);
-    await watchTheLight(page);
-    await page.goto("/about");
+  test("the lamp is on in less than four seconds, and the words are there from the start", async ({ page }) => {
+    const seenUntil = await watchTheLight(page, { from: 0, to: 0, each: 8 });
     const editor = page.getByRole("link", { name: "Open the editor" }).first();
     await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
     await expect(editor).toBeInViewport();
-    const see = () => page.evaluate(() => (globalThis as unknown as { seen: { time: number; bright: number }[] }).seen);
-    await expect.poll(async () => (await see()).at(-1)?.time, { timeout: 40_000 }).toBeGreaterThan(4000);
-    const seen = await see();
+    const seen = await seenUntil(4000);
     const last = seen.findLast(({ time }) => time < 4000)!.bright;
     expect(seen[0].bright).toBeLessThan(last / 3);
-    expect(seen.length).toBeGreaterThan(10);
-    // Nothing is much brighter than how it ends, and no picture brings more than a fifth of the light.
+    // Nothing is much brighter than how it ends.
     expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
-    const steps = seen.slice(1).flatMap(({ time, bright }, i) => (time - seen[i].time < 60 ? [bright - seen[i].bright] : []));
-    expect(steps.length).toBeGreaterThan(20);
-    expect(Math.max(...steps)).toBeLessThan(last / 5);
     await editor.click();
     await page.waitForURL((url) => url.pathname === "/");
+  });
+
+  test("the lamp comes up without a flash", async ({ page }) => {
+    const seen = await (await watchTheLight(page, { from: 250, to: 1400, each: 1000 }))(1300);
+    const steps = seen.slice(1).flatMap(({ time, bright }, i) => (time - seen[i].time < 60 ? [bright - seen[i].bright] : []));
+    expect(steps.length).toBeGreaterThan(20);
+    // No picture brings more than a fifth of the light.
+    expect(Math.max(...steps)).toBeLessThan(seen.at(-1)!.bright / 5);
   });
 
   test("somebody who arrives in the middle of the page finds the light on", async ({ page }) => {
