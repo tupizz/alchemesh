@@ -13,10 +13,11 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
+import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -363,6 +364,31 @@ export class Session {
   /** The script where this side of the part is that long. `null` when no change does only that. */
   resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
     return resized(this.#asked(script, part, fields), side, length);
+  }
+
+  /** Whether a person can pull the side with this spot. It says "later" as `extent` does. */
+  canPull(script: string, part: string, fields: readonly Field[], spot: Spot, turnMs = Infinity): boolean | "later" {
+    try {
+      const asked = this.#asked(script, part, fields, turnMs);
+      return canPull(asked, this.#madeSpot(script, part, asked.build(script), spot));
+    } catch (error) {
+      if (error === LATER) return "later";
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return false;
+    }
+  }
+
+  /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. `isOnWay` takes the last place before one that it cannot have. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean): Pulled | null {
+    const asked = this.#asked(script, part, fields);
+    const made = this.#madeSpot(script, part, asked.build(script), spot);
+    if (isOnWay) return pulledTo(asked, made, by);
+    const text = pulled(asked, made, by);
+    return text === null ? null : { script: text, by };
+  }
+
+  #madeSpot(script: string, part: string, made: Solid | null, spot: Spot): Spot {
+    return spotThrough(this.#unmoved(script, part, made), spot);
   }
 
   /** The answers about one part. A change of its length comes after the question about it, and needs the same ones. */

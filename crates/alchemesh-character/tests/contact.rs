@@ -406,3 +406,14 @@ fn a_file_with_a_part_that_a_save_would_lose_is_refused_and_a_copy_keeps_it() {
     assert!(refused.contains("chunks"), "{refused}");
     assert_eq!(Model::open(&file).expect("a file to look at").save(), file);
 }
+
+#[test]
+fn a_clip_of_hours_is_refused_by_its_name_and_the_last_good_version_stays() {
+    let mut take = Take::open(arm(|_| ()), holding()).expect("a take");
+    let before = take.save_glb();
+    let why = take.edit(Edit::Stretch { clip: "open".into(), from: 1.0, to: 2.0, seconds: 1e9 }).expect_err("too long").to_string();
+    assert!(why.contains("'open'") && why.contains("600 s"), "{why}");
+    assert!(take.save_glb() == before);
+    // Ten minutes are the most, with the second before and the two after.
+    take.edit(Edit::Stretch { clip: "open".into(), from: 1.0, to: 2.0, seconds: 597.0 }).expect("ten minutes");
+}

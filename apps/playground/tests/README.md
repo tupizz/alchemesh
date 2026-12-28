@@ -114,6 +114,10 @@ Written before the code. Each line names the test that covers it.
 | "All facing up" is offered for a side that leans, or for a part that a joint turned | Only a side that looks one of the six ways in the scene has it | `unit/coat` |
 | The panel calls a colour `rgb_0.86_0.45_0.20` | It shows the swatch, with the side that has the colour | `unit/coat`, `e2e/coat` |
 | A click one point inside the rim of a hole chooses the part behind the hole | Near an edge of the chosen part the click is about that edge | `e2e/coat` |
+| The ring makes a box larger, and the panel still has the size of before, so somebody prints it too large | Width, Depth and Height go with the hand. A simple shape gets its real size in its numbers, and no scale | `unit/sized`, `e2e/turn` |
+| Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
+| A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
+| A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |

@@ -158,7 +158,23 @@ function Coat({ studio, coat, busy }: { studio: Studio; coat: CoatState; busy: b
 /** The colour and the measures of the part, whatever the script makes them from. A face has only a colour here. */
 function Look({ studio, state, part, isPlain }: { studio: Studio; state: State; part: Part; isPlain: boolean }) {
   const { extent, unit, busy, coat } = state;
-  if (!isPlain) return <dl className="look">{coat && <Coat studio={studio} coat={coat} busy={busy} />}</dl>;
+  if (!isPlain) {
+    const isRefused = state.refusal?.label === "Pull";
+    return (
+      <dl className="look">
+        {coat && <Coat studio={studio} coat={coat} busy={busy} />}
+        {state.piece?.pulls && (
+          <div>
+            <dt>Pull</dt>
+            <dd>
+              <NumberField label="Pull" about={isRefused ? "refusal" : undefined} value={state.piece.pulled} step={10 ** Math.floor(Math.log10(Math.max(...(part.measures?.size ?? [1])) / 50))} unit={unit} disabled={busy || state.piece.isOld === true} onStart={() => {}} onChange={(by, moment) => void studio.pull(by, moment)} onCancel={() => studio.cancelChange()} />
+            </dd>
+            {isRefused && <Refused refusal={state.refusal!} />}
+          </div>
+        )}
+      </dl>
+    );
+  }
   return (
     <dl className="look">
       {coat && <Coat studio={studio} coat={coat} busy={busy} />}

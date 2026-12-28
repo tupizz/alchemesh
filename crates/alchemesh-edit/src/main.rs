@@ -12,13 +12,16 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-Move one node of a GLB, or edit a recorded character, and save the result as a new file.
+Move one node of a GLB, give a still scene clips, or edit a recorded character.
+The result is a new file.
 
 USAGE:
   alchemesh-edit --input <a.glb> --output <new.glb>
               --node <name> --move <x,y,z> --unit <m|cm|mm|um|in|ft>
               [--up <z|y>] [--tolerance <distance>] [--expect-input <sha256>] [--json]
   alchemesh-edit --input <original.glb> --output <new.glb> --motion <motion.json>
+              [--expect-input <sha256>] [--json]
+  alchemesh-edit --input <still.glb> --output <new.glb> --rig <rig.json>
               [--expect-input <sha256>] [--json]
 
   --input         the file to start from, never modified
@@ -28,6 +31,7 @@ USAGE:
   --up            up axis of --move: z (default, as in Blender) or y (glTF)
   --tolerance     largest accepted distance error in --unit (default 0.01 mm)
   --motion        what the hands and feet of a character hold, and the list of its edits
+  --rig           which parts of a still scene bend, and the clips that move its groups
   --expect-input  refuse any other version of the input
   --json          one JSON object with the outcome and the full verification
 
@@ -84,12 +88,13 @@ fn values<'a, const N: usize>(
 }
 
 fn edit(args: &[String]) -> Result<(Edit, bool), String> {
-    let ([input, output, motion, node, by, unit, up, tolerance, expect_input], json) = values(
+    let ([input, output, motion, rig, node, by, unit, up, tolerance, expect_input], json) = values(
         args,
         [
             "--input",
             "--output",
             "--motion",
+            "--rig",
             "--node",
             "--move",
             "--unit",
@@ -100,20 +105,27 @@ fn edit(args: &[String]) -> Result<(Edit, bool), String> {
     )?;
     let need =
         |value: Option<&'_ String>, flag: &str| value.cloned().ok_or(format!("{flag} is required"));
-    let change = if let Some(motion) = motion {
+    let from_file = match (motion, rig) {
+        (_, Some(path)) => Some((Change::Rig(path.into()), "--rig")),
+        (Some(path), None) => Some((Change::Motion(path.into()), "--motion")),
+        (None, None) => None,
+    };
+    let change = if let Some((change, own)) = from_file {
         let others = [
+            (motion, "--motion"),
             (node, "--node"),
             (by, "--move"),
             (unit, "--unit"),
             (up, "--up"),
             (tolerance, "--tolerance"),
         ];
-        if let Some((_, flag)) = others.iter().find(|(value, _)| value.is_some()) {
+        let mut others = others.iter().filter(|(_, flag)| *flag != own);
+        if let Some((_, flag)) = others.find(|(value, _)| value.is_some()) {
             return Err(format!(
-                "--motion does not go with {flag}, because the edits are in its file"
+                "{own} does not go with {flag}, because its file says it all"
             ));
         }
-        Change::Motion(motion.into())
+        change
     } else {
         let translation = need(by, "--move")?
             .split(',')

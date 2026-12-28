@@ -2,7 +2,7 @@
 
 use crate::bind::{Binding, Bound};
 use crate::contact::{Motion, Part, Ready};
-use crate::model::{Channel, Clip, Model, Pose, Way, What};
+use crate::model::{Channel, Clip, Model, Pose, Way, What, LONGEST};
 use crate::place::{between, Place, Turn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -229,6 +229,9 @@ impl Take {
             let ready = self.free.motion.ready(&model, clip)?;
             let channels = &model.clips[model.clip(clip)?].channels;
             let whole = model.seconds(clip).unwrap_or(0.0);
+            if whole > LONGEST {
+                return Err(Problem::Other(format!("the clip '{clip}' of the saved file lasts {whole} s")));
+            }
             let mut times: Vec<f64> = (0..=(whole * LOOKS).ceil() as usize).map(|look| (look as f64 / LOOKS).min(whole)).collect();
             times.extend(ready.iter().flat_map(Ready::key_times).filter(|time| (0.0..=whole).contains(time)));
             let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
@@ -381,6 +384,9 @@ impl Version {
         let ready = motion.ready(model, name)?;
         let clip = model.clip(name)?;
         let whole = model.seconds(name).unwrap_or(0.0);
+        if whole > LONGEST {
+            return Err(Problem::Other(format!("the clip '{name}' would last {whole} s, and one with holds can have {LONGEST} s")));
+        }
         let mut times: Vec<f64> = (0..=(whole * RATE).round() as usize).map(|frame| (frame as f64 / RATE).min(whole)).collect();
         times.extend(ready.iter().flat_map(|contact| contact.key_times()).chain(carried.iter().flat_map(|carried| carried.key_times())).filter(|time| (0.0..=whole).contains(time)).chain([whole]));
         // Where the handle has a key the hand has one too, or a faster part would pull them apart.
@@ -393,7 +399,7 @@ impl Version {
         let mut wanted: Vec<(usize, What)> = turns.chain(carried.iter().map(|carried| (carried.node, What::At))).collect();
         wanted.sort_unstable_by_key(|(node, what)| (*node, *what == What::Turn));
         wanted.dedup();
-        let solve = |time: f64| -> Result<(Vec<Place>, Vec<f64>), Problem> {
+        let solve = |time: f64| -> Result<Solved, Problem> {
             let mut pose = model.pose_of(&model.clips[clip].channels, time);
             carried.iter().for_each(|carried| carried.apply(model, &mut pose, time, moved));
             let missing = ready.iter().map(|contact| contact.solve(model, &mut pose, time)).collect::<Result<_, _>>()?;
@@ -410,19 +416,17 @@ impl Version {
             }
             ready.iter().any(|contact| contact.slip(model, &pose, time).is_some_and(|slip| slip > SLIP))
         };
-        let mut solved = times.iter().map(|time| Ok((*time, solve(*time)?))).collect::<Result<Vec<_>, Problem>>()?;
-        let mut at = 0;
-        while at + 1 < solved.len() {
-            let (from, (before, short)) = &solved[at];
-            let (to, (after, short_after)) = &solved[at + 1];
+        // The moments still to come, with the next one at the end.
+        let mut ahead = times.iter().rev().map(|time| Ok((*time, solve(*time)?))).collect::<Result<Vec<_>, Problem>>()?;
+        let mut solved: Vec<(f64, Solved)> = ahead.pop().into_iter().collect();
+        while let (Some((from, (before, short))), Some((to, (after, short_after)))) = (solved.last(), ahead.last()) {
             let middle = (from + to) / 2.0;
             // One that does not get there at a key slips anyway, and is refused below.
             let there = short.iter().chain(short_after).all(|missing| *missing <= CLOSE);
             if there && to - from > SHORTEST && slips(middle, before, after) {
-                let new = solve(middle)?;
-                solved.insert(at + 1, (middle, new));
+                ahead.push((middle, solve(middle)?));
             } else {
-                at += 1;
+                solved.extend(ahead.pop());
             }
         }
 
@@ -461,6 +465,9 @@ impl Version {
         Ok(worst.into_iter().flatten().collect())
     }
 }
+
+/// The new places at a moment, and how far each hand and foot is from what it holds.
+type Solved = (Vec<Place>, Vec<f64>);
 
 /// The tangents of a spline would need another calculation for each edit.
 fn plain(channel: &Channel) -> Result<(), Problem> {

@@ -125,18 +125,39 @@ impl Glb {
 
     /// Adds numbers to the file, and gives the index of their accessor. The old ones stay.
     pub fn add(&mut self, numbers: &[f64], width: usize) -> usize {
-        self.changed = true;
-        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
         let floats: Vec<f32> = numbers.iter().map(|number| *number as f32).collect();
-        let view = json!({"buffer": 0, "byteOffset": self.bytes.len(), "byteLength": 4 * floats.len()});
-        self.bytes.extend(floats.iter().flat_map(|number| number.to_le_bytes()));
-        let kind = match width { 1 => "SCALAR", 3 => "VEC3", _ => "VEC4" };
+        let kind = match width { 1 => "SCALAR", 3 => "VEC3", 16 => "MAT4", _ => "VEC4" };
         let mut accessor = json!({"componentType": 5126, "count": floats.len() / width, "type": kind});
         if width == 1 {
             // glTF asks for the ends of the times.
             accessor["min"] = json!([floats.iter().copied().fold(f32::INFINITY, f32::min)]);
             accessor["max"] = json!([floats.iter().copied().fold(f32::NEG_INFINITY, f32::max)]);
         }
+        self.append(floats.iter().flat_map(|number| number.to_le_bytes()), accessor)
+    }
+
+    /// Adds the points of a mesh. glTF asks for the corners of the box around them.
+    pub fn add_points(&mut self, points: &[[f64; 3]]) -> usize {
+        let index = self.add(points.as_flattened(), 3);
+        let end = |pick: fn(f32, f32) -> f32| [0, 1, 2].map(|k| points.iter().map(|point| point[k] as f32).reduce(pick));
+        let (min, max) = (end(f32::min), end(f32::max));
+        self.json["accessors"][index]["min"] = json!(min);
+        self.json["accessors"][index]["max"] = json!(max);
+        index
+    }
+
+    /// Adds the bones of each point of a skin, as places in its list of joints.
+    pub fn add_bones(&mut self, bones: &[[u8; 4]]) -> usize {
+        let accessor = json!({"componentType": 5121, "count": bones.len(), "type": "VEC4"});
+        self.append(bones.as_flattened().iter().copied(), accessor)
+    }
+
+    fn append(&mut self, bytes: impl Iterator<Item = u8>, mut accessor: Value) -> usize {
+        self.changed = true;
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        let start = self.bytes.len();
+        self.bytes.extend(bytes);
+        let view = json!({"buffer": 0, "byteOffset": start, "byteLength": self.bytes.len() - start});
         accessor["bufferView"] = json!(self.push("bufferViews", view));
         self.json["buffers"][0]["byteLength"] = json!(self.bytes.len());
         self.push("accessors", accessor)

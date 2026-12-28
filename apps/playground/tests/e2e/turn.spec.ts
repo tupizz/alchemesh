@@ -43,8 +43,39 @@ test("a pull straight out sizes the part, and a hand that trembles does not turn
   await expect(page.locator(".pulled")).toContainText("×2");
   await expect(corner(page)).toHaveText("Scale 2");
   await page.mouse.up();
-  await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(2, 2, 2) | move(0, 0, 10)");
+  await expect(playground.script).toContainText("block = box(60, 40, 20) | move(0, 0, 10)");
   await expect(playground.properties).toContainText("60 × 40 × 20 mm");
+});
+
+test("the panel has the real size of the part while the hand sizes it, and after that", async ({ playground, page }) => {
+  const { middle, ball, radius, angle } = await fromAbove(playground);
+  const width = playground.properties.getByLabel("Width", { exact: true });
+  await expect(width).toHaveValue("30");
+  const pull = async (from: Place, to: number) => {
+    const there = on(middle, angle, to);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(there.x, there.y, { steps: 6 });
+    await expect(page.locator(".pulled")).toContainText("×1.5");
+  };
+  await pull(ball, radius * 1.5);
+  await expect(width).toHaveValue("45");
+  await expect(playground.properties.getByLabel("Height", { exact: true })).toHaveValue("15");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(width).toHaveValue("30");
+
+  await pull(ball, radius * 1.5);
+  await page.mouse.up();
+  await expect(playground.script).toContainText("block = box(45, 30, 15) | move(0, 0, 7.5)");
+  await expect(width).toHaveValue("45");
+  // The numbers of the shape say the same, also when only a side is chosen.
+  await page.mouse.click(middle.x + 60, middle.y + 45);
+  await expect(playground.properties.getByLabel("box width")).toHaveValue("45");
+  await page.keyboard.press("Escape");
+  await width.fill("60");
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("block = box(60, 30, 15)");
 });
 
 test("a pull around turns the part, and a hand that trembles does not size it", async ({ playground, page }) => {
@@ -71,13 +102,13 @@ test("one pull turns and sizes, and one undo takes all of it back", async ({ pla
   await expect(page.locator(".pulled")).toContainText("45° ×1.5");
   await expect(corner(page)).toHaveText("Rotate Z 45°, scale 1.5");
   await page.mouse.up();
-  await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(1.5, 1.5, 1.5) | rot(0, 0, 45) | move(0, 0, 7.5)");
+  await expect(playground.script).toContainText("block = box(45, 30, 15) | rot(0, 0, 45) | move(0, 0, 7.5)");
 
   await page.keyboard.press("ControlOrMeta+z");
   await expect(playground.script).toContainText("block = box(30, 20, 10) | move(0, 0, 5)");
   await expect(page.getByRole("button", { name: "Undo" })).toBeEnabled();
   await page.keyboard.press("ControlOrMeta+Shift+z");
-  await expect(playground.script).toContainText("| scale(1.5, 1.5, 1.5) | rot(0, 0, 45) |");
+  await expect(playground.script).toContainText("box(45, 30, 15) | rot(0, 0, 45) |");
 });
 
 test("Shift lets the ball go to where it was held before", async ({ playground, page }) => {

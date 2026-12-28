@@ -35,7 +35,11 @@ function sayLink(link) {
 const note = (entry) => console.log(JSON.stringify(entry));
 
 function server() {
-  const mcp = new McpServer({ name: "alchemesh", title: "Alchemesh", version, websiteUrl: "https://alchemesh.dev" }, { instructions: INSTRUCTIONS });
+  const mcp = new McpServer(
+    { name: "alchemesh", title: "Alchemesh", version, websiteUrl: "https://alchemesh.dev" },
+    // The library says by default that the lists can change, and then a client keeps a request open to hear about it.
+    { instructions: INSTRUCTIONS, capabilities: { tools: { listChanged: false }, resources: { listChanged: false } } }
+  );
   mcp.registerTool(
     "make",
     {

@@ -135,3 +135,40 @@ pub fn holding() -> Motion {
         }],
     }
 }
+
+/// A sleeve and two studs on an arm that nobody has moved yet, as an export of a scene has them: groups
+/// for the bones, no skin and no clip.
+///
+/// The elbow is at (3, 0, 0). Both studs share a mesh with its points at (0, 0, 0) and (1, 0, 0), and the
+/// one called `patch` is turned by 90 degrees around Z, twice as long along its X and at (2, 0, 0).
+pub fn still(change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let mut file = File::default();
+    let sleeve = file.floats("VEC3", 3, &[2.5, 0.2, 0.0, 3.0, 0.2, 0.0, 7.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let up = file.floats("VEC3", 3, &[[0.0, 1.0, 0.0]; 4].concat());
+    let stud = file.floats("VEC3", 3, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    let slant = file.floats("VEC3", 3, &[[0.6, 0.8, 0.0]; 3].concat());
+    let half = f64::from(HALF);
+    let mut gltf = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [
+            {"name": "arm", "children": [1, 2, 5]},
+            {"name": "forearm", "translation": [3, 0, 0], "children": [3, 4]},
+            {"name": "sleeve", "mesh": 0},
+            {"name": "stud", "mesh": 1, "translation": [1, 0, 0], "scale": [2, 2, 2]},
+            {"name": "end"},
+            {"name": "patch", "mesh": 1, "translation": [2, 0, 0], "rotation": [0, 0, half, half], "scale": [2, 1, 1]},
+        ],
+        "meshes": [
+            {"name": "sleeve", "primitives": [{"attributes": {"POSITION": sleeve, "NORMAL": up}, "material": 0}]},
+            {"name": "stud", "primitives": [{"attributes": {"POSITION": stud, "NORMAL": slant}, "material": 0}]},
+        ],
+        "materials": [{"name": "cloth"}],
+        "accessors": file.accessors,
+        "bufferViews": file.views,
+        "buffers": [{"byteLength": file.bytes.len()}],
+    });
+    change(&mut gltf);
+    pack(gltf, file.bytes)
+}

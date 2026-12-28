@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Plays a character that `alchemesh-edit --motion` saved in three.js, and measures the hand on the handle.
+ * Plays the characters of `alchemesh-edit` in three.js, and measures them there.
  *
- * The check inside the program reads the file with the code that wrote it. This one has another reader and
- * another player. The motion and its edit are the example of the README of `alchemesh-edit`.
+ * The checks inside the program read a file with the code that wrote it. These have another reader and
+ * another player. Both examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
+ * a rig make, and a hand on a handle that an edit moves.
  *
  * node tests/character_player.mjs target/ci      (needs `npm ci`, for three.js)
  */
@@ -12,12 +13,14 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AnimationMixer, LoopOnce, Vector3 } from "three";
+import { AnimationMixer, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const PROGRAM = resolve(process.argv[2] ?? "target/debug", "alchemesh-edit");
+const [PROGRAM, ENGINE] = ["alchemesh-edit", "alchemesh"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
 const README = readFileSync(new URL("../crates/alchemesh-edit/README.md", import.meta.url), "utf8");
 const EXAMPLE = README.match(/```json\n(\{\s*"motion"[^]*?)```/)[1];
+const RIG = README.match(/```json\n(\{\s*"bends"[^]*?)```/)[1];
+const PUPPET = README.match(/```text\n(units[^]*?)```/)[1];
 
 const CLIP = "Open the gate";
 /** The first point of each mesh is the one to measure: the palm, and the middle of the handle. */
@@ -85,30 +88,77 @@ function character() {
   return Buffer.concat([Buffer.from("glTF"), words(2, 28 + json.length + length, json.length), Buffer.from("JSON"), json, words(length), Buffer.from("BIN\0"), ...chunks]);
 }
 
-/** Opens a file in three.js, and gives where the palm and the handle are at any time of the clip. */
-async function player(file) {
+/** Opens a file in three.js, and gives the points of a mesh at any time of a clip. Without a clip it stays at rest. */
+async function player(file, name) {
   const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
   const mixer = new AnimationMixer(scene);
-  const action = mixer.clipAction(animations.find((clip) => clip.name === CLIP));
-  action.clampWhenFinished = true;
-  action.setLoop(LoopOnce, 1).play();
-  return (time) => {
+  // It loops, because an action that is over stays at its end when the time goes back.
+  if (name) mixer.clipAction(animations.find((clip) => clip.name === name)).play();
+  return (time, node, count) => {
     mixer.setTime(time);
     scene.updateMatrixWorld(true);
-    return [PALM, HANDLE].map((name) => {
-      const mesh = scene.getObjectByName(name);
-      return mesh.getVertexPosition(0, new Vector3()).applyMatrix4(mesh.matrixWorld);
-    });
+    const mesh = scene.getObjectByName(node);
+    const all = Array.from({ length: count ?? mesh.geometry.attributes.position.count }, (_, i) => i);
+    return all.map((i) => mesh.getVertexPosition(i, new Vector3()).applyMatrix4(mesh.matrixWorld));
   };
+}
+
+/** A script and a rig make a puppet that waves, and every point of it goes where a calculation from the still scene says. */
+async function puppet(folder) {
+  const [script, scene, rig, output] = ["puppet.alchemesh", "puppet.glb", "puppet.json", "puppet-moves.glb"].map((name) => join(folder, name));
+  writeFileSync(script, PUPPET);
+  writeFileSync(rig, RIG);
+  execFileSync(ENGINE, ["eval", "--scene", "--out", scene, script], { stdio: ["ignore", "ignore", "inherit"] });
+  execFileSync(PROGRAM, ["--input", scene, "--rig", rig, "--output", output], { stdio: ["ignore", "ignore", "inherit"] });
+  const [still, moving] = [await player(readFileSync(scene)), await player(readFileSync(output), "Wave")];
+
+  // These numbers are written again from the example, and nothing here comes from the file that is measured.
+  const elbow = new Vector3(0.3, 1, 0), middle = new Vector3(0.62, 1, 0);
+  const ease = (t) => t * t * (3 - 2 * t);
+  const between = (keys, time) => {
+    const next = keys.findIndex(([at]) => at > time);
+    if (next <= 0) return keys.at(next).at(1);
+    const [[from, a], [to, b]] = [keys[next - 1], keys[next]];
+    // Each key of the example is where the direction changes, so the speed there is zero.
+    return a.map((v, k) => v + (b[k] - v) * ease((time - from) / (to - from)));
+  };
+  const turn = (p, time) => {
+    const [y, z] = between([[0, [0, 0]], [0.6, [0, 80]], [1, [20, 50]], [1.4, [0, 80]], [2, [0, 0]]], time).map((degrees) => (degrees * Math.PI) / 180);
+    return p.clone().sub(elbow).applyAxisAngle(new Vector3(0, 1, 0), y).applyAxisAngle(new Vector3(0, 0, 1), z).add(elbow);
+  };
+  const squeeze = (p, time) => {
+    const scale = between([[0.6, [1, 1, 1]], [1, [1.2, 0.9, 1]], [1.4, [1, 1, 1]]], time);
+    return p.clone().sub(middle).multiply(new Vector3(...scale)).add(middle);
+  };
+  const goal = {
+    sleeve: (p, time) => p.clone().lerp(turn(p, time), ease(Math.min(1, Math.max(0, (p.x - 0.22) / 0.16)))),
+    hand: (p, time) => turn(squeeze(p, time), time),
+    body: (p) => p,
+  };
+  const times = Array.from({ length: 101 }, (_, i) => i / 50);
+  for (const [node, to] of Object.entries(goal)) {
+    const rest = still(0, node);
+    const far = (time) => { const now = moving(time, node); return 1000 * Math.max(...rest.map((p, i) => to(p, time).distanceTo(now[i]))); };
+    const [at_keys, worst] = [[0, 0.6, 1, 1.4, 2], times].map((all) => Math.max(...all.map(far)));
+    const way = 1000 * Math.max(...rest.map((p) => p.distanceTo(to(p, 0.6))));
+    console.log(`${node} of the puppet in three.js, ${rest.length} points: goes up to ${way.toFixed(0)} mm, off by ${at_keys.toFixed(4)} mm at the keys and ${worst.toFixed(3)} mm in ${times.length} moments`);
+    assert(node === "body" || way > 100, `the ${node} has to move, or this measures nothing`);
+    assert(at_keys < 0.01 && worst < 0.5, `the ${node} is off by ${worst} mm`);
+  }
 }
 
 const folder = mkdtempSync(join(tmpdir(), "alchemesh-character-"));
 try {
+  await puppet(folder);
+
   const [input, motion, output] = ["gate.glb", "gate.json", "gate-2.glb"].map((name) => join(folder, name));
   writeFileSync(input, character());
   writeFileSync(motion, EXAMPLE);
   execFileSync(PROGRAM, ["--input", input, "--motion", motion, "--output", output], { stdio: ["ignore", "ignore", "inherit"] });
-  const [before, after] = await Promise.all([input, output].map((path) => player(readFileSync(path))));
+  const [before, after] = await Promise.all([input, output].map(async (path) => {
+    const points = await player(readFileSync(path), CLIP);
+    return (time) => [PALM, HANDLE].map((name) => points(time, name, 1)[0]);
+  }));
 
   const { motion: { clips: [{ contacts: [{ keys }] }] }, edits: [{ move: { by } }] } = JSON.parse(EXAMPLE);
   const [first, last] = [keys.find((key) => key.hold).time, keys.findLast((key) => key.hold).time];
