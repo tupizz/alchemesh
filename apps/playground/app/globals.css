@@ -2829,8 +2829,8 @@ kbd {
     height: 44px;
   }
 
-  /* It lies over the feet. */
-  .viewport[data-poses="true"] .view-tools {
+  /* They lie over the feet, and beside the head up to its handle. */
+  .viewport[data-poses="true"] :is(.view-tools, .stats span) {
     display: none;
   }
 
