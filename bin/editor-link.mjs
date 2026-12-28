@@ -12,7 +12,7 @@ const EDITOR = "https://editor.alchemesh.dev/";
 /** What the editor unpacks at most: `LONGEST` in apps/playground/src/studio/share.ts. */
 const LONGEST = 400_000;
 /** An answer with a longer link would fill the conversation of the assistant. */
-const LONGEST_IN_ANSWER = 16_000;
+export const LONGEST_IN_ANSWER = 16_000;
 /** A scene that took longer than this to build is not built again before the answer. */
 const PATIENCE_MS = 500;
 
@@ -66,7 +66,8 @@ class Scripts {
 /** A number that the script keeps is an edit too, although the scene looks the same. */
 const setsSomething = (code) => /^[ \t]*[A-Za-z_]\w*[ \t]*=(?!=)/m.test(code);
 
-function toLink(script) {
+/** The address of a script that needs no file. */
+export function toLink(script) {
   const bytes = Buffer.from(script);
   if (bytes.length > LONGEST) throw new Error(`its script has ${bytes.length} bytes, and a link takes ${LONGEST}`);
   return `${EDITOR}#s=${deflateRawSync(bytes, { level: 9 }).toString("base64url")}`;

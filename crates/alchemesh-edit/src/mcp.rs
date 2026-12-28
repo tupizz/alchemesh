@@ -2,9 +2,10 @@
 //!
 //! A server of its own, so that the four tools of `alchemesh-mcp` keep their size and meaning.
 use alchemesh_edit::proposal::{
-    axes, confirm, discard, list, prepare, request, review, Edit, Failure, Proposal, Roots,
+    axes, brief, confirm, discard, list, prepare, request, review, Change, Edit, Failure, Listed,
+    Proposal, Report, Roots,
 };
-use alchemesh_verify::{Outline, Status};
+use alchemesh_verify::{Request, Status};
 use serde_json::{json, Map, Value};
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ const MOST_NAMES: usize = 12;
 fn tools() -> Value {
     json!([{
         "name": TOOL,
-        "description": "Move one node of a static GLB into a new file, everything else kept. list(input,find) shows names, positions and what blocks an edit; prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks it again. Existing files are never replaced. Collisions are not checked.",
+        "description": "Edit a GLB into a new file, all else kept: move one node of a static one, give it clips (rig), or edit a recorded character (motion). list(input,find) shows names, positions and what blocks an edit; prepare checks the edit and saves nothing; confirm(proposal,id) creates output; discard drops it; review checks again. Files are never replaced. Collisions are not checked.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -28,6 +29,8 @@ fn tools() -> Value {
                 "output": {"type": "string", "description": "new .glb"},
                 "node": {"type": "string", "description": "name or path, Door/Handle"},
                 "move": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3, "description": "world space"},
+                "motion": {"type": "string", "description": "JSON file: holds and edits; input is always the original"},
+                "rig": {"type": "string", "description": "JSON file: bends and clips, nothing else"},
                 "unit": {"type": "string", "enum": ["m", "cm", "mm", "um", "in", "ft"]},
                 "up": {"type": "string", "enum": ["z", "y"], "description": "of move, default z"},
                 "tolerance": {"type": "number", "description": "in unit, default 0.01 mm"},
@@ -66,6 +69,26 @@ impl Arguments<'_> {
     }
 
     fn edit(mut self) -> Result<Edit, String> {
+        let change = if let Some(path) = self.text("rig")? {
+            self.1 = "prepare with 'rig'";
+            Change::Rig(path.into())
+        } else if let Some(path) = self.text("motion")? {
+            self.1 = "prepare with 'motion'";
+            Change::Motion(path.into())
+        } else {
+            Change::Move(self.request()?)
+        };
+        let edit = Edit {
+            input: self.need("input")?.into(),
+            output: self.need("output")?.into(),
+            change,
+            expect_input: self.text("expect_input")?,
+        };
+        self.finish()?;
+        Ok(edit)
+    }
+
+    fn request(&mut self) -> Result<Request, String> {
         let translation = self
             .0
             .remove("move")
@@ -79,32 +102,37 @@ impl Arguments<'_> {
             None => None,
             Some(v) => Some(v.as_f64().ok_or("'tolerance' must be a number")?),
         };
-        let edit = Edit {
-            input: self.need("input")?.into(),
-            output: self.need("output")?.into(),
-            request: request(
-                &self.need("node")?,
-                translation.ok_or("'move' must be three numbers, as in [0,0,120]")?,
-                &self.need("unit")?,
-                self.text("up")?.as_deref(),
-                tolerance,
-            )?,
-            expect_input: self.text("expect_input")?,
-        };
-        self.finish()?;
-        Ok(edit)
+        request(
+            &self.need("node")?,
+            translation.ok_or("'move' must be three numbers, as in [0,0,120]")?,
+            &self.need("unit")?,
+            self.text("up")?.as_deref(),
+            tolerance,
+        )
     }
 }
 
 /// What the caller needs to decide, without the full list of checks.
 fn summary(status: &str, proposal: &Proposal) -> Value {
-    let (report, files) = (&proposal.report, &proposal.report.files);
+    let (report, files) = (&proposal.report, proposal.report.files());
     let mut out = json!({
         "status": status, "input": proposal.input, "output": proposal.output,
-        "request": report.request, "input_sha256": files.original.sha256,
-        "output_sha256": files.candidate.sha256, "verdict": report.verdict,
-        "checks": report.decisive().verified, "not_checked": report.not_checked(),
+        "input_sha256": files.original.sha256,
+        "output_sha256": files.candidate.sha256, "verdict": report.verdict(),
+        "checks": report.checks().iter().filter(|c| c.status == Status::Verified).count(),
+        "not_checked": report.not_checked(),
     });
+    match report {
+        Report::Move(report) => out["request"] = json!(report.request),
+        Report::Motion(report) => {
+            out["edits"] = json!(report.edits);
+            out["holds"] = report.holds().map(brief).collect();
+        }
+        Report::Rig(report) => {
+            out["clips"] = json!(report.clips);
+            out["bends"] = json!(report.bends);
+        }
+    }
     if let Some(mut moved) = report.moved() {
         let count = moved.with.len();
         moved.with.truncate(MOST_NAMES);
@@ -121,26 +149,19 @@ fn summary(status: &str, proposal: &Proposal) -> Value {
 fn refusal(failure: &Failure) -> Value {
     let mut out = json!({"status": "refused", "problem": failure.problem.name(),
         "reason": failure.reason});
-    if let Some(report) = &failure.report {
-        let open = report
-            .decisive()
-            .checks
-            .iter()
-            .filter(|c| c.status != Status::Verified);
-        let brief = open.map(|c| {
-            json!({"object": c.object, "property": c.property, "off": c.deviation,
-                "unit": c.unit, "note": c.note})
-        });
-        out["failures"] = brief.take(MOST_FAILURES).collect();
+    let mut open = failure.open_checks().peekable();
+    if failure.report.is_some() || open.peek().is_some() {
+        out["failures"] = open.map(brief).take(MOST_FAILURES).collect();
     }
     out
 }
 
 /// The objects of a file, cut where a long answer would only cost the caller tokens.
-fn objects(mut found: Outline) -> Value {
-    let more = found.objects.len().saturating_sub(MOST_OBJECTS);
-    found.objects.truncate(MOST_OBJECTS);
-    found.blocked.truncate(MOST_FAILURES);
+fn objects(mut found: Listed) -> Value {
+    let outline = &mut found.outline;
+    let more = outline.objects.len().saturating_sub(MOST_OBJECTS);
+    outline.objects.truncate(MOST_OBJECTS);
+    outline.blocked.truncate(MOST_FAILURES);
     let mut out = json!(found);
     out["status"] = json!("listed");
     if more > 0 {

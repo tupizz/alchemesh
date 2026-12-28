@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test";
 import { Picture } from "./picture.ts";
 import { expect, test } from "./playground.ts";
+import { turn } from "./wheel.ts";
 
 /** A red ball, and a camera that goes from its front to its right side and comes near. */
 const BALL = 'units("m")\nball = sphere(0.5) | color(0.9, 0, 0)\npost = box(0.2, 0.2, 1, at=(0, 1.5, 0)) | color(0, 0.1, 0.9)\n';
@@ -126,10 +127,7 @@ for (const [name, take] of [
     await page.mouse.move(x + 5, y);
     await page.mouse.up();
   }],
-  ["the wheel", async (page: Page, x: number, y: number) => {
-    await page.mouse.move(x, y);
-    await page.mouse.wheel(0, 4);
-  }],
+  ["two fingers on the trackpad", (page: Page, x: number, y: number) => turn(page, { x, y }, [{ deltaY: 4, wheelDeltaY: -12 }])],
 ] as const)
   test(`${name} gives the camera back, from where it was`, async ({ playground, page }) => {
     await playground.replaceScript(TOUR);

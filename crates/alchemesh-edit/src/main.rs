@@ -3,22 +3,26 @@ mod mcp;
 
 use alchemesh_core::fs_roots::{parse_mcp_root_args, root_env};
 use alchemesh_edit::proposal::{
-    axes, confirm, discard, list, prepare, request, review, save, Edit, Failure, Problem, Proposal,
-    Roots, CANDIDATE,
+    axes, brief, confirm, discard, list, prepare, request, review, save, Change, Edit, Failure,
+    Problem, Proposal, Report, Roots, CANDIDATE,
 };
-use alchemesh_verify::Report;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-Move one node of a GLB and save the result as a new file.
+Move one node of a GLB, give a still scene clips, or edit a recorded character.
+The result is a new file.
 
 USAGE:
   alchemesh-edit --input <a.glb> --output <new.glb>
               --node <name> --move <x,y,z> --unit <m|cm|mm|um|in|ft>
               [--up <z|y>] [--tolerance <distance>] [--expect-input <sha256>] [--json]
+  alchemesh-edit --input <original.glb> --output <new.glb> --motion <motion.json>
+              [--expect-input <sha256>] [--json]
+  alchemesh-edit --input <still.glb> --output <new.glb> --rig <rig.json>
+              [--expect-input <sha256>] [--json]
 
   --input         the file to start from, never modified
   --output        a name that does not exist yet
@@ -26,6 +30,8 @@ USAGE:
   --move          world-space translation in --unit
   --up            up axis of --move: z (default, as in Blender) or y (glTF)
   --tolerance     largest accepted distance error in --unit (default 0.01 mm)
+  --motion        what the hands and feet of a character hold, and the list of its edits
+  --rig           which parts of a still scene bend, and the clips that move its groups
   --expect-input  refuse any other version of the input
   --json          one JSON object with the outcome and the full verification
 
@@ -41,7 +47,9 @@ IN TWO STEPS, with time to look at the result:
 AS AN MCP SERVER over stdio:
   alchemesh-edit --mcp [--root <folder>]...              limits every path to the folders
 
-Only the translation of that node changes. Everything else in the file is copied as it is.
+With --node, only the translation of that node changes. With --motion, the hands and feet
+follow what the edits moved, and every edit starts from the original. Everything else in the
+file is copied as it is.
 The new file is read back and checked with alchemesh-verify, and gets its name only if every
 check passes. Contact and intersection between objects are not checked.
 
@@ -80,11 +88,13 @@ fn values<'a, const N: usize>(
 }
 
 fn edit(args: &[String]) -> Result<(Edit, bool), String> {
-    let ([input, output, node, by, unit, up, tolerance, expect_input], json) = values(
+    let ([input, output, motion, rig, node, by, unit, up, tolerance, expect_input], json) = values(
         args,
         [
             "--input",
             "--output",
+            "--motion",
+            "--rig",
             "--node",
             "--move",
             "--unit",
@@ -95,25 +105,49 @@ fn edit(args: &[String]) -> Result<(Edit, bool), String> {
     )?;
     let need =
         |value: Option<&'_ String>, flag: &str| value.cloned().ok_or(format!("{flag} is required"));
-    let translation = need(by, "--move")?
-        .split(',')
-        .map(|part| part.trim().parse().ok())
-        .collect::<Option<Vec<f64>>>()
-        .and_then(|v| v.try_into().ok())
-        .ok_or("--move must be three numbers, as in 0,0,120")?;
-    let tolerance = tolerance
-        .map(|text| text.parse().map_err(|_| "--tolerance must be a number"))
-        .transpose()?;
-    let edit = Edit {
-        input: need(input, "--input")?.into(),
-        output: need(output, "--output")?.into(),
-        request: request(
+    let from_file = match (motion, rig) {
+        (_, Some(path)) => Some((Change::Rig(path.into()), "--rig")),
+        (Some(path), None) => Some((Change::Motion(path.into()), "--motion")),
+        (None, None) => None,
+    };
+    let change = if let Some((change, own)) = from_file {
+        let others = [
+            (motion, "--motion"),
+            (node, "--node"),
+            (by, "--move"),
+            (unit, "--unit"),
+            (up, "--up"),
+            (tolerance, "--tolerance"),
+        ];
+        let mut others = others.iter().filter(|(_, flag)| *flag != own);
+        if let Some((_, flag)) = others.find(|(value, _)| value.is_some()) {
+            return Err(format!(
+                "{own} does not go with {flag}, because its file says it all"
+            ));
+        }
+        change
+    } else {
+        let translation = need(by, "--move")?
+            .split(',')
+            .map(|part| part.trim().parse().ok())
+            .collect::<Option<Vec<f64>>>()
+            .and_then(|v| v.try_into().ok())
+            .ok_or("--move must be three numbers, as in 0,0,120")?;
+        let tolerance = tolerance
+            .map(|text| text.parse().map_err(|_| "--tolerance must be a number"))
+            .transpose()?;
+        Change::Move(request(
             &need(node, "--node")?,
             translation,
             &need(unit, "--unit")?,
             up.map(String::as_str),
             tolerance,
-        )?,
+        )?)
+    };
+    let edit = Edit {
+        input: need(input, "--input")?.into(),
+        output: need(output, "--output")?.into(),
+        change,
         expect_input: expect_input.cloned(),
     };
     Ok((edit, json))
@@ -150,7 +184,7 @@ fn describe(status: &str, proposal: &Proposal) -> Done {
 }
 
 fn saved_text(output: &str, report: &Report) -> String {
-    let sha256 = &report.files.candidate.sha256;
+    let sha256 = &report.files().candidate.sha256;
     format!("SAVED {output}\nsha256 {sha256}\n{report}")
 }
 
@@ -160,6 +194,9 @@ fn refused(failure: &Failure) -> Value {
         "reason": failure.reason, "verification": failure.report});
     if let Some(id) = &failure.id {
         out["id"] = json!(id);
+    }
+    if !failure.short.is_empty() {
+        out["failures"] = failure.short.iter().map(brief).collect();
     }
     out
 }

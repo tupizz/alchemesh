@@ -7,8 +7,10 @@ export interface Standing {
   /** Around Y, in radians. */
   turn: number;
   scale: number;
-  /** Where it stands on a narrow screen. One without a place there leaves its room to the others. */
-  narrow?: [x: number, z: number];
+  /** Where it stands on a narrow screen. */
+  narrow: [x: number, z: number];
+  /** The first picture of a narrow screen has no room for it. It stands beside that picture. */
+  isAside?: true;
   /** The second of its motion that a picture shows, and somebody who asked for less motion. */
   still?: number;
 }
@@ -21,7 +23,7 @@ export const LAMP = { id: "lamp", at: [0.82, -0.06], narrow: [0.27, -0.12] } as 
 export const TABLE: readonly Standing[] = [
   { id: "clock", name: "Clock", at: [0.135, -0.1], turn: 0.62, scale: 0.74, narrow: [-0.18, -0.24] },
   { id: "engine", name: "Engine", at: [0.33, -0.28], turn: 0.38, scale: 1.02, narrow: [0.08, -0.26] },
-  { id: "arm", name: "Robot arm", at: [0.77, -0.4], turn: Math.PI + 0.42, scale: 0.78, still: 3 },
+  { id: "arm", name: "Robot arm", at: [0.77, -0.4], turn: Math.PI + 0.42, scale: 0.78, narrow: [0.64, -0.42], isAside: true, still: 3 },
   { id: "van", name: "Camper van", at: [0.46, 0.15], turn: -0.62, scale: 0.86, narrow: [0.15, 0.08] },
   { id: "walker", name: "Person", at: [0.04, 0.3], turn: 0, scale: 0.08, narrow: [-0.1, 0.31], still: 3.4 },
 ];

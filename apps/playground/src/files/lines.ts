@@ -45,7 +45,7 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
     const low = (box.min[2] / (box.max[2] - box.min[2])) * (thickness / height);
     return { text: `${part} = text3d("Text", ${text(height)}, ${text(thickness)}, "${name}")${move({ min: [box.min[0], box.min[1], low], max: box.max }, height, scene)}`, factor: height };
   }
-  const [small, large] = hasUnit(name) ? [1 / FAR, FAR] : [SMALL, LARGE];
+  const [small, large] = hasUnit(name) || box.isSized ? [1 / FAR, FAR] : [SMALL, LARGE];
   // Beside nothing, a file is as large as it says, and the numbers of a drawing that says nothing are metres.
   const isGuess = !like && kind === "drawing" && !box.isSized;
   const isLost = (like !== null || isGuess) && (size > room * large || size < room * small);

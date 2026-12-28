@@ -45,6 +45,19 @@ test("a drawing in an empty project has its own size, or one that a person can s
   }
 });
 
+test("beside a small part, a drawing that says its size keeps it, and one that says none gets smaller", async ({ playground, page }) => {
+  await playground.replaceScript('units("mm")\nblock = box(6, 4, 2)\n');
+  await expect(playground.partNames).toHaveText(["block"]);
+  const drawing = (size: string) => `<svg xmlns="http://www.w3.org/2000/svg" ${size} viewBox="0 0 20 10"><rect width="20" height="10"/></svg>`;
+  for (const [name, size, shown] of [["plate", 'width="20mm"', "20 × 10 × 1 mm"], ["plain", "", "2 × 1 × 0.1 mm"]]) {
+    await playground.replaceScript('units("mm")\nblock = box(6, 4, 2)\n');
+    await expect(playground.partNames).toHaveText(["block"]);
+    await drop(page, { name: `${name}.svg`, body: drawing(size) });
+    await expect(playground.partNames).toHaveText(["block", name]);
+    await expect(playground.properties).toContainText(shown);
+  }
+});
+
 test("two different files with one name, right after each other, both stay", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);

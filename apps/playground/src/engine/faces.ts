@@ -52,13 +52,13 @@ export class Faces {
     const normals = new Float64Array(total * 3);
     const areas = new Float64Array(total);
     for (let i = 0; i < total; i++) {
-      const [a, b, c] = [0, 1, 2].map((k) => 3 * indices[3 * i + k]);
-      const [ux, uy, uz] = [0, 1, 2].map((k) => positions[b + k] - positions[a + k]);
-      const [vx, vy, vz] = [0, 1, 2].map((k) => positions[c + k] - positions[a + k]);
-      const normal = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-      const length = Math.hypot(...normal);
+      const [a, b, c] = [3 * indices[3 * i], 3 * indices[3 * i + 1], 3 * indices[3 * i + 2]];
+      const [ux, uy, uz] = [positions[b] - positions[a], positions[b + 1] - positions[a + 1], positions[b + 2] - positions[a + 2]];
+      const [vx, vy, vz] = [positions[c] - positions[a], positions[c + 1] - positions[a + 1], positions[c + 2] - positions[a + 2]];
+      const [x, y, z] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      const length = Math.hypot(x, y, z);
       areas[i] = length / 2;
-      normal.forEach((value, k) => (normals[3 * i + k] = length ? value / length : 0));
+      if (length) normals.set([x / length, y / length, z / length], 3 * i);
     }
     const cos = (a: number, b: number) => normals[3 * a] * normals[3 * b] + normals[3 * a + 1] * normals[3 * b + 1] + normals[3 * a + 2] * normals[3 * b + 2];
 
@@ -213,13 +213,22 @@ class Groups {
 
 /** One number for each place. A corner is in the triangles once for each way that it looks. */
 function weld(positions: Float32Array, indices: Uint32Array): Uint32Array {
-  const places = new Map<string, number>();
   const names = new Uint32Array(positions.length / 3);
+  // A table with room to spare, where each place starts to look for itself at a number made of its bits.
+  const size = 2 ** Math.ceil(Math.log2(2 * names.length + 2));
+  const table = new Int32Array(size).fill(-1);
+  // Adding nothing makes one zero of both.
+  const places = positions.map((value) => value + 0);
+  const bits = new Int32Array(places.buffer);
+  let count = 0;
   for (let i = 0; i < names.length; i++) {
-    const place = `${positions[3 * i]},${positions[3 * i + 1]},${positions[3 * i + 2]}`;
-    let name = places.get(place);
-    if (name === undefined) places.set(place, (name = places.size));
-    names[i] = name;
+    const [x, y, z] = [bits[3 * i], bits[3 * i + 1], bits[3 * i + 2]];
+    let at = Math.imul(Math.imul(Math.imul(x, 73856093) ^ y, 19349663) ^ z, 83492791);
+    at = (at ^ (at >>> 15)) & (size - 1);
+    let other = table[at];
+    while (other >= 0 && (bits[3 * other] !== x || bits[3 * other + 1] !== y || bits[3 * other + 2] !== z)) other = table[(at = (at + 1) & (size - 1))];
+    if (other < 0) table[at] = i;
+    names[i] = other < 0 ? count++ : names[other];
   }
   return indices.map((index) => names[index]);
 }

@@ -1675,7 +1675,7 @@ impl Scene {
                     let mut entry = serde_json::json!({
                         "name": lt.name,
                         "type": lt.kind.as_str(),
-                        "color": lt.color,
+                        "color": lt.color.map(|c| crate::export::srgb_to_linear(c as f32)),
                         "intensity": lt.intensity,
                     });
                     if lt.kind == SceneLightKind::Spot {

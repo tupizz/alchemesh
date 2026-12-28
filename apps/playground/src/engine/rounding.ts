@@ -1,4 +1,5 @@
 /** Finds what the script calls one edge, by rounding it a little and looking at what else changed. */
+import { apart, sizeOf } from "./apart.ts";
 import { corner, dot, find, minus, originOf, type Solid, spotAt, spotBefore } from "./origin.ts";
 import type { EdgePlace, Rounding, Spot, Vec3 } from "./types.ts";
 
@@ -74,24 +75,6 @@ function troubleOf(before: Solid, after: Solid, lines: [Vec3, Vec3][], reach: nu
   }
   const isThere = ([a, b]: [Vec3, Vec3]) => holds(after, a.map((value, k) => (value + b[k]) / 2) as Vec3);
   return !wasRound && lines.some(isThere) ? `Only a piece of this edge would change. ${ALONE}` : null;
-}
-
-/** The triangles that the other solid does not have. */
-function apart(solid: Solid, other: Solid): Solid {
-  const keys = ({ positions, indices }: Solid) =>
-    Array.from({ length: indices.length / 3 }, (_, triangle) => [0, 1, 2].map((k) => positions.subarray(3 * indices[3 * triangle + k], 3 * indices[3 * triangle + k] + 3).join()).sort().join(";"));
-  const known = new Set(keys(other));
-  const own = keys(solid);
-  return { positions: solid.positions, indices: solid.indices.filter((_, i) => !known.has(own[Math.floor(i / 3)])) };
-}
-
-function sizeOf({ positions }: Solid): number {
-  const [low, high] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
-  positions.forEach((value, i) => {
-    low[i % 3] = Math.min(low[i % 3], value);
-    high[i % 3] = Math.max(high[i % 3], value);
-  });
-  return Math.hypot(...high.map((value, k) => value - low[k]));
 }
 
 /** Whether the surface goes through a place, whatever way it looks there. */

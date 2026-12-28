@@ -107,6 +107,18 @@ Written before the code. Each line names the test that covers it.
 | A joint moved the part after the script made it, and no face of it has numbers | The page looks for the face where the script made the part | `unit/faces`, `unit/rounding`, `e2e/faces` |
 | A round leaves so little of the side beside it that both count as one face, and the panel goes back to the whole part | A flat side is no strip of the round, however narrow it is | `unit/faces`, `e2e/edges` |
 | The panel calls the heights of an extrusion "points" and "z0" | They are "bottom" and "top", in a chain too | `unit/faces`, `unit/operations` |
+| Somebody paints one side, and another side gets the colour too | The page tries each word that the script has for it, and writes it only when it paints that side and no other. Without one it says so | `unit/coat`, `e2e/coat` |
+| The colour of a side goes to another side after a turn, a new size or a round | It stays on its side, and later turns come after it in the script | `unit/coat`, `e2e/coat` |
+| A colour for the whole part covers the sides that have their own | The sides keep it, and one button gives a side the colour of the part again | `unit/coat`, `e2e/coat` |
+| A person drags through a hundred colours, and Undo goes back through all of them | One Undo takes back the drag | `e2e/coat` |
+| "All facing up" is offered for a side that leans, or for a part that a joint turned | Only a side that looks one of the six ways in the scene has it | `unit/coat` |
+| The panel calls a colour `rgb_0.86_0.45_0.20` | It shows the swatch, with the side that has the colour | `unit/coat`, `e2e/coat` |
+| A click one point inside the rim of a hole chooses the part behind the hole | Near an edge of the chosen part the click is about that edge | `e2e/coat` |
+| The ring makes a box larger, and the panel still has the size of before, so somebody prints it too large | Width, Depth and Height go with the hand. A simple shape gets its real size in its numbers, and no scale | `unit/sized`, `e2e/turn` |
+| Somebody pulls one side, and the other side, a hole or a round goes along | Every corner stays or goes all the way with the side. When no number does only that, the side has no arrow | `unit/pull`, `e2e/pull` |
+| A side is pulled past the other one, or into a hole | It stops at the last place that it could go to, and a typed number says that it cannot | `unit/pull`, `e2e/pull` |
+| A pull is a hundred steps back, or Escape leaves half of it | One Undo takes it back, and Escape puts the side where it was | `e2e/pull` |
+| A heavy part stands still until the hand does, or goes on for seconds after it | It goes after the hand, one place at a time, and of the places that wait only the newest one is asked for | `unit/engine`, `e2e/pull` |
 | An edge that is round already gets a second round on top | The width of the round changes, and the other round edges stay | `unit/rounding`, `e2e/edges` |
 | Somebody drags the chosen part, and the camera turns instead | The part goes with the hand. The background and the other parts turn the scene, and a click that does not move still chooses a face | `e2e/rest`, `e2e/faces` |
 | A cup looks as if it stood on the table, and there is a hair of space under it, or it is in the wood | The engine finds no space at all, with a mouse and with a finger. On a slope or in a flat view the part goes freely and is not turned | `e2e/rest` |
@@ -121,6 +133,7 @@ Written before the code. Each line names the test that covers it.
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
 | Somebody who writes scripts has to open the numbers again for every part | They stay open for the next part and the next visit | `e2e/panel` |
 | One drag fills the undo history with every pixel | One undo takes back the whole gesture | `e2e/hands` |
+| Undo comes before the engine has answered the gesture, and takes the step before it too, or the answer writes the gesture again | Only the gesture goes back, and a late answer is for nobody. Redo brings back a side that was pulled | `e2e/undo-early` |
 | Undo after several gestures brings back a text that was never there | Undoing everything gives the first text and redoing everything gives the last, byte by byte, in random sequences with fixed seeds | `e2e/undo` |
 | The scene of one gesture arrives in the middle of the next | The part stays in the hand | `e2e/hands` |
 | Someone drags the target of a hand, and the arm waits for the script or leaves a step for every pixel | The arm bends at once. The script changes once, when the hand lets go, and only in the words of the target | `unit/session`, `e2e/reach` |
@@ -161,6 +174,7 @@ Written before the code. Each line names the test that covers it.
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
+| Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
@@ -178,7 +192,6 @@ Written before the code. Each line names the test that covers it.
 | A demo brings a camera and nobody sees what it sees, or it moves the view of who asks for less motion | The view goes with it, and stays for them | `e2e/demos` |
 | Nobody finds the demos after the first three | "More demos" opens the others, and the keyboard goes on from there | `e2e/demos` |
 | A demo from an address uses up the free message of the day | The next message still gets its answer | `e2e/trial` |
-| The 3D objects of the about page load only when their section is on the screen, so the reader waits for them | They load when the section is one screen away | `e2e/about` |
 | A visitor pays for demos that they do not watch | The page gets a demo when somebody chooses it | `e2e/demos` |
 | A demo goes on after the person stopped it, or takes their next change away | The next request does not come, and the scene is theirs | `e2e/demos` |
 | The page was quiet for a while, and the first click waits ten seconds for a connection that is dead | The click is answered at once | `unit/awake`, `e2e/build` |
@@ -280,6 +293,8 @@ Written before the code. Each line names the test that covers it.
 | A computer without a graphics card has to draw the scene twice for that, and a turn of the camera stutters | It leaves that out while the camera moves or a shape changes, as when someone drags a number, and draws it when that stops | `e2e/light` |
 | A computer that was late once, as while the page opens, draws like that until someone loads the page again, and the light also jumps after a click | A click changes no light, and the page draws everything again as soon as the card is quick with it | `e2e/light` |
 | A part that one can see through loses its shadow, because the drawing that looks for corners leaves it out | It has the shadow that it had, and it hides nothing of the room, also when it is one part with something solid | `e2e/light` |
+| Someone puts a lamp in a room, and nothing on the page changes, or everything goes black | The day ends there: the lamp and its light on the floor are the brightest, and one still reads the shape of what is far from it. A script with a sun keeps the day | `e2e/light` |
+| The light of a lamp goes through its shade | The shade keeps it in, unless it glows itself, as paper or a bulb does | `e2e/light` |
 | The last part goes, and its shadow stays on the floor | An empty scene has no shadow | `e2e/light` |
 | A shadow stays where a part was, because it is drawn only when the scene changes | It goes with the part while someone moves it, and it is right after a part arrives | `e2e/light`, `e2e/editor` |
 | The floor passes for a part | It cannot be selected, and it is in no download | `e2e/light` |
@@ -300,6 +315,7 @@ Written before the code. Each line names the test that covers it.
 | A glTF has its numbers in a file beside it, and is refused | Dropped together they are one file. Alone it says what it needs | `unit/files`, `e2e/drop` |
 | Who opens a link has the file under its own name, and the page of before changed it | The page finds it by what it would call it, so the script stays | `unit/files`, `e2e/drop` |
 | A drawing of 100 mm lands in an empty project in millimetres and is half a millimetre wide | It has the size that it says, in any unit. One that says none gets the same one in every unit, which a person can see | `unit/files`, `e2e/drop` |
+| A drawing that says 20 mm lands beside a part of 6 mm and comes in ten times smaller | It keeps the size that it says. One that says none still gets a size that fits the scene | `unit/files`, `e2e/drop` |
 | Ten drawings that come together get larger and larger | They have one size | `unit/files` |
 | A file called `_logo.svg` or `PI.svg` makes a part that nobody sees, or a line with an error | The part gets a name that works | `unit/files` |
 | An OBJ in metres is one dark point in a scene in millimetres | A model of a format without a unit gets a size that fits, when its own says nothing | `unit/files` |
@@ -370,20 +386,54 @@ Written before the code. Each line names the test that covers it.
 | The machines of the first screen get so heavy that a phone waits for them | Together they stay under 1.2 MB | `unit/about-files` |
 | Without WebGL a button of the about page offers a file that cannot be made | The objects are pictures, and only what works is there | `e2e/about` |
 | Without a graphics card every picture takes long, and the lamp of the about page needs seconds to get to an object | It counts the time that passed, not the pictures | `e2e/about` |
+| A machine of the about page opens in the editor with a warning | The engine has nothing to say about it, at both ends of every number | `unit/about` |
+| A number of the about page seems dead, because the engine is still on its way | The page says that it works on it, until the machine has changed | `e2e/about` |
+| The link of the person moves all the time, and nobody can open it without a pointer | The keyboard and a screen reader open it on the way | `e2e/about` |
+| The words of the van on the about page lie over its lamps or over the arm | They stand on the free table before it, also while the camera comes | `e2e/about` |
+| The scene of the about page covers a title or a button of the next part, and for the browser the text is still visible | Every text and button has its own colour in a picture of the screen, at each step down the page, in four sizes | `e2e/about` |
+| The lit wood of the about page ends in a hard line, and the next part looks like another page | The dark comes over it row by row, wide and on a phone | `e2e/about` |
+| The about page ends in an empty dark, or at a table that stands still | The last screen shows the table of the first one with its light on, and its machines work. Without WebGL it is the picture | `e2e/about` |
+| On a phone the lines of a script on the about page are cut | Every line fits, also at 360 pixels | `e2e/about` |
+| In the strong light of the about page red gets salmon, and orange pink | It stays orange | `e2e/about` |
+| Without a graphics card the first pictures of the about page take seconds each, and the page hangs until the scene gives up | The scene starts without the blur, the mirror and the sharp shadows | `e2e/about`, on a machine without one |
+| A still picture of the about page shows something else than its scene, and nobody with 3D sees it | The picture is like the scene that it stands for, wide and on a phone, and the first one is dark | `e2e/about` |
+| The about page downloads the same machine for the table and again for its own part | Every file is asked for once, down to the end of the page | `e2e/about` |
 | The about page makes the editor heavier | The editor asks for nothing of it | `e2e/about` |
-| Everyone who opens the about page downloads the body of a person | It comes when a pose or the height changes | `e2e/about` |
-| On a slow network a large object comes seconds after its words, and the one before it stands there | Its file comes while the reader is with the one before | `e2e/about` |
+| Everyone who opens the about page downloads the engine | It comes when the first number is near | `e2e/about` |
+| The opening of the about page hides the title, takes long or flashes | The words and the button work from the first moment, the lamp is on in less than four seconds, and no picture is much brighter than the one before | `e2e/about` |
+| Somebody opens the about page in its middle, and stands in the dark until the opening is over | The light is on and the camera is there at once | `e2e/about` |
+| The camera of the about page takes the scroll away, or comes back to another place | The page scrolls as any other, and the way back ends where it began | `e2e/about` |
+| A machine of the about page loses the numbers of the reader when the camera leaves it | It stands there as the reader left it | `e2e/about` |
+| The machine that was in focus on the about page stays on the glass when the camera leaves it, and is there twice | It stays on the table, and the picture has it once | `e2e/about` |
+| On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
+| The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
+| A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |
+| A page that was open since the mark changed, or a browser that remembers it, asks for the old icon | It gets the new one | `e2e/brand` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
 | The outline, the handles, a hidden part or the lines of the floor are in a video | Only the scene is in it | `e2e/video` |
 | The view shows another picture than the video gets | Both are drawn by the same code, and are the same at the same moment | `e2e/video` |
 | The camera of the script is a thousand times too far away, on its side, or has another lens | It is where the script puts it, in every unit | `unit/video`, `e2e/video` |
 | Someone looks through the camera of the script and does not see what the video will have, or part of the picture is out of a small window | The view shows the same picture as the video, whole, also on a phone | `e2e/video`, `e2e/camera` |
-| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or the wheel gives the view back from where the camera was | `e2e/camera`, `unit/camera` |
+| The wheel of a mouse orbits, zooms a little of the time, or has steps of another size than in Blender | Every step zooms by 1.2, on a Mac, Windows and Linux, in Chrome, Safari and Firefox | `unit/wheel`, `e2e/wheel` |
+| Two strong fingers on a trackpad start to orbit and then zoom, or their inertia does something else | One gesture does one thing, from the first touch to the end of its inertia | `unit/wheel`, `e2e/wheel` |
+| The first event of a gesture is small, and is taken for the other device | What tells the two apart is not the size | `unit/wheel` |
+| The page has a zoom of its own, or the screen has a scale, and the numbers of the wheel are others | The steps are the same | `unit/wheel` |
+| A fine wheel sends an eighth of a step, and each zooms as a whole one, or none does | The parts add up to a step | `unit/wheel` |
+| Someone goes from the mouse to the trackpad, and it still zooms | Each does its own thing at once | `unit/wheel` |
+| A mouse and a trackpad send the same event | It goes on with what the hand was doing. Alone it is a step of a wheel | `unit/wheel` |
+| A Mac turns the wheel on its side while Shift is down, and nothing zooms | It zooms | `unit/wheel` |
+| Shift or Ctrl goes down in the inertia of a gesture, and the view jumps to another movement | The key counts from the next gesture | `unit/wheel` |
+| A pinch right after two fingers that orbit goes on orbiting, or Safari zooms the page and not the scene | It zooms the scene | `unit/wheel`, `e2e/wheel`, `e2e/wheel-safari` |
+| The pointer is over the ball or the arrow of a side, and the wheel does nothing or another thing | It does what it does beside them | `e2e/wheel` |
+| The wheel turns while a hand drags a part, and the part jumps | The camera stands still until the hand lets go | `e2e/wheel` |
+| The view goes with the camera of the script, and the person cannot get out, or jumps to another place | A click, a drag or two fingers give the view back from where the camera was | `e2e/camera`, `unit/camera` |
 | The compass shows where the own view looks while the picture is that of the camera | It is not there until the person has the view back | `e2e/camera` |
 | A script has no camera, or loses it, and the button is still there | The button and the picture of the camera go with it | `e2e/camera`, `unit/commands` |
 | A camera is only in a comment, a text or a function that nothing calls, and the button does nothing. Or a text with `#` before it hides one that is there | The page reads past texts and comments, and what the engine does not have gives the view back | `unit/video`, `e2e/camera` |

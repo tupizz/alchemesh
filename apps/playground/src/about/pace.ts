@@ -22,8 +22,9 @@ export class Pace {
   #restsUntil = 0;
   #lighten: () => void;
 
-  constructor(lighten: () => void) {
+  constructor(lighten: () => void, isLight = false) {
     this.#lighten = lighten;
+    if (isLight) this.#level = 1;
   }
 
   /** Nothing should move by itself. */

@@ -177,6 +177,8 @@ export interface DocumentEvents {
   typed: (isAll: boolean) => void;
   /** Undo and redo, wherever the change came from. */
   restored: (isAll: boolean) => void;
+  /** The key for undo, before the history has it. True when that took something back that is not in the history. */
+  undoes: () => boolean;
   /** The person moved the cursor. */
   cursor: (at: number) => void;
   /** Every change that was made here, also the ones that pass. */
@@ -224,7 +226,7 @@ export class ScriptDocument {
           marks,
           cursors,
           this.#past.of(this.#history),
-          keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
+          keymap.of([{ key: "Mod-z", run: () => events.undoes() }, ...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
           EditorView.contentAttributes.of({ "aria-label": "Script", "aria-description": "Esc, then Tab, leaves it", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
           EditorView.updateListener.of((update) => {

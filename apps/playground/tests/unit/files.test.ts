@@ -219,6 +219,21 @@ test("a drawing with a size of its own has it in an empty project, in any unit",
   for (const [name, content, metres] of drawings) for (const unit of UNITS) assert.ok(near(widthInEmpty(unit, name, content), metres, metres * 1e-3), `${name} in ${unit}: ${widthInEmpty(unit, name, content)} m`);
 });
 
+test("a drawing with a size of its own keeps it beside a part that is much smaller or larger, in any unit", () => {
+  // A plate of 20 mm beside a pin of 6 mm, and a card of 100 mm beside a house of 12 m.
+  for (const [content, metres, room] of [[plate('width="20mm" height="16mm"'), 0.02, 0.006], [plate('width="100mm" height="80mm"'), 0.1, 12]] as const) {
+    for (const unit of ["m", "cm", "mm", "in", "ft"] as const) {
+      const session = new Session(engine);
+      session.give("plate.svg", content);
+      const scene: Box = { min: [0, 0, 0], max: [1, 1, 1].map((side) => side * room * IN_A_METRE[unit]) as Vec3 };
+      const { script, part } = write(`units("${unit}")\n`, { kind: "drawing", name: "plate.svg", box: session.measure("plate.svg", content, unit) }, scene);
+      const { min, max } = boxOf(session, script, part);
+      const width = (max[0] - min[0]) / IN_A_METRE[unit];
+      assert.ok(near(width, metres, metres * 1e-3), `${width} m and not ${metres} m, in ${unit} beside ${room} m`);
+    }
+  }
+});
+
 test("a drawing or a font without a size gets the same one in an empty project, whatever its unit", async () => {
   const font = new Uint8Array(await readFile(new URL("../../../../node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf", import.meta.url)));
   for (const [name, content] of [["icon.svg", LOGO], ["pixels.svg", plate('width="640" height="512"')], ["two.svg", bytes('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H2V1H0Z"/></svg>')], ["plan.dxf", dxf(5000, 0)], ["Geist.ttf", font]] as const) {

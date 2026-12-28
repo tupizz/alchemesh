@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshLight, AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
 import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
@@ -130,6 +130,7 @@ export interface Scene {
   absent: string[];
   rig: Rig | null;
   moving: Moving | null;
+  lights: AlchemeshLight[];
   warnings: string[];
   /** The engine's own summary, written for agents. */
   report: string;
@@ -160,6 +161,16 @@ export interface Origin {
   step: number;
   /** How many places the step makes alike, as a `cut` with a list of points does. */
   alike: number;
+}
+
+/** The sides that a colour is for. */
+export interface Coated {
+  /** What the script calls them, as it is written there. */
+  faces: string;
+  /** The step that paints them. */
+  step?: number;
+  /** Where a new step goes, before this one. At the end without it. */
+  at?: number;
 }
 
 /** An edge of a part, in the scene. */
@@ -210,10 +221,13 @@ export type Request =
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
   | { kind: "effects"; before: readonly string[] }
   | { kind: "origin"; script: string; part: string; spot: Spot }
+  | { kind: "coat"; script: string; part: string; spot: Spot }
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
+  | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
+  | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number; isOnWay: boolean }
   | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -232,6 +246,12 @@ export interface Extent extends Box {
   also: [string[], string[], string[]];
 }
 
+/** The script with a side further out, and how far that is. */
+export interface Pulled {
+  script: string;
+  by: number;
+}
+
 /** The script with another target. */
 export interface Aimed {
   script: string;
@@ -246,9 +266,13 @@ export interface Replies {
   effects: string;
   aim: Aimed;
   origin: Origin | null;
-  rounding: Rounding | null;
   /** "later" means that there is more to do, and that somebody else can go first. */
+  coat: Coated | "later" | null;
+  rounding: Rounding | null;
   extent: Extent | "later" | null;
+  /** "later" is the same here. */
+  canPull: boolean | "later";
+  pull: Pulled | null;
   resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */

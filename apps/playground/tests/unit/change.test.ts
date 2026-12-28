@@ -6,6 +6,7 @@ import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
 import { type Change, edit, fields } from "../../src/language/change.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
+import { carry } from "../../src/language/parts.ts";
 
 const engine = await loadAlchemesh();
 const page = (name: string) => readFileSync(new URL(`../../../../docs/reference/${name}.md`, import.meta.url), "utf8");
@@ -84,6 +85,55 @@ test("a part that is placed by an expression can still turn", () => {
   const turned = change(script, "a", { kind: "rotate", axis: 2, degrees: 90, around: [10, 0, 0] });
   assert.match(turned, /move\(far, 0, 0\)/);
   near(corners(turned, "a"), [[7, -1, -1], [13, 1, 1]]);
+});
+
+test("a turn of one pull is a step and its size is in the numbers, and the part stays where it stands", () => {
+  const pull: Change = { kind: "turn", degrees: 90, factor: 1.5, around: [10, 0, 0] };
+  const pulled = change("a = box(2, 6, 2) | move(10, 0, 1)", "a", pull);
+  near(corners(pulled, "a"), [[5.5, -1.5, 0], [14.5, 1.5, 3]]);
+  assert.equal(pulled, "a = box(3, 9, 3) | rot(0, 0, 90) | move(10, 0, 1.5)");
+});
+
+test("ten pulls leave the steps of one", () => {
+  const pull = (degrees: number, factor: number): Change => ({ kind: "turn", degrees, factor, around: [10, 0, 0] });
+  const pulled = change("a = box(2, 6, 2) | move(10, 0, 0)", "a", pull(30, 2), pull(15, 1), pull(0, 1.5), pull(45, 0.5));
+  assert.equal(pulled, "a = box(3, 9, 3) | rot(0, 0, 90) | move(10, 0, 0)");
+});
+
+test("a pull that only turns, or only sizes, writes only that", () => {
+  const script = "a = box(2, 6, 2) | move(10, 0, 0)";
+  assert.equal(change(script, "a", { kind: "turn", degrees: 90, factor: 1, around: [10, 0, 0] }), "a = box(2, 6, 2) | rot(0, 0, 90) | move(10, 0, 0)");
+  assert.equal(change(script, "a", { kind: "turn", degrees: 0, factor: 2, around: [10, 0, 0] }), "a = box(4, 12, 4) | move(10, 0, 0)");
+});
+
+test("a pull keeps the variables that turn, size and place the part", () => {
+  const script = "tilt = 30\nbig = 2\nfar = 10\na = box(2, 6, 2) | scale(big, big, big) | rot(0, 0, tilt) | move(far, 0, 0)";
+  const pulled = change(script, "a", { kind: "turn", degrees: 60, factor: 0.5, around: [10, 0, 0] });
+  assert.match(pulled, /scale\(big, big, big\) \| rot\(0, 0, tilt\) \| move\(far, 0, 0\)/);
+  near(corners(pulled, "a"), [[7, -1, -1], [13, 1, 1]]);
+  // Still by the variable: without its 30 degrees the part stands 60 degrees around.
+  const [min] = corners(pulled.replace("tilt = 30", "tilt = 120"), "a");
+  assert.ok(Math.abs(min[0] - 9) < 1e-3, String(min));
+});
+
+test("a size that is not the same on every side stays before a turn", () => {
+  const script = "a = box(2, 6, 2) | rot(0, 0, 90) | scale(2, 1, 1)";
+  const pulled = change(script, "a", { kind: "turn", degrees: 90, factor: 1, around: [0, 0, 0] });
+  near(corners(pulled, "a"), [[-1, -6, -1], [1, 6, 1]]);
+});
+
+test("a pull writes the place with the numbers that the view can show", () => {
+  const script = "far = 30\na = box(30, 20, 10) | move(far, 0, 5)";
+  const pulled = change(script, "a", { kind: "turn", degrees: 23, factor: 0.74, around: [30, 0, 0], step: 0.1 });
+  // 30 - 30 * 0.74 * cos(23°) is 9.56479, and the other is -30 * 0.74 * sin(23°).
+  assert.equal(pulled, "far = 30\na = box(30, 20, 10) | move(far, 0, 5) | scale(0.74, 0.74, 0.74) | rot(0, 0, 23) | move(9.6, -8.7, 0)");
+});
+
+test("two parts of which one is made from the other go in one pull", () => {
+  const script = "a = box(2, 6, 2)\nb = a | move(20, 0, 0)\n";
+  const pulled = carry(script, ["a", "b"], { kind: "turn", degrees: 90, factor: 2, around: [10, 0, 0] })!;
+  near(corners(pulled, "a"), [[4, -22, -2], [16, -18, 2]]);
+  near(corners(pulled, "b"), [[4, 18, -2], [16, 22, 2]]);
 });
 
 test("a choice between two shapes moves as a whole", () => {
