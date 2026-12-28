@@ -5,7 +5,7 @@ edition = "2021"
 rust-version.workspace = true
 license = "GPL-3.0-or-later"
 repository.workspace = true
-description = "Opt-in edits of GLB files, from the terminal or over MCP: moves one node or edits a recorded character, in a new file that keeps everything else"
+description = "Opt-in edits of GLB files, from the terminal or over MCP: moves one node, gives a still scene clips or edits a recorded character, in a new file that keeps everything else"
 
 [[bin]]
 name = "alchemesh-edit"

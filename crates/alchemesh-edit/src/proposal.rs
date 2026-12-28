@@ -11,7 +11,7 @@
 //! new process can finish what another one started.
 use crate::motion::{self, Clip, Refusal};
 use crate::save::{taken, write_new, Pending};
-use crate::{move_node, Request};
+use crate::{move_node, rig, Request};
 use alchemesh_core::fs_roots::{canonical_path, check_inside_roots};
 use alchemesh_verify::{
     outline, plain, verify, Check, FileId, Files, Moved, Outline, Status, Unit, Up,
@@ -94,6 +94,7 @@ pub fn brief(check: &Check) -> serde_json::Value {
 pub enum Report {
     Move(Box<alchemesh_verify::Report>),
     Motion(Box<motion::Report>),
+    Rig(Box<rig::Report>),
 }
 
 impl Report {
@@ -101,6 +102,7 @@ impl Report {
         match self {
             Self::Move(report) => report.verdict,
             Self::Motion(report) => report.verdict,
+            Self::Rig(report) => report.verdict,
         }
     }
 
@@ -108,6 +110,7 @@ impl Report {
         match self {
             Self::Move(report) => &report.files,
             Self::Motion(report) => &report.files,
+            Self::Rig(report) => &report.files,
         }
     }
 
@@ -115,13 +118,14 @@ impl Report {
         match self {
             Self::Move(report) => &report.decisive().checks,
             Self::Motion(report) => &report.checks,
+            Self::Rig(report) => &report.checks,
         }
     }
 
     pub fn moved(&self) -> Option<Moved<'_>> {
         match self {
             Self::Move(report) => report.moved(),
-            Self::Motion(_) => None,
+            Self::Motion(_) | Self::Rig(_) => None,
         }
     }
 
@@ -129,6 +133,7 @@ impl Report {
         match self {
             Self::Move(report) => report.not_checked(),
             Self::Motion(report) => report.not_checked(),
+            Self::Rig(report) => report.not_checked(),
         }
     }
 }
@@ -138,6 +143,7 @@ impl fmt::Display for Report {
         match self {
             Self::Move(report) => report.fmt(f),
             Self::Motion(report) => report.fmt(f),
+            Self::Rig(report) => report.fmt(f),
         }
     }
 }
@@ -194,6 +200,8 @@ pub enum Change {
     Move(Request),
     /// The file with the motion of a character and its edits
     Motion(PathBuf),
+    /// The file with what bends and what moves in a still scene
+    Rig(PathBuf),
 }
 
 /// The same with nothing left to read, so that a proposal is about these exact edits.
@@ -202,6 +210,7 @@ pub enum Change {
 enum Job {
     Move(Request),
     Motion { motion: String },
+    Rig { rig: String },
 }
 
 impl From<Refusal> for Failure {
@@ -335,6 +344,10 @@ fn check(job: &Job, source: &[u8], candidate: &[u8]) -> Result<Report, Failure> 
         Job::Motion { motion } => {
             Report::Motion(Box::new(motion::verify(source, motion, candidate)?))
         }
+        Job::Rig { rig } => {
+            let report = rig::verify(source, rig, candidate);
+            Report::Rig(Box::new(report.map_err(|why| fail(Problem::Unsafe, why))?))
+        }
     };
     let (problem, reason) = match report.verdict() {
         Status::Verified => return Ok(report),
@@ -370,24 +383,29 @@ fn read_source(edit: &Edit, roots: Roots) -> Result<Vec<u8>, Failure> {
 }
 
 fn read_job(edit: &Edit, roots: Roots) -> Result<Job, Failure> {
-    let path = match &edit.change {
+    let (path, what) = match &edit.change {
         Change::Move(request) => return Ok(Job::Move(request.clone())),
-        Change::Motion(path) => path,
+        Change::Motion(path) => (path, "motion path"),
+        Change::Rig(path) => (path, "rig path"),
     };
-    let real = roots.resolve(path, "motion path")?;
-    let motion = fs::read_to_string(real)
+    let real = roots.resolve(path, what)?;
+    let text = fs::read_to_string(real)
         .map_err(|e| file(format!("cannot read '{}': {e}", path.display())))?;
-    if let Err(why) = serde_json::from_str::<serde::de::IgnoredAny>(&motion) {
+    if let Err(why) = serde_json::from_str::<serde::de::IgnoredAny>(&text) {
         let why = format!("'{}' is not valid JSON: {why}", path.display());
         return Err(fail(Problem::Unsafe, why));
     }
-    Ok(Job::Motion { motion })
+    Ok(match edit.change {
+        Change::Rig(_) => Job::Rig { rig: text },
+        _ => Job::Motion { motion: text },
+    })
 }
 
 fn edited(job: &Job, source: &[u8]) -> Result<Vec<u8>, Failure> {
     match job {
         Job::Move(request) => move_node(request, source).map_err(|why| fail(Problem::Unsafe, why)),
         Job::Motion { motion } => Ok(motion::edit(source, motion)?),
+        Job::Rig { rig } => rig::edit(source, rig).map_err(|why| fail(Problem::Unsafe, why)),
     }
 }
 
