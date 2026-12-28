@@ -1,0 +1,132 @@
+{
+  "address": "https://github.com/tupizz/alchemesh/archive/main.tar.gz",
+  "repository": "tupizz/alchemesh",
+  "ask": "Make a mug, 90 mm tall, and show me it in the online editor.",
+  "assistants": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "paste": [
+        "claude plugin install alchemesh --marketplace {repository}"
+      ],
+      "where": "In a terminal.",
+      "works": "`claude mcp list` shows alchemesh as connected.",
+      "source": "https://code.claude.com/docs/en/plugin-marketplaces"
+    },
+    {
+      "id": "claude-desktop",
+      "name": "Claude Desktop",
+      "setup": {
+        "format": "mcpServers",
+        "darwin": "~/Library/Application Support/Claude/claude_desktop_config.json",
+        "win32": "%APPDATA%/Claude/claude_desktop_config.json",
+        "linux": "~/.config/Claude/claude_desktop_config.json"
+      },
+      "where": "In a terminal. Then quit Claude Desktop and open it again.",
+      "works": "+ > Connectors > Manage connectors shows alchemesh, with four tools.",
+      "source": "https://modelcontextprotocol.io/docs/develop/connect-local-servers"
+    },
+    {
+      "id": "codex",
+      "name": "ChatGPT and Codex",
+      "setup": {
+        "format": "toml",
+        "home": "CODEX_HOME",
+        "file": "~/.codex/config.toml"
+      },
+      "where": "In a terminal. Then open the ChatGPT desktop app or Codex again.",
+      "works": "`/mcp` in Codex shows alchemesh.",
+      "source": "https://learn.chatgpt.com/docs/extend/mcp"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "setup": {
+        "format": "mcpServers",
+        "file": "~/.cursor/mcp.json"
+      },
+      "where": "In a terminal.",
+      "works": "The MCP servers in the settings of Cursor include alchemesh, with four tools.",
+      "source": "https://docs.grok.com/build/agents-window/mcp"
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code with Copilot",
+      "setup": {
+        "format": "mcpServers",
+        "home": "COPILOT_HOME",
+        "file": "~/.copilot/mcp-config.json",
+        "entry": {
+          "type": "stdio",
+          "tools": [
+            "*"
+          ]
+        }
+      },
+      "where": "In a terminal.",
+      "works": "Chat: Open Customizations > MCP Servers shows alchemesh.",
+      "source": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "setup": {
+        "format": "mcpServers",
+        "file": "~/.gemini/config/mcp_config.json"
+      },
+      "where": "In a terminal.",
+      "works": "`/mcp` shows alchemesh as connected.",
+      "source": "https://antigravity.google/docs/mcp"
+    },
+    {
+      "id": "grok",
+      "name": "Grok Build",
+      "setup": {
+        "format": "mcpServers",
+        "file": "~/.cursor/mcp.json"
+      },
+      "where": "In a terminal.",
+      "works": "`/mcps` shows alchemesh.",
+      "source": "https://docs.grok.com/build/features/mcp-servers"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "setup": {
+        "format": "mcpServers",
+        "file": "~/.gemini/settings.json"
+      },
+      "where": "In a terminal.",
+      "works": "`gemini mcp list` shows alchemesh as connected, in a folder that you trust.",
+      "source": "https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md"
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "setup": {
+        "format": "opencode",
+        "home": "XDG_CONFIG_HOME",
+        "file": "~/.config/opencode/opencode.json"
+      },
+      "where": "In a terminal.",
+      "works": "`opencode mcp list` shows alchemesh as connected.",
+      "source": "https://opencode.ai/docs/mcp-servers"
+    },
+    {
+      "id": "browser",
+      "name": "A chat in the browser",
+      "paste": [
+        "Write a script in the language below for what I ask. Answer with the whole script in one code block. I will paste it in the script panel of https://editor.alchemesh.dev, so use only what the language has, and start it with units(\"mm\").",
+        "",
+        "{language}",
+        "",
+        "{ask}"
+      ],
+      "ask": "Make a mug, 90 mm tall.",
+      "where": "In a new chat of claude.ai, ChatGPT, Grok or Gemini. Then paste its script in the editor.",
+      "works": "The mug is in the 3D view.",
+      "source": "https://learn.chatgpt.com/docs/developer-mode"
+    }
+  ],
+  "language": "Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):\nname = expr | op (multi-line |; _tmp local; del(\"name\"); def f(a=1)=expr; [e for i in range(n)], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % sqrt sin cos tan asin acos atan atan2 abs pi; \"+\" joins str+num; last exports, pass --scene/scene=true for all).\nPrims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):\nbox(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) torus(R,r,segs=32,rings=) pipe(ro,ri,h)\nrevolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)\narc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d(\"T\",height=,depth=)\nOps (| or op(m,...); add/cut take at=):\nadd(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)\nbevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|seam(face)|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]\nmove(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)\nmat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units(\"mm\") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)\nLimits: 4096 stmts, 200k faces/part, 80000000 work units, 512 at/batch, 16 macro depth, 256 array (64 overlap); inst() for copies.\nTopics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,walk,wave,smile) limits"
+}
