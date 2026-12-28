@@ -6,6 +6,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::Motion;
 
 use crate::fold::Fold;
+use crate::number::sin_cos;
 use crate::{Body, Joint, Shaped, Twist};
 
 /// A turn as a quaternion `[x, y, z, w]`, as glTF has it.
@@ -39,6 +40,8 @@ pub(crate) struct Bone {
     pub parent: Option<usize>,
     pub joint: usize,
 }
+
+pub(crate) const SIDES: [Side; 2] = [Side::Left, Side::Right];
 
 /// How every joint turns, from the body as drawn.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +78,11 @@ impl Body {
     /// then the ones in the middle of a fold.
     #[must_use]
     pub fn motions(&self, shaped: &Shaped, pose: &Pose) -> Vec<Motion> {
+        self.gone(shaped, pose).into_iter().zip(self.bones()).map(|((turn, place), Bone { joint, .. })| motion(turn, shaped.joints[joint], place)).collect()
+    }
+
+    /// How every bone is turned in a pose, and where it is.
+    pub(crate) fn gone(&self, shaped: &Shaped, pose: &Pose) -> Vec<(Turn, Vec3)> {
         let mut gone: Vec<(Turn, Vec3)> = Vec::with_capacity(self.bones);
         for (Bone { parent, joint }, own) in self.bones().into_iter().zip(self.turns(shaped, pose)) {
             let at = shaped.joints[joint];
@@ -86,7 +94,7 @@ impl Body {
                 None => (own, at + pose.shift),
             });
         }
-        gone.into_iter().zip(self.bones()).map(|((turn, place), Bone { joint, .. })| motion(turn, shaped.joints[joint], place)).collect()
+        gone
     }
 
     /// Every bone. The ones after the joints have a joint for a parent, and nothing else follows them.
@@ -122,13 +130,15 @@ impl Body {
     /// Where the vertices go with their bones.
     #[must_use]
     pub fn bend(&self, shaped: &Shaped, motions: &[Motion]) -> Vec<Vec3> {
-        let bent = |(p, follows): (&Vec3, &[(u8, u8); crate::MOST_JOINTS])| {
-            follows.iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
-                let Motion { turn, shift } = &motions[usize::from(*bone)];
-                sum + (p.mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
-            })
-        };
-        shaped.verts.iter().zip(&self.weights).map(bent).collect()
+        (0..shaped.verts.len()).map(|v| self.bent(shaped, motions, v)).collect()
+    }
+
+    /// Where one vertex goes with its bones.
+    pub(crate) fn bent(&self, shaped: &Shaped, motions: &[Motion], v: usize) -> Vec3 {
+        self.weights[v].iter().filter(|(_, part)| *part > 0).fold(Vec3::ZERO, |sum, (bone, part)| {
+            let Motion { turn, shift } = &motions[usize::from(*bone)];
+            sum + (shaped.verts[v].mul_mat3(turn) + Vec3::from_array(*shift)) * (f64::from(*part) / 255.0)
+        })
     }
 }
 
@@ -138,6 +148,7 @@ fn unit(turn: Turn) -> Turn {
 }
 
 /// First `second`, in the axes that `first` turned.
+#[inline(never)]
 pub(crate) fn after(first: Turn, second: Turn) -> Turn {
     let ([ax, ay, az, aw], [bx, by, bz, bw]) = (first, second);
     let (a, b) = (Vec3::new(ax, ay, az), Vec3::new(bx, by, bz));
@@ -145,14 +156,16 @@ pub(crate) fn after(first: Turn, second: Turn) -> Turn {
     [v.x, v.y, v.z, aw * bw - a.dot(b)]
 }
 
+#[inline(never)]
 pub(crate) fn turn([x, y, z, w]: Turn, p: Vec3) -> Vec3 {
     let axis = Vec3::new(x, y, z);
     let half = axis.cross(p) * 2.0;
     p + half * w + axis.cross(half)
 }
 
+#[inline(never)]
 pub(crate) fn around(axis: Vec3, angle: f64) -> Turn {
-    let (sin, cos) = (0.5 * angle).sin_cos();
+    let (sin, cos) = sin_cos(0.5 * angle);
     [axis.x * sin, axis.y * sin, axis.z * sin, cos]
 }
 
@@ -162,18 +175,21 @@ pub(crate) fn back([x, y, z, w]: Turn) -> Turn {
 }
 
 /// The shortest turn from one direction to another.
+#[inline(never)]
 pub(crate) fn between(from: Vec3, to: Vec3) -> Turn {
     let axis = from.cross(to);
     unit([axis.x, axis.y, axis.z, 1.0 + from.dot(to)])
 }
 
 /// The short way, half as far.
+#[inline(never)]
 pub(crate) fn half([x, y, z, w]: Turn) -> Turn {
     let sign = if w < 0.0 { -1.0 } else { 1.0 };
     unit([x * sign, y * sign, z * sign, w * sign + 1.0])
 }
 
 /// The turn at a part of the short way from one to another.
+#[inline(never)]
 pub(crate) fn mix(from: Turn, to: Turn, part: f64) -> Turn {
     let way = after(back(from), to);
     let sign = way[3].signum();

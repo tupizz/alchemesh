@@ -117,6 +117,16 @@ opt-level = 2
 [profile.wasm-release.package.alchemesh-surface]
 opt-level = "z"
 
+# The module of a person opens one file once, so nothing in it is worth more bytes.
+[profile.person-release]
+inherits = "wasm-release"
+
+[profile.person-release.package.alchemesh-geometry]
+opt-level = "z"
+
+[profile.person-release.package.alchemesh-raster]
+opt-level = "z"
+
 [profile.static-release]
 inherits = "release"
 lto = true
