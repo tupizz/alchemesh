@@ -147,7 +147,7 @@ test("a change of the script does not wait for the measures of a heavy part", as
   // The click in the script chose what is written there.
   await playground.parts.getByRole("button", { name: "a", exact: true }).click();
   await expect(playground.properties.locator(".look")).toContainText("Width20.06 m");
-  expect((await asked()).filter((one) => one === "extent of the new script").length).toBeGreaterThan(4);
+  await expect.poll(async () => (await asked()).filter((one) => one === "extent of the new script").length).toBeGreaterThan(4);
 });
 
 test("the measures stay in the panel while a change of the part takes the place of their question", async ({ playground, page }) => {
@@ -161,7 +161,7 @@ test("the measures stay in the panel while a change of the part takes the place 
   });
   // The measures of this part take seconds, and the change comes in the middle of them.
   await write(playground, "sphere radius", "12");
-  await expect(playground.properties.locator(".look")).toContainText("Width24.0");
+  await expect(playground.properties.locator(".look")).toContainText("Width24 m");
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   expect(seen.length).toBeGreaterThan(0);
   expect(seen.filter((text) => !["Width", "Depth", "Height"].every((side) => text.includes(side)))).toEqual([]);
