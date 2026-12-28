@@ -20,6 +20,10 @@ test("the material of the part keeps its name and its numbers, and loses the col
   );
   assert.equal(put('wall = box(1, 1, 1) | mat("old", (1, 0, 0), 0.5, 0.2)'), 'wall = box(1, 1, 1) | box_uv(size=3.6) | mat("old", (1, 1, 1), 0.5, 0.2, texture="brick.png")');
   assert.equal(put('wall = box(1, 1, 1) | mat("old", roughness=0.2)'), 'wall = box(1, 1, 1) | box_uv(size=3.6) | mat("old", roughness=0.2, texture="brick.png")');
+  // The colour can be a variable, and this one has the name of the argument.
+  for (const color of ["color=color", "color = color", "color=(color, 0, 0)", "color=color * 0.5"]) {
+    assert.equal(put(`wall = box(1, 1, 1) | mat("old", ${color}, roughness=0.2)`), 'wall = box(1, 1, 1) | box_uv(size=3.6) | mat("old", texture="brick.png", roughness=0.2)');
+  }
   // `color` has no place for an image.
   assert.equal(put("wall = box(1, 1, 1) | color(1, 0, 0)"), 'wall = box(1, 1, 1) | box_uv(size=3.6) | mat("brick", texture="brick.png", roughness=0.9)');
 });
