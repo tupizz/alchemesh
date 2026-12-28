@@ -123,7 +123,7 @@ impl Body {
 
     /// The same for parts of an arm or a leg.
     pub(crate) fn limb<const N: usize>(&self, side: Side, parts: [&str; N]) -> [usize; N] {
-        parts.map(|part| self.joint(&format!("{}_{part}", side.name())))
+        parts.map(|part| self.joint(&[side.name(), "_", part].concat()))
     }
 
     /// The names of the proportions, for [`Shape::proportions`].

@@ -56,7 +56,7 @@ impl Body {
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
                 _ if value.contains(' ') => points.push(read_point(name, value)?),
                 _ => {
-                    let number = number::read(value).ok_or_else(|| format!("'{name}' is a number, and this one is '{value}'"))?;
+                    let number = number::read(value).ok_or_else(|| ["'", name, "' is a number, and this one is '", value, "'"].concat())?;
                     match name {
                         "height" => shape.height = number,
                         "face" => shape.face = number,
@@ -90,14 +90,14 @@ impl Body {
             };
             let act = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { None } else { Some(self.act(&shaped, &moves)?) };
             let Some(Act { play, hands, grips }) = act.filter(|act| act.play.len() as f64 <= MOST_SECONDS * Self::MOMENTS) else {
-                return Err(format!("the moves of a person take at most {} seconds together", number::write(MOST_SECONDS)));
+                return Err(["the moves of a person take at most ", &number::write(MOST_SECONDS), " seconds together"].concat());
             };
             let parts: Vec<_> = hands.iter().map(|&(part, far)| (part, self.point(&shaped, &play[0], part), far)).collect();
             let mut out = self.written(self.haircut(&shape), &parts, &self.skin(&shaped, &play[0]));
             self.write_play(&shaped, &play, &mut out);
             for (hand, moment) in grips {
                 out.push(u8::from(hand == Part::RightHand));
-                out.extend(moment.map_or(u32::MAX, |moment| moment as u32).to_le_bytes());
+                write_whole(moment.map_or(u32::MAX, |moment| moment as u32), &mut out);
             }
             return Ok(out);
         }
@@ -116,7 +116,7 @@ impl Body {
         // The last region is the brows, which come with a haircut.
         let regions = self.regions.len() - usize::from(cut.is_none());
         for count in [verts.len(), self.quads.len(), regions] {
-            out.extend((count as u32).to_le_bytes());
+            write_whole(count as u32, &mut out);
         }
         for region in self.regions.iter().take(regions) {
             write_name(region, &mut out);
@@ -124,10 +124,14 @@ impl Body {
         out.push(parts.len() as u8);
         for (part, at, far) in parts {
             write_name(part.name(), &mut out);
-            out.extend([at.x, at.y, at.z, *far].into_iter().flat_map(number));
+            write_numbers(&[at.x, at.y, at.z, *far], &mut out);
         }
-        out.extend(verts.iter().flat_map(|p| p.to_array()).flat_map(number));
-        out.extend(self.quads.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        for p in verts {
+            write_numbers(&p.to_array(), &mut out);
+        }
+        for v in self.quads.iter().flatten() {
+            write_whole(*v, &mut out);
+        }
         let start = out.len();
         out.extend(&self.region_of);
         for (region, own) in out.iter_mut().skip(start).zip(cut.iter().flat_map(|cut| &cut.regions)) {
@@ -141,30 +145,39 @@ impl Body {
     fn write_play(&self, shaped: &Shaped, play: &[Pose], out: &mut Vec<u8>) {
         let bones = self.bones(shaped);
         for count in [bones.len(), play.len()] {
-            out.extend((count as u32).to_le_bytes());
+            write_whole(count as u32, out);
         }
         for (at, Bone { parent, joint }) in bones.iter().enumerate() {
             let name = &self.joints[*joint].name;
             match self.joints.get(at) {
                 Some(_) => write_name(name, out),
-                None => write_name(&format!("{name}_{at}"), out),
+                None => write_name(&[name, "_", &number::write(at as f64)].concat(), out),
             }
             out.push(parent.map_or(255, |parent| parent as u8));
-            out.extend(shaped.joints[*joint].to_array().into_iter().flat_map(number));
+            write_numbers(&shaped.joints[*joint].to_array(), out);
         }
         for follows in self.follows(shaped) {
             out.extend(follows.iter().map(|(bone, _)| bone));
             out.extend(follows.iter().map(|(_, part)| part));
         }
         for pose in play {
-            let place = shaped.joints[0] + pose.shift;
-            out.extend(place.to_array().into_iter().chain(self.turns(shaped, pose).into_iter().flatten()).flat_map(number));
+            write_numbers(&(shaped.joints[0] + pose.shift).to_array(), out);
+            for turn in self.turns(shaped, pose) {
+                write_numbers(&turn, out);
+            }
         }
     }
 }
 
-fn number(number: f64) -> [u8; 4] {
-    (number as f32).to_le_bytes()
+#[inline(never)]
+fn write_whole(whole: u32, out: &mut Vec<u8>) {
+    out.extend(whole.to_le_bytes());
+}
+
+fn write_numbers(numbers: &[f64], out: &mut Vec<u8>) {
+    for number in numbers {
+        write_whole((*number as f32).to_bits(), out);
+    }
 }
 
 fn write_name(name: &str, out: &mut Vec<u8>) {
@@ -174,11 +187,11 @@ fn write_name(name: &str, out: &mut Vec<u8>) {
 
 /// `left_hand=0.3 -0.4 1.1`, in metres and from the place on the floor under the person.
 fn read_point(name: &str, value: &str) -> Result<(Part, Vec3), String> {
-    let part = Part::ALL.into_iter().find(|part| part.name() == name).ok_or_else(|| format!("a person has no point '{name}'"))?;
+    let part = Part::ALL.into_iter().find(|part| part.name() == name).ok_or_else(|| ["a person has no point '", name, "'"].concat())?;
     let mut numbers = value.split(' ').map(number::read);
     match std::array::from_fn(|_| numbers.next().flatten()) {
         [Some(x), Some(y), Some(z)] => Ok((part, Vec3::new(x, y, z))),
-        _ => Err(format!("'{name}' is a point with three numbers, and this one is '{value}'")),
+        _ => Err(["'", name, "' is a point with three numbers, and this one is '", value, "'"].concat()),
     }
 }
 
@@ -202,12 +215,12 @@ fn read_move(text: &str) -> Result<Move, String> {
         "talk" => (Move::Talk(x), 1),
         "listen" => (Move::Listen(x), 1),
         _ => {
-            let nth = known("move", name, Pose::names()).map_err(|why| format!("{why}, turn, look, reach, take, put, stop, talk, listen"))?;
+            let nth = known("move", name, Pose::names()).map_err(|why| [&why, ", turn, look, reach, take, put, stop, talk, listen"].concat())?;
             (Move::Pose(Pose::names().nth(nth).unwrap_or_default(), x), 1)
         }
     };
     if numbers.iter().take(needs).any(|number| number.is_nan()) {
-        return Err(format!("'{text}' is not a move with its number"));
+        return Err(["'", text, "' is not a move with its number"].concat());
     }
     Ok(one)
 }
