@@ -1,5 +1,6 @@
-//! What a second part without a material looks like after `add` and `cut`. The shape of the parts
-//! and the way they meet do not change it, so most cases have a box and a round part.
+//! What a second part without a material looks like after `add`, `cut` and
+//! `intersect`. The shape of the parts and the way they meet do not change it, so most cases have a
+//! box and a round part.
 
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
@@ -82,12 +83,34 @@ fn a_hole_of_a_plain_tool_gets_the_first_color_of_the_part() {
     assert!((holed[2].1 - (5.0 * 400.0 + 4.0 * 4.0 * 20.0)).abs() < 1e-6, "{holed:?}");
 }
 
+/// The second part only says where the first one ends. What shows there is the inside of the first.
+#[test]
+fn what_a_plain_part_leaves_of_another_gets_the_first_color_of_that_part() {
+    assert_materials("_red | intersect(box(8, 8, 40))", &["red"]);
+    assert_materials("_red | intersect(_plain, at=(10, 0, 0))", &["red"]);
+    assert_materials("_red | intersect(_plain, at=(10, 10, 10))", &["red"]);
+    assert_materials("_red | intersect(sphere(12))", &["red"]);
+    assert_materials("_red | intersect(cyl(r=4, h=40))", &["red"]);
+    // The end, the top and the bottom of the red cube, and both long sides that the box cuts.
+    for cutter in ["box(80, 8, 40, at=(20, 0, 0))", "box(80, 8, 40, at=(20, 0, 0)) | rot(180, 0, 0)"] {
+        let left = areas(&format!("_row | intersect({cutter})"));
+        let names: Vec<&str> = left.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["blue", "green", "red"]);
+        assert!((left[2].1 - (3.0 * 8.0 * 20.0 + 2.0 * 60.0 * 20.0)).abs() < 1e-6, "{left:?}");
+    }
+    let round = areas("_row | intersect(cyl(r=4, h=80, axis=x, at=(20, 0, 0)))");
+    let names: Vec<&str> = round.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["blue", "red"], "only the two ends keep a color of the row");
+}
+
 /// The first color was painted over, and no face shows it.
 #[test]
 fn a_color_that_was_painted_over_does_not_count() {
     let blue = r#"_red | mat("blue", color=(0, 0, 1))"#;
     assert_materials(&format!("{blue} | cut(box(8, 8, 40))"), &["blue"]);
     assert_materials(&format!("{blue} | cut(cyl(r=4, h=40))"), &["blue"]);
+    assert_materials(&format!("{blue} | intersect(box(8, 8, 40))"), &["blue"]);
+    assert_materials(&format!("{blue} | intersect(sphere(12))"), &["blue"]);
     assert_materials(&format!("{blue} | add(_plain, at=(10, 0, 0))"), &["blue"]);
     assert_materials(&format!("{blue} | add(sphere(8), at=(10, 0, 0))"), &["blue"]);
 }
@@ -102,6 +125,8 @@ fn a_plain_part_in_a_list_does_not_depend_on_the_others() {
         r#"_red | cut([cyl(r=2, h=40) | mat("blue") | move(-5, 0, 0), cyl(r=2, h=40) | move(5, 0, 0)])"#,
         &["blue", "red"],
     );
+    assert_materials("_red | intersect([_blue | move(-15, 0, 0), _plain | move(15, 0, 0)])", &["blue", "red"]);
+    assert_materials("_red | intersect([_plain | move(15, 0, 0), _blue | move(-15, 0, 0)])", &["blue", "red"]);
 }
 
 #[test]
@@ -109,4 +134,6 @@ fn a_part_with_its_own_material_keeps_it() {
     assert_materials("_red | add(_blue, at=(10, 0, 0))", &["blue", "red"]);
     assert_materials(r#"_red | cut(box(8, 8, 40) | mat("blue"))"#, &["blue", "red"]);
     assert_materials("_plain | add(_blue, at=(10, 0, 0))", &["blue", "default"]);
+    assert_materials("_red | intersect(_blue, at=(10, 0, 0))", &["blue", "red"]);
+    assert_materials(r#"_red | intersect(sphere(12) | mat("blue"))"#, &["blue", "red"]);
 }

@@ -4,13 +4,15 @@ import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
 import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
+import { paintedSides } from "../language/coat.ts";
+import { POINTS, type Worn } from "../language/person.ts";
 import { ColorField, css } from "./ColorField.tsx";
-import { POINTS } from "../language/person.ts";
-import { Chevron, Cross, Duplicate, Eye, EyeOff, Plus, Trash } from "./icons.tsx";
+import { Chevron, Cross, Duplicate, Eye, EyeOff, Plus, Trash, Undo } from "./icons.tsx";
 import { NumberField } from "./NumberField.tsx";
+import { Radios } from "./Radios.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
-import type { Refusal, State } from "./state.ts";
+import type { CoatState, Refusal, State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
@@ -83,7 +85,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {plain && <Look key={`look of ${selected.name}`} studio={studio!} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} />}
+          {studio && (plain || state.coat) && <Look key={`look of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />}
           {plain && (
             <button type="button" className="all" aria-expanded={isOpen} aria-controls="numbers" onClick={open}>
               <Chevron />
@@ -126,28 +128,70 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
 
 const SIDES = ["Width", "Depth", "Height"];
 
-/** The colour and the measures of the part, whatever the script makes them from. */
-function Look({ studio, state, part, materials }: { studio: Studio; state: State; part: Part; materials: Material[] }) {
-  const { extent, unit, busy, worn } = state;
-  const [material] = materials;
+/** What a person wears, a colour in each line. */
+function WornColors({ studio, worn, materials, busy }: { studio: Studio; worn: Worn[]; materials: Material[]; busy: boolean }) {
+  return worn.map((what) => (
+    <div key={what}>
+      <dt>{titled(what)}</dt>
+      <dd>
+        <ColorField label={titled(what)} color={(materials.find(({ name }) => name === (what === "eyes" ? "irises" : what)) ?? materials[0]).color} disabled={busy} onChange={(color, moment) => studio.change({ kind: "wear", what, color }, moment)} />
+      </dd>
+    </div>
+  ));
+}
+
+/** The colour of what is chosen, and what it is the colour of. */
+function Coat({ studio, coat, busy }: { studio: Studio; coat: CoatState; busy: boolean }) {
   return (
-    <dl className="look">
-      {worn?.map((what) => (
-        <div key={what}>
-          <dt>{titled(what)}</dt>
-          <dd>
-            <ColorField label={titled(what)} color={(materials.find(({ name }) => name === (what === "eyes" ? "irises" : what)) ?? material).color} disabled={busy} onChange={(color, moment) => studio.change({ kind: "wear", what, color }, moment)} />
+    <>
+      <div>
+        <dt>Color</dt>
+        <dd className="coat">
+          <ColorField color={coat.color} about={coat.can === false ? "no-side" : undefined} disabled={busy || coat.can === false} onChange={(color, moment) => studio.color(color, moment)} />
+          {coat.isOwn && (
+            <button type="button" className="icon" data-tip aria-label="Use the color of the part" disabled={busy} onClick={() => studio.color(null, "keep")}>
+              <Undo />
+            </button>
+          )}
+        </dd>
+        {coat.can === false && (
+          <dd className="also" id="no-side">
+            Ask in the chat to color only this side
           </dd>
-        </div>
-      ))}
-      {material && !worn && (
-        <div>
-          <dt>Color</dt>
-          <dd>
-            <ColorField color={material.color} disabled={busy} onChange={(color, moment) => studio.change({ kind: "color", color }, moment)} />
-          </dd>
+        )}
+      </div>
+      {coat.choices.length > 0 && (
+        <div className="choice">
+          <Radios label="What gets the color" className="halves" options={coat.choices.map(({ on, name }) => ({ id: on, face: name }))} chosen={coat.on} onChoose={(on) => studio.colorOn(on)} />
         </div>
       )}
+    </>
+  );
+}
+
+/** The colour and the measures of the part, whatever the script makes them from. A face has only a colour here. */
+function Look({ studio, state, part, materials, isPlain }: { studio: Studio; state: State; part: Part; materials: Material[]; isPlain: boolean }) {
+  const { extent, unit, busy, coat, worn } = state;
+  if (!isPlain) {
+    const isRefused = state.refusal?.label === "Pull";
+    return (
+      <dl className="look">
+        {coat && <Coat studio={studio} coat={coat} busy={busy} />}
+        {state.piece?.pulls && (
+          <div>
+            <dt>Pull</dt>
+            <dd>
+              <NumberField label="Pull" about={isRefused ? "refusal" : undefined} value={state.piece.pulled} step={10 ** Math.floor(Math.log10(Math.max(...(part.measures?.size ?? [1])) / 50))} unit={unit} disabled={busy || state.piece.isOld === true} onStart={() => {}} onChange={(by, moment) => void studio.pull(by, moment)} onCancel={() => studio.cancelChange()} />
+            </dd>
+            {isRefused && <Refused refusal={state.refusal!} />}
+          </div>
+        )}
+      </dl>
+    );
+  }
+  return (
+    <dl className="look">
+      {worn && materials.length > 0 ? <WornColors studio={studio} worn={worn} materials={materials} busy={busy} /> : coat && <Coat studio={studio} coat={coat} busy={busy} />}
       <ImageLine studio={studio} state={state} />
       {extent &&
         SIDES.map((name, side) => {
@@ -338,25 +382,40 @@ function Refused({ refusal: { words, instead } }: { refusal: Refusal }) {
   );
 }
 
+/** A material that has only a colour gets a name from the engine, which says nothing to a person. */
+const nameOf = (material: Material | undefined): string => (/^rgb_[\d._]+$/.test(material?.name ?? "") ? "" : (material?.name ?? ""));
+
 /** `isPlain` leaves out what is above it. */
 function Measures({ studio, state, part, materials, isPlain }: { studio: Studio | null; state: State; part: Part; materials: Material[]; isPlain: boolean }) {
   const { measures } = part;
   const { unit } = state;
+  // An edge has no colour, so this is the one of its part.
+  const isEdge = !isPlain && state.fields !== null && !state.coat && materials.length > 0;
+  const sides = studio && materials.length > 1 ? paintedSides(studio.document.text, part.name) : null;
   return (
     <dl>
-      {(isPlain && (state.worn || (materials.length < 2 && !materials[0]?.name)) ? [] : materials).map((material, i) => (
-        <div key={material.name + i}>
-          <dt>{i === 0 && "Material"}</dt>
+      {isEdge && (
+        <div>
+          <dt>Material</dt>
           <dd className="material">
-            {i === 0 && state.fields && !isPlain ? (
-              <ColorField color={material.color} disabled={state.busy} onChange={(color, moment) => studio?.change({ kind: "color", color }, moment)} />
-            ) : (
-              <span className="swatch" style={{ background: css(material) }} />
-            )}
-            {material.name || "None"}
+            <ColorField color={materials[0].color} disabled={state.busy} onChange={(color, moment) => studio?.change({ kind: "color", color }, moment)} />
+            {materials.length === 1 && nameOf(materials[0])}
           </dd>
         </div>
-      ))}
+      )}
+      {!(isPlain && state.worn) && (materials.length > 1 || (materials.length > 0 && !isEdge && (nameOf(materials[0]) || !(isPlain || state.coat)))) && (
+        <div className="materials">
+          <dt>{materials.length > 1 ? "Materials" : "Material"}</dt>
+          <dd>
+            {materials.map((material, i) => (
+              <span key={i} className="material">
+                <span className="swatch" style={{ background: css(material) }} />
+                {materials.length === 1 ? nameOf(material) || (material.name ? "" : "None") : sides?.get(material.name)}
+              </span>
+            ))}
+          </dd>
+        </div>
+      )}
       {!isPlain && <ImageLine studio={studio} state={state} />}
       {measures && (
         <>

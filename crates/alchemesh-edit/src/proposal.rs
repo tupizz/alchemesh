@@ -9,13 +9,16 @@
 //! result and one destination. Nothing about a proposal is kept in memory. Every step reads
 //! the files again and repeats the verification, so a stored verdict is never trusted, and a
 //! new process can finish what another one started.
+use crate::motion::{self, Clip, Refusal};
 use crate::save::{taken, write_new, Pending};
-use crate::{move_node, Request};
+use crate::{move_node, rig, Request};
 use alchemesh_core::fs_roots::{canonical_path, check_inside_roots};
 use alchemesh_verify::{
-    outline, verify, FileId, Outline, Report, Status, Unit, Up, DEFAULT_TOLERANCE_M,
+    outline, plain, verify, Check, FileId, Files, Moved, Outline, Status, Unit, Up,
+    DEFAULT_TOLERANCE_M,
 };
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -53,6 +56,8 @@ pub struct Failure {
     pub problem: Problem,
     pub reason: String,
     pub report: Option<Box<Report>>,
+    /// The hands and feet that do not get to what they hold. There is no file to report on.
+    pub short: Vec<Check>,
     /// The id of what is on disk, when a proposal was read and then failed its check.
     pub id: Option<String>,
 }
@@ -62,7 +67,84 @@ fn fail(problem: Problem, reason: impl Into<String>) -> Failure {
         problem,
         reason: reason.into(),
         report: None,
+        short: Vec::new(),
         id: None,
+    }
+}
+
+impl Failure {
+    /// Every single thing that went wrong, when it is known.
+    pub fn open_checks(&self) -> impl Iterator<Item = &Check> {
+        let checks = self.report.iter().flat_map(|report| report.checks());
+        checks
+            .filter(|c| c.status != Status::Verified)
+            .chain(&self.short)
+    }
+}
+
+/// One thing that went wrong, as both interfaces tell it.
+pub fn brief(check: &Check) -> serde_json::Value {
+    serde_json::json!({"object": check.object, "property": check.property,
+        "off": check.deviation, "unit": check.unit, "note": check.note})
+}
+
+/// What a check found, for each kind of edit.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum Report {
+    Move(Box<alchemesh_verify::Report>),
+    Motion(Box<motion::Report>),
+    Rig(Box<rig::Report>),
+}
+
+impl Report {
+    pub fn verdict(&self) -> Status {
+        match self {
+            Self::Move(report) => report.verdict,
+            Self::Motion(report) => report.verdict,
+            Self::Rig(report) => report.verdict,
+        }
+    }
+
+    pub fn files(&self) -> &Files {
+        match self {
+            Self::Move(report) => &report.files,
+            Self::Motion(report) => &report.files,
+            Self::Rig(report) => &report.files,
+        }
+    }
+
+    pub fn checks(&self) -> &[Check] {
+        match self {
+            Self::Move(report) => &report.decisive().checks,
+            Self::Motion(report) => &report.checks,
+            Self::Rig(report) => &report.checks,
+        }
+    }
+
+    pub fn moved(&self) -> Option<Moved<'_>> {
+        match self {
+            Self::Move(report) => report.moved(),
+            Self::Motion(_) | Self::Rig(_) => None,
+        }
+    }
+
+    pub fn not_checked(&self) -> &[&'static str] {
+        match self {
+            Self::Move(report) => report.not_checked(),
+            Self::Motion(report) => report.not_checked(),
+            Self::Rig(report) => report.not_checked(),
+        }
+    }
+}
+
+impl fmt::Display for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Move(report) => report.fmt(f),
+            Self::Motion(report) => report.fmt(f),
+            Self::Rig(report) => report.fmt(f),
+        }
     }
 }
 
@@ -113,9 +195,36 @@ pub fn request(
     })
 }
 
+/// What a caller asks for.
+pub enum Change {
+    Move(Request),
+    /// The file with the motion of a character and its edits
+    Motion(PathBuf),
+    /// The file with what bends and what moves in a still scene
+    Rig(PathBuf),
+}
+
+/// The same with nothing left to read, so that a proposal is about these exact edits.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Job {
+    Move(Request),
+    Motion { motion: String },
+    Rig { rig: String },
+}
+
+impl From<Refusal> for Failure {
+    fn from(Refusal { reason, short }: Refusal) -> Self {
+        Self {
+            short,
+            ..fail(Problem::Unsafe, reason)
+        }
+    }
+}
+
 /// One edit, before anything was read or written.
 pub struct Edit {
-    pub request: Request,
+    pub change: Change,
     pub input: PathBuf,
     pub output: PathBuf,
     /// SHA-256 of the version of the input the caller looked at.
@@ -127,7 +236,7 @@ pub struct Edit {
 #[serde(deny_unknown_fields)]
 struct Record {
     version: u32,
-    request: Request,
+    request: Job,
     input: String,
     output: String,
     source: FileId,
@@ -164,6 +273,32 @@ impl Roots<'_> {
     }
 }
 
+/// What a file holds, and which edits it is open to.
+#[derive(Serialize)]
+pub struct Listed {
+    #[serde(flatten)]
+    pub outline: Outline,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<Clip>,
+    /// Why `--motion` cannot edit it, when it has clips.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_blocked: Option<String>,
+}
+
+impl fmt::Display for Listed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.outline.fmt(f)?;
+        for clip in &self.clips {
+            write!(f, "\nclip '{}'  {} s", plain(&clip.name), clip.seconds)?;
+        }
+        match &self.motion_blocked {
+            Some(why) => write!(f, "\n--motion is refused in this file: {}", plain(why)),
+            None if self.clips.is_empty() => Ok(()),
+            None => write!(f, "\n--motion can edit these clips"),
+        }
+    }
+}
+
 /// The objects of a file, or those with `find` somewhere in their path, in any case.
 /// Writes nothing.
 pub fn list(
@@ -171,7 +306,7 @@ pub fn list(
     (unit, up): (Unit, Up),
     find: Option<&str>,
     roots: Roots,
-) -> Result<Outline, Failure> {
+) -> Result<Listed, Failure> {
     let bytes = roots.read_input(input)?;
     let mut found = outline(&bytes, unit, up)
         .map_err(|why| fail(Problem::Unsafe, format!("'{}': {why}", input.display())))?;
@@ -180,7 +315,12 @@ pub fn list(
             .objects
             .retain(|o| o.path.to_lowercase().contains(&part));
     }
-    Ok(found)
+    let (clips, motion_blocked) = motion::clips(&bytes);
+    Ok(Listed {
+        outline: found,
+        clips,
+        motion_blocked,
+    })
 }
 
 fn is_taken(output: &Path) -> bool {
@@ -198,9 +338,18 @@ fn same_version(bytes: &[u8], expected: &str, input: &Path) -> Result<(), Failur
     )))
 }
 
-fn check(request: &Request, source: &[u8], candidate: &[u8]) -> Result<Report, Failure> {
-    let report = verify(request, source, candidate, None);
-    let (problem, reason) = match report.verdict {
+fn check(job: &Job, source: &[u8], candidate: &[u8]) -> Result<Report, Failure> {
+    let report = match job {
+        Job::Move(request) => Report::Move(Box::new(verify(request, source, candidate, None))),
+        Job::Motion { motion } => {
+            Report::Motion(Box::new(motion::verify(source, motion, candidate)?))
+        }
+        Job::Rig { rig } => {
+            let report = rig::verify(source, rig, candidate);
+            Report::Rig(Box::new(report.map_err(|why| fail(Problem::Unsafe, why))?))
+        }
+    };
+    let (problem, reason) = match report.verdict() {
         Status::Verified => return Ok(report),
         Status::Rejected => (Problem::Rejected, "the edited file failed the check"),
         Status::Inconclusive => (Problem::Unsafe, "the edited file could not be confirmed"),
@@ -233,25 +382,49 @@ fn read_source(edit: &Edit, roots: Roots) -> Result<Vec<u8>, Failure> {
     Ok(source)
 }
 
-fn edited(edit: &Edit, source: &[u8]) -> Result<Vec<u8>, Failure> {
-    move_node(&edit.request, source).map_err(|why| fail(Problem::Unsafe, why))
+fn read_job(edit: &Edit, roots: Roots) -> Result<Job, Failure> {
+    let (path, what) = match &edit.change {
+        Change::Move(request) => return Ok(Job::Move(request.clone())),
+        Change::Motion(path) => (path, "motion path"),
+        Change::Rig(path) => (path, "rig path"),
+    };
+    let real = roots.resolve(path, what)?;
+    let text = fs::read_to_string(real)
+        .map_err(|e| file(format!("cannot read '{}': {e}", path.display())))?;
+    if let Err(why) = serde_json::from_str::<serde::de::IgnoredAny>(&text) {
+        let why = format!("'{}' is not valid JSON: {why}", path.display());
+        return Err(fail(Problem::Unsafe, why));
+    }
+    Ok(match edit.change {
+        Change::Rig(_) => Job::Rig { rig: text },
+        _ => Job::Motion { motion: text },
+    })
+}
+
+fn edited(job: &Job, source: &[u8]) -> Result<Vec<u8>, Failure> {
+    match job {
+        Job::Move(request) => move_node(request, source).map_err(|why| fail(Problem::Unsafe, why)),
+        Job::Motion { motion } => Ok(motion::edit(source, motion)?),
+        Job::Rig { rig } => rig::edit(source, rig).map_err(|why| fail(Problem::Unsafe, why)),
+    }
 }
 
 /// Edits, checks and saves in one step.
 pub fn save(edit: &Edit, roots: Roots) -> Result<Report, Failure> {
     let source = read_source(edit, roots)?;
+    let job = read_job(edit, roots)?;
     // Only spares the work. What protects an existing file is how the new one is published.
     if is_taken(&edit.output) {
         return Err(file(taken(&edit.output)));
     }
     roots.resolve(&edit.output, "output path")?;
-    let candidate = edited(edit, &source)?;
+    let candidate = edited(&job, &source)?;
     let pending = Pending::write(&candidate, &edit.output).map_err(file)?;
     let on_disk = pending.read().map_err(file)?;
-    let report = check(&edit.request, &source, &on_disk)?;
+    let report = check(&job, &source, &on_disk)?;
     publish(
         pending,
-        &report.files.original,
+        &report.files().original,
         &edit.input,
         &edit.output,
         roots,
@@ -273,6 +446,7 @@ impl Drop for Unfinished {
 /// Writes the candidate and its record next to the output, and nothing at the output.
 pub fn prepare(edit: &Edit, roots: Roots) -> Result<Proposal, Failure> {
     let source = read_source(edit, roots)?;
+    let job = read_job(edit, roots)?;
     if is_taken(&edit.output) {
         return Err(file(taken(&edit.output)));
     }
@@ -300,21 +474,21 @@ pub fn prepare(edit: &Edit, roots: Roots) -> Result<Proposal, Failure> {
     };
     let (input, output_text) = (text(&input)?, text(&output)?);
 
-    let candidate = edited(edit, &source)?;
+    let candidate = edited(&job, &source)?;
     let folder = parent.join(format!("{PREFIX}{}", crate::save::unique()));
     fs::create_dir(&folder).map_err(|e| cannot(&folder, e))?;
     let mut unfinished = Unfinished(Some(folder.clone()));
     let at = folder.join(CANDIDATE);
     write_new(&at, &candidate).map_err(|e| cannot(&at, e))?;
     let on_disk = fs::read(&at).map_err(|e| cannot(&at, e))?;
-    let report = check(&edit.request, &source, &on_disk)?;
+    let report = check(&job, &source, &on_disk)?;
     let record = serde_json::to_vec(&Record {
         version: VERSION,
-        request: edit.request.clone(),
+        request: job,
         input: input.clone(),
         output: output_text.clone(),
-        source: report.files.original.clone(),
-        candidate: report.files.candidate.clone(),
+        source: report.files().original.clone(),
+        candidate: report.files().candidate.clone(),
     });
     let record = record.map_err(|e| file(format!("cannot describe the proposal: {e}")))?;
     // Written last: a folder without a whole record is not a proposal.
@@ -436,12 +610,12 @@ pub fn confirm(path: &Path, id: &str, roots: Roots) -> Result<Proposal, Failure>
     // A fresh copy, so that no other name or open handle of the candidate reaches the output.
     let pending = Pending::write(&candidate, output).map_err(file)?;
     let on_disk = pending.read().map_err(file)?;
-    if FileId::of(&on_disk) != proposal.report.files.candidate {
+    if FileId::of(&on_disk) != proposal.report.files().candidate {
         return Err(file("the file came back from the disk with other bytes"));
     }
     publish(
         pending,
-        &proposal.report.files.original,
+        &proposal.report.files().original,
         Path::new(&proposal.input),
         output,
         roots,

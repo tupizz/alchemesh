@@ -32,8 +32,9 @@ What stands below a path hangs from it and moves with it.
 Use `--up y` for the axes of the glTF file and leave it out for the axes of Blender, where Z is up.
 Put names with spaces between quotes.
 
-If the list ends with `any edit of this file is refused`, stop here.
+If the list says `--move is refused in this file`, stop here.
 It names the cause, such as a light, an animation or an object without a name.
+For a character with clips, [the README](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md#edit-a-recorded-character) shows how to edit it with `--motion`.
 
 ## 2. Propose the move
 

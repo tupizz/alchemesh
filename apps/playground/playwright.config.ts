@@ -19,7 +19,7 @@ const TRIAL = {
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
 /** These use the names of the site, and other browsers. */
-const ADDRESSES = "addresses*.spec.ts";
+const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts"];
 
 /** Runs against the production build, because the security policy only exists there. */
 export default defineConfig({
@@ -36,7 +36,7 @@ export default defineConfig({
   use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
   // CI deals out the tests of "page" and "undo" to its jobs. A new file is part of "page" without a change here.
   projects: [
-    { name: "page", testIgnore: ["undo.spec.ts", ADDRESSES] },
+    { name: "page", testIgnore: ["undo.spec.ts", ...ADDRESSES] },
     // Two or three pages one after the other, each of which loads the engine.
     { name: "addresses", testMatch: ADDRESSES, timeout: 120_000 },
     // Dozens of steps each, which a machine without a graphics card draws one by one.

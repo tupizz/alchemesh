@@ -8,7 +8,7 @@ use crate::instancing::{select_canonical_frame, solve_trs_between, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, PERSON};
 use crate::rig::Motion;
-use crate::scene::{after, back, motion_of, on, slerp, Timeline, Track, MOMENTS_PER_SECOND};
+use crate::scene::{after, back, motion_of, on, slerp, Instant, Timeline, Track, MOMENTS_PER_SECOND};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -376,7 +376,8 @@ impl crate::Scene {
     /// # Errors
     /// Asks the host for a person, as [`Self::made`] does.
     pub fn gather_people(&mut self) -> Result<(), String> {
-        self.let_go();
+        let taken = self.timeline().map(|timeline| timeline.taken.clone()).unwrap_or_default();
+        self.let_go(taken);
         let known = self.timeline().map(|timeline| timeline.people.clone()).unwrap_or_default();
         let (mut people, mut still) = (People::new(), Vec::new());
         for node in self.placed_nodes() {
@@ -405,6 +406,7 @@ impl crate::Scene {
     fn things_in_hands(&self) -> Result<(Things, Vec<String>), String> {
         let (mut taken, mut lost) = (Things::new(), Vec::new());
         let Some(timeline) = self.timeline() else { return Ok((taken, lost)) };
+        let instants = timeline.instants();
         let mut owners: Vec<(&str, &str)> = Vec::new();
         for (person, person_track) in self.nodes_in_time() {
             // A copy of someone does the same without the thing.
@@ -412,9 +414,9 @@ impl crate::Scene {
             let mut names: Vec<&str> = skin.deeds.iter().filter(|deed| deed.verb == Verb::Take && deed.moment.is_some()).filter_map(|deed| deed.thing.as_deref()).collect();
             names.sort_unstable();
             names.dedup();
-            let there = |moment: usize| {
+            let there = |at: usize| {
                 let own = after(&motion_of(&person.trs), &motion_of(&place));
-                person_track.map_or_else(|| own, |track| after(&motion_of(on(track, moment)), &own))
+                person_track.map_or_else(|| own, |track| after(&motion_of(on(track, at)), &own))
             };
             for name in names {
                 if let Some((_, other)) = owners.iter().find(|(known, _)| *known == name) {
@@ -437,8 +439,7 @@ impl crate::Scene {
                     continue;
                 }
                 owners.push((name, person.name));
-                let moments = skin.moments().max(person_track.map_or(0, |track| track.len()));
-                taken.push((name.to_string(), skin.track_of(name, middle, moments, &there)));
+                taken.push((name.to_string(), skin.track_of(name, middle, &instants, &there)));
             }
         }
         Ok((taken, lost))
@@ -450,24 +451,24 @@ const SAME_PLACE: f64 = 2e-3;
 
 impl Skin {
     /// How a thing goes with the hands that take it. It stands upright and turns with the hand, as a full cup.
-    /// `middle` is where it is first, and `there` takes the body to the scene at each moment.
-    fn track_of(&self, name: &str, middle: Vec3, moments: usize, there: &dyn Fn(usize) -> Motion) -> Track {
+    /// `middle` is where it is first, and `there` takes the body to the scene at each of the instants.
+    fn track_of(&self, name: &str, middle: Vec3, instants: &[Instant], there: &dyn Fn(usize) -> Motion) -> Track {
         let mut grips = self.deeds.iter().filter(|deed| deed.thing.as_deref() == Some(name)).filter_map(|deed| Some((deed.moment?, deed))).peekable();
         // The middle now, how far it turned, and the hand with where the middle is in it
         let (mut now, mut turned) = (middle, 0.0);
         let mut held: Option<(usize, Vec3, f64)> = None;
-        (0..moments).map(|moment| {
-            let hand = held.map(|(bone, ..)| self.hand(bone, moment, there));
+        instants.iter().enumerate().map(|(at, instant)| {
+            let hand = held.map(|(bone, ..)| self.hand(bone, instant.second, &there(at)));
             if let (Some((_, inside, yaw)), Some((motion, heading))) = (&mut held, &hand) {
                 now = inside.mul_mat3(&motion.turn) + Vec3::from_array(motion.shift);
                 turned += (heading - *yaw + PI).rem_euclid(TAU) - PI;
                 *yaw = *heading;
             }
-            while let Some((_, deed)) = grips.next_if(|(when, _)| *when <= moment) {
+            while let Some((_, deed)) = grips.next_if(|(when, _)| *when as f64 / MOMENTS_PER_SECOND <= instant.second + 1e-9) {
                 held = None;
                 if deed.verb == Verb::Take {
                     let Some(bone) = self.bones.iter().position(|bone| bone.name == deed.hand.replace(' ', "_")) else { continue };
-                    let (motion, heading) = self.hand(bone, moment, there);
+                    let (motion, heading) = self.hand(bone, instant.second, &there(at));
                     held = back(&motion).map(|back| (bone, now.mul_mat3(&back.turn) + Vec3::from_array(back.shift), heading));
                 }
             }
@@ -479,8 +480,8 @@ impl Skin {
     }
 
     /// Where a hand is in the scene, and to which side its fingers point.
-    fn hand(&self, bone: usize, moment: usize, there: &dyn Fn(usize) -> Motion) -> (Motion, f64) {
-        let motion = after(&there(moment), &self.motions(moment as f64 / MOMENTS_PER_SECOND)[bone]);
+    fn hand(&self, bone: usize, seconds: f64, there: &Motion) -> (Motion, f64) {
+        let motion = after(there, &self.motions(seconds)[bone]);
         let knuckle = format!("{}_middle_1", self.bones[bone].name);
         let fingers = self.bones.iter().find(|bone| bone.name == knuckle).map_or(Vec3::ZERO, |knuckle| knuckle.at - self.bones[bone].at);
         let way = fingers.mul_mat3(&motion.turn);

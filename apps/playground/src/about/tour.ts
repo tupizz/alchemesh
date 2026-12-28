@@ -105,6 +105,9 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
   /** Where the camera stands for each part of the page, and how far down that part is. */
   let shots: Shot[] = [];
   let stops: number[] = [];
+  /** The parts without a machine, which go over the scene: where they start, and where the table is seen again. */
+  const cover = root.querySelector<HTMLElement>("[data-cover]")!;
+  let covers = { top: 0, bottom: 0 };
   let [width, height] = [1, 1];
   const place = () => {
     ({ clientWidth: width, clientHeight: height } = view);
@@ -121,8 +124,25 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     wood.size(width, height);
     camera.aspect = width / height;
     shots = [whole(isNarrow, camera.aspect), ...STATIONS.map(({ id }) => near(id, isNarrow, camera.aspect))];
+    // The page ends where it began.
+    shots.push(shots[0]);
+    measure();
+  };
+  const measure = () => {
+    const isNarrow = narrow.matches;
+    covers = { top: cover.offsetTop, bottom: cover.offsetTop + cover.offsetHeight };
     const articles = [...root.querySelectorAll<HTMLElement>("[data-station]")];
-    stops = [0, ...articles.map(({ offsetTop, offsetHeight }) => (isNarrow ? offsetTop - height * UPPER : offsetTop + (offsetHeight - height) / 2))];
+    stops = [0, ...articles.map(({ offsetTop, offsetHeight }) => (isNarrow ? offsetTop - height * UPPER : offsetTop + (offsetHeight - height) / 2)), covers.bottom];
+  };
+  /** Whether the reader is nearer to the end of the page than to the last machine. */
+  const isAtEnd = () => page.scrollTop + height / 2 > (covers.top + covers.bottom) / 2;
+  const isCovered = () => covers.top <= page.scrollTop && covers.bottom >= page.scrollTop + height;
+  /** How much light is left while the next part comes over the scene. */
+  const left = (): number => {
+    if (!isMoving()) return 1;
+    const tall = narrow.matches && !isAtEnd() ? height * UPPER : height;
+    const hidden = Math.min(covers.bottom - page.scrollTop, tall) - Math.max(covers.top - page.scrollTop, 0);
+    return 1 - MathUtils.smoothstep(hidden / tall, 0.1, 0.9);
   };
   /** How many parts of the page the reader has come down. */
   const down = (): number => {
@@ -130,6 +150,8 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     const i = stops.findLastIndex((stop) => stop <= top);
     if (i < 0) return 0;
     if (i === stops.length - 1) return i;
+    // No camera goes from the last machine to the end. It is there when the table is seen again.
+    if (i === STATIONS.length) return isAtEnd() ? i + 1 : i;
     return i + (top - stops[i]) / (stops[i + 1] - stops[i]);
   };
 
@@ -150,6 +172,7 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
 
   /** The camera walks along with somebody who walks. */
   const shotOf = (i: number): Shot => {
+    if (i > STATIONS.length) return { ...shots[i], look: now };
     const shot = shots[i];
     const { spot, body } = machines.find(({ standing }) => standing.id === STATIONS[i - 1].id)!;
     const gone = spot.sub(body.position).setY(0);
@@ -163,7 +186,7 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     const from = part ? shotOf(part) : table;
     const shot = way ? between(from, shotOf(part + 1), way) : from;
     // The opening: dark, then the lamp, then the machines.
-    const on = MathUtils.smoothstep(since, ...OPENING.lamp);
+    const on = MathUtils.smoothstep(since, ...OPENING.lamp) * left();
     const back = 1 - MathUtils.smootherstep(since, ...OPENING.camera);
     camera.position.copy(shot.eye).addScaledVector(START, back * Math.max(0, 1 - at));
     camera.fov = shot.fov;
@@ -179,7 +202,7 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     machines.forEach((machine, i) => machine.light(MathUtils.smoothstep(since - OPENING.machines - i * OPENING.after, 0, OPENING.start)));
 
     const nearest = Math.round(at);
-    const machine = machines.find(({ standing }) => standing.id === STATIONS[Math.max(0, nearest - 1)].id)!;
+    const machine = machines.find(({ standing }) => standing.id === STATIONS[MathUtils.clamp(nearest - 1, 0, STATIONS.length - 1)].id)!;
     renderer.shadowMap.needsUpdate = true;
     // The mirror comes first: it is the only one that draws everything, which the shadows need.
     wood.mirror(renderer, scene, camera);
@@ -187,8 +210,8 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     else renderer.render(scene, camera);
 
     if (at < 1) for (const one of machines) one.cover(camera, width, height);
-    root.toggleAttribute("data-away", at > 0.05);
-    const shows = nearest && Math.abs(at - nearest) < 0.1 ? STATIONS[nearest - 1].id : "";
+    root.toggleAttribute("data-away", at > 0.05 && at < STATIONS.length + 0.95);
+    const shows = (Math.abs(at - nearest) < 0.1 && STATIONS[nearest - 1]?.id) || "";
     if (root.dataset.shows !== shows) root.dataset.shows = shows;
   };
 
@@ -238,7 +261,12 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
   const onScroll = () => {
     // On a phone the words go by under the picture, which gets shorter as they come.
     const top = stops[1] + height * UPPER - page.scrollTop;
-    view.style.setProperty("--low", `${narrow.matches ? Math.max(height * UPPER, Math.min(height, top)) : height}px`);
+    view.style.setProperty("--low", `${narrow.matches && !isAtEnd() ? Math.max(height * UPPER, Math.min(height, top)) : height}px`);
+    if (isSeen === isCovered()) {
+      isSeen = !isSeen;
+      if (isMoving()) at = down();
+      run();
+    }
     if (!isMoving() && Math.round(down()) !== at) rest();
   };
   page.addEventListener("scroll", onScroll, heard);
@@ -270,15 +298,14 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     if (isMoving()) draw();
     else rest();
   });
-  // A busy page hears of several at once, and only the last one is true.
-  const sight = new IntersectionObserver((seen) => {
-    const { isIntersecting } = seen.at(-1)!;
-    isSeen = isIntersecting;
-    run();
+  // A picture that loads, or other commands, make what is over the scene higher.
+  const parts = new ResizeObserver(() => {
+    measure();
+    onScroll();
   });
   signal.addEventListener("abort", () => {
     size.disconnect();
-    sight.disconnect();
+    parts.disconnect();
     film?.dispose();
   });
   isStill.addEventListener("change", () => (run(), show()), { signal });
@@ -293,8 +320,9 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
   onScroll();
   draw();
   root.dataset.live = "";
+  run();
   size.observe(view);
-  sight.observe(root);
+  parts.observe(cover);
   follow({
     screen: root.querySelector<HTMLElement>("[data-first]")!,
     machines,
