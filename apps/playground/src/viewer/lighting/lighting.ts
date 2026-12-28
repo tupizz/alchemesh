@@ -12,10 +12,14 @@ import {
 } from "three";
 import type { Backdrops } from "./backdrops.ts";
 import { ContactShadow } from "./contact-shadow.ts";
+import { duskOf, LEFT } from "./dusk.ts";
 import type { Environment } from "./environment.ts";
 import { Floor } from "./floor.ts";
+import { Glow } from "./glow.ts";
 import { Grid } from "./grid.ts";
+import { type Lamp, Lamps } from "./lamps.ts";
 import { Occlusion } from "./occlusion.ts";
+import { Pool } from "./pool.ts";
 
 export class Lighting {
   #renderer: WebGLRenderer;
@@ -26,10 +30,14 @@ export class Lighting {
   #grid = new Grid();
   #contact = new ContactShadow();
   #floor = new Floor();
+  #lamps = new Lamps();
+  #pool = new Pool();
+  /** Only for a scene with lamps. */
+  #glow: Glow | null = null;
   #occlusion = new Occlusion();
   #size = 1;
 
-  constructor(renderer: WebGLRenderer, scene: Scene, backdrops: Backdrops, environment: Environment) {
+  constructor(renderer: WebGLRenderer, scene: Scene, backdrops: Backdrops, environment: Environment, lamps: readonly Lamp[] = []) {
     this.#renderer = renderer;
     this.#backdrops = backdrops;
     this.#scene = scene;
@@ -41,11 +49,19 @@ export class Lighting {
     this.#sun.shadow.radius = 3;
     // It draws every part once more, so it waits for `fit`.
     this.#sun.shadow.autoUpdate = false;
-    scene.add(this.#sun, this.#sun.target, this.#grid, this.#contact, this.#floor);
-    this.use(environment);
+    scene.add(this.#sun, this.#sun.target, this.#grid, this.#contact, this.#floor, this.#lamps, this.#pool);
+    this.use(environment, lamps);
   }
 
-  use(environment: Environment): void {
+  /** With lamps the day ends there, or nobody would see their light. */
+  use(day: Environment, lamps: readonly Lamp[]): void {
+    const isDusk = lamps.length > 0 && day.around !== null;
+    const environment = isDusk ? duskOf(day) : day;
+    this.#lamps.show(isDusk ? lamps : []);
+    this.#pool.visible = isDusk;
+    this.#pool.behind = environment.background;
+    if (isDusk) this.#glow ??= new Glow();
+    this.#scene.environmentIntensity = isDusk ? LEFT : 1;
     this.#environment = environment;
     const { background, around } = this.#backdrops.of(environment);
     this.#scene.background = background;
@@ -59,8 +75,10 @@ export class Lighting {
   /** The scene changed, and this is the box that it fills. */
   fit(box: Box3): void {
     const { sun, contact } = this.#environment;
-    this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor]);
+    this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor, this.#pool]);
     this.#size = box.getSize(new Vector3()).length();
+    this.#lamps.fit(this.#scene, box);
+    this.#pool.fit(box);
     if (!sun) return;
     const { shadow } = this.#sun;
     // Also for an empty scene, or the floor would keep the shadow of the one before it.
@@ -94,12 +112,13 @@ export class Lighting {
   /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
   draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
     this.#light(camera, distance, isInHurry, () => this.#renderer.render(this.#scene, camera));
+    if (this.#lamps.isLit) this.#glow?.draw(this.#renderer, this.#scene, camera);
   }
 
   /** Draws only what stands in it, once before each of these colours: no background, no floor, and nothing that lies on the floor. */
   drawAlone(camera: PerspectiveCamera | OrthographicCamera, distance: number, colors: readonly Color[], drawn: () => void): void {
     const { background } = this.#scene;
-    const under = [this.#grid, this.#floor, this.#contact];
+    const under = [this.#grid, this.#floor, this.#contact, this.#pool];
     const shown = under.map(({ visible }) => visible);
     for (const object of under) object.visible = false;
     try {
@@ -125,7 +144,7 @@ export class Lighting {
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
     const isOccluded = this.#environment.around !== null && !isInHurry;
-    if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact]);
+    if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact, this.#pool]);
     try {
       draw();
     } finally {
@@ -139,6 +158,9 @@ export class Lighting {
     this.#grid.material.dispose();
     this.#contact.dispose();
     this.#floor.dispose();
+    this.#lamps.dispose();
+    this.#pool.dispose();
+    this.#glow?.dispose();
     this.#occlusion.dispose();
   }
 }
