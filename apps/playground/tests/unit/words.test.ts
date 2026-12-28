@@ -4,12 +4,13 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Session } from "../../src/engine/session.ts";
+import { readTable, type Rows } from "../../src/files/table.ts";
 import { edit, fields } from "../../src/language/change.ts";
 import { describe } from "../../src/language/operations.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
 const known = describe([{ names: ["text3d", "text"], usage: 'text3d("T", 1, 0.2)', keywords: [["text"], ["size", "h", "height"], ["depth", "d", "t"], ["font", "fontfile"]], about: "" }], new Session(engine).reference());
-const list = (script: string, part: string, tables?: ReadonlyMap<string, readonly string[]>) => fields(script, part, known, undefined, tables);
+const list = (script: string, part: string, tables?: ReadonlyMap<string, Rows>) => fields(script, part, known, undefined, tables);
 const said = (script: string, part: string) => list(script, part).map(({ step, label, value }) => `${step} ${label}: ${JSON.stringify(value)}`);
 /** The field with this value, and the script after somebody writes another one there. */
 function change(script: string, part: string, from: number | string, to: number | string): string {
@@ -98,7 +99,7 @@ test("what is engraved in a part is one of its fields, also when a hidden shape 
 
 test("a value that comes from a file is shown with its name", () => {
   const script = CHART.replace(/^rows = .*$/m, 'rows = load_csv("months.csv", header=true)');
-  const tables = new Map([["months.csv", ["month,value", "May,29", "Jun,31"]]]);
+  const tables = new Map([["months.csv", readTable(new TextEncoder().encode("month,value\nMay,29\nJun,31\n")).rows]]);
   const [field] = list(script, "value_2", tables).filter(({ file }) => file);
   assert.deepEqual([field.step, field.label, field.value, field.file], ["text3d", "text", 31, "months.csv"]);
   assert.equal(list(script, "name_2", tables).find(({ file }) => file)?.value, "Jun");

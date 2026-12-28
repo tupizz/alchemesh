@@ -223,7 +223,8 @@ property list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2
             ("<rect", "<line x1=\"0\" y1=\"0\" x2=\"5\" y2=\"5\"/>", ""),
             ("width=\"5\"", "stroke=\"black\" ", "the stroke of filled shapes"),
             ("<rect", r#"<style>.edge { stroke: black }</style><path d="M2 3H22" fill="none" class="edge"/>"#, "CSS style sheets"),
-            ("x=\"0\"", "rx=\"1\" ", "rounded corners of rectangles"),
+            ("x=\"0\"", "rx=\"1\" ", ""),
+            ("x=\"0\"", "rx=\"10%\" ", "rounded corners of rectangles in percent or units"),
         ],
     },
 ];

@@ -34,6 +34,13 @@ jobs:
         run: node tests/interfaces.mjs target/ci
       - name: Open the editor links of every interface
         run: node tests/editor_links.mjs target/ci
+      - uses: astral-sh/setup-uv@v5
+      - name: Check the printing program and the research base from outside
+        env:
+          ALCHEMESH_BIN: ${{ github.workspace }}/target/ci/alchemesh
+          ALCHEMESH_MCP_BIN: ${{ github.workspace }}/target/ci/alchemesh-mcp
+          ALCHEMESH_PRINT_BIN: ${{ github.workspace }}/target/ci/alchemesh-print
+        run: uv run --no-project --python 3.12 --with tiktoken python tests/e2e/run_e2e.py --verbose
 
   wasm-npm-smoke:
     name: WASM & npm smoke

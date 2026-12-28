@@ -58,6 +58,7 @@ The name states the behaviour, and the expected value comes from geometry: a pla
 | Crate API | Geometry, language, files. Most tests live here. | `crates/<crate>/tests/` |
 | Program | Flags, exit codes, files written, MCP messages. A few per command. | `crates/alchemesh-cli/tests/`, `crates/alchemesh-mcp/tests/` |
 | Every interface | The same request answered by CLI, MCP, HTTP and npm. A case is a row in a table, and so is an interface. | `tests/interfaces.mjs` |
+| Printing | The `alchemesh-print` program, used from outside, and the research base. | `tests/e2e/run_e2e.py` |
 | npm package | What the JavaScript package does differently from the native one. | `tests/*.mjs` |
 
 Run the program for real, with `env!("CARGO_BIN_EXE_...")`, instead of calling a private function from `main.rs`.
@@ -81,6 +82,7 @@ Clippy refuses them in helper functions of a test file, so return a `Result` or 
 cargo test -p alchemesh-core --test feature_extraction   # one file, while you work
 cargo test -p alchemesh-core                             # the crate you changed
 node tests/interfaces.mjs target/ci                      # every interface, after cargo build --profile ci --workspace
+uv run --no-project --with tiktoken python tests/e2e/run_e2e.py   # printing, after cargo build --release -p alchemesh-cli -p alchemesh-mcp -p alchemesh-print
 ```
 
 `cargo test` with no arguments covers only the five default crates.

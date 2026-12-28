@@ -266,16 +266,26 @@ test("a dropped part is there after a reload, with its file", async ({ playgroun
 test("what no script can use says why, and changes nothing", async ({ playground, page }) => {
   await playground.replaceScript(STOOL);
   await expect(playground.partNames).toHaveText(["stool"]);
-  await drop(page, { name: "notes.txt", body: "hello" }, { name: "broken.glb", body: "hello" }, { name: "people.csv", body: Buffer.from([0x89, 0x50, 0, 0xff]) }, { name: "none.csv", body: "" }, { name: "vendas.csv", body: "mes;valor\nJan;23,5\n" }, { name: "places.csv", body: '"Rio, RJ",7\n' });
+  await drop(page, { name: "notes.txt", body: "hello" }, { name: "broken.glb", body: "hello" }, { name: "people.csv", body: Buffer.from([0x89, 0x50, 0, 0xff]) }, { name: "none.csv", body: "" }, { name: "open.csv", body: '"Rio,7\n' });
   const alerts = playground.conversation.getByRole("alert");
-  await expect(alerts).toHaveCount(6);
+  await expect(alerts).toHaveCount(5);
   await expect(alerts.nth(0)).toContainText("notes.txt: drop a model");
   await expect(alerts.nth(1)).toContainText("broken.glb: ");
   await expect(alerts.nth(2)).toContainText("people.csv: it is not text in UTF-8");
   await expect(alerts.nth(3)).toContainText("none.csv: it has no rows");
-  await expect(alerts.nth(4)).toContainText("vendas.csv: 23,5 has a decimal comma");
-  await expect(alerts.nth(5)).toContainText('places.csv: "Rio, RJ" has its separator inside quotes');
+  await expect(alerts.nth(4)).toContainText("open.csv: a quote opens in row 1 and never closes");
   await expect(playground.script).toHaveText(STOOL.trim());
+});
+
+test("a table of a spreadsheet in Portuguese gives its numbers to the script", async ({ playground, page }) => {
+  await playground.replaceScript(STOOL);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await drop(page, { name: "vendas.csv", body: '\uFEFFloja;valor\r\n"Rio; centro";23,5\r\n' });
+  await expect(playground.script).toContainText('vendas = load_csv("vendas.csv", header=true, sep=";")');
+  await playground.replaceScript('vendas = load_csv("vendas.csv", header=true, sep=";")\nbar = box(1, 1, vendas[0][1])\n');
+  // A text is no side of a box, and the script would stop.
+  await expect(playground.partNames).toHaveText(["bar"]);
+  await expect(playground.scriptError).toBeHidden();
 });
 
 const POST = "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n";

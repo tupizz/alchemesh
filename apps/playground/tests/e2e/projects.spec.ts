@@ -190,6 +190,32 @@ test.describe("two tabs and one project", () => {
     await expect.poll(async () => (await kept(page)).find(({ name }) => name === "Chair")?.script).toBe(WORK);
   });
 
+  test("a delete right after the other tab closed waits for the browser to give the project back", async ({ playground, page, context }) => {
+    const { projects, other } = await elsewhere(playground, page, context);
+    await other.page.close();
+    // The browser can take a moment to give the lock back. Here it takes 300 ms after the click.
+    await page.evaluate(async () => {
+      const id = await new Promise<string>((resolve) => {
+        indexedDB.open("alchemesh").onsuccess = ({ target }) => {
+          const { result } = target as IDBOpenDBRequest;
+          result.transaction("projects").objectStore("projects").getAll().onsuccess = ({ target }) => {
+            result.close();
+            resolve((target as IDBRequest<{ id: string; name: string }[]>).result.find(({ name }) => name === "Chair")!.id);
+          };
+        };
+      });
+      await new Promise<void>((held) => {
+        void navigator.locks.request(`alchemesh.project.${id}`, () => {
+          held();
+          return new Promise((release) => document.addEventListener("click", () => setTimeout(release, 300), { capture: true, once: true }));
+        });
+      });
+    });
+    await projects.card("Chair").getByRole("button", { name: "Delete" }).click();
+    await expect(projects.list.getByRole("button", { name: "Undo" })).toBeVisible();
+    expect((await kept(page)).map(({ name }) => name)).toEqual(["Untitled"]);
+  });
+
   test("a project that another tab works on is not deleted from such a list", async ({ playground, page, context }) => {
     const { projects } = await elsewhere(playground, page, context);
     await projects.card("Chair").getByRole("button", { name: "Delete" }).click();

@@ -1,5 +1,5 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
-import { isScriptKeptOpen, keepScriptOpen } from "./aside.ts";
+import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
@@ -19,12 +19,13 @@ import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, T
 import { KeptFiles } from "../files/kept.ts";
 import { sidesOf } from "../files/image.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
-import { readTable, writeTable } from "../files/table.ts";
+import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Box, Format, Material, Rig, RunResult, ScriptError, Vec3 } from "../engine/types.ts";
+import type { Box, Format, Material, Rig, RunResult, ScriptError, Side, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
+import { heightOf } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -183,11 +184,15 @@ export class Studio {
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
-  #lines = new WeakMap<Uint8Array, readonly string[]>();
+  #read = new WeakMap<Uint8Array, Rows>();
   /** What each project of this page can load. */
   readonly kept: KeptFiles;
   /** Resolves when the files that somebody dropped before are in the scene. */
   #taking = Promise.resolve();
+  /** What the measures in the panel are about. */
+  #measured: { part: string; script: string | null } | null = null;
+  /** The last length that a person asked for, until the engine has the script for it. */
+  #sizing: { side: Side; length: number } | null = null;
   /** The joints of the scene on the screen. */
   #rig: Rig | null = null;
   #lead: Lead | null = null;
@@ -240,7 +245,7 @@ export class Studio {
       },
     });
     this.#agent = this.#newAgent();
-    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept, showsScript: isScriptKeptOpen() });
+    this.#set({ connection: this.#connection?.provider ?? null, opening: invited && "soon", model: before?.state.model ?? this.#state.model, notKept, showsScript: isKeptOpen("script") });
     if (project) {
       this.#use(project);
       this.#engine.bring(this.#files);
@@ -363,7 +368,7 @@ export class Studio {
 
   /** Brings the script into sight, at one of its lines or where the selected parts are. */
   showScript(line: number | null = null): void {
-    keepScriptOpen(true);
+    keepOpen("script", true);
     this.#set({ showsScript: true, turn: { to: "Script" } });
     // The panel gets its size with the next frame.
     requestAnimationFrame(() => {
@@ -376,7 +381,7 @@ export class Studio {
   toggleScript(): void {
     // With tabs, the one of the script only opens.
     if (!this.#state.showsScript || matchMedia(TABS).matches) return this.showScript();
-    keepScriptOpen(false);
+    keepOpen("script", false);
     this.document.view.contentDOM.blur();
     this.#set({ showsScript: false });
   }
@@ -639,7 +644,14 @@ export class Studio {
     if (step && this.#state.piece) this.#set({ piece: { ...this.#state.piece, fields: this.#fieldsOfPiece() } });
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#together?.show({ selected });
-    if (isOwn) void this.#noteShared(selected);
+    if (isOwn) {
+      void this.#noteShared(selected);
+      void this.#noteExtent(selected);
+    } else {
+      // The same part can come back, with the same script, and then it needs its measures again.
+      this.#measured = null;
+      if (this.#state.extent) this.#set({ extent: null });
+    }
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
@@ -647,14 +659,66 @@ export class Studio {
   }
 
   /** The rows of the tables that this page has. A file never changes, so each is read once. */
-  get #tables(): Map<string, readonly string[]> {
-    const tables = new Map<string, readonly string[]>();
+  get #tables(): Map<string, Rows> {
+    const tables = new Map<string, Rows>();
     for (const [name, bytes] of this.#files) {
       if (kindOf(name) !== "table") continue;
-      if (!this.#lines.has(bytes)) this.#lines.set(bytes, readTable(bytes).lines);
-      tables.set(name, this.#lines.get(bytes)!);
+      if (!this.#read.has(bytes)) this.#read.set(bytes, readTable(bytes).rows);
+      tables.set(name, this.#read.get(bytes)!);
     }
     return tables;
+  }
+
+  /** Asks the engine how large the part is without its turns, and which numbers of the script make it so. */
+  async #noteExtent(part: string): Promise<void> {
+    const script = this.document.text;
+    // While something is in the hand, the measures wait for the end of it.
+    if (script !== this.document.settled || !this.#isCurrent) return;
+    if (this.#measured?.part === part && this.#measured.script === script) return;
+    const isSame = this.#measured?.part === part;
+    const measured = (this.#measured = { part, script });
+    const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
+    if (!isSame && size) {
+      const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
+      const [width, depth, tall] = size;
+      this.#set({ extent: { size: [width, depth, height ?? tall], can: height === null ? [true, true, true] : [null, null, true], also: [[], [], []], isReady: false } });
+    }
+    const extent = await this.#engine.extent(script, part, this.#fieldsOf(part)).catch(() => null);
+    if (this.#disposed || this.#measured !== measured) return;
+    // The script changed. What the panel shows stays until its scene is there and asks again.
+    if (extent === "later") this.#measured = { part, script: null };
+    else this.#set({ extent: extent && { ...extent, isReady: true } });
+  }
+
+  /**
+   * Gives one side of the selected part another length. A drag asks faster than the engine answers, so
+   * only the newest length counts. The whole gesture is one step to undo.
+   */
+  async resize(side: Side, length: number, moment: "preview" | "keep"): Promise<void> {
+    const part = this.#state.selected;
+    if (!part || this.#state.busy || !this.#canEdit) return;
+    const asked = (this.#sizing = { side, length });
+    this.#viewer?.follow("nothing");
+    const before = this.document.settled;
+    const script = await this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length).catch(() => null);
+    if (this.#disposed || this.#sizing !== asked) return;
+    // Somebody else wrote, or chose another part, and this length was about what was there before.
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    if (moment === "preview") {
+      if (script === null) return;
+      this.document.preview(script);
+      return void this.#run(script);
+    }
+    this.#sizing = null;
+    // The panel has the last measure of the hand, and goes back to the one of the script.
+    if (script === null || script === before) {
+      this.cancelChange();
+      const { extent } = this.#state;
+      return this.#set({ extent: extent && { ...extent } });
+    }
+    const { extent } = this.#state;
+    if (extent) this.#set({ extent: { ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 } });
+    void this.#write(script, this.#state.selection, false);
   }
 
   /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
@@ -1002,6 +1066,7 @@ export class Studio {
   }
 
   cancelChange(): void {
+    this.#sizing = null;
     const copying = this.#copying;
     this.#copying = this.#early = null;
     if (!this.document.restore()) return;
@@ -1370,11 +1435,12 @@ export class Studio {
   /** The scene shows nothing of a table, so the page says that it is there. */
   async #takeTable(called: string, file: Uint8Array): Promise<Taken | null> {
     const table = readTable(file);
-    const { name, isWanted } = this.#nameFor(called, table.bytes);
-    if (!(await this.#isNew(name, table.bytes, isWanted))) return null;
+    const { name, isWanted } = this.#nameFor(called, file);
+    if (!(await this.#isNew(name, file, isWanted))) return null;
     const { script, part } = writeTable(this.document.settled, name, table);
     this.#add(script);
-    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${table.rows} ${table.rows === 1 ? "row" : "rows"}.` });
+    const rows = table.rows(table.separator).length - Number(table.hasHeader);
+    this.#log({ kind: "notice", text: `${name} is in the script as ${part}, with ${rows} ${rows === 1 ? "row" : "rows"}.` });
     return { name, part, fills: null };
   }
 

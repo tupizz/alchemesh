@@ -2223,6 +2223,78 @@ dd abbr {
   cursor: text;
 }
 
+.look div:has(.also) {
+  height: auto;
+  grid-template-rows: 24px auto;
+  row-gap: 0;
+}
+
+.look .also {
+  grid-column: 2;
+  padding-bottom: 4px;
+  white-space: normal;
+  color: var(--text-quiet);
+}
+
+.look input[type="color"] {
+  display: block;
+  width: 100%;
+  height: 20px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+.measure {
+  position: relative;
+  display: block;
+}
+
+.measure .number {
+  padding-right: 30px;
+}
+
+.measure abbr {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+/* A measure that nobody can change stands where the numbers of the others do. */
+.only {
+  display: block;
+  padding-right: 8px;
+  text-align: right;
+}
+
+.all {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 28px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  color: var(--text-quiet);
+}
+
+/* The line that opens it stays in sight. */
+#numbers {
+  scroll-margin-top: 28px;
+}
+
+.all:hover {
+  color: var(--text);
+}
+
+.all svg {
+  transition: rotate 0.15s ease-out;
+}
+
+.all[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
 input[type="color"] {
   flex: none;
   width: 34px;
@@ -2747,6 +2819,27 @@ kbd {
   .number {
     height: 32px;
     font-size: 16px;
+  }
+
+  .look div {
+    height: 50px;
+  }
+
+  .look div:has(.also) {
+    grid-template-rows: 50px auto;
+  }
+
+  .look .number,
+  .look input[type="color"] {
+    height: 44px;
+  }
+
+  .all {
+    height: 48px;
+  }
+
+  #numbers {
+    scroll-margin-top: 48px;
   }
 
   .segments:not(.tools) button {

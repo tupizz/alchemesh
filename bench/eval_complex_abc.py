@@ -385,7 +385,7 @@ Requirements:
 
 
 def eval_arm_ab_single(api_key: str, arm: str, model: str, task: ComplexTask, max_turns: int = 3) -> Dict[str, Any]:
-    sys_prompt = get_alchemesh_sys_prompt() if arm == "sculta" else BLENDER_MCP_SYS_PROMPT
+    sys_prompt = get_alchemesh_sys_prompt() if arm == "alchemesh" else BLENDER_MCP_SYS_PROMPT
     messages: List[Dict[str, Any]] = [
         {"role": "system", "content": sys_prompt},
         {"role": "user", "content": task.prompt},
@@ -411,12 +411,12 @@ def eval_arm_ab_single(api_key: str, arm: str, model: str, task: ComplexTask, ma
         content, usage = call_openrouter(api_key, model, messages, max_tokens=3600, reasoning_effort="low")
         total_prompt_tok += int(usage.get("prompt_tokens", 0))
         total_comp_tok += int(usage.get("completion_tokens", 0))
-        code = extract_code_block(content, "alchemesh" if arm == "sculta" else "python")
+        code = extract_code_block(content, "alchemesh" if arm == "alchemesh" else "python")
         total_code_tok += count_toks(code)
         messages.append({"role": "assistant", "content": content})
 
         out_glb.unlink(missing_ok=True)
-        if arm == "sculta":
+        if arm == "alchemesh":
             ok, out_txt, exec_ms = run_alchemesh_eval(code, out_glb)
         else:
             ok, out_txt, exec_ms = run_blender_bpy(code, out_glb)
@@ -916,7 +916,7 @@ def run_ab():
     api_key = load_api_key()
     done = load_done_keys()
     jobs = []
-    for arm in ["sculta", "blender_mcp"]:
+    for arm in ["alchemesh", "blender_mcp"]:
         for model in MODELS_AB:
             for task in COMPLEX_TASKS:
                 if (arm, model, task.id) not in done:
@@ -959,7 +959,7 @@ def print_report():
     print("\n" + "=" * 96)
     print("3-WAY COMPLEX MODEL A/B/C SUMMARY (5 Complex Multi-Feature Models)")
     print("=" * 96)
-    for arm in ["sculta", "blender_mcp", "blender_cua"]:
+    for arm in ["alchemesh", "blender_mcp", "blender_cua"]:
         rs = by_arm.get(arm, [])
         if not rs:
             continue
@@ -986,7 +986,7 @@ def print_report():
     print("\n--- PER-TASK BREAKDOWN ---")
     for t in COMPLEX_TASKS:
         parts = []
-        for arm in ["sculta", "blender_mcp", "blender_cua"]:
+        for arm in ["alchemesh", "blender_mcp", "blender_cua"]:
             rs = [r for r in by_arm.get(arm, []) if r["task_id"] == t.id]
             if rs:
                 p = sum(1 for r in rs if r["passed"])
@@ -998,7 +998,7 @@ def print_report():
     print("\n--- PER-MODEL BREAKDOWN ---")
     models = sorted({r["model"] for r in rows})
     for m in models:
-        for arm in ["sculta", "blender_mcp", "blender_cua"]:
+        for arm in ["alchemesh", "blender_mcp", "blender_cua"]:
             rs = [r for r in by_arm.get(arm, []) if r["model"] == m]
             if not rs:
                 continue

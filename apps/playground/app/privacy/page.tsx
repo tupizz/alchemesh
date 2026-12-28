@@ -46,7 +46,7 @@ export default function Privacy() {
         <p>
           The editor used to be at {new URL(HOME).hostname}. The first time that you open it at {new URL(EDITOR).hostname}, it copies the projects that this browser has there, with their files, pictures and conversations, and keeps a note that this is done. They go from one page to the other inside your browser, and to no server. The first ones stay where they are. Your key does not go along.
         </p>
-        <p>A scene that you only looked at leaves nothing behind. When you open the script, this browser keeps that it is open, and nothing else about it.</p>
+        <p>A scene that you only looked at leaves nothing behind. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
 
         <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or when you open it again and the script does not name the file any more.</p>
 

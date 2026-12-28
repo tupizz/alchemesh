@@ -26,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 RESEARCH_DIR = REPO_ROOT / "research"
 SCHEMAS_DIR = RESEARCH_DIR / "schemas"
 CORPUS_DIR = RESEARCH_DIR / "corpus"
-DB_PATH = RESEARCH_DIR / "rag" / "sculta_print_kb.sqlite"
+DB_PATH = RESEARCH_DIR / "rag" / "alchemesh_print_kb.sqlite"
 
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -400,7 +400,7 @@ def run_validation(
 
     if rebuild_rag:
         build_rag.build_database(db_path=DB_PATH, max_db_mb=max_db_mb, quiet=True)
-        det_tmp = DB_PATH.with_name("sculta_print_kb.det_check.sqlite")
+        det_tmp = DB_PATH.with_name("alchemesh_print_kb.det_check.sqlite")
         try:
             s1 = build_rag.build_database(db_path=det_tmp, max_db_mb=max_db_mb, quiet=True)
             import hashlib

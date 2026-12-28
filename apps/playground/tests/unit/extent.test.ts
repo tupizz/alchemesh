@@ -1,0 +1,191 @@
+/** The width, the depth and the height of a part, and what a person may do with them. Each script here runs on the engine. */
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import type { AlchemeshEngine } from "../../../../lib/index";
+import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadPeople } from "../../../../lib/person.mjs";
+import { Session } from "../../src/engine/session.ts";
+import type { Extent } from "../../src/engine/types.ts";
+import { fields } from "../../src/language/change.ts";
+import { describe, readRows } from "../../src/language/operations.ts";
+
+const read = (path: string) => readFile(new URL(`../../../../${path}`, import.meta.url));
+const engine = (await loadAlchemesh(await read("wasm/alchemesh.wasm"))) as unknown as AlchemeshEngine;
+const session = new Session(engine);
+session.people = await loadPeople();
+const page = async (name: string) => (await read(`docs/reference/${name}.md`)).toString();
+const OPERATIONS = describe(readRows(await page("operations"), await page("language-and-formats")), session.reference());
+
+const [WIDTH, DEPTH, HEIGHT] = [0, 1, 2] as const;
+const extent = (script: string, part = "a") => session.extent(script, part, fields(script, part, OPERATIONS)) as Extent;
+const resize = (script: string, side: 0 | 1 | 2, value: number, part = "a") => session.resize(script, part, fields(script, part, OPERATIONS), side, value);
+const near = (a: number[], b: number[], within = 1e-5) => a.forEach((value, i) => assert.ok(Math.abs(value - b[i]) < within, `${a} is not ${b}`));
+
+test("a measure that a number of the script gives changes that number, and the base stays", () => {
+  assert.equal(resize("a = box(1, 1, 1, at=(0, 0, 0.5))\n", HEIGHT, 0.2), "a = box(1, 1, 0.2, at=(0, 0, 0.1))\n");
+  assert.equal(resize("a = box(1, 1, 1, at=(3, 0, 0.5))\n", WIDTH, 2), "a = box(2, 1, 1, at=(3, 0, 0.5))\n");
+  assert.equal(resize("a = box(1, 1, 1)\n", HEIGHT, 3), "a = box(1, 1, 3) | move(0, 0, 1)\n");
+  assert.equal(resize("tall = 2\na = box(1, 1, tall, z0=0)\n", HEIGHT, 3), "tall = 3\na = box(1, 1, tall, z0=0)\n");
+  const words = 'a = text3d("Text", 0.4, 0.1) | move(0, 0, 1)\n';
+  assert.match(resize(words, HEIGHT, 0.3)!, /^a = text3d\("Text", 0\.4, 0\.3\) \| move\(0, 0, [\d.]+\)\n$/);
+  near([extent(resize(words, HEIGHT, 0.3)!).min[2]], [extent(words).min[2]]);
+  assert.doesNotMatch(resize(words, WIDTH, 2)!, /scale/);
+});
+
+test("a box that was scaled by hand gets the real height, not a tenth of it", () => {
+  const slab = "a = box(1, 1, 1, at=(0, 0, 0.5)) | scale(1, 1, 0.1) | move(0, 0, 0.45)\n";
+  near(extent(slab).size, [1, 1, 0.1]);
+  const now = resize(slab, HEIGHT, 0.2)!;
+  near(extent(now).size, [1, 1, 0.2]);
+  near([extent(now).min[2]], [0.45]);
+  assert.equal(now.match(/scale/g)!.length, 1);
+});
+
+test("what is round stays round, and stands where it stood", () => {
+  for (const shape of ["cyl(0.5, 1, at=(0, 0, 0.5))", "sphere(0.5, at=(0, 0, 0.5))", "cone(0.5, 0, 1, at=(0, 0, 0.5))"]) {
+    for (const side of [WIDTH, DEPTH] as const) {
+      const now = resize(`a = ${shape}\n`, side, 0.4)!;
+      assert.doesNotMatch(now, /scale/);
+      const { size, min } = extent(now);
+      assert.ok(Math.abs(size[0] - 0.4) < 1e-5 && Math.abs(size[1] - 0.4) < 1e-5, `${now} ${size}`);
+      near([min[2]], [0]);
+    }
+  }
+  const ring = "a = torus(0.4, 0.1, at=(0, 0, 0.1))\n";
+  assert.deepEqual(extent(ring).can, [true, true, false]);
+  near(extent(resize(ring, WIDTH, 2)!).size, [2, 2, 0.2]);
+  near(extent(resize("a = cyl(0.5, 1, at=(0, 0, 0.5))\n", HEIGHT, 3)!).size, [1, 1, 3]);
+});
+
+test("a part with a hole or round corners grows by its own numbers, and the hole and the corners stay as they are", () => {
+  const plate = "a = box(4, 2, 1) | cut(cyl(0.5, 3))\n";
+  assert.equal(resize(plate, WIDTH, 6), "a = box(6, 2, 1) | cut(cyl(0.5, 3))\n");
+  const soft = "a = box(2, 2, 2) | bevel(all, 0.2, segs=4)\n";
+  assert.equal(resize(soft, WIDTH, 3), "a = box(3, 2, 2) | bevel(all, 0.2, segs=4)\n");
+});
+
+test("the scale tool makes an oval of a round hole, so a measure without a number of its own is only shown there", () => {
+  // Two boxes side by side: no single number is the width.
+  const pair = "a = box(2, 2, 1, at=(-1, 0, 0)) | add(box(2, 2, 1, at=(1, 0, 0)))\n";
+  assert.deepEqual(extent(pair).can, [true, true, true]);
+  const wide = resize(pair, WIDTH, 8)!;
+  near(extent(wide).size, [8, 2, 1]);
+  assert.match(wide, /scale\(2, 1, 1\)/);
+  const holed = pair.replace("\n", " | cut(cyl(0.4, 3))\n");
+  assert.equal(extent(holed).can[WIDTH], false);
+  near(extent(holed).size, [4, 2, 1]);
+  assert.equal(resize(holed, WIDTH, 8), null);
+  // A bent bar has no hole and no corner, and its round section would not stay round.
+  const bent = "a = cyl(0.1, 2) | add(cyl(0.1, 2) | rot(0, 90, 0) | move(1, 0, 1))\n";
+  assert.deepEqual(extent(bent).can, [false, false, false]);
+  const elsewhere = `_whole = ${holed.slice(4)}a = _whole | move(1, 0, 0)\n`;
+  assert.equal(extent(elsewhere).can[WIDTH], false);
+});
+
+test("a part that is turned has its own measures, and a change turns nothing else", () => {
+  const leaning = "a = box(1, 2, 3) | rot(0, 30, 0) | move(5, 0, 2)\n";
+  near(extent(leaning).size, [1, 2, 3]);
+  const now = resize(leaning, HEIGHT, 4)!;
+  assert.match(now, /^a = box\(1, 2, 4\) \| rot\(0, 30, 0\) \| move\(/);
+  near([extent(now).min[2]], [extent(leaning).min[2]]);
+  near(extent("a = box(1, 2, 3, rot=(0, 0, 45))\n").size, [1, 2, 3]);
+});
+
+test("a person has only a height, which is the number that the script gives", () => {
+  const { can, size } = extent("a = person(at=(1, 0, 0))\n");
+  assert.deepEqual(can, [null, null, true]);
+  assert.equal(size[2], 1.7);
+  assert.equal(extent('units("mm")\na = person()\n').size[2], 1700);
+  assert.equal(resize("a = person(at=(1, 0, 0))\n", HEIGHT, 1.5), "a = person(height=1.5, at=(1, 0, 0))\n");
+  assert.equal(resize("a = person(height=1.8)\n", HEIGHT, 1.5), "a = person(height=1.5)\n");
+  assert.equal(resize("a = person()\n", HEIGHT, 1.5), "a = person(height=1.5)\n");
+  assert.equal(resize("a = person()\n", WIDTH, 1), null);
+  const walks = 'a = person(moves=[("walk", (2, 0, 0)), ("stop", 1)])\n';
+  assert.deepEqual(extent(walks).can, [null, null, true]);
+  assert.equal(resize(walks, HEIGHT, 1.5), 'a = person(height=1.5, moves=[("walk", (2, 0, 0)), ("stop", 1)])\n');
+});
+
+test("the height of a person is in the unit of the scene, and the script has it in metres", () => {
+  for (const [unit, metre] of [["mm", 1000], ["cm", 100], ["m", 1]] as const) {
+    for (const [text, height, after] of [["person()", 1.7, "person(height=1.6)"], ["person(height=1.8)", 1.8, "person(height=1.6)"], ['person(pose="sit", height=1.8)', 1.8, 'person(pose="sit", height=1.6)']] as const) {
+      const script = (person: string) => `units("${unit}")\na = ${person}\n`;
+      near([extent(script(text)).size[2]], [height * metre]);
+      const shorter = resize(script(text), HEIGHT, 1.6 * metre)!;
+      assert.equal(shorter, script(after));
+      const scene = session.run(shorter);
+      assert.ok(scene.ok, "message" in scene ? scene.message : "");
+      const { size } = scene.parts[0].measures!;
+      if (!text.includes("sit")) assert.ok(Math.abs(size[2] / metre - 1.6) < 0.03, `${size[2]} ${unit}`);
+      for (const wrong of [1.2, 2.5]) assert.equal(resize(script(text), HEIGHT, wrong * metre), null);
+    }
+  }
+});
+
+test("a person that somebody scaled has another height than the script says, and it cannot be edited here", () => {
+  const giant = "a = person(height=1.8) | scale(2)\n";
+  const { size, can } = extent(giant);
+  assert.ok(Math.abs(size[2] - 3.6) < 0.1, `${size[2]}`);
+  assert.deepEqual(can, [null, null, false]);
+  assert.equal(resize(giant, HEIGHT, 1.7), null);
+});
+
+test("the question comes in turns, so something else can go between two tries, and it ends with the same answer", () => {
+  const script = "a = sphere(10, segs=64) | smooth_add(box(14, 14, 14), 2) | smooth_add(cyl(4, 40), 2)\n";
+  const numbers = fields(script, "a", OPERATIONS);
+  let turns = 0;
+  const one = () => session.extent(script, "a", numbers, 0);
+  let answer = one();
+  for (; answer === "later" && turns < 100; turns++) {
+    // Another script and another part in between do no harm.
+    if (turns === 1) assert.equal(session.run("b = box(1, 2, 3)\n").ok, true);
+    answer = one();
+  }
+  assert.ok(turns >= 5 && turns < 100, `${turns} turns`);
+  assert.deepEqual(answer, session.extent(script, "a", numbers));
+  near((answer as Extent).size, [20, 20, 40], 0.5);
+});
+
+test("the question is about one part, so the engine never makes the rest of a large scene for it", () => {
+  const made: string[] = [];
+  const counted = new Session(
+    Object.assign(Object.create(engine), {
+      createSession() {
+        const scene = engine.createSession();
+        const { run } = scene;
+        scene.run = (...given) => {
+          const result = run.apply(scene, given);
+          made.push(...result.nodes.map(({ name }) => name));
+          return result;
+        };
+        return scene;
+      },
+    }),
+  );
+  const rest = Array.from({ length: 60 }, (_, i) => `p${i} = sphere(1) | move(${i * 3}, 0, 0)`).join("\n");
+  const script = `units("mm")\nw = 2\n${rest}\n_base = box(w, 1, 1)\ngroup("all", ["p1", "p2"])\na = _base | move(0, 9, 0)\n`;
+  const numbers = fields(script, "a", OPERATIONS);
+  assert.equal(counted.run(script).ok, true);
+  assert.ok(made.length > 60);
+  made.length = 0;
+  near((counted.extent(script, "a", numbers) as Extent).size, [2, 1, 1]);
+  assert.match(counted.resize(script, "a", numbers, HEIGHT, 3)!, /a = _base \| (?:scale|move)/);
+  assert.deepEqual([...new Set(made)], ["a"]);
+});
+
+test("a part with an image has its measures, also while the page does not have the image", () => {
+  const wall = 'a = box(2, 1, 1) | mat("brick", texture="brick.png") | box_uv(size=0.5)\n';
+  // The page always shows a scene before it asks, and grey takes the place of the image from there on.
+  assert.equal(session.run(wall).ok, true);
+  near(extent(wall).size, [2, 1, 1]);
+  assert.equal(resize(wall, WIDTH, 3), wall.replace("box(2", "box(3"));
+});
+
+test("nothing has no width, and nobody makes a part of it", () => {
+  for (const value of [0, -1, Number.NaN]) assert.equal(resize("a = box(1, 1, 1)\n", WIDTH, value), null);
+});
+
+test("a number that other parts use changes them too, and the panel can say which", () => {
+  assert.deepEqual(extent("w = 2\na = box(w, 1, 1)\nb = box(w, 3, 3)\n").also[WIDTH], ["b"]);
+  assert.deepEqual(extent("a = box(2, 1, 1)\nb = box(2, 3, 3)\n").also[WIDTH], []);
+});

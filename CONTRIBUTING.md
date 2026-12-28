@@ -69,6 +69,7 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 | WebAssembly module for people, which a page loads with its first person | 120 KB |
 | Body of a person, which a page loads with its first person | 600 KB |
 | MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
+| MCP tool descriptions of `alchemesh-print` | 1,900 bytes, for exactly four tools |
 
 Two more promises have no number:
 

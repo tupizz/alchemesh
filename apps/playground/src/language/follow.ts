@@ -3,12 +3,12 @@
  * list, or what a call gives to a function of the script. Only what gets there as it is counts. After
  * any calculation there is no single place that a person could change instead.
  */
-import { cellsOf } from "../files/table.ts";
+import type { Cell, Rows } from "../files/table.ts";
 import { call, NUMBER, type Range, split, type Step } from "./reading.ts";
 import { isDefinition, statements } from "./statements.ts";
 
 /** The rows of the tables that a script loads, by the name of the file. */
-export type Tables = ReadonlyMap<string, readonly string[]>;
+export type Tables = ReadonlyMap<string, Rows>;
 
 export interface Written extends Range {
   value: number | string;
@@ -27,7 +27,7 @@ interface Place {
   scope: Scope;
   variable?: string;
   /** In a table that comes from a file: the row, and then the value. */
-  file?: { name: string; row: (number | string)[]; value?: number | string };
+  file?: { name: string; row: readonly Cell[]; value?: number | string };
 }
 interface Macro {
   params: { name: string; otherwise: Range | null }[];
@@ -183,18 +183,18 @@ export class Follower {
   }
 
   /** The rows that `load_csv` gives. */
-  #table(range: Range): { name: string; row: (at: number) => (number | string)[] | null } | null {
+  #table(range: Range): { name: string; row: (at: number) => readonly Cell[] | null } | null {
     const { name: called, args } = call(this.#script, range);
     if (called !== "load_csv") return null;
     const given = (names: string[], place: number) => args.find(({ name }) => name && names.includes(name)) ?? (args[place]?.name === null ? args[place] : undefined);
     const text = (argument?: Range) => argument && this.find(argument)?.value;
     const [file, separator = ","] = [text(given(["path", "file"], 0)), text(given(["sep", "delimiter"], 2))];
-    const lines = this.#tables.get(String(file));
+    const rows = this.#tables.get(String(file));
     const header = given(["header"], 1)?.text ?? "false";
     // An option that is calculated can be anything.
-    if (!lines || typeof separator !== "string" || !/^(?:true|false)$/i.test(header)) return null;
+    if (!rows || typeof separator !== "string" || !/^(?:true|false)$/i.test(header)) return null;
     const first = /^true$/i.test(header) ? 1 : 0;
-    return { name: String(file), row: (at) => (lines[at + first] === undefined ? null : cellsOf(lines[at + first], separator)) };
+    return { name: String(file), row: (at) => rows(separator)[at + first] ?? null };
   }
 
   /** `null` for a list that a loop makes. */
