@@ -13,6 +13,7 @@ import { delimiter, dirname, extname, isAbsolute, join, parse, sep } from "node:
 import { performance } from "node:perf_hooks";
 import { loadAlchemesh } from "../lib/index.mjs";
 import { BLENDER_WRITERS, writeThroughBlender } from "./blender-bridge.mjs";
+import { EditorLink, editorLinkMode, INSTRUCTIONS } from "./editor-link.mjs";
 import { evalWithFiles, limitImports, positiveInteger, setting, unsupportedPath } from "./local-files.mjs";
 
 const VERSION = JSON.parse(
@@ -342,6 +343,8 @@ const ROOTS = startOrExit(() => {
   const given = parseRoots(process.argv.slice(2), setting("MCP_ROOT"));
   return given.length > 0 ? given : [defaultRoot()];
 });
+
+const LINK_MODE = startOrExit(() => editorLinkMode(process.argv.slice(2)));
 
 const insideRoots = (real) => real !== null && ROOTS.some((root) => isInside(real, root));
 
@@ -774,6 +777,8 @@ async function runServer() {
   const editor = bridge && await bridge.connectEditor(flag.slice("--editor=".length), process.cwd());
   const tools = bridge ? bridge.editorTools : engine.mcpTools();
   let session = engine.createSession();
+  // A paired session works in the editor itself.
+  const link = new EditorLink(editor ? "off" : LINK_MODE, (path) => assertInsideRoots(path, "filesystem import path"));
   let recSeq = 0;
   let journalWarningShown = false;
   let prevCallFailed = false;
@@ -813,6 +818,7 @@ async function runServer() {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {}, prompts: {}, resources: {} },
           serverInfo: { name: "alchemesh-mcp", version: VERSION },
+          ...(!editor && LINK_MODE !== "off" && { instructions: INSTRUCTIONS }),
         },
       });
     } else if (method === "ping") {
@@ -854,7 +860,9 @@ async function runServer() {
         engine = await loadAlchemesh(undefined, { fresh: true });
         limitImports(engine, LIMITS);
         session = engine.createSession();
+        link.forget();
       }
+      const ms = performance.now() - t0;
       const isRetry = prevCallFailed && !isError;
       prevCallFailed = Boolean(isError);
       if (logPath) {
@@ -868,7 +876,7 @@ async function runServer() {
           isError,
           text,
           pngs,
-          performance.now() - t0,
+          ms,
           isRetry
         );
         if (error && !journalWarningShown) {
@@ -888,6 +896,8 @@ async function runServer() {
           }
         }
       }
+      const editorLine = await link.after(session, name, args, { failed: isError, ms });
+      if (editorLine) content.push({ type: "text", text: editorLine });
       send({
         jsonrpc: "2.0",
         id,
@@ -905,6 +915,7 @@ async function runServer() {
     }
   }
   editor?.close();
+  link.close();
   session.free();
 }
 

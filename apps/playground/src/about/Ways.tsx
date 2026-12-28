@@ -15,7 +15,6 @@ END
 node cup.mjs`;
 const WAYS = [
   { where: "In a terminal", lines: `${INSTALL}\necho 'cup = cyl(40, 90) | shell(4, open_top=true)' > cup.alchemesh\nnpx alchemesh eval cup.alchemesh --unit mm --out cup.glb` },
-  { where: "In Claude Code", lines: `${INSTALL}\nclaude mcp add alchemesh -- \\\n  node "$PWD/node_modules/alchemesh/bin/alchemesh-mcp.mjs" --root "$PWD"` },
   { where: "In JavaScript", lines: `${INSTALL}\n${MAKE}` },
   { where: "In Rust", lines: "cargo add --git https://github.com/tupizz/alchemesh alchemesh-core alchemesh-lang" },
 ];

@@ -88,7 +88,8 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
         resps[2]
     );
     assert_eq!(resps[3]["result"]["isError"], json!(false));
-    assert_eq!(resps[3]["result"]["content"].as_array().unwrap().len(), 2);
+    // The text, the picture and the link to the online editor.
+    assert_eq!(resps[3]["result"]["content"].as_array().unwrap().len(), 3);
     // inline=false wrote the PNG to disk but omitted the inline image block (0 vision tokens).
     assert_eq!(resps[4]["result"]["isError"], json!(false));
     assert_eq!(resps[4]["result"]["content"].as_array().unwrap().len(), 1);

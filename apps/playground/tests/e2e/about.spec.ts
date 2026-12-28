@@ -33,12 +33,32 @@ const countDraws = (page: Page, hasPixels = true) =>
       if (it.hasPixels) drawArrays.apply(this, what);
     };
   }, hasPixels);
-/** Ends when the page has drawn a picture in the new way. */
-const showPixels = (page: Page, hasPixels: boolean) =>
-  page.evaluate(async (hasPixels) => {
-    Object.assign(globalThis, { hasPixels });
-    for (let picture = 0; picture < 2; picture++) await new Promise(requestAnimationFrame);
-  }, hasPixels);
+type Place = { x: number; y: number; width: number; height: number };
+/**
+ * Lets the page draw one whole picture, and gives the points of these places of the canvas.
+ * A screenshot asks for more than one, and without a graphics card each takes a second.
+ */
+const pointsOf = (page: Page, canvas: string, places: Place[]): Promise<string[]> =>
+  page.evaluate(
+    async ({ canvas, places }) => {
+      const it = globalThis as unknown as { hasPixels: boolean };
+      const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d", { willReadFrequently: true })!;
+      const seen = document.querySelector<HTMLCanvasElement>(canvas)!;
+      const { x, y, width, height } = seen.getBoundingClientRect();
+      // Asked for within a picture, so the next one of the page comes before it.
+      await new Promise(requestAnimationFrame);
+      it.hasPixels = true;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => {
+          context.drawImage(seen, x, y, width, height);
+          resolve();
+        }),
+      );
+      it.hasPixels = false;
+      return places.map((place) => context.getImageData(place.x, place.y, place.width, place.height).data.join());
+    },
+    { canvas, places },
+  );
 const draws = (page: Page) => page.evaluate(() => (globalThis as unknown as { draws: number }).draws);
 
 /** Every picture seems to take as long, so a computer without a graphics card is not slow for the page. In milliseconds, and the page calls 50 slow. */
@@ -65,6 +85,9 @@ const countLit = (page: Page) =>
 const lit = (page: Page) => page.evaluate(() => (globalThis as unknown as { lit: string[] }).lit);
 
 test.describe("with a pointer", () => {
+  // Its first test can meet a cold server, and without a graphics card each picture of the page can take a second.
+  test.describe.configure({ timeout: 120_000 });
+
   test("the lamp turns to the pointer, and a click opens the object in the editor", async ({ page }) => {
     const broken: string[] = [];
     page.on("console", (message) => message.type() === "error" && broken.push(message.text()));
@@ -87,7 +110,7 @@ test.describe("with a pointer", () => {
     await countLit(page);
     await page.goto("/about");
     await live(page).waitFor();
-    await expect.poll(async () => (await lit(page)).length).toBeGreaterThan(1);
+    await expect.poll(async () => (await lit(page)).length, { timeout: 60_000 }).toBeGreaterThan(1);
     expect((await lit(page)).slice(0, 2)).toEqual(["clock", "engine"]);
     await expect(page.locator("[data-object][data-lit] span")).toHaveCSS("opacity", "1");
     await page.mouse.move(700, 300);
@@ -236,22 +259,10 @@ test("the machines work and the person walks as long as the first screen is seen
   await page.waitForTimeout(1500);
   const names = ["Clock", "Engine", "Robot arm"];
   const places = await Promise.all(names.map(async (name) => (await object(page, name).boundingBox())!));
-  /** The points of each machine, all out of one picture. Between two of them the machines go on without pixels, so they get far on any computer. */
-  const look = async () => {
-    await showPixels(page, false);
-    await page.waitForTimeout(500);
-    await showPixels(page, true);
-    const picture = await page.screenshot();
-    return page.evaluate(async ({ bytes, places }) => {
-      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
-      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
-      context.drawImage(image, 0, 0);
-      return places.map(({ x, y, width, height }) => context.getImageData(x, y, width, height).data.join());
-    }, { bytes: [...picture], places });
-  };
+  const look = () => pointsOf(page, "section[data-live] canvas", places);
   const before = await look();
+  for (const points of before) expect(new Set(points.split(",")).size).toBeGreaterThan(50);
   await expect.poll(async () => (await look()).flatMap((points, i) => (points === before[i] ? names[i] : [])), { message: "what stands still" }).toEqual([]);
-  await showPixels(page, false);
   const left = async () => (await object(page, "Person").boundingBox())!.x;
   const start = await left();
   await expect.poll(async () => Math.abs((await left()) - start), { timeout: 15_000 }).toBeGreaterThan(40);
@@ -473,9 +484,10 @@ test.describe("an object in the hands of the reader", () => {
     await expect(stage(page)).toHaveAttribute("data-made", /^cup_x = 400$/m);
     // The light and the turn come to rest, and the engine makes the motion.
     await page.waitForTimeout(4000);
-    await showPixels(page, true);
-    const before = await canvas.screenshot();
-    await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 15_000 }).toBe(false);
+    const look = async () => (await pointsOf(page, "[data-shows] canvas", [(await canvas.boundingBox())!]))[0];
+    const before = await look();
+    expect(new Set(before.split(",")).size).toBeGreaterThan(50);
+    await expect.poll(async () => (await look()) === before, { timeout: 15_000 }).toBe(false);
   });
 
   test("an object that is turned comes to rest as soon when the computer draws slowly", async ({ page }) => {

@@ -65,7 +65,7 @@ impl Body {
             }
             joint.is_some()
         };
-        let arms = SIDES.map(|side| ["shoulder", "arm", "elbow", "hand"].map(|part| self.joint(&format!("{}_{part}", side.name()))));
+        let arms = SIDES.map(|side| self.limb(side, ["shoulder", "arm", "elbow", "hand"]));
         let rest: Vec<[u32; 4]> = self.quads.iter().zip(&self.region_of).filter(|(_, region)| usize::from(**region) < 4).map(|(quad, _)| *quad).step_by(EVERY_FACE).collect();
         let rest: Vec<[u32; 4]> = rest.into_iter().filter(|quad| arms.iter().all(|[collar, ..]| !carried_by(quad[0] as usize, *collar))).collect();
         let surface = |shaped: &Shaped, motions: &[Motion]| -> Vec<Piece> {

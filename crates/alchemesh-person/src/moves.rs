@@ -1,15 +1,18 @@
-//! A person who moves: walks to a point, turns, stops and waves.
+//! A person who moves: walks to a point, turns, stops, waves and takes a pose.
 //!
 //! A walk is a list of footprints and a formula between them. A foot keeps its print from the moment it
 //! lands to the moment it leaves, and only the hips, the knees and the arms follow from there. So a foot
-//! that carries the person never slides. Every move starts and ends in the pose `stand`.
+//! that carries the person never slides.
+//!
+//! A person stands between two moves, or stays in a pose. Whoever sits down keeps the place on the floor
+//! where they stood, and goes back to it by the same way before a walk, a turn or another pose.
 
 use std::f64::consts::PI;
 
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{SIDES, Turn, after, around, back, between, mix, turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, lowest, mix, turn};
 use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped};
 
@@ -20,10 +23,12 @@ pub enum Move {
     Walk([f64; 2]),
     /// Turns on the spot, in radians, to their left when it is more than zero
     Turn(f64),
-    /// Stands for some seconds
+    /// Stays as they are for some seconds
     Stop(f64),
     /// Waves for some seconds with the right hand
     Wave(f64),
+    /// Takes one of the poses of [`Pose::names`], and stays in it for some seconds
+    Pose(&'static str, f64),
 }
 
 const LEFT: Vec3 = Vec3::new(1.0, 0.0, 0.0);
@@ -41,6 +46,13 @@ const EARLY: usize = 3;
 /// More than this and the person turns before the first step, in steps of at most `MOST_TURN`.
 const FREE_TURN: f64 = 30.0 * PI / 180.0;
 const MOST_TURN: f64 = 75.0 * PI / 180.0;
+/// How long someone 1.7 m tall takes to a pose, with the arms alone and with the whole body, in seconds
+const TO_POSE: [f64; 2] = [0.7, 1.8];
+/// The part of that in which one foot goes to its print, and the one after which the hips start
+const TO_PRINT: f64 = 0.34;
+const HIPS_WAIT: f64 = 0.12;
+/// How far a person leans for each metre that the hips go back, in radians
+const LEAN: f64 = 1.5;
 
 /// Where a foot is on the floor, by its ankle, and where it points.
 #[derive(Debug, Clone, Copy)]
@@ -70,22 +82,56 @@ struct Foot {
     yaw: f64,
 }
 
+/// What brings a leg to its foot.
+#[derive(Debug, Clone, Copy)]
+struct Leg {
+    ankle: Vec3,
+    foot: Turn,
+    toes: f64,
+    /// How the thigh and the shin turn before they point to the foot, so that a leg does not wring
+    from: [Turn; 2],
+    /// The side of the knee
+    ahead: Vec3,
+}
+
+impl From<Foot> for Leg {
+    fn from(Foot { ankle, pitch, toes, yaw }: Foot) -> Self {
+        let level = yawed(yaw);
+        Self { ankle, foot: after(level, around(LEFT, pitch)), toes, from: [level; 2], ahead: turn(level, -BEHIND) }
+    }
+}
+
+/// A pose that a person stays in.
+struct Held {
+    name: &'static str,
+    pose: Pose,
+    /// How every bone is turned and where it is, for someone who stood at the origin
+    gone: Vec<(Turn, Vec3)>,
+    /// How long they take to it
+    seconds: f64,
+    /// How far they lean on the way, in radians
+    lean: f64,
+}
+
 /// A person at some moment, before the legs are on the feet.
 struct Moment {
     /// The arms, the back and the head
     pose: Pose,
     hips: Vec3,
     tilt: Turn,
-    feet: [Foot; 2],
+    legs: [Leg; 2],
     /// How far a leg can stretch, beside a leg in `stand`
     stretch: f64,
 }
 
 /// What a body has to know to stand and walk.
 struct Walker<'a> {
+    body: &'a Body,
     shaped: &'a Shaped,
     stand: Pose,
     wave: Pose,
+    /// How every bone is turned in `stand`, and where it is
+    up: Vec<(Turn, Vec3)>,
     /// How large the person is beside someone of 1.7 m
     size: f64,
     hips: Vec3,
@@ -144,32 +190,51 @@ impl Body {
         let mut place = Place { at: Vec3::ZERO, yaw: 0.0 };
         let mut moments = Vec::new();
         let mut late = 0.0;
-        for one in moves {
-            let start = place;
-            let steps = walker.steps(&mut place, *one);
-            let seconds = match one {
-                Move::Walk(_) | Move::Turn(_) => steps.last().map_or(0.0, |step| step.lands + 0.2 * walker.step_time()),
-                Move::Stop(seconds) | Move::Wave(seconds) => *seconds,
-            };
+        let mut film = |seconds: f64, at: &dyn Fn(f64) -> Moment| {
             let mut now = late;
             while now < seconds {
-                moments.push(match one {
-                    Move::Walk(_) | Move::Turn(_) => walker.walking(start, &steps, now),
-                    Move::Stop(_) => walker.standing(place),
-                    Move::Wave(_) => walker.waving(place, now, seconds),
-                });
+                moments.push(at(now));
                 now += 1.0 / Self::MOMENTS;
             }
             late = now - seconds;
+        };
+        let mut held: Option<Held> = None;
+        for one in moves {
+            let was = held.as_ref().map(|held| held.name);
+            let next = match one {
+                Move::Pose(name, _) => Some(*name).filter(|name| *name != "stand"),
+                Move::Stop(_) | Move::Wave(_) => was,
+                Move::Walk(_) | Move::Turn(_) => None,
+            };
+            if next != was {
+                // Out of one pose by the way they came, and then into the other.
+                let goal = next.map(|name| walker.held(name));
+                for (start, held) in [(1.0, &held), (0.0, &goal)] {
+                    if let Some(held) = held {
+                        film(held.seconds, &|now| walker.taking(place, held, (start - now / held.seconds).abs()));
+                    }
+                }
+                held = goal;
+            }
+            let start = place;
+            let steps = walker.steps(&mut place, *one);
+            match one {
+                Move::Walk(_) | Move::Turn(_) => {
+                    let seconds = steps.last().map_or(0.0, |step| step.lands + 0.2 * walker.step_time());
+                    film(seconds, &|now| walker.walking(start, &steps, now));
+                }
+                Move::Stop(seconds) | Move::Pose(_, seconds) => film(*seconds, &|_| walker.staying(place, held.as_ref())),
+                Move::Wave(seconds) => film(*seconds, &|now| walker.waving(walker.staying(place, held.as_ref()), now, *seconds)),
+            }
         }
-        moments.push(walker.standing(place));
+        moments.push(walker.staying(place, held.as_ref()));
 
         // The hips come down where a leg would be too short. They start before that and end after it.
         let low: Vec<f64> = moments.iter().map(|moment| walker.too_high(moment)).collect();
-        let near = |of: &[f64], at: usize| of[at.saturating_sub(EARLY)..(at + EARLY + 1).min(of.len())].to_vec();
-        let wide: Vec<f64> = (0..low.len()).map(|at| near(&low, at).into_iter().fold(0.0, f64::max)).collect();
+        let near = |at: usize| at.saturating_sub(EARLY)..(at + EARLY + 1).min(low.len());
+        let wide: Vec<f64> = (0..low.len()).map(|at| low[near(at)].iter().copied().fold(0.0, f64::max)).collect();
         for (at, moment) in moments.iter_mut().enumerate() {
-            let around = near(&wide, at);
+            let around = &wide[near(at)];
             moment.hips.z -= around.iter().sum::<f64>() / around.len() as f64;
         }
         moments.into_iter().map(|moment| walker.posed(moment)).collect()
@@ -181,12 +246,7 @@ impl Body {
 
 impl<'a> Walker<'a> {
     fn new(body: &'a Body, shaped: &'a Shaped) -> Self {
-        let named = |name: &str| {
-            let mut pose = Pose::named(body, name).unwrap_or_else(|_| Pose::rest(body));
-            body.make_room(shaped, &mut pose);
-            pose
-        };
-        let of = |parts: [&str; 4]| SIDES.map(|side| parts.map(|part| body.joint(&format!("{}_{part}", side.name()))));
+        let of = |parts: [&str; 4]| SIDES.map(|side| body.limb(side, parts));
         let joints = Joints {
             hips: body.joint("hips"),
             spine: ["spine_1", "spine_2", "spine_3"].map(|name| body.joint(name)),
@@ -194,19 +254,21 @@ impl<'a> Walker<'a> {
             arms: of(["shoulder", "arm", "elbow", "hand"]),
             legs: of(["leg", "knee", "foot", "toe_base"]),
         };
-        let stand = named("stand");
+        let stand = named(body, shaped, "stand");
         let motions = body.motions(shaped, &stand);
-        let floor = body.bend(shaped, &motions).iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        let floor = lowest(&body.bend(shaped, &motions));
         let at = |joint: usize| shaped.joints[joint].mul_mat3(&motions[joint].turn) + Vec3::from_array(motions[joint].shift);
         let hips = at(joints.hips);
-        let low = shaped.verts.iter().map(|p| p.z).fold(f64::MAX, f64::min);
+        let low = lowest(&shaped.verts);
         let sole = |foot: usize| {
             let own = shaped.verts.iter().zip(&body.weights).filter(|(p, bones)| usize::from(bones[0].0) == foot && p.z < low + 0.03);
             own.map(|(p, _)| *p - shaped.joints[foot]).collect()
         };
-        Self {
+        let mut walker = Self {
+            body,
             shaped,
-            wave: named("wave"),
+            wave: named(body, shaped, "wave"),
+            up: Vec::new(),
             size: shaped.verts.iter().map(|p| p.z).fold(0.0, f64::max) / 1.7,
             hips: hips - UP * floor,
             ankles: joints.legs.map(|leg| at(leg[2]) - hips),
@@ -214,7 +276,9 @@ impl<'a> Walker<'a> {
             soles: joints.legs.map(|leg| sole(leg[2])),
             stand,
             joints,
-        }
+        };
+        walker.up = body.gone(shaped, &walker.posed(walker.standing(Place { at: Vec3::ZERO, yaw: 0.0 })));
+        walker
     }
 
     fn step_time(&self) -> f64 {
@@ -237,7 +301,7 @@ impl<'a> Walker<'a> {
                 (way, turned(place.yaw, way.x.atan2(-way.y)))
             }
             Move::Turn(by) => (Vec3::ZERO, by),
-            Move::Stop(_) | Move::Wave(_) => return steps,
+            Move::Stop(_) | Move::Wave(_) | Move::Pose(..) => return steps,
         };
         let far = way.len();
         let walks = far >= 0.02;
@@ -283,12 +347,82 @@ impl<'a> Walker<'a> {
     }
 
     fn standing(&self, place: Place) -> Moment {
-        let feet = [0, 1].map(|foot| self.flat(self.print(foot, place, 1.0)));
-        Moment { pose: self.stand.clone(), hips: place.at + turn(yawed(place.yaw), self.hips), tilt: yawed(place.yaw), feet, stretch: 1.0 }
+        let legs = [0, 1].map(|foot| {
+            let Print { ankle, yaw } = self.print(foot, place, 1.0);
+            Foot { ankle, pitch: 0.0, toes: 0.0, yaw }.into()
+        });
+        Moment { pose: self.stand.clone(), hips: place.at + turn(yawed(place.yaw), self.hips), tilt: yawed(place.yaw), legs, stretch: 1.0 }
     }
 
-    fn flat(&self, Print { ankle, yaw }: Print) -> Foot {
-        Foot { ankle, pitch: 0.0, toes: 0.0, yaw }
+    fn staying(&self, place: Place, held: Option<&Held>) -> Moment {
+        held.map_or_else(|| self.standing(place), |held| self.taking(place, held, 1.0))
+    }
+
+    /// A pose around the place where someone stands: the feet that are flat in it are where they were.
+    fn held(&self, name: &'static str) -> Held {
+        let mut pose = named(self.body, self.shaped, name);
+        self.body.put_down(self.shaped, &mut pose);
+        let mut gone = self.body.gone(self.shaped, &pose);
+        let feet = self.joints.legs.map(|leg| leg[2]);
+        let ways = feet.map(|foot| self.up[foot].1 - gone[foot].1);
+        let way = match feet.map(|foot| gone[foot].0[3].abs() > 0.999) {
+            [true, false] => ways[0],
+            [false, true] => ways[1],
+            _ => (ways[0] + ways[1]) * 0.5,
+        };
+        for (_, at) in &mut gone {
+            *at += Vec3::new(way.x, way.y, 0.0);
+        }
+        let whole = [self.joints.hips, feet[0], feet[1]].iter().any(|joint| (gone[*joint].1 - self.up[*joint].1).len() > 0.01);
+        // How far behind the feet the hips go.
+        let behind = |of: &[(Turn, Vec3)]| of[self.joints.hips].1.y - 0.5 * (of[feet[0]].1.y + of[feet[1]].1.y);
+        let lean = LEAN * (behind(&gone) - behind(&self.up)).max(0.0) / self.size;
+        Held { name, pose, gone, seconds: TO_POSE[usize::from(whole)] * self.size.sqrt(), lean }
+    }
+
+    /// On the way from `stand`, where `part` is 0, to a pose, where it is 1. One foot after the other goes to
+    /// its print. The hips go back before they go down, as on a chair, and the chest leans over the feet.
+    fn taking(&self, place: Place, held: &Held, part: f64) -> Moment {
+        let (from, to) = (&self.up, &held.gone);
+        let much = smooth((part - HIPS_WAIT) / (1.0 - HIPS_WAIT));
+        let (level, high) = sin_cos(0.5 * PI * much);
+        let way = to[self.joints.hips].1 - from[self.joints.hips].1;
+        let hips = from[self.joints.hips].1 + Vec3::new(way.x * level, way.y * level, way.z * (1.0 - high));
+
+        let mut pose = held.pose.clone();
+        for (own, stand) in pose.turns.iter_mut().zip(&self.stand.turns) {
+            *own = mix(*stand, *own, much);
+        }
+        let lean = held.lean * sin_cos(PI * much).0;
+        let bow = |share: f64| around(LEFT, share * lean);
+        // The arms hang and the face looks ahead while the chest leans.
+        let ([low, middle, high], [neck, head], [left, right]) = (self.joints.spine, self.joints.head, self.joints.arms.map(|arm| arm[1]));
+        for (joint, share) in [(low, 1.0 / 6.0), (middle, 1.0 / 6.0), (high, 1.0 / 6.0), (neck, -0.25), (head, -0.25), (left, -1.0), (right, -1.0)] {
+            pose.turns[joint] = after(bow(share), pose.turns[joint]);
+        }
+        let tilt = after(bow(0.5), mix(from[self.joints.hips].0, to[self.joints.hips].0, much));
+
+        let level = yawed(place.yaw);
+        let there = |p: Vec3| place.at + turn(level, p);
+        let legs = [0, 1].map(|side| {
+            let [leg, knee, foot, _] = self.joints.legs[side];
+            let step = (part / TO_PRINT - side as f64).clamp(0.0, 1.0);
+            let way = to[foot].1 - from[foot].1;
+            let lift = UP * (0.25 * way.len().sqrt() * sin_cos(PI * step).0.powi(2));
+            let own = |joint: usize, part: f64| after(level, mix(from[joint].0, to[joint].0, part));
+            // The knee stays before the leg, and ends on the side where the pose has it.
+            let [thigh, shank] = [knee, foot].map(|joint| to[joint].1 - to[leg].1);
+            let along = shank.normalized();
+            let side_of = (thigh - along * thigh.dot(along)).normalized();
+            Leg {
+                ankle: there(from[foot].1 + way * smooth(step) + lift),
+                foot: own(foot, smooth(step)),
+                toes: 0.0,
+                from: [own(leg, much), own(knee, much)],
+                ahead: turn(level, side_of * much - BEHIND * (1.0 - much)),
+            }
+        });
+        Moment { pose, hips: there(hips), tilt: after(level, tilt), legs, stretch: 1.0 }
     }
 
     /// A foot on its print with the heel or the toes up. It turns around the part that stays on the floor.
@@ -361,7 +495,7 @@ impl<'a> Walker<'a> {
     fn walking(&self, start: Place, steps: &[Step], now: f64) -> Moment {
         let time = self.step_time();
         let first = [0, 1].map(|foot| self.print(foot, start, 1.0));
-        let feet = [0, 1].map(|foot| self.foot(foot, first[foot], steps, now));
+        let legs = [0, 1].map(|foot| self.foot(foot, first[foot], steps, now).into());
 
         // Whenever a foot lands, the hips are between the two.
         let nth = ((now / time) as usize).min(steps.len());
@@ -430,18 +564,17 @@ impl<'a> Walker<'a> {
             let forearm = (self.shaped.joints[hand] - self.shaped.joints[elbow]).normalized();
             pose.turns[hand] = after(around(forearm, own * (35.0 * much).to_radians()), pose.turns[hand]);
         }
-        Moment { pose, hips, tilt: after(yawed(yaw), tilt), feet, stretch: 0.998 }
+        Moment { pose, hips, tilt: after(yawed(yaw), tilt), legs, stretch: 0.998 }
     }
 
-    fn waving(&self, place: Place, now: f64, seconds: f64) -> Moment {
+    fn waving(&self, mut moment: Moment, now: f64, seconds: f64) -> Moment {
         let rise = 0.6_f64.min(seconds / 2.0);
         let much = smooth(now / rise) * smooth((seconds - now) / rise);
-        let mut moment = self.standing(place);
         let pose = &mut moment.pose;
         let [shoulder, arm, elbow, hand] = self.joints.arms[1];
         for joint in 0..pose.turns.len() {
             if joint != self.joints.hips && !self.joints.legs.iter().flatten().any(|leg| *leg == joint) {
-                pose.turns[joint] = mix(self.stand.turns[joint], self.wave.turns[joint], much);
+                pose.turns[joint] = mix(pose.turns[joint], self.wave.turns[joint], much);
             }
         }
         // The forearm goes from side to side, and the hand is a little late.
@@ -456,41 +589,43 @@ impl<'a> Walker<'a> {
     }
 
     /// How far the hips are over what the legs can reach, when they stretch as far as in `stand`.
-    fn too_high(&self, Moment { hips, tilt, feet, stretch, .. }: &Moment) -> f64 {
+    fn too_high(&self, Moment { hips, tilt, legs, stretch, .. }: &Moment) -> f64 {
         let rest = |joint: usize| self.shaped.joints[joint];
-        let over = |((&[leg, ..], ankle), foot): ((&[usize; 4], &Vec3), &Foot)| {
+        let over = |((&[leg, ..], ankle), foot): ((&[usize; 4], &Vec3), &Leg)| {
             let carried = rest(leg) - rest(self.joints.hips);
             let long = (*ankle - carried).len() * stretch;
             let from = *hips + turn(*tilt, carried) - foot.ankle;
             from.z - (long * long - from.x * from.x - from.y * from.y).max(0.0).sqrt()
         };
-        self.joints.legs.iter().zip(&self.ankles).zip(feet).map(over).fold(0.0, f64::max)
+        self.joints.legs.iter().zip(&self.ankles).zip(legs).map(over).fold(0.0, f64::max)
     }
 
     /// Puts the hips in their place and the legs on their feet.
-    fn posed(&self, Moment { mut pose, hips, tilt, feet, .. }: Moment) -> Pose {
+    fn posed(&self, Moment { mut pose, hips, tilt, legs, .. }: Moment) -> Pose {
         let rest = |joint: usize| self.shaped.joints[joint];
         pose.shift = hips - rest(self.joints.hips);
         pose.turns[self.joints.hips] = tilt;
-        for ([leg, knee, foot, toes], goal) in self.joints.legs.into_iter().zip(feet) {
+        for ([leg, knee, foot, toes], goal) in self.joints.legs.into_iter().zip(legs) {
             let from = hips + turn(tilt, rest(leg) - rest(self.joints.hips));
             let bones = [rest(knee) - rest(leg), rest(foot) - rest(knee)];
-            let ahead = turn(yawed(goal.yaw), -BEHIND);
-            let Ok(way) = reach(from.to_array(), bones.map(|bone| bone.len()), goal.ankle.to_array(), ahead.to_array()) else { continue };
+            let Ok(way) = reach(from.to_array(), bones.map(|bone| bone.len()), goal.ankle.to_array(), goal.ahead.to_array()) else { continue };
             let (middle, end) = (Vec3::from_array(way.middle), Vec3::from_array(way.end));
-            // From the direction that the foot has, so that a leg does not wring.
-            let turned = |bone: Vec3, to: Vec3| {
-                let base = yawed(goal.yaw);
-                after(base, between(bone.normalized(), turn(back(base), to.normalized())))
-            };
-            let (thigh, shin) = (turned(bones[0], middle - from), turned(bones[1], end - middle));
+            let turned = |base: Turn, bone: Vec3, to: Vec3| after(base, between(bone.normalized(), turn(back(base), to.normalized())));
+            let (thigh, shin) = (turned(goal.from[0], bones[0], middle - from), turned(goal.from[1], bones[1], end - middle));
             pose.turns[leg] = after(back(tilt), thigh);
             pose.turns[knee] = after(back(thigh), shin);
-            pose.turns[foot] = after(back(shin), after(yawed(goal.yaw), around(LEFT, goal.pitch)));
+            pose.turns[foot] = after(back(shin), goal.foot);
             pose.turns[toes] = around(LEFT, -goal.toes);
         }
         pose
     }
+}
+
+/// A pose of a body, with room for its arms.
+fn named(body: &Body, shaped: &Shaped, name: &str) -> Pose {
+    let mut pose = Pose::named(body, name).unwrap_or_else(|_| Pose::rest(body));
+    body.make_room(shaped, &mut pose);
+    pose
 }
 
 /// A part of a turn, the short way.

@@ -27,6 +27,8 @@ Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) â€
 
 > Also see [`docs/agent-setup.md`](docs/agent-setup.md) for an agent-driven interactive setup runbook and [`skills/alchemesh/SKILL.md`](skills/alchemesh/SKILL.md) for a compact, drop-in Agent Skill file ready for LLM skill loaders.
 
+After every change, the answer ends with `editor: <address>`. Give the person that link and say that it opens a copy of the scene in the online editor. `alchemesh eval --editor-link` prints one too.
+
 ### Exposed Tools
 | Tool | Purpose |
 |---|---|
