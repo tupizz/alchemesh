@@ -3,6 +3,7 @@
  * so every change is a change of the text, as small as a person would make it.
  */
 import type { Coated, Vec3 } from "../engine/types.ts";
+import { sized } from "./sized.ts";
 import { coat, isAnywhere, paintsSome } from "./coat.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
@@ -67,13 +68,17 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
-  if (change.kind === "turn") return turnAndSize(script, change, maker);
+  if (change.kind === "turn") {
+    const turned = turnAndSize(script, change, maker);
+    return turned === null || change.factor === 1 ? turned : sized(turned, maker!.from);
+  }
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
   if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color) : paint(script, steps, change.color);
   if (change.kind === "up") return stand(script, steps, change.isY);
-  return transform(script, steps, change);
+  const text = transform(script, steps, change);
+  return change.kind === "scale" ? sized(text, maker!.from) : text;
 }
 
 /** Whether the script reads the height of a model along Y. `null` when that is no question: every other file says it. */

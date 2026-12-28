@@ -26,7 +26,7 @@ import { another, type Change, type Field, fields, find, isYUp, patternOf, reads
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
-import { heightOf, isPerson } from "../language/shape.ts";
+import { heightOf, isPerson, straight } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -313,6 +313,7 @@ export class Studio {
       },
       grabbed: (motion, words) => {
         this.#set({ gesture: words });
+        if (motion?.kind === "turn" || motion?.kind === "scale") this.#noteSize(motion.kind === "turn" ? [motion.factor, motion.factor, motion.factor] : motion.by);
         if (motion?.kind === "pull") void this.pull(motion.by, "preview");
         else if (motion) this.change(motion, "preview");
       },
@@ -328,6 +329,8 @@ export class Studio {
         }
         if (!motion) return this.cancelChange();
         count("moved");
+        // The panel has the new size already, and the script gets it now.
+        this.#sizing = null;
         if (motion.kind === "pull") void this.pull(motion.by, "keep");
         else this.change(motion, "keep");
       },
@@ -734,6 +737,18 @@ export class Studio {
     // The script changed. What the panel shows stays until its scene is there and asks again.
     if (extent === "later") this.#measured = { part, script: null };
     else this.#set({ extent: extent && { ...extent, isReady: true } });
+  }
+
+  /** The part in the hand is that many times as large, and the engine only hears of it at the end. */
+  #noteSize(by: Vec3): void {
+    const { extent, selection, selected } = this.#state;
+    const measured = this.#sizing?.shown === extent ? this.#sizing.measured : extent;
+    // The height of a person is in metres of the script, whatever comes after it. A turned part is measured along its own sides.
+    if (!measured || measured.can[0] === null || selection.length !== 1) return;
+    if (by.some((one) => one !== by[0]) && straight(this.document.settled, selected!).isTurned) return;
+    const shown = { ...measured, size: measured.size.map((was, k) => was * by[k]) as Vec3 };
+    this.#sizing = { measured, shown };
+    this.#set({ extent: shown });
   }
 
   /**
