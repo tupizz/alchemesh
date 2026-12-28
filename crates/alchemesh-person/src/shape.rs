@@ -41,6 +41,8 @@ pub struct Shaped {
     pub verts: Vec<Vec3>,
     /// Where the joints are, in the order of [`Body::joints`]
     pub joints: Vec<Vec3>,
+    /// What each vertex follows for someone with a jaw, in the place of [`Body::weights`]
+    pub(crate) jaw: Option<Vec<crate::Follows>>,
     /// The same person without proportions, when they have some
     pub(crate) middle: Option<Box<Shaped>>,
 }
@@ -82,7 +84,7 @@ impl Body {
 
     /// Gives a body that was checked its shape. A share of an expression can be below zero here.
     pub(crate) fn shaped<'a>(&self, shape: &Shape, expression: impl Iterator<Item = (&'a str, f64)>) -> Shaped {
-        let mut shaped = Shaped { verts: self.verts.clone(), joints: self.joints.iter().map(|joint| joint.at).collect(), middle: None };
+        let mut shaped = Shaped { verts: self.verts.clone(), joints: self.joints.iter().map(|joint| joint.at).collect(), jaw: None, middle: None };
 
         // A person who is 10% taller weighs about 21% more, as their height squared. So half of the growth is
         // longer bones alone, and the other half is size.
@@ -177,7 +179,7 @@ impl Direction {
 }
 
 impl Moves {
-    fn add(&self, verts: &mut [Vec3], share: f64) {
+    pub(crate) fn add(&self, verts: &mut [Vec3], share: f64) {
         for (p, way) in verts.iter_mut().zip(&self.ways) {
             *p += Vec3::from_array(way.map(|whole| f64::from(whole) * self.step)) * share;
         }

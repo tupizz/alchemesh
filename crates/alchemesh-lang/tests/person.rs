@@ -209,3 +209,23 @@ fn the_reference_has_every_pose_and_every_expression() {
         assert!(text.contains(name), "'{name}' is not in the reference");
     }
 }
+
+#[test]
+fn a_shape_added_to_a_person_or_cut_from_one_passes_the_strict_checks() {
+    // The skin of a person touches itself, and that is no fault of the hat or of the hole.
+    let volume = |script: &str| {
+        let scene = run(script).unwrap_or_else(|error| panic!("{script}: {error}"));
+        let part = scene.get_invariants("ana").expect("ana");
+        assert!(part.watertight, "{script} leaves an open shape");
+        part.volume
+    };
+    for pose in ["stand", "sit", "crouch", "think"] {
+        let whole = volume(&format!("ana = person(pose=\"{pose}\")"));
+        let hat = volume(&format!("ana = person(pose=\"{pose}\") | add(cyl(0.3, 0.4) | move(0, 0, 3)) | add(box(0.1, 1, 0.1) | move(0, 0, 0.8))"));
+        assert!(hat > whole + 0.1, "{pose}: {hat} and {whole}");
+        let cut = volume(&format!("ana = person(pose=\"{pose}\") | cut(box(0.1, 3, 0.1) | move(0, 0, 0.6))"));
+        assert!(cut < whole - 1e-4 && cut > 0.8 * whole, "{pose}: {cut} of {whole}");
+        let mould = volume(&format!("ana = box(4, 4, 4) | cut(person(pose=\"{pose}\"))"));
+        assert!((mould - (64.0 - whole)).abs() < 0.02 * whole, "{pose}: {mould} is not 64 less {whole}");
+    }
+}

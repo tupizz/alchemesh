@@ -18,7 +18,9 @@ Written before the code. Each line names the test that covers it.
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
 | The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
 | Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
-| The disk is full, the browser keeps nothing or never answers, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
+| The disk is full, the browser keeps nothing, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
+| The browser needs seconds to open the projects, or never does, and the whole visit has none and keeps nothing | The page does not wait. When they come, the last one opens, or what somebody made until then becomes a project of its own. Until they come, a change says "Not saved" | `e2e/late`, `e2e/addresses-safari` |
+| Only the files of the projects come late, and the page takes them for lost | The project opens and asks for them, and is whole when they come. A file that somebody drops until then is kept too | `e2e/late` |
 | Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
@@ -381,6 +383,7 @@ Written before the code. Each line names the test that covers it.
 | On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |
+| A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
 | A slow computer leaves frames out of a video, or gives them another moment | Every frame has the place that its own second asks for, also with a processor six times as slow | `e2e/video` |
 | The video has another length, size, rate or range of colours than the panel says, and other programs show it wrong | `ffprobe` reads what was chosen, and the colours are the ones of the view | `unit/video`, `e2e/video` |
@@ -409,6 +412,8 @@ Written before the code. Each line names the test that covers it.
 | Safari hides the projects from a frame, and nobody hears of it | The list has a link that brings them, until it was used or put away. Other browsers never show it | `e2e/addresses` |
 | The browser blocks the window that would bring the projects | There is none to block: it is a link, and what it opens closes itself | `e2e/addresses` |
 | Someone opens the presentation and thinks that the projects are gone | A line says that they are here, and opens them in the editor. It is not there for anybody else, and goes away once they are in the editor | `e2e/addresses` |
+| The copy stops after some of the projects, because the presentation was closed or the place for files came late | It waits for the files. A new visit to the editor brings the others, or has the link again in Safari | `e2e/addresses-firefox`, `e2e/addresses-safari` |
+| The editor opens to have the projects, draws its first scene before it hears them, and draws another one after | They come first, for up to 3 seconds, and it opens with one of them | No test: a time limit decides it |
 | Fifteen people far away have as many triangles as one that fills the view, and a phone cannot turn the view | What is far is drawn with fewer triangles. The count, the clicks, a photo, a video and a file have all of them | `e2e/far` |
 | A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
 | Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |

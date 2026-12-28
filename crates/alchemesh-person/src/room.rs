@@ -13,9 +13,13 @@ use crate::{Body, Part, Pose, Shaped, Side};
 /// One of so many vertices of an arm is enough to know where it is.
 const EVERY_VERTEX: usize = 7;
 /// One of so many faces of a body is enough to know where it is.
-const EVERY_FACE: usize = 17;
-/// A hand that is closer than this touches the body, in metres.
-const TOUCHES: f64 = 0.03;
+const EVERY_FACE: usize = 11;
+/// A hand that is less than this over the skin rests on it, in metres.
+const TOUCHES: f64 = 0.015;
+/// Skin gives way this much under a hand, in metres.
+const SINKS: f64 = 0.004;
+/// The middle of the piece under a hand is not further than this, in metres.
+const NEAR: f64 = 0.05;
 /// Skin that is further away than this is not beside the arm, in metres.
 const BESIDE: f64 = 0.16;
 /// An arm this deep in the body is good enough, in metres.
@@ -23,9 +27,13 @@ const CLOSE: f64 = 1e-3;
 /// An arm that hangs does not have to be further from the body than this.
 const FREE: f64 = 0.006;
 /// How many times an arm opens, and how far each time.
-const TRIES: usize = 10;
-/// How many times a hand goes back to what it touches.
+const TRIES: usize = 12;
+/// How many times a hand that does not lie on a thigh goes back to what it touches.
 const ROUNDS: usize = 3;
+/// An elbow that is closer than this to the line from the shoulder to the hand does not bend, in metres.
+const STRAIGHT: f64 = 0.06;
+/// How far a hand comes back to the shoulder when its arm is too short to bend, in metres.
+const NEARER: f64 = 0.02;
 const MOST_TURN: f64 = 0.12;
 
 /// How many points of an arm look together for what is near them.
@@ -57,7 +65,7 @@ impl Body {
     /// Opens the arms of a pose as far as a body needs that is wider than the middle one.
     pub(crate) fn make_room(&self, shaped: &Shaped, pose: &mut Pose) {
         let Some(middle) = &shaped.middle else { return };
-        let bones = self.bones();
+        let bones = self.bones(shaped);
         let carried_by = |v: usize, top: usize| {
             let mut joint = Some(bones[usize::from(self.weights[v][0].0)].joint);
             while let Some(at) = joint.filter(|at| *at != top) {
@@ -66,11 +74,11 @@ impl Body {
             joint.is_some()
         };
         let arms = SIDES.map(|side| self.limb(side, ["shoulder", "arm", "elbow", "hand"]));
-        let rest: Vec<[u32; 4]> = self.quads.iter().zip(&self.region_of).filter(|(_, region)| usize::from(**region) < 4).map(|(quad, _)| *quad).step_by(EVERY_FACE).collect();
-        let rest: Vec<[u32; 4]> = rest.into_iter().filter(|quad| arms.iter().all(|[collar, ..]| !carried_by(quad[0] as usize, *collar))).collect();
+        let mut rest: Vec<usize> = (0..self.quads.len()).filter(|quad| self.region_of[*quad] < 4).step_by(EVERY_FACE).collect();
+        rest.retain(|quad| arms.iter().all(|[collar, ..]| !carried_by(self.quads[*quad][0] as usize, *collar)));
         let surface = |shaped: &Shaped, motions: &[Motion]| -> Vec<Piece> {
             rest.iter().map(|quad| {
-                let [a, b, c, d] = quad.map(|v| self.bent(shaped, motions, v as usize));
+                let [a, b, c, d] = self.quads[*quad].map(|v| self.bent(shaped, motions, v as usize));
                 ((a + b + c + d) * 0.25, (c - a).cross(d - b).normalized())
             }).collect()
         };
@@ -81,40 +89,70 @@ impl Body {
             let skin: Vec<usize> = (0..self.verts.len()).step_by(EVERY_VERTEX).filter(|v| carried_by(*v, elbow)).collect();
             let place = |shaped: &Shaped, motions: &[Motion]| -> Vec<Vec3> { skin.iter().map(|v| self.bent(shaped, motions, *v)).collect() };
             let first = place(middle, &before);
-            let on_hand = beside(&was, &first).into_iter().zip(&skin).filter(|(_, v)| carried_by(**v, hand));
-            let touched = on_hand.filter_map(|(near, _)| near).min_by(|a, b| a.0.total_cmp(&b.0));
+            // How far each point of the hand is over the piece that is nearest to it, and which one that is.
+            let over_first = beside(&was, &first).into_iter().zip(&first).zip(&skin).filter(|(_, v)| carried_by(**v, hand));
+            let over_first = over_first.filter_map(|((near, p), _)| near.map(|(far, at)| ((*p - was[at].0).dot(was[at].1), far, at)));
+            let touched = over_first.filter(|(_, far, _)| *far < NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).filter(|(over, ..)| *over < TOUCHES);
             let part = if side == Side::Left { Part::LeftHand } else { Part::RightHand };
-            let goal = touched.filter(|(far, _)| *far < TOUCHES).map(|(_, at)| self.point(middle, pose, part) + now[at].0 - was[at].0);
+            // A hand on a thigh lies there, and the elbow goes around. One on a chin would turn away from it with the elbow.
+            let lies = touched.filter(|(.., at)| self.region(rest[*at]) == "trousers").map(|(over, ..)| over.max(-SINKS));
+            let (rounds, tries) = if lies.is_some() { (TRIES, 1) } else { (ROUNDS, TRIES) };
+            let mut goal = touched.map(|(.., at)| self.point(middle, pose, part) + now[at].0 - was[at].0);
             let chest = self.gone(shaped, pose)[self.joints[collar].parent.unwrap_or(0)].0;
-            for _ in 0..ROUNDS {
-                // An elbow that is out of the way lets the hand come back.
-                if let Some(goal) = goal {
+            // How far the elbow is from the line between the shoulder and the hand.
+            let bent = |shaped: &Shaped, pose: &Pose| {
+                let [root, elbow, hand] = [arm, elbow, hand].map(|joint| self.gone(shaped, pose)[joint].1);
+                (hand - root).normalized().cross(elbow - root).len()
+            };
+            let bends = bent(middle, pose) > STRAIGHT;
+            for at in 0..rounds * tries {
+                if let Some(goal) = goal.filter(|_| at % tries == 0) {
                     self.bring_arm(shaped, pose, side, goal);
                 }
-                for _ in 0..TRIES {
-                    let motions = self.motions(shaped, pose);
-                    let (upper, root) = self.gone(shaped, pose)[arm];
-                    let mut worst = (CLOSE, Vec3::ZERO);
-                    let points = place(shaped, &motions);
-                    // How far each point of the arm is out of the piece of the body that is nearest to it.
-                    for (at, near) in beside(&now, &points).into_iter().enumerate() {
-                        let (Some((_, near)), p) = (near, points[at]) else { continue };
-                        let ((place, out), (at_first, out_first)) = (now[near], was[near]);
-                        let free = (first[at] - at_first).dot(out_first).clamp(0.0, FREE);
-                        let need = free - (p - place).dot(out);
-                        if need > worst.0 {
-                            worst = (need, (p - root).cross(out));
+                let motions = self.motions(shaped, pose);
+                let (upper, root) = self.gone(shaped, pose)[arm];
+                // A hand that rests stays where it is, and the elbow goes around the line to it.
+                let line = goal.filter(|_| lies.is_some()).map(|goal| (goal - root).normalized());
+                let (mut worst, mut lowest) = ((CLOSE, Vec3::ZERO), (f64::MAX, Vec3::ZERO));
+                let points = place(shaped, &motions);
+                // How far each point of the arm is out of the piece of the body that is nearest to it.
+                for (at, near) in beside(&now, &points).into_iter().enumerate() {
+                    let (Some((_, near)), p) = (near, points[at]) else { continue };
+                    let ((place, out), (at_first, out_first)) = (now[near], was[near]);
+                    let over = (p - place).dot(out);
+                    if line.is_some() && carried_by(skin[at], hand) {
+                        if over < lowest.0 {
+                            lowest = (over, out);
                         }
+                        continue;
                     }
-                    let (need, axis) = worst;
-                    // Nothing is in the way, or no turn of the shoulder helps.
-                    if axis.len() < 0.05 {
-                        break;
+                    let need = (first[at] - at_first).dot(out_first).clamp(0.0, FREE) - over;
+                    if need > worst.0 {
+                        let axis = (p - root).cross(out);
+                        worst = (need, axis);
                     }
+                }
+                if let (Some(goal), Some(lies)) = (goal.as_mut().filter(|_| lowest.0 < BESIDE), lies) {
+                    *goal += lowest.1 * (lies - lowest.0);
+                }
+                let (need, mut axis) = worst;
+                if let (Some(line), Some(to)) = (line, goal.as_mut()) {
+                    if bent(shaped, pose) > STRAIGHT {
+                        axis = line * line.dot(axis);
+                    } else if bends {
+                        // A shorter arm rests its hand nearer to the shoulder, and then the elbow bends.
+                        *to = *to - line * NEARER;
+                        axis = Vec3::ZERO;
+                    } else if need > CLOSE {
+                        // The elbow of a straight arm has nowhere to go, so the hand comes away with it.
+                        goal = None;
+                    }
+                }
+                // Nothing is in the way, or no turn of the shoulder helps.
+                if axis.len() >= 0.05 {
                     let by = around(axis.normalized(), (need / axis.len()).min(MOST_TURN));
                     pose.arm(self, side, after(back(chest), after(by, upper)));
-                }
-                if goal.is_none() {
+                } else if goal.is_none() {
                     break;
                 }
             }

@@ -264,7 +264,9 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean
     if (isMoving()) draw();
     else rest();
   });
-  const sight = new IntersectionObserver(([{ isIntersecting }]) => {
+  // A busy page hears of several at once, and only the last one is true.
+  const sight = new IntersectionObserver((seen) => {
+    const { isIntersecting } = seen.at(-1)!;
     isSeen = isIntersecting;
     run();
   });
