@@ -1,6 +1,7 @@
 //! `("take", "cup")` and `("put", point)`: where the thing is at each moment, and who may take what.
 
 use alchemesh_core::math::Vec3;
+use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
 use alchemesh_person::Body;
@@ -95,9 +96,9 @@ fn a_thing_that_nobody_puts_down_stays_in_the_hand() {
 #[test]
 fn the_file_and_the_player_have_the_same_places() {
     let scene = run(&format!("{CUP}ana = person(moves=[(\"take\", \"cup\"), (\"walk\", (0, -2, 0)), (\"put\", (0, -2.4, 0.8))])")).expect("a scene");
-    let (seconds, names, numbers) = scene.motion_numbers().expect("numbers for a player");
+    let MotionNumbers { seconds, nodes, places: numbers, .. } = scene.motion_numbers().expect("numbers for a player");
     let moments = (seconds * 30.0 - 1e-6).ceil() as usize + 1;
-    assert_eq!(names, ["cup"]);
+    assert_eq!(nodes, ["cup"]);
     let last = &numbers[3 + 10 * (moments - 1)..];
     let shift = stands(&scene, "cup", seconds).0 - stands(&scene, "cup", 0.0).0;
     // The cup turns with the hand, and its shift counts from the origin of the scene.
@@ -114,6 +115,29 @@ fn the_file_and_the_player_have_the_same_places() {
         nodes[channel["target"]["node"].as_u64().expect("a node") as usize]["name"] == "cup" && channel["target"]["path"] == "translation"
     });
     assert!(moves, "the cup has its own movement in the file");
+}
+
+#[test]
+fn a_thing_stays_in_the_hand_when_the_camera_cuts() {
+    const TAKES: &str = "ana = person(moves=[(\"take\", \"cup\"), (\"walk\", (0, -2, 0)), (\"put\", (0, -2.4, 0.8))])\n";
+    const CUTS: &str = "camera(eye=animate(keys=[(0, (3, 0, 1)), (0.71, (0, 3, 1)), (1.52, (3, 3, 1)), (2.03, (3, 0, 2))], ease=\"hold\"), target=(0, 0, 1))\n";
+    let still = run(&format!("{CUP}{TAKES}")).expect("a scene");
+    let filmed = run(&format!("{CUP}{TAKES}{CUTS}")).expect("a scene with cuts");
+    // The camera can also come later, to a scene that is there already.
+    let mut later = run(&format!("{CUP}{TAKES}")).expect("a scene");
+    more(&mut later, CUTS).expect("the camera comes later");
+    // And someone can come to a camera that is there already.
+    let mut first = run(&format!("{CUP}{CUTS}")).expect("a camera");
+    more(&mut first, TAKES).expect("someone comes later");
+    // On both sides of the cuts, on the way and at the end
+    let path = [0.7, 0.72, 1.3, 1.51, 1.53, 2.02, 2.04, 2.6, length(&still)].map(|now| (now, stands(&still, "cup", now).0));
+    for (what, scene) in [("one script", &filmed), ("the camera later", &later), ("the person later", &first)] {
+        assert_eq!(scene.timeline().expect("a motion").cuts, [0.71, 1.52, 2.03], "{what}");
+        for (now, there) in &path {
+            let off = (stands(scene, "cup", *now).0 - *there).len();
+            assert!(off < 5e-4, "{what}: the cup is {off:.4} m from the hand at {now} s");
+        }
+    }
 }
 
 #[test]
