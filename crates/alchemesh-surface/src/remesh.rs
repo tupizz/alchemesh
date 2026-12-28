@@ -4,7 +4,7 @@
 use alchemesh_geometry::boolean::{boolean_op, BoolOp};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
-use alchemesh_geometry::mesh::PolyMesh;
+use alchemesh_geometry::mesh::{Face, PolyMesh};
 use alchemesh_geometry::plane_cut::bisect_plane_direct;
 use smallvec::smallvec;
 
@@ -174,8 +174,10 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
         }
     }
 
+    // A face can keep the number of a material that the part no longer has.
+    let slot = |f: &Face| if (f.mat_id as usize) < mesh.materials.len() { f.mat_id } else { 0 };
     for fi in 0..mesh.faces.len() {
-        let mat_id = mesh.faces[fi].mat_id;
+        let mat_id = slot(&mesh.faces[fi]);
         for [ia, ib, ic] in mesh.triangulate_face(fi) {
             let v0 = mesh.verts[ia];
             let v1 = mesh.verts[ib];
@@ -449,8 +451,8 @@ fn remesh_voxel_once(mesh: &PolyMesh, requested_h: f64, op_id: u32) -> Result<Po
     }
 
     // A new face stands for one grid edge, and takes the material of the face that the edge crosses.
-    let first = mesh.faces[0].mat_id;
-    let one_material = mesh.faces.iter().all(|f| f.mat_id == first);
+    let first = slot(&mesh.faces[0]);
+    let one_material = mesh.faces.iter().all(|f| slot(f) == first);
     let pick = |hits: &[Hit], at: f64| if one_material { first } else { material_near(hits, at, first) };
 
     for z in 1..(nz - 1) {

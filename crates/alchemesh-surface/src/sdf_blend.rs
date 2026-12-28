@@ -766,7 +766,8 @@ pub fn smooth_boolean(
         if db < da {
             b_slots.get(b.faces[face_b].mat_id as usize).copied().unwrap_or(0)
         } else {
-            a.faces[face_a].mat_id
+            let slot = a.faces[face_a].mat_id;
+            if (slot as usize) < a.materials.len() { slot } else { 0 }
         }
     };
 
