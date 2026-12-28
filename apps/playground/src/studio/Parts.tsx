@@ -18,8 +18,8 @@ import type { Studio } from "./studio.ts";
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
   const chosen = new Set(state.selection);
-  // A face that no number shapes leaves those of the whole part.
-  const piece = state.piece?.fields.length || state.piece?.rounding ? state.piece : null;
+  // A face that no number shapes leaves those of the whole part, and so does one of a person.
+  const piece = !state.worn && (state.piece?.fields.length || state.piece?.rounding) ? state.piece : null;
   // What most people change comes first. A face has only its own numbers, and nothing hides them.
   const plain = studio !== null && state.fields !== null && !piece;
   const [isOpen, setIsOpen] = useState(() => typeof window !== "undefined" && isKeptOpen("numbers"));

@@ -151,6 +151,22 @@ test("the skin, the hair and the clothes of a person are a colour each, and no n
   await expect.poll(() => textOf(page)).toBe(before);
 });
 
+test("a second click on a person keeps their colours in the panel", async ({ playground, page }) => {
+  await playground.open();
+  await playground.work('units("m")\nana = person(top=(0, 0, 1), hair=(0.2, 0.1, 0))\n', "ana");
+  await playground.fit("1");
+  const { x, y } = await playground.middle();
+  // The first click is about the person, and the second one about the side of them that is there.
+  await page.mouse.click(x, y - 100);
+  await expect(playground.properties.getByRole("heading", { name: "ana" })).toBeVisible();
+  await page.mouse.click(x, y - 100);
+  await page.waitForTimeout(1000);
+  await expect(playground.properties.getByText("All facing")).toHaveCount(0);
+  await expect(colour(playground, "Top")).toBeEnabled();
+  await numbers(playground).click();
+  await expect(playground.properties.getByRole("textbox", { name: /red|green|blue/ })).toHaveCount(0);
+});
+
 test("somebody who is painted all over has one colour", async ({ playground }) => {
   await playground.open();
   await playground.work('units("m")\nana = person(top=(0, 0, 1)) | color(1, 0, 0)\n', "ana");
