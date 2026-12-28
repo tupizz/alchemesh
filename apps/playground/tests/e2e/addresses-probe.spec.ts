@@ -34,12 +34,15 @@ async function press(page: Page, context: BrowserContext, mouse: string) {
   } else await link.click({ timeout: 25_000 }).catch((error) => console.log("click", String(error).slice(0, 300)));
   const isOpen = !!(await opened);
   const log = await page.evaluate(() => (globalThis as any).log.join("\n"));
-  console.log(`${isOpen ? "OPENED" : "LOST"} ${mouse} ${Date.now() - start}\n${log}\nEND`);
+  console.log(`${isOpen ? "OPENED" : "LOST"} ${mouse} ${hasWindow ? "window" : "hidden"} ${Date.now() - start}\n${log}\nEND`);
   expect(isOpen).toBe(true);
 }
 
-for (const mouse of ["tool", "real"]) {
-  test(`ours ${mouse}`, async ({ at, page, context }) => {
+/** The first worker has a window, and the second one makes the machine as busy as in the tests of the page. */
+const hasWindow = process.env.TEST_PARALLEL_INDEX === "0";
+const mouse = hasWindow ? process.env.MOUSE! : "tool";
+{
+  test("ours", async ({ at, page, context }) => {
     await keepAtHome(context, at.home, WALL, STOOL, RING);
     await listenTo(page);
     await page.goto(at.home);
@@ -47,7 +50,7 @@ for (const mouse of ["tool", "real"]) {
     await expect(line(page)).toBeVisible();
     await press(page, context, mouse);
   });
-  test(`plain ${mouse}`, async ({ page, context }) => {
+  test("plain", async ({ page, context }) => {
     await context.route("**/*", (route) =>
       route.fulfill({
         contentType: "text/html",
