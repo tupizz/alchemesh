@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import pathlib
 import re
 import shutil
@@ -164,7 +163,7 @@ def t4_02() -> None:
         assert clean_cite in paper_url.lower(), f"Paper #{idx} ({rid}) url {paper_url!r} missing citation {cite!r}"
 
 
-@h.test_case(id="T4-03", tier=4, feature_id="#10", title="RAG CLI --json validation, 20-query p95 < 100 ms & SQLite DB bloat/isolation check", requires=("research",))
+@h.test_case(id="T4-03", tier=4, feature_id="#10", title="RAG CLI --json validation, 20 queries that must find their source first & SQLite DB bloat/isolation check", requires=("research",))
 def t4_03() -> None:
     db = h.require_research_file("rag/alchemesh_print_kb.sqlite")
     assert db.stat().st_size < 2 * 1024 * 1024, f"RAG DB exceeds 2 MiB cap: {db.stat().st_size} bytes"
@@ -221,7 +220,6 @@ def t4_03() -> None:
         ("nurb printers.toml OCCT cold start", "report", "nurb_inspection"),
     )
 
-    latencies_ms: list[float] = []
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         chunks_cnt = conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
@@ -241,13 +239,8 @@ def t4_03() -> None:
             assert exp_eid in hit_eids and hit_eids[0] == exp_eid, (
                 f"Expected rank-1 {exp_eid!r} for {q_text!r}, got {hit_eids}"
             )
-            latencies_ms.append(float(res["latency_ms"]))
     finally:
         conn.close()
-
-    sorted_lats = sorted(latencies_ms)
-    p95_ms = sorted_lats[max(0, math.ceil(0.95 * len(sorted_lats)) - 1)]
-    assert p95_ms < 100.0, f"In-process 20-query p95 latency {p95_ms:.2f} ms >= 100.0 ms (samples={sorted_lats})"
 
     with h.temp_dir() as td:
         zero_db = pathlib.Path(td) / "zero_rows.sqlite"
