@@ -48,7 +48,7 @@ flowchart LR
     PERSON --> RAST
   end
   RW -. "wasm-release" .-> RIG
-  PW -. "wasm-release" .-> PERSON
+  PW -. "person-release" .-> PERSON
   W -. "wasm-release" .-> LANG
   W -. "wasm-release" .-> APP
   SRV -. "static-release" .-> LANG
@@ -62,7 +62,7 @@ flowchart LR
 - **`alchemesh-modeling`**: Primitive shapes, sketches, curves, text, extrusions, bevels, shells, deformations, feature detection and repair.
 - **`alchemesh-raster`**: Draws triangles, lines and labels into an image and writes it as PNG. It finds the nearest triangle of each pixel first, and then gives the pixel its colour once, from the material, its PNG or JPEG image and the studio light. It knows no mesh, camera or scene.
 - **`alchemesh-rig`**: The joints of a scene and where they take its parts. It has the one solver, which the engine uses for a file and a page uses for a drag, and it never sees a triangle.
-- **`alchemesh-person`**: A person to put in a scene. It reads `assets/person/person.bin`, gives the body a height and a mix of expressions, and bends it with 64 joints. It knows no scene, language or file format. `person(...)` of the language only names a person: the host makes the mesh, with `alchemesh-app` in the programs and with `alchemesh-person-wasm` in a page.
+- **`alchemesh-person`**: A person to put in a scene. It reads `assets/person/person.bin`, gives the body a height, proportions, a face and a mix of expressions, and bends it with 64 joints. It knows no scene, language or file format. `person(...)` of the language only names a person: the host makes the mesh, with `alchemesh-app` in the programs and with `alchemesh-person-wasm` in a page.
 - **`alchemesh-core`**: The `Scene` transaction manager, all native exporters and importers, and the previews and SVG drawings. It also gives the five crates above their public names, so the crates above it depend on it alone.
 - **`alchemesh-lang`**: The language front end. It implements the `Alchemesh-Pipe` pipeline dialect, the line-oriented `Alchemesh-DSL` compact dialect, the embedded GBNF grammar (`grammar/alchemesh_pipe.gbnf`), and the compiled core and on-demand topic specifications.
 - **`alchemesh-app`**: What the interfaces do between a request and its answer. It draws and exports a part or the whole scene, names the parts an export leaves out, and runs `tx` and `inspect`. It also reads the options of a JSON request, for HTTP and MCP, and has the list of MCP tools, for the native and the npm server. Flags, status codes and the words of each answer stay in the interfaces, and `tests/interfaces.mjs` sends the same requests through all of them.

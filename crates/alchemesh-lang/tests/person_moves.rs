@@ -19,7 +19,7 @@ fn run(script: &str) -> Result<Scene, String> {
 /// The face of `person()` at rest.
 fn shaped(height: f64) -> Shaped {
     let face = [("smile", 0.3)].map(|(name, share)| (name.to_string(), share)).to_vec();
-    BODY.shape(&Shape { height, face }).expect("a body")
+    BODY.shape(&Shape { height, expression: face, ..Shape::default() }).expect("a body")
 }
 
 /// Where the vertices under the neck are at a moment, by the body alone. The face has its own rest.

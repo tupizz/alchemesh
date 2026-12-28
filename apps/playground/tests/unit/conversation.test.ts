@@ -86,7 +86,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
       },
       look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }, words }),
       check: async (part) => session.check(part),
-      effects: async () => session.effects(page.asked),
+      effects: async () => session.effects([page.asked]),
     },
     (event) => page.events.push(event),
   );
