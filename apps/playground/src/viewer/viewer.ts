@@ -30,7 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
-import type { Bent, Box, Geometry, Image, Material, Part, Vec3, View } from "../engine/types.ts";
+import type { Bent, Box, Geometry, Image, Instant, Material, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
 import { put, surface } from "./bodies.ts";
@@ -509,6 +509,20 @@ export class Viewer {
     this.#draw();
   }
 
+  /** Shows what a hand makes of the second of now, until the next scene. `null` goes back to the scene. */
+  holdInstant(instant: Instant | null): void {
+    this.#movement?.hold(instant);
+    this.#filmed?.stage?.goTo(this.#player.second, true);
+    this.#showMoment();
+    this.#draw();
+  }
+
+  /** The camera of the script as it is at a second, also while a hand changes its keys. */
+  #cameraAt(camera: ScriptCamera, second: number): ScriptCamera {
+    const held = this.#movement?.camera(camera.name, second);
+    return held ? { ...camera, fov: held.fov, seconds: [0], eyes: held.eye, turns: held.turn } : camera;
+  }
+
   /** Puts handles on the targets of the joints, or takes them away. */
   letAim(canAim: boolean): void {
     this.#canAim = canAim;
@@ -708,7 +722,7 @@ export class Viewer {
   #takeCamera(): void {
     const filmed = this.#filmed;
     if (!filmed?.camera) return;
-    const { eye, turn } = at(filmed.camera, this.#player.second);
+    const { eye, turn } = at(this.#cameraAt(filmed.camera, this.#player.second), this.#player.second);
     const view = this.#size;
     const ahead = new Vector3(0, 0, -1).applyQuaternion(new Quaternion(...turn));
     const ray = new Raycaster(new Vector3(...eye), ahead);
@@ -1726,7 +1740,7 @@ export class Viewer {
     if (!filmed.stage) Object.assign(filmed, this.#stageOf(filmed.look, size));
     const stage = filmed.stage!;
     stage.goTo(second);
-    const source: Source = filmed.camera ? { script: filmed.camera } : { view: this.#camera.active, share: frame.height / size.height };
+    const source: Source = filmed.camera ? { script: this.#cameraAt(filmed.camera, second) } : { view: this.#camera.active, share: frame.height / size.height };
     stage.draw(this.#shot.aim(source, second, filmed.aspect, stage.box), { ...frame, whole: size }, isInHurry);
     if (this.#standsIn()) return this.#renderFilmed(filmed, moving, isInHurry);
     if (isInHurry) this.#calm = window.setTimeout(() => this.#settle(), CALM_MS);
