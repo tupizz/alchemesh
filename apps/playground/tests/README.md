@@ -364,6 +364,13 @@ Written before the code. Each line names the test that covers it.
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
 | The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
+| Fifteen people far away have as many triangles as one that fills the view, and a phone cannot turn the view | What is far is drawn with fewer triangles. The count, the clicks, a photo, a video and a file have all of them | `e2e/far` |
+| A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
+| Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
+| Fewer triangles for someone who stands leave the skin when they walk or wave | They stay on the skin in every pose | `unit/far` |
+| The work for the far parts makes a number that somebody drags slower, or goes on for a part that is gone | It waits until the scene is still, and what is not in the scene any more is stopped. A shape is worked out once for all its copies | `unit/far` |
+| The file for that work does not come, or it fails | Every part is drawn whole, and nobody reads an error | `unit/far`, `e2e/far` |
+| Everyone downloads it, also for a scene that is small or near | Only a scene with something heavy and far away asks for it | `e2e/far` |
 
 `node tests/about-speed.ts` measures the about page of the last build on a slow phone, and how smoothly its lamp follows the pointer.
 `SLOW=6 npm run test:e2e` runs the tests in the browser as on a machine with a processor six times as slow.
