@@ -1,7 +1,9 @@
 import { Vector3 } from "three";
 import { ARROW, RING } from "./gizmo.ts";
 import type { Motion } from "./grab.ts";
+import { away } from "./pull.ts";
 import type { Pointer, Sight } from "./sight.ts";
+import { turned } from "./turn.ts";
 
 /** A finger needs this much, half of it on each side of the middle. In pixels. */
 const ROOM = 24;
@@ -10,7 +12,6 @@ const PLACES = 24;
 /** The ball on the ring. It is a part of the page, so that it has the size of a finger at every distance. */
 export class Ball {
   readonly element = document.createElement("div");
-  #words = document.createElement("span");
   /** Where it is on the ring, in radians. */
   #angle = -Math.PI / 4;
   #at: Pointer | null = null;
@@ -20,7 +21,6 @@ export class Ball {
     // The keys R and S do the same.
     this.element.ariaHidden = "true";
     this.element.hidden = true;
-    this.element.append(this.#words);
     container.append(this.element);
   }
 
@@ -43,8 +43,6 @@ export class Ball {
     this.element.hidden = false;
     this.element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
     this.element.toggleAttribute("data-held", isHeld);
-    this.#words.textContent = isHeld ? [degrees !== 0 || factor === 1 ? `${degrees}°` : "", factor === 1 ? "" : `×${factor}`].join(" ").trim() : "";
-    this.element.toggleAttribute("data-below", y < 64);
   }
 
   /** Stays on the ring where the hand left it, unless an arrow or the end of the view is there. */
@@ -87,16 +85,4 @@ export class Ball {
   }
 }
 
-export function turned(motion: Motion | null): { degrees: number; factor: number } {
-  if (motion?.kind === "turn") return motion;
-  return { degrees: motion?.kind === "rotate" ? motion.degrees : 0, factor: 1 };
-}
-
 const outside = ({ x, y }: Pointer, box: DOMRect) => Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom));
-
-/** From a point to a line between two others. */
-function away(at: Pointer, a: Pointer, b: Pointer): number {
-  const [dx, dy] = [b.x - a.x, b.y - a.y];
-  const part = Math.min(1, Math.max(0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-  return Math.hypot(at.x - a.x - dx * part, at.y - a.y - dy * part);
-}

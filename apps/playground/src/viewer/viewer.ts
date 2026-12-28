@@ -32,7 +32,7 @@ import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
 import type { Box, Geometry, Image, Part, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { Ball, turned } from "./ball.ts";
+import { Ball } from "./ball.ts";
 import { put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
 import { cutOut } from "./cutout.ts";
@@ -52,6 +52,7 @@ import { Pace } from "./pace.ts";
 import { type Piece, Pieces } from "./piece.ts";
 import { Player } from "./player.ts";
 import { type Photo, Photographer, type Thing } from "./photo.ts";
+import { Pull, Words } from "./pull.ts";
 import type { Solid } from "./reach.ts";
 import { Recording } from "./recording.ts";
 import { frameIn, Shot, type Size, type Source } from "./shot.ts";
@@ -59,7 +60,7 @@ import { type Pointer, rayFrom, Sight } from "./sight.ts";
 import { endsOf, placed, Skin } from "./skin.ts";
 import { type Actor, Edges, Stage } from "./stage.ts";
 import { Targets } from "./targets.ts";
-import { Turn } from "./turn.ts";
+import { Turn, turned } from "./turn.ts";
 
 export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 
@@ -228,6 +229,7 @@ export class Viewer {
   #pointing = 0;
   #gizmo = new Gizmo();
   #ball: Ball;
+  #words: Words;
   #targets = new Targets();
   #joints: Joints | null = null;
   /** Where the hand put targets since the scene came. */
@@ -266,7 +268,7 @@ export class Viewer {
   #hovered: Mark | null = null;
   #receiver: string | null = null;
   #tool: Tool = "move";
-  #grab: { hand: Grab | Turn; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
+  #grab: { hand: Grab | Pull; motion: Motion | null; pointer: number | null; coarse: boolean; lead: Lead | null } | null = null;
   #pointer = { x: 0, y: 0 };
   /** A drag from here moves the selection. */
   #isOverSelection = false;
@@ -315,6 +317,7 @@ export class Viewer {
     this.#lighting = new Lighting(renderer, this.#scene, this.#backdrops, ENVIRONMENTS[this.#shading]);
     this.#overlay.add(this.#gizmo, this.#targets);
     this.#ball = new Ball(container);
+    this.#words = new Words(container);
     const stopHands = this.#listen(renderer.domElement);
     this.#letPull(this.#ball.element, renderer.domElement);
     const stopNavigation = navigate(renderer.domElement, this.#camera, {
@@ -526,8 +529,8 @@ export class Viewer {
     const { hand } = this.#grab;
     const axis = ["x", "y", "z"].indexOf(key.toLowerCase());
     // The pointer says all of a pull. A letter would do something else to the part that it has.
-    if (hand instanceof Turn && !["Enter", "Escape"].includes(key)) return !coarse;
-    if (hand instanceof Turn) this.#release(key === "Enter");
+    if (hand instanceof Pull && !["Enter", "Escape"].includes(key)) return !coarse;
+    if (hand instanceof Pull) this.#release(key === "Enter");
     else if (axis >= 0) hand.axis = hand.axis === axis ? "all" : (axis as Handle);
     else if (/^[\d.]$/.test(key)) hand.typed += key;
     else if (key === "-") hand.typed = hand.typed.startsWith("-") ? hand.typed.slice(1) : `-${hand.typed}`;
@@ -757,6 +760,7 @@ export class Viewer {
     this.#outline.dispose();
     this.#gizmo.dispose();
     this.#ball.dispose();
+    this.#words.dispose();
     this.#targets.dispose();
     this.#joints?.free();
     this.#lighting.dispose();
@@ -880,7 +884,7 @@ export class Viewer {
       mine(event);
       element.setPointerCapture(event.pointerId);
       if (joint !== null) this.#lead(joint, event.pointerId);
-      else if (handle === "ring") this.#pull(false, this.#pointer, event.pointerId);
+      else if (handle === "ring") this.#pull(this.#turn(false, this.#pointer), event.pointerId);
       else this.#take(this.#tool, handle!, event.pointerId);
     };
     let last: PointerEvent;
@@ -911,7 +915,7 @@ export class Viewer {
         // The navigation keeps count of the fingers.
         if (!this.#grab.hand.stands) mine(event);
         if (this.#grab.pointer !== null && this.#grab.pointer !== event.pointerId) return;
-        if (this.#grab.hand instanceof Turn) this.#grab.hand.isFree = event.shiftKey;
+        if (this.#grab.hand instanceof Pull) this.#grab.hand.isFree = event.shiftKey;
         this.#grab.hand.follow(this.#pointer);
         this.#carry(event.ctrlKey || event.metaKey);
       } else if (!event.buttons) {
@@ -954,7 +958,7 @@ export class Viewer {
       element.setPointerCapture(event.pointerId);
       const { left, top } = element.getBoundingClientRect();
       this.#pointer = { x: event.clientX - left, y: event.clientY - top };
-      this.#pull(true, this.#ball.at, event.pointerId);
+      this.#pull(this.#turn(true, this.#ball.at), event.pointerId);
     });
     ball.addEventListener("wheel", (event) => {
       event.preventDefault();
@@ -963,11 +967,15 @@ export class Viewer {
     ball.addEventListener("contextmenu", (event) => event.preventDefault());
   }
 
-  #pull(isBall: boolean, start: Pointer, pointer: number): void {
-    const hand = new Turn(isBall, this.#center, this.#base, this.#sight, start, this.#pointer);
+  /** The hand has a handle with a way of its own, from now until it lets go. */
+  #pull(hand: Pull, pointer: number): void {
     this.#grab = { hand, motion: null, pointer, coarse: false, lead: null };
     this.#hover(null);
     this.#carry(false);
+  }
+
+  #turn(isBall: boolean, start: Pointer): Turn {
+    return new Turn(isBall, this.#sight, this.#center, this.#base, start, this.#pointer);
   }
 
   get #sight(): Sight {
@@ -1039,6 +1047,7 @@ export class Viewer {
       const words = describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit, grab.lead.joint);
       return this.#events.aiming(grab.lead.joint, isThere ? this.#aimed.get(grab.lead.joint)! : null, words);
     }
+    if (grab.hand instanceof Pull) this.#words.show(grab.hand.words(grab.motion), grab.hand.at, this.#container.clientWidth);
     this.#carryTo(grab.motion);
     this.#shadowIsOld = true;
     this.#draw();
@@ -1180,6 +1189,7 @@ export class Viewer {
   #release(keep: boolean): void {
     const { motion, lead, hand } = this.#grab!;
     this.#grab = null;
+    this.#words.hide();
     if (hand instanceof Turn && keep) this.#ball.leave(motion);
     if (lead) return this.#releaseTarget(lead, keep);
     const kept = keep && motion && moves(motion) ? motion : null;

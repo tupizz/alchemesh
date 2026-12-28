@@ -587,26 +587,17 @@ h2 {
   pointer-events: none;
 }
 
-.pull span {
+.pulled {
   position: absolute;
-  bottom: 38px;
-  left: 50%;
+  top: 0;
+  left: 0;
   padding: 0 8px;
   border-radius: 5px;
   background: var(--over);
   font-variant-numeric: tabular-nums;
   line-height: 26px;
-  transform: translateX(-50%);
+  pointer-events: none;
   white-space: nowrap;
-}
-
-.pull span:empty {
-  display: none;
-}
-
-.pull[data-below] span {
-  top: 38px;
-  bottom: auto;
 }
 
 .others path {

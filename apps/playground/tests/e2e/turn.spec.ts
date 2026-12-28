@@ -35,9 +35,9 @@ test("a pull straight out sizes the part, and a hand that trembles does not turn
     const { x, y } = on(middle, angle, radius * (1 + i / 20));
     const side = i === 20 ? 0 : i % 2 ? TREMOR : -TREMOR;
     await page.mouse.move(x + Math.sin(angle) * side, y + Math.cos(angle) * side);
-    await expect(page.locator(".pull")).not.toContainText(/[1-9]\d*°/);
+    await expect(page.locator(".pulled")).not.toContainText(/[1-9]\d*°/);
   }
-  await expect(page.locator(".pull")).toContainText("×2");
+  await expect(page.locator(".pulled")).toContainText("×2");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(2, 2, 2) | move(0, 0, 10)");
   await expect(playground.properties).toContainText("60 × 40 × 20 mm");
@@ -50,9 +50,9 @@ test("a pull around turns the part, and a hand that trembles does not size it", 
   for (let i = 1; i <= 20; i++) {
     const { x, y } = on(middle, angle + (i / 20) * (Math.PI / 2), radius + (i === 20 ? 0 : i % 2 ? TREMOR : -TREMOR));
     await page.mouse.move(x, y);
-    await expect(page.locator(".pull")).not.toContainText("×");
+    await expect(page.locator(".pulled")).not.toContainText("×");
   }
-  await expect(page.locator(".pull")).toContainText("90°");
+  await expect(page.locator(".pulled")).toContainText("90°");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | rot(0, 0, 90) | move(0, 0, 5)");
 });
@@ -63,7 +63,7 @@ test("one pull turns and sizes, and one undo takes all of it back", async ({ pla
   await page.mouse.move(ball.x, ball.y);
   await page.mouse.down();
   await page.mouse.move(there.x, there.y, { steps: 6 });
-  await expect(page.locator(".pull")).toContainText("45° ×1.5");
+  await expect(page.locator(".pulled")).toContainText("45° ×1.5");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | scale(1.5, 1.5, 1.5) | rot(0, 0, 45) | move(0, 0, 7.5)");
 
@@ -80,10 +80,10 @@ test("Shift lets the ball go to where it was held before", async ({ playground, 
   await page.mouse.move(ball.x, ball.y);
   await page.mouse.down();
   await page.mouse.move(there.x, there.y, { steps: 3 });
-  await expect(page.locator(".pull")).not.toContainText(/[1-9]\d*°|×/);
+  await expect(page.locator(".pulled")).not.toContainText(/[1-9]\d*°|×/);
   await page.keyboard.down("Shift");
   await page.mouse.move(there.x + 1, there.y);
-  await expect(page.locator(".pull")).toContainText(/[1-9]°.*×1\.0\d/);
+  await expect(page.locator(".pulled")).toContainText(/[1-9]°.*×1\.0\d/);
   await page.keyboard.up("Shift");
   await page.keyboard.press("Escape");
   await expect(playground.script).toContainText("block = box(30, 20, 10) | move(0, 0, 5)");
@@ -96,7 +96,7 @@ test("the line of the ring only turns, however far the hand goes from it", async
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 6 });
-  await expect(page.locator(".pull")).toContainText("30°");
+  await expect(page.locator(".pulled")).toContainText("30°");
   await page.mouse.up();
   await expect(playground.script).toContainText("block = box(30, 20, 10) | rot(0, 0, 30) | move(0, 0, 5)");
 });
