@@ -51,7 +51,8 @@
 }
 
 /* The still picture is wider than the screen, and stands where the scene will stand. */
-.view img {
+.view img,
+.end img {
   --tall: min(100cqh, 62.5cqw);
   position: absolute;
   top: calc(50cqh - var(--tall) / 2);
@@ -113,7 +114,7 @@
   stroke-linejoin: round;
 }
 
-.words h1 {
+.words :is(h1, h2) {
   display: block;
   margin-top: 21.5svh;
   font-size: clamp(40px, 5.3vw, 88px);
@@ -307,7 +308,7 @@
   white-space: normal;
 }
 
-.tour h2 {
+.tour article h2 {
   font-size: clamp(30px, 3.4vw, 54px);
   font-weight: 600;
   line-height: 1.06;
@@ -452,7 +453,7 @@
 .demos {
   max-width: 1816px;
   margin: 0 auto;
-  padding: 160px 48px 0;
+  padding: 160px 48px 64px;
 }
 
 .demos ul {
@@ -516,8 +517,7 @@
 }
 
 .demos h2,
-.ways h2,
-.end h2 {
+.ways h2 {
   font-size: clamp(36px, 4.6vw, 76px);
   font-weight: 600;
   line-height: 1.04;
@@ -580,25 +580,56 @@
   font-weight: 600;
 }
 
+/* The dark comes over the scene, and goes away from it at the end. */
+.cover {
+  position: relative;
+  padding-bottom: 80px;
+  background: #0b0b0c;
+}
+
+.cover::before,
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: 40svh;
+  background: linear-gradient(transparent, #0b0b0c);
+  pointer-events: none;
+}
+
+.cover::after {
+  inset: 100% 0 auto;
+  height: 16svh;
+  background: linear-gradient(#0b0b0c, transparent);
+}
+
 .end {
-  max-width: 1816px;
-  margin: 0 auto;
-  padding: 120px 48px 40px;
+  position: relative;
+  height: 100svh;
+  min-height: 560px;
+  overflow: hidden;
+  container-type: size;
+}
+
+.tour[data-live] .end picture {
+  display: none;
 }
 
 .end footer {
+  position: absolute;
+  bottom: 24px;
+  left: max(48px, 50vw - 860px);
   display: flex;
   flex-wrap: wrap;
   gap: 8px 32px;
-  margin-top: 180px;
   font-size: 15px;
 }
 
 .end footer a {
   padding: 10px 0;
-  color: #a9a49b;
+  color: #d6d1c8;
   text-underline-offset: 4px;
-  text-decoration-color: #a9a49b66;
+  text-decoration-color: #d6d1c866;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -641,7 +672,8 @@
     width: calc(100% - 48px);
   }
 
-  .view img {
+  .view img,
+  .end img {
     top: 0;
     left: calc(50cqw - 60cqh);
     height: 100cqh;
@@ -652,7 +684,7 @@
     top: 22px;
   }
 
-  .words h1 {
+  .words :is(h1, h2) {
     margin-top: 76px;
     font-size: clamp(36px, 10.8vw, 76px);
   }
@@ -690,6 +722,11 @@
     min-height: 100svh;
     scroll-margin-top: 46svh;
     padding: 24px 24px 72px;
+  }
+
+  /* No other machine comes after it. */
+  .tour article:last-of-type {
+    min-height: 0;
   }
 
   .tour article > div {
@@ -738,8 +775,7 @@
     margin-top: 32px;
   }
 
-  .ways,
-  .end {
+  .ways {
     padding: 88px 24px 32px;
   }
 
@@ -769,8 +805,30 @@
     font-size: 13px;
   }
 
+  .cover {
+    z-index: 2;
+    padding-bottom: 40px;
+  }
+
+  .cover::before {
+    height: 64px;
+  }
+
+  .cover::after {
+    height: 60px;
+  }
+
+  .end {
+    z-index: 2;
+  }
+
   .end footer {
-    margin-top: 110px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    padding: 56px 24px 12px;
+    /* The light of the lamp falls on the wood here. */
+    background: linear-gradient(transparent, #000000c0 50%);
   }
 
   .script {
