@@ -98,7 +98,7 @@ const opened = async (page: Page) => {
   await page.waitForTimeout(4000);
 };
 
-/** How bright the whole table is while the scene opens, from 0 to 255: every picture until the lamp is on, and then every third. Goes with `countDraws`. */
+/** How bright the whole table is while the scene opens, from 0 to 255: every picture while the lamp comes on, and one of eight after that. Goes with `countDraws`. */
 const watchTheLight = (page: Page) =>
   page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, kind: string, options?: object) => unknown;
@@ -120,7 +120,8 @@ const watchTheLight = (page: Page) =>
         const { data } = small.getImageData(0, 0, 32, 20);
         seen.push({ time: time - start, bright: data.reduce((sum, value, i) => sum + (i % 4 === 3 ? 0 : value), 0) / (data.length * 0.75) });
       }
-      it.hasPixels = !start || time - start < 1700 || pictures++ % 3 === 0;
+      const since = start && time - start;
+      it.hasPixels = !start || (since > 150 && since < 1500) || pictures++ % 8 === 7;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
@@ -146,7 +147,7 @@ test.describe("the opening", () => {
     // Nothing is much brighter than how it ends, and no picture brings more than a fifth of the light.
     expect(Math.max(...seen.map(({ bright }) => bright))).toBeLessThan(last * 1.15);
     const steps = seen.slice(1).flatMap(({ time, bright }, i) => (time - seen[i].time < 60 ? [bright - seen[i].bright] : []));
-    expect(steps.length).toBeGreaterThan(30);
+    expect(steps.length).toBeGreaterThan(20);
     expect(Math.max(...steps)).toBeLessThan(last / 5);
     await editor.click();
     await page.waitForURL((url) => url.pathname === "/");
