@@ -37,24 +37,31 @@ struct Named {
     head: [i16; 2],
     arms: [Arm; 2],
     legs: [Leg; 2],
+    /// How far the back of each hand bends up
+    wrists: i16,
     /// How far the index finger closes, and the three beside it, from 0 to 100
     fists: [[i16; 2]; 2],
 }
 
 const DOWN: Arm = Arm { upper: [16, 3, -100], fore: [10, -16, -100], palm: 0 };
 const STRAIGHT: Leg = Leg { thigh: [5, -2, -100], shin: [3, 3, -100], toes: 0 };
-const STAND: Named = Named { name: "stand", lean: [0, 0], head: [0, 0], arms: [DOWN; 2], legs: [STRAIGHT; 2], fists: [RELAXED; 2] };
+const STAND: Named = Named { name: "stand", lean: [0, 0], head: [0, 0], arms: [DOWN; 2], legs: [STRAIGHT; 2], wrists: 0, fists: [RELAXED; 2] };
 const RELAXED: [i16; 2] = [15, 25];
 
 /// How far each of the three joints of a finger turns in a fist.
 const CLOSED: f64 = 85.0 * std::f64::consts::PI / 180.0;
 
+/// The hands before the belly with the palms half up. Nobody stays in it: whoever talks comes to it and goes back.
+const TALK: Named = Named { name: "talk", arms: [Arm { upper: [24, -22, -100], fore: [-18, -100, 14], palm: -35 }; 2], ..STAND };
+
 const POSES: [Named; 10] = [
     STAND,
     Named {
         name: "sit",
-        arms: [Arm { upper: [10, -30, -100], fore: [-2, -90, -58], palm: 65 }; 2],
+        arms: [Arm { upper: [10, -25, -100], fore: [-2, -90, -63], palm: 75 }; 2],
         legs: [Leg { thigh: [16, -100, -14], shin: [2, 0, -100], toes: 0 }; 2],
+        wrists: 13,
+        fists: [[6, 8]; 2],
         ..STAND
     },
     Named {
@@ -95,6 +102,7 @@ const POSES: [Named; 10] = [
         arms: [Arm { upper: [18, 85, -80], fore: [0, -90, -75], palm: 0 }, Arm { upper: [12, -60, -100], fore: [-25, -80, 80], palm: 0 }],
         legs: [Leg { thigh: [2, -100, -55], shin: [0, 28, -100], toes: 8 }, Leg { thigh: [2, 35, -100], shin: [0, 100, -42], toes: 45 }],
         fists: [[80; 2]; 2],
+        ..STAND
     },
 ];
 
@@ -109,7 +117,15 @@ impl Pose {
     /// # Errors
     /// Says every name that there is when this one is not.
     pub fn named(body: &Body, name: &str) -> Result<Self, String> {
-        let named = &POSES[known("pose", name, Self::names())?];
+        Ok(Self::made(body, &POSES[known("pose", name, Self::names())?]))
+    }
+
+    /// Where the arms of someone go who talks.
+    pub(crate) fn talk(body: &Body) -> Self {
+        Self::made(body, &TALK)
+    }
+
+    fn made(body: &Body, named: &Named) -> Self {
         let mut pose = Self::rest(body);
         let left = Vec3::new(1.0, 0.0, 0.0);
         let bow = |degrees: f64| around(left, degrees.to_radians());
@@ -147,7 +163,12 @@ impl Pose {
             // The palm turns around the forearm, and a finger closes around the line across the knuckles.
             let inwards = if side == Side::Left { 1.0 } else { -1.0 };
             let forearm = bone("elbow", "hand");
-            pose.turns[body.joint(&name("hand"))] = around(forearm, inwards * f64::from(arm.palm).to_radians());
+            let mut hand = around(forearm, inwards * f64::from(arm.palm).to_radians());
+            if named.wrists != 0 {
+                let carried = after(upper, fore);
+                hand = after(back(carried), after(bow(-f64::from(named.wrists)), after(carried, hand)));
+            }
+            pose.turns[body.joint(&name("hand"))] = hand;
             let across = bone("hand_index_1", "hand_pinky_1");
             let [index, others] = named.fists[at].map(|part| f64::from(part) / 100.0);
             for (finger, closed) in [("index", index), ("middle", others), ("ring", others), ("pinky", others)] {
@@ -159,7 +180,7 @@ impl Pose {
             let (thumb, palm) = (bone("hand_thumb_2", "hand_thumb_4"), bone("hand_thumb_2", "hand_ring_2"));
             pose.turns[body.joint(&name("hand_thumb_2"))] = around(thumb.cross(palm).normalized(), others * thumb.cross(palm).len().atan2(thumb.dot(palm)));
         }
-        Ok(pose)
+        pose
     }
 }
 

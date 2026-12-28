@@ -80,6 +80,21 @@ fn a_walk_ends_at_the_point_of_the_scene_in_every_unit() {
 }
 
 #[test]
+fn a_look_goes_to_the_point_of_the_scene_in_every_unit_and_on_every_floor() {
+    // At (1, 2) and looking along +x, the point is three metres ahead, one to the left and 1.6 over the floor.
+    let scene = run("units(\"cm\")\nana = person(height=1.6, at=(100, 200, 30), turn=90, moves=[(\"look\", (400, 300, 190)), (\"stop\", 1)])").expect("a person");
+    let there = |p: Vec3| Vec3::new(1.0 - p.y, 2.0 + p.x, p.z + 0.3) * 100.0;
+    let alone = |moves: &[Move]| body_at(1.6, moves, 100_000, there);
+    let ours = scene.at(1000.0).merged_mesh(Some("ana")).expect("the person");
+    // The top of the head hangs little on the face: a tenth of a millimetre or two.
+    let shaped = shaped(1.6);
+    let top: Vec<usize> = (0..shaped.verts.len()).filter(|at| shaped.verts[*at].z > 0.96 * 1.6).collect();
+    let looks = alone(&[Move::Look([1.0, -3.0, 1.6]), Move::Stop(1.0)]);
+    assert!(far(&ours.verts, &looks, &top) < 0.05, "{}", far(&ours.verts, &looks, &top));
+    assert!(far(&ours.verts, &alone(&[Move::Stop(1.0)]), &top) > 1.0);
+}
+
+#[test]
 fn what_comes_after_the_person_moves_all_of_it_and_a_copy_does_the_same() {
     let scene = run("ana = person(moves=[(\"wave\", 2)]) | rot(0, 0, 90) | move(5, 0, 0)\ninst(ana, at=[(0, 3, 0)], name=\"twin\")").expect("a person");
     let now = scene.at(1.0);
@@ -117,11 +132,13 @@ fn the_answer_says_who_moves_and_who_cannot() {
     let text = scene.motion_text().expect("words about the motion");
     assert!(text.contains("2 s") && text.contains("ana"), "{text}");
 
-    let joined = "ana = person(moves=[(\"wave\", 2)]) | add(box(0.2, 0.2, 0.2) | move(2, 0, 0))";
-    let scene = run(joined).expect("a person with a box");
-    let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, joined).expect("the same").warnings;
-    assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{warnings:?}");
-    scene.export_scene_glb_bytes(true).expect("a file");
+    for edit in ["add(box(0.2, 0.2, 0.2) | move(2, 0, 0))", "add(box(0.5, 0.5, 0.1) | move(0, 0, 1))", "cut(box(1, 1, 0.1) | move(0, 0, 1))"] {
+        let other = format!("ana = person(moves=[(\"wave\", 2)]) | {edit}");
+        let scene = run(&other).expect("a person with another shape");
+        let warnings = eval_script(&mut Scene::new(), Dialect::Pipe, &other).expect("the same").warnings;
+        assert!(warnings.iter().any(|warning| warning.contains("'ana'") && warning.contains("stands still")), "{edit}: {warnings:?}");
+        scene.export_scene_glb_bytes(true).expect("a file");
+    }
 }
 
 #[test]
@@ -129,9 +146,10 @@ fn a_wrong_move_says_the_right_ones() {
     let why = |moves: &str| run(&format!("ana = person({moves})")).expect_err("an error");
     for (moves, words) in [
         ("moves=[(\"jump\", 2)]", "stand, sit, crouch"),
-        ("moves=[(\"jump\", 2)]", "turn, stop"),
+        ("moves=[(\"jump\", 2)]", "turn, look, stop, talk, listen"),
         ("moves=[(\"sit\", (0, 1, 0))]", "takes seconds"),
         ("moves=[(\"sit\", 0)]", "more than 0"),
+        ("moves=[(\"look\", 2)]", "look"),
         ("moves=[(\"walk\", (2, 0, 1))]", "z = 1"),
         ("moves=[(\"wave\", 0)]", "more than 0"),
         ("moves=[(\"turn\", 900)]", "-360 to 360"),
