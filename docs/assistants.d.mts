@@ -7,7 +7,7 @@ export interface Assistant {
   works: string;
 }
 export interface Setups {
-  address: string;
+  paste: string[];
   repository: string;
   ask: string;
   assistants: Assistant[];

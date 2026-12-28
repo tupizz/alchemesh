@@ -7,9 +7,9 @@ import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
 let maxImportBytes = 32 * 1024 * 1024;
 
-/** The value of `ALCHEMESH_<name>`, or of the `SCULTA_<name>` that it was before the rename. */
+/** The value of the variable `ALCHEMESH_<name>`. */
 export function setting(name) {
-  return process.env[`ALCHEMESH_${name}`] ?? process.env[`SCULTA_${name}`];
+  return process.env[`ALCHEMESH_${name}`];
 }
 
 /** The number in `text`, or undefined when it is not a positive integer. */

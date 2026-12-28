@@ -18,7 +18,7 @@ export type WasmSource =
       | string
     >;
 
-export type AlchemeshDialect = "pipe" | "alchemesh-pipe" | "sculta-pipe" | "a" | "default" | "compact" | "dsl" | "alchemesh-dsl" | "sculta-dsl" | "b";
+export type AlchemeshDialect = "pipe" | "alchemesh-pipe" | "a" | "default" | "compact" | "dsl" | "alchemesh-dsl" | "b";
 export type AlchemeshUnit = "m" | "cm" | "mm" | "um" | "in" | "ft";
 /** Written by `node scripts/format_types.mjs` from the format table of the engine. */
 export type AlchemeshExportFormat = "glb" | "gltf" | "obj" | "stl" | "3mf" | "ply" | "off" | "usda" | "usdz" | "dae" | "amf" | "x3d" | "wrl" | "vrml" | "vox" | "dxf" | "pdf" | "step" | "stp" | "svg" | "png";

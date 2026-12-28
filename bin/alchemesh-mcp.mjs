@@ -139,9 +139,7 @@ function buildResourcesList() {
 }
 
 function readResource(uri, specPipe, engine) {
-  // `sculta://` is the scheme these resources had before the rename.
-  const path = typeof uri === "string" ? uri.replace(/^(alchemesh|sculta):\/\//, "alchemesh://") : uri;
-  if (path === "alchemesh://spec") {
+  if (uri === "alchemesh://spec") {
     return {
       ok: true,
       result: {
@@ -149,8 +147,8 @@ function readResource(uri, specPipe, engine) {
       },
     };
   }
-  if (typeof path === "string" && path.startsWith("alchemesh://spec/")) {
-    const topic = path.slice("alchemesh://spec/".length);
+  if (typeof uri === "string" && uri.startsWith("alchemesh://spec/")) {
+    const topic = uri.slice("alchemesh://spec/".length);
     if (SPEC_RESOURCE_TOPICS.some(([t]) => t === topic)) {
       return {
         ok: true,
