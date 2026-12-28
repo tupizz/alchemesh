@@ -1688,6 +1688,32 @@ impl NormFrame {
     }
 }
 
+/// The materials of a part made from `a` and `b`, and the slot that each material of `b` takes in
+/// them. The slots of `a` do not change. A part `a` without materials gets the default one. A part
+/// `b` without materials takes slot 0, even if a face has a stale ID.
+pub fn merge_materials(a: &PolyMesh, b: &PolyMesh) -> (Vec<crate::mesh::Material>, Vec<u16>) {
+    let mut merged = a.materials.clone();
+    if b.materials.is_empty() {
+        let slots = if merged.is_empty() { Vec::new() } else { vec![0] };
+        return (merged, slots);
+    }
+    if merged.is_empty() && !a.faces.is_empty() {
+        merged.push(crate::mesh::Material::default());
+    }
+    let slots = b
+        .materials
+        .iter()
+        .map(|material| {
+            let slot = merged.iter().position(|m| m == material).unwrap_or_else(|| {
+                merged.push(material.clone());
+                merged.len() - 1
+            });
+            slot as u16
+        })
+        .collect();
+    (merged, slots)
+}
+
 impl<'a> PreparedCsgA<'a> {
     /// `local`: emit only the patch faces (transforming `a`'s selected vertices via `nf_frame`),
     /// with every other reachable face kept for classification; `None` extracts all of `a`.
@@ -1698,22 +1724,7 @@ impl<'a> PreparedCsgA<'a> {
         local: Option<&LocalPatch>,
     ) -> Self {
         // Merge material palettes from A and B (invariant across vertex perturbations of B)
-        let mut merged_mats = a.materials.clone();
-        let mut b_mat_remap: Vec<u16> = Vec::new();
-        if !b.materials.is_empty() {
-            if merged_mats.is_empty() && !a.faces.is_empty() {
-                merged_mats.push(crate::mesh::Material::default());
-            }
-            for bm in &b.materials {
-                if let Some(pos) = merged_mats.iter().position(|m| m == bm) {
-                    b_mat_remap.push(pos as u16);
-                } else {
-                    let idx = merged_mats.len() as u16;
-                    merged_mats.push(bm.clone());
-                    b_mat_remap.push(idx);
-                }
-            }
-        }
+        let (merged_mats, b_mat_remap) = merge_materials(a, b);
 
         let mut tag_table: Vec<(SmallVec<[Tag; 2]>, u32)> = Vec::with_capacity(16);
         let mut color_srcs: Vec<ColorSrc> = Vec::new();
@@ -1787,12 +1798,7 @@ impl<'a> PreparedCsgA<'a> {
     fn run(&mut self, b: &PolyMesh, op: BoolOp, b_tag: Option<&str>, op_id: u32) -> (PolyMesh, usize) {
         self.thin_overlap = false;
         let b_surf_offset = self.a.surfaces.len() as u32;
-        let b_mat_remap: &[u16] = if b.materials.is_empty() && !self.merged_mats.is_empty() {
-            // With no palette of its own, B uses the default slot even if a face has a stale ID.
-            &[0]
-        } else {
-            self.b_mat_remap.as_slice()
-        };
+        let b_mat_remap = self.b_mat_remap.as_slice();
         if self.tris_a.is_empty() {
             let m = match op {
                 BoolOp::Union => {
