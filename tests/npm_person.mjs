@@ -20,9 +20,19 @@ const run = (script) => people.during(session, () => session.run(script));
 // These sums are of the module, which counts the same on every computer. A native build does not.
 for (const [asked, size, sum] of [
   ["height=1.7;pose=stand", 1_053_534, 0x0bcf062b],
-  ["height=1.85;pose=sit;frown=0.6", 1_053_534, 0x64e3c236],
+  ["height=1.7;pose=crouch", 1_053_534, 0xfa70de90],
+  ["height=1.7;pose=kneel", 1_053_534, 0x7d543be7],
+  ["height=1.7;pose=wave", 1_053_534, 0x2b2a558f],
+  ["height=1.7;pose=point", 1_053_534, 0xe9b6a541],
+  ["height=1.7;pose=think", 1_053_534, 0x56ee1e78],
+  ["height=1.7;pose=cheer", 1_053_534, 0xa755b321],
+  ["height=1.7;pose=walk", 1_053_534, 0x0121b675],
+  ["height=1.7;pose=run", 1_053_534, 0xd726d1db],
+  // The palms of who sits came down to the thighs after that.
+  ["height=1.85;pose=sit;frown=0.6", 1_053_534, 0x229f3ea7],
   ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aaeb1d],
   ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800e615],
+  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x53319ea2],
 ]) {
   const answer = people.make(`person:${asked}`);
   assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);
