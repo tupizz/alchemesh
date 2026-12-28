@@ -24,15 +24,17 @@ async function simplifier(): Promise<(url: URL) => boolean> {
 /** Counts the triangles of each time that the page draws the scene: the view, its shadow and the light of its corners. */
 const count = (page: Page) =>
   page.evaluate(() => {
-    const seen = { last: 0, most: 0, now: 0, frame: document.timeline.currentTime };
+    const seen = { last: 0, most: 0, now: 0, inFrame: 0, frame: document.timeline.currentTime };
     Object.assign(globalThis, { seen });
-    const add = (kind: number, corners: number, copies = 1) => {
+    const add = (card: WebGL2RenderingContext, kind: number, corners: number, copies = 1) => {
       if (kind !== WebGL2RenderingContext.TRIANGLES) return;
       // On a slow machine a frame can come before anything else has its turn, and only this tells the two apart.
-      if (seen.frame !== document.timeline.currentTime) Object.assign(seen, { last: 0, now: 0, frame: document.timeline.currentTime });
+      if (seen.frame !== document.timeline.currentTime) Object.assign(seen, { inFrame: 0, now: 0, frame: document.timeline.currentTime });
       seen.now += (corners / 3) * copies;
-      seen.last = Math.max(seen.last, seen.now);
+      seen.inFrame = Math.max(seen.inFrame, seen.now);
       seen.most = Math.max(seen.most, seen.now);
+      // The photo for the list of projects has every triangle, and comes when the page has nothing else to do. It never gets to the screen.
+      if (card.getParameter(card.DRAW_FRAMEBUFFER_BINDING) === null) seen.last = seen.inFrame;
     };
     const { clear, drawElements, drawElementsInstanced } = WebGL2RenderingContext.prototype;
     WebGL2RenderingContext.prototype.clear = function (what) {
@@ -40,28 +42,20 @@ const count = (page: Page) =>
       clear.call(this, what);
     };
     WebGL2RenderingContext.prototype.drawElements = function (...what) {
-      add(what[0], what[1]);
+      add(this, what[0], what[1]);
       drawElements.apply(this, what);
     };
     WebGL2RenderingContext.prototype.drawElementsInstanced = function (...what) {
-      add(what[0], what[1], what[4]);
+      add(this, what[0], what[1], what[4]);
       drawElementsInstanced.apply(this, what);
     };
   });
 type Seen = { last: number; most: number };
-/** `last` is of the last frame, and `most` of every one since `forget`. */
+/** `last` is of the last frame on the screen, and `most` of everything since `forget`. */
 const seen = (page: Page): Promise<Seen> => page.evaluate(() => ({ ...(globalThis as unknown as { seen: Seen }).seen }));
 const forget = (page: Page) => page.evaluate(() => void Object.assign((globalThis as unknown as { seen: Seen }).seen, { most: 0 }));
-/** Waits for a count of the view. The page takes a photo of a new scene with every triangle, so each look asks for a frame of now. */
-const last = (page: Page) => {
-  // Fewer than this turns the camera.
-  let way = 100;
-  return expect.poll(async () => {
-    await page.mouse.wheel(0, (way = -way));
-    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
-    return (await seen(page)).last;
-  });
-};
+/** Waits for a count of the view. */
+const last = (page: Page) => expect.poll(async () => (await seen(page)).last);
 
 /** Nothing selected, all of it in the view, with the pointer over the scene. The keys go to the view, and not to the script. */
 async function look(playground: Playground, part: string): Promise<void> {
