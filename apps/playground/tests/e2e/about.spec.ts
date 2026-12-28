@@ -33,7 +33,12 @@ const countDraws = (page: Page, hasPixels = true) =>
       if (it.hasPixels) drawArrays.apply(this, what);
     };
   }, hasPixels);
-const showPixels = (page: Page, hasPixels: boolean) => page.evaluate((hasPixels) => void Object.assign(globalThis, { hasPixels }), hasPixels);
+/** Ends when the page has drawn a picture in the new way. */
+const showPixels = (page: Page, hasPixels: boolean) =>
+  page.evaluate(async (hasPixels) => {
+    Object.assign(globalThis, { hasPixels });
+    for (let picture = 0; picture < 2; picture++) await new Promise(requestAnimationFrame);
+  }, hasPixels);
 const draws = (page: Page) => page.evaluate(() => (globalThis as unknown as { draws: number }).draws);
 
 /** Every picture seems to take as long, so a computer without a graphics card is not slow for the page. In milliseconds, and the page calls 50 slow. */
@@ -231,8 +236,11 @@ test("the machines work and the person walks as long as the first screen is seen
   await page.waitForTimeout(1500);
   const names = ["Clock", "Engine", "Robot arm"];
   const places = await Promise.all(names.map(async (name) => (await object(page, name).boundingBox())!));
-  /** The points of each machine, all out of one picture. */
+  /** The points of each machine, all out of one picture. Between two of them the machines go on without pixels, so they get far on any computer. */
   const look = async () => {
+    await showPixels(page, false);
+    await page.waitForTimeout(500);
+    await showPixels(page, true);
     const picture = await page.screenshot();
     return page.evaluate(async ({ bytes, places }) => {
       const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
@@ -241,9 +249,6 @@ test("the machines work and the person walks as long as the first screen is seen
       return places.map(({ x, y, width, height }) => context.getImageData(x, y, width, height).data.join());
     }, { bytes: [...picture], places });
   };
-  await showPixels(page, true);
-  // The picture has the pixels from the next one on.
-  await page.waitForTimeout(500);
   const before = await look();
   await expect.poll(async () => (await look()).flatMap((points, i) => (points === before[i] ? names[i] : [])), { message: "what stands still" }).toEqual([]);
   await showPixels(page, false);
@@ -282,6 +287,8 @@ test.describe("on a phone", () => {
   });
 
   test("what an object says stays inside the screen", async ({ page }) => {
+    await drawSteadily(page);
+    await countDraws(page, false);
     await page.goto("/about");
     await live(page).waitFor();
     await page.touchscreen.tap(195, 20);
@@ -467,7 +474,6 @@ test.describe("an object in the hands of the reader", () => {
     // The light and the turn come to rest, and the engine makes the motion.
     await page.waitForTimeout(4000);
     await showPixels(page, true);
-    await page.waitForTimeout(500);
     const before = await canvas.screenshot();
     await expect.poll(async () => (await canvas.screenshot()).equals(before), { timeout: 15_000 }).toBe(false);
   });
