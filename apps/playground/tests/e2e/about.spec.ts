@@ -262,7 +262,10 @@ test.describe("on a phone", () => {
     await live(page).waitFor();
     await page.touchscreen.tap(195, 20);
     for (const name of ["Clock", "Engine", "Robot arm", "Camper van", "Person"]) {
-      await object(page, name).tap();
+      // The person walks, and `tap` waits for what stands still.
+      const box = (await object(page, name).boundingBox())!;
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(object(page, name)).toHaveAttribute("data-lit");
       const { x, width } = (await object(page, name).locator("span").boundingBox())!;
       expect(x).toBeGreaterThanOrEqual(8);
       expect(x + width).toBeLessThanOrEqual(382);
