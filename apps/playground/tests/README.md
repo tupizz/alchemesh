@@ -360,6 +360,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody opens the about page in its middle, and stands in the dark until the opening is over | The light is on and the camera is there at once | `e2e/about` |
 | The camera of the about page takes the scroll away, or comes back to another place | The page scrolls as any other, and the way back ends where it began | `e2e/about` |
 | A machine of the about page loses the numbers of the reader when the camera leaves it | It stands there as the reader left it | `e2e/about` |
+| The machine that was in focus on the about page stays on the glass when the camera leaves it, and is there twice | It stays on the table, and the picture has it once | `e2e/about` |
 | On a phone the words of the about page go over the machine | They go by under it | `e2e/about` |
 | The small reader of the about page puts a part or a colour somewhere else than the file says | It reads every object as the loader of three.js does | `unit/about-files` |
 | On a phone nobody can read that the demo in the film is scripted | The words stand under the film too | `e2e/about` |

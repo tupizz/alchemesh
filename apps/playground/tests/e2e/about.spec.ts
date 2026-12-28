@@ -342,7 +342,7 @@ test.describe("on a phone", () => {
 
   test("what an object says stays inside the screen", async ({ page }) => {
     await page.goto("/about");
-    await live(page).waitFor();
+    await opened(page);
     await page.touchscreen.tap(195, 20);
     for (const name of ["Clock", "Engine", "Camper van", "Person"]) {
       // The person walks, and `tap` waits for what stands still.
@@ -354,6 +354,35 @@ test.describe("on a phone", () => {
       expect(x + width).toBeLessThanOrEqual(382);
     }
   });
+});
+
+/** How many points of the picture have the orange of the shirt in the light, right of the words. */
+async function shirt(page: Page): Promise<number> {
+  const picture = await page.screenshot({ clip: { x: 640, y: 200, width: 400, height: 260 } });
+  return page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let points = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 190 && data[i + 1] > 50 && data[i + 1] < 120 && data[i + 2] < 50) points++;
+    return points;
+  }, [...picture]);
+}
+
+test("the person stays on the table when the camera leaves, and not on the glass", async ({ page }) => {
+  await page.goto("/about#walker");
+  await page.locator('[data-shows="walker"]').waitFor();
+  await expect.poll(() => shirt(page)).toBeGreaterThan(500);
+  // Down as a reader goes, to the middle between the person and the van, where the person is out of the light.
+  const main = page.locator("main");
+  const [from, far] = await main.evaluate((main) => [main.scrollTop, document.querySelector<HTMLElement>("#van")!.offsetTop - document.querySelector<HTMLElement>("#walker")!.offsetTop]);
+  for (let i = 1; i <= 25; i++) {
+    await main.evaluate((main, top) => (main.scrollTop = top), from + (far * i) / 50);
+    await page.waitForTimeout(40);
+  }
+  await page.waitForTimeout(1500);
+  expect(await shirt(page)).toBeLessThan(100);
 });
 
 test("on a phone the words go by under the machine, and never over it", async ({ page }) => {
