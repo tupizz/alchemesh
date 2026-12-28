@@ -176,6 +176,8 @@ test.describe("the opening", () => {
     await live(page).waitFor();
     await expect(page.locator('[data-shows="van"]')).toBeVisible();
     await expect(page.getByRole("heading", { name: "Give it bigger wheels." })).toBeInViewport();
+    // The scene fades in over its still picture, and a busy machine is not done with that yet.
+    await expect(page.locator("section[data-live] canvas")).toHaveCSS("opacity", "1");
     const picture = await page.screenshot({ clip: { x: 640, y: 200, width: 600, height: 500 } });
     const bright = await page.evaluate(async (bytes) => {
       const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
