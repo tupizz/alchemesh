@@ -164,6 +164,63 @@ test("someone who looks through the camera of the script sees the picture of the
   expect(apart(screen, frame)).toBeLessThan(8);
 });
 
+/** A red ball for the first shot and a blue one for the second, and a green sign that goes to each shot with the camera. The first cut falls between two moments of the engine, with a frame of 24 and of 60 in a second in the middle, and the second has a moment in it. */
+const CUTS = `units("m")
+red = sphere(0.5) | color(0.9, 0, 0)
+blue = sphere(0.5, at=(6, 0, 0)) | color(0, 0.1, 0.9)
+x = animate(keys=[(0, 0), (0.57, 0), (0.58, 6), (1.395, 6), (1.405, 0), (2, 0)])
+sign = box(0.3, 0.3, 0.3, at=(1.2, 0, 0.5)) | color(0, 0.7, 0) | move(x, 0, 0)
+camera(eye=(x, -4, 0), target=(x, 0, 0), fov=30)
+`;
+
+/** How much of the picture each ball fills, from 0 to 1. */
+const balls = (picture: { width: number; height: number; find: Frame["find"] }) => [isRed, isBlue].map((is) => picture.find(is).length / (picture.width * picture.height));
+
+/** After a cut the encoder can leave some points of the shot before on an edge, until its next whole picture. */
+const LEFT_BY_ENCODER = 0.001;
+
+/** `left` is how much of the picture the ball of the other shot can fill. */
+function expectOneShot(picture: Parameters<typeof balls>[0], isFirst: boolean, when: string, left = 0): void {
+  const [red, blue] = balls(picture);
+  const [shown, other] = isFirst ? [red, blue] : [blue, red];
+  expect(shown, when).toBeGreaterThan(0.08);
+  expect(other, when).toBeLessThanOrEqual(left);
+  // The sign is always at 0.813 of the width: 1.2 to the right, where 4 away shows 1.905 to each side.
+  const columns = picture.find(isGreen).map(([column]) => column);
+  expect(columns.length, when).toBeGreaterThan(100);
+  expect((Math.min(...columns) + Math.max(...columns)) / 2 / picture.width, when).toBeCloseTo(0.82, 1);
+}
+
+for (const rate of [24, 30])
+  test(`a cut of the camera leaves no frame between two shots at ${rate} frames per second`, async ({ playground, page }) => {
+    await open(playground, page, CUTS, ["blue", "red", "sign"]);
+    await choose(page, `${rate} fps`);
+    const frames = await (await save(page)).frames();
+    expect(frames.length).toBe(2 * rate);
+    // The engine has 30 moments in a second, so a cut can come one of them away from its keys.
+    const cuts = [0.575, 1.4];
+    frames.forEach((frame, i) => {
+      const isFirst = cuts.some((cut) => Math.abs(i / rate - cut) < 1 / 30) ? balls(frame)[0] > balls(frame)[1] : i / rate < cuts[0] || i / rate > cuts[1];
+      expectOneShot(frame, isFirst, `frame ${i}`, LEFT_BY_ENCODER);
+    });
+  });
+
+test("someone who looks through the camera sees no picture between two shots", async ({ playground, page }) => {
+  await playground.replaceScript(CUTS);
+  await expect(playground.partNames).toHaveText(["blue", "red", "sign"]);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.getByRole("button", { name: "Look through the camera" }).click();
+  await expect(page.locator(".film")).toBeVisible();
+  // The frames of a screen with 60 in a second, around both cuts
+  for (const frame of [33, 34, 35, 36, 37, 82, 83, 84, 85, 86]) {
+    await page.getByRole("slider", { name: "Time" }).fill(String(frame / 60));
+    await playground.cameraStops();
+    const screen = await framed(page);
+    const [red, blue] = balls(screen);
+    expectOneShot(screen, frame === 33 || frame === 86 || (frame !== 37 && frame !== 82 && red > blue), `frame ${frame}`);
+  }
+});
+
 test("1080p at 30 frames per second is that", async ({ playground, page }) => {
   await open(playground, page, scene(0.3));
   await choose(page, "1080p");
