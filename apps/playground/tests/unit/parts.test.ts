@@ -167,6 +167,7 @@ function moved(point: Point, motion: Motion): Point {
   if (motion.kind === "move") return point.map((value, k) => value + motion.by[k]) as Point;
   const from = point.map((value, k) => value - motion.around[k]);
   if (motion.kind === "scale") return from.map((value, k) => value * motion.by[k] + motion.around[k]) as Point;
+  if (motion.kind === "turn") throw new Error("No case here turns and sizes in one pull");
   const [a, b] = [(motion.axis + 1) % 3, (motion.axis + 2) % 3];
   const [cos, sin] = [Math.cos((motion.degrees * Math.PI) / 180), Math.sin((motion.degrees * Math.PI) / 180)];
   const to = [...from];

@@ -39,8 +39,9 @@ export type Change =
   | { kind: "up"; isY: boolean }
   | { kind: "move"; by: Vec3 }
   | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
-  | { kind: "scale"; by: Vec3; around: Vec3 };
-
+  | { kind: "scale"; by: Vec3; around: Vec3 }
+  /** Around the vertical, with every side as many times as long. `step` is how fine the place is that it goes to. */
+  | { kind: "turn"; degrees: number; factor: number; around: Vec3; step?: number };
 
 /** A comment, a string, the start of a call, or a bracket. */
 const TOKENS = /#[^\n]*|"[^"]*"?|'[^']*'?|([A-Za-z_]\w*)\(|[([{)\]}]/g;
@@ -64,6 +65,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
+  if (change.kind === "turn") return turnAndSize(script, change, maker);
   const steps = stepsOf(script, maker);
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
@@ -307,19 +309,29 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "turn" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))
     ? (step.args.map(({ text }) => Number(text)) as Vec3)
     : null;
 
+function turnAndSize(script: string, { degrees, factor, around, step }: Extract<Change, { kind: "turn" }>, maker: Statement | undefined): string | null {
+  const steps = stepsOf(script, maker);
+  if (!steps) return null;
+  const parts: Exclude<Transform, { kind: "move" }>[] = [];
+  if (factor !== 1) parts.push({ kind: "scale", by: [factor, factor, factor], around });
+  if (degrees !== 0) parts.push({ kind: "rotate", axis: 2, degrees, around });
+  // The statement is longer after the first one, and starts where it did.
+  return parts.reduce((text, one, i) => transform(text, i ? stepsOf(text, statements(text).find(({ from }) => from === maker!.from))! : steps, one, step), script);
+}
+
 /**
  * The engine turns and scales around the origin of the world. Around another point, that is the
  * same turn followed by a move. The last such pair in the script takes the new one in, so ten
  * gestures leave two steps and not twenty.
  */
-function transform(script: string, steps: Step[], change: Transform): string {
+function transform(script: string, steps: Step[], change: Transform, fine?: number): string {
   let end = steps.length;
   while (end > 1 && PAINT.has(steps[end - 1].name ?? "")) end--;
   const last = steps[end - 1];
@@ -336,8 +348,14 @@ function transform(script: string, steps: Step[], change: Transform): string {
   const moved = numbers(last, "move");
   const { around } = change;
   const offset = apply(change, around.map((c, i) => (moved?.[i] ?? 0) - c) as Vec3).map((value, i) => value + around[i]) as Vec3;
+  // The height is exact, because a rounded one leaves a gap.
+  if (fine) for (const i of [0, 1]) offset[i] = Math.round(offset[i] / fine) * fine;
 
-  const earlier = steps[end - (moved ? 2 : 1)];
+  let earlier = steps[end - (moved ? 2 : 1)];
+  // A size that is the same on every side does not care whether a turn comes before or after it.
+  const beside = steps[end - (moved ? 3 : 2)];
+  const size = change.kind === "scale" ? change.by : numbers(earlier, "scale");
+  if (numbers(beside, name) && numbers(earlier, change.kind === "scale" ? "rot" : "scale") && size!.every((value) => value === size![0])) earlier = beside;
   const before = numbers(earlier, name);
   const joins = before && (change.kind === "scale" || before.every((value, axis) => axis === change.axis || value === 0));
   const total = joins ? (before.map((value, i) => (change.kind === "scale" ? value * now[i] : value + now[i])) as Vec3) : now;

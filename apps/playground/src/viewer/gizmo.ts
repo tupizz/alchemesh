@@ -7,9 +7,13 @@ export type Eye = PerspectiveCamera | OrthographicCamera;
 export type Handle = Axis | "all";
 
 const COLORS = ["#ff3352", "#8bdc00", "#2890ff"];
+const EDGE = "#4a4a4a";
 const LIT = new Color("#ffffff");
 /** Length of an arrow as a fraction of the height of the view. */
 const SIZE = 0.13;
+/** How far the ring and the end of an arrow are from the middle, in arrows. */
+export const RING = 1.35;
+export const ARROW = 1.06;
 
 /** The length in the scene that has the size of a handle on the screen. */
 export function sizeAt(place: Vector3, camera: Eye): number {
@@ -21,7 +25,11 @@ export function sizeAt(place: Vector3, camera: Eye): number {
 export class Gizmo extends Group {
   #tools: Record<Tool, Group> = { move: new Group(), rotate: new Group(), scale: new Group() };
   #tool: Tool = "move";
-  #hovered: Handle | null = null;
+  #hovered: Handle | "ring" | null = null;
+  /** Turns the part around the vertical while the arrows are there, so that nobody has to change the tool. */
+  #ring = new Group();
+  /** Whether what is selected can turn like that. */
+  turns = false;
 
   constructor() {
     super();
@@ -31,7 +39,16 @@ export class Gizmo extends Group {
       this.#add("rotate", axis, [new TorusGeometry(0.9, 0.012, 8, 96).rotateX(Math.PI / 2)], new TorusGeometry(0.9, 0.09, 6, 48).rotateX(Math.PI / 2));
     }
     for (const tool of ["move", "scale"] as const) this.#add(tool, "all", [new SphereGeometry(0.06, 20, 12)], new SphereGeometry(0.15, 12, 8));
-    this.add(...Object.values(this.#tools));
+    // Under the arrows, also from the side, where all of them are on one line. The dark one is the edge of the white one.
+    for (const [width, color] of [[0.024, EDGE], [0.013, "#ffffff"]] as const) {
+      const line = new Mesh(new TorusGeometry(RING, width, 8, 128), new MeshBasicMaterial({ color, depthWrite: false, toneMapped: false }));
+      line.renderOrder = -1;
+      this.#ring.add(line);
+    }
+    const target = new Mesh(new TorusGeometry(RING, 0.09, 6, 64), new MeshBasicMaterial({ visible: false }));
+    target.userData = { target: true };
+    this.#ring.add(target);
+    this.add(this.#ring, ...Object.values(this.#tools));
     this.tool = "move";
     this.visible = false;
   }
@@ -45,7 +62,7 @@ export class Gizmo extends Group {
   }
 
   /** Returns true when the look changed. */
-  hover(handle: Handle | null): boolean {
+  hover(handle: Handle | "ring" | null): boolean {
     if (handle === this.#hovered) return false;
     this.#hovered = handle;
     for (const tool of Object.values(this.#tools)) {
@@ -54,19 +71,26 @@ export class Gizmo extends Group {
         if (color) ((child as Mesh).material as MeshBasicMaterial).color.copy(color).lerp(LIT, own === handle ? 0.65 : 0);
       }
     }
+    ((this.#ring.children[0] as Mesh).material as MeshBasicMaterial).color.set(handle === "ring" ? "#ffffff" : EDGE);
     return true;
   }
 
-  follow(center: Vector3, camera: Eye): void {
+  /** While the hand turns, only the ring is there, and it is as wide as the hand made it. */
+  follow(center: Vector3, camera: Eye, held: { factor: number } | null = null): void {
+    this.#ring.visible = held !== null || (this.turns && this.#tool === "move");
+    this.#ring.scale.setScalar(held?.factor ?? 1);
+    this.#tools[this.#tool].visible = held === null;
     this.position.copy(center);
     this.scale.setScalar(sizeAt(center, camera));
     this.updateMatrixWorld();
   }
 
-  pick(ray: Raycaster): Handle | null {
+  pick(ray: Raycaster): Handle | "ring" | null {
     if (!this.visible) return null;
     const targets = this.#tools[this.#tool].children.filter((child) => child.userData.target);
-    return ray.intersectObjects(targets, false)[0]?.object.userData.handle ?? null;
+    const [arrow] = ray.intersectObjects(targets, false);
+    if (arrow) return arrow.object.userData.handle;
+    return this.#ring.visible && ray.intersectObject(this.#ring.children.at(-1)!, false).length ? "ring" : null;
   }
 
   dispose(): void {
