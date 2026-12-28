@@ -262,6 +262,7 @@ impl<'a> Ready<'a> {
             goal.at[1] = a.at[1] + (b.at[1] - a.at[1]) * ease(part_up) + lift * 16.0 * (part * (1.0 - part)).powi(2);
         }
 
+        let scaled = |point: [f64; 3]| Vec3::from_array([0, 1, 2].map(|k| last.scale[k] * point[k]));
         let mut toe = None;
         if let Some(roll) = &contact.roll {
             let (from, to, part) = segment(roll.keys.iter().map(|key| key[0]), time);
@@ -270,12 +271,11 @@ impl<'a> Ready<'a> {
             let flat = goal.turn;
             goal.turn = after(flat, around(roll.across, degrees));
             // The point that it rolls over does not move.
-            let arm = Vec3::from_array(over) - Vec3::from_array(contact.point);
+            let arm = scaled(over) - scaled(contact.point);
             goal.at = (Vec3::from_array(goal.at) + rotate(flat, arm) - rotate(goal.turn, arm)).to_array();
             toe = Some(if degrees > 0.0 { flat } else { goal.turn });
         }
 
-        let scaled = |point: [f64; 3]| Vec3::from_array([0, 1, 2].map(|k| last.scale[k] * point[k]));
         let wrist = Vec3::from_array(goal.at) - rotate(goal.turn, scaled(contact.point));
         let [p0, p1, p2] = [root, middle, last].map(|place| Vec3::from_array(place.at));
         let lengths = [(p1 - p0).len(), (p2 - p1).len()];
