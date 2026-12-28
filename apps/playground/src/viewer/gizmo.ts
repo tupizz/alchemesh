@@ -14,6 +14,8 @@ const SIZE = 0.13;
 /** How far the ring and the end of an arrow are from the middle, in arrows. */
 export const RING = 1.35;
 export const ARROW = 1.06;
+/** Of the dark line of the ring, and of the white one on it. */
+const WIDTHS = [0.024, 0.013];
 
 /** The length in the scene that has the size of a handle on the screen. */
 export function sizeAt(place: Vector3, camera: Eye): number {
@@ -40,8 +42,8 @@ export class Gizmo extends Group {
     }
     for (const tool of ["move", "scale"] as const) this.#add(tool, "all", [new SphereGeometry(0.06, 20, 12)], new SphereGeometry(0.15, 12, 8));
     // Under the arrows, also from the side, where all of them are on one line. The dark one is the edge of the white one.
-    for (const [width, color] of [[0.024, EDGE], [0.013, "#ffffff"]] as const) {
-      const line = new Mesh(new TorusGeometry(RING, width, 8, 128), new MeshBasicMaterial({ color, depthWrite: false, toneMapped: false }));
+    for (const [i, color] of [EDGE, "#ffffff"].entries()) {
+      const line = new Mesh(new TorusGeometry(RING, WIDTHS[i], 8, 128), new MeshBasicMaterial({ color, depthWrite: false, toneMapped: false }));
       line.renderOrder = -1;
       this.#ring.add(line);
     }
@@ -78,11 +80,21 @@ export class Gizmo extends Group {
   /** While the hand turns, only the ring is there, and it is as wide as the hand made it. */
   follow(center: Vector3, camera: Eye, held: { factor: number } | null = null): void {
     this.#ring.visible = held !== null || (this.turns && this.#tool === "move");
-    this.#ring.scale.setScalar(held?.factor ?? 1);
+    this.#widen(RING * (held?.factor ?? 1));
     this.#tools[this.#tool].visible = held === null;
     this.position.copy(center);
     this.scale.setScalar(sizeAt(center, camera));
     this.updateMatrixWorld();
+  }
+
+  /** Only the ring gets wider, and its line stays as thin as it is. */
+  #widen(reach: number): void {
+    for (const [i, width] of WIDTHS.entries()) {
+      const line = this.#ring.children[i] as Mesh<TorusGeometry>;
+      if (line.geometry.parameters.radius === reach) continue;
+      line.geometry.dispose();
+      line.geometry = new TorusGeometry(reach, width, 8, 128);
+    }
   }
 
   pick(ray: Raycaster): Handle | "ring" | null {
