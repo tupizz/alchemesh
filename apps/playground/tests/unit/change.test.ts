@@ -111,7 +111,7 @@ test("the numbers of a part have the names that say the most", () => {
     [
       ["cyl", "r", 12],
       ["cyl", "height", 40],
-      ["cyl", "z0", 2],
+      ["cyl", "bottom", 2],
       ["cyl", "center x", 1],
       ["cyl", "segments", 48],
       ["bevel", "width", 1.5],

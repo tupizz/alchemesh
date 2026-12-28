@@ -7,6 +7,10 @@ const FLAT = Math.cos((0.5 * Math.PI) / 180);
 const SMOOTH = Math.cos((40 * Math.PI) / 180);
 /** The strips of one round are equally wide, and the side that it ends in is not. */
 const ALIKE = 1.6;
+/** A flat side turns into the first strip of its round about half as far as the strips turn into each other. */
+const HALF = [0.45, 0.55];
+/** Two turns are the same way when the cosine between their axes is more than this. */
+const STRAIGHT = 0.999;
 
 /** Where two faces meet. */
 export interface Edge {
@@ -16,6 +20,14 @@ export interface Edge {
   round: number | null;
   /** Both ends of each line of it, as places in the positions of the geometry. */
   lines: [number, number][];
+}
+
+/** From one flat side to the next. */
+interface Turn {
+  to: number;
+  angle: number;
+  /** The axis, of length 1. */
+  way: number[];
 }
 
 /** A line that two faces share. */
@@ -65,11 +77,32 @@ export class Faces {
       if (known) known.length += length;
       else touching.set(a * total + b, { a, b, one, other, length });
     }
+    // Which way the surface turns from each flat side to the next ones, and how far.
+    const turns = new Map<number, Turn[]>();
+    const turnsOf = (side: number) => turns.get(side) ?? turns.set(side, []).get(side)!;
+    for (const { a, b, one, other } of touching.values()) {
+      if (cos(one, other) <= SMOOTH) continue;
+      const [p, q] = [one, other].map((triangle) => normals.subarray(3 * triangle, 3 * triangle + 3));
+      const axis = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+      const sin = Math.hypot(...axis);
+      const angle = Math.atan2(sin, cos(one, other));
+      const way = axis.map((value) => value / sin);
+      const [from, to] = flat.of(one) === a ? [a, b] : [b, a];
+      turnsOf(from).push({ to, angle, way });
+      turnsOf(to).push({ to: from, angle, way: way.map((value) => -value) });
+    }
+    const along = (a: Turn, b: Turn) => a.way.reduce((sum, value, k) => sum + value * b.way[k], 0);
+    const isStart = (turn: Turn) => turnsOf(turn.to).some((next) => along(turn, next) > STRAIGHT && turn.angle > HALF[0] * next.angle && turn.angle < HALF[1] * next.angle);
+    /** Whether `a` is a side that a round begins at, and `b` the first strip of it. The strips behind a strip turn as far as the ones before it. */
+    const begins = (a: number, b: number) => {
+      const turn = turnsOf(a).find(({ to }) => to === b)!;
+      return isStart(turn) && turnsOf(a).every((other) => along(turn, other) > -STRAIGHT || isStart(other));
+    };
     const round = new Groups(total);
     for (let i = 0; i < total; i++) round.join(i, flat.of(i));
     for (const { a, b, one, other } of touching.values()) {
       const [small, large] = [sizes[a], sizes[b]].sort((x, y) => x - y);
-      if (cos(one, other) > SMOOTH && large < small * ALIKE) round.join(a, b);
+      if (cos(one, other) > SMOOTH && large < small * ALIKE && !begins(a, b) && !begins(b, a)) round.join(a, b);
     }
 
     const names = new Map<number, number>();
