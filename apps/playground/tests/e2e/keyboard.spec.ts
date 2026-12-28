@@ -66,3 +66,33 @@ test("a look from nearer with two fingers moves nothing", async ({ playground: _
   await page.evaluate(() => new Promise((seen) => requestAnimationFrame(() => requestAnimationFrame(seen))));
   expect(await spanOf(page, ".composer")).toEqual(before);
 });
+
+/** A phone on its side, between the bars of its browser: an iPhone 17 and a wide Android. The keyboard takes half of that. */
+for (const [width, height] of [[740, 340], [892, 360]])
+  test(`on its side, ${width} by ${height}, a phone shows the scene beside the panel, also while somebody writes`, async ({ playground, page }) => {
+    await page.setViewportSize({ width, height });
+    const size = async () => (await page.locator("canvas").boundingBox())!;
+    expect((await size()).height).toBeGreaterThan(height * 0.8);
+    expect((await size()).width).toBeGreaterThan(width * 0.4);
+    await page.getByRole("tab", { name: "Parts" }).click();
+    await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
+    await expect(playground.properties.getByRole("button", { name: "Delete" })).toBeInViewport({ ratio: 1 });
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await playground.message.click();
+
+    // Chrome makes the page lower.
+    await page.setViewportSize({ width, height: 165 });
+    await expectInside(page, ".composer", 0, 165);
+    await expectInside(page, "canvas", 0, 165);
+    expect((await size()).height).toBeGreaterThan(120);
+    await page.setViewportSize({ width, height });
+    await expectInside(page, ".tabs", 0, height);
+
+    // Safari lays the keyboard over it.
+    await show(page, { height: 165, offsetTop: height - 165 });
+    await expectInside(page, ".composer", height - 165, height);
+    await expectInside(page, "canvas", height - 165, height);
+    await expect(page.getByRole("tab", { name: "Parts" })).toBeHidden();
+    await show(page, { height, offsetTop: 0 });
+    await expect(page.getByRole("tab", { name: "Parts" })).toBeVisible();
+  });

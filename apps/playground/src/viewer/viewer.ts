@@ -513,6 +513,11 @@ export class Viewer {
     return true;
   }
 
+  /** The person wrote a number for what is in the hand. */
+  get isNumbered(): boolean {
+    return Boolean(this.#grab?.hand.typed);
+  }
+
   /** The keys that mean something while the selection is in the hand. */
   key(key: string, coarse: boolean): boolean {
     if (!this.#grab) return false;

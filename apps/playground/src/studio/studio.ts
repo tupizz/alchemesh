@@ -51,7 +51,7 @@ import { canAsk, type Entry, INITIAL, type Outcome, type Scene, type State, type
 import type { RoomHost, Together } from "./together.ts";
 
 /** Where the stylesheet gives each panel a tab. */
-const TABS = "(max-width: 820px)";
+const TABS = "(max-width: 820px), (max-width: 960px) and (max-height: 480px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;
@@ -923,6 +923,12 @@ export class Studio {
 
   /** A key for what is in the hand, or will be there in a moment. Returns false when it is for nothing there. */
   key(key: string, isWithControl: boolean): boolean {
+    // On a Mac the key that deletes is Backspace, which also takes back a digit.
+    if (this.#copying && (key === "Delete" || (key === "Backspace" && !(this.#early?.length || this.#viewer?.isNumbered)))) {
+      if (this.#early) this.cancelChange();
+      else this.#viewer?.key("Escape", false);
+      return true;
+    }
     if (!this.#early || isWithControl) return this.#viewer?.key(key, isWithControl) ?? false;
     if (key === "Escape") this.cancelChange();
     else this.#early.push(key);
