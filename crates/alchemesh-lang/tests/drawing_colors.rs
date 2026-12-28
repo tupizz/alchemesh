@@ -220,3 +220,38 @@ fn only_a_drawing_takes_colors() {
     let error = eval_script(&mut scene, Dialect::Pipe, "a = load(\"a.obj\", colors=true)\n").expect_err("no colors in an OBJ");
     assert!(error.contains("colors=") && error.contains(".svg"), "{error}");
 }
+
+/// Two plates of 40 side by side, `a` and `c`, painted by a style sheet.
+fn styled(sheet: &str) -> String {
+    format!(r#"<svg><style>{sheet}</style><rect class="a" width="10" height="4"/><rect class="c" x="10" width="10" height="4"/></svg>"#)
+}
+
+#[test]
+fn a_style_sheet_can_name_things_in_any_alphabet() {
+    let sheet = styled(&format!("é{{fill:#00f}}日本{{fill:#00f}}.é{{fill:#00f}}#é{{fill:#00f}}.a{{fill:{RED}}}.c{{fill:{DARK}}}"));
+    assert_colors(&sheet, &[(RED, 40.0), (DARK, 40.0)]);
+    assert!((load(&sheet, "").shape.signed_volume - 80.0).abs() < 1e-6);
+    assert_colors(&format!(r#"<svg><style>.é{{fill:{RED}}}</style><rect class="é" width="10" height="4"/></svg>"#), &[(RED, 40.0)]);
+}
+
+#[test]
+fn what_a_style_sheet_says_for_another_case_stays_out_and_the_rest_counts() {
+    let plain = format!(".a{{fill:{RED}}}.c{{fill:{DARK}}}");
+    let dark = "@media (prefers-color-scheme: dark){.x{fill:#fff}.y{fill:#fff}.c{fill:#fff}}";
+    for sheet in [
+        format!("{plain}{dark}"),
+        format!("{dark}{plain}"),
+        format!("@supports (fill: red){{{dark}}}{plain}"),
+        format!("@font-face{{font-family:x;src:url(y)}} {plain}"),
+        format!("@font-face{{font-family:x;src:url(data:font/woff;base64,AA}}A)}} {plain}"),
+        format!("@import url(\"x.css\"); {plain}"),
+        format!("@charset \"utf-8\";@import url(data:text/css;base64,AAAA) screen;\n{plain}"),
+        format!(".x::after{{content:\"}} .c{{fill:#fff}}\"}}{plain}"),
+        // The end of the sheet closes what is open.
+        format!(".a{{fill:{RED}}}.c{{fill:{DARK}"),
+        // A rule inside a rule is for something else.
+        format!(".a{{fill:{RED};&:hover{{stroke:none;fill:#fff}}}}.c{{fill:{DARK}}}"),
+    ] {
+        assert_colors(&styled(&sheet), &[(RED, 40.0), (DARK, 40.0)]);
+    }
+}

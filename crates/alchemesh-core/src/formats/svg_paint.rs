@@ -48,20 +48,34 @@ impl Defs {
             rest = comment.split_once("*/").map_or("", |(_, after)| after);
         }
         text += rest;
-        let mut rest = text.as_str();
-        while let Some((selectors, after)) = rest.split_once('{') {
-            let Some((declarations, after)) = after.split_once('}') else { break };
-            rest = after;
+        let mut rest = text.trim_start();
+        while !rest.is_empty() {
+            let is_at = rest.starts_with('@');
+            let (selectors, after) = rest.split_at(seek(rest, if is_at { "{;" } else { "{" }));
+            let (declarations, after) = match after.strip_prefix('{') {
+                Some(block) => split_block(block),
+                None => ("", after.strip_prefix(';').unwrap_or_default()),
+            };
+            rest = after.trim_start();
+            if is_at {
+                // These say nothing about a shape. The others hold rules for another case, or in another file.
+                self.has_other_rules |= !["@charset", "@namespace", "@font-face"].iter().any(|name| selectors.starts_with(name));
+                continue;
+            }
+            // A rule inside this one is for something else, and starts after the last `;` before its brace.
+            let nested = seek(declarations, "{");
+            let declarations = if nested < declarations.len() {
+                self.has_other_rules = true;
+                declarations[..nested].rsplit_once(';').map_or("", |(own, _)| own)
+            } else {
+                declarations
+            };
             for selector in selectors.split(',').map(str::trim) {
                 let name = selector.trim_start_matches(['.', '#']);
                 if !name.is_empty() && selector.len() - name.len() < 2 && name.chars().all(|c| c.is_alphanumeric() || "-_".contains(c)) {
                     self.rules.push((selector.into(), declarations.into()));
                 } else {
                     self.has_other_rules = true;
-                    // A rule inside another one, as in `@media`, has a brace more.
-                    if selector.starts_with('@') {
-                        rest = rest.split_once('}').map_or("", |(_, after)| after);
-                    }
                 }
             }
         }
@@ -71,10 +85,12 @@ impl Defs {
     pub fn style(&self, tag: &XmlTag) -> String {
         let mut style = String::new();
         for (selector, declarations) in &self.rules {
-            let applies = match selector.split_at(1) {
-                (".", class) => tag.attr("class").is_some_and(|classes| classes.split_whitespace().any(|name| name == class)),
-                ("#", id) => tag.attr("id") == Some(id),
-                _ => tag.local_name() == selector,
+            let applies = if let Some(class) = selector.strip_prefix('.') {
+                tag.attr("class").is_some_and(|classes| classes.split_whitespace().any(|name| name == class))
+            } else if let Some(id) = selector.strip_prefix('#') {
+                tag.attr("id") == Some(id)
+            } else {
+                tag.local_name() == selector
             };
             if applies {
                 style += declarations;
@@ -137,6 +153,40 @@ impl Defs {
             Some((_, mean)) => Some((*mean, true)),
             None => Some((color(other.trim(), current)?, false)),
         }
+    }
+}
+
+/// Where one of `signs` is in a style sheet, outside of quotes and brackets, or the end.
+fn seek(sheet: &str, signs: &str) -> usize {
+    let (mut quote, mut brackets, mut is_escaped) = (None, 0_usize, false);
+    for (at, sign) in sheet.char_indices() {
+        match (quote, sign) {
+            _ if is_escaped => is_escaped = false,
+            (_, '\\') => is_escaped = true,
+            // A quote that nobody closes ends with its line.
+            (Some(open), _) => quote = Some(open).filter(|open| sign != *open && sign != '\n'),
+            (None, '"' | '\'') => quote = Some(sign),
+            (None, '(') => brackets += 1,
+            (None, ')') => brackets = brackets.saturating_sub(1),
+            (None, _) if brackets == 0 && signs.contains(sign) => return at,
+            _ => {}
+        }
+    }
+    sheet.len()
+}
+
+/// What is before the brace that closes a block, and what comes after it. The end of the sheet closes it too.
+fn split_block(sheet: &str) -> (&str, &str) {
+    let (mut depth, mut at) = (1, 0);
+    loop {
+        at += seek(&sheet[at..], "{}");
+        match sheet.as_bytes().get(at) {
+            Some(b'{') => depth += 1,
+            Some(_) if depth > 1 => depth -= 1,
+            Some(_) => return (&sheet[..at], &sheet[at + 1..]),
+            None => return (sheet, ""),
+        }
+        at += 1;
     }
 }
 
