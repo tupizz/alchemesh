@@ -87,7 +87,9 @@ jobs:
 
   playground-browser:
     name: Playground in a browser (${{ matrix.tests }})
-    runs-on: ubuntu-latest
+    # Without a graphics card the processor draws every picture, and that is most of the work here. The
+    # x64 machines have one of two processors, by chance, and one takes 1.5 times as long. These are all the same.
+    runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
