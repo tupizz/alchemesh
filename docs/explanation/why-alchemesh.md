@@ -4,7 +4,7 @@ Alchemesh exists because desktop 3D suites and AI coding agents optimize for opp
 
 ## Why headless desktop 3D engines struggle under AI agents
 
-When an agent drives a desktop engine through an imperative Python API like `bpy`, four structural failure modes appear repeatedly (documented empirically in the repository's [Phase 1 architecture audit](../PHASE1_ARCHITECTURE_AUDIT.md) and [Phase 1 baseline report](../PHASE1_BASELINE_REPORT.md)):
+When an agent drives a desktop engine through an imperative Python API like `bpy`, four structural failure modes appear repeatedly (documented empirically in the repository's [Phase 1 architecture audit](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_ARCHITECTURE_AUDIT.md) and [Phase 1 baseline report](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_BASELINE_REPORT.md)):
 
 1. **Fragile integer topology indices**: Imperative mesh scripts select vertices, edges, and faces by numeric index (`faces[14]`). Any upstream boolean or subdivision renumbers every index, turning small edits into silent geometric corruption.
 2. **Verbose imperative boilerplate**: Modeling a single flanged bracket in raw Python requires dozens of object-mode switches, modifier stack calls, bmesh updates, and transform cleanups. More tokens mean higher latency, higher cost, and more opportunities for syntax or state errors.
@@ -43,4 +43,4 @@ Alchemesh's [`CONTRIBUTING.md`](../../CONTRIBUTING.md) sets the [budgets](../../
 ## Further reading
 
 - [Architecture](architecture.md) for how the Rust crates, transactional kernel, and four runtime surfaces fit together.
-- [Extended Benchmark Report](../EXTENDED_BENCHMARK_REPORT.md) and [Independent Automated Verification Report](../VERIFICATION_REPORT.md) for empirical measurements comparing Alchemesh against headless `bpy`.
+- [Extended Benchmark Report](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md) and [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md) for empirical measurements comparing Alchemesh against headless `bpy`.
