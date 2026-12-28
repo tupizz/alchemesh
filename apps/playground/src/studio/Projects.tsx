@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Bring } from "../handover/Bring.tsx";
 import { lockOf } from "../projects/open-project.ts";
 import { type Project, type Removed, type Shelf, whyNotKept } from "../projects/shelf.ts";
 import { Cross, Duplicate, Plus, Trash } from "./icons.tsx";
@@ -108,6 +109,7 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
             </button>
           </div>
           {problem && <p role="alert">{problem}</p>}
+          <Bring />
           <div className="shelf">
             <button
               type="button"

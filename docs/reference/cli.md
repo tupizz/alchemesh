@@ -164,17 +164,6 @@ Use the opt-in native Rust addon [`alchemesh-print`](https://github.com/tupizz/a
 | `ALCHEMESH_PERSON` | Programs that run scripts with `person(...)` | `person/person.bin` beside the program | The file with the body of a person. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
 
-## Names from Sculta
-
-Alchemesh was named Sculta before 2026-12-23. These old names still work:
-
-- `.sculta` script files, and `--from sculta` in `convert`.
-- `SCULTA_MCP_ROOT`, `SCULTA_MCP_LOG`, `SCULTA_OP_CACHE`, `SCULTA_MAX_FACES`, `SCULTA_MAX_IMPORT_BYTES`, `SCULTA_BIND` and `SCULTA_WORKERS`. When both names are set, `ALCHEMESH_*` wins.
-- `sculta://spec` resources, the `sculta-pipe` and `sculta-dsl` dialect names, and `X-Sculta-*` response headers.
-- Files exported by Sculta. New files keep its metadata keys, such as `sculta_yup`, so both programs read them.
-
-The commands, the Python and JavaScript modules, and `SCULTA_BIN` have no old name: `SCULTA_BIN` would point to a different program.
-
 ## Native vs WASM parity matrix
 
 | Capability | Native `alchemesh` | WASM `alchemesh` | Notes |

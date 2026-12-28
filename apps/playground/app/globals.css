@@ -1663,6 +1663,26 @@ summary.line > svg:last-child {
   grid-template-rows: auto;
 }
 
+.bring {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 -6px 0 0;
+}
+
+.bring .way {
+  flex: 1;
+}
+
+.handover {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 24px;
+  font-size: 15px;
+  text-align: center;
+}
+
 .shelf {
   overflow: auto;
   overscroll-behavior: contain;

@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [page 1/3, page 2/3, page 3/3, long 1/2, long 2/2, undo 1/1]
+        tests: [page 1/3, page 2/3, page 3/3, long 1/2, long 2/2, undo 1/1, addresses 1/1]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,10 +105,12 @@ jobs:
         env:
           TESTS: ${{ matrix.tests }}
         run: |
-          npx playwright install --with-deps --no-shell chromium
+          # Firefox draws no WebGL without a screen.
+          case "$TESTS" in addresses*) others="webkit firefox" screen="xvfb-run -a" ;; esac
+          npx playwright install --with-deps --no-shell chromium ${others:-}
           # It reads the videos back.
           sudo apt-get install -y --no-install-recommends ffmpeg
-          npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
+          ${screen:-} npm run test:e2e -- --project "${TESTS% *}" --shard "${TESTS#* }"
       # The log says which test failed. The trace shows what the page looked like when it did.
       - name: Keep the traces of the tests that failed
         if: failure()
