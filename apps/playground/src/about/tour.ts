@@ -30,7 +30,10 @@ export interface Tour {
 /** Shows the scene when it is ready. Fails without WebGL. */
 export async function openTour(root: HTMLElement): Promise<Tour> {
   const canvas = root.querySelector("canvas")!;
-  const context = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
+  const wish: WebGLContextAttributes = { antialias: true, powerPreference: "high-performance" };
+  // The first one fails without a graphics card. There the scene is light from the start, because one picture with everything takes seconds.
+  const strong = canvas.getContext("webgl2", { ...wish, failIfMajorPerformanceCaveat: true });
+  const context = strong ?? canvas.getContext("webgl2", wish);
   if (!context) throw new Error("This browser has no WebGL.");
   const renderer = new WebGLRenderer({ canvas, context });
   const stop = new AbortController();
@@ -40,14 +43,14 @@ export async function openTour(root: HTMLElement): Promise<Tour> {
     renderer.dispose();
   };
   try {
-    return { replace: await start(root, renderer, stop.signal), close };
+    return { replace: await start(root, renderer, strong === null, stop.signal), close };
   } catch (error) {
     close();
     throw error;
   }
 }
 
-async function start(root: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<Tour["replace"]> {
+async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean, signal: AbortSignal): Promise<Tour["replace"]> {
   const page = root.closest("main")!;
   const view = renderer.domElement.parentElement!;
   const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
@@ -81,15 +84,16 @@ async function start(root: HTMLElement, renderer: WebGLRenderer, signal: AbortSi
   scene.traverse((one) => "isLight" in one && one.layers.enable(ALONE));
 
   const camera = new PerspectiveCamera(30, 1, 0.02, 20);
-  let film: Film | null = narrow.matches ? null : new Film(renderer);
-  wood.isMirror = !narrow.matches;
+  let film: Film | null = narrow.matches || isWeak ? null : new Film(renderer);
+  wood.isMirror = !narrow.matches && !isWeak;
+  if (isWeak) lamp.lighten();
   const pace = new Pace(() => {
     lamp.lighten();
     film?.dispose();
     film = null;
     wood.isMirror = false;
     place();
-  });
+  }, isWeak);
 
   /** Where the camera stands for each part of the page, and how far down that part is. */
   let shots: Shot[] = [];
