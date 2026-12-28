@@ -44,6 +44,13 @@ for (const [before, after] of [
   ["ana = person(left_hand=(0.3, -0.4, 1.1), smile=0.5) | move(1, 0, 0)", "ana = person(smile=0.5) | move(1, 0, 0)"],
   ["ana = person(\n  left_hand=(0.3, -0.4, 1.1),\n  smile=0.5,\n)", "ana = person(\n  smile=0.5,\n)"],
   ["ana = person(\n  smile=0.5,\n  left_hand=(0.3, -0.4, 1.1),\n)", "ana = person(\n  smile=0.5,\n)"],
+  // A variable often has the name of what it is for.
+  ["skin = (0.8, 0.6, 0.5)\nana = person(left_hand=(0.3, -0.4, 1.1), skin=skin)", "skin = (0.8, 0.6, 0.5)\nana = person(skin=skin)"],
+  ["hair = (0.2, 0.1, 0)\nana = person(left_hand=(0.3, -0.4, 1.1), hair = hair, smile=0.5)", "hair = (0.2, 0.1, 0)\nana = person(hair = hair, smile=0.5)"],
+  ["top = (0, 0, 1)\nana = person(smile=0.5, left_hand=(0.3, -0.4, 1.1), top=top)", "top = (0, 0, 1)\nana = person(smile=0.5, top=top)"],
+  ["left_hand = (0.3, -0.4, 1.1)\nana = person(left_hand=left_hand)", "left_hand = (0.3, -0.4, 1.1)\nana = person()"],
+  ["left_hand = (0.3, -0.4, 1.1)\nana = person(left_hand=left_hand, smile=0.5)", "left_hand = (0.3, -0.4, 1.1)\nana = person(smile=0.5)"],
+  ["left_hand = (0.3, -0.4, 1.1)\nana = person(smile=0.5, left_hand=left_hand)", "left_hand = (0.3, -0.4, 1.1)\nana = person(smile=0.5)"],
 ]) {
   test(`a hand goes back to the pose in ${JSON.stringify(before)}`, () => {
     const script = edit(before, "ana", { kind: "release", point: "left_hand" });

@@ -256,7 +256,7 @@ class Reader {
   #argumentsOf({ from, to }: Range): Argument[] {
     return pieces(this.#bare, this.#bare.indexOf("(", from) + 1, to - 1).map((range) => {
       const [prefix, name] = /^([A-Za-z_]\w*)\s*=(?!=)\s*/.exec(this.#bare.slice(range.from, Math.min(range.to, range.from + 40))) ?? [""];
-      return { name: name ?? null, from: range.from + prefix.length, to: range.to, text: this.#script.slice(range.from + prefix.length, range.to) };
+      return { name: name ?? null, start: range.from, from: range.from + prefix.length, to: range.to, text: this.#script.slice(range.from + prefix.length, range.to) };
     });
   }
 

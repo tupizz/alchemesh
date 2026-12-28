@@ -5,7 +5,9 @@ export interface Range {
   to: number;
 }
 
+/** `from` is where the value starts, and `start` is where the name before it does. */
 export interface Argument extends Range {
+  start: number;
   name: string | null;
   text: string;
 }
@@ -26,8 +28,8 @@ export function call(script: string, { from, to }: Range): Pick<Step, "name" | "
   if (script[to - 1] !== ")" || closing(script, inside.from, to) !== to - 1) return { name: null, args: [] };
   const args = split(script, inside, ",").map((range): Argument => {
     const [prefix, key] = /^([A-Za-z_]\w*)\s*=(?!=)\s*/.exec(script.slice(range.from, range.to)) ?? [""];
-    const start = range.from + prefix.length;
-    return { name: key ?? null, from: start, to: range.to, text: script.slice(start, range.to) };
+    const from = range.from + prefix.length;
+    return { name: key ?? null, start: range.from, from, to: range.to, text: script.slice(from, range.to) };
   });
   return { name, args };
 }

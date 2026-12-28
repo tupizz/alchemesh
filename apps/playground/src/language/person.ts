@@ -33,10 +33,7 @@ export function wear(script: string, [person]: Step[], what: Worn, color: Vec3):
 export function release(script: string, [person]: Step[], point: string): string | null {
   const at = person.args.findIndex(({ name }) => name === point);
   if (at < 0) return null;
-  const from = script.lastIndexOf(point, person.args[at].from);
-  const next = person.args[at + 1];
-  const before = person.args[at - 1];
+  const [before, own, next] = [person.args[at - 1], person.args[at], person.args[at + 1]];
   // The comma after it goes too, or the one before it when it is the last.
-  if (next) return splice(script, { from, to: script.lastIndexOf(next.name ?? next.text, next.from) }, "");
-  return splice(script, { from: before?.to ?? from, to: person.args[at].to }, "");
+  return splice(script, next ? { from: own.start, to: next.start } : { from: before?.to ?? own.start, to: own.to }, "");
 }
