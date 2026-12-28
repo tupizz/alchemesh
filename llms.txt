@@ -20,8 +20,8 @@
 - [lib/workerd.mjs](lib/workerd.mjs): Zero-boilerplate Cloudflare Workers entry (`workerd` condition, statically imports `../wasm/alchemesh.wasm`)
 - [sandbox/alchemesh.py](sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts
 - [docs/README.md](docs/README.md): Diataxis onboarding hub ([tutorial](docs/tutorials/first-part.md), [how-to guides](docs/how-to/embed-wasm-js.md), [CLI/API/format references](docs/reference/apis.md), [why Alchemesh & architecture](docs/explanation/architecture.md))
-- [docs/VERIFICATION_REPORT.md](docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
-- [docs/EXTENDED_BENCHMARK_REPORT.md](docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 9-lab cross-lab & reasoning-effort scaling study
+- [docs/VERIFICATION_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
+- [docs/EXTENDED_BENCHMARK_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 9-lab cross-lab & reasoning-effort scaling study
 
 ## Quick Commands
 

@@ -79,9 +79,9 @@ These root files are packaged inside the `alchemesh` npm tarball and tuned for c
 
 Historical phase reports and verification records remain at their original paths:
 
-- [Extended Benchmark Report (12 models across 10 labs)](EXTENDED_BENCHMARK_REPORT.md)
-- [Independent Automated Verification Report](VERIFICATION_REPORT.md)
-- [Phase 1.1: Blender 5.3 Architecture Audit](PHASE1_ARCHITECTURE_AUDIT.md)
-- [Phase 1.2: Headless Blender Baseline Report](PHASE1_BASELINE_REPORT.md)
-- [Phase 2.4: Command Language Ablation](PHASE2_LANGUAGE_ABLATION.md)
-- [Autoresearch Hill-Climb Log](AUTORESEARCH_HILLCLIMB.md)
+- [Extended Benchmark Report (12 models across 10 labs)](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md)
+- [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md)
+- [Phase 1.1: Blender 5.3 Architecture Audit](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_ARCHITECTURE_AUDIT.md)
+- [Phase 1.2: Headless Blender Baseline Report](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_BASELINE_REPORT.md)
+- [Phase 2.4: Command Language Ablation](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE2_LANGUAGE_ABLATION.md)
+- [Autoresearch Hill-Climb Log](https://github.com/tupizz/alchemesh/blob/main/docs/AUTORESEARCH_HILLCLIMB.md)

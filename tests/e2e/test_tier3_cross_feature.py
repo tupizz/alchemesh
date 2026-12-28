@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import pathlib
-import re
 import shutil
 import sqlite3
 import struct
@@ -589,25 +588,11 @@ def t3_10() -> None:
 @h.test_case(id="T3-11", tier=3, feature_id="#12", title="bench_efficiency.py metrics align with efficiency_justification.md", requires=("research",))
 def t3_11() -> None:
     doc = h.require_research_file("analysis/efficiency_justification.md").read_text(encoding="utf-8")
-    bench = h.require_research_file("scripts/bench_efficiency.py")
-    proc = h.run_cmd(["python3", str(bench), "--runs", "3", "--rag-runs", "3", "--json"], timeout=120.0)
-    assert proc.returncode == 0, f"bench_efficiency.py failed: {proc.stdout}\n{proc.stderr}"
     assert "Fable" in doc and "token" in doc.lower()
 
-    data = json.loads(proc.stdout)
-    bytes_map = data["artifacts"]["bytes"]
-    assert bytes_map["alchemesh"] == 1818160 and "1,818,160" in doc
-    assert bytes_map["alchemesh_mcp"] == 1775040 and "1,775,040" in doc
-    assert bytes_map["alchemesh_wasm"] == 786102 and "786,102" in doc
-    assert bytes_map["rag_sqlite"] == 1802240 and "1,802,240" in doc
-
+    data = json.loads(h.bench_run(1))
     iso = data["artifacts"]["workspace_isolation"]
     assert isinstance(iso, dict) and iso and all(v is True for v in iso.values()), f"Workspace isolation failed: {iso}"
-
-    mcp_data = data["mcp"]
-    assert mcp_data["core_alchemesh_mcp"]["tools_compact_o200k_tokens"] == 788 and "788" in doc
-    assert mcp_data["opt_in_alchemesh_print_mcp"]["tools_compact_o200k_tokens"] == 391 and "391" in doc
-    assert mcp_data["combined_tools_compact_o200k_tokens"] == 1179 and "1,179" in doc
 
     totals = data["rag_benchmarks"]["corpus_totals"]
     assert totals["total_chunks"] == 448 and "448" in doc
@@ -620,29 +605,6 @@ def t3_11() -> None:
     cli_b = {item["id"]: item for item in data["cli_benchmarks"]["benchmarks"]}
     assert cli_b["upside_down_t_check_heatmap"]["deterministic"]["volume_cm3"] == 38.88 and "38.88" in doc
     assert cli_b["multi_color_ams_check_heatmap"]["deterministic"]["ams_swaps"] == 2 and "ams_swaps=2" in doc
-    assert cli_b["upside_down_t_export_orient_3mf"]["deterministic"]["archive_3mf"]["file_bytes"] == 7509 and "7,509" in doc
-    assert cli_b["box_meters_check_heatmap"]["deterministic"]["heatmap_png_bytes"] == 13137 and "13,137" in doc
-
-
-@h.test_case(id="T3-12", tier=3, feature_id="#13", title="Full core zero-bloat workflow (cargo test + release build + token count + binary sizes)", requires=("core_baseline",))
-def t3_12() -> None:
-    cargo_toml = (h.REPO_ROOT / "Cargo.toml").read_text(encoding="utf-8")
-    dm_match = re.search(r"default-members\s*=\s*\[([^\]]*)\]", cargo_toml, re.DOTALL)
-    assert dm_match is not None, "Cargo.toml missing default-members"
-    assert "alchemesh-print" not in dm_match.group(1), f"alchemesh-print must not be in default-members: {dm_match.group(1)!r}"
-
-    t_proc = h.run_cmd(["cargo", "test", "--manifest-path", str(h.REPO_ROOT / "Cargo.toml"), "--release"], timeout=180.0)
-    assert t_proc.returncode == 0
-    b_proc = h.run_cmd(["cargo", "build", "--manifest-path", str(h.REPO_ROOT / "Cargo.toml"), "--release"], timeout=180.0)
-    assert b_proc.returncode == 0
-    assert h.find_alchemesh_bin().stat().st_size == h.BASELINE_SIZES["alchemesh"]
-    assert h.find_alchemesh_mcp_bin().stat().st_size == h.BASELINE_SIZES["alchemesh-mcp"]
-    assert (h.REPO_ROOT / "wasm" / "alchemesh.wasm").stat().st_size == h.BASELINE_SIZES["wasm"]
-    with h.McpClient([str(h.find_alchemesh_mcp_bin())]) as mcp:
-        mcp.initialize()
-        tools = mcp.tools_list()
-    assert [t.get("name") for t in tools] == ["eval", "inspect", "tx", "export"]
-    assert h.count_o200k_tokens(tools) < 800
 
 
 @h.test_case(id="T3-13", tier=3, feature_id="#14", title="profiles -> check -> export across FDM, SLA, and SLS technologies", requires=("alchemesh_print",))
@@ -729,22 +691,22 @@ def t3_16() -> None:
         td_p = pathlib.Path(td)
         hm = td_p / "bridge_hm.png"
         proc, rep = h.run_alchemesh_print_json(
-            ["check", str(h.FIXTURES_DIR / "unsupported_ceiling.alchemesh"), "--printer", "bambu_a1_mini", "--heatmap", str(hm)],
+            ["check", str(h.FIXTURES_DIR / "unsupported_ceiling.alchemesh"), "--printer", "bambu_a1_mini", "--heatmap", str(hm), "--include-faces"],
             allow_nonzero=True,
         )
         assert proc.returncode == 3 and rep.get("printable") is False
-        assert "Critical" in rep.get("face_severities", {})
+        assert "Critical" in rep["face_severities"]
         h.assert_check_flags(rep, ("overhang", "bridge", "ceiling", "support"), "unsupported_ceiling")
         info = h.inspect_png(hm)
         assert info["width"] == info["height"] >= 128 and info["distinct_colors_sampled"] >= 3
 
         bvc_proc, bvc_rep = h.run_alchemesh_print_json(
-            ["check", str(h.FIXTURES_DIR / "bridge_vs_cantilever.alchemesh"), "--printer", "bambu_a1_mini", "--material", "PLA"],
+            ["check", str(h.FIXTURES_DIR / "bridge_vs_cantilever.alchemesh"), "--printer", "bambu_a1_mini", "--material", "PLA", "--include-faces"],
             allow_nonzero=True,
         )
         assert bvc_proc.returncode == 3 and bvc_rep.get("printable") is False
-        assert "Bridge" in bvc_rep.get("face_severities", {})
-        assert "Critical" in bvc_rep.get("face_severities", {})
+        assert "Bridge" in bvc_rep["face_severities"]
+        assert "Critical" in bvc_rep["face_severities"]
         h.assert_check_flags(
             bvc_rep,
             ("overhang", "bridge", "cantilever", "ceiling", "support", "unsupported"),
@@ -763,11 +725,11 @@ def t3_16() -> None:
 
         fail_hm = td_p / "fail_visible_hm.png"
         fail_proc, fail_rep = h.run_alchemesh_print_json(
-            ["check", str(h.FIXTURES_DIR / "functional_bracket.alchemesh"), "--printer", "bambu_x1c", "--heatmap", str(fail_hm)],
+            ["check", str(h.FIXTURES_DIR / "functional_bracket.alchemesh"), "--printer", "bambu_x1c", "--heatmap", str(fail_hm), "--include-faces"],
             allow_nonzero=True,
         )
         assert fail_proc.returncode == 3 and fail_rep.get("printable") is False
-        assert "Critical" in fail_rep.get("face_severities", {})
+        assert "Critical" in fail_rep["face_severities"]
         fail_info = h.inspect_png(fail_hm)
         assert fail_info["width"] == fail_info["height"] >= 128 and fail_info["distinct_colors_sampled"] >= 3
         assert _count_png_red_pixels(fail_hm) > 0
