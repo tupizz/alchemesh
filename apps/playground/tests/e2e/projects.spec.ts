@@ -490,7 +490,14 @@ test("a scene that lost its image keeps the picture from before", async ({ playg
   await expect(playground.script).toContainText('texture="squares.png"');
   await expect.poll(() => filesOnDisk(page)).toEqual(["squares.png"]);
   const projects = new Projects(page);
-  const picture = () => projects.list.getByRole("listitem").locator("img").evaluate(async (image: HTMLImageElement) => [...new Uint8Array(await (await fetch(image.src)).arrayBuffer())].join());
+  /** What is in it, dot by dot. The page may not fetch its own pictures. */
+  const picture = () =>
+    projects.list.getByRole("listitem").locator("img").evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.naturalWidth, height: image.naturalHeight });
+      canvas.getContext("2d")!.drawImage(image, 0, 0);
+      return canvas.toDataURL();
+    });
   await projects.open();
   const before = await picture();
   await page.evaluate(() => new Promise<void>((done) => {
