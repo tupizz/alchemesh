@@ -13,6 +13,13 @@ const LIMIT = (75 * Math.PI) / 180;
 const HEAD = ["wrist", "shade", "socket", "bulb"];
 /** How fast the lamp follows, for each second. */
 const HASTE = 9;
+/**
+ * Each picture is work that the rest of the page waits for. When some in a row are slow, the lamp goes everywhere at once for a while.
+ * In seconds: from where on a picture is slow, how long they take together, and how long until the lamp tries again. One slow picture alone is nothing.
+ */
+const SLOW = { each: 0.05, pictures: 2, together: 0.4, rest: 3 };
+/** While nobody moves the lamp goes once from object to object. In milliseconds: until the first one, and at each. */
+const ROUND = { wait: 2200, stay: 2600, haste: 3.5 };
 
 interface Thing {
   body: Group;
@@ -33,7 +40,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
     renderer.dispose();
   };
   try {
-    await show(screen, renderer, stop.signal);
+    await start(screen, renderer, stop.signal);
   } catch (error) {
     close();
     throw error;
@@ -41,7 +48,7 @@ export async function open(screen: HTMLElement): Promise<() => void> {
   return close;
 }
 
-async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
+async function start(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortSignal): Promise<void> {
   const [lamp, ...bodies] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
 
   Object.assign(renderer, { toneMapping: NeutralToneMapping, toneMappingExposure: 1 });
@@ -183,11 +190,24 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   };
 
   let last = 0;
+  let haste = HASTE;
+  /** The slow pictures in a row. */
+  let slow = { pictures: 0, seconds: 0 };
+  let restsUntil = 0;
+  let isRoundOver = false;
   const step = (time: number) => {
-    const passed = last ? (time - last) / 1000 : 1 / 60;
+    const isGoing = last > 0;
+    const passed = isGoing ? (time - last) / 1000 : 1 / 60;
     last = time;
-    now.lerp(goal, 1 - Math.exp(-HASTE * passed));
-    if (now.distanceTo(goal) < 0.0004) {
+    if (isGoing) slow = passed > SLOW.each ? { pictures: slow.pictures + 1, seconds: slow.seconds + passed } : { pictures: 0, seconds: 0 };
+    const isSlow = slow.pictures >= SLOW.pictures && slow.seconds > SLOW.together;
+    if (isSlow) {
+      slow = { pictures: 0, seconds: 0 };
+      restsUntil = performance.now() + SLOW.rest * 1000;
+      isRoundOver = true;
+    }
+    now.lerp(goal, 1 - Math.exp(-haste * passed));
+    if (now.distanceTo(goal) < 0.0004 || isSlow) {
       now.copy(goal);
       renderer.setAnimationLoop(null);
       last = 0;
@@ -196,7 +216,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   };
   const lookAt = (point: Vector3) => {
     goal.copy(point);
-    if (!isStill.matches) return renderer.setAnimationLoop(step);
+    if (!isStill.matches && performance.now() >= restsUntil) return renderer.setAnimationLoop(step);
     now.copy(goal);
     draw();
   };
@@ -215,6 +235,44 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
   const spotOf = ({ body }: Thing) => new Vector3(body.position.x, 0, body.position.z);
 
   const heard = { signal, passive: true };
+  /** Lights an object, which then says what a click does. */
+  const show = (thing: Thing) => {
+    for (const { link } of things) delete link.dataset.lit;
+    thing.link.dataset.lit = "";
+    lookAt(spotOf(thing));
+  };
+  let isSeen = true;
+  const sight = new IntersectionObserver(([{ isIntersecting }]) => (isSeen = isIntersecting));
+  sight.observe(screen);
+  signal.addEventListener("abort", () => sight.disconnect());
+  let next = 0;
+  const goRound = () => {
+    const thing = things.filter(({ body }) => body.visible)[next];
+    if (!thing || isRoundOver) {
+      haste = HASTE;
+      for (const { link } of things) delete link.dataset.lit;
+      return lookAt(home());
+    }
+    if (!isStill.matches && isSeen && !document.hidden) {
+      show(thing);
+      next++;
+    }
+    timer = setTimeout(goRound, ROUND.stay);
+  };
+  let timer = setTimeout(() => {
+    haste = ROUND.haste;
+    goRound();
+  }, ROUND.wait);
+  const endRound = (event: Event) => {
+    clearTimeout(timer);
+    if (haste === HASTE) return;
+    haste = HASTE;
+    // A tap on what says "Open" has to open. A mouse shows the words of what is under it, and takes them along.
+    const isTap = (event as PointerEvent).pointerType === "touch";
+    for (const { link } of things) if (!isTap || !link.contains(event.target as Node)) delete link.dataset.lit;
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer));
+  for (const kind of ["pointermove", "pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(kind, endRound, { ...heard, once: true, capture: true });
   // With less motion the light only goes where somebody asks: to a tap, a click or the focus.
   screen.addEventListener("pointermove", (event) => (isStill.matches ? undefined : lookAt(under(event))), heard);
   screen.addEventListener("pointerdown", (event) => lookAt(under(event)), heard);
@@ -225,9 +283,7 @@ async function show(screen: HTMLElement, renderer: WebGLRenderer, signal: AbortS
     link.addEventListener("click", (event) => {
       if ((event as PointerEvent).pointerType !== "touch" || link.dataset.lit !== undefined) return;
       event.preventDefault();
-      for (const other of things) delete other.link.dataset.lit;
-      link.dataset.lit = "";
-      lookAt(spotOf(thing));
+      show(thing);
     }, { signal });
   }
   const size = new ResizeObserver(() => {
@@ -260,5 +316,6 @@ function cover(link: HTMLElement, body: Group, camera: PerspectiveCamera, width:
     ys.push(((1 - seen.y) / 2) * height);
   }
   const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  link.style.setProperty("--left", `${left}px`);
   Object.assign(link.style, { left: `${left}px`, top: `${top}px`, width: `${Math.max(...xs) - left}px`, height: `${Math.max(...ys) - top}px` });
 }
